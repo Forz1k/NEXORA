@@ -16,6 +16,12 @@ public partial class MainWindow
 {
     private readonly SemaphoreSlim previewGate = new(1, 1);
     private WallpaperLibrary? wallpaperLibrary;
+    private WallpaperUndoStore? wallpaperUndo;
+    private bool undoProblem;
+    private bool undoPending;
+    private readonly WallpaperTargetReader wallpaperDesktop = new();
+    private WallpaperUndoStore DesktopUndo => wallpaperUndo ??= new(Path.Combine(store.DirectoryPath, "wallpaper-rollback"));
+    private bool ExperimentalWallpaper => !safeMode && Application.Current is App { ExperimentalWallpaper: true };
     private int previewRevision;
     private int previewWidth, previewHeight;
     private bool importInProgress;
@@ -24,6 +30,7 @@ public partial class MainWindow
     private void OpenWallpapers(object sender, RoutedEventArgs e)
     {
         WallpaperNav.IsChecked = true;
+        UpdateWallpaperActionButtons();
         WallpaperBack.Focus();
     }
 
@@ -90,7 +97,7 @@ public partial class MainWindow
         {
             importInProgress = false;
             WallpaperImport.IsEnabled = !safeMode;
-            WallpaperRemove.IsEnabled = !safeMode && WallpaperList.SelectedItem is WallpaperEntry;
+            UpdateWallpaperActionButtons();
         }
     }
 
@@ -101,7 +108,7 @@ public partial class MainWindow
         previewWidth = previewHeight = 0;
         UpdateWallpaperFrame();
         WallpaperDimensions.Text = "";
-        WallpaperRemove.IsEnabled = !safeMode && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
+        UpdateWallpaperActionButtons();
         if (WallpaperList.SelectedItem is not WallpaperEntry entry) return;
         var library = WallLibrary;
         await previewGate.WaitAsync();
@@ -131,7 +138,7 @@ public partial class MainWindow
 
     private void RemoveWallpaper(object sender, RoutedEventArgs e)
     {
-        if (safeMode || importInProgress || WallpaperList.SelectedItem is not WallpaperEntry entry) return;
+        if (safeMode || importInProgress || undoProblem || undoPending || WallpaperList.SelectedItem is not WallpaperEntry entry) return;
         if (MessageBox.Show(this, "Убрать копию из NEXORA? Исходный файл останется на месте.",
             "Библиотека обоев", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
@@ -167,7 +174,11 @@ public partial class MainWindow
         }
     }
 
-    private void ChangeWallpaperFrame(object sender, SelectionChangedEventArgs e) => UpdateWallpaperFrame();
+    private void ChangeWallpaperFrame(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateWallpaperFrame();
+        UpdateWallpaperActionButtons();
+    }
     private void ResizeWallpaperFrame(object sender, SizeChangedEventArgs e)
     {
         if (e.WidthChanged) UpdateWallpaperFrame();
@@ -186,6 +197,92 @@ public partial class MainWindow
         var size = WallpaperPreviewLayout.FitFrame(sourceWidth, sourceHeight, available, 250);
         WallpaperFrame.Width = Math.Max(1, size.Width);
         WallpaperFrame.Height = Math.Max(1, size.Height);
+    }
+
+    private void UpdateWallpaperActionButtons()
+    {
+        if (WallpaperApply is null || WallpaperTargetList is null || WallpaperList is null) return;
+        try
+        {
+            undoPending = !safeMode && DesktopUndo.Read() is not null;
+            undoProblem = false;
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        {
+            undoProblem = true;
+            undoPending = false;
+        }
+        bool oneDisplay = WallpaperTargetList.Items.Count == 2 && WallpaperTargetList.SelectedItem is WallpaperTarget { Width: > 0 };
+        WallpaperSystemPanel.Visibility = ExperimentalWallpaper || undoPending || undoProblem ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperApply.IsEnabled = ExperimentalWallpaper && oneDisplay && !undoPending && !undoProblem &&
+            !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
+        WallpaperRestore.IsEnabled = !safeMode && undoPending && !undoProblem;
+        WallpaperRemove.IsEnabled = !safeMode && !importInProgress && !undoPending && !undoProblem &&
+            WallpaperList.SelectedItem is WallpaperEntry;
+        WallpaperSystemStatus.Text = undoProblem ? "Сохранённое состояние не читается. Применение и удаление копий заблокированы." :
+            undoPending ? "Сохранена копия для возврата. Сначала верни прежние обои." :
+            "Доступно только для одного локального экрана со статичными обоями. Способ размещения Windows не изменится.";
+    }
+
+    private void ApplyWallpaper(object sender, RoutedEventArgs e)
+    {
+        if (!ExperimentalWallpaper || !WallpaperApply.IsEnabled || WallpaperList.SelectedItem is not WallpaperEntry entry ||
+            WallpaperTargetList.SelectedItem is not WallpaperTarget target || target.Id.Length == 0) return;
+        string message;
+        try
+        {
+            if (wallpaperDesktop.Read(target.Id) is not { IsRestorable: true } expected)
+            {
+                WallpaperSystemStatus.Text = "Windows не предоставляет статичные обои, которые можно безопасно вернуть.";
+                return;
+            }
+            if (MessageBox.Show(this, $"Установить «{entry.Title}» как обои Windows? Предыдущие обои будут сохранены для возврата.",
+                "Сменить обои Windows", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            _ = WallLibrary.Read(entry);
+            var outcome = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).Apply(expected,
+                Path.Combine(store.DirectoryPath, "wallpapers", entry.FileName));
+            message = outcome switch
+            {
+                WallpaperOperation.Applied => "Обои изменились. Прежние можно вернуть.",
+                WallpaperOperation.NoChange => "Эти обои уже установлены.",
+                WallpaperOperation.Stale => "Обои или экран изменились. Ничего не применено.",
+                WallpaperOperation.Unsupported => "Этот режим Windows пока нельзя безопасно изменить.",
+                _ => "Windows не подтвердила смену. Проверь фон; копия для возврата сохранена."
+            };
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        {
+            message = "Не удалось подтвердить смену обоев. Если доступен возврат, сохранилась резервная копия.";
+            log.Write("wallpaper_apply_unconfirmed");
+        }
+        UpdateWallpaperActionButtons();
+        WallpaperSystemStatus.Text = message;
+    }
+
+    private void RestoreWallpaper(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || !WallpaperRestore.IsEnabled) return;
+        if (MessageBox.Show(this, "Вернуть прежние обои Windows?", "Возврат обоев",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        string message;
+        try
+        {
+            var outcome = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).Restore();
+            message = outcome switch
+            {
+                WallpaperOperation.Restored => "Прежние обои возвращены.",
+                WallpaperOperation.ExternalChange or WallpaperOperation.Stale => "Фон изменили вне NEXORA; программа не будет его перезаписывать.",
+                WallpaperOperation.Unsupported => "Экран или текущее состояние Windows не позволяет вернуть обои сейчас.",
+                _ => "Windows не подтвердила возврат. Резервная копия сохранена."
+            };
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        {
+            message = "Не удалось вернуть обои. Если резервная копия осталась, она не изменялась.";
+            log.Write("wallpaper_restore_unconfirmed");
+        }
+        UpdateWallpaperActionButtons();
+        WallpaperSystemStatus.Text = message;
     }
 
     private static BitmapImage DecodeWallpaper(WallpaperPng png)
@@ -212,7 +309,7 @@ public partial class MainWindow
     private void SmokeWallpaper(string directory)
     {
         WallpaperNav.IsChecked = true;
-        if (WallpaperPage.Visibility != Visibility.Visible || WallpaperImport.IsEnabled)
+        if (WallpaperPage.Visibility != Visibility.Visible || WallpaperImport.IsEnabled || WallpaperApply.IsEnabled)
             throw new InvalidOperationException("The read-only wallpaper page did not initialize.");
 
         string fixture = Path.Combine(directory, "fixture-" + Guid.NewGuid().ToString("N") + ".png");
