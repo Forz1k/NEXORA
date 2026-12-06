@@ -121,6 +121,8 @@
                                         IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
                                 <Button x:Name="WallpaperRestorePlan" Content="Вернуть обои экранов" Click="RestoreWallpaperPlan"
                                         IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperRestorePlanDisplay" Content="Вернуть снимок выбранного экрана" Click="RestoreWallpaperPlanDisplay"
+                                        IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
                             </WrapPanel>
                             <TextBlock x:Name="WallpaperBatchMessage" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
