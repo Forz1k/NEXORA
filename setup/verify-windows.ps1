@@ -95,6 +95,33 @@ try {
         }
         $target = Join-Path $notices "$packId-$($pack.NuGetPackageVersion)"
         New-Item -ItemType Directory -Path $target -Force | Out-Null
+        if ($packId -eq 'Microsoft.NETCore.App.Host.win-x64' -and !(Test-Path -LiteralPath (Join-Path $source 'LICENSE.TXT') -PathType Leaf)) {
+            # The installed SDK can omit legal files from its AppHost pack directory.
+            # Read them from the official same-version NuGet package only if its AppHost bytes match.
+            $packageName = $packId.ToLowerInvariant()
+            $packageVersion = [string]$pack.NuGetPackageVersion
+            $package = Join-Path $OutputDirectory 'apphost-notices.nupkg'
+            $packageUrl = "https://api.nuget.org/v3-flatcontainer/$packageName/$packageVersion/$packageName.$packageVersion.nupkg"
+            Invoke-WebRequest -Uri $packageUrl -OutFile $package -TimeoutSec 60
+            $zip = [IO.Compression.ZipFile]::OpenRead($package)
+            try {
+                $native = $zip.GetEntry('runtimes/win-x64/native/apphost.exe')
+                if ($null -eq $native) { throw 'NuGet AppHost template is missing.' }
+                $inputStream = $native.Open()
+                try { $packageHash = (Get-FileHash -InputStream $inputStream -Algorithm SHA256).Hash }
+                finally { $inputStream.Dispose() }
+                $selectedHost = [string]$resolvedMetadata.Properties.AppHostSourcePath
+                if ($packageHash -ne (Get-FileHash -LiteralPath $selectedHost -Algorithm SHA256).Hash) {
+                    throw 'The downloaded AppHost package does not match the template selected by the SDK.'
+                }
+                foreach ($legalFile in $packs[$packId]) {
+                    $entry = $zip.GetEntry($legalFile)
+                    if ($null -eq $entry -or $entry.Length -gt 1048576) { throw "Missing or oversized AppHost legal file: $legalFile" }
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $target $legalFile), $false)
+                }
+            } finally { $zip.Dispose() }
+            continue
+        }
         foreach ($file in $packs[$packId]) {
             $entry = Join-Path $source $file
             if (!(Test-Path -LiteralPath $entry -PathType Leaf)) { throw "Required legal file '$file' not found in '$packId'." }
