@@ -103,6 +103,19 @@
                             <TextBlock Text="Предпросмотр не меняет обои Windows. Копии изображений остаются на этом компьютере." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр GIF" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="GifStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
+                                       Text="Открой локальный GIF. Он не добавляется в библиотеку и не меняет обои."/>
+                            <WrapPanel>
+                                <Button x:Name="GifChoose" Content="Открыть GIF" Click="OpenGif" Margin="0,0,8,8"/>
+                                <Button x:Name="GifPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayGif" Margin="0,0,8,8"/>
+                                <Button x:Name="GifPause" Content="Пауза" IsEnabled="False" Click="PauseGifClick" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <Image x:Name="GifSurface" MaxHeight="240" Stretch="Uniform" AutomationProperties.Name="Предпросмотр GIF"/>
+                        </StackPanel>
+                    </Border>
                     <Border x:Name="WallpaperSystemPanel" Style="{StaticResource Card}" Visibility="Collapsed">
                         <StackPanel>
                             <TextBlock Text="Применение в Windows · эксперимент" FontSize="18" FontWeight="SemiBold"/>
