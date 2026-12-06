@@ -47,6 +47,15 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/accept-win10.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | Out-Host; throw 'Windows 10 acceptance script did not parse.' }
 
+      - name: Generate local wallpaper fixtures
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'nexora-wallpaper-fixtures'
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File ./setup/New-WallpaperFixtures.ps1 -OutputDirectory $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath (Join-Path $out 'manifest.json') -PathType Leaf)) {
+            throw 'Synthetic wallpaper fixture manifest is missing.'
+          }
+
       - name: Build, test, install, launch and uninstall
         run: ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
 
@@ -57,6 +66,15 @@ jobs:
           name: nexora-verification-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/nexora-verification/logs/
           if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload private wallpaper fixtures
+        if: success() && github.event.repository.private
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nexora-wallpaper-fixtures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nexora-wallpaper-fixtures/
+          if-no-files-found: error
           retention-days: 7
 
       - name: Upload verified private installer
