@@ -59,6 +59,22 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
             return WallpaperOperation.Restored;
         }
         if (!Same(actual.Path, record.AppliedPath)) return WallpaperOperation.ExternalChange;
+        return WriteRestore(record, actual, backup);
+    }
+
+    /// <summary>Separate user command: restore a known snapshot only after acknowledging the current wallpaper.</summary>
+    public WallpaperOperation RestoreAfterConfirmation(DesktopWallpaperState acknowledged)
+    {
+        var record = undo.Read();
+        if (record is null) return WallpaperOperation.NoBackup;
+        if (!acknowledged.IsRestorable || acknowledged.DisplayId != record.DisplayId)
+            return WallpaperOperation.Unsupported;
+        if (!SameState(acknowledged, desktop.Read(record.DisplayId))) return WallpaperOperation.Stale;
+        return WriteRestore(record, acknowledged, undo.GetVerifiedBackup(record));
+    }
+
+    private WallpaperOperation WriteRestore(WallpaperUndoRecord record, DesktopWallpaperState actual, string backup)
+    {
         bool originalIsValid = undo.OriginalUnchanged(record);
         string restorePath = originalIsValid ? record.PreviousPath : backup;
         // Re-check the current wallpaper immediately before the write.
