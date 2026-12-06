@@ -356,6 +356,32 @@ var tests = new (string Name, Action<string> Run)[]
         Check(transaction.RestoreAfterConfirmation(desktop.State) == WallpaperOperation.Restored && desktop.State.Path == previous &&
             desktop.Writes == 2 && undo.Read() is null, "Explicit confirmed snapshot restore failed.");
     }),
+    ("Wallpaper draft assignments stay tied to display identity rather than list order", dir =>
+    {
+        string first = "wall-one--" + new string('a',64) + ".png";
+        string second = "wall-two--" + new string('b',64) + ".png";
+        var store = new WallpaperAssignmentStore(dir);
+        store.Set("display-B", second);
+        store.Set("display-A", first);
+        var saved = new WallpaperAssignmentStore(dir).Load();
+        Check(saved.Single(x => x.DisplayId == "display-A").FileName == first && saved.Single(x => x.DisplayId == "display-B").FileName == second,
+            "Plan assigned images according to enumeration order.");
+        Throws<InvalidDataException>(() => store.Set("@nexora-span", first));
+        Throws<InvalidDataException>(() => store.Set("display-C", "../photo.png"));
+        Throws<InvalidDataException>(() => store.RemoveDetached(Array.Empty<string>()));
+        Check(store.Load().Length == 2, "Invalid command damaged the plan.");
+        store.RemoveDetached(["display-B"]);
+        Check(store.Load() is [{ DisplayId:"display-B" }], "Explicit removal did not retain the active display.");
+    }),
+    ("Wallpaper draft preserves unsupported schemas and refuses to overwrite", dir =>
+    {
+        string path = Path.Combine(dir, "wallpaper-plan.json");
+        const string future = """{"Schema":999,"Assignments":[]}""";
+        File.WriteAllText(path, future);
+        var store = new WallpaperAssignmentStore(dir);
+        Throws<InvalidDataException>(() => store.Set("display-A", null));
+        Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
