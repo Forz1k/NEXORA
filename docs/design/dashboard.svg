@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" role="img" aria-labelledby="title description">
+<title id="title">NEXORA · Chromatic Atlas</title><desc id="description">Static concept for a Windows personalization dashboard with desktop preview and monitor inventory. The illustrated monitor data is fictional.</desc>
+<defs><linearGradient id="scene" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="#161735"/><stop offset="1" stop-color="#0D1224"/></linearGradient><linearGradient id="ribbon" x1="20%" y1="90%" x2="85%" y2="0%"><stop stop-color="#5336C4"/><stop offset=".5" stop-color="#9D87FF"/><stop offset="1" stop-color="#8AEBD1"/></linearGradient><radialGradient id="glow"><stop stop-color="#7E57FF" stop-opacity=".36"/><stop offset="1" stop-color="#7E57FF" stop-opacity="0"/></radialGradient><clipPath id="screen"><rect x="270" y="188" width="804" height="291" rx="14"/></clipPath></defs>
+<rect width="1120" height="760" rx="18" fill="#0C1020"/><path d="M18 0h206v760H18a18 18 0 0 1-18-18V18A18 18 0 0 1 18 0" fill="#111629"/><path d="M224 0v760" stroke="#303A58"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#F3F5FF">
+<path d="M28 34h15l14 24H43L28 34Zm0 10 8 14h-8V44Zm21-10h8v14l-8-14Z" fill="#9D87FF"/>
+<text x="69" y="53" font-size="21" font-weight="650" letter-spacing="2">NEXORA</text>
+<text x="28" y="133" font-size="11" fill="#A9B2CC" letter-spacing="2">ПРОСТРАНСТВО</text>
+<rect x="18" y="149" width="188" height="46" rx="10" fill="#1D2440"/><path d="M18 159v26" stroke="#9D87FF" stroke-width="3"/><g fill="none" stroke="#9D87FF" stroke-width="1.5"><rect x="32" y="162" width="17" height="12" rx="2"/><path d="M36 178h9m-4.5-4v4"/></g>
+<text x="60" y="178" font-size="14" font-weight="600">Рабочий стол</text>
+<text x="60" y="229" font-size="14" fill="#A9B2CC">Настройки</text>
+<path d="M33 223h16m-16-5h16m-16 10h16" stroke="#A9B2CC" stroke-width="1.5"/>
+<text x="60" y="280" font-size="14" fill="#A9B2CC">Диагностика</text>
+<path d="M33 274h3l3-6 4 11 3-5h4" fill="none" stroke="#A9B2CC" stroke-width="1.5"/>
+<path d="M28 695h168" stroke="#303A58"/>
+<text x="28" y="722" font-size="12" fill="#A9B2CC">FOUNDATION  /  КОНЦЕПТ</text>
+<text x="252" y="57" font-size="11" font-weight="600" letter-spacing="2.2" fill="#9D87FF">ПЕРСОНАЛИЗАЦИЯ WINDOWS</text>
+<text x="252" y="103" font-size="39" font-weight="650">Рабочий стол</text>
+<text x="254" y="133" font-size="15" fill="#A9B2CC">Мониторы и оформление этого компьютера</text>
+<rect x="252" y="170" width="840" height="349" rx="16" fill="#151A2D" stroke="#303A58"/>
+<g clip-path="url(#screen)"><rect x="270" y="188" width="804" height="291" fill="url(#scene)"/><ellipse cx="751" cy="322" rx="339" ry="207" fill="url(#glow)"/>
+<g fill="none" stroke="url(#ribbon)">
+<path d="M244 456C517 526 615 119 884 215s151 314-71 217-103-204 291-206" stroke-width="18" opacity=".22"/>
+<path d="M244 452C517 522 615 115 884 211s151 314-71 217-103-204 291-206" stroke-width="4" opacity=".92"/>
+<path d="M244 464C517 534 615 127 884 223s151 314-71 217-103-204 291-206" stroke-width="1.2" opacity=".83"/>
+<path d="M244 471C517 541 615 134 884 230s151 314-71 217-103-204 291-206" stroke-width="1" opacity=".55"/>
+<path d="M244 480C517 550 615 143 884 239s151 314-71 217-103-204 291-206" stroke-width="1" opacity=".40"/>
+</g>
+<circle cx="864" cy="205" r="3" fill="#C5FFE8"/><circle cx="549" cy="407" r="2" fill="#BFACFF"/><circle cx="946" cy="346" r="2.5" fill="#C5FFE8"/>
+<rect x="601" y="441" width="142" height="25" rx="8" fill="#171C32" stroke="#6B6496" opacity=".94"/>
+<g fill="#A99AF4"><rect x="612" y="450" width="8" height="8" rx="2"/><rect x="630" y="450" width="8" height="8" rx="2"/><rect x="648" y="450" width="8" height="8" rx="2"/><rect x="666" y="450" width="8" height="8" rx="2"/><rect x="684" y="450" width="8" height="8" rx="2"/><rect x="702" y="450" width="8" height="8" rx="2"/><rect x="720" y="450" width="8" height="8" rx="2"/></g></g>
+<text x="272" y="503" font-size="13" fill="#A9B2CC">Иллюстративный предпросмотр · это не снимок рабочего стола</text>
+<text x="252" y="562" font-size="23" font-weight="600">Мониторы</text>
+<text x="1092" y="561" text-anchor="end" font-size="13" fill="#A9B2CC">Пример данных</text>
+<rect x="252" y="586" width="410" height="113" rx="12" fill="#151A2D" stroke="#303A58"/>
+<rect x="682" y="586" width="410" height="113" rx="12" fill="#151A2D" stroke="#303A58"/>
+<rect x="272" y="606" width="44" height="43" rx="9" fill="#1D2440"/><rect x="702" y="606" width="44" height="43" rx="9" fill="#1D2440"/>
+<text x="294" y="634" text-anchor="middle" fill="#9D87FF" font-size="18">1</text><text x="724" y="634" text-anchor="middle" fill="#9D87FF" font-size="18">2</text>
+<text x="333" y="626" font-size="17" font-weight="600">Основной дисплей</text><text x="333" y="650" font-size="14" fill="#A9B2CC">2560 × 1440  ·  125%</text>
+<text x="763" y="626" font-size="17" font-weight="600">Дополнительный дисплей</text><text x="763" y="650" font-size="14" fill="#A9B2CC">1920 × 1080  ·  100%</text>
+<circle cx="278" cy="677" r="3" fill="#73E3C5"/><text x="289" y="681" font-size="12" fill="#A9B2CC">Подключён</text>
+<circle cx="708" cy="677" r="3" fill="#73E3C5"/><text x="719" y="681" font-size="12" fill="#A9B2CC">Подключён</text>
+</g></svg>
