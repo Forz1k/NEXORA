@@ -335,6 +335,27 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Save(null));
         Check(File.ReadAllText(path) == future, "Future playback schedule was overwritten.");
     }),
+    ("Wallpaper only replaces a different background after a separate current-state confirmation", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "applied.png");
+        string other = Path.Combine(dir, "different.png"), newer = Path.Combine(dir, "newer.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        File.WriteAllBytes(other, MakePng(red: 50));
+        File.WriteAllBytes(newer, MakePng(red: 63));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Setup did not apply.");
+        desktop.State = desktop.State with { Path=other };
+        var firstConfirmation = desktop.State;
+        Check(transaction.Restore() == WallpaperOperation.ExternalChange && desktop.Writes == 1, "The default command ignored another background.");
+        desktop.State = desktop.State with { Path=newer };
+        Check(transaction.RestoreAfterConfirmation(firstConfirmation) == WallpaperOperation.Stale && desktop.Writes == 1,
+            "An old confirmation overwrote a newer background.");
+        Check(transaction.RestoreAfterConfirmation(desktop.State) == WallpaperOperation.Restored && desktop.State.Path == previous &&
+            desktop.Writes == 2 && undo.Read() is null, "Explicit confirmed snapshot restore failed.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
