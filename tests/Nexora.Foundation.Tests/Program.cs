@@ -241,6 +241,32 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => transaction.Apply(desktop.State, intended));
         Check(desktop.Writes == 0 && undo.Read() is null, "An unsupported baseline wrote state.");
     }),
+    ("GIF preflight detects two frames and bounds fast delays", dir =>
+    {
+        string path = Path.Combine(dir, "test.gif");
+        File.WriteAllBytes(path, MakeGif(2));
+        var input = GifPreviewProbe.Read(path);
+        Check(input.Width == 1 && input.Height == 1 && input.FrameMilliseconds.SequenceEqual([34, 34]), "GIF timing was not bounded.");
+    }),
+    ("GIF preflight rejects truncated, oversized and out-of-canvas frames", dir =>
+    {
+        var complete = MakeGif(2);
+        Throws<InvalidDataException>(() => GifPreviewProbe.Parse(complete[..^1]));
+        var outside = MakeGif(1);
+        outside[28] = 1;
+        Throws<InvalidDataException>(() => GifPreviewProbe.Parse(outside));
+        var huge = MakeGif(1);
+        huge[7] = 128;
+        Throws<InvalidDataException>(() => GifPreviewProbe.Parse(huge));
+        string path = Path.Combine(dir, "huge.gif");
+        using (var stream = File.Create(path)) stream.SetLength(8 * 1024 * 1024 + 1);
+        Throws<InvalidDataException>(() => GifPreviewProbe.Read(path));
+    }),
+    ("GIF enforces a finite frame budget", _ =>
+    {
+        Check(GifPreviewProbe.Parse(MakeGif(120)).FrameMilliseconds.Length == 120, "Valid boundary was rejected.");
+        Throws<InvalidDataException>(() => GifPreviewProbe.Parse(MakeGif(121)));
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
@@ -326,6 +352,17 @@ static void WritePngChunk(Stream stream, ReadOnlySpan<byte> kind, byte[] payload
     }
     System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(word, ~check);
     stream.Write(word);
+}
+
+static byte[] MakeGif(int frames)
+{
+    byte[] header = [71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 0, 0, 0, 255, 255, 255];
+    byte[] frame = [33, 249, 4, 0, 0, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0];
+    using var file = new MemoryStream();
+    file.Write(header);
+    for (int i = 0; i < frames; i++) file.Write(frame);
+    file.WriteByte(59);
+    return file.ToArray();
 }
 
 sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : IWallpaperDesktop
