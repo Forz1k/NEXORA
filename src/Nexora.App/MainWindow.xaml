@@ -100,7 +100,18 @@
                                     <Image x:Name="WallpaperPreview" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
                                 </Border>
                             </Grid>
-                            <TextBlock Text="Копии хранятся на этом компьютере. NEXORA пока не меняет обои Windows." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                            <TextBlock Text="Предпросмотр не меняет обои Windows. Копии изображений остаются на этом компьютере." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="WallpaperSystemPanel" Style="{StaticResource Card}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Применение в Windows · эксперимент" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperSystemStatus" Foreground="{DynamicResource Muted}"
+                                       AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="WallpaperApply" Content="Применить изображение" Click="ApplyWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperRestore" Content="Вернуть прежние обои" Click="RestoreWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>
