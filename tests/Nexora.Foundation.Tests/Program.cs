@@ -287,6 +287,26 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 500)));
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure()[..^1]));
     }),
+    ("Playback window handles midnight, exact boundaries and invalid times", _ =>
+    {
+        Check(PlaybackWindow.TryParse("22:00", "07:00", out var overnight), "Overnight rule did not parse.");
+        var window = overnight ?? throw new InvalidOperationException("No parsed rule.");
+        Check(window.Contains(new TimeOnly(22, 0)) && window.Contains(new TimeOnly(0, 0)) &&
+              !window.Contains(new TimeOnly(7, 0)) && !window.Contains(new TimeOnly(13, 0)), "Overnight range inverts its boundaries.");
+        Check(!PlaybackWindow.TryParse("07:00", "07:00", out _) && !PlaybackWindow.TryParse("7:00", "20:00", out _), "Ambiguous clock values were accepted.");
+    }),
+    ("Playback pauses for hidden, out-of-window and other fullscreen states", _ =>
+    {
+        var monitor = new PlaybackBounds(-1920, 0, 0, 1080);
+        Check(PlaybackGuard.CoversMonitor(new(-1919, 0, -1, 1080), monitor), "Fullscreen on a negative-coordinate screen was missed.");
+        Check(!PlaybackGuard.CoversMonitor(new(-1920, 0, 0, 1040), monitor), "A taskbar-sized gap was detected as fullscreen.");
+        var time = new TimeOnly(12, 0);
+        var window = new PlaybackWindow(new TimeOnly(18, 0), new TimeOnly(23, 0));
+        Check(PlaybackGuard.Evaluate(false, true, true, window, time) == PlaybackHold.Hidden, "Hidden preview remains active.");
+        Check(PlaybackGuard.Evaluate(true, true, false, window, time) == PlaybackHold.OutsideWindow, "Playback ignored its schedule.");
+        Check(PlaybackGuard.Evaluate(true, false, true, null, time) == PlaybackHold.FullScreen, "Other fullscreen window did not pause playback.");
+        Check(PlaybackGuard.Evaluate(true, true, false, null, time) == PlaybackHold.None, "Foreground preview was incorrectly blocked.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
