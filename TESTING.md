@@ -52,3 +52,9 @@
 из интерактивной сессии изолированной ВМ, сохранять отчёты и восстанавливать
 снимок между кандидатами; физическое железо проверять отдельно.
 Не запускать собственный постоянный runner для непроверенного PR.
+
+## Wallpaper groundwork (draft 0.2)
+- Navigate «Обзор» → «Библиотека обоев», import a local still PNG, select it, and verify the image and original pixel dimensions. Relaunch NEXORA and verify the same library item is present.
+- Import the same bytes from a second filename; the library should contain one item. Remove a copy only after confirmation, and verify the source is unchanged. Check invalid PNG, bad checksum, APNG and excessive dimensions; none should be added.
+- The installed WPF smoke uses an isolated generated PNG and checks navigation, the local copy, decoding and cleanup. Safe-mode UI has no import/delete; the synthetic smoke itself writes only to a new temporary test directory.
+- Check keyboard and high DPI on client Windows. The draft does not read or set Windows wallpaper and has no media engine; no player, monitor assignment or restore test is claimed.
