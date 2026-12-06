@@ -88,3 +88,5 @@ Run `setup/accept-wallpaper-client.ps1` from Windows PowerShell 5.1 under a clea
 - If normal restore detects that Windows reports a different image, no write occurs. The separate manual recovery asks whether to replace that exact current background with the preserved snapshot, and aborts again if it changes before the write.
 
 - With a wallpaper recovery record pending, silent uninstall must leave the app, registry entry and snapshot intact. Interactive uninstall defaults to keeping NEXORA so the user can restore first; if removal is explicitly chosen, the uninstaller does not change Windows wallpaper or delete the recovery files. This guard uses Inno's documented [uninstall initialization event](https://jrsoftware.org/inno-setup/documentation/topic_scriptevents.htm).
+
+- Set different images in the draft plan, restart, and reconnect monitors in a different arrangement. Assignments must follow the actual physical display identity, not its index or coordinates. Verify that detaching temporarily retains the plan, referenced image copies are not deletable, and explicit clearing removes assignments only. No draft may call the Windows setter.
