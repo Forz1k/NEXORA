@@ -287,7 +287,7 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 500)));
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure()[..^1]));
     }),
-    ("Playback window handles midnight, exact boundaries and invalid times", _ =>
+    ("Playback window handles midnight, exact boundaries and invalid times", unusedDirectory =>
     {
         Check(PlaybackWindow.TryParse("22:00", "07:00", out var overnight), "Overnight rule did not parse.");
         var window = overnight ?? throw new InvalidOperationException("No parsed rule.");
