@@ -79,3 +79,5 @@ On a disposable Windows machine generate images without any personal media or do
     powershell -NoProfile -File ./setup/New-WallpaperFixtures.ps1 -OutputDirectory C:\QA\NexoraFixtures
 
 The destination must not exist. The script creates landscape and portrait PNGs, a two-frame GIF, a deliberately invalid PNG and a SHA-256 manifest. Supplying `-FfmpegPath` with a verified local executable optionally adds a silent H.264 test clip. It never installs or downloads a codec. These fixtures are also produced in private CI (without FFmpeg) for use in the client lab; a fixture file alone is not proof of playback.
+
+- For an attached pair of displays, choose «Все экраны» in preview and compare both outlines against Windows arrangement; try negative coordinates and a detached display. This is a mock-up only, never an apply target.
