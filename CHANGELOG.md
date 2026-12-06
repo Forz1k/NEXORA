@@ -7,6 +7,7 @@
 - Added local GIF preview with explicit play/pause, bounded decoded frame memory and a delay floor under 30 FPS. Hiding or leaving the page clears the preview. GIF is not installed as wallpaper.
 - Added an experimental local MP4 preview entry point for bounded, self-contained silent H.264. Container and offsets are checked before the Windows decoder opens a private temporary copy. Native decoder acceptance is still required.
 - Preview playback pauses on focus loss or another fullscreen window; a saved local clock window can constrain explicit play, including overnight ranges. It never autoplays.
+- Added saved per-display drafts keyed by Windows device identity. A draft never applies wallpaper and protects its image copies until unassigned.
 - Video wallpaper, multiple-display application, span application, scheduled wallpaper application, HTML and background playback remain out of scope for this draft.
 
 ## Unreleased — Foundation 0.1.0
