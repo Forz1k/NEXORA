@@ -93,3 +93,5 @@ Run `setup/accept-wallpaper-client.ps1` from Windows PowerShell 5.1 under a clea
 
 ### Native experiment: multiple displays in a Windows 10 VM
 With two attached virtual displays and ordinary static backgrounds, populate the draft plan with one PNG for each display. Only an explicit `--experimental-wallpaper` launch and confirmation can apply it. Verify visual results on both displays, then disconnect one and restore the other without discarding the detached display's snapshot. Reconnect and finish recovery. Reconfigure one wallpaper outside NEXORA and verify default recovery does not overwrite it. Simulated tests must inject a partial write and show that all required copies existed before the first write. Neither CI nor a single virtual display verifies the two-display Windows behavior. No physical PC is used for acceptance.
+
+The 0.2 draft package is named `NEXORA-0.2.0-win-x64-setup.exe` so it cannot be confused with the Foundation soak candidate. Package numbering does not tag or release the build. Always validate the exact installer SHA-256 from the private workflow.
