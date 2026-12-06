@@ -1,0 +1,196 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private readonly SemaphoreSlim previewGate = new(1, 1);
+    private WallpaperLibrary? wallpaperLibrary;
+    private int previewRevision;
+    private bool importInProgress;
+    private WallpaperLibrary WallLibrary => wallpaperLibrary ??= new(Path.Combine(store.DirectoryPath, "wallpapers"));
+
+    private void OpenWallpapers(object sender, RoutedEventArgs e)
+    {
+        WallpaperNav.IsChecked = true;
+        WallpaperBack.Focus();
+    }
+
+    private void CloseWallpapers(object sender, RoutedEventArgs e)
+    {
+        HomeNav.IsChecked = true;
+        WallpaperShortcut.Focus();
+    }
+
+    private void ReloadWallpapers(WallpaperEntry? selected = null)
+    {
+        try
+        {
+            var entries = WallLibrary.List();
+            WallpaperList.ItemsSource = entries;
+            WallpaperStatus.Text = entries.Length == 0 ? "Библиотека пока пуста." : $"Изображений: {entries.Length}";
+            WallpaperImport.IsEnabled = !safeMode && !importInProgress;
+            if (selected is not null)
+                WallpaperList.SelectedItem = entries.FirstOrDefault(e => e.FileName == selected.FileName);
+        }
+        catch (Exception ex) when (IsWallpaperError(ex))
+        {
+            WallpaperList.ItemsSource = null;
+            WallpaperImport.IsEnabled = false;
+            WallpaperStatus.Text = "Не удалось открыть локальную библиотеку.";
+            log.Write("wallpaper_library_unavailable");
+        }
+    }
+
+    private async void ImportWallpaper(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || importInProgress) return;
+        var dialog = new OpenFileDialog
+        {
+            Title = "Добавить локальное изображение",
+            Filter = "Изображения PNG (*.png)|*.png",
+            CheckFileExists = true,
+            Multiselect = false,
+            DereferenceLinks = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        importInProgress = true;
+        WallpaperImport.IsEnabled = false;
+        WallpaperRemove.IsEnabled = false;
+        WallpaperStatus.Text = "Проверка изображения…";
+        try
+        {
+            string path = dialog.FileName;
+            var library = WallLibrary;
+            var result = await Task.Run(() =>
+            {
+                var png = WallpaperLibrary.ReadPng(path);
+                _ = DecodeWallpaper(png);
+                return library.Add(path, png);
+            });
+            ReloadWallpapers(result);
+        }
+        catch (Exception ex) when (IsWallpaperError(ex))
+        {
+            WallpaperStatus.Text = "Не удалось добавить PNG. Проверь файл и свободное место в библиотеке.";
+            log.Write("wallpaper_import_rejected");
+        }
+        finally
+        {
+            importInProgress = false;
+            WallpaperImport.IsEnabled = !safeMode;
+            WallpaperRemove.IsEnabled = !safeMode && WallpaperList.SelectedItem is WallpaperEntry;
+        }
+    }
+
+    private async void PreviewWallpaper(object sender, SelectionChangedEventArgs e)
+    {
+        int revision = ++previewRevision;
+        WallpaperPreview.Source = null;
+        WallpaperDimensions.Text = "";
+        WallpaperRemove.IsEnabled = !safeMode && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
+        if (WallpaperList.SelectedItem is not WallpaperEntry entry) return;
+        var library = WallLibrary;
+        await previewGate.WaitAsync();
+        try
+        {
+            if (revision != previewRevision) return;
+            var result = await Task.Run(() =>
+            {
+                var png = library.Read(entry);
+                return (Image: DecodeWallpaper(png), png.Width, png.Height);
+            });
+            if (revision != previewRevision) return;
+            WallpaperPreview.Source = result.Image;
+            WallpaperDimensions.Text = $"{result.Width} × {result.Height} · PNG";
+        }
+        catch (Exception ex) when (IsWallpaperError(ex))
+        {
+            if (revision == previewRevision)
+                WallpaperDimensions.Text = "Эту копию не удалось прочитать. Можно убрать её из библиотеки.";
+            log.Write("wallpaper_preview_unavailable");
+        }
+        finally { previewGate.Release(); }
+    }
+
+    private void RemoveWallpaper(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || importInProgress || WallpaperList.SelectedItem is not WallpaperEntry entry) return;
+        if (MessageBox.Show(this, "Убрать копию из NEXORA? Исходный файл останется на месте.",
+            "Библиотека обоев", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        try
+        {
+            WallLibrary.Remove(entry);
+            ReloadWallpapers();
+        }
+        catch (Exception ex) when (IsWallpaperError(ex))
+        {
+            WallpaperStatus.Text = "Не удалось убрать копию.";
+            log.Write("wallpaper_remove_failed");
+        }
+    }
+
+    private static BitmapImage DecodeWallpaper(WallpaperPng png)
+    {
+        using var buffer = new MemoryStream(png.Bytes, writable: false);
+        var preview = new BitmapImage();
+        preview.BeginInit();
+        preview.StreamSource = buffer;
+        preview.CacheOption = BitmapCacheOption.OnLoad;
+        preview.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        if (png.Width >= png.Height) preview.DecodePixelWidth = Math.Min(1280, png.Width);
+        else preview.DecodePixelHeight = Math.Min(1280, png.Height);
+        preview.EndInit();
+        if (preview.PixelWidth < 1 || preview.PixelHeight < 1)
+            throw new InvalidDataException("A PNG preview could not be decoded.");
+        preview.Freeze();
+        return preview;
+    }
+
+    private static bool IsWallpaperError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException or
+            InvalidOperationException or System.Runtime.InteropServices.COMException;
+
+    private void SmokeWallpaper(string directory)
+    {
+        WallpaperNav.IsChecked = true;
+        if (WallpaperPage.Visibility != Visibility.Visible || WallpaperImport.IsEnabled)
+            throw new InvalidOperationException("The read-only wallpaper page did not initialize.");
+
+        string fixture = Path.Combine(directory, "fixture-" + Guid.NewGuid().ToString("N") + ".png");
+        string libraryPath = Path.Combine(directory, "wallpaper-smoke-" + Guid.NewGuid().ToString("N"));
+        var library = new WallpaperLibrary(libraryPath);
+        WallpaperEntry? added = null;
+        try
+        {
+            byte[] pixels = [0xCF, 0x48, 0x73, 0xFF, 0x95, 0x5E, 0x49, 0xFF];
+            var source = BitmapSource.Create(2, 1, 96, 96, PixelFormats.Bgra32, null, pixels, 8);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using (var file = File.Create(fixture)) encoder.Save(file);
+            var verified = WallpaperLibrary.ReadPng(fixture);
+            _ = DecodeWallpaper(verified);
+            added = library.Add(fixture, verified);
+            var preview = DecodeWallpaper(library.Read(added));
+            if (preview.PixelWidth != 2 || preview.PixelHeight != 1 || !library.List().Any(e => e.FileName == added.FileName))
+                throw new InvalidOperationException("The stored PNG preview did not round-trip.");
+            WallpaperPreview.Source = preview;
+        }
+        finally
+        {
+            if (added is not null) library.Remove(added);
+            if (Directory.Exists(libraryPath)) Directory.Delete(libraryPath);
+            File.Delete(fixture);
+        }
+    }
+}
