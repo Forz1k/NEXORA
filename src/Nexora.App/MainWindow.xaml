@@ -154,6 +154,8 @@
                             <WrapPanel>
                                 <Button x:Name="WallpaperApply" Content="Применить изображение" Click="ApplyWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
                                 <Button x:Name="WallpaperRestore" Content="Вернуть прежние обои" Click="RestoreWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperManualRestore" Content="Восстановить снимок вручную" Click="ManualRestoreWallpaper"
+                                        Visibility="Collapsed" IsEnabled="False" Margin="0,0,8,8"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
