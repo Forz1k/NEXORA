@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
@@ -10,11 +11,34 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private PlaybackWindow? motionWindow;
+    private PlaybackWindowStore MotionStore => new(System.IO.Path.Combine(store.DirectoryPath, "media-preferences"));
+    private bool motionRuleUnavailable;
     private readonly DispatcherTimer motionPolicy = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
 
     private void InitializePlaybackGuard()
     {
         MotionUseWindow.IsEnabled = MotionSaveWindow.IsEnabled = !safeMode;
+        if (!safeMode)
+        {
+            try
+            {
+                motionWindow = MotionStore.Load();
+                if (motionWindow is { } saved)
+                {
+                    MotionUseWindow.IsChecked = true;
+                    MotionFrom.Text = saved.Start.ToString("HH:mm", CultureInfo.InvariantCulture);
+                    MotionUntil.Text = saved.End.ToString("HH:mm", CultureInfo.InvariantCulture);
+                    MotionPolicyStatus.Text = $"Загруженное окно: {MotionFrom.Text}–{MotionUntil.Text}. Автозапуска нет.";
+                }
+            }
+            catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+            {
+                motionRuleUnavailable = true;
+                MotionUseWindow.IsEnabled = MotionSaveWindow.IsEnabled = false;
+                MotionPolicyStatus.Text = "Расписание не читается. Анимация заблокирована, сохранённый файл не изменён.";
+                log.Write("preview_schedule_unavailable");
+            }
+        }
         motionPolicy.Tick += (_, _) => CheckPlaybackPolicy();
         Deactivated += (_, _) =>
         {
@@ -25,25 +49,35 @@ public partial class MainWindow
 
     private void SavePlaybackWindow(object sender, RoutedEventArgs e)
     {
-        if (safeMode) return;
-        if (MotionUseWindow.IsChecked != true)
-        {
-            motionWindow = null;
-            MotionPolicyStatus.Text = "Ограничение по часам отключено.";
-            return;
-        }
-        if (!PlaybackWindow.TryParse(MotionFrom.Text, MotionUntil.Text, out var window))
+        if (safeMode || motionRuleUnavailable) return;
+        PlaybackWindow? window = null;
+        if (MotionUseWindow.IsChecked == true && !PlaybackWindow.TryParse(MotionFrom.Text, MotionUntil.Text, out window))
         {
             MotionPolicyStatus.Text = "Укажи два разных времени в формате ЧЧ:ММ. Прошлое правило не изменилось.";
             return;
         }
-        motionWindow = window;
-        MotionPolicyStatus.Text = $"Предпросмотр разрешён с {MotionFrom.Text} до {MotionUntil.Text} по времени Windows.";
-        CheckPlaybackPolicy();
+        try
+        {
+            MotionStore.Save(window);
+            motionWindow = window;
+            MotionPolicyStatus.Text = window is null ? "Ограничение по часам отключено." :
+                $"Сохранено: предпросмотр с {MotionFrom.Text} до {MotionUntil.Text} по времени Windows.";
+            CheckPlaybackPolicy();
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        {
+            MotionPolicyStatus.Text = "Не удалось сохранить расписание. Продолжает действовать прежнее правило.";
+            log.Write("preview_schedule_save_failed");
+        }
     }
 
     private bool CanStartMotion()
     {
+        if (motionRuleUnavailable)
+        {
+            MotionPolicyStatus.Text = "Расписание не читается. Предпросмотр анимации заблокирован.";
+            return false;
+        }
         var reason = CurrentPlaybackHold();
         if (reason == PlaybackHold.None) return true;
         MotionPolicyStatus.Text = HoldText(reason);
