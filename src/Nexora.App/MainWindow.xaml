@@ -116,6 +116,13 @@
                                 <Button x:Name="WallpaperPlanDetached" Content="Очистить отключённые" Click="ClearDetachedWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
                             </WrapPanel>
                             <TextBlock x:Name="WallpaperPlanStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button x:Name="WallpaperApplyPlan" Content="Применить план · эксперимент" Click="ApplyWallpaperPlan"
+                                        IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperRestorePlan" Content="Вернуть обои экранов" Click="RestoreWallpaperPlan"
+                                        IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="WallpaperBatchStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
