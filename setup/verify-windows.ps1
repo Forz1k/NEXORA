@@ -11,6 +11,13 @@ function Invoke-Tool {
     if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
 }
 
+function Get-NexoraStartupRegistration {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
+    if ($null -eq $key) { return $null }
+    try { return $key.GetValue('NEXORA', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+    finally { $key.Dispose() }
+}
+
 function Invoke-CheckedProcess {
     param([string]$Program, [string]$CommandLine, [int]$TimeoutSeconds = 120)
     $process = Start-Process -FilePath $Program -ArgumentList $CommandLine -PassThru
@@ -155,7 +162,7 @@ try {
         if (!(Test-Path -LiteralPath $registration)) { throw 'Per-user uninstall registration is missing.' }
         if (!(Test-Path -LiteralPath $startMenuLink)) { throw 'The Start menu shortcut is missing.' }
         if ($canSeedRunValue) {
-            if ($null -ne (Get-ItemPropertyValue -Path $runKey -Name 'NEXORA' -ErrorAction SilentlyContinue)) {
+            if ($null -ne (Get-NexoraStartupRegistration)) {
                 throw 'Autostart unexpectedly enabled by installation.'
             }
             if (!(Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey | Out-Null }
@@ -181,7 +188,7 @@ try {
         if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the installed application executable behind.' }
         if (Test-Path -LiteralPath $registration) { throw 'Uninstall left its per-user registration behind.' }
         if (Test-Path -LiteralPath $startMenuLink) { throw 'Uninstall left its Start menu shortcut behind.' }
-        if ($seeded -and $null -ne (Get-ItemPropertyValue -Path $runKey -Name 'NEXORA' -ErrorAction SilentlyContinue)) {
+        if ($seeded -and $null -ne (Get-NexoraStartupRegistration)) {
             throw 'Uninstall left its matching autostart entry behind.'
         }
     }
