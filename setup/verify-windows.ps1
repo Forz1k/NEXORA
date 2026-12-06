@@ -180,31 +180,36 @@ try {
         if ($canSeedRunValue) {
             $fixtureProfile = Join-Path $env:LOCALAPPDATA 'NEXORA'
             if (Test-Path -LiteralPath $fixtureProfile) { throw 'Refusing to seed a rollback check over existing profile data.' }
-            $rollbackDir = Join-Path $fixtureProfile 'wallpaper-rollback'
-            $marker = Join-Path $rollbackDir 'wallpaper-undo.json'
-            $guardLog = Join-Path $logs 'uninstall-blocked-by-wallpaper.log'
-            New-Item -ItemType Directory -Path $rollbackDir | Out-Null
-            try {
-                'synthetic pending wallpaper rollback' | Set-Content -LiteralPath $marker -Encoding ascii
-                $markerHash = (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash
-                $literalQuote = [char]34
-                $fixtureArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=' + $literalQuote + $guardLog + $literalQuote
-                $guarded = Start-Process -FilePath $uninstall -ArgumentList $fixtureArgs -PassThru
+            foreach ($guard in @(
+                @{ folder = 'wallpaper-rollback'; name = 'wallpaper-undo.json'; label = 'wallpaper' },
+                @{ folder = 'wallpaper-batch'; name = 'batch-pending.json'; label = 'batch' }
+            )) {
+                $rollbackDir = Join-Path $fixtureProfile $guard.folder
+                $marker = Join-Path $rollbackDir $guard.name
+                $guardLog = Join-Path $logs ("uninstall-blocked-by-" + $guard.label + ".log")
+                New-Item -ItemType Directory -Path $rollbackDir | Out-Null
                 try {
-                    if (!$guarded.WaitForExit(30000)) {
-                        Stop-Process -Id $guarded.Id -Force
-                        throw 'Expected a quiet guard exit, not an interactive prompt.'
+                    'synthetic pending wallpaper rollback' | Set-Content -LiteralPath $marker -Encoding ascii
+                    $markerHash = (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash
+                    $literalQuote = [char]34
+                    $fixtureArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=' + $literalQuote + $guardLog + $literalQuote
+                    $guarded = Start-Process -FilePath $uninstall -ArgumentList $fixtureArgs -PassThru
+                    try {
+                        if (!$guarded.WaitForExit(30000)) {
+                            Stop-Process -Id $guarded.Id -Force
+                            throw 'Expected a quiet guard exit, not an interactive prompt.'
+                        }
+                    } finally { $guarded.Dispose() }
+                    if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $registration) -or
+                        (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -ne $markerHash) {
+                        throw 'Silent uninstall did not preserve the pending wallpaper recovery and installation.'
                     }
-                } finally { $guarded.Dispose() }
-                if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $registration) -or
-                    (Get-FileHash -LiteralPath $marker -Algorithm SHA256).Hash -ne $markerHash) {
-                    throw 'Silent uninstall did not preserve the pending wallpaper recovery and installation.'
+                    Write-Host ("Silent uninstall preserved pending recovery and left the installation intact: " + $guard.label)
+                } finally {
+                    if (Test-Path -LiteralPath $marker -PathType Leaf) { Remove-Item -LiteralPath $marker }
+                    if (!(Get-ChildItem -LiteralPath $rollbackDir -Force)) { Remove-Item -LiteralPath $rollbackDir }
+                    if (!(Get-ChildItem -LiteralPath $fixtureProfile -Force)) { Remove-Item -LiteralPath $fixtureProfile }
                 }
-                Write-Host 'Silent uninstall preserved pending wallpaper recovery and left the installation intact.'
-            } finally {
-                if (Test-Path -LiteralPath $marker -PathType Leaf) { Remove-Item -LiteralPath $marker }
-                if (!(Get-ChildItem -LiteralPath $rollbackDir -Force)) { Remove-Item -LiteralPath $rollbackDir }
-                if (!(Get-ChildItem -LiteralPath $fixtureProfile -Force)) { Remove-Item -LiteralPath $fixtureProfile }
             }
         }
     } finally {
