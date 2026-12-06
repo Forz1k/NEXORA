@@ -66,3 +66,6 @@ Simulated transaction tests cover backup-before-write, stale state, changes outs
 
 ### GIF preview
 Windows smoke decodes two generated frames with distinct pixels, checks the delay floor, and exercises safe-mode lockout. On client Windows also try a GIF with transparency and partial updates, rapid frames, and a broken file. Playback is explicit; pause, minimize, close to tray and navigate away. The next open should not play in the background. MP4/WebM and moving wallpaper are not included.
+
+### MP4 preview — native decoder is not verified by Server smoke
+Structural fixtures exercise the silent AVC preflight, local sample offsets, data-reference refusal, frame limits and temporary copies. They are intentionally not decodable H.264. On client Windows use a short local, non-fragmented, silent H.264 test clip, verify frames actually advance, pause/resume, then minimize, leave the page and close to tray. Confirm original bytes unchanged, no background playback and no decoder use in safe mode. Test unavailable codecs and malformed inputs. No MP4 is applied to the desktop.
