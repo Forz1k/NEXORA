@@ -71,7 +71,7 @@ Windows smoke decodes two generated frames with distinct pixels, checks the dela
 Structural fixtures exercise the silent AVC preflight, local sample offsets, data-reference refusal, frame limits and temporary copies. They are intentionally not decodable H.264. On client Windows use a short local, non-fragmented, silent H.264 test clip, verify frames actually advance, pause/resume, then minimize, leave the page and close to tray. Confirm original bytes unchanged, no background playback and no decoder use in safe mode. Test unavailable codecs and malformed inputs. No MP4 is applied to the desktop.
 
 ### Playback guard
-Test an overnight preview window, invalid or equal times, transition past the end while playing, and a foreground borderless fullscreen test window. It must pause without capturing any app titles or automatically resuming. This rule controls the preview for this app session only.
+Test an overnight preview window, invalid or equal times, transition past the end while playing, and a foreground borderless fullscreen test window. It must pause without capturing any app titles or automatically resuming. This saved local rule controls previews only. Reopen the app and confirm the same hours are loaded without any automatic playback.
 
 ### Synthetic inputs for the next Windows 10 run
 On a disposable Windows machine generate images without any personal media or downloads:
