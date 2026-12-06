@@ -174,6 +174,73 @@ var tests = new (string Name, Action<string> Run)[]
         Check(WallpaperPreviewLayout.FitFrame(0, 1080, 400, 250) == (0d, 0d) &&
               WallpaperPreviewLayout.FitFrame(1920, 1080, double.NaN, 250) == (0d, 0d), "Invalid view bounds were not rejected.");
     }),
+    ("Wallpaper saves a durable rollback before applying and restores the original", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Apply did not confirm.");
+        Check(desktop.Writes == 1 && desktop.BackupExistedBeforeWrite && undo.Read() is not null, "Wallpaper changed before durable backup.");
+        Check(transaction.Restore() == WallpaperOperation.Restored && desktop.State.Path == previous && undo.Read() is null, "Restore did not complete.");
+    }),
+    ("Wallpaper does not apply or restore over another actor's change", dir =>
+    {
+        string first = Path.Combine(dir, "first.png"), other = Path.Combine(dir, "other.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(first, MakePng());
+        File.WriteAllBytes(other, MakePng(red: 43));
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(first, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        var old = desktop.State;
+        desktop.State = desktop.State with { Path=other };
+        Check(transaction.Apply(old, intended) == WallpaperOperation.Stale && desktop.Writes == 0, "Stale request was applied.");
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Regular apply did not confirm.");
+        desktop.State = desktop.State with { Path=first };
+        Check(transaction.Restore() == WallpaperOperation.ExternalChange && desktop.Writes == 1 && undo.Read() is not null,
+            "An external change was overwritten or its backup was lost.");
+    }),
+    ("Wallpaper restores the independent backup if the original disappeared", dir =>
+    {
+        string first = Path.Combine(dir, "first.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(first, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(first, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Apply did not confirm.");
+        File.Delete(first);
+        Check(transaction.Restore() == WallpaperOperation.Restored && undo.Read() is null, "Fallback restore did not confirm.");
+        Check(desktop.State.Path != first && desktop.State.Path is not null && File.Exists(desktop.State.Path) &&
+            File.ReadAllBytes(desktop.State.Path).SequenceEqual(MakePng()), "The active backup image was deleted or altered.");
+    }),
+    ("Wallpaper keeps its journal if the system fails after changing the desktop", dir =>
+    {
+        string first = Path.Combine(dir, "first.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(first, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(first, undo) { FailAfterWrite = true };
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Throws<InvalidOperationException>(() => transaction.Apply(desktop.State, intended));
+        Check(undo.Read() is not null && desktop.State.Path == intended, "A partial write lost its journal.");
+        desktop.FailAfterWrite = false;
+        Check(transaction.Restore() == WallpaperOperation.Restored && desktop.State.Path == first, "A partial write was not recoverable.");
+    }),
+    ("Wallpaper refuses a baseline that cannot be captured without making writes", dir =>
+    {
+        string first = Path.Combine(dir, "first.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllText(first, "not a static format");
+        File.WriteAllBytes(intended, MakePng());
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(first, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Throws<InvalidDataException>(() => transaction.Apply(desktop.State, intended));
+        Check(desktop.Writes == 0 && undo.Read() is null, "An unsupported baseline wrote state.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
@@ -259,4 +326,23 @@ static void WritePngChunk(Stream stream, ReadOnlySpan<byte> kind, byte[] payload
     }
     System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(word, ~check);
     stream.Write(word);
+}
+
+sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : IWallpaperDesktop
+{
+    public DesktopWallpaperState State { get; set; } = new("display-fixture", source, true);
+    public bool FailAfterWrite { get; set; }
+    public bool BackupExistedBeforeWrite { get; private set; }
+    public int Writes { get; private set; }
+
+    public DesktopWallpaperState? Read(string displayId) => displayId == State.DisplayId ? State : null;
+
+    public void Set(string displayId, string localPath)
+    {
+        Writes++;
+        var record = undo.Read();
+        BackupExistedBeforeWrite = record is not null && File.Exists(undo.GetVerifiedBackup(record));
+        State = new(displayId, localPath, true);
+        if (FailAfterWrite) throw new InvalidOperationException("Simulated failure after mutation.");
+    }
 }
