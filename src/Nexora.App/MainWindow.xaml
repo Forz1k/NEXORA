@@ -122,7 +122,7 @@
                                 <Button x:Name="WallpaperRestorePlan" Content="Вернуть обои экранов" Click="RestoreWallpaperPlan"
                                         IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
                             </WrapPanel>
-                            <TextBlock x:Name="WallpaperBatchStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
+                            <TextBlock x:Name="WallpaperBatchMessage" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
