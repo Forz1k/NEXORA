@@ -43,6 +43,25 @@ Name: "{userprograms}\NEXORA"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
+function InitializeUninstall(): Boolean;
+var
+  UndoFile: String;
+begin
+  UndoFile := ExpandConstant('{localappdata}\NEXORA\wallpaper-rollback\wallpaper-undo.json');
+  Result := True;
+  if not FileExists(UndoFile) then
+    Exit;
+  if UninstallSilent then begin
+    Log('Silent uninstall blocked: a wallpaper undo record is still pending.');
+    Result := False;
+    Exit;
+  end;
+  Result := MsgBox('NEXORA still has a wallpaper recovery snapshot.' + #13#10 + #13#10 +
+    'Choose No to keep NEXORA installed and use Restore in the Wallpaper library.' + #13#10 +
+    'Choose Yes to remove the app without changing Windows wallpaper. The local images and recovery files will be kept.',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   RunKey, ExistingCommand, InstalledCommand: String;
