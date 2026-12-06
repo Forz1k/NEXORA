@@ -109,7 +109,7 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Когда показывать анимацию" FontSize="18" FontWeight="SemiBold"/>
-                            <CheckBox x:Name="MotionUseWindow" Content="Ограничить время предпросмотра в этой сессии" Margin="0,8,0,8"/>
+                            <CheckBox x:Name="MotionUseWindow" Content="Ограничить время предпросмотра" Margin="0,8,0,8"/>
                             <WrapPanel Margin="0,0,0,8">
                                 <TextBox x:Name="MotionFrom" Text="22:00" Width="65" AutomationProperties.Name="Начало, часы и минуты" Margin="0,0,8,4"/>
                                 <TextBox x:Name="MotionUntil" Text="07:00" Width="65" AutomationProperties.Name="Конец, часы и минуты" Margin="0,0,8,4"/>
