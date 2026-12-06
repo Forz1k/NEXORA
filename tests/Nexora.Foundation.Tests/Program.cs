@@ -267,6 +267,26 @@ var tests = new (string Name, Action<string> Run)[]
         Check(GifPreviewProbe.Parse(MakeGif(120)).FrameMilliseconds.Length == 120, "Valid boundary was rejected.");
         Throws<InvalidDataException>(() => GifPreviewProbe.Parse(MakeGif(121)));
     }),
+    ("MP4 preflight recognizes bounded local AVC structure and makes a separate preview copy", dir =>
+    {
+        string source = Path.Combine(dir, "test.mp4");
+        byte[] fixture = MakeMp4Structure();
+        File.WriteAllBytes(source, fixture);
+        var clip = Mp4PreviewProbe.Read(source);
+        Check(clip.Width == 640 && clip.Height == 360 && clip.Seconds == 1 && clip.AverageFps == 30, "MP4 geometry or timing mismatch.");
+        File.WriteAllBytes(source, fixture);
+        string temporary = Mp4PreviewCache.Create(dir, clip);
+        Check(temporary != source && File.ReadAllBytes(temporary).SequenceEqual(fixture), "Local playback copy changed the fixture.");
+        File.Delete(temporary);
+        Check(File.ReadAllBytes(source).SequenceEqual(fixture), "Removing a copy changed the source.");
+    }),
+    ("MP4 preflight rejects external references, orphaned chunks and high FPS", _ =>
+    {
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(external: true)));
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(wrongOffset: true)));
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 500)));
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure()[..^1]));
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
@@ -363,6 +383,42 @@ static byte[] MakeGif(int frames)
     for (int i = 0; i < frames; i++) file.Write(frame);
     file.WriteByte(59);
     return file.ToArray();
+}
+
+// Structural fixture, deliberately not a decodable H.264 video.
+static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false)
+{
+    byte[] ftyp = Box("ftyp", "isom"u8.ToArray(), Word(0), "isom"u8.ToArray());
+    byte[] mdat = Box("mdat", new byte[60]);
+    uint offset = wrongOffset ? 3u : (uint)ftyp.Length + 8;
+    var description = new byte[78];
+    description[7] = 1;
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(description.AsSpan(24), 640);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(description.AsSpan(26), 360);
+    byte[] video = Box("avc1", description, Box("avcC", [1, 100, 0, 31, 255, 225, 0]));
+    byte[] reference = external ? Box("url ", Word(0), "https://invalid.example/"u8.ToArray()) : Box("url ", Word(1));
+    byte[] timing = Box("stts", Word(0), Word(1), Word(30), Word(delta));
+    byte[] samples = Box("stbl", Box("stsd", Word(0), Word(1), video), timing,
+        Box("stsz", Word(0), Word(2), Word(30)), Box("stco", Word(0), Word(1), Word(offset)),
+        Box("stsc", Word(0), Word(1), Word(1), Word(30), Word(1)));
+    byte[] minf = Box("minf", Box("dinf", Box("dref", Word(0), Word(1), reference)), samples);
+    byte[] mdia = Box("mdia", Box("mdhd", new byte[12], Word(30000), Word(30000)),
+        Box("hdlr", new byte[8], "vide"u8.ToArray()), minf);
+    byte[] moov = Box("moov", Box("mvhd", new byte[12], Word(30000), Word(30000)), Box("trak", mdia));
+    return [.. ftyp, .. mdat, .. moov];
+
+    static byte[] Box(string type, params byte[][] pieces) => [
+        .. Word((uint)(8 + pieces.Sum(x => x.Length))),
+        .. System.Text.Encoding.ASCII.GetBytes(type),
+        .. pieces.SelectMany(x => x)
+    ];
+
+    static byte[] Word(uint value)
+    {
+        var bytes = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
+        return bytes;
+    }
 }
 
 sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : IWallpaperDesktop
