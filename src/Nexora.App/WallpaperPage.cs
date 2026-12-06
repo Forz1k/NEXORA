@@ -24,6 +24,8 @@ public partial class MainWindow
     private bool ExperimentalWallpaper => !safeMode && Application.Current is App { ExperimentalWallpaper: true };
     private int previewRevision;
     private int previewWidth, previewHeight;
+    private const string SpanTargetId = "@nexora-span";
+    private WallpaperTarget[] wallpaperActiveTargets = [];
     private bool importInProgress;
     private WallpaperLibrary WallLibrary => wallpaperLibrary ??= new(Path.Combine(store.DirectoryPath, "wallpapers"));
 
@@ -159,14 +161,21 @@ public partial class MainWindow
         string? selected = (WallpaperTargetList.SelectedItem as WallpaperTarget)?.Id;
         try
         {
-            var active = WallpaperTargetReader.Active();
-            var options = new[] { new WallpaperTarget("", 0, 0, 0, 0, "Как в исходном PNG") }.Concat(active).ToArray();
+            wallpaperActiveTargets = WallpaperTargetReader.Active();
+            var options = new[] { new WallpaperTarget("", 0, 0, 0, 0, "Как в исходном PNG") }.Concat(wallpaperActiveTargets).ToList();
+            var span = WallpaperPreviewLayout.Span(wallpaperActiveTargets.Select(t => new PlaybackBounds(t.X, t.Y, t.X + t.Width, t.Y + t.Height)).ToArray());
+            if (span is { } area)
+            {
+                options.Add(new(SpanTargetId, area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top,
+                    $"Все экраны · {area.Right - area.Left} × {area.Bottom - area.Top} · макет"));
+            }
             WallpaperTargetList.ItemsSource = options;
             WallpaperTargetList.SelectedItem = options.FirstOrDefault(e => e.Id == selected) ?? options[0];
-            WallpaperTargetNotice.Text = active.Length == 0 ? "Размеры экранов Windows недоступны." : "";
+            WallpaperTargetNotice.Text = wallpaperActiveTargets.Length == 0 ? "Размеры экранов Windows недоступны." : "";
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is InvalidCastException)
         {
+            wallpaperActiveTargets = [];
             WallpaperTargetList.ItemsSource = new[] { new WallpaperTarget("", 0, 0, 0, 0, "Как в исходном PNG") };
             WallpaperTargetList.SelectedIndex = 0;
             WallpaperTargetNotice.Text = "Не удалось получить размеры экранов. Исходный предпросмотр доступен.";
@@ -197,6 +206,27 @@ public partial class MainWindow
         var size = WallpaperPreviewLayout.FitFrame(sourceWidth, sourceHeight, available, 250);
         WallpaperFrame.Width = Math.Max(1, size.Width);
         WallpaperFrame.Height = Math.Max(1, size.Height);
+        DrawWallpaperSpanBounds(target);
+    }
+
+    private void DrawWallpaperSpanBounds(WallpaperTarget? target)
+    {
+        if (WallpaperSpanLines is null) return;
+        WallpaperSpanLines.Children.Clear();
+        if (target is not { Id: SpanTargetId, Width: > 0, Height: > 0 }) return;
+        double sx = Math.Max(0, WallpaperFrame.Width - 2) / target.Width;
+        double sy = Math.Max(0, WallpaperFrame.Height - 2) / target.Height;
+        foreach (var monitor in wallpaperActiveTargets)
+        {
+            var border = new System.Windows.Shapes.Rectangle
+            {
+                Stroke = ResourceBrush("Accent"), StrokeThickness = 2,
+                Width = monitor.Width * sx, Height = monitor.Height * sy
+            };
+            Canvas.SetLeft(border, ((long)monitor.X - target.X) * sx);
+            Canvas.SetTop(border, ((long)monitor.Y - target.Y) * sy);
+            WallpaperSpanLines.Children.Add(border);
+        }
     }
 
     private void UpdateWallpaperActionButtons()
@@ -339,6 +369,12 @@ public partial class MainWindow
             UpdateWallpaperFrame();
             if (WallpaperPreview.Stretch != Stretch.UniformToFill || WallpaperFrame.Width >= WallpaperFrame.Height)
                 throw new InvalidOperationException("The selected target did not change the preview shape and fill mode.");
+            wallpaperActiveTargets = [portrait, new("fixture-landscape", -1920, 0, 1920, 1080, "Тестовый экран 2")];
+            WallpaperTargetList.ItemsSource = new[] { new WallpaperTarget(SpanTargetId, -1920, 0, 2820, 1600, "Тестовый макет") };
+            WallpaperTargetList.SelectedIndex = 0;
+            UpdateWallpaperFrame();
+            if (WallpaperSpanLines.Children.Count != 2 || WallpaperFrame.Width <= WallpaperFrame.Height || WallpaperApply.IsEnabled)
+                throw new InvalidOperationException("The span preview did not draw both test screen boundaries.");
         }
         finally
         {
