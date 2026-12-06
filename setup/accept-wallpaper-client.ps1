@@ -1,0 +1,176 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$InstallerPath,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha256,
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$DisposableMachine
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (!$DisposableMachine) { throw 'Use an isolated, disposable Windows 10 client and pass -DisposableMachine.' }
+if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Run this harness using Windows PowerShell 5.1.' }
+$os = Get-CimInstance Win32_OperatingSystem
+if ([int]$os.ProductType -ne 1 -or [int]$os.BuildNumber -ne 19045 -or
+    $env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or ![Environment]::UserInteractive) {
+    throw 'Windows 10 22H2 x64 with an interactive desktop is required.'
+}
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+if ([Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run as a standard, non-elevated user.'
+}
+$installer = (Resolve-Path -LiteralPath $InstallerPath).ProviderPath
+if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $ExpectedSha256) { throw 'Installer SHA-256 mismatch.' }
+$root = [IO.Path]::GetFullPath($OutputDirectory)
+if (Test-Path -LiteralPath $root) { throw 'Output directory must not already exist.' }
+$reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXORA-Desktop-PerUser_is1'
+$profilePath = Join-Path $env:LOCALAPPDATA 'NEXORA'
+$defaultInstall = Join-Path $env:LOCALAPPDATA 'Programs\NEXORA'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'NEXORA.lnk'
+$startup = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name NEXORA -ErrorAction SilentlyContinue
+if ((Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $profilePath) -or
+    (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $defaultInstall) -or
+    ($null -ne $startup) -or (Get-Process Nexora -ErrorAction SilentlyContinue)) {
+    throw 'A clean test account is required. Existing data was not touched.'
+}
+
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+New-Item -ItemType Directory -Path $root | Out-Null
+$fixtureDir = Join-Path $root 'fixtures'
+& (Join-Path $PSScriptRoot 'New-WallpaperFixtures.ps1') -OutputDirectory $fixtureDir
+$installDir = Join-Path $root 'installed'
+$exe = Join-Path $installDir 'Nexora.exe'
+$uninstall = Join-Path $installDir 'unins000.exe'
+$installLog = Join-Path $root 'install.log'
+$uninstallLog = Join-Path $root 'uninstall.log'
+$wallRoot = Join-Path $profilePath 'wallpapers'
+$app = $null
+$journal = Join-Path $root 'checks.log'
+
+function Wait-Until([string]$Label,[scriptblock]$Test,[int]$Seconds = 120) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $value = & $Test
+        if ($value) { return $value }
+        Start-Sleep -Milliseconds 400
+    } while ($clock.Elapsed.TotalSeconds -lt $Seconds)
+    throw "Timeout: $Label"
+}
+
+function Element($Scope,[string]$Id) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$Id)
+    $Scope.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+}
+function Do-Invoke($Element) {
+    $Element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+function Evidence([string]$Text) {
+    $Text | Add-Content -LiteralPath $journal -Encoding UTF8
+}
+function Run-Installer([string]$Path,[string]$Arguments) {
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+    try {
+        if (!$process.WaitForExit(180000)) { Stop-Process -Id $process.Id -Force; throw 'Installer timed out.' }
+        if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
+    } finally { $process.Dispose() }
+}
+
+# Invoke runs in a separate worker because a native open-file dialog can block the UIA provider.
+function Open-Fixture($Window,[int]$AppId,[string]$ButtonId,[string]$Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Synthetic input is missing.' }
+    $button = Wait-Until $ButtonId { Element $Window $ButtonId }
+    if (!$button.Current.IsEnabled) { throw "Disabled control: $ButtonId" }
+    $job = Start-Job -ScriptBlock {
+        param([int]$OwnerId,[string]$ControlId)
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+        $proc = Get-Process -Id $OwnerId -ErrorAction Stop
+        $owner = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+        $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$ControlId)
+        $control = $owner.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+        $control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    } -ArgumentList $AppId,$ButtonId
+    try {
+        $dialog = Wait-Until 'app-owned open file dialog' {
+            $desktop = [System.Windows.Automation.AutomationElement]::RootElement
+            $pidCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$AppId)
+            $desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$pidCondition) | Where-Object {
+                $_.Current.ClassName -eq '#32770' -and $_.Current.NativeWindowHandle -ne $Window.Current.NativeWindowHandle
+            } | Select-Object -First 1
+        }
+        $file = Wait-Until 'file dialog editable filename' { Element $dialog '1001' }
+        $file.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
+        Do-Invoke (Wait-Until 'app-owned file dialog open button' { Element $dialog '1' })
+        Wait-Job -Job $job -Timeout 120 | Out-Null
+        if ($job.State -ne 'Completed') { throw 'Native file dialog did not close.' }
+        Receive-Job -Job $job -ErrorAction Stop | Out-Null
+    } finally {
+        if ($job.State -eq 'Running') { Stop-Job -Job $job }
+        Remove-Job -Job $job -Force
+    }
+}
+try {
+    Run-Installer $installer "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installDir`" /LOG=`"$installLog`""
+    $app = Start-Process -FilePath $exe -PassThru
+    $window = Wait-Until 'installed application window' {
+        $app.Refresh()
+        if ($app.HasExited) { throw 'NEXORA exited before opening a window.' }
+        if ($app.MainWindowHandle -ne [IntPtr]::Zero) {
+            [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+        }
+    }
+    Do-Invoke (Wait-Until 'wallpaper shortcut' { Element $window 'WallpaperShortcut' })
+    $apply = Element $window 'WallpaperApply'
+    if ($apply -and !$apply.Current.IsOffscreen) { throw 'Experimental wallpaper controls were visible by default.' }
+    $png = Join-Path $fixtureDir 'landscape.png'
+    $pngSha = (Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash
+    Open-Fixture $window $app.Id 'WallpaperImport' $png
+    Wait-Until 'PNG local copy and preview' {
+        $dimensions = Element $window 'WallpaperDimensions'
+        if ((Test-Path -LiteralPath $wallRoot) -and $dimensions -and $dimensions.Current.Name -match '320\s*\xD7\s*180') {
+            $items = @(Get-ChildItem -LiteralPath $wallRoot -Filter '*.png' -ErrorAction Stop)
+            $items.Count -eq 1 -and (Get-FileHash -LiteralPath $items[0].FullName -Algorithm SHA256).Hash -eq $pngSha
+        }
+    } | Out-Null
+    Evidence 'PASS: actual UI accepted PNG, rendered native dimensions and made a byte-identical copy.'
+    Open-Fixture $window $app.Id 'WallpaperImport' (Join-Path $fixtureDir 'invalid.png')
+    Wait-Until 'invalid PNG rejection' {
+        $status = Element $window 'WallpaperStatus'
+        # Match the advertised format token without requiring a Cyrillic source-file encoding.
+        $status -and $status.Current.Name -match 'PNG' -and $status.Current.Name -notmatch '320'
+    } | Out-Null
+    if (@(Get-ChildItem -LiteralPath $wallRoot -Filter '*.png').Count -ne 1 -or
+        (Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash -ne $pngSha) {
+        throw 'Import modified the source or stored invalid media.'
+    }
+    Evidence 'PASS: damaged PNG was not added and original stayed identical.'
+
+    Open-Fixture $window $app.Id 'GifChoose' (Join-Path $fixtureDir 'two-frames.gif')
+    $play = Wait-Until 'GIF decoded and play button ready' {
+        $control = Element $window 'GifPlay'
+        if ($control -and $control.Current.IsEnabled) { $control }
+    }
+    $window.SetFocus()
+    Do-Invoke $play
+    $pause = Wait-Until 'GIF playing' {
+        $control = Element $window 'GifPause'
+        if ($control -and $control.Current.IsEnabled) { $control }
+    }
+    Do-Invoke $pause
+    Wait-Until 'GIF paused' {
+        $control = Element $window 'GifPause'
+        $control -and !$control.Current.IsEnabled
+    } | Out-Null
+    Evidence 'PASS: generated GIF was decoded through the real file picker and played/paused.'
+} finally {
+    if ($null -ne $app) {
+        if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; [void]$app.WaitForExit(10000) }
+        $app.Dispose()
+    }
+    if (Test-Path -LiteralPath $uninstall -PathType Leaf) {
+        Run-Installer $uninstall "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""
+    }
+}
+Wait-Until 'clean application uninstall' {
+    !(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $reg) -and !(Test-Path -LiteralPath $shortcut)
+} 30 | Out-Null
+[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();checks=@(Get-Content -LiteralPath $journal)} |
+    ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'result.json') -Encoding UTF8
