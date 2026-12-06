@@ -432,6 +432,25 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => new WallpaperBatchTransaction(native, store).Apply(targets));
         Check(native.Writes.Count == 0 && store.Read() is null, "A failed baseline changed the desktop or left a staged marker.");
     }),
+    ("Multi-screen explicit recovery writes only the freshly acknowledged display", dir =>
+    {
+        var (native, store, targets) = BatchFixture(dir);
+        var operation = new WallpaperBatchTransaction(native, store);
+        Check(operation.Apply(targets) == WallpaperBatchStatus.Applied, "Setup did not apply.");
+        string one = Path.Combine(dir, "manual-first.png"), two = Path.Combine(dir, "manual-second.png");
+        File.WriteAllBytes(one, MakePng(red: 87));
+        File.WriteAllBytes(two, MakePng(red: 88));
+        native.States["screen-A"] = new("screen-A", one, true);
+        var stale = native.States["screen-A"];
+        native.States["screen-A"] = new("screen-A", two, true);
+        string? otherDisplay = native.Read("screen-B")?.Path;
+        Check(operation.RestoreConfirmedDisplay(stale) == WallpaperOperation.Stale && native.Writes.Count == 2,
+            "An old confirmation overwrote a newer wallpaper.");
+        Check(operation.RestoreConfirmedDisplay(native.States["screen-A"]) == WallpaperOperation.Restored &&
+            native.States["screen-A"].Path == targets[0].Existing.Path && native.Read("screen-B")?.Path == otherDisplay &&
+            store.Read() is not null, "Manual recovery affected another display or discarded its snapshot.");
+        Check(operation.RestoreAvailable() == new WallpaperBatchRecovery(1, 0), "Remaining snapshot could not finish normally.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
