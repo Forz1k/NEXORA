@@ -108,6 +108,18 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
+                            <TextBlock Text="План для экранов" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperPlanSummary" Margin="0,6,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="WallpaperPlanAssign" Content="Запомнить для экрана" Click="AssignWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperPlanClear" Content="Убрать назначение" Click="ClearWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperPlanDetached" Content="Очистить отключённые" Click="ClearDetachedWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="WallpaperPlanStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
                             <TextBlock Text="Когда показывать анимацию" FontSize="18" FontWeight="SemiBold"/>
                             <CheckBox x:Name="MotionUseWindow" Content="Ограничить время предпросмотра" Margin="0,8,0,8"/>
                             <WrapPanel Margin="0,0,0,8">
