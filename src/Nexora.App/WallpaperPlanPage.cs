@@ -30,9 +30,9 @@ public partial class MainWindow
             WallpaperPlanStatus.Text = detached == 0 ? "Это сохранённый план. Он не меняет обои Windows." :
                 $"Назначений на отключённых экранах: {detached}. Они останутся в плане до явного удаления.";
             var target = safeMode ? null : SelectedPlanDisplay;
-            WallpaperPlanAssign.IsEnabled = target is not null && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
-            WallpaperPlanClear.IsEnabled = target is not null && cachedPlan.Any(a => a.DisplayId == target.Id);
-            WallpaperPlanDetached.IsEnabled = !safeMode && wallpaperActiveTargets.Length > 0 && detached > 0;
+            WallpaperPlanAssign.IsEnabled = target is not null && !batchBusy && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
+            WallpaperPlanClear.IsEnabled = target is not null && !batchBusy && cachedPlan.Any(a => a.DisplayId == target.Id);
+            WallpaperPlanDetached.IsEnabled = !safeMode && !batchBusy && wallpaperActiveTargets.Length > 0 && detached > 0;
             if (WallpaperList.SelectedItem is WallpaperEntry entry && cachedPlan.Any(a => a.FileName == entry.FileName))
                 WallpaperRemove.IsEnabled = false;
         }
@@ -63,20 +63,20 @@ public partial class MainWindow
 
     private void AssignWallpaperPlan(object sender, RoutedEventArgs e)
     {
-        if (safeMode || planUnavailable || importInProgress || SelectedPlanDisplay is not { } target ||
+        if (safeMode || batchBusy || planUnavailable || importInProgress || SelectedPlanDisplay is not { } target ||
             WallpaperList.SelectedItem is not WallpaperEntry entry) return;
         EditWallpaperPlan(() => { _ = WallLibrary.Read(entry); PlanStore.Set(target.Id, entry.FileName); });
     }
 
     private void ClearWallpaperPlan(object sender, RoutedEventArgs e)
     {
-        if (safeMode || planUnavailable || SelectedPlanDisplay is not { } target) return;
+        if (safeMode || batchBusy || planUnavailable || SelectedPlanDisplay is not { } target) return;
         EditWallpaperPlan(() => PlanStore.Set(target.Id, null));
     }
 
     private void ClearDetachedWallpaperPlan(object sender, RoutedEventArgs e)
     {
-        if (safeMode || planUnavailable || wallpaperActiveTargets.Length == 0) return;
+        if (safeMode || batchBusy || planUnavailable || wallpaperActiveTargets.Length == 0) return;
         if (MessageBox.Show(this, "Удалить из плана назначения для отключённых экранов? Копии изображений останутся.",
                 "План обоев", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         EditWallpaperPlan(() => PlanStore.RemoveDetached(wallpaperActiveTargets.Select(t => t.Id).ToArray()));
