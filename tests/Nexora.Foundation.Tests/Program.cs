@@ -315,6 +315,26 @@ var tests = new (string Name, Action<string> Run)[]
         Check(WallpaperPreviewLayout.Span([a]) is null && WallpaperPreviewLayout.Span([a,default]) is null, "Invalid devices produced a span.");
         Check(WallpaperPreviewLayout.Span([new(int.MinValue,0,0,9),new(0,0,int.MaxValue,9)]) is null, "Span overflow was not rejected.");
     }),
+    ("Playback hours persist separately and can be disabled", dir =>
+    {
+        var store = new PlaybackWindowStore(dir);
+        Check(store.Load() is null, "A fresh profile should have no schedule.");
+        var overnight = new PlaybackWindow(new TimeOnly(22, 0), new TimeOnly(7, 0));
+        store.Save(overnight);
+        Check(new PlaybackWindowStore(dir).Load() == overnight, "Overnight rule was not preserved.");
+        store.Save(null);
+        Check(new PlaybackWindowStore(dir).Load() is null, "Disabled rule became active again.");
+    }),
+    ("Playback hours do not overwrite a future rule file", dir =>
+    {
+        string path = Path.Combine(dir, "preview-hours.json");
+        const string future = """{"Schema":999,"Enabled":true,"StartMinute":60,"EndMinute":500}""";
+        File.WriteAllText(path, future);
+        var store = new PlaybackWindowStore(dir);
+        Throws<InvalidDataException>(() => store.Load());
+        Throws<InvalidDataException>(() => store.Save(null));
+        Check(File.ReadAllText(path) == future, "Future playback schedule was overwritten.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
