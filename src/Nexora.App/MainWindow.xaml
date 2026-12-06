@@ -97,7 +97,10 @@
                             <Grid x:Name="WallpaperFrameArea" SizeChanged="ResizeWallpaperFrame">
                                 <Border x:Name="WallpaperFrame" HorizontalAlignment="Center" ClipToBounds="True" CornerRadius="8"
                                         Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Height="140">
-                                    <Image x:Name="WallpaperPreview" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
+                                    <Grid ClipToBounds="True">
+                                        <Image x:Name="WallpaperPreview" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
+                                        <Canvas x:Name="WallpaperSpanLines" IsHitTestVisible="False" ClipToBounds="True"/>
+                                    </Grid>
                                 </Border>
                             </Grid>
                             <TextBlock Text="Предпросмотр не меняет обои Windows. Копии изображений остаются на этом компьютере." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
