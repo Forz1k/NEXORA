@@ -3,9 +3,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -36,6 +38,14 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        MinWidth = 440;
+        MinHeight = 300;
+        var wrapped = new Style(typeof(TextBlock));
+        wrapped.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
+        MainContent.Resources[typeof(TextBlock)] = wrapped;
+        StartupCheck.Content = new TextBlock { Text = (string)StartupCheck.Content, TextWrapping = TextWrapping.Wrap };
+        Loaded += (_, _) => FitToWorkArea(center: true);
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
@@ -63,8 +73,9 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        Sidebar.Width = ActualWidth >= 900 ? 218 : 166;
-        double gutter = ActualWidth >= 900 ? 28 : 16;
+        Sidebar.Width = ActualWidth >= 900 ? 218 : ActualWidth >= 600 ? 166 : 136;
+        Sidebar.Padding = new Thickness(ActualWidth >= 600 ? 18 : 10);
+        double gutter = ActualWidth >= 900 ? 28 : ActualWidth >= 600 ? 16 : 10;
         MainContent.Margin = new Thickness(gutter, 25, gutter, 12);
     }
 
@@ -72,6 +83,7 @@ public partial class MainWindow : Window
     {
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        FitToWorkArea(center: false);
         Activate();
     }
 
@@ -91,7 +103,55 @@ public partial class MainWindow : Window
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
     }
 
-    private void SystemDisplaysChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke((Action)RefreshMonitors);
+    private void SystemDisplaysChanged(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+
+    private void FitToWorkArea(bool center)
+    {
+        if (WindowState != WindowState.Normal) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || !GetWindowRect(handle, out var current)) return;
+        // The native HWND rectangle and the per-monitor work area both use pixels.
+        // Mixing WPF logical coordinates with the OS work area misplaces scaled windows.
+        var area = Forms.Screen.FromHandle(handle).WorkingArea;
+        if (area.Width <= 0 || area.Height <= 0) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        MinWidth = Math.Min(440, Math.Floor(area.Width / dpi.DpiScaleX));
+        MinHeight = Math.Min(300, Math.Floor(area.Height / dpi.DpiScaleY));
+        int width = Math.Clamp(current.Right - current.Left, 1, area.Width);
+        int height = Math.Clamp(current.Bottom - current.Top, 1, area.Height);
+        int left = center ? area.Left + (area.Width - width) / 2 : Math.Clamp(current.Left, area.Left, area.Right - width);
+        int top = center ? area.Top + (area.Height - height) / 2 : Math.Clamp(current.Top, area.Top, area.Bottom - height);
+        if (left != current.Left || top != current.Top || width != current.Right - current.Left || height != current.Bottom - current.Top)
+        {
+            const uint noZOrderOrActivation = 0x0004 | 0x0010 | 0x0200;
+            if (!SetWindowPos(handle, IntPtr.Zero, left, top, width, height, noZOrderOrActivation))
+                log.Write("window_work_area_fit_failed");
+        }
+    }
+
+    private bool IsWithinWorkArea()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || !GetWindowRect(handle, out var current)) return false;
+        var area = Forms.Screen.FromHandle(handle).WorkingArea;
+        return current.Left >= area.Left && current.Top >= area.Top &&
+            current.Right <= area.Right && current.Bottom <= area.Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr handle, out WindowRect rect);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
 
@@ -290,6 +350,8 @@ public partial class MainWindow : Window
         if (!IsLoaded || ActualWidth < MinWidth || string.IsNullOrEmpty(PageSubtitle.Text) ||
             MonitorList.Children.Count != Forms.Screen.AllScreens.Length)
             throw new InvalidOperationException("Dashboard did not initialize.");
+        if (!IsWithinWorkArea())
+            throw new InvalidOperationException("The startup window exceeded the monitor work area.");
         var dpi = VisualTreeHelper.GetDpi(this);
         var rendering = new RenderTargetBitmap(
             (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
