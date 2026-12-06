@@ -171,14 +171,19 @@ public partial class MainWindow : Window
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool wallpaper = ReferenceEquals(sender, WallpaperNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        DiagnosticsPage.Visibility = !overview && !looks && !wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperPage.Visibility = wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : wallpaper ? "Библиотека обоев" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : wallpaper ? "Подбери изображение и посмотри, как оно выглядит." :
+            "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : wallpaper ? WallpaperPage : DiagnosticsPage;
+        PageScroll.ScrollToTop();
+        if (wallpaper) ReloadWallpapers();
+        else if (!overview && !looks) ReadDiagnostics();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -383,5 +388,6 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
+        SmokeWallpaper(store.DirectoryPath);
     }
 }
