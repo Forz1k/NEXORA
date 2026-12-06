@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        InitializeGifPreview();
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
@@ -181,6 +182,7 @@ public partial class MainWindow : Window
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
         DiagnosticsPage.Visibility = !overview && !looks && !wallpaper ? Visibility.Visible : Visibility.Collapsed;
         WallpaperPage.Visibility = wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        if (!wallpaper) ClearGif();
         PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : wallpaper ? "Библиотека обоев" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
             "Выбери тему и акцент NEXORA." : wallpaper ? "Подбери изображение и посмотри, как оно выглядит." :
@@ -398,5 +400,6 @@ public partial class MainWindow : Window
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
         SmokeWallpaper(store.DirectoryPath);
+        SmokeGif();
     }
 }
