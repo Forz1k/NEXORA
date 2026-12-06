@@ -2,7 +2,7 @@
 
 ## Unreleased — Wallpaper library (0.2 groundwork)
 - Added a local still-PNG library and preview with format, dimension and storage limits. Import makes a separate copy; duplicates are reused and removing a copy leaves the original intact.
-- Added read-only screen discovery for per-display preview, with fit and fill modes. No desktop settings are written.
+- Added read-only screen discovery for per-display and multi-screen span preview, with fit/fill and screen outlines. No desktop settings are written.
 - Added an opt-in experimental static wallpaper apply/restore path for one local display. It records an independent rollback image before requesting the change, refuses unsupported Windows backgrounds, and will not replace an externally changed background during recovery.
 - Added local GIF preview with explicit play/pause, bounded decoded frame memory and a delay floor under 30 FPS. Hiding or leaving the page clears the preview. GIF is not installed as wallpaper.
 - Added an experimental local MP4 preview entry point for bounded, self-contained silent H.264. Container and offsets are checked before the Windows decoder opens a private temporary copy. Native decoder acceptance is still required.
