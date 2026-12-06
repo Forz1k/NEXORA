@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         InitializeGifPreview();
         InitializeVideoPreview();
+        InitializePlaybackGuard();
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
