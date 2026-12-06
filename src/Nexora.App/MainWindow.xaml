@@ -21,6 +21,7 @@
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WallpaperNav" GroupName="Screens" Visibility="Collapsed" Focusable="False" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -29,7 +30,7 @@
                 <Grid/>
             </DockPanel>
         </Border>
-        <ScrollViewer Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="PageScroll" Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="MainContent" Margin="28,25,28,12">
                 <TextBlock Text="ПЕРСОНАЛИЗАЦИЯ WINDOWS" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/>
                 <TextBlock x:Name="PageTitle" Text="Рабочий стол" FontSize="36" FontWeight="SemiBold" Margin="0,4,0,5"/>
@@ -59,7 +60,33 @@
                             <WrapPanel>
                                 <Button Content="Настроить оформление" Style="{StaticResource Primary}" Click="OpenLooks" Margin="0,0,8,8"/>
                                 <Button Content="Обновить экраны" Click="RefreshDisplays" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperShortcut" Content="Библиотека обоев" Click="OpenWallpapers" Margin="0,0,8,8"/>
                             </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="WallpaperPage" Visibility="Collapsed">
+                    <WrapPanel Margin="0,0,0,12">
+                        <Button x:Name="WallpaperBack" Content="К обзору" Click="CloseWallpapers" Margin="0,0,8,8"/>
+                        <Button x:Name="WallpaperImport" Content="Добавить PNG" Click="ImportWallpaper" Margin="0,0,8,8"/>
+                        <Button x:Name="WallpaperRemove" Content="Убрать копию" Click="RemoveWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                    </WrapPanel>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Мои изображения" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
+                            <ListBox x:Name="WallpaperList" MaxHeight="180" DisplayMemberPath="Title"
+                                     AutomationProperties.Name="Локальные изображения PNG"
+                                     Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}"
+                                     BorderBrush="{DynamicResource Divider}" SelectionChanged="PreviewWallpaper"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperDimensions" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
+                            <Image x:Name="WallpaperPreview" MaxHeight="280" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
+                            <TextBlock Text="Копии хранятся на этом компьютере. NEXORA пока не меняет обои Windows." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
