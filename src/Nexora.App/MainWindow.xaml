@@ -85,7 +85,21 @@
                         <StackPanel>
                             <TextBlock Text="Предпросмотр" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="WallpaperDimensions" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
-                            <Image x:Name="WallpaperPreview" MaxHeight="280" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
+                            <TextBlock Text="Экран для предпросмотра" Margin="0,6,0,3"/>
+                            <ComboBox x:Name="WallpaperTargetList" DisplayMemberPath="Label" AutomationProperties.Name="Экран для предпросмотра"
+                                      SelectionChanged="ChangeWallpaperFrame" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="WallpaperTargetNotice" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                            <ComboBox x:Name="WallpaperMode" SelectedIndex="0" AutomationProperties.Name="Способ размещения"
+                                      SelectionChanged="ChangeWallpaperFrame" Margin="0,0,0,12">
+                                <ComboBoxItem Content="Вписать целиком"/>
+                                <ComboBoxItem Content="Заполнить с обрезкой"/>
+                            </ComboBox>
+                            <Grid x:Name="WallpaperFrameArea" SizeChanged="ResizeWallpaperFrame">
+                                <Border x:Name="WallpaperFrame" HorizontalAlignment="Center" ClipToBounds="True" CornerRadius="8"
+                                        Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Height="140">
+                                    <Image x:Name="WallpaperPreview" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
+                                </Border>
+                            </Grid>
                             <TextBlock Text="Копии хранятся на этом компьютере. NEXORA пока не меняет обои Windows." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
