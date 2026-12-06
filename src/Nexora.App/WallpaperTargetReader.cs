@@ -9,24 +9,27 @@ namespace Nexora.App;
 internal sealed record WallpaperTarget(string Id, int X, int Y, int Width, int Height, string Label);
 
 /// <summary>Target discovery and explicitly requested static wallpaper on one local display.</summary>
-internal sealed class WallpaperTargetReader : IWallpaperDesktop
+internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallpaperBatchDesktop
 {
     internal static WallpaperTarget[] Active() => WithDesktop(ListActive);
+
+    public string[] ActiveDisplayIds() => Active().Select(t => t.Id).ToArray();
 
     public DesktopWallpaperState? Read(string displayId) => WithDesktop(service => ReadState(service, displayId));
 
     public void Set(string displayId, string localPath) => WithDesktop(service =>
     {
         if (ReadState(service, displayId) is not { IsRestorable: true })
-            throw new InvalidOperationException("The selected single-display wallpaper is no longer supported.");
+            throw new InvalidOperationException("The selected wallpaper target is no longer supported.");
         Marshal.ThrowExceptionForHR(service.SetWallpaper(displayId, localPath));
         return true;
     });
 
-    private static DesktopWallpaperState? ReadState(IDesktopWallpaper service, string id)
+    private DesktopWallpaperState? ReadState(IDesktopWallpaper service, string id)
     {
         var active = ListActive(service);
-        if (active.Length != 1 || active[0].Id != id || System.Windows.Forms.SystemInformation.TerminalServerSession)
+        if ((!allowMultiple && active.Length != 1) || active.Length > 8 || !active.Any(t => t.Id == id) ||
+            System.Windows.Forms.SystemInformation.TerminalServerSession)
             return null;
         Marshal.ThrowExceptionForHR(service.GetPosition(out int position));
         Marshal.ThrowExceptionForHR(service.GetStatus(out uint status));
