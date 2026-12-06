@@ -109,7 +109,12 @@ public partial class MainWindow : Window
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() =>
+        {
+            FitToWorkArea(center: false);
+            RefreshMonitors();
+            if (WallpaperPage.Visibility == Visibility.Visible) RefreshWallpaperTargets();
+        }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -182,7 +187,11 @@ public partial class MainWindow : Window
             "Состояние и локальные данные приложения.";
         var active = overview ? OverviewPage : looks ? LooksPage : wallpaper ? WallpaperPage : DiagnosticsPage;
         PageScroll.ScrollToTop();
-        if (wallpaper) ReloadWallpapers();
+        if (wallpaper)
+        {
+            ReloadWallpapers();
+            RefreshWallpaperTargets();
+        }
         else if (!overview && !looks) ReadDiagnostics();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
