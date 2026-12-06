@@ -40,12 +40,14 @@ jobs:
             throw 'Inno Setup 6 compiler was not found on the runner image.'
           }
 
-      - name: Parse Windows 10 acceptance script
+      - name: Parse Windows 10 acceptance scripts
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/accept-win10.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { $errors | Out-Host; throw 'Windows 10 acceptance script did not parse.' }
+          foreach ($script in @('setup/accept-win10.ps1','setup/accept-wallpaper-client.ps1','setup/New-WallpaperFixtures.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { $errors | Out-Host; throw "Acceptance script did not parse: $script" }
+          }
 
       - name: Generate local wallpaper fixtures
         run: |
