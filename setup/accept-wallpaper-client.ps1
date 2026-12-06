@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][string]$InstallerPath,
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha256,
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$SyntheticMp4Path,
+    [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedMp4Sha256,
     [switch]$DisposableMachine
 )
 Set-StrictMode -Version Latest
@@ -20,6 +22,17 @@ if ([Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Pri
 }
 $installer = (Resolve-Path -LiteralPath $InstallerPath).ProviderPath
 if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $ExpectedSha256) { throw 'Installer SHA-256 mismatch.' }
+$video = $null
+if ([bool]$SyntheticMp4Path -xor [bool]$ExpectedMp4Sha256) {
+    throw 'Pass both the local synthetic H.264 path and its trusted SHA-256, or neither.'
+}
+if ($SyntheticMp4Path) {
+    $video = (Resolve-Path -LiteralPath $SyntheticMp4Path).ProviderPath
+    if (!(Test-Path -LiteralPath $video -PathType Leaf) -or [IO.Path]::GetExtension($video) -ne '.mp4' -or
+        (Get-FileHash -LiteralPath $video -Algorithm SHA256).Hash -ne $ExpectedMp4Sha256) {
+        throw 'The local synthetic MP4 does not match the expected file and SHA-256.'
+    }
+}
 $root = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $root) { throw 'Output directory must not already exist.' }
 $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXORA-Desktop-PerUser_is1'
@@ -43,6 +56,8 @@ $uninstall = Join-Path $installDir 'unins000.exe'
 $installLog = Join-Path $root 'install.log'
 $uninstallLog = Join-Path $root 'uninstall.log'
 $wallRoot = Join-Path $profilePath 'wallpapers'
+$cache = Join-Path $profilePath 'mp4-preview-cache'
+$videoVerified = $false
 $app = $null
 $journal = Join-Path $root 'checks.log'
 
@@ -160,6 +175,46 @@ try {
         $control -and !$control.Current.IsEnabled
     } | Out-Null
     Evidence 'PASS: generated GIF was decoded through the real file picker and played/paused.'
+
+    if ($video) {
+        Open-Fixture $window $app.Id 'VideoChoose' $video
+        Wait-Until 'verified MP4 copied and ready' {
+            $control = Element $window 'VideoPlay'
+            if (!$control -or !$control.Current.IsEnabled -or !(Test-Path -LiteralPath $cache)) { return }
+            $copies = @(Get-ChildItem -LiteralPath $cache -File -Filter 'preview-*.mp4')
+            if ($copies.Count -ne 1) { return }
+            if ((Get-FileHash -LiteralPath $copies[0].FullName -Algorithm SHA256).Hash -ne $ExpectedMp4Sha256) {
+                throw 'NEXORA copied different MP4 bytes.'
+            }
+            $control
+        } | Out-Null
+        $window.SetFocus()
+        Do-Invoke (Element $window 'VideoPlay')
+        Wait-Until 'Windows decoder announced the expected native video dimensions' {
+            $status = Element $window 'VideoStatus'
+            $status -and $status.Current.Name -match '320\s*\xD7\s*180'
+        } 30 | Out-Null
+        Wait-Until 'MP4 reached its end through the native player' {
+            $playAgain = Element $window 'VideoPlay'
+            $pauseVideo = Element $window 'VideoPause'
+            $playAgain -and $playAgain.Current.IsEnabled -and $pauseVideo -and !$pauseVideo.Current.IsEnabled
+        } 30 | Out-Null
+        if ((Get-FileHash -LiteralPath $video -Algorithm SHA256).Hash -ne $ExpectedMp4Sha256) {
+            throw 'The original MP4 changed.'
+        }
+        $home = Wait-Until 'overview tab' { Element $window 'HomeNav' }
+        $home.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Wait-Until 'temporary MP4 removed when leaving the library' {
+            !(Test-Path -LiteralPath $cache) -or @(Get-ChildItem -LiteralPath $cache -File -Filter 'preview-*.mp4').Count -eq 0
+        } 30 | Out-Null
+        $videoVerified = $true
+        Evidence 'PASS: native Windows decoder reported 320x180 and reached end; source unchanged and preview copy removed.'
+    } else {
+        Evidence 'SKIP: no verified synthetic H.264 fixture supplied; native MP4 decoding not tested.'
+    }
+} catch {
+    Evidence ("FAIL: " + $_.Exception.Message)
+    throw
 } finally {
     if ($null -ne $app) {
         if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; [void]$app.WaitForExit(10000) }
@@ -172,5 +227,5 @@ try {
 Wait-Until 'clean application uninstall' {
     !(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $reg) -and !(Test-Path -LiteralPath $shortcut)
 } 30 | Out-Null
-[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();checks=@(Get-Content -LiteralPath $journal)} |
+[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();nativeMp4Decoded=$videoVerified;checks=@(Get-Content -LiteralPath $journal)} |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'result.json') -Encoding UTF8
