@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Wallpaper library (0.2 groundwork)
+## Unreleased — Wallpaper 0.2.0 candidate
 - Added a local still-PNG library and preview with format, dimension and storage limits. Import makes a separate copy; duplicates are reused and removing a copy leaves the original intact.
 - Added read-only screen discovery for per-display and multi-screen span preview, with fit/fill and screen outlines. No desktop settings are written.
 - Added an opt-in experimental static wallpaper apply/restore path for one local display. It records an independent rollback image before requesting the change, refuses unsupported Windows backgrounds, and will not replace an externally changed background during recovery.
