@@ -158,7 +158,7 @@ public partial class MainWindow
     }
 
     private static bool IsWallpaperError(Exception ex) =>
-        ex is IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException or
+        ex is InvalidDataException or IOException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException or
             InvalidOperationException or System.Runtime.InteropServices.COMException;
 
     private void SmokeWallpaper(string directory)
