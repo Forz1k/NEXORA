@@ -72,3 +72,10 @@ Structural fixtures exercise the silent AVC preflight, local sample offsets, dat
 
 ### Playback guard
 Test an overnight preview window, invalid or equal times, transition past the end while playing, and a foreground borderless fullscreen test window. It must pause without capturing any app titles or automatically resuming. This rule controls the preview for this app session only.
+
+### Synthetic inputs for the next Windows 10 run
+On a disposable Windows machine generate images without any personal media or downloads:
+
+    powershell -NoProfile -File ./setup/New-WallpaperFixtures.ps1 -OutputDirectory C:\QA\NexoraFixtures
+
+The destination must not exist. The script creates landscape and portrait PNGs, a two-frame GIF, a deliberately invalid PNG and a SHA-256 manifest. Supplying `-FfmpegPath` with a verified local executable optionally adds a silent H.264 test clip. It never installs or downloads a codec. These fixtures are also produced in private CI (without FFmpeg) for use in the client lab; a fixture file alone is not proof of playback.
