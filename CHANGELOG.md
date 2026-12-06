@@ -6,7 +6,8 @@
 - Added an opt-in experimental static wallpaper apply/restore path for one local display. It records an independent rollback image before requesting the change, refuses unsupported Windows backgrounds, and will not replace an externally changed background during recovery.
 - Added local GIF preview with explicit play/pause, bounded decoded frame memory and a delay floor under 30 FPS. Hiding or leaving the page clears the preview. GIF is not installed as wallpaper.
 - Added an experimental local MP4 preview entry point for bounded, self-contained silent H.264. Container and offsets are checked before the Windows decoder opens a private temporary copy. Native decoder acceptance is still required.
-- Video wallpaper, multiple-display application, span application, scheduling, HTML and background playback remain out of scope for this draft.
+- Preview playback pauses on focus loss or another fullscreen window; a session-only clock window can constrain explicit play, including overnight ranges. It never autoplays.
+- Video wallpaper, multiple-display application, span application, persistent scheduling, HTML and background playback remain out of scope for this draft.
 
 ## Unreleased — Foundation 0.1.0
 - Prioritize Windows 10 22H2 x64 (19045); verify a clean client in addition to Windows Server CI. Add an unattended, hash-checked client smoke and baseline measurement script.
