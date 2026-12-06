@@ -11,6 +11,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private bool batchPending, batchBusy, batchUnavailable;
+    private string[] batchDisplays = [];
     private WallpaperBatchStore WallBatch => new(Path.Combine(store.DirectoryPath, "wallpaper-batch"));
 
     private void ReadBatchState()
@@ -18,19 +19,22 @@ public partial class MainWindow
         if (safeMode) return;
         try
         {
-            batchPending = WallBatch.Read() is not null;
+            var pending = WallBatch.Read();
+            batchPending = pending is not null;
+            batchDisplays = pending?.Displays ?? [];
             batchUnavailable = false;
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
         {
             batchPending = false;
+            batchDisplays = [];
             batchUnavailable = true;
         }
     }
 
     private void UpdateBatchControls()
     {
-        if (WallpaperApplyPlan is null || WallpaperRestorePlan is null || WallpaperBatchMessage is null) return;
+        if (WallpaperApplyPlan is null || WallpaperRestorePlan is null || WallpaperRestorePlanDisplay is null || WallpaperBatchMessage is null) return;
         bool full = wallpaperActiveTargets.Length is >= 2 and <= 8 && wallpaperActiveTargets.All(t => cachedPlan.Any(p => p.DisplayId == t.Id));
         WallpaperApplyPlan.Visibility = ExperimentalWallpaper ? Visibility.Visible : Visibility.Collapsed;
         WallpaperRestorePlan.Visibility = batchPending ? Visibility.Visible : Visibility.Collapsed;
@@ -38,6 +42,9 @@ public partial class MainWindow
             !undoPending && !undoProblem && !planUnavailable && !importInProgress;
         WallpaperApplyPlan.IsEnabled &= !batchPending;
         WallpaperRestorePlan.IsEnabled = !safeMode && batchPending && !batchBusy;
+        bool selectedHasSnapshot = SelectedPlanDisplay is { } selected && batchDisplays.Contains(selected.Id, StringComparer.Ordinal);
+        WallpaperRestorePlanDisplay.Visibility = selectedHasSnapshot ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperRestorePlanDisplay.IsEnabled = WallpaperRestorePlan.IsEnabled && selectedHasSnapshot;
         WallpaperBatchMessage.Text = batchUnavailable ? "Не читается снимок нескольких экранов. Применение заблокировано." :
             batchBusy ? "Проверка и сохранение состояния экранов…" :
             batchPending ? "Снимки экранов сохранены. Можно начать безопасный возврат." :
@@ -119,6 +126,54 @@ public partial class MainWindow
         {
             log.Write("wallpaper_batch_restore_unconfirmed");
             message = "Не удалось подтвердить возврат. Непроверенные снимки не удалены.";
+        }
+        finally
+        {
+            batchBusy = false;
+            UpdateWallpaperActionButtons();
+        }
+        WallpaperBatchMessage.Text = message;
+    }
+
+    private async void RestoreWallpaperPlanDisplay(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || batchBusy || !WallpaperRestorePlanDisplay.IsEnabled || SelectedPlanDisplay is not { } target) return;
+        DesktopWallpaperState? current;
+        string message;
+        try
+        {
+            var native = new WallpaperTargetReader(allowMultiple: true);
+            current = native.Read(target.Id);
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is InvalidCastException)
+        {
+            WallpaperBatchMessage.Text = "Windows не подтвердила состояние выбранного экрана.";
+            return;
+        }
+        if (current is not { IsRestorable: true })
+        {
+            WallpaperBatchMessage.Text = "Этот экран отключён или не использует поддерживаемый статичный фон.";
+            return;
+        }
+        if (MessageBox.Show(this, $"Заменить текущий фон выбранного экрана («{target.Label}») его сохранённым снимком?",
+            "Ручной возврат одного экрана", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var acknowledged = current;
+        batchBusy = true;
+        UpdateWallpaperActionButtons();
+        try
+        {
+            var journal = WallBatch;
+            var result = await RunWallpaperSta(() => new WallpaperBatchTransaction(
+                new WallpaperTargetReader(allowMultiple: true), journal).RestoreConfirmedDisplay(acknowledged));
+            message = result == WallpaperOperation.Restored ? "Фон выбранного экрана возвращён. Другие экраны не изменены." :
+                result == WallpaperOperation.Stale ? "Фон изменился после проверки. Копия оставлена, запись не выполнена." :
+                result == WallpaperOperation.NoBackup ? "У выбранного экрана нет незавершённого снимка." :
+                "Windows не подтвердила возврат этого экрана. Снимки не удалены.";
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException || ex is InvalidCastException)
+        {
+            message = "Не удалось подтвердить возврат выбранного экрана.";
+            log.Write("wallpaper_batch_manual_restore_unconfirmed");
         }
         finally
         {
