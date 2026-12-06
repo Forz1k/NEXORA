@@ -49,7 +49,8 @@ var
 begin
   UndoFile := ExpandConstant('{localappdata}\NEXORA\wallpaper-rollback\wallpaper-undo.json');
   Result := True;
-  if not FileExists(UndoFile) then
+  if not FileExists(UndoFile) and
+    not FileExists(ExpandConstant('{localappdata}\NEXORA\wallpaper-batch\batch-pending.json')) then
     Exit;
   if UninstallSilent then begin
     Log('Silent uninstall blocked: a wallpaper undo record is still pending.');
