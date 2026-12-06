@@ -90,6 +90,81 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<ArgumentException>(() => store.Save(new Preferences { Accent = "#XZY123" }));
         Check(!File.Exists(store.FilePath), "Validation happened after writing settings.");
     }),
+    ("Wallpaper imports a valid still PNG and never moves its source", dir =>
+    {
+        string source = Path.Combine(dir, "Закат.png");
+        byte[] bytes = MakePng();
+        File.WriteAllBytes(source, bytes);
+        var library = new WallpaperLibrary(Path.Combine(dir, "library"));
+        var image = WallpaperLibrary.ReadPng(source);
+        Check(image.Width == 1 && image.Height == 1, "PNG dimensions were not read.");
+        var entry = library.Add(source, image);
+        Check(entry.Title == "Закат" && library.List().Length == 1, "Library list is incorrect.");
+        Check(library.Read(entry).Bytes.SequenceEqual(bytes), "Stored copy changed.");
+        Check(library.Add("second name.png", image) == entry, "Duplicate bytes created another entry.");
+        library.Remove(entry);
+        Check(library.List().Length == 0 && File.ReadAllBytes(source).SequenceEqual(bytes), "Removing a copy changed the source.");
+    }),
+    ("Wallpaper rejects wrong signatures, corrupted CRC and data after IEND", dir =>
+    {
+        string source = Path.Combine(dir, "bad.png");
+        var bad = MakePng();
+        bad[0] = 0;
+        File.WriteAllBytes(source, bad);
+        Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
+        bad = MakePng();
+        bad[^1] ^= 0x80;
+        File.WriteAllBytes(source, bad);
+        Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
+        File.WriteAllBytes(source, [.. MakePng(), 1]);
+        Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
+    }),
+    ("Wallpaper rejects excessive dimensions and animated PNG before preview", dir =>
+    {
+        string source = Path.Combine(dir, "bad.png");
+        File.WriteAllBytes(source, MakePng(width: 8192, height: 8192));
+        Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
+        File.WriteAllBytes(source, MakePng(animated: true));
+        Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
+    }),
+    ("Wallpaper rejects oversize files and entry paths outside the library", dir =>
+    {
+        string source = Path.Combine(dir, "big.png");
+        using (var stream = File.Create(source)) stream.SetLength(WallpaperLibrary.MaxFileBytes + 1);
+        Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
+        var library = new WallpaperLibrary(Path.Combine(dir, "library"));
+        var outsider = new WallpaperEntry("../big.png", "Outsider", 1);
+        Throws<InvalidDataException>(() => library.Read(outsider));
+        Throws<InvalidDataException>(() => library.Remove(outsider));
+        Check(File.Exists(source), "Outside file was modified.");
+    }),
+    ("Wallpaper detects a valid PNG that has replaced a managed copy", dir =>
+    {
+        string source = Path.Combine(dir, "original.png");
+        string libraryPath = Path.Combine(dir, "library");
+        File.WriteAllBytes(source, MakePng());
+        var library = new WallpaperLibrary(libraryPath);
+        var entry = library.Add(source, WallpaperLibrary.ReadPng(source));
+        File.WriteAllBytes(Path.Combine(libraryPath, entry.FileName), MakePng(red: 42));
+        Throws<InvalidDataException>(() => library.Read(entry));
+        library.Remove(entry);
+        Check(File.Exists(source), "Original was removed.");
+    }),
+    ("Wallpaper enforces its file count and cleans partial imports", dir =>
+    {
+        string source = Path.Combine(dir, "image.png");
+        string root = Path.Combine(dir, "library");
+        var library = new WallpaperLibrary(root);
+        for (byte i = 0; i < WallpaperLibrary.MaxEntries; i++)
+        {
+            File.WriteAllBytes(source, MakePng(red: i));
+            library.Add(source, WallpaperLibrary.ReadPng(source));
+        }
+        Check(library.List().Length == WallpaperLibrary.MaxEntries, "Entry limit was not exercised.");
+        File.WriteAllBytes(source, MakePng(red: 254));
+        Throws<InvalidDataException>(() => library.Add(source, WallpaperLibrary.ReadPng(source)));
+        Check(!Directory.EnumerateFiles(root, "*.tmp").Any(), "Incomplete import left a temporary file.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
@@ -138,4 +213,41 @@ static void Throws<T>(Action action) where T : Exception
     try { action(); }
     catch (T) { return; }
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+static byte[] MakePng(int width = 1, int height = 1, bool animated = false, byte red = 73)
+{
+    using var file = new MemoryStream();
+    file.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+    var header = new byte[13];
+    System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header, width);
+    System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+    header[8] = 8;
+    header[9] = 6;
+    WritePngChunk(file, "IHDR"u8, header);
+    if (animated) WritePngChunk(file, "acTL"u8, [0, 0, 0, 2, 0, 0, 0, 0]);
+    using var compressed = new MemoryStream();
+    using (var deflate = new System.IO.Compression.ZLibStream(compressed, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+        deflate.Write([0, red, 81, 93, 255]);
+    WritePngChunk(file, "IDAT"u8, compressed.ToArray());
+    WritePngChunk(file, "IEND"u8, []);
+    return file.ToArray();
+}
+
+static void WritePngChunk(Stream stream, ReadOnlySpan<byte> kind, byte[] payload)
+{
+    Span<byte> word = stackalloc byte[4];
+    System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(word, payload.Length);
+    stream.Write(word);
+    stream.Write(kind);
+    stream.Write(payload);
+    uint check = uint.MaxValue;
+    foreach (byte value in kind.ToArray().Concat(payload))
+    {
+        check ^= value;
+        for (int bit = 0; bit < 8; bit++)
+            check = (check >> 1) ^ ((check & 1) == 1 ? 0xedb88320u : 0u);
+    }
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(word, ~check);
+    stream.Write(word);
 }
