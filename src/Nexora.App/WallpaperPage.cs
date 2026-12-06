@@ -65,7 +65,7 @@ public partial class MainWindow
 
     private async void ImportWallpaper(object sender, RoutedEventArgs e)
     {
-        if (safeMode || importInProgress) return;
+        if (safeMode || importInProgress || batchBusy) return;
         var dialog = new OpenFileDialog
         {
             Title = "Добавить локальное изображение",
@@ -141,7 +141,7 @@ public partial class MainWindow
 
     private void RemoveWallpaper(object sender, RoutedEventArgs e)
     {
-        if (safeMode || importInProgress || undoProblem || undoPending || planUnavailable ||
+        if (safeMode || importInProgress || undoProblem || undoPending || batchPending || batchBusy || batchUnavailable || planUnavailable ||
             WallpaperList.SelectedItem is not WallpaperEntry entry || cachedPlan.Any(a => a.FileName == entry.FileName)) return;
         if (MessageBox.Show(this, "Убрать копию из NEXORA? Исходный файл останется на месте.",
             "Библиотека обоев", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
@@ -244,16 +244,18 @@ public partial class MainWindow
             undoProblem = true;
             undoPending = false;
         }
+        ReadBatchState();
         bool oneDisplay = WallpaperTargetList.Items.Count == 2 && WallpaperTargetList.SelectedItem is WallpaperTarget { Width: > 0 };
         WallpaperSystemPanel.Visibility = ExperimentalWallpaper || undoPending || undoProblem ? Visibility.Visible : Visibility.Collapsed;
         WallpaperApply.IsEnabled = ExperimentalWallpaper && oneDisplay && !undoPending && !undoProblem &&
-            !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
-        WallpaperRestore.IsEnabled = !safeMode && undoPending && !undoProblem;
+            !batchPending && !batchBusy && !batchUnavailable && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
+        WallpaperRestore.IsEnabled = !safeMode && undoPending && !undoProblem && !batchBusy;
         WallpaperManualRestore.IsEnabled = WallpaperRestore.IsEnabled && offerManualWallpaperRecovery;
         WallpaperManualRestore.Visibility = WallpaperManualRestore.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         WallpaperRemove.IsEnabled = !safeMode && !importInProgress && !undoPending && !undoProblem &&
-            WallpaperList.SelectedItem is WallpaperEntry;
+            !batchPending && !batchBusy && !batchUnavailable && WallpaperList.SelectedItem is WallpaperEntry;
         UpdateWallpaperPlanControls();
+        UpdateBatchControls();
         WallpaperSystemStatus.Text = undoProblem ? "Сохранённое состояние не читается. Применение и удаление копий заблокированы." :
             undoPending ? "Сохранена копия для возврата. Сначала верни прежние обои." :
             "Доступно только для одного локального экрана со статичными обоями. Способ размещения Windows не изменится.";
@@ -375,7 +377,7 @@ public partial class MainWindow
     {
         WallpaperNav.IsChecked = true;
         if (WallpaperPage.Visibility != Visibility.Visible || WallpaperImport.IsEnabled || WallpaperApply.IsEnabled ||
-            WallpaperPlanAssign.IsEnabled || WallpaperPlanClear.IsEnabled)
+            WallpaperPlanAssign.IsEnabled || WallpaperPlanClear.IsEnabled || WallpaperApplyPlan.IsEnabled)
             throw new InvalidOperationException("The read-only wallpaper page did not initialize.");
 
         string fixture = Path.Combine(directory, "fixture-" + Guid.NewGuid().ToString("N") + ".png");
