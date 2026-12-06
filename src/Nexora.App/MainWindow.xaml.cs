@@ -44,7 +44,12 @@ public partial class MainWindow : Window
         wrapped.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
         MainContent.Resources[typeof(TextBlock)] = wrapped;
         StartupCheck.Content = new TextBlock { Text = (string)StartupCheck.Content, TextWrapping = TextWrapping.Wrap };
-        Loaded += (_, _) => FitToWorkArea(center: true);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        // Set the initial WPF size before Show; Windows may still adjust the HWND on creation.
+        var initialArea = SystemParameters.WorkArea;
+        Width = Math.Min(Width, initialArea.Width);
+        Height = Math.Min(Height, initialArea.Height);
+        ContentRendered += CenterFirstRender;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         SyncControls();
         ApplyTheme();
@@ -105,6 +110,12 @@ public partial class MainWindow : Window
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+
+    private void CenterFirstRender(object? sender, EventArgs e)
+    {
+        ContentRendered -= CenterFirstRender;
+        FitToWorkArea(center: true);
+    }
 
     private void FitToWorkArea(bool center)
     {
@@ -351,7 +362,10 @@ public partial class MainWindow : Window
             MonitorList.Children.Count != Forms.Screen.AllScreens.Length)
             throw new InvalidOperationException("Dashboard did not initialize.");
         if (!IsWithinWorkArea())
+        {
+            log.Write("startup_window_exceeds_work_area");
             throw new InvalidOperationException("The startup window exceeded the monitor work area.");
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         var rendering = new RenderTargetBitmap(
             (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
