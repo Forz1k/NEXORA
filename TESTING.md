@@ -84,3 +84,5 @@ The destination must not exist. The script creates landscape and portrait PNGs, 
 
 ### Repeatable client UI acceptance
 Run `setup/accept-wallpaper-client.ps1` from Windows PowerShell 5.1 under a clean standard user on a disposable interactive Windows 10 22H2 x64 desktop. Pass the verified private installer path, exact SHA-256, fresh output directory and `-DisposableMachine`. It generates its own test files, checks the installed UI through the application-owned picker, does not change Windows wallpaper, and uninstalls afterward. It is parsed by CI but must actually run on the Windows 10 client before its results are claimed. Actual static desktop changes, hardware/topology, MP4 decoding and fullscreen pause remain separate acceptance steps.
+
+- If normal restore detects that Windows reports a different image, no write occurs. The separate manual recovery asks whether to replace that exact current background with the preserved snapshot, and aborts again if it changes before the write.
