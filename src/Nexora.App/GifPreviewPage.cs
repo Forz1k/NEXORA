@@ -79,7 +79,9 @@ public partial class MainWindow
     {
         if (gifClip is not { Frames.Length: > 1 } clip || !IsVisible || WindowState == WindowState.Minimized ||
             WallpaperPage.Visibility != Visibility.Visible) return;
+        if (!CanStartMotion()) return;
         PauseVideo();
+        motionPolicy.Start();
         gifClock.Interval = TimeSpan.FromMilliseconds(clip.Delays[gifIndex]);
         gifClock.Start();
         GifPlay.IsEnabled = false;
