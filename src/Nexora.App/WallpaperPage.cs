@@ -18,6 +18,7 @@ public partial class MainWindow
     private WallpaperLibrary? wallpaperLibrary;
     private WallpaperUndoStore? wallpaperUndo;
     private bool undoProblem;
+    private bool offerManualWallpaperRecovery;
     private bool undoPending;
     private readonly WallpaperTargetReader wallpaperDesktop = new();
     private WallpaperUndoStore DesktopUndo => wallpaperUndo ??= new(Path.Combine(store.DirectoryPath, "wallpaper-rollback"));
@@ -231,7 +232,7 @@ public partial class MainWindow
 
     private void UpdateWallpaperActionButtons()
     {
-        if (WallpaperApply is null || WallpaperTargetList is null || WallpaperList is null) return;
+        if (WallpaperApply is null || WallpaperManualRestore is null || WallpaperTargetList is null || WallpaperList is null) return;
         try
         {
             undoPending = !safeMode && DesktopUndo.Read() is not null;
@@ -247,6 +248,8 @@ public partial class MainWindow
         WallpaperApply.IsEnabled = ExperimentalWallpaper && oneDisplay && !undoPending && !undoProblem &&
             !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
         WallpaperRestore.IsEnabled = !safeMode && undoPending && !undoProblem;
+        WallpaperManualRestore.IsEnabled = WallpaperRestore.IsEnabled && offerManualWallpaperRecovery;
+        WallpaperManualRestore.Visibility = WallpaperManualRestore.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         WallpaperRemove.IsEnabled = !safeMode && !importInProgress && !undoPending && !undoProblem &&
             WallpaperList.SelectedItem is WallpaperEntry;
         WallpaperSystemStatus.Text = undoProblem ? "Сохранённое состояние не читается. Применение и удаление копий заблокированы." :
@@ -298,6 +301,7 @@ public partial class MainWindow
         try
         {
             var outcome = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).Restore();
+            offerManualWallpaperRecovery = outcome == WallpaperOperation.ExternalChange;
             message = outcome switch
             {
                 WallpaperOperation.Restored => "Прежние обои возвращены.",
@@ -310,6 +314,35 @@ public partial class MainWindow
         {
             message = "Не удалось вернуть обои. Если резервная копия осталась, она не изменялась.";
             log.Write("wallpaper_restore_unconfirmed");
+        }
+        UpdateWallpaperActionButtons();
+        WallpaperSystemStatus.Text = message;
+    }
+
+    private void ManualRestoreWallpaper(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || !WallpaperManualRestore.IsEnabled) return;
+        string message;
+        try
+        {
+            var record = DesktopUndo.Read();
+            if (record is null || wallpaperDesktop.Read(record.DisplayId) is not { IsRestorable: true } current)
+            {
+                WallpaperSystemStatus.Text = "Не удалось подтвердить текущий фон на том же экране.";
+                return;
+            }
+            if (MessageBox.Show(this, "Windows показывает другой фон. Заменить его сохранённым снимком NEXORA?",
+                "Явное восстановление обоев", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            var result = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).RestoreAfterConfirmation(current);
+            if (result == WallpaperOperation.Restored) offerManualWallpaperRecovery = false;
+            message = result == WallpaperOperation.Restored ? "Снимок обоев восстановлен." :
+                result == WallpaperOperation.Stale ? "Фон снова изменился; ничего не перезаписано." :
+                "Windows не подтвердила восстановление. Снимок остаётся доступен.";
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        {
+            message = "Не удалось восстановить снимок. Файл отката не удалён.";
+            log.Write("wallpaper_manual_restore_unconfirmed");
         }
         UpdateWallpaperActionButtons();
         WallpaperSystemStatus.Text = message;
