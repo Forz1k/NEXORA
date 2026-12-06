@@ -382,6 +382,56 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Set("display-A", null));
         Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
     }),
+    ("Multi-screen wallpaper saves every changed baseline before the first write", dir =>
+    {
+        var (native, store, targets) = BatchFixture(dir);
+        var operation = new WallpaperBatchTransaction(native, store);
+        Check(operation.Apply(targets) == WallpaperBatchStatus.Applied, "Batch did not apply.");
+        Check(native.Writes.Count == 2 && native.AllReadyBeforeFirstWrite && store.Read() is not null,
+            "A display was written before all baselines were durable.");
+        var result = operation.RestoreAvailable();
+        Check(result == new WallpaperBatchRecovery(2, 0) && store.Read() is null, "Both wallpapers were not restored.");
+        Check(targets.All(t => native.Read(t.Existing.DisplayId)?.Path == t.Existing.Path), "Restored images did not match their source screens.");
+    }),
+    ("Multi-screen wallpaper preserves the journal after a partial native failure and restores connected screens", dir =>
+    {
+        var (native, store, targets) = BatchFixture(dir);
+        native.FailAfterDisplay = "screen-A";
+        var operation = new WallpaperBatchTransaction(native, store);
+        Throws<InvalidOperationException>(() => operation.Apply(targets));
+        Check(native.Writes.Count == 1 && native.AllReadyBeforeFirstWrite && store.Read() is not null,
+            "Failed write discarded a required snapshot or wrote another display.");
+        native.FailAfterDisplay = null;
+        native.Detached.Add("screen-B");
+        var first = operation.RestoreAvailable();
+        Check(first == new WallpaperBatchRecovery(1, 1) && store.Read() is not null, "Detached screen's state was discarded.");
+        native.Detached.Clear();
+        var last = operation.RestoreAvailable();
+        Check(last == new WallpaperBatchRecovery(1, 0) && store.Read() is null, "Reattached display could not finish recovery.");
+    }),
+    ("Multi-screen wallpaper does not start with stale topology and does not overwrite external edits", dir =>
+    {
+        var (native, store, targets) = BatchFixture(dir);
+        var operation = new WallpaperBatchTransaction(native, store);
+        native.Detached.Add("screen-B");
+        Check(operation.Apply(targets) == WallpaperBatchStatus.Stale && native.Writes.Count == 0 && store.Read() is null,
+            "A stale topology changed the desktop.");
+        native.Detached.Clear();
+        Check(operation.Apply(targets) == WallpaperBatchStatus.Applied, "Could not apply the refreshed plan.");
+        string extra = Path.Combine(dir, "outside-change.png");
+        File.WriteAllBytes(extra, MakePng(red: 99));
+        native.States["screen-A"] = new("screen-A", extra, true);
+        var attempt = operation.RestoreAvailable();
+        Check(attempt == new WallpaperBatchRecovery(1, 1) && native.Read("screen-A")?.Path == extra &&
+            native.Writes.Count == 3 && store.Read() is not null, "Recovery overwrote a third-party change.");
+    }),
+    ("Multi-screen wallpaper preparation failure never changes the desktop", dir =>
+    {
+        var (native, store, targets) = BatchFixture(dir);
+        File.WriteAllText(targets[1].Existing.Path!, "not a supported image");
+        Throws<InvalidDataException>(() => new WallpaperBatchTransaction(native, store).Apply(targets));
+        Check(native.Writes.Count == 0 && store.Read() is null, "A failed baseline changed the desktop or left a staged marker.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
@@ -513,6 +563,51 @@ static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wr
         var bytes = new byte[4];
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
         return bytes;
+    }
+}
+
+static (BatchDesktopFixture Native, WallpaperBatchStore Store, WallpaperBatchTarget[] Targets) BatchFixture(string dir)
+{
+    var store = new WallpaperBatchStore(Path.Combine(dir, "batch"));
+    var native = new BatchDesktopFixture(store);
+    var targets = new List<WallpaperBatchTarget>();
+    for (int i = 0; i < 2; i++)
+    {
+        string id = i == 0 ? "screen-A" : "screen-B";
+        string before = Path.Combine(dir, $"before-{i}.png");
+        string after = Path.Combine(dir, $"after-{i}.png");
+        File.WriteAllBytes(before, MakePng(red: (byte)i));
+        File.WriteAllBytes(after, MakePng(red: (byte)(100 + i)));
+        var state = new DesktopWallpaperState(id, before, true);
+        native.States.Add(id, state);
+        targets.Add(new(state, after));
+    }
+    return (native, store, targets.ToArray());
+}
+
+sealed class BatchDesktopFixture(WallpaperBatchStore store) : IWallpaperBatchDesktop
+{
+    public Dictionary<string, DesktopWallpaperState> States { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Detached { get; } = new(StringComparer.Ordinal);
+    public List<string> Writes { get; } = [];
+    public string? FailAfterDisplay { get; set; }
+    public bool AllReadyBeforeFirstWrite { get; private set; }
+
+    public string[] ActiveDisplayIds() => States.Keys.Where(id => !Detached.Contains(id)).ToArray();
+    public DesktopWallpaperState? Read(string displayId) =>
+        !Detached.Contains(displayId) && States.TryGetValue(displayId, out var value) ? value : null;
+
+    public void Set(string displayId, string localPath)
+    {
+        if (Writes.Count == 0)
+        {
+            var batch = store.Read();
+            AllReadyBeforeFirstWrite = batch is { Displays.Length: 2 } &&
+                batch.Displays.All(id => store.ForDisplay(batch, id).Read() is not null);
+        }
+        Writes.Add(displayId);
+        States[displayId] = new(displayId, localPath, true);
+        if (displayId == FailAfterDisplay) throw new InvalidOperationException("Synthetic failure after the first native write.");
     }
 }
 
