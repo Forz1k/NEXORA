@@ -105,6 +105,19 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
+                            <TextBlock Text="Когда показывать анимацию" FontSize="18" FontWeight="SemiBold"/>
+                            <CheckBox x:Name="MotionUseWindow" Content="Ограничить время предпросмотра в этой сессии" Margin="0,8,0,8"/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <TextBox x:Name="MotionFrom" Text="22:00" Width="65" AutomationProperties.Name="Начало, часы и минуты" Margin="0,0,8,4"/>
+                                <TextBox x:Name="MotionUntil" Text="07:00" Width="65" AutomationProperties.Name="Конец, часы и минуты" Margin="0,0,8,4"/>
+                                <Button x:Name="MotionSaveWindow" Content="Сохранить часы" Click="SavePlaybackWindow" Margin="0,0,8,4"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="MotionPolicyStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"
+                                       Text="Анимация на паузе, когда NEXORA не на переднем плане. Автозапуска нет."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
                             <TextBlock Text="Предпросмотр GIF" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="GifStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
                                        Text="Открой локальный GIF. Он не добавляется в библиотеку и не меняет обои."/>
