@@ -307,6 +307,14 @@ var tests = new (string Name, Action<string> Run)[]
         Check(PlaybackGuard.Evaluate(true, false, true, null, time) == PlaybackHold.FullScreen, "Other fullscreen window did not pause playback.");
         Check(PlaybackGuard.Evaluate(true, true, false, null, time) == PlaybackHold.None, "Foreground preview was incorrectly blocked.");
     }),
+    ("Wallpaper span uses union of active screen rectangles including negative origins", _ =>
+    {
+        var a = new PlaybackBounds(-1920, 0, 0, 1080);
+        var b = new PlaybackBounds(0, -160, 900, 1440);
+        Check(WallpaperPreviewLayout.Span([a,b]) == new PlaybackBounds(-1920,-160,900,1440), "Span bounds do not contain both monitors.");
+        Check(WallpaperPreviewLayout.Span([a]) is null && WallpaperPreviewLayout.Span([a,default]) is null, "Invalid devices produced a span.");
+        Check(WallpaperPreviewLayout.Span([new(int.MinValue,0,0,9),new(0,0,int.MaxValue,9)]) is null, "Span overflow was not rejected.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
