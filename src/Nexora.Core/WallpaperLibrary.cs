@@ -165,7 +165,7 @@ public sealed class WallpaperLibrary(string directory)
         return digest.AsSpan().IndexOfAnyExcept("0123456789abcdef".AsSpan()) < 0;
     }
 
-    private static void RequireLocal(string path, bool requireLeaf = true)
+    internal static void RequireLocal(string path, bool requireLeaf = true)
     {
         string full = Path.GetFullPath(path);
         if (OperatingSystem.IsWindows())
