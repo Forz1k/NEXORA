@@ -141,7 +141,8 @@ public partial class MainWindow
 
     private void RemoveWallpaper(object sender, RoutedEventArgs e)
     {
-        if (safeMode || importInProgress || undoProblem || undoPending || WallpaperList.SelectedItem is not WallpaperEntry entry) return;
+        if (safeMode || importInProgress || undoProblem || undoPending || planUnavailable ||
+            WallpaperList.SelectedItem is not WallpaperEntry entry || cachedPlan.Any(a => a.FileName == entry.FileName)) return;
         if (MessageBox.Show(this, "Убрать копию из NEXORA? Исходный файл останется на месте.",
             "Библиотека обоев", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try
@@ -252,6 +253,7 @@ public partial class MainWindow
         WallpaperManualRestore.Visibility = WallpaperManualRestore.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         WallpaperRemove.IsEnabled = !safeMode && !importInProgress && !undoPending && !undoProblem &&
             WallpaperList.SelectedItem is WallpaperEntry;
+        UpdateWallpaperPlanControls();
         WallpaperSystemStatus.Text = undoProblem ? "Сохранённое состояние не читается. Применение и удаление копий заблокированы." :
             undoPending ? "Сохранена копия для возврата. Сначала верни прежние обои." :
             "Доступно только для одного локального экрана со статичными обоями. Способ размещения Windows не изменится.";
@@ -372,7 +374,8 @@ public partial class MainWindow
     private void SmokeWallpaper(string directory)
     {
         WallpaperNav.IsChecked = true;
-        if (WallpaperPage.Visibility != Visibility.Visible || WallpaperImport.IsEnabled || WallpaperApply.IsEnabled)
+        if (WallpaperPage.Visibility != Visibility.Visible || WallpaperImport.IsEnabled || WallpaperApply.IsEnabled ||
+            WallpaperPlanAssign.IsEnabled || WallpaperPlanClear.IsEnabled)
             throw new InvalidOperationException("The read-only wallpaper page did not initialize.");
 
         string fixture = Path.Combine(directory, "fixture-" + Guid.NewGuid().ToString("N") + ".png");
