@@ -90,6 +90,19 @@ public sealed class WallpaperBatchTransaction(IWallpaperBatchDesktop desktop, Wa
         return new(restored, remaining);
     }
 
+    public WallpaperOperation RestoreConfirmedDisplay(DesktopWallpaperState acknowledged)
+    {
+        var record = batch.Read();
+        if (record is null || !record.Displays.Contains(acknowledged.DisplayId, StringComparer.Ordinal))
+            return WallpaperOperation.NoBackup;
+        var store = batch.ForDisplay(record, acknowledged.DisplayId);
+        var outcome = new WallpaperTransaction(desktop, store).RestoreAfterConfirmation(acknowledged);
+        if (outcome == WallpaperOperation.Restored &&
+            record.Displays.All(id => batch.ForDisplay(record, id).Read() is null))
+            batch.Complete(record);
+        return outcome;
+    }
+
     private bool Matches(Dictionary<string, string> expected)
     {
         string[] active = desktop.ActiveDisplayIds();
