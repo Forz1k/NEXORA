@@ -153,6 +153,8 @@ public sealed class WallpaperLibrary(string directory)
 
     private static string GetTitle(string name) => name.Substring(5, name.Length - 75);
 
+    internal static bool IsManagedName(string name) => TryName(name, out _);
+
     private static bool TryName(string name, out string digest)
     {
         digest = "";
