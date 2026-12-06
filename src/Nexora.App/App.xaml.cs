@@ -29,9 +29,9 @@ public partial class App : Application
         }
         if (!smoke)
         {
-            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045))
             {
-                MessageBox.Show("NEXORA требует Windows 11.", "NEXORA");
+                MessageBox.Show("NEXORA требует Windows 10 22H2 (сборка 19045) или новее.", "NEXORA");
                 Shutdown(2);
                 return;
             }

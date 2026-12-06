@@ -1,5 +1,5 @@
 # NEXORA contribution guidance
-- Target Windows 11 x64, ordinary user rights, offline core, and independent modules.
+- Target Windows 10 22H2 x64 (19045) first; Windows 11 x64 is secondary; use ordinary user rights, offline core, and independent modules.
 - Keep main stable. Major work lives on feature branches and in PRs; update roadmap, changelog, and implementation evidence.
 - Build, review, test the actual entry point in Windows, and record any unmet gate. Do not label cross-compilation or a visual concept as runtime acceptance.
 - Never store credentials, capture unrelated user content, disable Windows security, or activate experimental shell hooks by default.
