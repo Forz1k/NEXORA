@@ -165,6 +165,15 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => library.Add(source, WallpaperLibrary.ReadPng(source)));
         Check(!Directory.EnumerateFiles(root, "*.tmp").Any(), "Incomplete import left a temporary file.");
     }),
+    ("Wallpaper preview fits exact landscape and portrait monitor ratios", _ =>
+    {
+        var landscape = WallpaperPreviewLayout.FitFrame(1920, 1080, 400, 250);
+        var portrait = WallpaperPreviewLayout.FitFrame(900, 1600, 400, 250);
+        Check(Math.Abs(landscape.Width - 400) < 0.001 && Math.Abs(landscape.Height - 225) < 0.001, "Landscape frame cropped.");
+        Check(Math.Abs(portrait.Width - 140.625) < 0.001 && Math.Abs(portrait.Height - 250) < 0.001, "Portrait frame cropped.");
+        Check(WallpaperPreviewLayout.FitFrame(0, 1080, 400, 250) == (0d, 0d) &&
+              WallpaperPreviewLayout.FitFrame(1920, 1080, double.NaN, 250) == (0d, 0d), "Invalid view bounds were not rejected.");
+    }),
     ("Logger creates a local event record", dir =>
     {
         const string eventName = "foundation-test-event";
