@@ -17,6 +17,7 @@ public partial class MainWindow
     private readonly SemaphoreSlim previewGate = new(1, 1);
     private WallpaperLibrary? wallpaperLibrary;
     private int previewRevision;
+    private int previewWidth, previewHeight;
     private bool importInProgress;
     private WallpaperLibrary WallLibrary => wallpaperLibrary ??= new(Path.Combine(store.DirectoryPath, "wallpapers"));
 
@@ -97,6 +98,8 @@ public partial class MainWindow
     {
         int revision = ++previewRevision;
         WallpaperPreview.Source = null;
+        previewWidth = previewHeight = 0;
+        UpdateWallpaperFrame();
         WallpaperDimensions.Text = "";
         WallpaperRemove.IsEnabled = !safeMode && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
         if (WallpaperList.SelectedItem is not WallpaperEntry entry) return;
@@ -112,6 +115,9 @@ public partial class MainWindow
             });
             if (revision != previewRevision) return;
             WallpaperPreview.Source = result.Image;
+            previewWidth = result.Width;
+            previewHeight = result.Height;
+            UpdateWallpaperFrame();
             WallpaperDimensions.Text = $"{result.Width} × {result.Height} · PNG";
         }
         catch (Exception ex) when (IsWallpaperError(ex))
@@ -138,6 +144,48 @@ public partial class MainWindow
             WallpaperStatus.Text = "Не удалось убрать копию.";
             log.Write("wallpaper_remove_failed");
         }
+    }
+
+    private void RefreshWallpaperTargets()
+    {
+        if (safeMode) return;
+        string? selected = (WallpaperTargetList.SelectedItem as WallpaperTarget)?.Id;
+        try
+        {
+            var active = WallpaperTargetReader.Active();
+            var options = new[] { new WallpaperTarget("", 0, 0, 0, 0, "Как в исходном PNG") }.Concat(active).ToArray();
+            WallpaperTargetList.ItemsSource = options;
+            WallpaperTargetList.SelectedItem = options.FirstOrDefault(e => e.Id == selected) ?? options[0];
+            WallpaperTargetNotice.Text = active.Length == 0 ? "Размеры экранов Windows недоступны." : "";
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is InvalidCastException)
+        {
+            WallpaperTargetList.ItemsSource = new[] { new WallpaperTarget("", 0, 0, 0, 0, "Как в исходном PNG") };
+            WallpaperTargetList.SelectedIndex = 0;
+            WallpaperTargetNotice.Text = "Не удалось получить размеры экранов. Исходный предпросмотр доступен.";
+            log.Write("wallpaper_targets_unavailable");
+        }
+    }
+
+    private void ChangeWallpaperFrame(object sender, SelectionChangedEventArgs e) => UpdateWallpaperFrame();
+    private void ResizeWallpaperFrame(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) UpdateWallpaperFrame();
+    }
+
+    private void UpdateWallpaperFrame()
+    {
+        if (WallpaperFrame is null || WallpaperTargetList is null || WallpaperMode is null || WallpaperFrameArea is null) return;
+        var target = WallpaperTargetList.SelectedItem as WallpaperTarget;
+        bool useTarget = target is { Width: > 0, Height: > 0 };
+        WallpaperMode.IsEnabled = useTarget;
+        WallpaperPreview.Stretch = useTarget && WallpaperMode.SelectedIndex == 1 ? Stretch.UniformToFill : Stretch.Uniform;
+        int sourceWidth = useTarget ? target!.Width : Math.Max(1, previewWidth);
+        int sourceHeight = useTarget ? target!.Height : Math.Max(1, previewHeight);
+        double available = WallpaperFrameArea.ActualWidth > 0 ? Math.Min(520, WallpaperFrameArea.ActualWidth) : 320;
+        var size = WallpaperPreviewLayout.FitFrame(sourceWidth, sourceHeight, available, 250);
+        WallpaperFrame.Width = Math.Max(1, size.Width);
+        WallpaperFrame.Height = Math.Max(1, size.Height);
     }
 
     private static BitmapImage DecodeWallpaper(WallpaperPng png)
@@ -185,6 +233,15 @@ public partial class MainWindow
             if (preview.PixelWidth != 2 || preview.PixelHeight != 1 || !library.List().Any(e => e.FileName == added.FileName))
                 throw new InvalidOperationException("The stored PNG preview did not round-trip.");
             WallpaperPreview.Source = preview;
+            previewWidth = preview.PixelWidth;
+            previewHeight = preview.PixelHeight;
+            var portrait = new WallpaperTarget("fixture-portrait", 0, 0, 900, 1600, "Портретный экран для теста");
+            WallpaperTargetList.ItemsSource = new[] { portrait };
+            WallpaperTargetList.SelectedIndex = 0;
+            WallpaperMode.SelectedIndex = 1;
+            UpdateWallpaperFrame();
+            if (WallpaperPreview.Stretch != Stretch.UniformToFill || WallpaperFrame.Width >= WallpaperFrame.Height)
+                throw new InvalidOperationException("The selected target did not change the preview shape and fill mode.");
         }
         finally
         {
