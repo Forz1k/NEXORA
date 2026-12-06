@@ -121,7 +121,9 @@ public partial class MainWindow
     {
         if (videoPreview is not { } element || !IsVisible || WindowState == WindowState.Minimized ||
             WallpaperPage.Visibility != Visibility.Visible) return;
+        if (!CanStartMotion()) return;
         PauseGif();
+        motionPolicy.Start();
         element.Play();
         VideoPlay.IsEnabled = false;
         VideoPause.IsEnabled = true;
