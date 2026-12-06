@@ -189,6 +189,7 @@ try {
         if (Test-Path -LiteralPath $registration) { throw 'Uninstall left its per-user registration behind.' }
         if (Test-Path -LiteralPath $startMenuLink) { throw 'Uninstall left its Start menu shortcut behind.' }
         if ($seeded -and $null -ne (Get-NexoraStartupRegistration)) {
+            Select-String -LiteralPath $uninstallLog -Pattern 'startup value' | ForEach-Object { Write-Host $_.Line }
             throw 'Uninstall left its matching autostart entry behind.'
         }
     }

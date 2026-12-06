@@ -44,17 +44,24 @@ Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postins
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
   ExistingCommand, InstalledCommand: String;
 begin
-  if CurUninstallStep = usPostUninstall then begin
-    InstalledCommand := '"' + ExpandConstant('{app}\{#AppExe}') + '" --tray';
-    if RegQueryStringValue(HKCU64, 'Software\Microsoft\Windows\CurrentVersion\Run',
-       'NEXORA', ExistingCommand) then begin
-      if CompareText(ExistingCommand, InstalledCommand) = 0 then begin
-        if not RegDeleteValue(HKCU64, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NEXORA') then
-          Log('NEXORA autostart entry could not be removed.');
-      end;
-    end;
+  if CurUninstallStep <> usUninstall then
+    Exit;
+  InstalledCommand := '"' + AddBackslash(ExpandConstant('{app}')) + 'Nexora.exe" --tray';
+  if not RegQueryStringValue(HKCU, RunKey, 'NEXORA', ExistingCommand) then begin
+    Log('NEXORA startup value is absent or not a string.');
+    Exit;
   end;
+  if CompareText(ExistingCommand, InstalledCommand) <> 0 then begin
+    Log('NEXORA startup value belongs to a different command; preserved.');
+    Exit;
+  end;
+  if RegDeleteValue(HKCU, RunKey, 'NEXORA') then
+    Log('Removed this installation''s startup value.')
+  else
+    Log('NEXORA startup value could not be removed.');
 end;
