@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Wallpaper library (0.2 groundwork)
+- Added a local still-PNG library and preview with format, dimension and storage limits. Import makes a separate copy; duplicates are reused and removing a copy leaves the original intact.
+- This draft does not change Windows wallpaper or enable video, per-display assignment, scheduling, HTML or background playback.
+
 ## Unreleased — Foundation 0.1.0
 - Prioritize Windows 10 22H2 x64 (19045); verify a clean client in addition to Windows Server CI. Add an unattended, hash-checked client smoke and baseline measurement script.
 - Added Windows desktop shell and live display topology, with overview, appearance and diagnostics sections.
