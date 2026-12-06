@@ -30,7 +30,7 @@ public partial class MainWindow
 
     private void UpdateBatchControls()
     {
-        if (WallpaperApplyPlan is null || WallpaperRestorePlan is null || WallpaperBatchStatus is null) return;
+        if (WallpaperApplyPlan is null || WallpaperRestorePlan is null || WallpaperBatchMessage is null) return;
         bool full = wallpaperActiveTargets.Length is >= 2 and <= 8 && wallpaperActiveTargets.All(t => cachedPlan.Any(p => p.DisplayId == t.Id));
         WallpaperApplyPlan.Visibility = ExperimentalWallpaper ? Visibility.Visible : Visibility.Collapsed;
         WallpaperRestorePlan.Visibility = batchPending ? Visibility.Visible : Visibility.Collapsed;
@@ -38,7 +38,7 @@ public partial class MainWindow
             !undoPending && !undoProblem && !planUnavailable && !importInProgress;
         WallpaperApplyPlan.IsEnabled &= !batchPending;
         WallpaperRestorePlan.IsEnabled = !safeMode && batchPending && !batchBusy;
-        WallpaperBatchStatus.Text = batchUnavailable ? "Не читается снимок нескольких экранов. Применение заблокировано." :
+        WallpaperBatchMessage.Text = batchUnavailable ? "Не читается снимок нескольких экранов. Применение заблокировано." :
             batchBusy ? "Проверка и сохранение состояния экранов…" :
             batchPending ? "Снимки экранов сохранены. Можно начать безопасный возврат." :
             ExperimentalWallpaper ? "Для пробного применения укажи PNG для каждого из 2–8 локальных экранов." : "";
@@ -97,7 +97,7 @@ public partial class MainWindow
             batchBusy = false;
             UpdateWallpaperActionButtons();
         }
-        WallpaperBatchStatus.Text = message;
+        WallpaperBatchMessage.Text = message;
     }
 
     private async void RestoreWallpaperPlan(object sender, RoutedEventArgs e)
@@ -125,7 +125,7 @@ public partial class MainWindow
             batchBusy = false;
             UpdateWallpaperActionButtons();
         }
-        WallpaperBatchStatus.Text = message;
+        WallpaperBatchMessage.Text = message;
     }
 
     private static Task<T> RunWallpaperSta<T>(Func<T> work)
