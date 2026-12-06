@@ -44,11 +44,10 @@ Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postins
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-const
-  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
-  ExistingCommand, InstalledCommand: String;
+  RunKey, ExistingCommand, InstalledCommand: String;
 begin
+  RunKey := 'Software\Microsoft\Windows\CurrentVersion\Run';
   if CurUninstallStep <> usUninstall then
     Exit;
   InstalledCommand := '"' + AddBackslash(ExpandConstant('{app}')) + 'Nexora.exe" --tray';
