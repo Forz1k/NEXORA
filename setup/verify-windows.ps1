@@ -179,7 +179,7 @@ try {
         Write-Host 'Installed WPF smoke passed.'
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
             $motion = Join-Path $OutputDirectory 'effects-motion-data'
-            Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 85
+            Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
             $motionLog = Join-Path $motion 'nexora.log'
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $motionLog -Pattern 'effects_motion_hosted_verified')) {
                 throw 'No installed Effects movement/pause proof.'
@@ -199,6 +199,10 @@ try {
             if (!(Test-Path -LiteralPath $layer -PathType Leaf)) { throw 'No Effects owned desktop-layer evidence.' }
             Copy-Item -LiteralPath $layer -Destination $logs
             Write-Host ('Effects desktop layer: ' + (Get-Content -LiteralPath $layer -Raw))
+            $nativeLayer = Join-Path $motion 'effects-native-hosted-desktop.json'
+            if (!(Test-Path -LiteralPath $nativeLayer -PathType Leaf)) { throw 'No hosted native-desktop observation record.' }
+            Copy-Item -LiteralPath $nativeLayer -Destination $logs
+            Write-Host ('Effects native hosted desktop: ' + (Get-Content -LiteralPath $nativeLayer -Raw))
             Write-Host ('Effects performance: ' + (Get-Content -LiteralPath $bench -Raw))
             Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered six samples.'
         }
