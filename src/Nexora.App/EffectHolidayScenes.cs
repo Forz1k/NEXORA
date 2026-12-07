@@ -21,6 +21,9 @@ internal sealed partial class EffectAtmosphere
     private static readonly Brush[] Bulbs = [Dot(0xFFF0B0, 255), Dot(0xFFB4A6, 255), Dot(0xDEFFE2, 255)];
     private static readonly Brush[] Cores = [Dot(0xFFFCDF, 245), Dot(0xFFE6D9, 245), Dot(0xF0FFEF, 245)];
 
+    private StreamGeometry? garlandCable;
+    private Size garlandCableSize;
+
     private void DrawSnowScene(DrawingContext dc, double w, double h, long elapsed)
     {
         dc.DrawEllipse(MoonHalo, null, new Point(w * 0.73, h * 0.28), w * 0.38, h * 0.76);
@@ -33,8 +36,9 @@ internal sealed partial class EffectAtmosphere
         dc.DrawGeometry(NearFirs, null, NearTreeline);
         dc.Pop();
 
-        for (int i = 0; i < HolidayEffectsMotion.SnowCount; i++)
+        for (int row = 0; row < Quality.Snowflakes; row++)
         {
+            int i = EffectsQuality.SampleIndex(row, Quality.Snowflakes, HolidayEffectsMotion.SnowCount);
             var flake = HolidayEffectsMotion.Snowflake(i, elapsed);
             dc.PushOpacity(flake.Opacity);
             double depth = flake.Radius * 5;
@@ -47,13 +51,20 @@ internal sealed partial class EffectAtmosphere
     private void DrawGarlandScene(DrawingContext dc, double w, double h, long elapsed)
     {
         dc.DrawEllipse(GarlandBackdrop, null, new Point(w * 0.57, h * 0.42), w * 0.65, h * 0.67);
-        var cable = new StreamGeometry();
-        using (var points = cable.Open())
+        var sizeOfCable = new Size(w, h);
+        if (garlandCable is null || garlandCableSize != sizeOfCable)
         {
-            points.BeginFigure(new Point(0, h * 0.10), false, false);
-            points.QuadraticBezierTo(new Point(w * 0.50, h * 0.64), new Point(w, h * 0.10), true, false);
+            var cable = new StreamGeometry();
+            using (var points = cable.Open())
+            {
+                points.BeginFigure(new Point(0, h * 0.10), false, false);
+                points.QuadraticBezierTo(new Point(w * 0.50, h * 0.64), new Point(w, h * 0.10), true, false);
+            }
+            cable.Freeze();
+            garlandCable = cable;
+            garlandCableSize = sizeOfCable;
         }
-        dc.DrawGeometry(null, GarlandWire, cable);
+        dc.DrawGeometry(null, GarlandWire, garlandCable);
         for (int i = 0; i < HolidayEffectsMotion.BulbCount; i++)
         {
             double x = 0.065 + 0.87 * i / (HolidayEffectsMotion.BulbCount - 1);
@@ -71,8 +82,9 @@ internal sealed partial class EffectAtmosphere
             dc.Pop();
         }
 
-        for (int i = 0; i < 13; i++)
+        for (int row = 0; row < Quality.GarlandSpecks; row++)
         {
+            int i = EffectsQuality.SampleIndex(row, Quality.GarlandSpecks, 13);
             var dot = EffectsAtmosphere.Particle(i, elapsed);
             double size = dot.Radius * 1.6;
             dc.PushOpacity(0.24);
