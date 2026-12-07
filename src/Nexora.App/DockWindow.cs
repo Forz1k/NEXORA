@@ -12,6 +12,8 @@ namespace Nexora.App;
 
 internal sealed partial class DockWindow : Window
 {
+    internal const int PreferredWidth = 480, PreferredHeight = 228;
+    internal const int MinimumViewportWidth = 280, MinimumViewportHeight = 140;
     private readonly TextBox search = new() { MaxLength = 100, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(6) };
     private readonly WrapPanel results = new();
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0) };
@@ -24,8 +26,8 @@ internal sealed partial class DockWindow : Window
         this.available = available ?? IsBuiltInAvailable;
         this.launch = launch ?? StartLocalApplication;
         Title = "Панель запуска NEXORA";
-        Width = 480;
-        Height = 228;
+        Width = PreferredWidth;
+        Height = PreferredHeight;
         WindowStyle = WindowStyle.ToolWindow;
         WindowStartupLocation = WindowStartupLocation.Manual;
         ResizeMode = ResizeMode.NoResize;
