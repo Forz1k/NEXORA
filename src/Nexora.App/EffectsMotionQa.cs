@@ -1,0 +1,173 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    internal async Task RunEffectsMotionSmokeAsync(string directory)
+    {
+        hostedMotionProbe = true;
+        try
+        {
+            Change(prefs with { ReduceMotion = false });
+            EffectsNav.IsChecked = true;
+            ExerciseEffectsDailySchedule();
+            if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
+                throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
+            EffectQualitySelection.SelectedIndex = 0;
+            if (EffectRunning || atmosphere?.Quality.AtmosphereParticles != 18)
+                throw new InvalidOperationException("Economy mode did not reduce density or started itself.");
+            var initial = effectsGradient ?? throw new InvalidOperationException("No gradient was rendered.");
+            double offset = initial.GradientStops[1].Offset;
+            EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!EffectRunning || effectsTimer is null || effectsTimer.Interval > EffectsQuality.FromSelection(0).Interval)
+                throw new InvalidOperationException("Hosted economy preview refused its update budget.");
+            await Task.Delay(180);
+            long priorTime = effectsClock.ElapsedMilliseconds;
+            EffectQualitySelection.SelectedIndex = 2;
+            if (!EffectRunning || effectsTimer is null || effectsTimer.Interval > EffectsQuality.FromSelection(2).Interval ||
+                atmosphere?.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
+                effectsClock.ElapsedMilliseconds < priorTime)
+                throw new InvalidOperationException("Switching motion quality reset the animation or missed its update budget.");
+            await Task.Delay(600);
+            if (!EffectRunning || effectsGradient is null || Math.Abs(effectsGradient.GradientStops[1].Offset - offset) < 0.015)
+                throw new InvalidOperationException("The installed WPF scene did not move.");
+            if (EffectPointerToggle.IsChecked == true || pointerOffset != default)
+                throw new InvalidOperationException("Cursor parallax was not off by default.");
+            EffectPointerToggle.IsChecked = true;
+            UpdatePointerTarget(new Point(EffectSurface.ActualWidth * 0.9, EffectSurface.ActualHeight * 0.8));
+            await Task.Delay(350);
+            if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
+                throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
+            EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
+            await Task.Delay(850);
+            if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
+                throw new InvalidOperationException("Scene did not return smoothly after the pointer left.");
+            EffectPointerToggle.IsChecked = false;
+            if (EffectTrailToggle.IsChecked == true || atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("Cursor glow was not off by default.");
+            EffectTrailToggle.IsChecked = true;
+            TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.6, EffectSurface.ActualHeight * 0.5));
+            await Task.Delay(100);
+            if (atmosphere.VisibleCursorGlows != 1 || Math.Abs(pointerOffset.X) >= 0.08 ||
+                Math.Abs(pointerOffset.Y) >= 0.08)
+                throw new InvalidOperationException("Installed cursor glow did not render independently of parallax.");
+            CaptureEffectSample(Path.Combine(directory, "effects-cursor-glow.png"));
+            await Task.Delay(500);
+            if (atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("The glow did not expire after motion ceased.");
+            TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.4, EffectSurface.ActualHeight * 0.5));
+            EffectTrailToggle.IsChecked = false;
+            if (atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("Turning off the glow kept samples visible.");
+            ExerciseAudioPreviewOff();
+            audioPeakFixture = () => 0.74f;
+            EffectAudioToggle.IsChecked = true;
+            await Task.Delay(350);
+            if (atmosphere.AudioGlow < 0.4 || previewPeakSampler is not null)
+                throw new InvalidOperationException("The installed preview did not respond to a synthetic audio peak.");
+            CaptureEffectSample(Path.Combine(directory, "effects-playback-glow.png"));
+            audioPeakFixture = () => 0;
+            await Task.Delay(600);
+            if (atmosphere.AudioGlow > 0.32)
+                throw new InvalidOperationException("Playback glow did not relax on silence.");
+            EffectAudioToggle.IsChecked = false;
+            if (atmosphere.AudioGlow != 0)
+                throw new InvalidOperationException("Turning off playback glow retained its visual state.");
+            EffectQualitySelection.SelectedIndex = 1;
+            CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
+
+            EffectPreset.SelectedIndex = 1;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("Аквамарин", StringComparison.Ordinal))
+                throw new InvalidOperationException("Palette did not change while playing.");
+            CaptureEffectSample(Path.Combine(directory, "effects-lagoon.png"));
+
+            EffectPreset.SelectedIndex = 2;
+            await Task.Delay(500);
+            CaptureEffectSample(Path.Combine(directory, "effects-ember.png"));
+
+            EffectPreset.SelectedIndex = 3;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("снег", StringComparison.Ordinal))
+                throw new InvalidOperationException("Snow scene did not run.");
+            CaptureEffectSample(Path.Combine(directory, "effects-winter-night.png"));
+            int backdropBuilds = atmosphere.WinterBackdropBuilds;
+            long snowAt = effectsClock.ElapsedMilliseconds;
+            await Task.Delay(350);
+            if (backdropBuilds < 1 || atmosphere.WinterBackdropBuilds != backdropBuilds ||
+                effectsClock.ElapsedMilliseconds <= snowAt)
+                throw new InvalidOperationException("The installed winter frame rebuilt its static backdrop or stopped.");
+            EffectPreset.SelectedIndex = 4;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("гирлянда", StringComparison.Ordinal))
+                throw new InvalidOperationException("Garland scene did not run.");
+            CaptureEffectSample(Path.Combine(directory, "effects-holiday-garland.png"));
+            EffectPreset.SelectedIndex = 5;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("дождь", StringComparison.Ordinal))
+                throw new InvalidOperationException("Rain scene did not run.");
+            CaptureEffectSample(Path.Combine(directory, "effects-rain-on-glass.png"));
+
+            audioPeakFixture = () => 0.8f;
+            EffectAudioToggle.IsChecked = true;
+            await Task.Delay(220);
+            Change(prefs with { ReduceMotion = true });
+            if (EffectRunning || EffectToggle.IsEnabled || sceneAudioLevel != 0 || atmosphere.AudioGlow != 0) throw new InvalidOperationException("Reduce motion did not stop the running preview.");
+            Change(prefs with { ReduceMotion = false });
+            if (EffectRunning) throw new InvalidOperationException("Animations resumed without consent.");
+            EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!EffectRunning) throw new InvalidOperationException("Explicit restart failed.");
+            EffectTrailToggle.IsChecked = true;
+            TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.4, EffectSurface.ActualHeight * 0.5));
+            HomeNav.IsChecked = true;
+            if (EffectRunning || pointerOffset != default || atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("Leaving Effects kept motion or cursor state alive.");
+            EffectsNav.IsChecked = true;
+            if (EffectRunning) throw new InvalidOperationException("Returning to Effects restarted it.");
+        }
+        finally
+        {
+            StopEffects();
+            hostedMotionProbe = false;
+            audioPeakFixture = null;
+        }
+    }
+
+    private void ExerciseAudioPreviewOff()
+    {
+        if (EffectAudioToggle.IsChecked == true || sceneAudioLevel != 0 || previewPeakSampler is not null)
+            throw new InvalidOperationException("Playback metering was not off by default.");
+    }
+
+    private void CaptureEffectSample(string path)
+    {
+        EffectSurface.UpdateLayout();
+        int width = (int)Math.Ceiling(EffectSurface.ActualWidth);
+        int height = (int)Math.Ceiling(EffectSurface.ActualHeight);
+        if (width < 140 || height < 120 || width > 2400 || height > 800)
+            throw new InvalidOperationException("No bounded effect surface to capture.");
+        var sample = new DrawingVisual();
+        using (var draw = sample.RenderOpen())
+            draw.DrawRectangle(new VisualBrush(EffectSurface) { Stretch = Stretch.Fill }, null, new Rect(0, 0, width, height));
+        var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(sample);
+        foreach (int y in new[] { 4, height - 5 })
+        {
+            byte[] pixel = new byte[4];
+            image.CopyPixels(new Int32Rect(width / 2, y, 1, 1), pixel, 4, 0);
+            if (pixel[3] < 220) throw new InvalidOperationException("The Effects sample was clipped.");
+        }
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = new FileStream(path, FileMode.CreateNew);
+        encoder.Save(stream);
+    }
+}
