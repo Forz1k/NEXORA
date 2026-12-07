@@ -2,6 +2,19 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Customizer links open only fixed documented Windows Settings routes", _ =>
+    {
+        var links = WindowsAppearanceLinks.All;
+        Check(links.Count == 5 && links.Select(l => l.Id).Distinct().Count() == 5, "invalid navigation list");
+        Check(WindowsAppearanceLinks.Find("taskbar")?.Uri == "ms-settings:taskbar" &&
+            WindowsAppearanceLinks.Find("start")?.Uri == "ms-settings:personalization-start" &&
+            WindowsAppearanceLinks.Find("colors")?.Uri == "ms-settings:colors" &&
+            WindowsAppearanceLinks.Find("background")?.Uri == "ms-settings:personalization-background" &&
+            WindowsAppearanceLinks.Find("pointer")?.Uri == "ms-settings:easeofaccess-mousepointer", "incorrect documented route");
+        Check(WindowsAppearanceLinks.Find("TASKBAR") is null &&
+            WindowsAppearanceLinks.Find("ms-settings:windowsupdate") is null &&
+            WindowsAppearanceLinks.Find("start?x=y") is null, "unapproved route was accepted");
+    }),
     ("Dock waits through transient display loss and closes after a bounded outage", _ =>
     {
         var recovery = new DockDisplayRecovery();
