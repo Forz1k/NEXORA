@@ -101,6 +101,21 @@ var tests = new (string Name, Action<string> Run)[]
         for (int i = 0; i < 30; i++) silence = EffectsAudioEnvelope.Step(silence, 0, 80);
         Check(silence == 0, "silence left visible glow");
     }),
+    ("Desktop effects honor shell interruption and require monitor-sized client coverage", _ =>
+    {
+        for (int state = 0; state <= 8; state++)
+            Check(DesktopEffectGate.ShellPermitsEffects(0, state) == (state is 5 or 6 or 7), "unexpected shell state decision");
+        Check(!DesktopEffectGate.ShellPermitsEffects(-1, 5), "failed shell query allowed effects");
+        Check(DesktopEffectGate.Evaluate(true, true, 42, 42, true, interrupted: true) == DesktopEffectGateResult.Hidden &&
+            DesktopEffectGate.Evaluate(true, true, 42, 42, false, interrupted: true) == DesktopEffectGateResult.Retire,
+            "interruption did not hide the layer or overrode monitor loss");
+        Check(DesktopEffectGate.ClientCoversMonitor(-1920, 0, 0, 1080, -1920, 0, 0, 1080) &&
+            DesktopEffectGate.ClientCoversMonitor(-1920, 2, 0, 1081, -1920, 0, 0, 1080),
+            "coverage missed a negative-origin monitor or pixel rounding");
+        Check(!DesktopEffectGate.ClientCoversMonitor(0, 30, 1920, 1040, 0, 0, 1920, 1080) &&
+            !DesktopEffectGate.ClientCoversMonitor(0, 0, 0, 0, 0, 0, 1920, 1080),
+            "normal client area or empty rectangle was called fullscreen");
+    }),
     ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
     {
         var economy = EffectsQuality.FromSelection(0);
