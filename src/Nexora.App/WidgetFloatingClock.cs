@@ -54,8 +54,7 @@ internal sealed class FloatingClockWindow : Window
     private void RenderTime()
     {
         var now = DateTime.Now;
-        time.Text = now.ToString("HH:mm");
-        date.Text = now.ToString("dddd, d MMMM");
+        (time.Text, date.Text) = Nexora.Core.WidgetClockLabel.Format(now);
         // Minute display: no reason to wake every second.
         timer.Interval = TimeSpan.FromMilliseconds(Math.Max(100, 60000 - now.Second * 1000 - now.Millisecond));
     }
