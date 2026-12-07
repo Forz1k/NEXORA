@@ -82,6 +82,8 @@ public partial class App : Application
                             log.Write("effects_motion_hosted_verified");
                             await window.RunEffectsBenchmarkAsync(directory, "windows-server-ci", hosted: true);
                             log.Write("effects_benchmark_hosted_verified");
+                            await window.RunDesktopEffectSurfaceSmokeAsync(directory);
+                            log.Write("effects_desktop_layer_hosted_verified");
                         }
                         else window.RunSmoke();
                         log.Write("smoke_passed");
