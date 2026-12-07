@@ -5,6 +5,7 @@ namespace Nexora.Core;
 
 public sealed record WallpaperPng(byte[] Bytes, int Width, int Height);
 public sealed record WallpaperEntry(string FileName, string Title, long Length);
+public sealed record WallpaperImportOutcome(WallpaperEntry Entry, bool Added);
 
 /// <summary>Local copies only. Never applies Windows wallpaper or changes the source file.</summary>
 public sealed class WallpaperLibrary(string directory)
@@ -98,7 +99,9 @@ public sealed class WallpaperLibrary(string directory)
             .ThenBy(item => item.FileName, StringComparer.Ordinal).ToArray();
     }
 
-    public WallpaperEntry Add(string sourceName, WallpaperPng image)
+    public WallpaperEntry Add(string sourceName, WallpaperPng image) => Import(sourceName, image).Entry;
+
+    public WallpaperImportOutcome Import(string sourceName, WallpaperPng image)
     {
         var checkedImage = Parse(image.Bytes);
         if (image.Width != checkedImage.Width || image.Height != checkedImage.Height)
@@ -109,7 +112,7 @@ public sealed class WallpaperLibrary(string directory)
         if (existing is not null)
         {
             _ = Read(existing);
-            return existing;
+            return new(existing, Added: false);
         }
         if (current.Length >= MaxEntries || current.Sum(e => e.Length) + image.Bytes.Length > MaxLibraryBytes)
             throw new InvalidDataException("The wallpaper library is full.");
@@ -131,7 +134,7 @@ public sealed class WallpaperLibrary(string directory)
             File.Move(temporary, Path.Combine(root, name));
         }
         finally { File.Delete(temporary); }
-        return new(name, title, checkedImage.Bytes.Length);
+        return new(new(name, title, checkedImage.Bytes.Length), Added: true);
     }
 
     public WallpaperPng Read(WallpaperEntry entry)
