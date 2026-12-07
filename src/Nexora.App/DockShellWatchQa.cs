@@ -29,8 +29,10 @@ public partial class App
             { Stop(2); return; }
             for (DirectoryInfo? part = new(temp); part is not null; part = part.Parent)
                 if ((part.Attributes & FileAttributes.ReparsePoint) != 0) { Stop(2); return; }
+            Directory.CreateDirectory(target);
             var store = new SettingsStore(target);
             var log = new LocalLog(target);
+            log.Write("dock_shell_watch_started");
             var window = new MainWindow(store, log, store.Load(), false);
             MainWindow = window;
             window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
