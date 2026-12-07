@@ -106,6 +106,9 @@ public partial class MainWindow
         DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (dock is not null || originalPanel.IsVisible)
             throw new InvalidOperationException("The launcher control stopped responding after Explorer restart.");
-        WriteShellEvidence(Path.Combine(path, "result.txt"), "PASS: same Dock window survived the desktop shell PID replacement and closed through its real button.");
+        DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ExerciseDockTopologyReplay();
+        WriteShellEvidence(Path.Combine(path, "result.txt"),
+            "PASS: same Dock window survived the desktop shell PID replacement and closed through its real button; topology replay hid, recovered and closed the panel without a screen switch.");
     }
 }
