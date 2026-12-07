@@ -1,0 +1,152 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Nexora.Core;
+using Forms = System.Windows.Forms;
+
+namespace Nexora.App;
+
+// Experimental isolated surface: owned HWND only, never reparent or call Explorer.
+internal sealed class DesktopEffectSurface : IDisposable
+{
+    private const int ExStyle = -20;
+    private const long Transparent = 0x20, Layered = 0x80000, NoActivate = 0x08000000, Topmost = 0x8;
+    private const uint NoZOrderOrActivation = 0x0014;
+    private readonly Window overlay;
+    private readonly EffectAtmosphere visual;
+    private readonly string displayName;
+    private readonly DispatcherTimer timer;
+    private readonly Stopwatch motion = new();
+    private readonly Func<DesktopEffectGateResult> evaluate;
+    private readonly IntPtr handle;
+    private bool disposed;
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    internal static DesktopEffectGateResult ReadNativeGate(bool optedIn, string selectedDisplay)
+    {
+        bool motionAllowed = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+        bool exists = Forms.Screen.AllScreens.Any(s => s.DeviceName == selectedDisplay);
+        return DesktopEffectGate.Evaluate(optedIn, motionAllowed, GetShellWindow().ToInt64(),
+            GetForegroundWindow().ToInt64(), exists);
+    }
+
+    internal DesktopEffectSurface(string displayName, Func<DesktopEffectGateResult> evaluate)
+    {
+        this.displayName = displayName;
+        this.evaluate = evaluate;
+        visual = new EffectAtmosphere { IsHitTestVisible = false };
+        overlay = new Window
+        {
+            Title = "NEXORA · тестовый слой эффектов",
+            WindowStyle = WindowStyle.None,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            ResizeMode = ResizeMode.NoResize,
+            AllowsTransparency = true,
+            Background = Brushes.Transparent,
+            ShowActivated = false,
+            ShowInTaskbar = false,
+            Topmost = false,
+            IsHitTestVisible = false,
+            Width = 420, Height = 142,
+            Content = visual
+        };
+        timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(66) };
+        timer.Tick += (_, _) => Apply();
+
+        try
+        {
+            handle = new WindowInteropHelper(overlay).EnsureHandle();
+            if (handle == IntPtr.Zero) throw new InvalidOperationException("No owned preview window.");
+            long current = GetWindowLongPtr(handle, ExStyle).ToInt64();
+            Marshal.SetLastPInvokeError(0);
+            if (SetWindowLongPtr(handle, ExStyle, new IntPtr(current | Transparent | NoActivate)) == IntPtr.Zero &&
+                Marshal.GetLastPInvokeError() != 0)
+                throw new InvalidOperationException("Could not make preview nonactivating and click-through.");
+            if (!HasSafeStyle) throw new InvalidOperationException("Owned preview window did not keep layered safety styles.");
+        }
+        catch
+        {
+            overlay.Close();
+            throw;
+        }
+    }
+
+    internal bool IsDisplayed => !disposed && overlay.IsVisible && IsWindowVisible(handle);
+    internal bool HasSafeStyle =>
+        (GetWindowLongPtr(handle, ExStyle).ToInt64() & (Transparent | Layered | NoActivate | Topmost)) ==
+            (Transparent | Layered | NoActivate) && !overlay.ShowInTaskbar && !overlay.IsActive;
+
+    internal void Start()
+    {
+        if (disposed || timer.IsEnabled) return;
+        Apply();
+        if (!disposed) timer.Start();
+    }
+
+    internal void Apply()
+    {
+        if (disposed) return;
+        var state = evaluate();
+        var monitor = Forms.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == displayName);
+        if (state == DesktopEffectGateResult.Retire || monitor is null) { Dispose(); return; }
+        if (state != DesktopEffectGateResult.Visible || !HasSafeStyle)
+        {
+            overlay.Hide();
+            motion.Reset();
+            return;
+        }
+
+        if (!IsDisplayed)
+        {
+            var work = monitor.WorkingArea;
+            const int margin = 20;
+            int w = Math.Min(420, work.Width - margin * 2);
+            int h = Math.Min(150, work.Height - margin * 2);
+            if (w < 180 || h < 90 || !SetWindowPos(handle, IntPtr.Zero, work.Right - w - margin,
+                    work.Bottom - h - margin, w, h, NoZOrderOrActivation))
+            { Dispose(); return; }
+
+            overlay.Show();
+            if (evaluate() != DesktopEffectGateResult.Visible || !HasSafeStyle ||
+                !GetWindowRect(handle, out var actual) || actual.Left < work.Left || actual.Top < work.Top ||
+                actual.Right > work.Right || actual.Bottom > work.Bottom ||
+                Forms.Screen.FromHandle(handle).DeviceName != displayName)
+            { Dispose(); return; }
+            motion.Restart();
+        }
+        visual.Update(3, motion.ElapsedMilliseconds, default, EffectsQuality.FromSelection(0));
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        timer.Stop();
+        motion.Stop();
+        overlay.Close();
+    }
+}
