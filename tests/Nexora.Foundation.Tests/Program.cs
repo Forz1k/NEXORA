@@ -132,6 +132,25 @@ var tests = new (string Name, Action<string> Run)[]
             DesktopEffectDisplayAnchor.Placement(new(0, 0, 219, 180)) is null,
             "placement exceeded the intended work area or accepted a tiny display");
     }),
+    ("Native focus witness requires a stable non-desktop window and separates Explorer UI", _ =>
+    {
+        var proof = new DesktopEffectFocusWitness();
+        proof.Observe(0, true, false, false, false);
+        proof.Observe(0, true, false, false, false);
+        proof.Observe(9, false, false, false, false);
+        proof.Observe(9, false, false, false, false);
+        Check(!proof.StableNonDesktopObserved, "missing or unverified handles passed");
+        proof.Observe(42, true, true, true, true);
+        proof.Observe(43, true, false, true, false);
+        proof.Observe(43, true, false, true, false);
+        Check(proof.HiddenWithStableNonDesktop && !proof.HiddenWithStableApplication, "Explorer UI was counted as an app");
+        proof.Observe(44, true, false, false, false);
+        proof.Observe(45, true, false, false, true);
+        proof.Observe(45, true, false, false, true);
+        Check(proof.StableApplicationObserved && !proof.HiddenWithStableApplication, "a visible layer passed the switch test");
+        proof.Observe(45, true, false, false, false);
+        Check(proof.HiddenWithStableApplication, "stable app focus with a hidden layer was not recorded");
+    }),
     ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
     {
         var economy = EffectsQuality.FromSelection(0);
