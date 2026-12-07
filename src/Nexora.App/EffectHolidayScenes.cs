@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -9,7 +10,7 @@ internal sealed partial class EffectAtmosphere
 {
     private static readonly Brush MoonHalo = Mist(0x87BFF5, 146);
     private static readonly Brush Moon = Dot(0xEBF8FF, 245);
-    private static readonly Brush Snow = Dot(0xEDF9FF, 245);
+    private static readonly Brush[] SnowTints = CreateSnowTints();
     private static readonly Brush FarFirs = Dot(0x183D54, 203);
     private static readonly Brush NearFirs = Dot(0x112A3F, 248);
     private static readonly Brush WinterBank = Dot(0x0F2639, 250);
@@ -23,8 +24,11 @@ internal sealed partial class EffectAtmosphere
 
     private StreamGeometry? garlandCable;
     private Size garlandCableSize;
+    private RenderTargetBitmap? winterBackdrop;
+    private (double Width, double Height, double DpiX, double DpiY) winterKey;
+    internal int WinterBackdropBuilds { get; private set; }
 
-    private void DrawSnowScene(DrawingContext dc, double w, double h, long elapsed)
+    private void DrawWinterBackdrop(DrawingContext dc, double w, double h)
     {
         dc.DrawEllipse(MoonHalo, null, new Point(w * 0.73, h * 0.28), w * 0.38, h * 0.76);
         double moonRadius = Math.Min(w * 0.046, h * 0.115);
@@ -35,17 +39,52 @@ internal sealed partial class EffectAtmosphere
         dc.DrawEllipse(WinterBank, null, new Point(0.54, 1.06), 0.78, 0.19);
         dc.DrawGeometry(NearFirs, null, NearTreeline);
         dc.Pop();
+    }
+
+    private void DrawSnowScene(DrawingContext dc, double w, double h, long elapsed)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var key = (w, h, dpi.DpiScaleX, dpi.DpiScaleY);
+        if (key != winterKey)
+        {
+            winterKey = key;
+            winterBackdrop = null;
+            if (WinterBackdropBudget.PixelSize(w, h, dpi.DpiScaleX, dpi.DpiScaleY) is { } pixels)
+            {
+                var image = new RenderTargetBitmap(pixels.Width, pixels.Height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                var drawing = new DrawingVisual();
+                using (var buffer = drawing.RenderOpen()) DrawWinterBackdrop(buffer, w, h);
+                image.Render(drawing);
+                image.Freeze();
+                winterBackdrop = image;
+                WinterBackdropBuilds++;
+            }
+        }
+        if (winterBackdrop is not null)
+        {
+            // Preserve its natural DIP dimensions; the rounded extra pixel is clipped by the scene.
+            dc.DrawImage(winterBackdrop, new Rect(0, 0, winterBackdrop.Width, winterBackdrop.Height));
+        }
+        else DrawWinterBackdrop(dc, w, h);
 
         for (int row = 0; row < Quality.Snowflakes; row++)
         {
             int i = EffectsQuality.SampleIndex(row, Quality.Snowflakes, HolidayEffectsMotion.SnowCount);
             var flake = HolidayEffectsMotion.Snowflake(i, elapsed);
-            dc.PushOpacity(flake.Opacity);
+            int shade = WinterBackdropBudget.OpacityIndex(flake.Opacity);
+            if (shade == 0) continue;
             double depth = flake.Radius * 5;
-            dc.DrawEllipse(Snow, null, new Point(w * flake.X + pointerOffset.X * depth, h * flake.Y + pointerOffset.Y * depth),
+            dc.DrawEllipse(SnowTints[shade], null, new Point(w * flake.X + pointerOffset.X * depth, h * flake.Y + pointerOffset.Y * depth),
                 flake.Radius, flake.Radius);
-            dc.Pop();
         }
+    }
+
+    private static Brush[] CreateSnowTints()
+    {
+        var result = new Brush[WinterBackdropBudget.SnowOpacitySteps];
+        for (int i = 0; i < result.Length; i++)
+            result[i] = Dot(0xEDF9FF, (byte)Math.Round(245d * i / (result.Length - 1)));
+        return result;
     }
 
     private void DrawGarlandScene(DrawingContext dc, double w, double h, long elapsed)
