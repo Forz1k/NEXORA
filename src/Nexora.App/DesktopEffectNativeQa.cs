@@ -21,6 +21,9 @@ public partial class MainWindow
         string display = Forms.Screen.PrimaryScreen?.DeviceName ?? throw new InvalidOperationException("No hosted primary display.");
         string result = "owned-window-not-foreground";
         bool shellWasForeground = false, windowWasVisible = false, hiddenWhenApplicationReturned = false;
+        bool motionAllowed = System.Windows.SystemParameters.ClientAreaAnimation && !System.Windows.SystemParameters.HighContrast;
+        bool sameShellProcess = false;
+        string foregroundKind = "not-tested";
         IntPtr own = new WindowInteropHelper(this).Handle;
         Activate();
         await Task.Delay(170);
@@ -45,10 +48,15 @@ public partial class MainWindow
                     for (int i = 0; i < 16; i++)
                     {
                         await Task.Delay(150);
-                        if (DesktopEffectSurface.ReadNativeGate(true, display) == DesktopEffectGateResult.Visible)
-                        { shellWasForeground = true; break; }
+                        var foreground = DesktopEffectSurface.ReadShellForeground();
+                        foregroundKind = foreground.Kind;
+                        sameShellProcess = foreground.SameProcess;
+                        if (foreground.Exact) { shellWasForeground = true; break; }
                     }
                     if (!shellWasForeground) result = "exact-desktop-foreground-not-observed";
+                    else if (!motionAllowed) result = "desktop-found-motion-disabled";
+                    else if (DesktopEffectSurface.ReadNativeGate(true, display) != DesktopEffectGateResult.Visible)
+                        result = "desktop-gate-changed-before-render";
                     else
                     {
                         using var layer = new DesktopEffectSurface(display, () => DesktopEffectSurface.ReadNativeGate(true, display));
@@ -84,7 +92,8 @@ public partial class MainWindow
         using var output = new FileStream(Path.Combine(directory, "effects-native-hosted-desktop.json"), FileMode.CreateNew);
         JsonSerializer.Serialize(output, new
         {
-            result, shellWasForeground, windowWasVisible, hiddenWhenApplicationReturned,
+            result, motionAllowed, shellWasForeground, sameShellProcess, foregroundKind,
+            windowWasVisible, hiddenWhenApplicationReturned,
             nativeHostedOnly = true, nativeWindows10ClientVerified = false
         });
     }
