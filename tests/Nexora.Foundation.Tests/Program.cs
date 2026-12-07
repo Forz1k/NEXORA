@@ -105,6 +105,16 @@ var tests = new (string Name, Action<string> Run)[]
         Check(!burst.TryAdvance(TimeSpan.FromMilliseconds(189)) && burst.TryAdvance(TimeSpan.FromMilliseconds(190)),
             "quality change did not rebase its cadence");
     }),
+    ("Effect daily schedule switches at local time boundaries with a winter fallback at midnight", _ =>
+    {
+        int[] hours = [0, 5, 6, 11, 12, 17, 18, 23, 0];
+        int[] expected = [3, 3, 1, 1, 2, 2, 0, 0, 3];
+        Check(hours.Select(EffectsDailySchedule.PresetForHour).SequenceEqual(expected), "daily scene switch failed");
+        bool refused = false;
+        try { _ = EffectsDailySchedule.PresetForHour(24); }
+        catch (ArgumentOutOfRangeException) { refused = true; }
+        Check(refused, "invalid local hour was accepted");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
