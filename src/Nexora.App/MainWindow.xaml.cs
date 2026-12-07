@@ -69,6 +69,8 @@ public partial class MainWindow : Window
             if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
         }
         ready = true;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
+        LeaveRgbPage();
         HomeNav.IsChecked = true;
         SizeChanged += (_, _) => ResizeLayout();
         ResizeLayout();
@@ -103,6 +105,7 @@ public partial class MainWindow : Window
 
     private void WindowClosed(object? sender, EventArgs e)
     {
+        LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
@@ -167,7 +170,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("modes", "profiles", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -176,15 +179,18 @@ public partial class MainWindow : Window
         string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
             ReferenceEquals(sender, LooksNav) ? "appearance" :
             ReferenceEquals(sender, ModesNav) ? "modes" :
+            ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        if (routeId != "rgb") LeaveRgbPage();
 
         var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
         {
             ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
             ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
+            ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
@@ -195,6 +201,7 @@ public partial class MainWindow : Window
         if (routeId == "diagnostics") ReadDiagnostics();
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
+        if (routeId == "rgb") RenderRgbPalette();
         active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.Page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -400,8 +407,12 @@ public partial class MainWindow : Window
         if (!ModesPage.IsVisible || WorkshopPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
             throw new InvalidOperationException("Modes did not occupy the registered integration route.");
         VerifyModesPreviewSmoke();
+        RgbNav.IsChecked = true;
+        if (!RgbPage.IsVisible || ModesPage.IsVisible || RgbRefresh.IsEnabled || rgbRequest is not null)
+            throw new InvalidOperationException("The private RGB route did not stay offline in protected mode.");
+        VerifyRgbPaletteSmoke();
         WorkshopNav.IsChecked = true;
-        if (!WorkshopPage.IsVisible || ModesPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
+        if (!WorkshopPage.IsVisible || RgbPage.IsVisible || ModesPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
             throw new InvalidOperationException("Workshop did not occupy the registered integration route.");
         VerifyWorkshopOfflineSmoke();
         DiagnosticsNav.IsChecked = true;
