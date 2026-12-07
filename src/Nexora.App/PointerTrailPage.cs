@@ -7,19 +7,20 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private PointerPreviewTimer? pointerTimer;
+    private PointerRestoreRetry? pointerRestoreRetry;
     private PointerTrailPreview PointerPreview => PointerTrailNative.Open(store.DirectoryPath);
 
     private void OpenPointerControls()
     {
         bool enabled = !safeMode && !readOnly && PointerTrailNative.Read() is not null;
-        PreviewTrailButton.IsEnabled = enabled && pointerTimer?.IsActive != true;
+        PreviewTrailButton.IsEnabled = enabled && pointerTimer?.IsActive != true && pointerRestoreRetry?.IsPending != true;
         RestoreTrailButton.IsEnabled = enabled;
         if (!enabled) TrailStatus.Text = "Предпросмотр недоступен в этом сеансе Windows.";
     }
 
     private void PreviewPointerTrail(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly || pointerTimer?.IsActive == true) return;
+        if (safeMode || readOnly || pointerTimer?.IsActive == true || pointerRestoreRetry?.IsPending == true) return;
         var result = PointerPreview.Begin();
         TrailStatus.Text = result switch
         {
@@ -41,11 +42,24 @@ public partial class MainWindow
     private void EndPointerTrail()
     {
         pointerTimer?.Stop();
-        switch (PointerPreview.Restore())
+        PreviewTrailButton.IsEnabled = false;
+        if (pointerRestoreRetry is null)
+        {
+            pointerRestoreRetry = new PointerRestoreRetry(() => PointerPreview.Restore(),
+                () => TrailStatus.Text = "Windows пока не ответила. Повторяю восстановление…",
+                ShowPointerRestoreResult);
+            Closed += (_, _) => pointerRestoreRetry.Cancel();
+        }
+        pointerRestoreRetry.Start();
+    }
+
+    private void ShowPointerRestoreResult(PointerTrailResult result)
+    {
+        switch (result)
         {
             case PointerTrailResult.Restored: TrailStatus.Text = "Исходное значение восстановлено."; break;
             case PointerTrailResult.ExternalChange: TrailStatus.Text = "Изменение из Windows оставлено как есть."; break;
-            case PointerTrailResult.Unavailable: TrailStatus.Text = "Не удалось восстановить автоматически. Проверь параметры мыши."; break;
+            case PointerTrailResult.Unavailable: TrailStatus.Text = "Не удалось восстановить автоматически. Нажми «Восстановить» или проверь параметры мыши."; break;
             default: TrailStatus.Text = "Нет активного предпросмотра."; break;
         }
         PreviewTrailButton.IsEnabled = !safeMode && !readOnly && PointerTrailNative.Read() is not null;
