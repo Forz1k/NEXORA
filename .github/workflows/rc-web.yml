@@ -1,0 +1,23 @@
+name: Private RC web source
+
+on:
+  pull_request:
+    paths:
+      - 'web/rc/**'
+      - '.github/workflows/rc-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the offline RC page
+        run: node web/rc/validate.mjs
