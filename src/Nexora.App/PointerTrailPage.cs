@@ -24,7 +24,7 @@ public partial class MainWindow
         var result = PointerPreview.Begin();
         TrailStatus.Text = result switch
         {
-            PointerTrailResult.Active => "След виден 10 секунд. Затем вернётся исходное значение.",
+            PointerTrailResult.Active => "Через 10 секунд NEXORA начнёт восстановление исходного значения.",
             PointerTrailResult.AlreadyActive => "Такой след уже включён в Windows. Ничего не изменилось.",
             PointerTrailResult.ExternalChange => "Параметр изменился в Windows. Предпросмотр отменён.",
             _ => "Предпросмотр не включён. Если остался след, нажми «Восстановить»."
@@ -48,7 +48,7 @@ public partial class MainWindow
             pointerRestoreRetry = new PointerRestoreRetry(() => PointerPreview.Restore(),
                 () => TrailStatus.Text = "Windows пока не ответила. Повторяю восстановление…",
                 ShowPointerRestoreResult);
-            Closed += (_, _) => pointerRestoreRetry.Cancel();
+            Closed += (_, _) => pointerRestoreRetry?.Cancel();
         }
         pointerRestoreRetry.Start();
     }
