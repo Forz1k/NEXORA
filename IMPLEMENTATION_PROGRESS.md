@@ -16,3 +16,5 @@ Record verification with commit, runner/OS, command, and result. Keep visual des
 
 ### Dock search and keyboard navigation
 The launcher retries a missed query using the alternate Russian/English keyboard layout. Literal matches retain priority and saved order. Left/Right moves between available results, Home/End selects the first/last; Enter retains its existing launch behavior. Installed WPF checks cover the alternate layout and routed navigation keys. Physical keyboard and screen-reader acceptance on Windows 10 remain separate.
+
+Windows 10 build 19045: the exact DockCatalog.cs from b17d2a0 was compiled in memory with PowerShell 7.7 and exercised against six queries: both keyboard layout directions, ordinary Russian and English, rejected mixed scripts and rejected command-like input. This check covered the catalog only.
