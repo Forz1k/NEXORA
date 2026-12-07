@@ -17,19 +17,21 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
         [Mist(0xE5C5FF, 185), Mist(0x9EFFEF, 185), Mist(0xFFE0AE, 185),
          Mist(0xCCE8FF, 185), Mist(0xFFE2A4, 185), Mist(0xBCE7FF, 185)];
     private EffectsCursorTrail? cursorTrail;
+    internal double AudioGlow { get; private set; }
     private int palette;
     private long elapsed;
     private EffectsOffset pointerOffset;
     private RectangleGeometry? sceneClip;
     internal EffectsQuality Quality { get; private set; } = EffectsQuality.FromSelection(1);
 
-    internal void Update(int preset, long milliseconds, EffectsOffset offset, EffectsQuality quality, EffectsCursorTrail? trail = null)
+    internal void Update(int preset, long milliseconds, EffectsOffset offset, EffectsQuality quality, EffectsCursorTrail? trail = null, double audioGlow = 0)
     {
         palette = preset is >= 0 and <= 5 ? preset : 0;
         elapsed = milliseconds;
         pointerOffset = offset;
         Quality = quality;
         cursorTrail = trail;
+        AudioGlow = audioGlow;
         InvalidateVisual();
     }
 
@@ -53,6 +55,7 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
             else DrawRainScene(dc, w, h, elapsed);
         }
         else DrawAtmosphere(dc, w, h);
+        DrawAudioGlow(dc, w, h);
         DrawCursorTrail(dc, w, h);
         dc.Pop();
     }
@@ -90,6 +93,15 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
             Span<EffectsTrailGlow> points = stackalloc EffectsTrailGlow[EffectsCursorTrail.Capacity];
             return cursorTrail?.CopyVisible(elapsed, points) ?? 0;
         }
+    }
+
+    private void DrawAudioGlow(DrawingContext dc, double w, double h)
+    {
+        if (AudioGlow <= 0) return;
+        dc.PushOpacity(0.65 * AudioGlow);
+        dc.DrawEllipse(CursorGlows[palette], null, new Point(w / 2, h * 0.96),
+            w * (0.32 + 0.25 * AudioGlow), h * (0.12 + 0.24 * AudioGlow));
+        dc.Pop();
     }
 
     private void DrawCursorTrail(DrawingContext dc, double w, double h)
