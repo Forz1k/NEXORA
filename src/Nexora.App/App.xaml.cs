@@ -77,7 +77,11 @@ public partial class App : Application
                     timeout.Stop();
                     try
                     {
-                        if (layoutQa) window.RunWidgetLayoutQa();
+                        if (layoutQa)
+                        {
+                            window.RunWidgetLayoutQa();
+                            window.RunWidgetNotePrivacyQa();
+                        }
                         else window.RunSecondaryWidgetQa();
                         log.Write(layoutQa ? "layout_qa_passed" : "secondary_widget_qa_passed");
                         Stop(0);
