@@ -213,6 +213,43 @@ var tests = new (string Name, Action<string> Run)[]
         Check(transaction.Restore() == WallpaperOperation.ExternalChange && desktop.Writes == 1 && undo.Read() is not null,
             "An external change was overwritten or its backup was lost.");
     }),
+    ("Wallpaper treats an in-place replacement as external and keeps the backup", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "applied.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Setup did not apply.");
+        var replacement = MakePng(red: 73);
+        File.WriteAllBytes(intended, replacement);
+        Check(transaction.Restore() == WallpaperOperation.ExternalChange && desktop.Writes == 1 &&
+            desktop.State.Path == intended && undo.Read() is not null && File.ReadAllBytes(intended).SequenceEqual(replacement),
+            "An in-place replacement was overwritten or its rollback was lost.");
+        Check(transaction.RestoreAfterConfirmation(desktop.State) == WallpaperOperation.Restored &&
+            desktop.State.Path == previous && undo.Read() is null, "Explicit restore could not use the snapshot.");
+    }),
+    ("Legacy wallpaper journals support explicit but not automatic restore", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "applied.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        string recovery = Path.Combine(dir, "rollback");
+        var undo = new WallpaperUndoStore(recovery);
+        var desktop = new WallpaperDesktopFixture(previous, undo);
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Setup did not apply.");
+        var old = undo.Read() ?? throw new InvalidOperationException("The undo journal is missing.");
+        File.WriteAllText(Path.Combine(recovery, "wallpaper-undo.json"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Version = 1, old.DisplayId, old.PreviousPath, old.PreviousSha256, old.BackupName, old.AppliedPath
+        }));
+        Check(transaction.Restore() == WallpaperOperation.ExternalChange && desktop.Writes == 1 && undo.Read()?.Version == 1,
+            "An unverified legacy image triggered an automatic write.");
+        Check(transaction.RestoreAfterConfirmation(desktop.State) == WallpaperOperation.Restored &&
+            desktop.State.Path == previous && undo.Read() is null, "Legacy snapshot was not recoverable.");
+    }),
     ("Wallpaper restores the independent backup if the original disappeared", dir =>
     {
         string first = Path.Combine(dir, "first.png"), intended = Path.Combine(dir, "new.png");
@@ -434,6 +471,19 @@ var tests = new (string Name, Action<string> Run)[]
         var attempt = operation.RestoreAvailable();
         Check(attempt == new WallpaperBatchRecovery(1, 1) && native.Read("screen-A")?.Path == extra &&
             native.Writes.Count == 3 && store.Read() is not null, "Recovery overwrote a third-party change.");
+    }),
+    ("Multi-screen restore keeps an in-place replacement and restores the other screen", dir =>
+    {
+        var (native, store, targets) = BatchFixture(dir);
+        var operation = new WallpaperBatchTransaction(native, store);
+        Check(operation.Apply(targets) == WallpaperBatchStatus.Applied, "Setup did not apply.");
+        string modified = targets[0].ProposedPath;
+        var replacement = MakePng(red: 177);
+        File.WriteAllBytes(modified, replacement);
+        Check(operation.RestoreAvailable() == new WallpaperBatchRecovery(1, 1) &&
+            native.States["screen-A"].Path == modified && File.ReadAllBytes(modified).SequenceEqual(replacement) &&
+            native.States["screen-B"].Path == targets[1].Existing.Path && native.Writes.Count == 3 && store.Read() is not null,
+            "An in-place replacement prevented the other screen restoring or lost its own snapshot.");
     }),
     ("Multi-screen wallpaper preparation failure never changes the desktop", dir =>
     {
