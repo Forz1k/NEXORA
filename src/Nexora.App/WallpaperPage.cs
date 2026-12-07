@@ -71,10 +71,10 @@ public partial class MainWindow
         if (safeMode || importInProgress || batchBusy) return;
         var dialog = new OpenFileDialog
         {
-            Title = "Добавить локальное изображение",
+            Title = "Добавить изображения PNG",
             Filter = "Изображения PNG (*.png)|*.png",
             CheckFileExists = true,
-            Multiselect = false,
+            Multiselect = true,
             DereferenceLinks = false
         };
         if (dialog.ShowDialog(this) != true) return;
@@ -84,15 +84,15 @@ public partial class MainWindow
         WallpaperStatus.Text = "Проверка изображения…";
         try
         {
-            string path = dialog.FileName;
+            string[] paths = dialog.FileNames;
             var library = WallLibrary;
-            var result = await Task.Run(() =>
-            {
-                var png = WallpaperLibrary.ReadPng(path);
-                _ = DecodeWallpaper(png);
-                return library.Add(path, png);
-            });
-            ReloadWallpapers(result);
+            var result = await Task.Run(() => ImportPngs(library, paths));
+            if (result.Last is not null) ReloadWallpapers(result.Last);
+            if (result.Accepted == 0)
+                WallpaperStatus.Text = "Не удалось добавить PNG. Проверь файл и свободное место в библиотеке.";
+            else if (paths.Length > 1)
+                WallpaperStatus.Text = $"Принято файлов: {result.Accepted} из {paths.Length}. Изображений в библиотеке: {WallpaperList.Items.Count}.";
+            if (result.Accepted < paths.Length) log.Write("wallpaper_import_rejected");
         }
         catch (Exception ex) when (IsWallpaperError(ex))
         {
@@ -105,6 +105,27 @@ public partial class MainWindow
             WallpaperImport.IsEnabled = !safeMode;
             UpdateWallpaperActionButtons();
         }
+    }
+
+    private static (WallpaperEntry? Last, int Accepted) ImportPngs(WallpaperLibrary library, string[] paths)
+    {
+        WallpaperEntry? last = null;
+        int accepted = 0;
+        foreach (string path in paths)
+        {
+            try
+            {
+                var png = WallpaperLibrary.ReadPng(path);
+                _ = DecodeWallpaper(png);
+                last = library.Add(path, png);
+                accepted++;
+            }
+            catch (Exception ex) when (IsWallpaperError(ex))
+            {
+                // A failed file must not discard earlier imports or skip later selections.
+            }
+        }
+        return (last, accepted);
     }
 
     private async void PreviewWallpaper(object sender, SelectionChangedEventArgs e)
@@ -419,9 +440,16 @@ public partial class MainWindow
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(source));
             using (var file = File.Create(fixture)) encoder.Save(file);
-            var verified = WallpaperLibrary.ReadPng(fixture);
-            _ = DecodeWallpaper(verified);
-            added = library.Add(fixture, verified);
+            string broken = fixture + ".broken.png";
+            try
+            {
+                File.WriteAllBytes(broken, [1, 2, 3]);
+                var result = ImportPngs(library, [fixture, broken, fixture]);
+                added = result.Last;
+                if (result.Accepted != 2 || added is null || library.List().Length != 1)
+                    throw new InvalidOperationException("Mixed import lost a valid selection or duplicated the PNG.");
+            }
+            finally { File.Delete(broken); }
             var preview = DecodeWallpaper(library.Read(added));
             if (preview.PixelWidth != 2 || preview.PixelHeight != 1 || !library.List().Any(e => e.FileName == added.FileName))
                 throw new InvalidOperationException("The stored PNG preview did not round-trip.");

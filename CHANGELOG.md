@@ -24,3 +24,6 @@
 
 ### GIF preview frame rate
 The GIF preview offers session limits of 15, 30 (default) and 60 FPS. Frames follow elapsed playback time across pauses and late timer ticks. The cap applies to preview scheduling. Actual client frame rates, GPU decoding and desktop playback require separate measurements.
+
+### Windows 10 wallpaper library
+Multi-select PNG import validates and decodes each selected file independently. A rejected file does not prevent later selections from being imported. Duplicate selections reuse the existing copy. Installed smoke exercises a mixed selection. Windows 10 22H2 x64 (19045) remains the primary client acceptance target; Windows 11 is secondary.
