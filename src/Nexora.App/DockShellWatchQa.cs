@@ -14,17 +14,22 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartDockShellWatch(string supplied)
+    private void StartDockShellWatch(string supplied, bool client)
     {
-        if (!DockProcessQa.IsHostedWindowsRunner)
+        if (!client && !DockProcessQa.IsHostedWindowsRunner ||
+            client && (!Environment.UserInteractive || Forms.SystemInformation.TerminalServerSession ||
+                !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045)))
         { Stop(2); return; }
         try
         {
             string target = Path.GetFullPath(supplied);
-            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
-                Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException()));
+            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(client
+                ? Path.GetTempPath()
+                : Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException()));
+            string prefix = client ? "NEXORA-shell-client-" : "NEXORA-shell-watch-";
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
-                !Path.GetFileName(target).StartsWith("NEXORA-shell-watch-", StringComparison.Ordinal) ||
+                !Path.GetFileName(target).StartsWith(prefix, StringComparison.Ordinal) ||
+                new DriveInfo(Path.GetPathRoot(temp)!).DriveType != DriveType.Fixed ||
                 File.Exists(target) || Directory.Exists(target))
             { Stop(2); return; }
             for (DirectoryInfo? part = new(temp); part is not null; part = part.Parent)
@@ -39,7 +44,7 @@ public partial class App
             {
                 try
                 {
-                    await window.ObserveDockShellRestart(target);
+                    await window.ObserveDockShellRestart(target, client);
                     Stop(0);
                 }
                 catch (Exception ex)
@@ -74,10 +79,25 @@ public partial class MainWindow
         output.Write(value);
     }
 
-    internal async Task ObserveDockShellRestart(string path)
+    private static bool IsSameSessionExplorer(uint pid)
+    {
+        if (pid == 0 || pid > int.MaxValue) return false;
+        try
+        {
+            using var self = Process.GetCurrentProcess();
+            using var candidate = Process.GetProcessById((int)pid);
+            string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            return candidate.SessionId == self.SessionId &&
+                string.Equals(candidate.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return false; }
+    }
+
+    internal async Task ObserveDockShellRestart(string path, bool client)
     {
         uint original = CurrentShellOwner();
-        if (original == 0) throw new InvalidOperationException("No desktop Explorer is available.");
+        if (!IsSameSessionExplorer(original)) throw new InvalidOperationException("No verified desktop Explorer is available.");
         CustomizerNav.IsChecked = true;
         DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var originalPanel = dock ?? throw new InvalidOperationException("Dock is not open.");
@@ -93,12 +113,14 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             replacement = CurrentShellOwner();
-        } while ((replacement == 0 || replacement == original) && clock.Elapsed < TimeSpan.FromSeconds(24));
-        if (replacement == 0 || replacement == original)
-            throw new InvalidOperationException("Explorer PID did not change.");
+        } while ((replacement == original || !IsSameSessionExplorer(replacement)) &&
+            clock.Elapsed < TimeSpan.FromSeconds(client ? 70 : 24));
+        if (replacement == original || !IsSameSessionExplorer(replacement))
+            throw new InvalidOperationException("A verified replacement Explorer was not observed.");
 
         await Task.Delay(550);
-        if (!ReferenceEquals(dock, originalPanel) || new WindowInteropHelper(originalPanel).Handle != originalWindow ||
+        if (CurrentShellOwner() != replacement || !ReferenceEquals(dock, originalPanel) ||
+            new WindowInteropHelper(originalPanel).Handle != originalWindow ||
             !IsWindowVisible(originalWindow) || !originalPanel.IsVisible ||
             Forms.Screen.FromHandle(originalWindow).DeviceName != display ||
             !originalPanel.IsFirstEntry("files"))
@@ -106,6 +128,18 @@ public partial class MainWindow
         DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (dock is not null || originalPanel.IsVisible)
             throw new InvalidOperationException("The launcher control stopped responding after Explorer restart.");
+        if (client)
+        {
+            WriteShellEvidence(Path.Combine(path, "result.txt"),
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    result = "observed-native-explorer-replacement",
+                    previousShellPid = original, replacementShellPid = replacement,
+                    sameDockWindow = true, sameDisplay = true, closedThroughDockButton = true
+                }));
+            return;
+        }
+
         DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ExerciseDockTopologyReplay();
         if (!FocusDockSearch() || dock is not { } keyboardPanel)
