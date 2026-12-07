@@ -99,7 +99,7 @@ public sealed class WidgetBoardStore(string directory)
         catch (EncoderFallbackException) { return false; }
     }
 
-    private static void RequireUnredirected(string directory)
+    internal static void RequireUnredirected(string directory)
     {
         if (OperatingSystem.IsWindows() && (directory.StartsWith(@"\\", StringComparison.Ordinal) ||
             new DriveInfo(Path.GetPathRoot(directory)!).DriveType != DriveType.Fixed))
