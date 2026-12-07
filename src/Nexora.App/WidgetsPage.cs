@@ -20,7 +20,8 @@ public partial class MainWindow
     {
         for (int i = 0; i < WidgetBoardStore.Columns; i++) TileGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
         RenderTiles();
-        widgetClockTimer.Tick += (_, _) => { RenderClock(); RenderSystemMemory(); RenderSystemCpu(); };
+        TimerControls.IsEnabled = !safeMode && !readOnly;
+        widgetClockTimer.Tick += (_, _) => { RenderClock(); RenderSystemMemory(); RenderSystemCpu(); RenderWidgetTimer(); };
         IsVisibleChanged += (_, _) => UpdateClockTimer();
         StateChanged += (_, _) => UpdateClockTimer();
         Closed += (_, _) => widgetClockTimer.Stop();
@@ -41,7 +42,7 @@ public partial class MainWindow
         try
         {
             var saved = WidgetStore.Load();
-            board = WidgetLayout.Complete(saved, DefaultTiles());
+            board = WidgetLayout.Complete(saved, DefaultTiles(), TimerTileId);
             loadedBoard = saved;
             RenderTiles();
             widgetNoteAvailable = EditLayout.IsEnabled = true;
@@ -73,6 +74,7 @@ public partial class MainWindow
         {
             RenderClock();
             if (!widgetClockTimer.IsEnabled) RenderSystemCpu();
+            RenderWidgetTimer();
             widgetClockTimer.Start();
         }
         else
