@@ -12,6 +12,21 @@ public static class WidgetLayout
             t.Row < proposed.Row + proposed.Height && proposed.Row < t.Row + t.Height);
     }
 
+    public static WidgetBoard ApplyTemplate(WidgetBoard board, WidgetTile[] template)
+    {
+        if (template.Length != board.Tiles.Length || template.Select(t => t.Id).Distinct().Count() != template.Length)
+            throw new InvalidDataException("A layout must include every widget exactly once.");
+        var tiles = board.Tiles.Select(tile =>
+        {
+            var next = template.SingleOrDefault(p => p.Id == tile.Id && p.Kind == tile.Kind)
+                ?? throw new InvalidDataException("A layout cannot change widget identity.");
+            return tile with { Column = next.Column, Row = next.Row, Width = next.Width, Height = next.Height };
+        }).ToArray();
+        if (tiles.Any(tile => !Fits(tiles, tile)))
+            throw new InvalidDataException("Widget layout overlaps or exceeds the grid.");
+        return new(board.Schema, tiles);
+    }
+
     // Fill missing built-ins in memory. Respect every existing tile, including layouts from 0.3 previews.
     public static WidgetBoard Complete(WidgetBoard board, WidgetTile[] defaults)
     {
