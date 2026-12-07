@@ -38,6 +38,17 @@ public partial class MainWindow
             await Task.Delay(500);
             CaptureEffectSample(Path.Combine(directory, "effects-ember.png"));
 
+            EffectPreset.SelectedIndex = 3;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("снег", StringComparison.Ordinal))
+                throw new InvalidOperationException("Snow scene did not run.");
+            CaptureEffectSample(Path.Combine(directory, "effects-winter-night.png"));
+            EffectPreset.SelectedIndex = 4;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("гирлянда", StringComparison.Ordinal))
+                throw new InvalidOperationException("Garland scene did not run.");
+            CaptureEffectSample(Path.Combine(directory, "effects-holiday-garland.png"));
+
             Change(prefs with { ReduceMotion = true });
             if (EffectRunning || EffectToggle.IsEnabled) throw new InvalidOperationException("Reduce motion did not stop the running preview.");
             Change(prefs with { ReduceMotion = false });
