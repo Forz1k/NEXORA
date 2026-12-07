@@ -74,6 +74,11 @@ public partial class MainWindow
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("гирлянда", StringComparison.Ordinal))
                 throw new InvalidOperationException("Garland scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-holiday-garland.png"));
+            EffectPreset.SelectedIndex = 5;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("дождь", StringComparison.Ordinal))
+                throw new InvalidOperationException("Rain scene did not run.");
+            CaptureEffectSample(Path.Combine(directory, "effects-rain-on-glass.png"));
 
             Change(prefs with { ReduceMotion = true });
             if (EffectRunning || EffectToggle.IsEnabled) throw new InvalidOperationException("Reduce motion did not stop the running preview.");
