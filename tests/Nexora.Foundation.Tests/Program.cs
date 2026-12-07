@@ -2,6 +2,24 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Shell contribution registry rejects collisions and scopes QA declarations", _ =>
+    {
+        var shell = new ShellComposition(
+            [new("overview", "foundation", true), new("effects", "effects", false)],
+            [new("--qa-effects-motion", "effects", QaExecutionScope.HostedIsolated),
+             new("--qa-effects-secondary", "effects", QaExecutionScope.LocalSecondary)]);
+        Check(shell.FindVisible("overview") is { Module: "foundation" } && shell.FindVisible("effects") is null &&
+            shell.FindVisible("unknown") is null, "unregistered or hidden route appeared");
+        Check(shell.MatchQa("--qa-effects-motion", QaExecutionScope.HostedIsolated) is not null &&
+            shell.MatchQa("--qa-effects-motion", QaExecutionScope.LocalSecondary) is null &&
+            shell.MatchQa("--QA-effects-secondary", QaExecutionScope.LocalSecondary) is null,
+            "a QA command escaped its declared exact matching scope");
+        Throws<InvalidOperationException>(() => new ShellComposition(
+            [new("effects", "effects", true), new("effects", "foundation", true)], []));
+        Throws<InvalidOperationException>(() => new ShellComposition([],
+            [new("--qa-effects-motion", "effects", QaExecutionScope.HostedIsolated),
+             new("--qa-effects-motion", "other", QaExecutionScope.LocalSecondary)]));
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
