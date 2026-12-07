@@ -25,7 +25,16 @@ public partial class MainWindow
             using var process = Process.GetCurrentProcess();
             var samples = new List<object>();
             int updates = 0;
-            effectsFrameMeasured = () => updates++;
+            List<double>? gaps = null;
+            long previousUpdate = 0;
+            effectsFrameMeasured = () =>
+            {
+                updates++;
+                if (gaps is null) return;
+                long now = Stopwatch.GetTimestamp();
+                if (previousUpdate != 0) gaps.Add(Stopwatch.GetElapsedTime(previousUpdate, now).TotalMilliseconds);
+                previousUpdate = now;
+            };
             await Sample("idle", 1, animate: false);
             await Sample("economy", 0, animate: true);
             await Sample("balanced", 1, animate: true);
@@ -40,7 +49,7 @@ public partial class MainWindow
                 scene = "winter-night",
                 logicalProcessors = Environment.ProcessorCount,
                 samples,
-                limits = new[] { "scene updates are not display FPS", "process CPU only; not GPU or DWM", "one short sample per mode" }
+                limits = new[] { "scene updates are not display FPS", "process CPU only; not GPU or DWM", "one ten-second sample per mode" }
             });
 
             async Task Sample(string mode, int selection, bool animate)
@@ -48,15 +57,19 @@ public partial class MainWindow
                 if (EffectRunning) EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 EffectQualitySelection.SelectedIndex = selection;
                 if (animate) EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Task.Delay(650);
+                await Task.Delay(1200);
                 if (!CanAnimateEffects || EffectRunning != animate)
                     throw new InvalidOperationException("The scene stopped or moved before the sample.");
                 process.Refresh();
                 var startCpu = process.TotalProcessorTime;
                 int startUpdates = updates;
                 var clock = Stopwatch.StartNew();
-                await Task.Delay(TimeSpan.FromSeconds(6));
+                previousUpdate = 0;
+                gaps = new List<double>();
+                await Task.Delay(TimeSpan.FromSeconds(10));
                 clock.Stop();
+                var measuredGaps = gaps;
+                gaps = null;
                 process.Refresh();
                 if (!CanAnimateEffects || EffectRunning != animate)
                     throw new InvalidOperationException("The scene stopped or moved during a sample.");
@@ -67,10 +80,15 @@ public partial class MainWindow
                     throw new InvalidOperationException("Scene update counter did not match its cap or pause.");
                 var cpu = process.TotalProcessorTime - startCpu;
                 double percentOneCore = cpu.TotalSeconds * 100 / seconds;
+                measuredGaps.Sort();
+                double? max95 = measuredGaps.Count > 0
+                    ? Math.Round(measuredGaps[(int)Math.Ceiling(measuredGaps.Count * 0.95) - 1], 2) : null;
                 samples.Add(new
                 {
                     mode, updateLimit = limit, updates = count, seconds = Math.Round(seconds, 3),
                     updatesPerSecond = Math.Round(count / seconds, 2),
+                    updateGapP95Milliseconds = max95,
+                    cpuSampleZeroDuringMotion = animate && cpu == TimeSpan.Zero,
                     processCpuPercentOneLogicalCore = Math.Round(percentOneCore, 2),
                     processCpuPercentAllLogicalCores = Math.Round(percentOneCore / Environment.ProcessorCount, 2),
                     workingSetMiBAtEnd = Math.Round(process.WorkingSet64 / (1024d * 1024d), 1)
