@@ -37,12 +37,12 @@ internal sealed class WindowsSettingsLinks : WrapPanel
         { return false; }
     }
 
-    internal static bool RequestTaskbarFromButtonForHostedQa()
+    internal static bool RequestPageFromButtonForHostedQa(string id)
     {
-        if (!DockProcessQa.IsHostedWindowsRunner) return false;
+        if (!DockProcessQa.IsHostedWindowsRunner || WindowsAppearanceLinks.Find(id) is null) return false;
         bool requested = false;
         var control = new WindowsSettingsLinks(target => requested = RequestSystemPage(target));
-        control.Children.OfType<Button>().Single(button => Equals(button.Tag, "taskbar"))
+        control.Children.OfType<Button>().Single(button => Equals(button.Tag, id))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         return requested;
     }
