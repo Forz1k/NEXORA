@@ -67,6 +67,20 @@ public partial class MainWindow
             EffectTrailToggle.IsChecked = false;
             if (atmosphere.VisibleCursorGlows != 0)
                 throw new InvalidOperationException("Turning off the glow kept samples visible.");
+            ExerciseAudioPreviewOff();
+            audioPeakFixture = () => 0.74f;
+            EffectAudioToggle.IsChecked = true;
+            await Task.Delay(350);
+            if (atmosphere.AudioGlow < 0.4 || previewPeakSampler is not null)
+                throw new InvalidOperationException("The installed preview did not respond to a synthetic audio peak.");
+            CaptureEffectSample(Path.Combine(directory, "effects-playback-glow.png"));
+            audioPeakFixture = () => 0;
+            await Task.Delay(600);
+            if (atmosphere.AudioGlow > 0.32)
+                throw new InvalidOperationException("Playback glow did not relax on silence.");
+            EffectAudioToggle.IsChecked = false;
+            if (atmosphere.AudioGlow != 0)
+                throw new InvalidOperationException("Turning off playback glow retained its visual state.");
             EffectQualitySelection.SelectedIndex = 1;
             CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
 
@@ -96,8 +110,11 @@ public partial class MainWindow
                 throw new InvalidOperationException("Rain scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-rain-on-glass.png"));
 
+            audioPeakFixture = () => 0.8f;
+            EffectAudioToggle.IsChecked = true;
+            await Task.Delay(220);
             Change(prefs with { ReduceMotion = true });
-            if (EffectRunning || EffectToggle.IsEnabled) throw new InvalidOperationException("Reduce motion did not stop the running preview.");
+            if (EffectRunning || EffectToggle.IsEnabled || sceneAudioLevel != 0 || atmosphere.AudioGlow != 0) throw new InvalidOperationException("Reduce motion did not stop the running preview.");
             Change(prefs with { ReduceMotion = false });
             if (EffectRunning) throw new InvalidOperationException("Animations resumed without consent.");
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -114,7 +131,14 @@ public partial class MainWindow
         {
             StopEffects();
             hostedMotionProbe = false;
+            audioPeakFixture = null;
         }
+    }
+
+    private void ExerciseAudioPreviewOff()
+    {
+        if (EffectAudioToggle.IsChecked == true || sceneAudioLevel != 0 || previewPeakSampler is not null)
+            throw new InvalidOperationException("Playback metering was not off by default.");
     }
 
     private void CaptureEffectSample(string path)
