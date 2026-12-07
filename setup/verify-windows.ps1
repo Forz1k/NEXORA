@@ -188,6 +188,7 @@ try {
             }
             Write-Host 'Hosted native Dock check launched the installed Notepad window and closed its own process.'
             Write-Host 'Hosted native mouse trail test waited for the ten-second timer and verified the original Windows setting.'
+            & (Join-Path $PSScriptRoot 'observe-pointer-preview-client.ps1') -HostedReplay
             & (Join-Path $PSScriptRoot 'verify-dock-shell-hosted.ps1') -NexoraExe $exe -LogDirectory $logs
             foreach ($appearanceRoute in @('taskbar','start','colors','background','pointer')) {
                 & (Join-Path $PSScriptRoot 'verify-settings-hosted.ps1') -NexoraExe $exe -LogDirectory $logs -Route $appearanceRoute
