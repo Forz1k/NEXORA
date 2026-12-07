@@ -45,6 +45,8 @@ public partial class MainWindow
         WidgetsNav.IsChecked = true;
         if (WidgetsPage.Visibility != Visibility.Visible || WidgetClock.Text.Length != 5 || !WidgetNote.IsEnabled)
             throw new InvalidOperationException("Widget page or clock did not open.");
+        if (WidgetMemory.Text.Length == 0 || !WidgetMemory.Text.EndsWith(" ГиБ", StringComparison.Ordinal))
+            throw new InvalidOperationException("Windows did not return valid physical memory counters.");
         // Use the actual layout event handlers without injecting input into the foreground app.
         RunWidgetLayoutQa();
         if (!OnSecondaryWithoutFocus(handle))
@@ -56,7 +58,7 @@ public partial class MainWindow
             !OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("The note did not round-trip or the test window interfered with focus.");
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
-            "PASS: clock, note save/reload, grid move/resize and overlap guard; secondary bounds and original foreground verified.");
+            "PASS: clock, physical memory, note save/reload, grid move/resize and overlap guard; secondary bounds and original foreground verified.");
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
