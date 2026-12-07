@@ -42,6 +42,13 @@ public partial class App : Application
             StartDockShellWatch(e.Args[dataIndex + 1]);
             return;
         }
+        if (e.Args.Contains("--qa-dock-client-hotplug-observer"))
+        {
+            if (smoke || e.Args.Length != 3 || dataIndex != 1 || !Path.IsPathFullyQualified(e.Args[2]))
+            { Stop(2); return; }
+            _ = RunClientDockHotplugObserver(e.Args[2]);
+            return;
+        }
         if (e.Args.Contains("--qa-dock-secondary"))
         {
             if (smoke || e.Args.Contains("--safe-mode") || dataIndex < 0 || dataIndex + 1 >= e.Args.Length ||
