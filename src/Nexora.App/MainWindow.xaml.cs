@@ -229,6 +229,8 @@ public partial class MainWindow : Window
     private void Change(Preferences next)
     {
         if (next == prefs) return;
+        modeUndo = null;
+        ModeWriteStatusText.Text = string.Empty;
         prefs = next;
         SyncControls();
         ApplyTheme();
