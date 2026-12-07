@@ -22,6 +22,13 @@ public partial class App : Application
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        if (e.Args.Contains("--qa-effects-secondary"))
+        {
+            if (smoke || e.Args.Length != 3 || e.Args[0] != "--qa-effects-secondary" || dataIndex != 1 ||
+                !Path.IsPathFullyQualified(e.Args[2])) { Stop(2); return; }
+            StartEffectsSecondaryQa(e.Args[2]);
+            return;
+        }
         bool effectsMotionProbe = e.Args.Contains("--qa-effects-motion");
         if (effectsMotionProbe && (!smoke || e.Args.Length != 4 || dataIndex != 2 ||
                 Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
@@ -73,6 +80,8 @@ public partial class App : Application
                         {
                             await window.RunEffectsMotionSmokeAsync(directory);
                             log.Write("effects_motion_hosted_verified");
+                            await window.RunEffectsBenchmarkAsync(directory, "windows-server-ci", hosted: true);
+                            log.Write("effects_benchmark_hosted_verified");
                         }
                         else window.RunSmoke();
                         log.Write("smoke_passed");
