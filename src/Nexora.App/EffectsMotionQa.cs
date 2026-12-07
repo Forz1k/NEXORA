@@ -99,6 +99,12 @@ public partial class MainWindow
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("снег", StringComparison.Ordinal))
                 throw new InvalidOperationException("Snow scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-winter-night.png"));
+            int backdropBuilds = atmosphere.WinterBackdropBuilds;
+            long snowAt = effectsClock.ElapsedMilliseconds;
+            await Task.Delay(350);
+            if (backdropBuilds < 1 || atmosphere.WinterBackdropBuilds != backdropBuilds ||
+                effectsClock.ElapsedMilliseconds <= snowAt)
+                throw new InvalidOperationException("The installed winter frame rebuilt its static backdrop or stopped.");
             EffectPreset.SelectedIndex = 4;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("гирлянда", StringComparison.Ordinal))
