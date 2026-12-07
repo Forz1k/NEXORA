@@ -1,5 +1,7 @@
 # Changelog
 
+- Widgets: added two layout templates with session undo. Applying or undoing a template does not alter saved notes or commit unsaved text.
+
 - Widgets: added a local Windows physical-memory card with a five-second refresh only while the widget page is visible. No system data is saved or sent.
 
 ## Draft — Widgets 0.3 groundwork
