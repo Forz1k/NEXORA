@@ -14,6 +14,22 @@ var tests = new (string Name, Action<string> Run)[]
         Check(loaded.Tiles.SequenceEqual(board.Tiles), "Local widgets did not round-trip.");
         Check(new SettingsStore(dir).Load().Status == SettingsStatus.Default, "Widget data changed ordinary settings.");
     }),
+    ("Legacy note survives layout migration, movement and resize", dir =>
+    {
+        var clock = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 6, 2);
+        var note = new WidgetTile(Guid.NewGuid(), "note", 0, 2, 12, 4, "legacy text");
+        var calendar = new WidgetTile(Guid.NewGuid(), "calendar", 0, 2, 12, 4);
+        var store = new WidgetBoardStore(dir);
+        store.Save(new(1, [clock, note]));
+        var board = WidgetLayout.Complete(store.Load(), [clock, note, calendar]);
+        Check(board.Tiles[2].Row == 6, "Calendar overlapped a legacy note.");
+        var moved = clock with { Column = 4, Width = 8 };
+        Check(WidgetLayout.Fits(board.Tiles, moved), "Valid snapped placement rejected.");
+        Check(!WidgetLayout.Fits(board.Tiles, moved with { Row = 2 }), "Overlap accepted.");
+        Check(!WidgetLayout.Fits(board.Tiles, moved with { Width = 9 }), "Out-of-bounds resize accepted.");
+        store.Save(board with { Tiles = [moved, note, board.Tiles[2]] });
+        Check(new WidgetBoardStore(dir).Load().Tiles.SequenceEqual([moved, note, board.Tiles[2]]), "Layout or private note lost.");
+    }),
     ("Invalid widget layouts do not replace the board", dir =>
     {
         var clock = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 4, 2);

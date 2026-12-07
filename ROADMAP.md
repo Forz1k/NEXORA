@@ -19,3 +19,6 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
 
 0.3 dashboard progress: local calendar browsing and return to today are implemented. Layout editing and desktop placement remain open.
+
+### Widget Studio layout editor
+The clock, note and calendar use a 12-column dashboard grid. Edit handles move or resize with pointer dragging or arrow keys. Valid changes save locally; overlaps and out-of-bounds changes are rejected. Existing notes are retained and editing layout does not commit draft note text. Installed smoke checks WPF grid placement in safe mode. Interactive pointer/keyboard and DPI acceptance on Windows 10 22H2 x64 remains open, as does desktop placement outside the dashboard.

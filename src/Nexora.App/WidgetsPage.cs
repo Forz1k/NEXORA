@@ -18,6 +18,8 @@ public partial class MainWindow
 
     private void InitializeWidgets()
     {
+        for (int i = 0; i < WidgetBoardStore.Columns; i++) TileGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
+        RenderTiles();
         widgetClockTimer.Tick += (_, _) => RenderClock();
         IsVisibleChanged += (_, _) => UpdateClockTimer();
         StateChanged += (_, _) => UpdateClockTimer();
@@ -36,14 +38,12 @@ public partial class MainWindow
         }
         try
         {
-            var board = WidgetStore.Load();
-            if (!Editable(board))
-            {
-                WidgetStatus.Text = "Эта раскладка не поддерживается простым редактором. Файл не изменён.";
-                return;
-            }
-            WidgetNote.Text = board.Tiles.FirstOrDefault(tile => tile.Id == NoteTileId)?.Note ?? "";
-            WidgetNote.IsEnabled = WidgetSave.IsEnabled = true;
+            var saved = WidgetStore.Load();
+            board = WidgetLayout.Complete(saved, DefaultTiles());
+            loadedBoard = saved;
+            WidgetNote.Text = board.Tiles.Single(tile => tile.Id == NoteTileId).Note ?? "";
+            RenderTiles();
+            EditLayout.IsEnabled = WidgetNote.IsEnabled = WidgetSave.IsEnabled = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -80,27 +80,31 @@ public partial class MainWindow
     private void SaveWidgetNote(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly || !WidgetSave.IsEnabled) return;
+        var tiles = board.Tiles.Select(t => t.Id == NoteTileId ? t with { Note = WidgetNote.Text } : t).ToArray();
+        SaveBoard(new(1, tiles), "Заметка сохранена на этом компьютере.");
+    }
+
+    private void SaveBoard(WidgetBoard next, string success)
+    {
+        if (safeMode || readOnly || !EditLayout.IsEnabled) return;
         try
         {
             var current = WidgetStore.Load();
-            if (!Editable(current))
+            if (!current.Tiles.SequenceEqual(loadedBoard.Tiles))
             {
-                WidgetNote.IsEnabled = WidgetSave.IsEnabled = false;
-                WidgetStatus.Text = "Раскладка изменилась. Сохранение отменено.";
+                EditLayout.IsChecked = false;
+                EditLayout.IsEnabled = WidgetSave.IsEnabled = false;
+                WidgetStatus.Text = "Файл изменился. Скопируй несохранённый текст и открой NEXORA заново.";
                 return;
             }
-            var clock = new WidgetTile(ClockTileId, "clock", 0, 0, 6, 2);
-            var note = new WidgetTile(NoteTileId, "note", 0, 2, 12, 4, WidgetNote.Text);
-            WidgetStore.Save(new(1, [clock, note]));
-            WidgetStatus.Text = "Заметка сохранена на этом компьютере.";
+            WidgetStore.Save(next);
+            loadedBoard = board = next;
+            RenderTiles();
+            WidgetStatus.Text = success;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            WidgetStatus.Text = "Не удалось сохранить заметку. Текст остался в поле ввода.";
+            WidgetStatus.Text = "Не удалось записать изменения. Текст остался в поле ввода.";
         }
     }
-
-    private static bool Editable(WidgetBoard board) => board.Tiles.All(t =>
-        (t.Id == ClockTileId && t.Kind == "clock" && t is { Column: 0, Row: 0, Width: 6, Height: 2 }) ||
-        (t.Id == NoteTileId && t.Kind == "note" && t is { Column: 0, Row: 2, Width: 12, Height: 4 }));
 }

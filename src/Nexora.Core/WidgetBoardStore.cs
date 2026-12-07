@@ -76,10 +76,10 @@ public sealed class WidgetBoardStore(string directory)
         foreach (var tile in board.Tiles)
         {
             if (tile is null || tile.Id == Guid.Empty || !ids.Add(tile.Id) ||
-                tile.Kind is not ("clock" or "note") || tile.Width is < 2 or > Columns ||
+                tile.Kind is not ("clock" or "note" or "calendar") || tile.Width is < 2 or > Columns ||
                 tile.Height is < 1 or > Rows || tile.Column < 0 || tile.Row < 0 ||
                 tile.Column > Columns - tile.Width || tile.Row > Rows - tile.Height ||
-                (tile.Kind == "clock" && tile.Note is not null) ||
+                (tile.Kind != "note" && tile.Note is not null) ||
                 (tile.Kind == "note" && !ValidNote(tile.Note)))
                 throw new InvalidDataException("Invalid widget tile.");
             for (int x = tile.Column; x < tile.Column + tile.Width; x++)

@@ -392,6 +392,12 @@ public partial class MainWindow : Window
         if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
             throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        var movedClock = board.Tiles[0] with { Column = 2, Width = 8 };
+        board = board with { Tiles = [movedClock, board.Tiles[1], board.Tiles[2]] };
+        RenderTiles();
+        if (Grid.GetColumn(ClockCard) != 2 || Grid.GetColumnSpan(ClockCard) != 8 ||
+            Grid.GetRow(CalendarCard) != 6 || EditLayout.IsEnabled)
+            throw new InvalidOperationException("Widget grid rendering or safe-mode editing guard failed.");
         WidgetCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Year;
         WidgetCalendar.DisplayDate = new DateTime(2001, 2, 1);
         CalendarToday.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
