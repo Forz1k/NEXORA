@@ -154,7 +154,9 @@ var tests = new (string Name, Action<string> Run)[]
     ("CPU measurement never reports an uncorroborated zero as load", _ =>
     {
         var measured = EffectsCpuMeasurement.Evaluate(TimeSpan.TicksPerSecond, 123, 10, 4, true);
-        Check(measured is { Status: "process-time-and-cycle-progress", OneLogicalCorePercent: 10, AllLogicalCoresPercent: 2.5 },
+        Check(measured.Status == "process-time-and-cycle-progress" &&
+            Math.Abs((measured.OneLogicalCorePercent ?? double.NaN) - 10) < 1e-8 &&
+            Math.Abs((measured.AllLogicalCoresPercent ?? double.NaN) - 2.5) < 1e-8,
             "process load was misnormalized");
         var zero = EffectsCpuMeasurement.Evaluate(0, 123, 10, 4, true);
         Check(zero is { Status: "cycles-without-reported-time", AllLogicalCoresPercent: null }, "zero discarded cycle progress");
