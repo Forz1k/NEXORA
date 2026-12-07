@@ -126,6 +126,10 @@
                                     <ComboBoxItem Content="Плавно · 30 обновл./с"/>
                                 </ComboBox>
                             </WrapPanel>
+                            <CheckBox x:Name="EffectScheduleCheck" Content="Сцена по местному времени" IsChecked="False" Margin="0,1,0,6"
+                                      Checked="EffectScheduleChanged" Unchecked="EffectScheduleChanged"
+                                      ToolTip="Ночь: снег · Утро: лагуна · День: тёплый свет · Вечер: сумерки. Не запускает анимацию."
+                                      AutomationProperties.HelpText="Сцена меняется только внутри открытого предпросмотра; анимация запускается отдельно."/>
                             <CheckBox x:Name="EffectPointerToggle" Content="Реакция на курсор внутри сцены" Margin="0,1,0,6"
                                       IsChecked="False" Checked="EffectPointerPreferenceChanged" Unchecked="EffectPointerPreferenceChanged"
                                       AutomationProperties.HelpText="Силуэты и лампочки остаются неподвижными; реагируют свет и частицы."/>
