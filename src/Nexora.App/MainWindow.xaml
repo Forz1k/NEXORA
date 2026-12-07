@@ -20,7 +20,8 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="EffectsNav" Content="Эффекты" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -91,6 +92,56 @@
                             <CheckBox x:Name="StartupCheck" Content="Запускать NEXORA в трее при входе в Windows" IsEnabled="False"
                                       Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Атмосферные сцены" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбери цветовую сцену и включи движение, если хочешь." Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <TextBlock x:Name="EffectSceneDescription" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                            <Border x:Name="EffectSurface" Height="218" CornerRadius="12" Margin="0,0,0,10"
+                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1"
+                                    MouseMove="EffectPointerMoved" MouseLeave="EffectPointerLeft"
+                                    AutomationProperties.Name="Образец градиента"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="EffectPreset" SelectedIndex="0" MinWidth="142" Margin="0,0,8,6"
+                                          SelectionChanged="EffectPresetChanged" AutomationProperties.Name="Цветовая сцена">
+                                    <ComboBoxItem Content="Сумерки"/>
+                                    <ComboBoxItem Content="Лагуна"/>
+                                    <ComboBoxItem Content="Тёплый свет"/>
+                                    <ComboBoxItem Content="Зимняя ночь"/>
+                                    <ComboBoxItem Content="Новогодняя гирлянда"/>
+                                    <ComboBoxItem Content="Дождь за стеклом"/>
+                                </ComboBox>
+                                <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
+                                        Margin="0,0,0,6" Click="ToggleEffectsPreview"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,1,0,6">
+                                <Label Target="{Binding ElementName=EffectQualitySelection}" Content="Плавность" Padding="0,3,8,2"/>
+                                <ComboBox x:Name="EffectQualitySelection" SelectedIndex="1" MinWidth="185" SelectionChanged="EffectQualityChanged"
+                                          AutomationProperties.Name="Плавность анимации">
+                                    <ComboBoxItem Content="Экономия · 15 обновл./с"/>
+                                    <ComboBoxItem Content="Баланс · 20 обновл./с"/>
+                                    <ComboBoxItem Content="Плавно · 30 обновл./с"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <CheckBox x:Name="EffectScheduleCheck" Content="Сцена по местному времени" IsChecked="False" Margin="0,1,0,6"
+                                      Checked="EffectScheduleChanged" Unchecked="EffectScheduleChanged"
+                                      ToolTip="Ночь: снег · Утро: лагуна · День: тёплый свет · Вечер: сумерки. Не запускает анимацию."
+                                      AutomationProperties.HelpText="Сцена меняется только внутри открытого предпросмотра; анимация запускается отдельно."/>
+                            <CheckBox x:Name="EffectPointerToggle" Content="Реакция на курсор внутри сцены" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectPointerPreferenceChanged" Unchecked="EffectPointerPreferenceChanged"
+                                      AutomationProperties.HelpText="Силуэты и лампочки остаются неподвижными; реагируют свет и частицы."/>
+                            <CheckBox x:Name="EffectTrailToggle" Content="Светящийся шлейф курсора" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectTrailPreferenceChanged" Unchecked="EffectTrailPreferenceChanged"
+                                      AutomationProperties.HelpText="Только внутри запущенной сцены. Координаты не записываются."/>
+                            <CheckBox x:Name="EffectAudioToggle" Content="Свечение в такт звуку" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectAudioPreferenceChanged" Unchecked="EffectAudioPreferenceChanged"
+                                      ToolTip="Только уровень звука на основном выходе Windows. Без микрофона и записи."
+                                      AutomationProperties.HelpText="Работает только в запущенной сцене. Если звук недоступен, свечение выключено."/>
+                            <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
