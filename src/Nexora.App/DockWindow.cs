@@ -58,11 +58,7 @@ internal sealed partial class DockWindow : Window
                 e.Handled = FocusResult(e.Key == Key.Up);
                 return;
             }
-            if (e.Key != Key.Enter) return;
-            var matches = EnabledResults().Take(2).ToArray();
-            if (matches.Length != 1) return;
-            e.Handled = true;
-            Launch((string)matches[0].Tag);
+            if (e.Key == Key.Enter) e.Handled = SubmitSearch(e.IsRepeat);
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -88,6 +84,15 @@ internal sealed partial class DockWindow : Window
 
     private bool FocusResult(bool last) =>
         (last ? EnabledResults().LastOrDefault() : EnabledResults().FirstOrDefault())?.Focus() == true;
+
+    private bool SubmitSearch(bool repeated)
+    {
+        if (repeated) return true;
+        var matches = EnabledResults().Take(2).ToArray();
+        if (matches.Length != 1) return false;
+        Launch((string)matches[0].Tag);
+        return true;
+    }
 
     private void NavigateResults(object sender, KeyEventArgs e)
     {
@@ -147,6 +152,10 @@ internal sealed partial class DockWindow : Window
         {
             var button = new Button { Content = item.Title, Tag = item.Id, IsEnabled = available(item.Id), Margin = new(0, 0, 6, 6) };
             if (!button.IsEnabled) button.ToolTip = "Нет в этой установке Windows";
+            button.PreviewKeyDown += (_, e) =>
+            {
+                if (e.IsRepeat && e.Key is Key.Enter or Key.Space) e.Handled = true;
+            };
             button.Click += (_, _) => Launch(item.Id);
             results.Children.Add(button);
         }
@@ -217,6 +226,13 @@ internal sealed partial class DockWindow : Window
             return started ? 0 : 3;
         }
         finally { panel.Close(); }
+    }
+
+    internal void ExerciseEnterRepeat()
+    {
+        search.Text = "notepad";
+        if (!SubmitSearch(repeated: false) || !SubmitSearch(repeated: true) || !SubmitSearch(repeated: true))
+            throw new InvalidOperationException("Dock Enter handling did not consume the key.");
     }
 
     internal void ExerciseSearch(string allowedId)
