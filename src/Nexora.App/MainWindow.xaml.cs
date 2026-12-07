@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, initialArea.Height);
         ContentRendered += CenterFirstRender;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
+        InitializeEffects();
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
@@ -171,14 +172,18 @@ public partial class MainWindow : Window
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool effects = ReferenceEquals(sender, EffectsNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        EffectsPage.Visibility = effects ? Visibility.Visible : Visibility.Collapsed;
+        DiagnosticsPage.Visibility = !overview && !looks && !effects ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : effects ? "Эффекты" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : effects ? "Локальный предпросмотр. Рабочий стол не меняется." :
+            "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : effects ? EffectsPage : DiagnosticsPage;
+        if (!overview && !looks && !effects) ReadDiagnostics();
+        RefreshEffects();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -256,6 +261,7 @@ public partial class MainWindow : Window
                 SystemColors.HighlightColor, SystemColors.HighlightTextColor, SystemColors.WindowTextColor];
         for (int i = 0; i < BrushNames.Length; i++)
             Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
+        RefreshEffects();
     }
 
     private static Color C(string value) => (Color)ColorConverter.ConvertFromString(value);
@@ -378,8 +384,13 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        EffectsNav.IsChecked = true;
+        if (!EffectsPage.IsVisible || EffectRunning || EffectToggle.IsEnabled || EffectSurface.Background is null)
+            throw new InvalidOperationException("The Effects page did not show a motion-free safe-mode preview.");
+        EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (EffectRunning) throw new InvalidOperationException("Effects started in safe mode.");
         DiagnosticsNav.IsChecked = true;
-        if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
+        if (EffectsPage.IsVisible || EffectRunning || DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
