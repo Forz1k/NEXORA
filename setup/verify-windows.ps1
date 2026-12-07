@@ -211,6 +211,7 @@ try {
     } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $artifacts 'build-info.json')
 
     & (Join-Path $PSScriptRoot 'Test-NexoraArtifactFixtures.ps1')
+    & (Join-Path $PSScriptRoot 'Test-NexoraEffectsClientEvidenceFixtures.ps1')
     $expectedSource = $commit
     if ($env:GITHUB_ACTIONS -eq 'true') {
         if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_SHA -cne $commit) {
