@@ -20,7 +20,8 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -93,6 +94,45 @@
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>
+                </StackPanel>
+                <StackPanel x:Name="WorkshopPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Примеры Workshop" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Локальная витрина. Здесь нет загрузок, установки или публикации."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,9"/>
+                            <TextBlock Text="Поиск по названию или описанию" Margin="0,0,0,4"/>
+                            <TextBox x:Name="WorkshopQuery" MaxLength="80" TextChanged="WorkshopFilterChanged"
+                                     AutomationProperties.Name="Поиск в примерах Workshop" Margin="0,0,0,9"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="WorkshopCategory" SelectedIndex="0" MinWidth="135" Margin="0,0,8,6"
+                                          SelectionChanged="WorkshopFilterChanged" AutomationProperties.Name="Категория Workshop">
+                                    <ComboBoxItem Content="Все категории"/>
+                                    <ComboBoxItem Content="Эффекты"/>
+                                    <ComboBoxItem Content="Оформление"/>
+                                    <ComboBoxItem Content="Виджеты"/>
+                                </ComboBox>
+                                <CheckBox x:Name="WorkshopCompatibleOnly" Content="Для моей версии" Margin="0,2,0,6"
+                                          Checked="WorkshopFilterChanged" Unchecked="WorkshopFilterChanged"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="WorkshopCount" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl x:Name="WorkshopItems" AutomationProperties.Name="Примеры Workshop">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Category}" Foreground="{DynamicResource Muted}" Margin="0,2,0,4"/>
+                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Availability}" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
                 <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">
