@@ -2,6 +2,24 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Note privacy persists without touching the widget board and refuses corrupt files", dir =>
+    {
+        var store = new WidgetPrivacyStore(dir);
+        var boardPath = Path.Combine(dir, "widget-board.json");
+        var marker = Path.Combine(dir, "note-visibility-v1.txt");
+        Check(!store.LoadHidden(), "existing profiles should start visible");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(boardPath, "untouched fixture");
+        store.SaveHidden(true);
+        Check(new WidgetPrivacyStore(dir).LoadHidden(), "hidden did not persist across instances");
+        store.SaveHidden(false);
+        Check(!store.LoadHidden() && File.ReadAllText(boardPath) == "untouched fixture", "visibility changed the board");
+        File.WriteAllText(marker, "unknown");
+        bool readRejected = false, writeRejected = false;
+        try { _ = store.LoadHidden(); } catch (InvalidDataException) { readRejected = true; }
+        try { store.SaveHidden(false); } catch (InvalidDataException) { writeRejected = true; }
+        Check(readRejected && writeRejected && File.ReadAllText(marker) == "unknown", "unknown preference was accepted or overwritten");
+    }),
     ("Widget surface persists only a validated local style", dir =>
     {
         var store = new WidgetSurfaceStore(dir);
