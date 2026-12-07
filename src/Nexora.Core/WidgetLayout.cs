@@ -28,7 +28,7 @@ public static class WidgetLayout
     }
 
     // Fill missing built-ins in memory. Respect every existing tile, including layouts from 0.3 previews.
-    public static WidgetBoard Complete(WidgetBoard board, WidgetTile[] defaults)
+    public static WidgetBoard Complete(WidgetBoard board, WidgetTile[] defaults, Guid? optionalId = null)
     {
         var tiles = board.Tiles.ToList();
         if (tiles.Any(t => !defaults.Any(d => d.Id == t.Id && d.Kind == t.Kind)))
@@ -44,6 +44,7 @@ public static class WidgetLayout
                              let tile = item with { Row = row, Column = column }
                              where Fits(tiles, tile)
                              select tile).FirstOrDefault();
+                if (place is null && optionalId == item.Id) continue;
                 candidate = place ?? throw new InvalidDataException("There is no space for a default widget.");
             }
             tiles.Add(candidate);
