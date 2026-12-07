@@ -40,11 +40,19 @@ public partial class App : Application
         if (liveDockQa && (!smoke || !DockProcessQa.IsHostedWindowsRunner))
         { Stop(2); return; }
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        if (e.Args.Contains("--qa-dock-client-shell-watch"))
+        {
+            if (smoke || e.Args.Length != 3 || e.Args[0] != "--qa-dock-client-shell-watch" ||
+                dataIndex != 1 || !Path.IsPathFullyQualified(e.Args[2]))
+            { Stop(2); return; }
+            StartDockShellWatch(e.Args[2], client: true);
+            return;
+        }
         if (e.Args.Contains("--qa-dock-hosted-shell-watch"))
         {
             if (smoke || dataIndex < 0 || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))
             { Stop(2); return; }
-            StartDockShellWatch(e.Args[dataIndex + 1]);
+            StartDockShellWatch(e.Args[dataIndex + 1], client: false);
             return;
         }
         if (e.Args.Contains("--qa-dock-client-hotplug-observer"))
