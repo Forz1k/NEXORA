@@ -2,6 +2,15 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("CPU percentage uses interval deltas and excludes idle kernel ticks", _ =>
+    {
+        WidgetCpuSample before = new(100, 160, 50);
+        Check(new WidgetCpuSample(150, 210, 100).UsageSince(before) == 50, "idle was included in usage");
+        Check(new WidgetCpuSample(100, 170, 50).UsageSince(before) == 100, "full usage not returned");
+        Check(new WidgetCpuSample(110, 170, 50).UsageSince(before) == 0, "idle usage not zero");
+        Check(before.UsageSince(before) is null && new WidgetCpuSample(99, 200, 80).UsageSince(before) is null &&
+            new WidgetCpuSample(120, 170, 80).UsageSince(before) is null, "invalid samples accepted");
+    }),
     ("Clock labels follow the Russian widget UI even on English Windows", _ =>
     {
         var labels = WidgetClockLabel.Format(new DateTime(2026, 12, 7, 7, 4, 33));
