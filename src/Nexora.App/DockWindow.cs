@@ -90,18 +90,23 @@ internal sealed partial class DockWindow : Window
 
     private static bool StartLocalApplication(string id)
     {
-        if (Resolve(id) is not { } path) return false;
+        using var process = StartBuiltInProcess(id);
+        return process is not null;
+    }
+
+    internal static Process? StartBuiltInProcess(string id)
+    {
+        if (Resolve(id) is not { } path) return null;
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(path)
+            return Process.Start(new ProcessStartInfo(path)
             {
                 UseShellExecute = false,
                 WorkingDirectory = Path.GetDirectoryName(path)!
             });
-            return process is not null;
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException)
-        { return false; }
+        { return null; }
     }
 
     internal void ExerciseSearch(string allowedId)
