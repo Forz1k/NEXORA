@@ -43,6 +43,11 @@ New-Item -ItemType Directory -Path $logs, $artifacts | Out-Null
 Start-Transcript -LiteralPath (Join-Path $logs 'verify.log') | Out-Null
 Push-Location $root
 try {
+    $tokens = $null
+    $parseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'accept-customizer-client.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
+    if ($parseErrors.Count -gt 0) { $parseErrors | Out-Host; throw 'Customizer client script did not parse.' }
+    Write-Host 'Customizer client script parsed; no client test was run on hosted Windows Server.'
     $project = 'src/Nexora.App/Nexora.App.csproj'
     $testProject = 'tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj'
     $version = (dotnet msbuild $project -nologo -getProperty:Version | Out-String).Trim()
