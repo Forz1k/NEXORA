@@ -18,4 +18,4 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
 
-0.7 first slice: bounded appearance-only profile serialization and deterministic Smart Mode rule preview over supplied inputs. No filesystem, background triggers, settings application, shell events, commands or rollback claims in this slice.
+0.7 first slice: bounded appearance-only profile serialization and deterministic Smart Mode rule preview over supplied inputs. Manual application/undo is scoped to NEXORA appearance settings. No background triggers, shell events, commands or changes to Windows settings.
