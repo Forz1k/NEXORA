@@ -5,6 +5,7 @@
 - Added local search for Explorer, Notepad, Paint and Calculator. Entries are fixed Windows executables; absent apps are disabled. No arbitrary commands, elevated launch, file association changes or web requests.
 - Added local ordering for the four launcher buttons, including reset and preservation of unknown preference formats.
 - Added a temporary pointer-trail preview backed by the documented Windows API, with guarded automatic recovery. Windows profile settings are not persisted; the snapshot is written before applying. Experimental Explorer, Start menu and taskbar effects remain unavailable.
+- The Dock hides after a display fit failure, retries the selected display for a bounded period, and closes if it stays unavailable. It never seeks a different monitor.
 - Added shell-independent second-display QA and installed WPF search/click smoke. Hosted Windows CI additionally checks a genuine Notepad window from the start route; physical client launch and display detach remain separate gates.
 - This candidate is an independent branch from Foundation; it does not bundle unfinished wallpaper and widget branches.
 
