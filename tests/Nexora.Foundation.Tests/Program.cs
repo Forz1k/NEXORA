@@ -2,6 +2,24 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("OpenRGB read-only count accepts bounded frames and rejects malformed ones", _ =>
+    {
+        var request = OpenRgbLocalProbe.CreateCountRequest();
+        Check(request.AsSpan(0, 4).SequenceEqual("ORGB"u8) && request.Skip(4).All(b => b == 0),
+            "request attempted something other than a controller count");
+        byte[] Notice() { byte[] h = [.. request]; h[8] = 100; return h; }
+        byte[] Count(byte value) { byte[] h = [.. request, value, 0, 0, 0]; h[12] = 4; return h; }
+        uint Read(byte[] data) => OpenRgbLocalProbe.ReadControllerCountAsync(new MemoryStream(data), CancellationToken.None)
+            .GetAwaiter().GetResult();
+        Check(Read(Count(0)) == 0 && Read([.. Notice(), .. Count(12)]) == 12, "valid count or notice was mishandled");
+        var bad = Count(5); bad[12] = 255;
+        try { Read(bad); throw new Exception("accepted oversized length"); } catch (InvalidDataException) { }
+        var tooMany = Count(0); tooMany[17] = 2;
+        try { Read(tooMany); throw new Exception("accepted excessive count"); } catch (InvalidDataException) { }
+        try { Read(Count(1)[..18]); throw new Exception("accepted truncated count"); } catch (EndOfStreamException) { }
+        try { Read([.. Notice(), .. Notice(), .. Notice(), .. Count(3)]); throw new Exception("accepted notice flood"); }
+        catch (InvalidDataException) { }
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
