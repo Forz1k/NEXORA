@@ -50,6 +50,7 @@ public partial class MainWindow
         // Use the actual layout event handlers without injecting input into the foreground app.
         RunWidgetLayoutQa();
         RunWidgetTemplateQa();
+        RunWidgetSurfaceQa();
         if (!OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("The layout check moved the window or changed foreground.");
         const string fixture = "NEXORA synthetic acceptance note";
@@ -59,7 +60,7 @@ public partial class MainWindow
             !OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("The note did not round-trip or the test window interfered with focus.");
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
-            "PASS: clock, physical memory, note save/reload, grid move/resize, layout templates/undo and overlap guard; secondary bounds and original foreground verified.");
+            "PASS: clock, physical memory, note save/reload, grid move/resize, layout templates/undo, local styles and overlap guard; secondary bounds and original foreground verified.");
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
