@@ -38,6 +38,22 @@ public static class DockCatalog
             entry.SearchAlias.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
+    /// <summary>Fits the preferred panel to the work area, or rejects an unusably small surface.</summary>
+    public static (int X, int Y, int Width, int Height)? FitPanel(
+        int left, int top, int right, int bottom, int preferredWidth, int preferredHeight,
+        int minWidth, int minHeight, int inset)
+    {
+        if (minWidth <= 0 || minHeight <= 0 || inset < 0 ||
+            preferredWidth < minWidth || preferredHeight < minHeight) return null;
+        long remainingWidth = (long)right - left - 2L * inset;
+        long remainingHeight = (long)bottom - top - 2L * inset;
+        if (remainingWidth < minWidth || remainingHeight < minHeight) return null;
+        int width = (int)Math.Min(preferredWidth, remainingWidth);
+        int height = (int)Math.Min(preferredHeight, remainingHeight);
+        return Position(left, top, right, bottom, width, height, inset) is { } p
+            ? (p.X, p.Y, width, height) : null;
+    }
+
     public static (int X, int Y)? Position(int left, int top, int right, int bottom, int width, int height, int inset)
     {
         long areaWidth = (long)right - left;
