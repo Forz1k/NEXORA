@@ -5,7 +5,7 @@ namespace Nexora.Core;
 
 public sealed record DesktopWallpaperState(string DisplayId, string? Path, bool IsRestorable);
 public sealed record WallpaperUndoRecord(int Version, string DisplayId, string PreviousPath, string PreviousSha256,
-    string BackupName, string AppliedPath);
+    string BackupName, string AppliedPath, string? AppliedSha256 = null);
 
 public interface IWallpaperDesktop
 {
@@ -29,7 +29,7 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
         if (Same(previous, image)) return WallpaperOperation.NoChange;
         if (!SameState(expected, desktop.Read(expected.DisplayId))) return WallpaperOperation.Stale;
         var record = undo.Prepare(expected.DisplayId, previous, image);
-        if (!SameState(expected, desktop.Read(expected.DisplayId)))
+        if (!SameState(expected, desktop.Read(expected.DisplayId)) || !undo.OriginalUnchanged(record) || !undo.AppliedUnchanged(record))
         {
             undo.Finish(record, keepBackup: false);
             return WallpaperOperation.Stale;
@@ -37,7 +37,7 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
 
         desktop.Set(expected.DisplayId, record.AppliedPath);
         var actual = desktop.Read(expected.DisplayId);
-        return actual is { IsRestorable: true } && Same(actual.Path, record.AppliedPath)
+        return actual is { IsRestorable: true } && Same(actual.Path, record.AppliedPath) && undo.AppliedUnchanged(record)
             ? WallpaperOperation.Applied : WallpaperOperation.PendingRecovery;
     }
 
@@ -59,7 +59,7 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
             return WallpaperOperation.Restored;
         }
         if (!Same(actual.Path, record.AppliedPath)) return WallpaperOperation.ExternalChange;
-        return WriteRestore(record, actual, backup);
+        return WriteRestore(record, actual, backup, requireAppliedHash: true);
     }
 
     /// <summary>Separate user command: restore a known snapshot only after acknowledging the current wallpaper.</summary>
@@ -73,12 +73,14 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
         return WriteRestore(record, acknowledged, undo.GetVerifiedBackup(record));
     }
 
-    private WallpaperOperation WriteRestore(WallpaperUndoRecord record, DesktopWallpaperState actual, string backup)
+    private WallpaperOperation WriteRestore(WallpaperUndoRecord record, DesktopWallpaperState actual, string backup,
+        bool requireAppliedHash = false)
     {
         bool originalIsValid = undo.OriginalUnchanged(record);
         string restorePath = originalIsValid ? record.PreviousPath : backup;
         // Re-check the current wallpaper immediately before the write.
         if (!SameState(actual, desktop.Read(record.DisplayId))) return WallpaperOperation.Stale;
+        if (requireAppliedHash && !undo.AppliedUnchanged(record)) return WallpaperOperation.ExternalChange;
         desktop.Set(record.DisplayId, restorePath);
         var verified = desktop.Read(record.DisplayId);
         if (verified is not { IsRestorable: true } || !Same(verified.Path, restorePath))
@@ -106,7 +108,9 @@ public sealed class WallpaperUndoStore(string directory)
         if (!File.Exists(Journal)) return null;
         byte[] bytes = ReadBounded(Journal, 8192);
         var record = JsonSerializer.Deserialize<WallpaperUndoRecord>(bytes);
-        if (record is null || record.Version != 1 || string.IsNullOrWhiteSpace(record.DisplayId) ||
+        if (record is null || record.Version is not (1 or 2) ||
+            (record.Version == 1 ? record.AppliedSha256 is not null : !ValidHash(record.AppliedSha256)) ||
+            string.IsNullOrWhiteSpace(record.DisplayId) ||
             record.DisplayId.Length > 512 || record.DisplayId.Any(char.IsControl) ||
             !Path.IsPathFullyQualified(record.PreviousPath ?? "") || !Path.IsPathFullyQualified(record.AppliedPath ?? "") ||
             !ValidHash(record.PreviousSha256) || !ValidBackupName(record.BackupName))
@@ -120,7 +124,7 @@ public sealed class WallpaperUndoStore(string directory)
         if (string.IsNullOrWhiteSpace(display) || display.Length > 512 || display.Any(char.IsControl) ||
             !Path.IsPathFullyQualified(prior) || !Path.IsPathFullyQualified(intended))
             throw new InvalidDataException("Invalid wallpaper state.");
-        WallpaperLibrary.RequireLocal(intended);
+        string appliedHash = Hash(ReadBounded(intended, WallpaperLibrary.MaxFileBytes));
         byte[] data = ReadBounded(prior, MaxBackupBytes);
         string extension = PhotoExtension(data);
         Directory.CreateDirectory(root);
@@ -128,7 +132,7 @@ public sealed class WallpaperUndoStore(string directory)
         int existing = Directory.EnumerateFiles(root, "backup-*", SearchOption.TopDirectoryOnly).Take(8).Count();
         if (existing >= 8) throw new InvalidDataException("The local rollback storage is full.");
         string name = "backup-" + Guid.NewGuid().ToString("N") + extension;
-        var record = new WallpaperUndoRecord(1, display, prior, Hash(data), name, intended);
+        var record = new WallpaperUndoRecord(2, display, prior, Hash(data), name, intended, appliedHash);
         string journalDraft = Path.Combine(root, ".journal-" + Guid.NewGuid().ToString("N"));
         string backup = BackupPath(name);
         try
@@ -146,9 +150,16 @@ public sealed class WallpaperUndoStore(string directory)
         return record;
     }
 
-    public bool OriginalUnchanged(WallpaperUndoRecord record)
+    public bool OriginalUnchanged(WallpaperUndoRecord record) =>
+        MatchesHash(record.PreviousPath, MaxBackupBytes, record.PreviousSha256);
+
+    // Old journals without an applied digest remain readable, but cannot authorize automatic restore.
+    public bool AppliedUnchanged(WallpaperUndoRecord record) =>
+        record.AppliedSha256 is { } hash && MatchesHash(record.AppliedPath, WallpaperLibrary.MaxFileBytes, hash);
+
+    private static bool MatchesHash(string path, int maxBytes, string expected)
     {
-        try { return Hash(ReadBounded(record.PreviousPath, MaxBackupBytes)) == record.PreviousSha256; }
+        try { return Hash(ReadBounded(path, maxBytes)) == expected; }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
         { return false; }
     }
