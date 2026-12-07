@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -45,6 +46,33 @@ internal sealed class DesktopEffectSurface : IDisposable
     private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect bounds);
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int capacity);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+
+    internal static (bool Exact, bool SameProcess, string Kind) ReadShellForeground()
+    {
+        var shell = GetShellWindow();
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return (false, false, "none");
+        bool exact = shell != IntPtr.Zero && shell == foreground;
+        uint owner = 0;
+        if (shell != IntPtr.Zero) _ = GetWindowThreadProcessId(shell, out owner);
+        _ = GetWindowThreadProcessId(foreground, out uint active);
+        var name = new StringBuilder(96);
+        _ = GetClassName(foreground, name, name.Capacity);
+        string kind = name.ToString() switch
+        {
+            "Progman" => "program-manager",
+            "WorkerW" => "worker-window",
+            "Shell_TrayWnd" => "taskbar",
+            "CabinetWClass" => "file-explorer",
+            _ => "other"
+        };
+        return (exact, owner != 0 && owner == active, kind);
+    }
 
     internal static DesktopEffectGateResult ReadNativeGate(bool optedIn, string selectedDisplay)
     {
