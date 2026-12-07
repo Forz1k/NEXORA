@@ -30,7 +30,7 @@ public partial class App : Application
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
         if ((dataIndex >= 0 && (!isolated || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))) ||
             (widgetQa && (smoke || (layoutQa && secondaryQa) || (initialSecondaryQa && restartQa) || dataIndex < 0 ||
-                !(restartQa ? MainWindow.IsPreparedWidgetRestartProfile(e.Args[dataIndex + 1])
+                !(restartQa ? global::Nexora.App.MainWindow.IsPreparedWidgetRestartProfile(e.Args[dataIndex + 1])
                     : IsNewSecondaryQaFolder(e.Args[dataIndex + 1])))))
         {
             Shutdown(2);
