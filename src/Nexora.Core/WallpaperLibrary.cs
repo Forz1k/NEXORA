@@ -99,6 +99,12 @@ public sealed class WallpaperLibrary(string directory)
             .ThenBy(item => item.FileName, StringComparer.Ordinal).ToArray();
     }
 
+    public static WallpaperEntry[] FilterTitles(IEnumerable<WallpaperEntry> entries, string text)
+    {
+        string query = text.Trim();
+        return entries.Where(entry => entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
     public WallpaperEntry Add(string sourceName, WallpaperPng image) => Import(sourceName, image).Entry;
 
     public WallpaperImportOutcome Import(string sourceName, WallpaperPng image)
