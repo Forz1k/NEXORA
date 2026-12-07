@@ -177,6 +177,30 @@ try {
             throw 'WPF smoke screenshot is not a valid PNG artifact.'
         }
         Write-Host 'Installed WPF smoke passed.'
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+            $motion = Join-Path $OutputDirectory 'effects-motion-data'
+            Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
+            $motionLog = Join-Path $motion 'nexora.log'
+            if (!(Select-String -Quiet -SimpleMatch -LiteralPath $motionLog -Pattern 'effects_motion_hosted_verified')) {
+                throw 'No installed Effects movement/pause proof.'
+            }
+            foreach ($scene in @('effects-twilight.png','effects-lagoon.png','effects-ember.png','effects-winter-night.png','effects-holiday-garland.png','effects-rain-on-glass.png')) {
+                $sample = Join-Path $motion $scene
+                if (!(Test-Path -LiteralPath $sample -PathType Leaf) -or (Get-Item -LiteralPath $sample).Length -lt 1000) {
+                    throw "No rendered Effects sample: $scene"
+                }
+                Copy-Item -LiteralPath $sample -Destination $logs
+            }
+            Copy-Item -LiteralPath $motionLog -Destination (Join-Path $logs 'effects-motion.log')
+            $bench = Join-Path $motion 'effects-performance.json'
+            if (!(Test-Path -LiteralPath $bench -PathType Leaf)) { throw 'No Effects benchmark evidence.' }
+            Copy-Item -LiteralPath $bench -Destination $logs
+            Write-Host ('Effects performance: ' + (Get-Content -LiteralPath $bench -Raw))
+            $ab = Join-Path $motion 'effects-winter-ab.json'
+            if (!(Test-Path -LiteralPath $ab -PathType Leaf)) { throw 'No Effects same-run comparison evidence.' }
+            Write-Host ('Effects winter ABBA: ' + (Get-Content -LiteralPath $ab -Raw))
+            Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered six samples.'
+        }
     } finally {
         foreach ($name in @('smoke-window.png', 'nexora.log')) {
             $entry = Join-Path $smokeData $name
