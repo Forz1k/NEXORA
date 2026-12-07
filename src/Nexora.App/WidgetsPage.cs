@@ -43,9 +43,9 @@ public partial class MainWindow
             var saved = WidgetStore.Load();
             board = WidgetLayout.Complete(saved, DefaultTiles());
             loadedBoard = saved;
-            WidgetNote.Text = board.Tiles.Single(tile => tile.Id == NoteTileId).Note ?? "";
             RenderTiles();
-            EditLayout.IsEnabled = WidgetNote.IsEnabled = WidgetSave.IsEnabled = true;
+            widgetNoteAvailable = EditLayout.IsEnabled = true;
+            LoadWidgetNotePrivacy();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -81,7 +81,7 @@ public partial class MainWindow
 
     private void SaveWidgetNote(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly || !WidgetSave.IsEnabled) return;
+        if (safeMode || readOnly || widgetNoteHidden || !WidgetSave.IsEnabled) return;
         var tiles = board.Tiles.Select(t => t.Id == NoteTileId ? t with { Note = WidgetNote.Text } : t).ToArray();
         SaveBoard(new(1, tiles), "Заметка сохранена на этом компьютере.");
     }
