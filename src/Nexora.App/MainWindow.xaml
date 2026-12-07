@@ -75,6 +75,15 @@
                         <StackPanel>
                             <TextBlock Text="Мои изображения" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="WallpaperStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
+                            <Label Content="Поиск по названию" Target="{Binding ElementName=WallpaperSearch}" Padding="0,0,0,4"/>
+                            <DockPanel Margin="0,0,0,5">
+                                <Button x:Name="WallpaperClearSearch" DockPanel.Dock="Right" Content="Очистить" IsEnabled="False"
+                                        AutomationProperties.Name="Очистить поиск обоев" Click="ClearWallpaperSearch" Margin="8,0,0,0"/>
+                                <TextBox x:Name="WallpaperSearch" MaxLength="96" TextChanged="WallpaperSearchChanged"
+                                         AutomationProperties.Name="Поиск обоев по названию" Padding="6,3"/>
+                            </DockPanel>
+                            <TextBlock x:Name="WallpaperSearchStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite" Margin="0,0,0,5"/>
                             <ListBox x:Name="WallpaperList" MaxHeight="180" DisplayMemberPath="Title"
                                      AutomationProperties.Name="Локальные изображения PNG"
                                      Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}"
