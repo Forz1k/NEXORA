@@ -90,6 +90,16 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<ArgumentException>(() => store.Save(new Preferences { Accent = "#XZY123" }));
         Check(!File.Exists(store.FilePath), "Validation happened after writing settings.");
     }),
+    ("Wallpaper target bounds must exactly match independently observed screens", _ =>
+    {
+        PlaybackBounds left = new(-1280, 0, 0, 800), right = new(0, 0, 1920, 1080), moved = new(0, 20, 1920, 1100);
+        Check(WallpaperPreviewLayout.MatchesInteractiveDesktop([left, right], [right, left]), "Equivalent reversed monitor order was rejected.");
+        Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([left], [left, right]), "A live monitor missing from the wallpaper provider was accepted.");
+        Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([left, moved], [left, right]), "A changed monitor layout was accepted.");
+        Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([left, left], [left, left]), "An ambiguous mirror was accepted.");
+        Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([left, right], [left, left]), "A duplicated active bound was accepted.");
+        Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([], []), "An unavailable desktop was accepted.");
+    }),
     ("Wallpaper imports a valid still PNG and never moves its source", dir =>
     {
         string source = Path.Combine(dir, "Закат.png");
