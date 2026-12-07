@@ -135,8 +135,10 @@ public partial class MainWindow
     internal void RunDockControlSmoke()
     {
         CustomizerNav.IsChecked = true;
-        if (CustomizerPage.Visibility != Visibility.Visible || DockToggle.IsEnabled)
-            throw new InvalidOperationException("The safe mode customizer exposed live controls.");
+        if (CustomizerPage.Visibility != Visibility.Visible || DockToggle.IsEnabled || WindowsSettingsLinksHost.IsEnabled ||
+            WindowsSettingsLinksHost.Content is not WindowsSettingsLinks)
+            throw new InvalidOperationException("The safe mode customizer exposed live controls or misplaced Settings.");
+        WindowsSettingsLinks.VerifyButtonRouting();
         string? selected = null;
         var panel = new DockWindow(id => id == "note", id => { selected = id; return true; });
         try
