@@ -21,6 +21,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Length == 1 && e.Args[0] == "--qa-settings-hosted-taskbar")
+        {
+            Stop(WindowsSettingsLinks.RequestTaskbarFromButtonForHostedQa() ? 0 : 3);
+            return;
+        }
         bool smoke = e.Args.Contains("--smoke-test");
         bool restoreOnly = e.Args.Length == 1 && e.Args[0] == "--restore-pointer-preview";
         bool hostedStartupRecoveryQa = e.Args.Length == 1 && e.Args[0] == "--qa-pointer-hosted-startup-recovery";
