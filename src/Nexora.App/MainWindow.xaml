@@ -21,8 +21,9 @@
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="4" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="RgbNav" Content="Подсветка" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="4" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="5" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -149,6 +150,73 @@
                             </DockPanel>
                             <TextBlock x:Name="ModeExampleResult" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="ModeExampleReason" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="RgbPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр палитры" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Условные зоны, не реальные устройства. Ничего не применяется."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <ComboBox x:Name="RgbPreviewPreset" SelectedIndex="0" MinWidth="155" Margin="0,0,8,6"
+                                          SelectionChanged="RgbPaletteChanged" AutomationProperties.Name="RGB-профиль">
+                                    <ComboBoxItem Content="Северное сияние"/>
+                                    <ComboBoxItem Content="Мороз"/>
+                                    <ComboBoxItem Content="Закат"/>
+                                    <ComboBoxItem Content="Тёплый фокус"/>
+                                    <ComboBoxItem Content="Без света"/>
+                                </ComboBox>
+                                <ComboBox x:Name="RgbPreviewGroupSelect" SelectedIndex="0" MinWidth="135" Margin="0,0,0,6"
+                                          SelectionChanged="RgbPaletteChanged" AutomationProperties.Name="Условная группа RGB">
+                                    <ComboBoxItem Content="Все зоны"/>
+                                    <ComboBoxItem Content="Периферия"/>
+                                    <ComboBoxItem Content="Корпус"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock x:Name="RgbBrightnessLabel" DockPanel.Dock="Right" MinWidth="44" TextAlignment="Right"/>
+                                <TextBlock DockPanel.Dock="Left" Text="Яркость" Margin="0,0,8,0"/>
+                                <Slider x:Name="RgbPreviewBrightness" Minimum="0" Maximum="100" Value="75"
+                                        SmallChange="5" LargeChange="10" AutomationProperties.Name="Яркость предпросмотра"
+                                        ValueChanged="RgbPaletteChanged" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="3">
+                                <StackPanel Margin="0,0,8,0">
+                                    <Border x:Name="RgbKeyboardSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Клавиатура" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbKeyboardText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <Border x:Name="RgbMouseSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Мышь" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbMouseText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <Border x:Name="RgbCaseSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Корпус" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbCaseText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Локальный OpenRGB" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Проверка показывает количество и имена контроллеров. Цвета, режимы и профили не меняются."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+                            <Button x:Name="RgbRefresh" Content="Проверить локальный OpenRGB" Click="CheckRgbControllers"
+                                    HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="RgbStatus" Text="Не проверено. Подключение только по кнопке."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                            <ItemsControl x:Name="RgbDevices" Margin="0,8,0,0" AutomationProperties.Name="RGB-контроллеры">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
                 </StackPanel>
