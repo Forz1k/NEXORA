@@ -2,6 +2,44 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Widget board saves clock and private note independently of ordinary settings", dir =>
+    {
+        var card = new WidgetTile(Guid.NewGuid(), "note", 4, 2, 4, 3, "Local only\nLine two");
+        var clock = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 4, 2);
+        var board = new WidgetBoard(1, [clock, card]);
+        var store = new WidgetBoardStore(dir);
+        Check(store.Load().Tiles.Length == 0, "A fresh board must be empty.");
+        store.Save(board);
+        var loaded = new WidgetBoardStore(dir).Load();
+        Check(loaded.Tiles.SequenceEqual(board.Tiles), "Local widgets did not round-trip.");
+        Check(new SettingsStore(dir).Load().Status == SettingsStatus.Default, "Widget data changed ordinary settings.");
+    }),
+    ("Invalid widget layouts do not replace the board", dir =>
+    {
+        var clock = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 4, 2);
+        var store = new WidgetBoardStore(dir);
+        store.Save(new(1, [clock]));
+        foreach (var bad in new[]
+        {
+            clock with { Column = int.MaxValue },
+            clock with { Id = Guid.NewGuid(), Column = 1 },
+            clock with { Column = 5 },
+            clock with { Id = Guid.NewGuid(), Column = 5, Kind = "html" },
+            clock with { Id = Guid.NewGuid(), Column = 5, Note = "hidden on clock" },
+            clock with { Id = Guid.NewGuid(), Column = 5, Kind = "note", Note = new string('a', WidgetBoardStore.MaxNoteLength + 1) },
+            clock with { Id = Guid.NewGuid(), Column = 5, Kind = "note", Note = "bad\0text" }
+        }) Throws<InvalidDataException>(() => store.Save(new(1, [clock, bad])));
+        Check(store.Load().Tiles.SequenceEqual([clock]), "A rejected edit changed the existing board.");
+    }),
+    ("Unknown widget board versions are left intact", dir =>
+    {
+        string path = Path.Combine(dir, "widget-board.json");
+        const string future = "{\"Schema\":2,\"Tiles\":[]}";
+        File.WriteAllText(path, future);
+        var store = new WidgetBoardStore(dir);
+        Throws<InvalidDataException>(() => store.Save(new(1, [])));
+        Check(File.ReadAllText(path) == future, "Future board was overwritten.");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
