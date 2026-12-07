@@ -6,10 +6,12 @@ param(
     [string]$SyntheticMp4Path,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedMp4Sha256,
     [switch]$VerifyForegroundPolicy,
+    [ValidateRange(0,120)][int]$PerformanceSeconds = 0,
     [switch]$DisposableMachine
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($PerformanceSeconds -gt 0 -and $PerformanceSeconds -lt 15) { throw 'Use zero to skip, or 15 to 120 seconds per performance phase.' }
 if (!$DisposableMachine) { throw 'Use an isolated, disposable Windows 10 client and pass -DisposableMachine.' }
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Run this harness using Windows PowerShell 5.1.' }
 $os = Get-CimInstance Win32_OperatingSystem
@@ -142,6 +144,7 @@ $wallRoot = Join-Path $profilePath 'wallpapers'
 $cache = Join-Path $profilePath 'mp4-preview-cache'
 $videoVerified = $false
 $foregroundPolicyVerified = $false
+$performanceRecorded = $false
 $app = $null
 $journal = Join-Path $root 'checks.log'
 
@@ -255,6 +258,58 @@ try {{ [Windows.Forms.Application]::Run($form) }} finally {{ $timer.Dispose(); $
     Evidence ("PASS: {0} window paused the GIF with the expected reason; GIF did not resume when app regained focus." -f $tag)
 }
 
+# Diagnose only app-process CPU and memory in this VM; no GPU or rendered-frame claims.
+function Measure-AppPhase([string]$Label,$Process,$Window,[bool]$Playing) {
+    $expectedHandle = [IntPtr]$Window.Current.NativeWindowHandle
+    $initialProcessStart = $Process.StartTime.ToUniversalTime().Ticks
+    Start-Sleep -Seconds 3
+    $Process.Refresh()
+    if ($Process.HasExited) { throw 'Application exited before performance sampling.' }
+    $startCpu = $Process.TotalProcessorTime.TotalSeconds
+    $samples = [Collections.Generic.List[object]]::new()
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $Process.Refresh()
+        if ($Process.HasExited -or $Process.StartTime.ToUniversalTime().Ticks -ne $initialProcessStart) {
+            throw 'The original process did not survive the performance phase.'
+        }
+        if ([NexoraQaModal]::GetForegroundWindow() -ne $expectedHandle) {
+            throw 'NEXORA was not foreground throughout performance sampling.'
+        }
+        $pause = Element $Window 'GifPause'
+        if ($Label -eq 'overview-after-close') {
+            $shortcut = Element $Window 'WallpaperShortcut'
+            if (!$shortcut -or $shortcut.Current.IsOffscreen -or ($pause -and !$pause.Current.IsOffscreen)) {
+                throw 'NEXORA was not on the overview after closing the preview.'
+            }
+        } elseif (!$pause -or $pause.Current.IsEnabled -ne $Playing) {
+            throw 'The requested GIF playback state changed during sampling.'
+        } elseif (!$Playing) {
+            $play = Element $Window 'GifPlay'
+            if (!$play -or !$play.Current.IsEnabled) { throw 'The expected paused GIF is no longer loaded.' }
+        }
+        $samples.Add([ordered]@{
+            elapsedSeconds = [Math]::Round($clock.Elapsed.TotalSeconds, 3)
+            processCpuSeconds = [Math]::Round(($Process.TotalProcessorTime.TotalSeconds - $startCpu), 4)
+            processWorkingSetBytes = $Process.WorkingSet64
+            processPrivateBytes = $Process.PrivateMemorySize64
+        })
+        if ($samples[$samples.Count - 1].elapsedSeconds -lt $PerformanceSeconds) { Start-Sleep -Seconds 1 }
+    } while ($samples[$samples.Count - 1].elapsedSeconds -lt $PerformanceSeconds)
+    $clock.Stop()
+    $last = $samples[$samples.Count - 1]
+    [ordered]@{
+        phase = $Label
+        requestedSeconds = $PerformanceSeconds
+        elapsedSeconds = $last.elapsedSeconds
+        processCpuPercentOfVm = [Math]::Round((100 * $last.processCpuSeconds /
+            ($last.elapsedSeconds * [Environment]::ProcessorCount)), 3)
+        peakSampledWorkingSetBytes = ($samples | ForEach-Object { $_.processWorkingSetBytes } | Measure-Object -Maximum).Maximum
+        peakSampledPrivateBytes = ($samples | ForEach-Object { $_.processPrivateBytes } | Measure-Object -Maximum).Maximum
+        samples = $samples.ToArray()
+    }
+}
+
 # Invoke runs in a separate worker because a native open-file dialog can block the UIA provider.
 function Open-Fixture($Window,[int]$AppId,[string]$ButtonId,[string]$Path) {
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Synthetic input is missing.' }
@@ -352,6 +407,48 @@ try {
         Evidence 'SKIP: no foreground-policy request; fullscreen and ordinary focus transfer not tested by this run.'
     }
 
+    if ($PerformanceSeconds -gt 0) {
+        $perfGifPath = Join-Path $fixtureDir 'two-frames.gif'
+        $perfPath = Join-Path $root 'gif-process-measurement.json'
+        $phases = [Collections.Generic.List[object]]::new()
+        $Window.SetFocus()
+        Wait-Until 'app foreground before performance sampling' { [NexoraQaModal]::GetForegroundWindow() -eq $app.MainWindowHandle } 15 | Out-Null
+        Evidence 'START: GIF preview performance sampling. Partial phases in checks.log are not a completed performance report.'
+        $phases.Add((Measure-AppPhase 'loaded-paused' $app $window $false))
+        Evidence 'SAMPLE: loaded GIF paused phase complete.'
+        Do-Invoke (Element $window 'GifPlay')
+        Wait-Until 'GIF playback before performance sampling' {
+            $button = Element $window 'GifPause'
+            $button -and $button.Current.IsEnabled
+        } 12 | Out-Null
+        $phases.Add((Measure-AppPhase 'playing' $app $window $true))
+        Evidence 'SAMPLE: GIF playing phase complete.'
+        Do-Invoke (Element $window 'WallpaperBack')
+        Wait-Until 'overview after leaving GIF preview' {
+            $button = Element $window 'WallpaperShortcut'
+            $button -and !$button.Current.IsOffscreen
+        } 12 | Out-Null
+        $phases.Add((Measure-AppPhase 'overview-after-close' $app $window $false))
+        [ordered]@{
+            scope = 'NEXORA process only in Windows 10 client VM; two-frame 1x1 synthetic GIF preview'
+            nativeBuild = $os.BuildNumber
+            installerSha256 = $ExpectedSha256.ToLowerInvariant()
+            gifSha256 = (Get-FileHash -LiteralPath $perfGifPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            logicalVmProcessors = [Environment]::ProcessorCount
+            processId = $app.Id
+            processStartedUtc = $app.StartTime.ToUniversalTime().ToString('o')
+            completedUtc = [DateTime]::UtcNow.ToString('o')
+            phases = $phases.ToArray()
+        } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $perfPath -Encoding UTF8
+        $performanceRecorded = $true
+        Evidence 'RECORDED: process CPU, sampled working set and private bytes for all three phases.'
+        if ($video) {
+            Do-Invoke (Wait-Until 'reopen wallpaper after performance sampling' { Element $window 'WallpaperShortcut' })
+        }
+    } else {
+        Evidence 'SKIP: GIF process performance sampling was not requested.'
+    }
+
     if ($video) {
         Open-Fixture $window $app.Id 'VideoChoose' $video
         Wait-Until 'verified MP4 copied and ready' {
@@ -404,5 +501,5 @@ try {
 Wait-Until 'clean application uninstall' {
     !(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $reg) -and !(Test-Path -LiteralPath $shortcut)
 } 30 | Out-Null
-[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();nativeMp4Decoded=$videoVerified;foregroundPolicyVerified=$foregroundPolicyVerified;checks=@(Get-Content -LiteralPath $journal)} |
+[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();nativeMp4Decoded=$videoVerified;foregroundPolicyVerified=$foregroundPolicyVerified;gifPerformanceRecorded=$performanceRecorded;checks=@(Get-Content -LiteralPath $journal)} |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'result.json') -Encoding UTF8
