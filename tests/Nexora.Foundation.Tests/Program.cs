@@ -2,6 +2,28 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Widget countdown uses elapsed time across updates, pause and reset", _ =>
+    {
+        var c = new WidgetCountdown(1);
+        c.Toggle(1000);
+        Check(c.SecondsRemaining(1600) == 60, "fraction displayed early");
+        c.Toggle(11000);
+        Check(c.IsPaused && c.SecondsRemaining(500000) == 50, "paused countdown drifted");
+        c.Toggle(600000);
+        Check(c.SecondsRemaining(650000) == 0 && c.IsFinished, "elapsed time did not expire");
+        c.Toggle(700000);
+        Check(c.IsRunning && c.SecondsRemaining(700001) == 60, "finished countdown did not restart");
+        c.Reset();
+        c.SelectMinutes(25);
+        Check(!c.IsRunning && c.SecondsRemaining(900000) == 1500, "preset did not reset");
+    }),
+    ("Optional timer never overwrites a full custom board", _ =>
+    {
+        var only = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 12, 64);
+        var timer = new WidgetTile(Guid.NewGuid(), "timer", 6, 10, 6, 3);
+        var result = WidgetLayout.Complete(new WidgetBoard(1, [only]), [only, timer], timer.Id);
+        Check(result.Tiles.SequenceEqual(new[] { only }), "full layout overwritten or changed");
+    }),
     ("CPU percentage uses interval deltas and excludes idle kernel ticks", _ =>
     {
         WidgetCpuSample before = new(100, 160, 50);
