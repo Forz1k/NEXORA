@@ -1,25 +1,25 @@
 using System;
 using System.Windows;
-using System.Windows.Threading;
 using Nexora.Core;
 
 namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private DispatcherTimer? pointerTimer;
+    private PointerPreviewTimer? pointerTimer;
     private PointerTrailPreview PointerPreview => PointerTrailNative.Open(store.DirectoryPath);
 
     private void OpenPointerControls()
     {
         bool enabled = !safeMode && !readOnly && PointerTrailNative.Read() is not null;
-        PreviewTrailButton.IsEnabled = RestoreTrailButton.IsEnabled = enabled;
+        PreviewTrailButton.IsEnabled = enabled && pointerTimer?.IsActive != true;
+        RestoreTrailButton.IsEnabled = enabled;
         if (!enabled) TrailStatus.Text = "Предпросмотр недоступен в этом сеансе Windows.";
     }
 
     private void PreviewPointerTrail(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly || pointerTimer?.IsEnabled == true) return;
+        if (safeMode || readOnly || pointerTimer?.IsActive == true) return;
         var result = PointerPreview.Begin();
         TrailStatus.Text = result switch
         {
@@ -30,12 +30,7 @@ public partial class MainWindow
         };
         if (result != PointerTrailResult.Active) return;
         PreviewTrailButton.IsEnabled = false;
-        if (pointerTimer is null)
-        {
-            pointerTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(10) };
-            pointerTimer.Tick += (_, _) => EndPointerTrail();
-        }
-        pointerTimer.Start();
+        (pointerTimer ??= new PointerPreviewTimer(EndPointerTrail)).Start();
     }
 
     private void RestorePointerTrail(object sender, RoutedEventArgs e)
