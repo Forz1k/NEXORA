@@ -134,6 +134,9 @@
                             <CheckBox x:Name="EffectPointerToggle" Content="Реакция на курсор внутри сцены" Margin="0,1,0,6"
                                       IsChecked="False" Checked="EffectPointerPreferenceChanged" Unchecked="EffectPointerPreferenceChanged"
                                       AutomationProperties.HelpText="Силуэты и лампочки остаются неподвижными; реагируют свет и частицы."/>
+                            <CheckBox x:Name="EffectTrailToggle" Content="Светящийся шлейф курсора" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectTrailPreferenceChanged" Unchecked="EffectTrailPreferenceChanged"
+                                      AutomationProperties.HelpText="Только внутри запущенной сцены. Координаты не записываются."/>
                             <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
                     </Border>
