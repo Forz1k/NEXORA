@@ -190,6 +190,8 @@
                             <TextBlock x:Name="WidgetMemory" FontSize="20" AutomationProperties.Name="Оперативная память"/>
                             <TextBlock Text="Доступно на системном диске" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
                             <TextBlock x:Name="WidgetDisk" FontSize="18" AutomationProperties.Name="Доступно на системном диске" TextWrapping="Wrap"/>
+                            <TextBlock Text="Питание" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetPower" FontSize="18" AutomationProperties.Name="Питание" TextWrapping="Wrap"/>
                         </StackPanel> 
                                 </ScrollViewer>
                             </DockPanel>
