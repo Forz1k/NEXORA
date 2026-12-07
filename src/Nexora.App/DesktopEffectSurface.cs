@@ -27,6 +27,9 @@ internal sealed class DesktopEffectSurface : IDisposable
     private readonly IntPtr handle;
     private bool disposed;
 
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint data, uint size);
+
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll", ExactSpelling = true)]
@@ -74,9 +77,12 @@ internal sealed class DesktopEffectSurface : IDisposable
         return (exact, owner != 0 && owner == active, kind);
     }
 
-    internal static DesktopEffectGateResult ReadNativeGate(bool optedIn, string selectedDisplay)
+    internal static DesktopEffectGateResult ReadNativeGate(bool optedIn, string selectedDisplay) =>
+        ReadObservedNativeFocus(optedIn, selectedDisplay, SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast);
+
+    // In a disposable hosted fixture only, motion capability can be simulated independently of real focus.
+    internal static DesktopEffectGateResult ReadObservedNativeFocus(bool optedIn, string selectedDisplay, bool motionAllowed)
     {
-        bool motionAllowed = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
         bool exists = Forms.Screen.AllScreens.Any(s => s.DeviceName == selectedDisplay);
         return DesktopEffectGate.Evaluate(optedIn, motionAllowed, GetShellWindow().ToInt64(),
             GetForegroundWindow().ToInt64(), exists);
@@ -124,6 +130,8 @@ internal sealed class DesktopEffectSurface : IDisposable
     }
 
     internal bool IsDisplayed => !disposed && overlay.IsVisible && IsWindowVisible(handle);
+    internal bool IsCompositedVisible => IsDisplayed &&
+        DwmGetWindowAttribute(handle, 14 /* DWMWA_CLOAKED */, out uint hiddenFlags, sizeof(uint)) == 0 && hiddenFlags == 0;
     internal bool HasSafeStyle =>
         (GetWindowLongPtr(handle, ExStyle).ToInt64() & (Transparent | Layered | NoActivate | Topmost)) ==
             (Transparent | Layered | NoActivate) && !overlay.ShowInTaskbar && !overlay.IsActive;
