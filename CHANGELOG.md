@@ -1,7 +1,7 @@
 # Changelog
 
 ## Draft — Widgets 0.3 groundwork
-- Added bounded local storage for clock and note tiles on a snapped grid. No editor, providers, sharing, or desktop widgets are enabled.
+- Added bounded local storage for clock and note tiles on a snapped grid. Added a local clock and explicit-save note in the NEXORA dashboard. The desktop editor, providers, and sharing are not enabled.
 
 ## Unreleased — Foundation 0.1.0
 - Prioritize Windows 10 22H2 x64 (19045); verify a clean client in addition to Windows Server CI. Add an unattended, hash-checked client smoke and baseline measurement script.
