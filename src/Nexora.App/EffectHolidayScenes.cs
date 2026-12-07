@@ -21,7 +21,7 @@ internal sealed partial class EffectAtmosphere
     private static readonly Brush[] Bulbs = [Dot(0xFFF0B0, 255), Dot(0xFFB4A6, 255), Dot(0xDEFFE2, 255)];
     private static readonly Brush[] Cores = [Dot(0xFFFCDF, 245), Dot(0xFFE6D9, 245), Dot(0xF0FFEF, 245)];
 
-    private static void DrawSnowScene(DrawingContext dc, double w, double h, long elapsed)
+    private void DrawSnowScene(DrawingContext dc, double w, double h, long elapsed)
     {
         dc.DrawEllipse(MoonHalo, null, new Point(w * 0.73, h * 0.28), w * 0.38, h * 0.76);
         double moonRadius = Math.Min(w * 0.046, h * 0.115);
@@ -37,12 +37,14 @@ internal sealed partial class EffectAtmosphere
         {
             var flake = HolidayEffectsMotion.Snowflake(i, elapsed);
             dc.PushOpacity(flake.Opacity);
-            dc.DrawEllipse(Snow, null, new Point(w * flake.X, h * flake.Y), flake.Radius, flake.Radius);
+            double depth = flake.Radius * 5;
+            dc.DrawEllipse(Snow, null, new Point(w * flake.X + pointerOffset.X * depth, h * flake.Y + pointerOffset.Y * depth),
+                flake.Radius, flake.Radius);
             dc.Pop();
         }
     }
 
-    private static void DrawGarlandScene(DrawingContext dc, double w, double h, long elapsed)
+    private void DrawGarlandScene(DrawingContext dc, double w, double h, long elapsed)
     {
         dc.DrawEllipse(GarlandBackdrop, null, new Point(w * 0.57, h * 0.42), w * 0.65, h * 0.67);
         var cable = new StreamGeometry();
@@ -74,7 +76,9 @@ internal sealed partial class EffectAtmosphere
             var dot = EffectsAtmosphere.Particle(i, elapsed);
             double size = dot.Radius * 1.6;
             dc.PushOpacity(0.24);
-            dc.DrawEllipse(BulbHalos[i % 3], null, new Point(w * dot.X, h * (0.53 + 0.43 * dot.Y)), size * 4, size * 4);
+            double amount = EffectsParallax.Amplitude(dot.Depth);
+            dc.DrawEllipse(BulbHalos[i % 3], null, new Point(w * dot.X + pointerOffset.X * amount,
+                h * (0.53 + 0.43 * dot.Y) + pointerOffset.Y * amount), size * 4, size * 4);
             dc.Pop();
         }
     }
