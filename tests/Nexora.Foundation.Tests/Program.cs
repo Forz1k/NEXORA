@@ -96,6 +96,10 @@ var tests = new (string Name, Action<string> Run)[]
     }),
     ("Launcher search is local and never interprets commands", _ =>
     {
+        Check(DockCatalog.Search(",KJRYJN").Single().Id == "note", "Russian title typed on English keyboard.");
+        Check(DockCatalog.Search("тщеузфв").Single().Id == "note", "English alias typed on Russian keyboard.");
+        Check(DockCatalog.Search(",kjryjn /foo").Length == 0, "Invalid command text was transformed.");
+        Check(DockCatalog.Search("фa").Length == 0, "Mixed scripts were transformed.");
         Check(DockCatalog.Search(" ").Length == 4, "catalog not complete");
         Check(DockCatalog.Search(" notepad ").Single().Id == "note", "English search failed");
         Check(DockCatalog.Search("КАЛЬКУЛЯТОР").Single().Id == "calculator", "Russian search failed");

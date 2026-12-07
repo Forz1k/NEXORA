@@ -48,6 +48,7 @@ internal sealed partial class DockWindow : Window
         if (orderStore is not null) shell.Children.Add(CreateOrderEditor(orderStore));
         Content = new ScrollViewer { Content = shell, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
+        results.PreviewKeyDown += NavigateResults;
         search.TextChanged += (_, _) => RenderResults();
         search.PreviewKeyDown += (_, e) =>
         {
@@ -74,7 +75,7 @@ internal sealed partial class DockWindow : Window
             }
         };
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
-        System.Windows.Automation.AutomationProperties.SetHelpText(search, "Стрелка вниз: к результатам. Ctrl+F: вернуться к поиску.");
+        System.Windows.Automation.AutomationProperties.SetHelpText(search, "Стрелка вниз — к результатам. Влево и вправо — выбор приложения. Ctrl+F — вернуться к поиску.");
         RenderResults();
     }
 
@@ -87,6 +88,23 @@ internal sealed partial class DockWindow : Window
 
     private bool FocusResult(bool last) =>
         (last ? EnabledResults().LastOrDefault() : EnabledResults().FirstOrDefault())?.Focus() == true;
+
+    private void NavigateResults(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || e.OriginalSource is not Button current ||
+            e.Key is not (Key.Left or Key.Right or Key.Home or Key.End)) return;
+        var buttons = EnabledResults().ToArray();
+        int index = Array.IndexOf(buttons, current);
+        if (index < 0) return;
+        int target = e.Key switch
+        {
+            Key.Home => 0,
+            Key.End => buttons.Length - 1,
+            Key.Left => Math.Max(0, index - 1),
+            _ => Math.Min(buttons.Length - 1, index + 1)
+        };
+        e.Handled = buttons[target].Focus();
+    }
 
     private void CloseFromKeyboard()
     {
@@ -103,6 +121,22 @@ internal sealed partial class DockWindow : Window
             !FocusSearch() || !FocusResult(last: true) || !EnabledResults().Last().IsKeyboardFocused ||
             !FocusSearch() || !search.IsKeyboardFocused)
             throw new InvalidOperationException("Dock could not focus available results and return to search.");
+        if (!FocusResult(last: false)) throw new InvalidOperationException("Dock first result unavailable.");
+        var buttons = EnabledResults().ToArray();
+        void Press(Key key, Button expected)
+        {
+            var current = buttons.Single(button => button.IsKeyboardFocused);
+            var source = PresentationSource.FromVisual(current) ?? throw new InvalidOperationException("Missing Dock input source.");
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            current.RaiseEvent(args);
+            if (!args.Handled || !expected.IsKeyboardFocused)
+                throw new InvalidOperationException("Dock result navigation failed.");
+        }
+        Press(Key.Right, buttons[Math.Min(1, buttons.Length - 1)]);
+        Press(Key.Left, buttons[0]);
+        Press(Key.End, buttons[^1]);
+        Press(Key.Home, buttons[0]);
         CloseFromKeyboard();
     }
 
@@ -189,6 +223,9 @@ internal sealed partial class DockWindow : Window
     {
         search.Text = "notepad.exe /bogus";
         if (results.Children.Count != 0) throw new InvalidOperationException("Command text became a launch target.");
+        search.Text = ",kjryjn";
+        if (results.Children.OfType<Button>().SingleOrDefault()?.Tag as string != allowedId)
+            throw new InvalidOperationException("Alternate keyboard layout did not find Notepad.");
         search.Text = "notepad";
         var button = results.Children.OfType<Button>().Single();
         if (!Equals(button.Tag, allowedId) || !button.IsEnabled)

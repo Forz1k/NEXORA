@@ -34,8 +34,32 @@ public static class DockCatalog
     {
         string filter = input.Trim();
         var sorted = order is not null && IsValidOrder(order) ? order.Select(id => Find(id)!) : Entries;
-        return sorted.Where(entry => entry.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
-            entry.SearchAlias.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var matches = sorted.Where(entry => Matches(entry, filter)).ToArray();
+        if (matches.Length > 0) return matches;
+
+        // Only try the other keyboard layout when the literal query has no matches.
+        const string english = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+        const string russian = "йцукенгшщзхъфывапролджэячсмитьбюё";
+        string keys = filter.ToLowerInvariant();
+        string? alternate = TranslateKeys(keys, english, russian) ?? TranslateKeys(keys, russian, english);
+        return alternate is null ? [] : sorted.Where(entry => Matches(entry, alternate)).ToArray();
+    }
+
+    private static bool Matches(DockEntry entry, string filter) =>
+        entry.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+        entry.SearchAlias.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private static string? TranslateKeys(string keys, string from, string to)
+    {
+        var letters = keys.ToCharArray();
+        for (int i = 0; i < letters.Length; i++)
+        {
+            if (letters[i] == ' ') continue;
+            int index = from.IndexOf(letters[i]);
+            if (index < 0) return null;
+            letters[i] = to[index];
+        }
+        return new string(letters);
     }
 
     /// <summary>Fits the preferred panel to the work area, or rejects an unusably small surface.</summary>

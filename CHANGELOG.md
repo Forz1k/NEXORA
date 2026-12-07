@@ -18,3 +18,6 @@
 - Added validated versioned preferences, atomic write and a last-known-good backup.
 - Prepared an Inno Setup per-user package and private Windows CI with build, test, install, launch and uninstall gates.
 - Nothing has been tagged, merged or released. Native Windows acceptance remains required.
+
+### Dock search and keyboard navigation
+The launcher retries a missed query using the alternate Russian/English keyboard layout. Literal matches retain priority and saved order. Left/Right moves between available results, Home/End selects the first/last; Enter retains its existing launch behavior. Installed WPF checks cover the alternate layout and routed navigation keys. Physical keyboard and screen-reader acceptance on Windows 10 remain separate.
