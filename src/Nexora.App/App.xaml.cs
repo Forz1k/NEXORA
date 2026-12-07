@@ -54,12 +54,20 @@ public partial class App : Application
             _ = RunClientDockHotplugObserver(e.Args[2]);
             return;
         }
+        if (e.Args.Contains("--qa-dock-single-display"))
+        {
+            if (smoke || e.Args.Length != 3 || e.Args[0] != "--qa-dock-single-display" || dataIndex != 1 ||
+                !Path.IsPathFullyQualified(e.Args[2]))
+            { Stop(2); return; }
+            StartDockPlacementQa(e.Args[2], singleDisplay: true);
+            return;
+        }
         if (e.Args.Contains("--qa-dock-secondary"))
         {
             if (smoke || e.Args.Contains("--safe-mode") || dataIndex < 0 || dataIndex + 1 >= e.Args.Length ||
                 !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))
             { Stop(2); return; }
-            StartDockSecondaryQa(e.Args[dataIndex + 1]);
+            StartDockPlacementQa(e.Args[dataIndex + 1], singleDisplay: false);
             return;
         }
         if (dataIndex >= 0 && (!smoke || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1])))
