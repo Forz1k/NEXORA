@@ -42,14 +42,14 @@ public sealed class WallpaperBatchTransaction(IWallpaperBatchDesktop desktop, Wa
                 var store = batch.ForDisplay(record, target.Existing.DisplayId);
                 prepared.Add((store, store.Prepare(target.Existing.DisplayId, target.Existing.Path!, target.ProposedPath)));
             }
-            foreach (var target in changed)
+            foreach (var (store, undo) in prepared)
             {
-                if (!Matches(expected))
+                if (!Matches(expected) || !store.OriginalUnchanged(undo) || !store.AppliedUnchanged(undo))
                     return writeAttempted ? WallpaperBatchStatus.Partial : WallpaperBatchStatus.Stale;
                 writeAttempted = true;
-                desktop.Set(target.Existing.DisplayId, target.ProposedPath);
-                expected[target.Existing.DisplayId] = target.ProposedPath;
-                if (!Matches(expected)) return WallpaperBatchStatus.Partial;
+                desktop.Set(undo.DisplayId, undo.AppliedPath);
+                expected[undo.DisplayId] = undo.AppliedPath;
+                if (!Matches(expected) || !store.AppliedUnchanged(undo)) return WallpaperBatchStatus.Partial;
             }
             return WallpaperBatchStatus.Applied;
         }
