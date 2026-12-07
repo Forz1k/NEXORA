@@ -73,10 +73,11 @@ public partial class MainWindow
             throw new InvalidOperationException("The note did not round-trip or the test window interfered with focus.");
         RunWidgetNotePrivacyQa();
         RunFloatingClockQa(secondary: true);
+        RunWidgetTimerQa();
         if (!OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("Changing note visibility interfered with focus.");
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
-            "PASS: Russian clock date, system CPU counters (single processor group), physical memory, note save/reload, grid move/resize, layout templates/undo, local styles, privacy redaction/restore, independent clock and overlap guard; secondary bounds and original foreground verified.");
+            "PASS: Russian clock date, system CPU counters (single processor group), physical memory, note save/reload, grid move/resize, layout templates/undo, local styles, privacy redaction/restore, independent clock, timer start/pause/reset and overlap guard; secondary bounds and original foreground verified.");
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
