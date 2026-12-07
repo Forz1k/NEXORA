@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Linq;
 using System.Windows;
 using Nexora.Core;
 
@@ -16,6 +17,7 @@ public partial class MainWindow
         if (ready)
         {
             RgbRefresh.IsEnabled = !safeMode && !readOnly;
+            RgbDevices.ItemsSource = null;
             RgbStatus.Text = safeMode || readOnly ? "Проверка отключена в защищённом режиме." :
                 "Не проверено. Подключение только по кнопке.";
         }
@@ -27,6 +29,7 @@ public partial class MainWindow
         using var request = new CancellationTokenSource();
         rgbRequest = request;
         RgbRefresh.IsEnabled = false;
+        RgbDevices.ItemsSource = null;
         RgbStatus.Text = "Проверяю локальный OpenRGB…";
         try
         {
@@ -34,12 +37,13 @@ public partial class MainWindow
             if (rgbRequest != request || !IsVisible || !RgbPage.IsVisible) return;
             RgbStatus.Text = result.Status switch
             {
-                OpenRgbCheckStatus.Connected => $"OpenRGB ответил. Контроллеров в SDK: {result.ControllerCount}. Подсветка не изменена.",
+                OpenRgbCheckStatus.Connected => FormatRgbStatus(result),
                 OpenRgbCheckStatus.TimedOut => "Локальный OpenRGB не ответил вовремя. Подсветку не меняли.",
                 OpenRgbCheckStatus.InvalidReply => "Локальный сервис ответил в неожиданном формате. Подсветку не меняли.",
                 OpenRgbCheckStatus.Interrupted => "Проверка остановлена.",
                 _ => "Локальный OpenRGB недоступен. Если он установлен, запусти его SDK-сервер вручную."
             };
+            RgbDevices.ItemsSource = result.Summaries?.Select(x => string.IsNullOrEmpty(x.Vendor) ? x.Name : $"{x.Name} · {x.Vendor}");
         }
         finally
         {
@@ -49,5 +53,15 @@ public partial class MainWindow
                 RgbRefresh.IsEnabled = !safeMode && !readOnly;
             }
         }
+    }
+
+    private static string FormatRgbStatus(OpenRgbCheckResult result)
+    {
+        string count = $"Контроллеров в SDK: {result.ControllerCount}.";
+        if (!result.ServerProtocol.HasValue) return count + " Версия SDK не подтверждена; доступно только количество.";
+        string protocol = $" {count} Протокол SDK: {result.ServerProtocol}.";
+        if (result.Summaries is null) return protocol.TrimStart() + " Список имён недоступен.";
+        if (!result.SummariesComplete) return protocol.TrimStart() + $" Показано: {result.Summaries.Count}.";
+        return protocol.TrimStart();
     }
 }
