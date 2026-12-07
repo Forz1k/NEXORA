@@ -21,6 +21,9 @@ public partial class App : Application
     {
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
+        bool liveDockQa = e.Args.Contains("--qa-dock-hosted-notepad");
+        if (liveDockQa && (!smoke || !DockProcessQa.IsHostedWindowsRunner))
+        { Stop(2); return; }
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
         if (e.Args.Contains("--qa-dock-secondary"))
         {
@@ -67,11 +70,17 @@ public partial class App : Application
             MainWindow = window;
             if (smoke)
             {
-                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
                 {
                     try
                     {
                         window.RunSmoke();
+                        if (liveDockQa)
+                        {
+                            log.Write("dock_native_notepad_started");
+                            await DockProcessQa.VerifyNotepadAsync(message => log.Write(message));
+                            log.Write("dock_native_notepad_window_verified_and_closed");
+                        }
                         log.Write("smoke_passed");
                         Stop(0);
                     }
