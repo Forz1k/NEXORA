@@ -166,7 +166,7 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private void Navigate(object sender, RoutedEventArgs e)
     {
