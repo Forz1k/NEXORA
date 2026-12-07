@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
         InitializeWidgets();
         MinWidth = 440;
         MinHeight = 300;

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Draft — Widgets 0.3 groundwork
+- Widget builds use version 0.3.0. The sidebar reads the assembly version, and installer verification compares the installed assembly and Windows uninstall entry with the project version.
 - Added a Russian offline month calendar with keyboard navigation and a Today command. Installer verification now checks the entire dedicated installation directory, Start menu shortcut and uninstall registration after removal.
 - Added bounded local storage for clock and note tiles on a snapped grid. Added a local clock and explicit-save note in the NEXORA dashboard. The desktop editor, providers, and sharing are not enabled.
 

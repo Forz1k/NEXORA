@@ -161,6 +161,11 @@ try {
     $uninstallLog = Join-Path $logs 'uninstall.log'
     try {
         if (!(Test-Path -LiteralPath $registration)) { throw 'Per-user uninstall registration is missing.' }
+        $registeredVersion = Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion
+        $binaryVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $install 'Nexora.dll')).Version.ToString(3)
+        if ($registeredVersion -ne $version -or $binaryVersion -ne $version) {
+            throw "Version mismatch: project=$version, installed assembly=$binaryVersion, uninstall entry=$registeredVersion."
+        }
         if (!(Test-Path -LiteralPath $startMenuLink)) { throw 'The Start menu shortcut is missing.' }
         if ($canSeedRunValue) {
             if ($null -ne (Get-NexoraStartupRegistration)) {

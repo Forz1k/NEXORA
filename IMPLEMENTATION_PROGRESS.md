@@ -16,3 +16,5 @@ Record verification with commit, runner/OS, command, and result. Keep visual des
 
 ## Widgets calendar and uninstall verification
 The dashboard now includes an offline calendar. Installed WPF smoke exercises the Today command after browsing another year. The installer checks wait for the dedicated install directory, shortcut and registration to disappear together. The prior physical Windows 10 uninstall failure remains open pending client reproduction.
+
+Widget packaging: the 0.3 branch now builds version 0.3.0. Installer acceptance compares the assembly and Windows registration against the version used to name the package.
