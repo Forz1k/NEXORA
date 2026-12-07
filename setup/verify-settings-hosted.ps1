@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$NexoraExe,
-    [Parameter(Mandatory=$true)][string]$LogDirectory
+    [Parameter(Mandatory=$true)][string]$LogDirectory,
+    [Parameter(Mandatory=$true)][ValidateSet('taskbar','start','colors','background','pointer')][string]$Route
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -8,7 +9,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'The Windows Settings test only runs on a disposable hosted desktop.'
 }
 if ([Globalization.CultureInfo]::InstalledUICulture.TwoLetterISOLanguageName -ne 'en') {
-    Write-Host 'Hosted Taskbar Settings SKIP: the verifier requires English UI labels.'
+    Write-Host "Hosted Settings ($Route) SKIP: the verifier requires English UI labels."
     return
 }
 Add-Type -AssemblyName UIAutomationClient
@@ -16,27 +17,36 @@ Add-Type -AssemblyName UIAutomationTypes
 $root = [Windows.Automation.AutomationElement]::RootElement
 $titleIsSettings = [Windows.Automation.PropertyCondition]::new(
     [Windows.Automation.AutomationElement]::NameProperty, 'Settings')
-$titleIsTaskbar = [Windows.Automation.PropertyCondition]::new(
-    [Windows.Automation.AutomationElement]::NameProperty, 'Taskbar')
+$page = switch ($Route) {
+    'taskbar' { @{ Headers=@('Taskbar'); Controls=@('Taskbar behaviors','Taskbar items','Lock the taskbar','Automatically hide the taskbar in desktop mode') } }
+    'start' { @{ Headers=@('Start'); Controls=@('Show recently added apps','Show most used apps','Show recently opened items in Start, Jump Lists, and File Explorer') } }
+    'colors' { @{ Headers=@('Colors','Colours'); Controls=@('Choose your mode','Transparency effects','Accent color','Choose your color') } }
+    'background' { @{ Headers=@('Background'); Controls=@('Personalize your background','Choose your picture','Choose a fit for your desktop image') } }
+    'pointer' { @{ Headers=@('Mouse pointer and touch','Mouse pointer & touch','Mouse pointer'); Controls=@('Mouse pointer style','Change pointer size','Touch indicator') } }
+}
+[Windows.Automation.Condition[]]$headerConditions = @($page.Headers | ForEach-Object {
+    [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $_)
+})
+$headings = if ($headerConditions.Count -eq 1) { $headerConditions[0] } else { [Windows.Automation.OrCondition]::new($headerConditions) }
 $windowType = [Windows.Automation.PropertyCondition]::new(
     [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Window)
-$titles = [Windows.Automation.OrCondition]::new($titleIsSettings,$titleIsTaskbar)
+$titles = [Windows.Automation.OrCondition]::new($titleIsSettings,$headings)
 $windowCond = [Windows.Automation.AndCondition]::new($titles,$windowType)
-$heading = [Windows.Automation.AndCondition]::new($titleIsTaskbar,
+$heading = [Windows.Automation.AndCondition]::new($headings,
     [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Text))
-$pageControls = @('Taskbar behaviors','Taskbar items','Lock the taskbar','Automatically hide the taskbar in desktop mode')
+$pageControls = $page.Controls
 if ($root.FindAll([Windows.Automation.TreeScope]::Children,$windowCond).Count -ne 0) {
-    Write-Host 'Hosted Taskbar Settings SKIP: a matching window was already open.'
+    Write-Host "Hosted Settings ($Route) SKIP: a matching window was already open."
     return
 }
 
-$app = Start-Process -FilePath $NexoraExe -ArgumentList '--qa-settings-hosted-taskbar' -WindowStyle Hidden -PassThru
+$app = Start-Process -FilePath $NexoraExe -ArgumentList "--qa-settings-hosted $Route" -WindowStyle Hidden -PassThru
 if (!$app.WaitForExit(8000)) {
     Stop-Process -InputObject $app -Force
     throw 'NEXORA did not return after requesting Windows Settings.'
 }
-if ($app.ExitCode -ne 0) { throw "NEXORA could not request Windows Taskbar Settings (exit $($app.ExitCode))." }
+if ($app.ExitCode -ne 0) { throw "NEXORA could not request Windows Settings ($Route) (exit $($app.ExitCode))." }
 
 $observed = $null
 $knownWindow = $null
@@ -51,7 +61,7 @@ try {
                     $owner.SessionId -ne (Get-Process -Id $PID).SessionId) { continue }
                 $knownWindow = $candidate
                 $text = $candidate.FindFirst([Windows.Automation.TreeScope]::Descendants,$heading)
-                if ($candidate.Current.Name -ne 'Taskbar' -and !$text) { continue }
+                if ($candidate.Current.Name -notin $page.Headers -and !$text) { continue }
                 foreach ($name in $pageControls) {
                     $condition = [Windows.Automation.PropertyCondition]::new(
                         [Windows.Automation.AutomationElement]::NameProperty, $name)
@@ -66,18 +76,22 @@ try {
         if (!$observed) { Start-Sleep -Milliseconds 250 }
     } while (!$observed -and (Get-Date) -lt $end)
     if (!$observed) {
-        Write-Host 'Hosted Taskbar Settings INCONCLUSIVE: no expected Settings page heading was exposed.'
+        Write-Host "Hosted Settings ($Route) INCONCLUSIVE: no expected Settings page heading and distinctive control were exposed."
         return
     }
-    'PASS: NEXORA Taskbar button opened the actual Windows Settings Taskbar page; no settings changed.' |
-        Set-Content -LiteralPath (Join-Path $LogDirectory 'taskbar-settings-result.txt') -Encoding UTF8
-    Write-Host 'Hosted Settings: actual Windows Taskbar page verified through the shell and UI Automation.'
+    "PASS: NEXORA opened actual Windows Settings ($Route); no settings changed." |
+        Set-Content -LiteralPath (Join-Path $LogDirectory "$Route-settings-result.txt") -Encoding UTF8
+    Write-Host "Hosted Settings ($Route): actual page verified through the shell and UI Automation."
 } finally {
     # Close only a Settings window created during this isolated run, never kill a shell host process.
     if ($knownWindow) {
         try {
             $pattern = $knownWindow.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
             $pattern.Close()
+            $exitBy = (Get-Date).AddSeconds(3)
+            while ($root.FindAll([Windows.Automation.TreeScope]::Children,$windowCond).Count -gt 0 -and (Get-Date) -lt $exitBy) {
+                Start-Sleep -Milliseconds 150
+            }
         } catch [Windows.Automation.ElementNotAvailableException] { }
           catch [InvalidOperationException] { }
     }
