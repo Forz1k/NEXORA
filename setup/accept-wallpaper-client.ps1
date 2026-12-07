@@ -57,6 +57,15 @@ public static class NexoraQaModal {
     private delegate bool EnumCallback(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumCallback callback, IntPtr param);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumCallback callback, IntPtr param);
+    [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wparam, string value,
+        uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -78,6 +87,37 @@ public static class NexoraQaModal {
             return true;
         }, IntPtr.Zero);
         return found;
+    }
+    public static IntPtr FilenameEdit(IntPtr dialog) {
+        IntPtr found = IntPtr.Zero;
+        bool ambiguous = false;
+        EnumChildWindows(dialog, delegate (IntPtr child, IntPtr unused) {
+            var name = new StringBuilder(32);
+            if (!IsWindowVisible(child) || !IsWindowEnabled(child) ||
+                GetClassName(child, name, name.Capacity) == 0 || name.ToString() != "Edit") return true;
+            bool filename = GetDlgCtrlID(child) == 1001;
+            for (IntPtr parent = GetParent(child); !filename && parent != IntPtr.Zero && parent != dialog; parent = GetParent(parent))
+                filename = GetDlgCtrlID(parent) == 1148; // native filename combo
+            if (filename) {
+                if (found != IntPtr.Zero) { ambiguous = true; return false; }
+                found = child;
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (ambiguous) throw new InvalidOperationException("The file picker exposes multiple matching filename edits.");
+        return found;
+    }
+    public static void SetFilename(IntPtr edit, string path) {
+        IntPtr result;
+        if (SendMessageTimeout(edit, 0x000C, IntPtr.Zero, path, 0x22, 4000, out result) == IntPtr.Zero ||
+            result == IntPtr.Zero) throw new InvalidOperationException("The native filename edit did not accept the path.");
+    }
+    public static bool PressOpen(IntPtr dialog) {
+        IntPtr button = GetDlgItem(dialog, 1); // IDOK
+        if (button == IntPtr.Zero || !IsWindowEnabled(button) || !IsWindowVisible(button)) return false;
+        if (!PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero))
+            throw new InvalidOperationException("The native picker did not accept its Open button command.");
+        return true;
     }
 }
 '@
@@ -142,14 +182,14 @@ function Open-Fixture($Window,[int]$AppId,[string]$ButtonId,[string]$Path) {
         $dialog = Wait-Until 'app-owned open file dialog' {
             if ($job.State -eq 'Failed') { Receive-Job -Job $job -ErrorAction Stop | Out-Null; throw 'Picker invocation failed.' }
             $handle = [NexoraQaModal]::Find($AppId, $ownerHandle)
-            if ($handle -ne [IntPtr]::Zero) {
-                try { [System.Windows.Automation.AutomationElement]::FromHandle($handle) }
-                catch [System.Windows.Automation.ElementNotAvailableException] { }
-            }
+            if ($handle -ne [IntPtr]::Zero) { $handle }
         } 240
-        $file = Wait-Until 'file dialog editable filename' { Element $dialog '1001' }
-        $file.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
-        Do-Invoke (Wait-Until 'app-owned file dialog open button' { Element $dialog '1' })
+        $file = Wait-Until 'file dialog editable filename' {
+            $edit = [NexoraQaModal]::FilenameEdit($dialog)
+            if ($edit -ne [IntPtr]::Zero) { $edit }
+        }
+        [NexoraQaModal]::SetFilename($file, $Path)
+        Wait-Until 'app-owned file dialog open button' { [NexoraQaModal]::PressOpen($dialog) } | Out-Null
         Wait-Job -Job $job -Timeout 120 | Out-Null
         if ($job.State -ne 'Completed') { throw 'Native file dialog did not close.' }
         Receive-Job -Job $job -ErrorAction Stop | Out-Null
@@ -250,6 +290,7 @@ try {
     }
 } catch {
     Evidence ("FAIL: " + $_.Exception.Message)
+    Evidence $_.ScriptStackTrace
     throw
 } finally {
     if ($null -ne $app) {
