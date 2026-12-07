@@ -84,8 +84,11 @@ internal sealed class DesktopEffectSurface : IDisposable
     internal static DesktopEffectGateResult ReadObservedNativeFocus(bool optedIn, string selectedDisplay, bool motionAllowed)
     {
         bool exists = Forms.Screen.AllScreens.Any(s => s.DeviceName == selectedDisplay);
-        return DesktopEffectGate.Evaluate(optedIn, motionAllowed, GetShellWindow().ToInt64(),
-            GetForegroundWindow().ToInt64(), exists);
+        long shell = GetShellWindow().ToInt64();
+        long foreground = GetForegroundWindow().ToInt64();
+        bool interrupted = optedIn && motionAllowed && exists && shell != 0 && shell == foreground &&
+            !DesktopEffectInterruption.ShellPermitsEffects();
+        return DesktopEffectGate.Evaluate(optedIn, motionAllowed, shell, foreground, exists, interrupted);
     }
 
     internal DesktopEffectSurface(string displayName, Func<DesktopEffectGateResult> evaluate)
