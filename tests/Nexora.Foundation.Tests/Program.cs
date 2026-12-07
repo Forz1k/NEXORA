@@ -2,6 +2,17 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Dock waits through transient display loss and closes after a bounded outage", _ =>
+    {
+        var recovery = new DockDisplayRecovery();
+        Check(recovery.Observe(false, 5000) == DockDisplayAction.WaitHidden &&
+            recovery.Observe(false, 6199) == DockDisplayAction.WaitHidden, "transient display event closed the dock");
+        Check(recovery.Observe(true, 6200) == DockDisplayAction.Keep, "original display did not recover");
+        Check(recovery.Observe(false, 6250) == DockDisplayAction.WaitHidden &&
+            recovery.Observe(false, 7450) == DockDisplayAction.Close, "permanent absence kept a hidden dock");
+        recovery.Reset();
+        Check(recovery.Observe(false, 7500) == DockDisplayAction.WaitHidden, "old timeout leaked into the next panel");
+    }),
     ("Pointer preview records the original before applying and a new instance restores it", dir =>
     {
         string profile = Path.Combine(dir, "trail");
