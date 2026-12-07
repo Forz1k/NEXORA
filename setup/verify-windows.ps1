@@ -38,6 +38,7 @@ $artifacts = Join-Path $OutputDirectory 'artifacts'
 $publish = Join-Path $OutputDirectory 'publish'
 $install = Join-Path $OutputDirectory 'installed'
 $smokeData = Join-Path $OutputDirectory 'smoke-data'
+$hostedSmokePassed = $false
 New-Item -ItemType Directory -Path $logs, $artifacts | Out-Null
 Start-Transcript -LiteralPath (Join-Path $logs 'verify.log') | Out-Null
 Push-Location $root
@@ -182,6 +183,7 @@ try {
             }
             Write-Host 'Hosted native Dock check launched the installed Notepad window and closed its own process.'
             Write-Host 'Hosted native mouse trail check applied the preview and restored the original Windows setting.'
+            $hostedSmokePassed = $true
         }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
         if (!(Test-Path -LiteralPath $screenshot -PathType Leaf)) { throw 'WPF smoke produced no screenshot.' }
@@ -195,7 +197,58 @@ try {
             $entry = Join-Path $smokeData $name
             if (Test-Path -LiteralPath $entry -PathType Leaf) { Copy-Item -LiteralPath $entry -Destination $logs }
         }
-        Invoke-CheckedProcess $uninstall "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""
+        $pending = $false
+        $fixtureOwned = $false
+        $fixtureRoot = Join-Path $env:LOCALAPPDATA 'NEXORA'
+        $fixtureFolder = Join-Path $fixtureRoot 'customizer'
+        $fixture = Join-Path $fixtureFolder 'pointer-trail-preview-v1.txt'
+        try {
+            if ($hostedSmokePassed) {
+                if (Test-Path -LiteralPath $fixtureRoot) { throw 'Existing NEXORA profile: will not seed uninstall recovery.' }
+                Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class NexoraHostedPointerFixture
+{
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", ExactSpelling = true)]
+    private static extern bool ReadParameter(uint action, uint value, out int data, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", ExactSpelling = true)]
+    private static extern bool WriteParameter(uint action, uint value, System.IntPtr data, uint flags);
+    public static int Read() => ReadParameter(0x005E, 0, out int value, 0) ? value : -1;
+    public static bool Write(int value) => value >= 0 && value <= 32 && WriteParameter(0x005D, (uint)value, System.IntPtr.Zero, 0);
+    public static bool Same(int a, int b) => a == b || (a >= 0 && a < 2 && b >= 0 && b < 2);
+}
+'@
+                $originalTrail = [NexoraHostedPointerFixture]::Read()
+                if ($originalTrail -lt 0 -or $originalTrail -gt 32 -or $originalTrail -eq 4) {
+                    throw 'No suitable hosted Windows baseline for pending uninstall recovery.'
+                }
+                New-Item -ItemType Directory -Path $fixtureFolder | Out-Null
+                $fixtureOwned = $true
+                [IO.File]::WriteAllText($fixture, ("v1:" + $originalTrail))
+                $pending = $true
+                if (![NexoraHostedPointerFixture]::Write(4) -or [NexoraHostedPointerFixture]::Read() -ne 4) {
+                    throw 'Failed to seed a transient pending Windows mouse trail state.'
+                }
+            }
+            Invoke-CheckedProcess $uninstall "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""
+            if ($pending) {
+                if ((Test-Path -LiteralPath $fixture) -or
+                    ![NexoraHostedPointerFixture]::Same($originalTrail,[NexoraHostedPointerFixture]::Read())) {
+                    throw 'Uninstall did not recover the original Windows mouse trail setting.'
+                }
+                $pending = $false
+                Write-Host 'Hosted uninstall recovered a pending pointer preview before deleting NEXORA.'
+            }
+        } finally {
+            if ($pending -and [NexoraHostedPointerFixture]::Read() -eq 4) {
+                [void][NexoraHostedPointerFixture]::Write($originalTrail)
+            }
+            if ($fixtureOwned) {
+                if (Test-Path -LiteralPath $fixture -PathType Leaf) { Remove-Item -LiteralPath $fixture }
+                if (@(Get-ChildItem -LiteralPath $fixtureFolder -Force).Count -eq 0) { [IO.Directory]::Delete($fixtureFolder, $false) }
+                if (@(Get-ChildItem -LiteralPath $fixtureRoot -Force).Count -eq 0) { [IO.Directory]::Delete($fixtureRoot, $false) }
+            }
+        }
         $deadline = (Get-Date).AddSeconds(15)
         while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
         if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the installed application executable behind.' }
