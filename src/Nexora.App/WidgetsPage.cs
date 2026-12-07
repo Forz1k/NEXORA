@@ -32,6 +32,7 @@ public partial class MainWindow
         RenderSystemMemory(force: true);
         if (widgetNoteOpened) return;
         widgetNoteOpened = true;
+        LoadWidgetSurface();
         if (safeMode || readOnly)
         {
             WidgetStatus.Text = "Локальная заметка недоступна в режиме без записи.";
