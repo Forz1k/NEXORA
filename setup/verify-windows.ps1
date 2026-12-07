@@ -195,6 +195,19 @@ try {
             foreach ($builtIn in @('files','paint','calculator')) {
                 & (Join-Path $PSScriptRoot 'verify-dock-apps-hosted.ps1') -NexoraExe $exe -LogDirectory $logs -Entry $builtIn
             }
+            Add-Type -AssemblyName System.Windows.Forms
+            if (@([Windows.Forms.Screen]::AllScreens).Count -eq 1 -and ![Windows.Forms.SystemInformation]::TerminalServerSession) {
+                $one = Join-Path ([IO.Path]::GetTempPath()) "NEXORA-dock-qa-hosted-$([Guid]::NewGuid().ToString('N'))"
+                Invoke-CheckedProcess $exe "--qa-dock-single-display --data-dir `"$one`"" 20
+                $oneProof = Join-Path $one 'dock-result.txt'
+                if ((Get-Content -LiteralPath $oneProof -Raw) -notmatch '^PASS: optional dock opened and closed on only local display \(single-display subset\);.*foreground unchanged; external application not launched') {
+                    throw 'Hosted single-display evidence was not produced.'
+                }
+                Copy-Item -LiteralPath $oneProof -Destination (Join-Path $logs 'dock-single-display-result.txt')
+                Write-Host 'Hosted Dock single-display subset passed; not client or secondary-monitor acceptance.'
+            } else {
+                Write-Host 'Hosted Dock single-display subset skipped: no one-display local session.'
+            }
             $hostedSmokePassed = $true
         }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
