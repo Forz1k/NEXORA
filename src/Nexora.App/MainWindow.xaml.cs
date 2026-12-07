@@ -109,7 +109,7 @@ public partial class MainWindow : Window
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); RefreshDock(); }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -173,12 +173,16 @@ public partial class MainWindow : Window
         bool looks = ReferenceEquals(sender, LooksNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        bool customizer = ReferenceEquals(sender, CustomizerNav);
+        CustomizerPage.Visibility = customizer ? Visibility.Visible : Visibility.Collapsed;
+        DockToggle.IsEnabled = !safeMode && !readOnly;
+        DiagnosticsPage.Visibility = !overview && !looks && !customizer ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : customizer ? "Панель запуска" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : customizer ? "Локальный поиск и запуск приложений." :
+            "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : customizer ? CustomizerPage : DiagnosticsPage;
+        if (!overview && !looks && !customizer) ReadDiagnostics();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -383,5 +387,6 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
+        RunDockControlSmoke();
     }
 }
