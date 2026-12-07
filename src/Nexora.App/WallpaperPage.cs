@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Nexora.Core;
 
@@ -27,6 +28,8 @@ public partial class MainWindow
     private int previewWidth, previewHeight;
     private const string SpanTargetId = "@nexora-span";
     private WallpaperTarget[] wallpaperActiveTargets = [];
+    private DispatcherTimer? wallpaperTopologyRetry;
+    private int wallpaperTopologyRetries;
     private bool importInProgress;
     private WallpaperLibrary WallLibrary => wallpaperLibrary ??= new(Path.Combine(store.DirectoryPath, "wallpapers"));
 
@@ -157,9 +160,11 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshWallpaperTargets()
+    private void RefreshWallpaperTargets(bool retrying = false)
     {
         if (safeMode) return;
+        wallpaperTopologyRetry?.Stop();
+        if (!retrying) wallpaperTopologyRetries = 3;
         string? selected = (WallpaperTargetList.SelectedItem as WallpaperTarget)?.Id;
         try
         {
@@ -174,15 +179,38 @@ public partial class MainWindow
             WallpaperTargetList.ItemsSource = options;
             WallpaperTargetList.SelectedItem = options.FirstOrDefault(e => e.Id == selected) ?? options[0];
             WallpaperTargetNotice.Text = wallpaperActiveTargets.Length == 0 ? "Размеры экранов Windows недоступны." : "";
+            UpdateWallpaperActionButtons();
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is InvalidCastException)
         {
             wallpaperActiveTargets = [];
             WallpaperTargetList.ItemsSource = new[] { new WallpaperTarget("", 0, 0, 0, 0, "Как в исходном PNG") };
             WallpaperTargetList.SelectedIndex = 0;
-            WallpaperTargetNotice.Text = "Не удалось получить размеры экранов. Исходный предпросмотр доступен.";
-            log.Write("wallpaper_targets_unavailable");
+            UpdateWallpaperActionButtons();
+            if (IsVisible && WallpaperPage.Visibility == Visibility.Visible && wallpaperTopologyRetries > 0)
+            {
+                wallpaperTopologyRetries--;
+                WallpaperTargetNotice.Text = "Windows обновляет список экранов. Пока доступен исходный предпросмотр.";
+                wallpaperTopologyRetry ??= CreateWallpaperTopologyRetry();
+                wallpaperTopologyRetry.Start();
+            }
+            else
+            {
+                WallpaperTargetNotice.Text = "Не удалось получить размеры экранов. Исходный предпросмотр доступен.";
+                log.Write("wallpaper_targets_unavailable");
+            }
         }
+    }
+
+    private DispatcherTimer CreateWallpaperTopologyRetry()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (IsVisible && WallpaperPage.Visibility == Visibility.Visible) RefreshWallpaperTargets(retrying: true);
+        };
+        return timer;
     }
 
     private void ChangeWallpaperFrame(object sender, SelectionChangedEventArgs e)
