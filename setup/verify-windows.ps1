@@ -2,6 +2,7 @@
 param([Parameter(Mandatory)][string]$OutputDirectory)
 
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'assert-uninstalled.ps1')
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows) { throw 'This verification requires Windows x64, PowerShell 7, .NET 10 and Inno Setup 6.' }
 
@@ -183,11 +184,7 @@ try {
             if (Test-Path -LiteralPath $entry -PathType Leaf) { Copy-Item -LiteralPath $entry -Destination $logs }
         }
         Invoke-CheckedProcess $uninstall "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""
-        $deadline = (Get-Date).AddSeconds(15)
-        while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-        if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the installed application executable behind.' }
-        if (Test-Path -LiteralPath $registration) { throw 'Uninstall left its per-user registration behind.' }
-        if (Test-Path -LiteralPath $startMenuLink) { throw 'Uninstall left its Start menu shortcut behind.' }
+        Assert-NexoraUninstalled $install $registration $startMenuLink
         if ($seeded -and $null -ne (Get-NexoraStartupRegistration)) {
             Select-String -LiteralPath $uninstallLog -Pattern 'startup value' | ForEach-Object { Write-Host $_.Line }
             throw 'Uninstall left its matching autostart entry behind.'

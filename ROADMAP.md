@@ -17,3 +17,5 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 | 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
+
+0.3 dashboard progress: local calendar browsing and return to today are implemented. Layout editing and desktop placement remain open.

@@ -13,3 +13,6 @@
 | 0.2 | Gated on 0.1 acceptance. |
 
 Record verification with commit, runner/OS, command, and result. Keep visual design concepts separate from native screenshots. Performance goals are not measurements.
+
+## Widgets calendar and uninstall verification
+The dashboard now includes an offline calendar. Installed WPF smoke exercises the Today command after browsing another year. The installer checks wait for the dedicated install directory, shortcut and registration to disappear together. The prior physical Windows 10 uninstall failure remains open pending client reproduction.

@@ -391,6 +391,12 @@ public partial class MainWindow : Window
         if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
             throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        WidgetCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Year;
+        WidgetCalendar.DisplayDate = new DateTime(2001, 2, 1);
+        CalendarToday.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (WidgetCalendar.DisplayMode != System.Windows.Controls.CalendarMode.Month ||
+            WidgetCalendar.DisplayDate.Date != DateTime.Today || WidgetCalendar.SelectedDate != DateTime.Today)
+            throw new InvalidOperationException("Calendar failed to return to today.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
     }

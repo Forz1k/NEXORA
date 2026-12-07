@@ -51,6 +51,14 @@ public partial class MainWindow
         }
     }
 
+    private void ShowCalendarToday(object sender, RoutedEventArgs e)
+    {
+        var today = DateTime.Today;
+        WidgetCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Month;
+        WidgetCalendar.DisplayDate = today;
+        WidgetCalendar.SelectedDate = today;
+    }
+
     private void RenderClock()
     {
         var now = DateTime.Now;
