@@ -2,6 +2,29 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Clock corners respect negative monitor coordinates and working-area margins", _ =>
+    {
+        (int X, int Y)? Fit(WidgetClockCorner corner) => WidgetClockPlacement.Fit(corner, -1600, -100, 0, 800, 260, 146, 12);
+        Check(Fit(WidgetClockCorner.TopRight) == (-272, -88) && Fit(WidgetClockCorner.TopLeft) == (-1588, -88), "top corners wrong");
+        Check(Fit(WidgetClockCorner.BottomRight) == (-272, 642) && Fit(WidgetClockCorner.BottomLeft) == (-1588, 642), "bottom corners wrong");
+        Check(WidgetClockPlacement.Fit(WidgetClockCorner.TopLeft, 0, 0, 283, 170, 260, 146, 12) is null,
+            "oversized window accepted");
+        Check(Fit((WidgetClockCorner)99) is null, "unknown corner accepted");
+    }),
+    ("Clock corner preference round-trips and does not replace unknown data", dir =>
+    {
+        var root = Path.Combine(dir, "clock-corner-case");
+        var store = new WidgetClockCornerStore(root);
+        Check(store.Load() == WidgetClockCorner.TopRight && !Directory.Exists(root), "default wrote to disk");
+        store.Save(WidgetClockCorner.BottomLeft);
+        Check(new WidgetClockCornerStore(root).Load() == WidgetClockCorner.BottomLeft, "did not persist");
+        var file = Path.Combine(root, "clock-corner-v1.txt");
+        File.WriteAllText(file, "future-mode");
+        bool refused = false;
+        try { store.Save(WidgetClockCorner.TopLeft); }
+        catch (InvalidDataException) { refused = true; }
+        Check(refused && File.ReadAllText(file) == "future-mode", "unknown preference was replaced");
+    }),
     ("Disk available space uses binary units and honest unknown readings", _ =>
     {
         const long gib = 1024L * 1024 * 1024;
