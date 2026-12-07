@@ -115,6 +115,22 @@ var tests = new (string Name, Action<string> Run)[]
         catch (ArgumentOutOfRangeException) { refused = true; }
         Check(refused, "invalid local hour was accepted");
     }),
+    ("Rain drops and ripples are bounded and fade across their wraps", _ =>
+    {
+        var before = RainSceneMotion.Drop(0, 2_499);
+        var after = RainSceneMotion.Drop(0, 2_500);
+        Check(before.Opacity < 0.001 && after.Opacity == 0 &&
+            Math.Abs(RainSceneMotion.Drop(0, 500).Y - RainSceneMotion.Drop(0, 200).Y) > 0.1, "drop wrapped or froze visibly");
+        Check(RainSceneMotion.Ripple(0, 0).Opacity == 0 &&
+            RainSceneMotion.Ripple(0, 3_599).Opacity < 0.001 &&
+            RainSceneMotion.Ripple(0, 1_000).Radius > RainSceneMotion.Ripple(0, 500).Radius, "ripple did not expand and fade");
+        for (int i = 0; i < RainSceneMotion.DropCount; i++)
+        {
+            var d = RainSceneMotion.Drop(i, long.MaxValue);
+            Check(d.X is >= 0 and <= 1 && d.Y is >= -0.071 and <= 1 &&
+                d.Length is > 0 and < 0.1 && d.Opacity is >= 0 and <= 0.46, "rain exceeded scene limits");
+        }
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
