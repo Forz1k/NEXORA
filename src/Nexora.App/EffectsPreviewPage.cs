@@ -22,6 +22,7 @@ public partial class MainWindow
     private Action? effectsFrameMeasured;
     private EffectsOffset pointerTarget;
     private EffectsOffset pointerOffset;
+    private readonly EffectsCursorTrail cursorTrail = new();
 
     private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
         (effectsNonactivatingGuard is not null ? effectsNonactivatingGuard() : IsActive || hostedMotionProbe),
@@ -46,8 +47,15 @@ public partial class MainWindow
 
     private void EffectPointerMoved(object sender, MouseEventArgs e)
     {
-        if (!EffectRunning || !CanAnimateEffects || EffectPointerToggle.IsChecked != true) return;
-        UpdatePointerTarget(e.GetPosition(EffectSurface));
+        if (!EffectRunning || !CanAnimateEffects) return;
+        TrackEffectPointer(e.GetPosition(EffectSurface));
+    }
+
+    private void TrackEffectPointer(Point point)
+    {
+        if (EffectPointerToggle.IsChecked == true) UpdatePointerTarget(point);
+        if (EffectTrailToggle.IsChecked == true)
+            cursorTrail.Add(point.X, point.Y, EffectSurface.ActualWidth, EffectSurface.ActualHeight, effectsClock.ElapsedMilliseconds);
     }
 
     private void UpdatePointerTarget(Point point)
@@ -65,6 +73,12 @@ public partial class MainWindow
             pointerOffset = default;
             PaintEffect(rebuild: false);
         }
+    }
+
+    private void EffectTrailPreferenceChanged(object sender, RoutedEventArgs e)
+    {
+        cursorTrail.Clear();
+        if (ready && EffectsPage.IsVisible) PaintEffect(rebuild: false);
     }
 
     private void EffectQualityChanged(object sender, SelectionChangedEventArgs e)
@@ -124,6 +138,7 @@ public partial class MainWindow
         effectsTimer?.Stop();
         effectsClock.Reset();
         pointerTarget = pointerOffset = default;
+        cursorTrail.Clear();
         atmosphere?.BeginAnimation(OpacityProperty, null);
     }
 
@@ -202,7 +217,8 @@ public partial class MainWindow
         pointerOffset = EffectRunning && CanAnimateEffects
             ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
             : default;
-        atmosphere.Update(preset, elapsed, pointerOffset, SceneQuality);
+        atmosphere.Update(preset, elapsed, pointerOffset, SceneQuality,
+            EffectRunning && CanAnimateEffects && EffectTrailToggle.IsChecked == true ? cursorTrail : null);
         if (!rebuild) return;
         EffectSceneDescription.Text = preset switch
         {
