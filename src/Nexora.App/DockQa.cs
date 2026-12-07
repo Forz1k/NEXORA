@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Nexora.Core;
 using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
@@ -33,7 +34,9 @@ public partial class App
         var foreground = DockPlacement.GetForegroundWindow();
         if (foreground == IntPtr.Zero) { Stop(2); return; }
         string? selected = null;
-        var panel = new DockWindow(launch: id => { selected = id; return true; }) { IsHitTestVisible = false };
+        var orderStore = new DockOrderStore(Path.Combine(directory, "dock"));
+        var panel = new DockWindow(launch: id => { selected = id; return true; }, orderStore: orderStore)
+            { IsHitTestVisible = false };
         var timeout = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
         timeout.Tick += (_, _) => { timeout.Stop(); Stop(1); };
         panel.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
@@ -54,12 +57,28 @@ public partial class App
                 panel.ExerciseSearch("note");
                 if (selected != "note" || DockPlacement.GetForegroundWindow() != foreground)
                     throw new InvalidOperationException("Dock click did not dispatch without activation.");
+                panel.ExerciseOrder();
+                if (!panel.IsFirstEntry("note") || orderStore.Load()[0] != "note")
+                    throw new InvalidOperationException("Dock click did not reorder the displayed buttons.");
                 panel.Close();
+                var reopened = new DockWindow(launch: _ => false, orderStore: orderStore) { IsHitTestVisible = false };
+                try
+                {
+                    if (!DockPlacement.Fit(reopened, screen.DeviceName))
+                        throw new InvalidOperationException("The reopened dock did not fit.");
+                    reopened.Show();
+                    if (!reopened.IsFirstEntry("note") || DockPlacement.GetForegroundWindow() != foreground)
+                        throw new InvalidOperationException("The saved order or activation guard failed on reopen.");
+                    reopened.ExerciseOrder(reset: true);
+                    if (!reopened.IsFirstEntry("files") || !orderStore.Load().SequenceEqual(DockCatalog.DefaultOrder()))
+                        throw new InvalidOperationException("The default order was not restored.");
+                }
+                finally { reopened.Close(); }
                 if (DockPlacement.GetForegroundWindow() != foreground)
                     throw new InvalidOperationException("Dock closure changed foreground.");
                 Directory.CreateDirectory(directory);
                 using (var proof = new StreamWriter(new FileStream(Path.Combine(directory, "dock-result.txt"), FileMode.CreateNew)))
-                    proof.Write("PASS: optional dock opened and closed on secondary display; local Notepad target, search and click routing verified; foreground unchanged; external application not launched.");
+                    proof.Write("PASS: optional dock opened and closed on secondary display; local Notepad target, search and click routing verified; order changed, reopened and reset; foreground unchanged; external application not launched.");
                 Stop(0);
             }
             catch (Exception) { Stop(1); }
