@@ -2,6 +2,36 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Launcher order moves one item and search respects the new order", _ =>
+    {
+        var before = DockCatalog.DefaultOrder();
+        var moved = DockCatalog.Move(before, "note", -1);
+        Check(before[0] == "files" && moved[0] == "note" && moved[1] == "files", "wrong move");
+        Check(DockCatalog.Search("", moved).Select(e => e.Id).SequenceEqual(moved), "unfiltered order did not change");
+        Check(DockCatalog.Search("notepad", moved).Single().Id == "note", "filter broke");
+        Check(DockCatalog.Move(moved, "note", -1).SequenceEqual(moved) &&
+            DockCatalog.Move(moved, "no-such-item", 1).SequenceEqual(moved), "edge move changed order");
+    }),
+    ("Launcher order saves only all known unique entries and preserves future files", dir =>
+    {
+        var profile = Path.Combine(dir, "dock-order");
+        var store = new DockOrderStore(profile);
+        Check(store.Load().SequenceEqual(DockCatalog.DefaultOrder()) && !Directory.Exists(profile), "default touched disk");
+        var moved = DockCatalog.Move(store.Load(), "note", -1);
+        store.Save(moved);
+        Check(new DockOrderStore(profile).Load().SequenceEqual(moved), "preferences did not round-trip");
+        bool duplicateRefused = false;
+        try { store.Save(["note", "note", "paint", "files"]); }
+        catch (InvalidDataException) { duplicateRefused = true; }
+        Check(duplicateRefused && store.Load().SequenceEqual(moved), "duplicate entries were saved");
+        var file = Path.Combine(profile, "dock-order-v1.txt");
+        const string future = "v2\nfiles\nnote\npaint\ncalculator";
+        File.WriteAllText(file, future);
+        bool refused = false;
+        try { store.Save(DockCatalog.DefaultOrder()); }
+        catch (InvalidDataException) { refused = true; }
+        Check(refused && File.ReadAllText(file) == future, "future file was replaced");
+    }),
     ("Launcher search is local and never interprets commands", _ =>
     {
         Check(DockCatalog.Search(" ").Length == 4, "catalog not complete");
