@@ -23,6 +23,18 @@ var tests = new (string Name, Action<string> Run)[]
             EffectsPreviewMotion.GradientCenter(long.MaxValue) is > 0.33 and < 0.67 &&
             EffectsPreviewMotion.FrameIntervalMilliseconds == 50, "gradient traveled outside its expected range");
     }),
+    ("Atmosphere particles stay bounded, deterministic and phase continuous", _ =>
+    {
+        for (int i = 0; i < EffectsAtmosphere.ParticleCount; i++)
+        {
+            var start = EffectsAtmosphere.Particle(i, 0);
+            Check(start == EffectsAtmosphere.Particle(i, 24_000) && start == EffectsAtmosphere.Particle(i, -1), "particle loop jumped");
+            var next = EffectsAtmosphere.Particle(i, 500);
+            Check(start != next && start.Depth == i % 3, "particle did not preserve its depth while moving");
+            var edge = EffectsAtmosphere.Particle(i, long.MaxValue);
+            Check(edge.X is >= 0 and <= 1 && edge.Y is >= 0 and <= 1 && edge.Radius is > 0 and < 2, "particle exceeded its viewport");
+        }
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
