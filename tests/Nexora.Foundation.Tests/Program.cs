@@ -2,6 +2,25 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Applying and undoing a profile preserves concurrent and failed local changes", directory =>
+    {
+        var store = new SettingsStore(directory);
+        var original = new Preferences();
+        var night = ModePresetCatalog.Find("night")!;
+        Check(ModeProfileTransaction.Apply(night, original, store.SaveIfUnchanged, out var undo) == ModeWriteStatus.Saved &&
+            undo is not null && store.Load().Value == undo.Applied, "initial profile was not saved");
+        var saved = undo ?? throw new Exception("missing undo receipt");
+        Check(ModeProfileTransaction.Undo(saved, saved.Applied, store.SaveIfUnchanged) == ModeWriteStatus.Saved &&
+            store.Load().Value == original, "undo failed to restore original preferences");
+        var other = original with { Accent = "#123456" };
+        store.Save(other);
+        Check(ModeProfileTransaction.Apply(night, original, store.SaveIfUnchanged, out var blocked) == ModeWriteStatus.Conflict &&
+            blocked is null && store.Load().Value == other, "stale apply replaced another change");
+        Check(ModeProfileTransaction.Undo(saved, saved.Applied, store.SaveIfUnchanged) == ModeWriteStatus.Conflict &&
+            store.Load().Value == other, "stale undo replaced another change");
+        Check(ModeProfileTransaction.Apply(night, other, (_, _) => throw new UnauthorizedAccessException(), out var failed) ==
+            ModeWriteStatus.Unavailable && failed is null && store.Load().Value == other, "failed persistence created an undo record");
+    }),
     ("Built-in mode preview always maps to a valid appearance profile", _ =>
     {
         Check(new[] { "games", "work", "stream", "night", "music" }.All(id => ModeProfile.IsValid(ModePresetCatalog.Find(id))) &&
