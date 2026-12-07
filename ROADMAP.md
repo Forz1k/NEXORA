@@ -18,4 +18,4 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
 
-0.6 first slice: manual, read-only OpenRGB SDK count at fixed loopback; no automatic connection, illumination write, server launch, vendor SDK or device support claims. Physical RGB matrix and lighting changes remain unverified and disabled.
+0.6 first slice: manual, read-only OpenRGB SDK count at fixed loopback; no automatic connection, illumination write, server launch, vendor SDK or device support claims. An offline palette, brightness and group preview uses simulated zones only. Physical RGB matrix and lighting changes remain unverified and disabled.
