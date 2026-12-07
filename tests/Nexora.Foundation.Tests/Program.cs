@@ -2,6 +2,19 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Widget surface persists only a validated local style", dir =>
+    {
+        var store = new WidgetSurfaceStore(dir);
+        Check(store.Load() == "standard", "Default style must be standard.");
+        store.Save("outline");
+        Check(new WidgetSurfaceStore(dir).Load() == "outline", "Style did not reload.");
+        Throws<InvalidDataException>(() => store.Save("invented"));
+        Check(store.Load() == "outline", "Unknown style changed the stored value.");
+        string path = Path.Combine(dir, "surface-v1.txt");
+        File.WriteAllText(path, "invalid");
+        Throws<InvalidDataException>(() => store.Save("minimal"));
+        Check(File.ReadAllText(path) == "invalid", "Broken style was overwritten.");
+    }),
     ("Widget templates preserve saved notes and can restore previous geometry", dir =>
     {
         var clock = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 6, 2);
