@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartDockSecondaryQa(string supplied)
+    private void StartDockPlacementQa(string supplied, bool singleDisplay)
     {
         string directory;
         try
@@ -28,9 +28,12 @@ public partial class App
         catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException)
         { Stop(2); return; }
 
-        var others = Forms.Screen.AllScreens.Where(x => !x.Primary).ToArray();
-        if (Forms.SystemInformation.TerminalServerSession || others.Length != 1) { Stop(2); return; }
-        var screen = others[0];
+        if (Forms.SystemInformation.TerminalServerSession) { Stop(2); return; }
+        var displays = Forms.Screen.AllScreens;
+        var candidates = displays.Where(x => x.Primary == singleDisplay).ToArray();
+        if (candidates.Length != 1 || (singleDisplay && displays.Length != 1)) { Stop(2); return; }
+        var screen = candidates[0];
+        string placement = singleDisplay ? "only local display (single-display subset)" : "secondary display";
         var foreground = DockPlacement.GetForegroundWindow();
         if (foreground == IntPtr.Zero) { Stop(2); return; }
         string? selected = null;
@@ -79,7 +82,7 @@ public partial class App
                     throw new InvalidOperationException("Dock closure changed foreground.");
                 Directory.CreateDirectory(directory);
                 using (var proof = new StreamWriter(new FileStream(Path.Combine(directory, "dock-result.txt"), FileMode.CreateNew)))
-                    proof.Write("PASS: optional dock opened and closed on secondary display; local Notepad target, search and click routing verified; order changed, reopened and reset; Settings button routing verified without opening Windows Settings; foreground unchanged; external application not launched.");
+                    proof.Write($"PASS: optional dock opened and closed on {placement}; local Notepad target, search and click routing verified; order changed, reopened and reset; Settings button routing verified without opening Windows Settings; foreground unchanged; external application not launched.");
                 Stop(0);
             }
             catch (Exception) { Stop(1); }
