@@ -10,6 +10,7 @@
 - Added saved per-display drafts keyed by Windows device identity. A draft never applies wallpaper and protects its image copies until unassigned.
 - Opt-in multi-display plan application takes every required rollback snapshot before its first write. It requires a static planned image for each connected display, and restores each still-eligible display without overwriting external changes. Native multi-display verification is still required.
 - Static wallpaper recovery checks the SHA-256 of the current file at the applied path before a normal restore. Older snapshots without this hash can still be recovered explicitly.
+- Added a standalone disposable Windows 10 VM probe for an existing desktop layer, using only two synthetic GIF frames. It does not enable moving wallpaper in the application.
 - Video wallpaper, span application, scheduled wallpaper application, HTML and background playback remain out of scope for this draft.
 
 ## Unreleased — Foundation 0.1.0
