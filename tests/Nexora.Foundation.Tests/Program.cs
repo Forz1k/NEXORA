@@ -2,6 +2,20 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Profile files are bounded, local and never overwrite an existing export", directory =>
+    {
+        var path = Path.Combine(directory, "test-profile.json");
+        var profile = ModePresetCatalog.Find("night")!;
+        Check(ModeProfileFiles.ExportNew(path, profile) && ModeProfileFiles.Import(path) == profile, "file profile did not round-trip");
+        Check(!ModeProfileFiles.ExportNew(path, ModePresetCatalog.Find("games")!) && ModeProfileFiles.Import(path) == profile,
+            "export overwrote another file");
+        var wrong = Path.Combine(directory, "wrong.txt");
+        Check(!ModeProfileFiles.ExportNew(wrong, profile) && !File.Exists(wrong), "wrong file extension was accepted");
+        File.WriteAllBytes(Path.Combine(directory, "oversize.json"), new byte[ModeProfileDocument.MaximumBytes + 1]);
+        Check(ModeProfileFiles.Import(Path.Combine(directory, "oversize.json")) is null &&
+            ModeProfileFiles.Import("relative.json") is null &&
+            !Directory.EnumerateFiles(directory, ".nexora-profile-*.tmp").Any(), "invalid path, data or temp leak");
+    }),
     ("Applying and undoing a profile preserves concurrent and failed local changes", directory =>
     {
         var store = new SettingsStore(directory);
