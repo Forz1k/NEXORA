@@ -1,0 +1,67 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using Forms = System.Windows.Forms;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private Forms.Screen? widgetQaScreen;
+    private IntPtr widgetQaGuardForeground;
+
+    [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+    private static extern IntPtr GetWidgetQaForegroundWindow();
+
+    internal bool PrepareSecondaryWidgetQa()
+    {
+        if (Forms.SystemInformation.TerminalServerSession) return false;
+        Forms.Screen[] other = Forms.Screen.AllScreens.Where(x => !x.Primary).ToArray();
+        if (other.Length != 1 || other[0].WorkingArea.Width < 680 || other[0].WorkingArea.Height < 500)
+            return false;
+        widgetQaScreen = other[0];
+        widgetQaGuardForeground = GetWidgetQaForegroundWindow();
+        ContentRendered -= CenterFirstRender;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        IsHitTestVisible = false;
+        var area = widgetQaScreen.WorkingArea;
+        // Move the hidden HWND in native pixels before its first display; never activate it.
+        var hwnd = new WindowInteropHelper(this).EnsureHandle();
+        int width = Math.Min(1000, area.Width - 48);
+        int height = Math.Min(760, area.Height - 48);
+        return SetWindowPos(hwnd, IntPtr.Zero, area.Left + (area.Width - width) / 2,
+            area.Top + (area.Height - height) / 2, width, height, 0x0014) && OnSecondaryWithoutFocus(hwnd);
+    }
+
+    internal void RunSecondaryWidgetQa()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (!OnSecondaryWithoutFocus(handle)) throw new InvalidOperationException("The secondary window moved or focus changed.");
+        WidgetsNav.IsChecked = true;
+        if (WidgetsPage.Visibility != Visibility.Visible || WidgetClock.Text.Length != 5 || !WidgetNote.IsEnabled)
+            throw new InvalidOperationException("Widget page or clock did not open.");
+        const string fixture = "NEXORA synthetic acceptance note";
+        WidgetNote.Text = fixture;
+        WidgetSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (WidgetStore.Load().Tiles.Single(tile => tile.Id == NoteTileId).Note != fixture ||
+            !OnSecondaryWithoutFocus(handle))
+            throw new InvalidOperationException("The note did not round-trip or the test window interfered with focus.");
+        File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
+            "PASS: clock, synthetic note UI save/reload; secondary bounds and original foreground verified.");
+    }
+
+    private bool OnSecondaryWithoutFocus(IntPtr handle)
+    {
+        if (widgetQaScreen is null || handle == IntPtr.Zero || IsActive ||
+            GetWidgetQaForegroundWindow() != widgetQaGuardForeground || !GetWindowRect(handle, out var r)) return false;
+        var screen = Forms.Screen.FromHandle(handle);
+        var area = widgetQaScreen.WorkingArea;
+        return !screen.Primary && screen.DeviceName == widgetQaScreen.DeviceName &&
+           r.Left >= area.Left && r.Top >= area.Top && r.Right <= area.Right && r.Bottom <= area.Bottom;
+    }
+}
