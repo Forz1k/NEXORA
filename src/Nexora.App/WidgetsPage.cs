@@ -63,9 +63,7 @@ public partial class MainWindow
 
     private void RenderClock()
     {
-        var now = DateTime.Now;
-        WidgetClock.Text = now.ToString("HH:mm");
-        WidgetDate.Text = now.ToString("dddd, d MMMM");
+        (WidgetClock.Text, WidgetDate.Text) = WidgetClockLabel.Format(DateTime.Now);
     }
 
     private void UpdateClockTimer()
