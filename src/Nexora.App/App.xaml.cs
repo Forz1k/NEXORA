@@ -15,12 +15,14 @@ public partial class App : Application
     private Mutex? mutex;
     private bool ownsMutex;
     private Tray? tray;
+    private PointerTrailPreview? pointerRecovery;
     internal bool Exiting { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
+        bool restoreOnly = e.Args.Length == 1 && e.Args[0] == "--restore-pointer-preview";
         bool liveDockQa = e.Args.Contains("--qa-dock-hosted-notepad");
         if (liveDockQa && (!smoke || !DockProcessQa.IsHostedWindowsRunner))
         { Stop(2); return; }
@@ -49,6 +51,7 @@ public partial class App : Application
             mutex = new Mutex(initiallyOwned: true, @"Local\NEXORA.Foundation.v1", out ownsMutex);
             if (!ownsMutex)
             {
+                if (restoreOnly) { Stop(3); return; }
                 if (!e.Args.Contains("--tray"))
                     MessageBox.Show("NEXORA уже открыта. Найди её значок в области уведомлений.", "NEXORA");
                 Shutdown();
@@ -59,6 +62,16 @@ public partial class App : Application
         string directory = smoke ? (dataIndex >= 0 ? e.Args[dataIndex + 1] :
             Path.Combine(Path.GetTempPath(), $"NEXORA-smoke-{Guid.NewGuid():N}")) :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NEXORA");
+        if (!smoke)
+        {
+            pointerRecovery = PointerTrailNative.Open(directory);
+            var recovered = pointerRecovery.Restore();
+            if (restoreOnly)
+            {
+                Stop(recovered == PointerTrailResult.Unavailable ? 3 : 0);
+                return;
+            }
+        }
         var store = new SettingsStore(directory);
         var log = new LocalLog(directory);
         var previous = store.Load();
@@ -80,6 +93,8 @@ public partial class App : Application
                             log.Write("dock_native_notepad_started");
                             await DockProcessQa.VerifyNotepadAsync(message => log.Write(message));
                             log.Write("dock_native_notepad_window_verified_and_closed");
+                            PointerTrailQa.VerifyHosted(directory);
+                            log.Write("pointer_trail_native_round_trip_verified");
                         }
                         log.Write("smoke_passed");
                         Stop(0);
@@ -116,6 +131,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Exiting = true;
+        _ = pointerRecovery?.Restore();
         tray?.Dispose();
         if (ownsMutex) mutex?.ReleaseMutex();
         mutex?.Dispose();
@@ -125,6 +141,7 @@ public partial class App : Application
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         Exiting = true;
+        _ = pointerRecovery?.Restore();
         base.OnSessionEnding(e);
     }
 }
