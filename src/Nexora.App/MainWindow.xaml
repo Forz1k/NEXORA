@@ -172,9 +172,11 @@
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
 
                         <StackPanel>
-                            <TextBlock Text="Память" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="WidgetMemory" FontSize="22" Margin="0,6,0,1"/>
-                            <TextBlock Text="Оперативная память Windows" Foreground="{DynamicResource Muted}"/>
+                            <TextBlock Text="Система" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Загрузка процессора" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetCpu" FontSize="20" AutomationProperties.Name="Загрузка процессора"/>
+                            <TextBlock Text="Оперативная память" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetMemory" FontSize="20" AutomationProperties.Name="Оперативная память"/>
                         </StackPanel> 
                                 </ScrollViewer>
                             </DockPanel>
