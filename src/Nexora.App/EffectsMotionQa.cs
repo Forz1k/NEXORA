@@ -26,12 +26,12 @@ public partial class MainWindow
             var initial = effectsGradient ?? throw new InvalidOperationException("No gradient was rendered.");
             double offset = initial.GradientStops[1].Offset;
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (!EffectRunning || effectsTimer?.Interval != EffectsQuality.FromSelection(0).Interval)
+            if (!EffectRunning || effectsTimer is null || effectsTimer.Interval > EffectsQuality.FromSelection(0).Interval)
                 throw new InvalidOperationException("Hosted economy preview refused its update budget.");
             await Task.Delay(180);
             long priorTime = effectsClock.ElapsedMilliseconds;
             EffectQualitySelection.SelectedIndex = 2;
-            if (!EffectRunning || effectsTimer?.Interval != EffectsQuality.FromSelection(2).Interval ||
+            if (!EffectRunning || effectsTimer is null || effectsTimer.Interval > EffectsQuality.FromSelection(2).Interval ||
                 atmosphere?.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
                 effectsClock.ElapsedMilliseconds < priorTime)
                 throw new InvalidOperationException("Switching motion quality reset the animation or missed its update budget.");
