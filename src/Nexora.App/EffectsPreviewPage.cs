@@ -25,6 +25,7 @@ public partial class MainWindow
         SystemParameters.HighContrast, safeMode, readOnly);
 
     private bool EffectRunning => effectsTimer?.IsEnabled == true;
+    private EffectsQuality SceneQuality => EffectsQuality.FromSelection(EffectQualitySelection.SelectedIndex);
 
     private void InitializeEffects()
     {
@@ -58,6 +59,17 @@ public partial class MainWindow
         }
     }
 
+    private void EffectQualityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ready) return;
+        if (effectsTimer is not null) effectsTimer.Interval = SceneQuality.Interval;
+        if (EffectsPage.IsVisible)
+        {
+            PaintEffect(rebuild: false);
+            RefreshEffectsStatus();
+        }
+    }
+
     private void EffectPresetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ready && EffectsPage.IsVisible) PaintEffect(rebuild: true, transition: EffectRunning && CanAnimateEffects);
@@ -76,7 +88,7 @@ public partial class MainWindow
         if (effectsTimer is null)
         {
             effectsTimer = new DispatcherTimer(DispatcherPriority.Background)
-                { Interval = TimeSpan.FromMilliseconds(EffectsPreviewMotion.FrameIntervalMilliseconds) };
+                { Interval = SceneQuality.Interval };
             effectsTimer.Tick += (_, _) =>
             {
                 if (!CanAnimateEffects) { RefreshEffects(); return; }
@@ -110,9 +122,14 @@ public partial class MainWindow
         }
         else PaintEffect(rebuild: true);
 
+        RefreshEffectsStatus();
+    }
+
+    private void RefreshEffectsStatus()
+    {
         EffectToggle.IsEnabled = CanAnimateEffects;
         EffectToggle.Content = EffectRunning ? "Остановить" : "Запустить анимацию";
-        EffectStatus.Text = EffectRunning ? "Движение только в этом окне." :
+        EffectStatus.Text = EffectRunning ? $"До {SceneQuality.UpdateLimit} обновлений/с. Движение только в этом окне." :
             safeMode || readOnly ? "Анимация недоступна в режиме без записи." :
             !IsActive && !hostedMotionProbe ? "Предпросмотр остановлен: окно неактивно." :
             !CanAnimateEffects ? "Статичный вид: движение ограничено настройками Windows или NEXORA." :
@@ -160,7 +177,8 @@ public partial class MainWindow
         pointerOffset = EffectRunning && CanAnimateEffects
             ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
             : default;
-        atmosphere.Update(preset, elapsed, pointerOffset);
+        atmosphere.Update(preset, elapsed, pointerOffset, SceneQuality);
+        if (!rebuild) return;
         EffectSceneDescription.Text = preset switch
         {
             1 => "Аквамарин · блики воды и лёгкая дымка",
