@@ -214,7 +214,8 @@ public partial class MainWindow
             atmosphere.BeginAnimation(OpacityProperty, new DoubleAnimation(0.52, 1, TimeSpan.FromMilliseconds(380))
                 { EasingFunction = new SineEase(), FillBehavior = FillBehavior.Stop });
         long elapsed = effectsClock.ElapsedMilliseconds;
-        effectsGradient.GradientStops[1].Offset = EffectsPreviewMotion.GradientCenter(elapsed);
+        // In the winter scene the sky is static. Snow and pointer/glow effects still animate.
+        effectsGradient.GradientStops[1].Offset = preset == 3 ? 0.5 : EffectsPreviewMotion.GradientCenter(elapsed);
         pointerOffset = EffectRunning && CanAnimateEffects
             ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
             : default;
