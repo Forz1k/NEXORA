@@ -1,5 +1,7 @@
 # Changelog
 
+- Widgets: added a local display-privacy toggle for notes. It clears the editor while hidden, does not save or delete the note, and retains unsaved text for the current session. This is not encryption.
+
 - Widgets: added local standard, outlined, and minimal card styles while honoring Windows high contrast. Note and layout data are untouched.
 
 - Widgets: added two layout templates with session undo. Applying or undoing a template does not alter saved notes or commit unsaved text.
