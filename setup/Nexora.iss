@@ -43,6 +43,24 @@ Name: "{userprograms}\NEXORA"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
+function InitializeUninstall(): Boolean;
+var
+  Pending, AppPath: String;
+  ExitCode: Integer;
+begin
+  Result := True;
+  Pending := ExpandConstant('{localappdata}\NEXORA\customizer\pointer-trail-preview-v1.txt');
+  if not FileExists(Pending) then
+    Exit;
+  AppPath := ExpandConstant('{app}\Nexora.exe');
+  ExitCode := 3;
+  if not Exec(AppPath, '--restore-pointer-preview', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then begin
+    Log('Pending pointer preview could not be restored; uninstall will not remove recovery code.');
+    SuppressibleMsgBox('Close NEXORA and restore the pointer preview before uninstalling.', mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   RunKey, ExistingCommand, InstalledCommand: String;
