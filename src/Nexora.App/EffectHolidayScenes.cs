@@ -27,6 +27,7 @@ internal sealed partial class EffectAtmosphere
     private RenderTargetBitmap? winterBackdrop;
     private (double Width, double Height, double DpiX, double DpiY) winterKey;
     internal int WinterBackdropBuilds { get; private set; }
+    internal bool HostedWinterReference { get; set; }
 
     private void DrawWinterBackdrop(DrawingContext dc, double w, double h)
     {
@@ -43,6 +44,12 @@ internal sealed partial class EffectAtmosphere
 
     private void DrawSnowScene(DrawingContext dc, double w, double h, long elapsed)
     {
+        if (HostedWinterReference)
+        {
+            DrawWinterBackdrop(dc, w, h);
+            DrawSnowReference(dc, w, h, elapsed);
+            return;
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         var key = (w, h, dpi.DpiScaleX, dpi.DpiScaleY);
         if (key != winterKey)
@@ -76,6 +83,20 @@ internal sealed partial class EffectAtmosphere
             double depth = flake.Radius * 5;
             dc.DrawEllipse(SnowTints[shade], null, new Point(w * flake.X + pointerOffset.X * depth, h * flake.Y + pointerOffset.Y * depth),
                 flake.Radius, flake.Radius);
+        }
+    }
+
+    private void DrawSnowReference(DrawingContext dc, double w, double h, long elapsed)
+    {
+        for (int row = 0; row < Quality.Snowflakes; row++)
+        {
+            int i = EffectsQuality.SampleIndex(row, Quality.Snowflakes, HolidayEffectsMotion.SnowCount);
+            var flake = HolidayEffectsMotion.Snowflake(i, elapsed);
+            dc.PushOpacity(flake.Opacity);
+            double depth = flake.Radius * 5;
+            dc.DrawEllipse(SnowTints[^1], null, new Point(w * flake.X + pointerOffset.X * depth, h * flake.Y + pointerOffset.Y * depth),
+                flake.Radius, flake.Radius);
+            dc.Pop();
         }
     }
 
