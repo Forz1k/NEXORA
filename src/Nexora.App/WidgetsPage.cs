@@ -42,6 +42,7 @@ public partial class MainWindow
         if (widgetNoteOpened) return;
         widgetNoteOpened = true;
         LoadWidgetSurface();
+        InitializeFloatingClockCorner();
         if (safeMode || readOnly)
         {
             WidgetStatus.Text = "Локальная заметка недоступна в режиме без записи.";
