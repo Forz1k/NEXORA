@@ -2,6 +2,44 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Pointer preview records the original before applying and a new instance restores it", dir =>
+    {
+        string profile = Path.Combine(dir, "trail");
+        string journal = Path.Combine(profile, "pointer-trail-preview-v1.txt");
+        int current = 0;
+        int writes = 0;
+        var preview = new PointerTrailPreview(profile, () => current, value =>
+        {
+            Check(File.Exists(journal), "native write without a snapshot");
+            writes++;
+            current = value;
+            return true;
+        });
+        Check(preview.Begin() == PointerTrailResult.Active && current == 4 && writes == 1, "preview not applied");
+        var reopened = new PointerTrailPreview(profile, () => current, value => { current = value; return true; });
+        Check(reopened.Restore() == PointerTrailResult.Restored && current == 0 && !File.Exists(journal), "restart did not restore");
+        Check(reopened.Restore() == PointerTrailResult.NoChange, "cleanup was not idempotent");
+    }),
+    ("Pointer preview leaves outside changes alone and keeps failed recovery", dir =>
+    {
+        string profile = Path.Combine(dir, "trail-external");
+        string journal = Path.Combine(profile, "pointer-trail-preview-v1.txt");
+        int current = 2;
+        bool rejectRestore = true;
+        var preview = new PointerTrailPreview(profile, () => current, value =>
+        {
+            if (value == 2 && rejectRestore) return false;
+            current = value;
+            return true;
+        });
+        Check(preview.Begin() == PointerTrailResult.Active, "initial preview failed");
+        Check(preview.Restore() == PointerTrailResult.Unavailable && File.Exists(journal), "recovery data was lost");
+        current = 6;
+        rejectRestore = false;
+        Check(preview.Restore() == PointerTrailResult.ExternalChange && current == 6 && !File.Exists(journal), "outside change overwritten");
+        File.WriteAllText(journal, "v2:2");
+        Check(preview.Begin() == PointerTrailResult.Unavailable && File.ReadAllText(journal) == "v2:2", "unknown snapshot was touched");
+    }),
     ("Launcher order moves one item and search respects the new order", _ =>
     {
         var before = DockCatalog.DefaultOrder();
