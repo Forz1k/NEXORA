@@ -2,6 +2,124 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Offline RGB palettes bound brightness and never confuse case with peripherals", _ =>
+    {
+        var keyboard = RgbPalettePreview.Get(RgbPreviewProfile.NorthernLights, RgbPreviewGroup.Peripherals, RgbPreviewZone.Keyboard, 50);
+        Check(keyboard.InGroup && keyboard.Color.Hex == "#397370", "keyboard swatch was scaled incorrectly");
+        var excluded = RgbPalettePreview.Get(RgbPreviewProfile.Sunset, RgbPreviewGroup.Peripherals, RgbPreviewZone.Case, 100);
+        Check(!excluded.InGroup && excluded.Color == default, "outside zone was included");
+        Check(RgbPalettePreview.Get(RgbPreviewProfile.Focus, RgbPreviewGroup.Case, RgbPreviewZone.Case, 1000).Color.Hex == "#D57643" &&
+            RgbPalettePreview.Get(RgbPreviewProfile.Frost, RgbPreviewGroup.All, RgbPreviewZone.Mouse, -5).Color == default &&
+            RgbPalettePreview.Get(RgbPreviewProfile.Blackout, RgbPreviewGroup.All, RgbPreviewZone.Keyboard, 100).Color == default,
+            "brightness and blackout limits were not enforced");
+        Check(!RgbPalettePreview.Get((RgbPreviewProfile)100, RgbPreviewGroup.All, RgbPreviewZone.Mouse, 100).InGroup,
+            "unknown palette defaulted to a live-looking color");
+    }),
+    ("OpenRGB read-only count accepts bounded frames and rejects malformed ones", _ =>
+    {
+        var request = OpenRgbLocalProbe.CreateCountRequest();
+        Check(request.AsSpan(0, 4).SequenceEqual("ORGB"u8) && request.Skip(4).All(b => b == 0),
+            "request attempted something other than a controller count");
+        byte[] Notice() { byte[] h = [.. request]; h[8] = 100; return h; }
+        byte[] Count(byte value) { byte[] h = [.. request, value, 0, 0, 0]; h[12] = 4; return h; }
+        uint Read(byte[] data) => OpenRgbLocalProbe.ReadControllerCountAsync(new MemoryStream(data), CancellationToken.None)
+            .GetAwaiter().GetResult();
+        Check(Read(Count(0)) == 0 && Read([.. Notice(), .. Count(12)]) == 12, "valid count or notice was mishandled");
+        var bad = Count(5); bad[12] = 255;
+        try { Read(bad); throw new Exception("accepted oversized length"); } catch (InvalidDataException) { }
+        var tooMany = Count(0); tooMany[17] = 2;
+        try { Read(tooMany); throw new Exception("accepted excessive count"); } catch (InvalidDataException) { }
+        try { Read(Count(1)[..18]); throw new Exception("accepted truncated count"); } catch (EndOfStreamException) { }
+        try { Read([.. Notice(), .. Notice(), .. Notice(), .. Count(3)]); throw new Exception("accepted notice flood"); }
+        catch (InvalidDataException) { }
+    }),
+    ("OpenRGB inventory negotiates on a real loopback fixture and drops stale or legacy details", _ =>
+    {
+        foreach (var scenario in new[] { "native-v6", "changed-list", "legacy" })
+            ExerciseLoopback(scenario).GetAwaiter().GetResult();
+
+        static async Task ExerciseLoopback(string scenario)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            async Task SimulateSdk()
+            {
+                using (var client = await listener.AcceptTcpClientAsync(timeout.Token))
+                using (var wire = client.GetStream())
+                {
+                    await ExpectRequest(wire, 40, 0, 5, timeout.Token);
+                    if (scenario != "legacy")
+                    {
+                        await wire.WriteAsync(Reply(40, [6, 0, 0, 0]), timeout.Token);
+                        await ExpectRequest(wire, 0, 0, null, timeout.Token);
+                        await wire.WriteAsync(Reply(0, [1, 0, 0, 0]), timeout.Token);
+                        await ExpectRequest(wire, 1, 0, 5, timeout.Token);
+                        if (scenario == "changed-list")
+                        {
+                            await wire.WriteAsync(Reply(100, []), timeout.Token);
+                        }
+                        else
+                        {
+                            byte[] name = System.Text.Encoding.UTF8.GetBytes("Test\u202e RGB\0");
+                            byte[] vendor = System.Text.Encoding.UTF8.GetBytes("Fixture\0");
+                            byte[] body = [0, 0, 0, 0, 0, 0, 0, 0, (byte)name.Length, 0, .. name,
+                                (byte)vendor.Length, 0, .. vendor, 0, 0, 0, 0];
+                            body[0] = (byte)body.Length;
+                            byte[] frame = Reply(1, body);
+                            await wire.WriteAsync(frame.AsMemory(0, 7), timeout.Token);
+                            await wire.WriteAsync(frame.AsMemory(7), timeout.Token);
+                        }
+                        return;
+                    }
+                    // Old SDK ignores a protocol request. Closing is enough to mark it unconfirmed.
+                }
+                using var legacy = await listener.AcceptTcpClientAsync(timeout.Token);
+                using var legacyWire = legacy.GetStream();
+                await ExpectRequest(legacyWire, 0, 0, null, timeout.Token);
+                await legacyWire.WriteAsync(Reply(0, [3, 0, 0, 0]), timeout.Token);
+            }
+
+            Task server = SimulateSdk();
+            var actual = await OpenRgbLocalProbe.CheckLoopbackAsync(port, timeout.Token);
+            await server;
+            switch (scenario)
+            {
+                case "native-v6":
+                    Check(actual is { Status: OpenRgbCheckStatus.Connected, ServerProtocol: 6, ControllerCount: 1, SummariesComplete: true } &&
+                        actual.Summaries is [{ Name: "Test RGB", Vendor: "Fixture" }], "read-only negotiated metadata was incorrect");
+                    break;
+                case "changed-list":
+                    Check(actual is { Status: OpenRgbCheckStatus.Connected, ControllerCount: 1, Summaries: null },
+                        "a changing list was used for details");
+                    break;
+                default:
+                    Check(actual is { Status: OpenRgbCheckStatus.Connected, ControllerCount: 3, ServerProtocol: null, Summaries: null },
+                        "legacy fallback inferred unsupported compatibility");
+                    break;
+            }
+        }
+
+        static byte[] Reply(byte command, byte[] body)
+        {
+            byte[] header = OpenRgbLocalProbe.CreateCountRequest();
+            header[8] = command;
+            header[12] = (byte)body.Length;
+            return [.. header, .. body];
+        }
+
+        static async Task ExpectRequest(Stream wire, byte command, byte device, byte? argument, CancellationToken token)
+        {
+            byte[] expected = OpenRgbLocalProbe.CreateCountRequest();
+            expected[4] = device;
+            expected[8] = command;
+            if (argument is byte value) { expected[12] = 4; expected = [.. expected, value, 0, 0, 0]; }
+            byte[] raw = new byte[expected.Length];
+            await wire.ReadExactlyAsync(raw, token);
+            Check(raw.AsSpan().SequenceEqual(expected), "SDK fixture received an unexpected or non-read-only operation");
+        }
+    }),
     ("Profile files are bounded, local and never overwrite an existing export", directory =>
     {
         var path = Path.Combine(directory, "test-profile.json");
