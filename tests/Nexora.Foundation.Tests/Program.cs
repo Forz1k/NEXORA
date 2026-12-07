@@ -2,6 +2,22 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Launcher search is local and never interprets commands", _ =>
+    {
+        Check(DockCatalog.Search(" ").Length == 4, "catalog not complete");
+        Check(DockCatalog.Search(" notepad ").Single().Id == "note", "English search failed");
+        Check(DockCatalog.Search("КАЛЬКУЛЯТОР").Single().Id == "calculator", "Russian search failed");
+        Check(DockCatalog.Search("notepad.exe /foo").Length == 0 &&
+            DockCatalog.Find("../notepad.exe") is null && DockCatalog.Find("https://example.com") is null,
+            "free-form commands or URLs must not become launch targets");
+        Check(DockCatalog.Find("files") is { FileName: "explorer.exe", InSystemDirectory: false }, "unexpected Explorer route");
+    }),
+    ("Launcher stays above the taskbar on negative-coordinate screens", _ =>
+    {
+        Check(DockCatalog.Position(-1440, -20, 0, 900, 480, 228, 12) == (-960, 660), "wrong bottom center");
+        Check(DockCatalog.Position(0, 0, 500, 300, 480, 228, 12) is null, "too-small work area accepted");
+        Check(DockCatalog.Position(10, 0, 0, 1000, 480, 228, 12) is null, "inverted work area accepted");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
