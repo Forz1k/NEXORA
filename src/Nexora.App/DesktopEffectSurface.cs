@@ -21,6 +21,11 @@ internal sealed class DesktopEffectSurface : IDisposable
     private readonly Window overlay;
     private readonly EffectAtmosphere visual;
     private readonly string displayName;
+    private readonly DesktopEffectDisplayAnchor? displayAnchor;
+    private readonly Func<DesktopMonitorLayout[]> captureLayout;
+    private HwndSource? messageSource;
+    private bool displayInvalidated;
+    private uint originalDpi;
     private readonly DispatcherTimer timer;
     private readonly Stopwatch motion = new();
     private readonly Func<DesktopEffectGateResult> evaluate;
@@ -30,6 +35,8 @@ internal sealed class DesktopEffectSurface : IDisposable
     [DllImport("dwmapi.dll", ExactSpelling = true)]
     private static extern int DwmGetWindowAttribute(IntPtr hwnd, uint attribute, out uint data, uint size);
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll", ExactSpelling = true)]
@@ -91,10 +98,18 @@ internal sealed class DesktopEffectSurface : IDisposable
         return DesktopEffectGate.Evaluate(optedIn, motionAllowed, shell, foreground, exists, interrupted);
     }
 
-    internal DesktopEffectSurface(string displayName, Func<DesktopEffectGateResult> evaluate)
+    internal static DesktopMonitorLayout[] CaptureDesktopLayout() => Forms.Screen.AllScreens.Select(screen =>
+        new DesktopMonitorLayout(screen.DeviceName, ToPixelRect(screen.Bounds), ToPixelRect(screen.WorkingArea), screen.Primary)).ToArray();
+
+    private static DesktopPixelRect ToPixelRect(System.Drawing.Rectangle rect) => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+
+    internal DesktopEffectSurface(string displayName, Func<DesktopEffectGateResult> evaluate,
+        Func<DesktopMonitorLayout[]>? layoutFixture = null)
     {
         this.displayName = displayName;
         this.evaluate = evaluate;
+        captureLayout = layoutFixture ?? CaptureDesktopLayout;
+        displayAnchor = DesktopEffectDisplayAnchor.TryCreate(displayName, captureLayout());
         visual = new EffectAtmosphere { IsHitTestVisible = false };
         overlay = new Window
         {
@@ -124,13 +139,32 @@ internal sealed class DesktopEffectSurface : IDisposable
                 Marshal.GetLastPInvokeError() != 0)
                 throw new InvalidOperationException("Could not make preview nonactivating and click-through.");
             if (!HasSafeStyle) throw new InvalidOperationException("Owned preview window did not keep layered safety styles.");
+            messageSource = HwndSource.FromHwnd(handle) ?? throw new InvalidOperationException("No owned display message source.");
+            messageSource.AddHook(WatchDisplayMessages);
         }
         catch
         {
+            messageSource?.RemoveHook(WatchDisplayMessages);
             overlay.Close();
             throw;
         }
     }
+
+    private IntPtr WatchDisplayMessages(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (!disposed && !displayInvalidated &&
+            (message == 0x007E /* WM_DISPLAYCHANGE */ || (message == 0x02E0 /* WM_DPICHANGED */ && originalDpi != 0)))
+        {
+            displayInvalidated = true;
+            // Do not call WPF Close synchronously from a native window notification.
+            overlay.Dispatcher.BeginInvoke(DispatcherPriority.Send, (Action)Dispose);
+        }
+        return IntPtr.Zero;
+    }
+
+    private bool CanRemainOnOriginalDisplay() =>
+        !displayInvalidated && displayAnchor is not null && displayAnchor.Matches(captureLayout()) &&
+        (originalDpi == 0 || GetDpiForWindow(handle) == originalDpi);
 
     internal bool IsDisplayed => !disposed && overlay.IsVisible && IsWindowVisible(handle);
     internal bool IsCompositedVisible => IsDisplayed &&
@@ -149,9 +183,9 @@ internal sealed class DesktopEffectSurface : IDisposable
     internal void Apply()
     {
         if (disposed) return;
+        if (!CanRemainOnOriginalDisplay()) { Dispose(); return; }
         var state = evaluate();
-        var monitor = Forms.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == displayName);
-        if (state == DesktopEffectGateResult.Retire || monitor is null) { Dispose(); return; }
+        if (state == DesktopEffectGateResult.Retire) { Dispose(); return; }
         if (state != DesktopEffectGateResult.Visible || !HasSafeStyle)
         {
             overlay.Hide();
@@ -159,30 +193,29 @@ internal sealed class DesktopEffectSurface : IDisposable
             return;
         }
 
-        var work = monitor.WorkingArea;
+        var work = displayAnchor!.Selected.WorkArea;
         if (IsDisplayed && !WithinWorkArea(work)) { Dispose(); return; }
 
         if (!IsDisplayed)
         {
-            const int margin = 20;
-            int w = Math.Min(420, work.Width - margin * 2);
-            int h = Math.Min(150, work.Height - margin * 2);
-            if (w < 180 || h < 90 || !SetWindowPos(handle, IntPtr.Zero, work.Right - w - margin,
-                    work.Bottom - h - margin, w, h, NoZOrderOrActivation))
+            if (DesktopEffectDisplayAnchor.Placement(work) is not { } target ||
+                !SetWindowPos(handle, IntPtr.Zero, target.Left, target.Top, target.Right - target.Left,
+                    target.Bottom - target.Top, NoZOrderOrActivation))
             { Dispose(); return; }
 
             overlay.Show();
-            if (evaluate() != DesktopEffectGateResult.Visible || !HasSafeStyle ||
+            if (!CanRemainOnOriginalDisplay() || evaluate() != DesktopEffectGateResult.Visible || !HasSafeStyle ||
                 !WithinWorkArea(work))
             { Dispose(); return; }
+            originalDpi = GetDpiForWindow(handle);
+            if (originalDpi == 0) { Dispose(); return; }
             motion.Restart();
         }
         visual.Update(3, motion.ElapsedMilliseconds, default, EffectsQuality.FromSelection(0));
     }
 
-    private bool WithinWorkArea(System.Drawing.Rectangle work) =>
-        GetWindowRect(handle, out var actual) && actual.Left >= work.Left && actual.Top >= work.Top &&
-            actual.Right <= work.Right && actual.Bottom <= work.Bottom &&
+    private bool WithinWorkArea(DesktopPixelRect work) =>
+        GetWindowRect(handle, out var actual) && work.Contains(new(actual.Left, actual.Top, actual.Right, actual.Bottom)) &&
             Forms.Screen.FromHandle(handle).DeviceName == displayName;
 
     public void Dispose()
@@ -191,6 +224,8 @@ internal sealed class DesktopEffectSurface : IDisposable
         disposed = true;
         timer.Stop();
         motion.Stop();
+        messageSource?.RemoveHook(WatchDisplayMessages);
+        messageSource = null;
         overlay.Close();
     }
 }
