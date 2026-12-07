@@ -47,6 +47,40 @@ if ((Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $profilePath) -or
 }
 
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+# Native top-level owner enumeration is used only to find the test application's modal window.
+# UI Automation's desktop tree can place a visible owned HWND outside its direct children.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class NexoraQaModal {
+    private delegate bool EnumCallback(IntPtr hwnd, IntPtr param);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumCallback callback, IntPtr param);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int maximum);
+    public static IntPtr Find(int processId, IntPtr owner) {
+        IntPtr found = IntPtr.Zero;
+        if (owner == IntPtr.Zero) return found;
+        EnumWindows(delegate (IntPtr hwnd, IntPtr unused) {
+            uint pid;
+            if (hwnd == owner || !IsWindowVisible(hwnd)) return true;
+            GetWindowThreadProcessId(hwnd, out pid);
+            if (pid != (uint)processId) return true;
+            var name = new StringBuilder(32);
+            if (GetClassName(hwnd, name, name.Capacity) == 0 || name.ToString() != "#32770") return true;
+            IntPtr parent = GetWindow(hwnd, 4); // GW_OWNER
+            for (int i = 0; i < 8 && parent != IntPtr.Zero; i++, parent = GetWindow(parent, 4)) {
+                if (parent == owner) { found = hwnd; return false; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
 New-Item -ItemType Directory -Path $root | Out-Null
 $fixtureDir = Join-Path $root 'fixtures'
 & (Join-Path $PSScriptRoot 'New-WallpaperFixtures.ps1') -OutputDirectory $fixtureDir
@@ -104,13 +138,15 @@ function Open-Fixture($Window,[int]$AppId,[string]$ButtonId,[string]$Path) {
         $control.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     } -ArgumentList $AppId,$ButtonId
     try {
+        $ownerHandle = [IntPtr]$Window.Current.NativeWindowHandle
         $dialog = Wait-Until 'app-owned open file dialog' {
-            $desktop = [System.Windows.Automation.AutomationElement]::RootElement
-            $pidCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$AppId)
-            $desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$pidCondition) | Where-Object {
-                $_.Current.ClassName -eq '#32770' -and $_.Current.NativeWindowHandle -ne $Window.Current.NativeWindowHandle
-            } | Select-Object -First 1
-        }
+            if ($job.State -eq 'Failed') { Receive-Job -Job $job -ErrorAction Stop | Out-Null; throw 'Picker invocation failed.' }
+            $handle = [NexoraQaModal]::Find($AppId, $ownerHandle)
+            if ($handle -ne [IntPtr]::Zero) {
+                try { [System.Windows.Automation.AutomationElement]::FromHandle($handle) }
+                catch [System.Windows.Automation.ElementNotAvailableException] { }
+            }
+        } 240
         $file = Wait-Until 'file dialog editable filename' { Element $dialog '1001' }
         $file.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Path)
         Do-Invoke (Wait-Until 'app-owned file dialog open button' { Element $dialog '1' })
