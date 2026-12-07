@@ -19,4 +19,4 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
 
 
-0.5 first slice: three in-app gradient previews, off by default, capped at 20 updates per second and subject to visibility, system animation, reduced motion and High Contrast. No desktop overlay or background effect. Particles, weather, parallax, cursor, audio visualization, scheduling and performance acceptance remain open.
+0.5 draft: six in-app motion scenes, particles, decorative snow/rain, soft local-time transitions, independent parallax and cursor glow, and 15/20/30 scene update budgets. No automatic startup, no audio recording, and no desktop layer in the normal app. Native desktop show/hide, fullscreen pause, multi-display acceptance and audio visualization remain open. Preview update rates are not display FPS or GPU measurements.
