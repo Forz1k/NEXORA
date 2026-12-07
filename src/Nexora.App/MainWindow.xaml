@@ -193,11 +193,15 @@
                             <TextBlock Text="Локальная заметка" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Сохраняется только на этом компьютере. На рабочем столе не отображается."
                                        Foreground="{DynamicResource Muted}" Margin="0,5,0,10"/>
-                            <TextBox x:Name="WidgetNote" AutomationProperties.Name="Текст локальной заметки"
+                            <Button x:Name="WidgetNotePrivacy" Content="Показать текст" HorizontalAlignment="Left"
+                                    Margin="0,0,0,5" Click="ToggleWidgetNotePrivacy" IsEnabled="False"/>
+                            <TextBlock x:Name="WidgetNoteHidden" Text="Текст заметки скрыт."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5"/>
+                            <TextBox x:Name="WidgetNote" AutomationProperties.Name="Текст локальной заметки" Visibility="Collapsed"
                                      AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                      MinHeight="90" MaxHeight="220" MaxLength="2048" IsEnabled="False"/>
                             <Button x:Name="WidgetSave" Content="Сохранить заметку" HorizontalAlignment="Left"
-                                    Margin="0,10,0,5" Click="SaveWidgetNote" IsEnabled="False"/>
+                                    Margin="0,10,0,5" Click="SaveWidgetNote" IsEnabled="False" Visibility="Collapsed"/>
                         </StackPanel> 
                                 </ScrollViewer>
                             </DockPanel>
