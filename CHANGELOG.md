@@ -3,6 +3,7 @@
 ## Unreleased — Customizer 0.4.0
 - Added an opt-in standalone dock that stays within the current monitor work area. No Explorer changes or taskbar replacement.
 - Added local search for Explorer, Notepad, Paint and Calculator. Entries are fixed Windows executables; absent apps are disabled. No arbitrary commands, elevated launch, file association changes or web requests.
+- Added local ordering for the four launcher buttons, including reset and preservation of unknown preference formats.
 - Added shell-independent second-display QA and installed WPF search/click smoke. Native app launch and display detach have separate acceptance gates.
 - This candidate is an independent branch from Foundation; it does not bundle unfinished wallpaper and widget branches.
 
