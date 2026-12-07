@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using Nexora.Core;
 using System.Windows;
 using System.Windows.Interop;
 using Forms = System.Windows.Forms;
@@ -21,7 +23,7 @@ public partial class MainWindow
         var host = new WindowInteropHelper(this).Handle;
         if (host == IntPtr.Zero) return;
         var screen = Forms.Screen.FromHandle(host);
-        var panel = new DockWindow();
+        var panel = new DockWindow(orderStore: new DockOrderStore(Path.Combine(store.DirectoryPath, "dock")));
         dock = panel;
         dockDisplay = screen.DeviceName;
         panel.Closed += (_, _) =>
