@@ -31,6 +31,7 @@ public partial class MainWindow
     private DispatcherTimer? wallpaperTopologyRetry;
     private int wallpaperTopologyRetries;
     private bool importInProgress;
+    private WallpaperEntry[] cachedWallpaperEntries = [];
     private WallpaperLibrary WallLibrary => wallpaperLibrary ??= new(Path.Combine(store.DirectoryPath, "wallpapers"));
 
     private void OpenWallpapers(object sender, RoutedEventArgs e)
@@ -46,20 +47,44 @@ public partial class MainWindow
         WallpaperShortcut.Focus();
     }
 
+    private void ClearWallpaperSearch(object sender, RoutedEventArgs e)
+    {
+        WallpaperSearch.Clear();
+        WallpaperSearch.Focus();
+    }
+
+    private void WallpaperSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (WallpaperList is null || WallpaperClearSearch is null || WallpaperSearchStatus is null || WallpaperSearch is null) return;
+        RenderWallpaperSearch(WallpaperList.SelectedItem as WallpaperEntry);
+    }
+
+    private void RenderWallpaperSearch(WallpaperEntry? selected)
+    {
+        string query = WallpaperSearch.Text.Trim();
+        WallpaperClearSearch.IsEnabled = WallpaperSearch.Text.Length != 0;
+        var matches = WallpaperLibrary.FilterTitles(cachedWallpaperEntries, query);
+        if (WallpaperList.ItemsSource is not WallpaperEntry[] visible || !visible.SequenceEqual(matches))
+            WallpaperList.ItemsSource = matches;
+        if (selected is not null)
+            WallpaperList.SelectedItem = matches.FirstOrDefault(e => e.FileName == selected.FileName);
+        WallpaperSearchStatus.Text = query.Length == 0 ? "" : matches.Length == 0
+            ? "Совпадений нет." : $"Найдено: {matches.Length} из {cachedWallpaperEntries.Length}.";
+    }
+
     private void ReloadWallpapers(WallpaperEntry? selected = null)
     {
         try
         {
-            var entries = WallLibrary.List();
-            WallpaperList.ItemsSource = entries;
-            WallpaperStatus.Text = entries.Length == 0 ? "Библиотека пока пуста." : $"Изображений: {entries.Length}";
+            cachedWallpaperEntries = WallLibrary.List();
+            RenderWallpaperSearch(selected ?? WallpaperList.SelectedItem as WallpaperEntry);
+            WallpaperStatus.Text = cachedWallpaperEntries.Length == 0 ? "Библиотека пока пуста." : $"Изображений: {cachedWallpaperEntries.Length}";
             WallpaperImport.IsEnabled = !safeMode && !importInProgress;
-            if (selected is not null)
-                WallpaperList.SelectedItem = entries.FirstOrDefault(e => e.FileName == selected.FileName);
         }
         catch (Exception ex) when (IsWallpaperError(ex))
         {
-            WallpaperList.ItemsSource = null;
+            cachedWallpaperEntries = [];
+            RenderWallpaperSearch(null);
             WallpaperImport.IsEnabled = false;
             WallpaperStatus.Text = "Не удалось открыть локальную библиотеку.";
             log.Write("wallpaper_library_unavailable");
@@ -466,6 +491,25 @@ public partial class MainWindow
                     throw new InvalidOperationException("Mixed import lost a valid selection or duplicated the PNG.");
             }
             finally { File.Delete(broken); }
+            cachedWallpaperEntries = library.List();
+            try
+            {
+                WallpaperSearch.Text = "несуществующее название";
+                if (WallpaperList.Items.Count != 0 || !WallpaperClearSearch.IsEnabled || WallpaperSearchStatus.Text != "Совпадений нет.")
+                    throw new InvalidOperationException("The wallpaper filter did not report zero matches.");
+                WallpaperSearch.Text = added.Title.ToUpperInvariant();
+                if (WallpaperList.Items.Count != 1 || WallpaperList.SelectedItem is not null || !WallpaperSearchStatus.Text.StartsWith("Найдено:", StringComparison.Ordinal))
+                    throw new InvalidOperationException("The wallpaper filter did not match the title without applying it.");
+                WallpaperSearch.Clear();
+                if (WallpaperList.Items.Count != 1 || WallpaperClearSearch.IsEnabled)
+                    throw new InvalidOperationException("Clearing the filter did not restore the full list.");
+            }
+            finally
+            {
+                cachedWallpaperEntries = [];
+                WallpaperSearch.Clear();
+                RenderWallpaperSearch(null);
+            }
             var preview = DecodeWallpaper(library.Read(added));
             if (preview.PixelWidth != 2 || preview.PixelHeight != 1 || !library.List().Any(e => e.FileName == added.FileName))
                 throw new InvalidOperationException("The stored PNG preview did not round-trip.");
