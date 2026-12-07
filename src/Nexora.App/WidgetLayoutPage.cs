@@ -158,6 +158,66 @@ public partial class MainWindow
         CaptureWindow(System.IO.Path.Combine(store.DirectoryPath, "widget-layout.png"));
     }
 
+    private WidgetTile[]? undoTemplatePositions;
+
+    private void UseDefaultTemplate(object sender, RoutedEventArgs e) => UseLayoutTemplate(DefaultTiles());
+
+    private void UseColumnsTemplate(object sender, RoutedEventArgs e)
+    {
+        var template = DefaultTiles().Select(t => t.Kind switch
+        {
+            "clock" => t with { Column = 0, Row = 0, Width = 6, Height = 2 },
+            "memory" => t with { Column = 6, Row = 0, Width = 6, Height = 2 },
+            "note" => t with { Column = 0, Row = 2, Width = 6, Height = 5 },
+            "calendar" => t with { Column = 6, Row = 2, Width = 6, Height = 5 },
+            _ => t
+        }).ToArray();
+        UseLayoutTemplate(template);
+    }
+
+    private void UseLayoutTemplate(WidgetTile[] template)
+    {
+        if (safeMode || readOnly || EditLayout.IsChecked != true || !EditLayout.IsEnabled) return;
+        var before = board.Tiles.ToArray();
+        var next = WidgetLayout.ApplyTemplate(board, template);
+        if (before.SequenceEqual(next.Tiles)) return;
+        if (SaveBoard(next, "Шаблон применён. Текст заметки не изменён."))
+        {
+            undoTemplatePositions = before.Select(t => t with { Note = null }).ToArray();
+            UndoTemplate.IsEnabled = true;
+        }
+    }
+
+    private void UndoLayoutTemplate(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || readOnly || EditLayout.IsChecked != true || !EditLayout.IsEnabled ||
+            undoTemplatePositions is not { } previous) return;
+        if (SaveBoard(WidgetLayout.ApplyTemplate(board, previous), "Предыдущая раскладка возвращена."))
+            ClearTemplateUndo();
+    }
+
+    private void ClearTemplateUndo()
+    {
+        undoTemplatePositions = null;
+        UndoTemplate.IsEnabled = false;
+    }
+
+    internal void RunWidgetTemplateQa()
+    {
+        var previous = WidgetStore.Load();
+        EditLayout.IsChecked = true;
+        var persisted = previous.Tiles.Single(t => t.Id == NoteTileId).Note;
+        var draft = WidgetNote.Text;
+        ColumnsTemplate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var columns = WidgetStore.Load();
+        if (columns.Tiles.Single(t => t.Id == CalendarTileId) is not { Column: 6, Width: 6 } ||
+            columns.Tiles.Single(t => t.Id == NoteTileId).Note != persisted || WidgetNote.Text != draft)
+            throw new InvalidOperationException("Widget template modified private note text or did not place the calendar.");
+        UndoTemplate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (!WidgetStore.Load().Tiles.SequenceEqual(previous.Tiles) || WidgetNote.Text != draft || UndoTemplate.IsEnabled)
+            throw new InvalidOperationException("Widget template could not recover the preceding geometry.");
+    }
+
     private void CommitPlacement(WidgetTile tile)
     {
         if (EditLayout.IsChecked != true || board.Tiles.Contains(tile)) return;
@@ -167,6 +227,7 @@ public partial class MainWindow
             return;
         }
         var tiles = board.Tiles.Select(t => t.Id == tile.Id ? tile : t).ToArray();
-        SaveBoard(new(1, tiles), $"Сохранено. Столбец {tile.Column + 1}, строка {tile.Row + 1}, размер {tile.Width} × {tile.Height}.");
+        if (SaveBoard(new(1, tiles), $"Сохранено. Столбец {tile.Column + 1}, строка {tile.Row + 1}, размер {tile.Width} × {tile.Height}."))
+            ClearTemplateUndo();
     }
 }
