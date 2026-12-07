@@ -21,7 +21,7 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
 
     internal void Update(int preset, long milliseconds, EffectsOffset offset, EffectsQuality quality)
     {
-        palette = preset is >= 0 and <= 4 ? preset : 0;
+        palette = preset is >= 0 and <= 5 ? preset : 0;
         elapsed = milliseconds;
         pointerOffset = offset;
         Quality = quality;
@@ -44,7 +44,8 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
         if (palette >= 3)
         {
             if (palette == 3) DrawSnowScene(dc, w, h, elapsed);
-            else DrawGarlandScene(dc, w, h, elapsed);
+            else if (palette == 4) DrawGarlandScene(dc, w, h, elapsed);
+            else DrawRainScene(dc, w, h, elapsed);
             dc.Pop();
             return;
         }
