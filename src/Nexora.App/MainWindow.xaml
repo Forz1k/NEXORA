@@ -102,6 +102,11 @@
                                Text="Потяни за ручку перемещения или размера. С клавиатуры выбери ручку клавишей Tab и используй стрелки."/>
                             <TextBlock x:Name="WidgetStatus" Foreground="{DynamicResource Muted}"
                                        AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel Margin="0,6,0,6" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                        <Button Content="Исходная" Margin="0,0,6,4" Click="UseDefaultTemplate"/>
+                        <Button x:Name="ColumnsTemplate" Content="В две колонки" Margin="0,0,6,4" Click="UseColumnsTemplate"/>
+                        <Button x:Name="UndoTemplate" Content="Отменить шаблон" Margin="0,0,6,4" IsEnabled="False" Click="UndoLayoutTemplate"/>
+                    </WrapPanel>
                     <Grid x:Name="TileGrid">
                         <Grid.Resources>
                             <Style x:Key="LayoutHandle" TargetType="Thumb">
