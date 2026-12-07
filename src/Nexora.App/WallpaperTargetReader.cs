@@ -8,9 +8,11 @@ namespace Nexora.App;
 
 internal sealed record WallpaperTarget(string Id, int X, int Y, int Width, int Height, string Label);
 
-/// <summary>Target discovery and explicitly requested static wallpaper on one local display.</summary>
+/// <summary>Target discovery and explicitly requested static wallpaper on a verified local topology.</summary>
 internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallpaperBatchDesktop
 {
+    private const int EFail = unchecked((int)0x80004005);
+
     internal static WallpaperTarget[] Active() => WithDesktop(ListActive);
 
     public string[] ActiveDisplayIds() => Active().Select(t => t.Id).ToArray();
@@ -56,8 +58,10 @@ internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallp
     private static WallpaperTarget[] ListActive(IDesktopWallpaper service)
     {
         Marshal.ThrowExceptionForHR(service.GetMonitorDevicePathCount(out uint count));
+        if (count > 64) throw new InvalidOperationException("Windows returned too many wallpaper targets.");
         var found = new List<WallpaperTarget>();
-        for (uint i = 0; i < Math.Min(count, 64u); i++)
+        var wallpaperBounds = new List<PlaybackBounds>();
+        for (uint i = 0; i < count; i++)
         {
             IntPtr value = IntPtr.Zero;
             try
@@ -66,19 +70,40 @@ internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallp
                 string? id = Marshal.PtrToStringUni(value);
                 if (string.IsNullOrEmpty(id)) continue;
                 int status = service.GetMonitorRECT(id, out var rect);
-                if (status == 1) continue; // S_FALSE: remembered but detached.
+                // A disconnected adapter may be remembered as S_FALSE or E_FAIL (observed after a virtual GPU change).
+                // Reject the entire topology below unless an independent active-monitor enumeration agrees.
+                if (status is 1 or EFail) continue;
                 Marshal.ThrowExceptionForHR(status);
                 int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
                 if (width <= 0 || height <= 0 || found.Any(x => x.Id == id)) continue;
                 found.Add(new(id, rect.Left, rect.Top, width, height, ""));
+                wallpaperBounds.Add(new(rect.Left, rect.Top, rect.Right, rect.Bottom));
             }
             finally { if (value != IntPtr.Zero) Marshal.FreeCoTaskMem(value); }
         }
+
+        var activeBounds = new List<PlaybackBounds>();
+        bool enumerated = EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero,
+            (IntPtr monitor, IntPtr dc, ref Rect rect, IntPtr state) =>
+            {
+                if (activeBounds.Count >= 64) return false;
+                activeBounds.Add(new(rect.Left, rect.Top, rect.Right, rect.Bottom));
+                return true;
+            }, IntPtr.Zero);
+        if (!enumerated || !WallpaperPreviewLayout.MatchesInteractiveDesktop(wallpaperBounds, activeBounds))
+            throw new InvalidOperationException("Windows display and wallpaper topologies do not match.");
 
         return found.OrderBy(t => t.X).ThenBy(t => t.Y).ThenBy(t => t.Id, StringComparer.Ordinal)
             .Select((t, i) => t with { Label = $"Экран {i + 1} · {t.Width} × {t.Height} · {t.X}, {t.Y}" })
             .ToArray();
     }
+
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private delegate bool MonitorCallback(IntPtr monitor, IntPtr dc, ref Rect rect, IntPtr state);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback callback, IntPtr state);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect
