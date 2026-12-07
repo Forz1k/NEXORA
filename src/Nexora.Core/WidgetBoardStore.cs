@@ -7,7 +7,7 @@ namespace Nexora.Core;
 public sealed record WidgetTile(Guid Id, string Kind, int Column, int Row, int Width, int Height, string? Note = null);
 public sealed record WidgetBoard(int Schema, WidgetTile[] Tiles);
 
-/// <summary>Local-only clock/note schema. This store has no provider, account, renderer or logging.</summary>
+/// <summary>Local-only widget schema. This store has no provider, account, renderer or logging.</summary>
 public sealed class WidgetBoardStore(string directory)
 {
     public const int Columns = 12;
@@ -76,7 +76,7 @@ public sealed class WidgetBoardStore(string directory)
         foreach (var tile in board.Tiles)
         {
             if (tile is null || tile.Id == Guid.Empty || !ids.Add(tile.Id) ||
-                tile.Kind is not ("clock" or "note" or "calendar") || tile.Width is < 2 or > Columns ||
+                tile.Kind is not ("clock" or "note" or "calendar" or "memory") || tile.Width is < 2 or > Columns ||
                 tile.Height is < 1 or > Rows || tile.Column < 0 || tile.Row < 0 ||
                 tile.Column > Columns - tile.Width || tile.Row > Rows - tile.Height ||
                 (tile.Kind != "note" && tile.Note is not null) ||
