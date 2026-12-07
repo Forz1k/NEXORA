@@ -176,6 +176,7 @@ public partial class MainWindow : Window
         bool customizer = ReferenceEquals(sender, CustomizerNav);
         CustomizerPage.Visibility = customizer ? Visibility.Visible : Visibility.Collapsed;
         DockToggle.IsEnabled = !safeMode && !readOnly;
+        if (customizer) OpenPointerControls();
         DiagnosticsPage.Visibility = !overview && !looks && !customizer ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : customizer ? "Панель запуска" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
