@@ -26,6 +26,18 @@ public partial class MainWindow
             await Task.Delay(600);
             if (!EffectRunning || effectsGradient is null || Math.Abs(effectsGradient.GradientStops[1].Offset - offset) < 0.015)
                 throw new InvalidOperationException("The installed WPF scene did not move.");
+            if (EffectPointerToggle.IsChecked == true || pointerOffset != default)
+                throw new InvalidOperationException("Cursor parallax was not off by default.");
+            EffectPointerToggle.IsChecked = true;
+            UpdatePointerTarget(new Point(EffectSurface.ActualWidth * 0.9, EffectSurface.ActualHeight * 0.8));
+            await Task.Delay(350);
+            if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
+                throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
+            EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
+            await Task.Delay(850);
+            if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
+                throw new InvalidOperationException("Scene did not return smoothly after the pointer left.");
+            EffectPointerToggle.IsChecked = false;
             CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
 
             EffectPreset.SelectedIndex = 1;
@@ -56,7 +68,8 @@ public partial class MainWindow
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!EffectRunning) throw new InvalidOperationException("Explicit restart failed.");
             HomeNav.IsChecked = true;
-            if (EffectRunning) throw new InvalidOperationException("Leaving Effects kept a timer alive.");
+            if (EffectRunning || pointerOffset != default)
+                throw new InvalidOperationException("Leaving Effects kept motion or cursor state alive.");
             EffectsNav.IsChecked = true;
             if (EffectRunning) throw new InvalidOperationException("Returning to Effects restarted it.");
         }
