@@ -82,6 +82,7 @@ public partial class App : Application
                             window.RunWidgetLayoutQa();
                             window.RunWidgetNotePrivacyQa();
                             window.RunFloatingClockQa();
+                            window.RunWidgetTimerQa();
                         }
                         else await window.RunSecondaryWidgetQa();
                         log.Write(layoutQa ? "layout_qa_passed" : "secondary_widget_qa_passed");
