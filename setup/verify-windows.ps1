@@ -184,7 +184,7 @@ try {
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $motionLog -Pattern 'effects_motion_hosted_verified')) {
                 throw 'No installed Effects movement/pause proof.'
             }
-            foreach ($scene in @('effects-twilight.png','effects-lagoon.png','effects-ember.png')) {
+            foreach ($scene in @('effects-twilight.png','effects-lagoon.png','effects-ember.png','effects-winter-night.png','effects-holiday-garland.png')) {
                 $sample = Join-Path $motion $scene
                 if (!(Test-Path -LiteralPath $sample -PathType Leaf) -or (Get-Item -LiteralPath $sample).Length -lt 1000) {
                     throw "No rendered Effects sample: $scene"
@@ -192,7 +192,7 @@ try {
                 Copy-Item -LiteralPath $sample -Destination $logs
             }
             Copy-Item -LiteralPath $motionLog -Destination (Join-Path $logs 'effects-motion.log')
-            Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered three samples.'
+            Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered five samples.'
         }
     } finally {
         foreach ($name in @('smoke-window.png', 'nexora.log')) {
