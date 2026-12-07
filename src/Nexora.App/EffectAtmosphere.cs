@@ -16,12 +16,15 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
     private int palette;
     private long elapsed;
     private EffectsOffset pointerOffset;
+    private RectangleGeometry? sceneClip;
+    internal EffectsQuality Quality { get; private set; } = EffectsQuality.FromSelection(1);
 
-    internal void Update(int preset, long milliseconds, EffectsOffset offset)
+    internal void Update(int preset, long milliseconds, EffectsOffset offset, EffectsQuality quality)
     {
         palette = preset is >= 0 and <= 4 ? preset : 0;
         elapsed = milliseconds;
         pointerOffset = offset;
+        Quality = quality;
         InvalidateVisual();
     }
 
@@ -31,7 +34,13 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
         double w = ActualWidth, h = ActualHeight;
         if (w <= 1 || h <= 1) return;
         // Clip the soft light fields and specks to the preview, never the desktop.
-        dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), 11, 11));
+        var bounds = new Rect(0, 0, w, h);
+        if (sceneClip is null || sceneClip.Rect != bounds)
+        {
+            sceneClip = new RectangleGeometry(bounds, 11, 11);
+            sceneClip.Freeze();
+        }
+        dc.PushClip(sceneClip);
         if (palette >= 3)
         {
             if (palette == 3) DrawSnowScene(dc, w, h, elapsed);
@@ -52,8 +61,9 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
             w * 0.45, h * 0.85);
         dc.DrawEllipse(brushes[2], null, DepthShift(new Point(w * (0.65 + 0.12 * Math.Sin(t + 1.1)), h * (0.10 + 0.16 * Math.Cos(t))), 2),
             w * 0.37, h * 0.64);
-        for (int i = 0; i < EffectsAtmosphere.ParticleCount; i++)
+        for (int row = 0; row < Quality.AtmosphereParticles; row++)
         {
+            int i = EffectsQuality.SampleIndex(row, Quality.AtmosphereParticles, EffectsAtmosphere.ParticleCount);
             var dot = EffectsAtmosphere.Particle(i, elapsed);
             var position = DepthShift(new Point(w * dot.X, h * dot.Y), dot.Depth);
             if (i % 9 == 6)
