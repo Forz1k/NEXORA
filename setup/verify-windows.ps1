@@ -195,6 +195,10 @@ try {
             $bench = Join-Path $motion 'effects-performance.json'
             if (!(Test-Path -LiteralPath $bench -PathType Leaf)) { throw 'No Effects benchmark evidence.' }
             Copy-Item -LiteralPath $bench -Destination $logs
+            $layer = Join-Path $motion 'effects-desktop-layer.json'
+            if (!(Test-Path -LiteralPath $layer -PathType Leaf)) { throw 'No Effects owned desktop-layer evidence.' }
+            Copy-Item -LiteralPath $layer -Destination $logs
+            Write-Host ('Effects desktop layer: ' + (Get-Content -LiteralPath $layer -Raw))
             Write-Host ('Effects performance: ' + (Get-Content -LiteralPath $bench -Raw))
             Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered six samples.'
         }
