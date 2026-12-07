@@ -17,3 +17,6 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 | 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
+
+
+0.5 first slice: three in-app gradient previews, off by default, capped at 20 updates per second and subject to visibility, system animation, reduced motion and High Contrast. No desktop overlay or background effect. Particles, weather, parallax, cursor, audio visualization, scheduling and performance acceptance remain open.
