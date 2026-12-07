@@ -54,6 +54,20 @@ var tests = new (string Name, Action<string> Run)[]
                 Check(HolidayEffectsMotion.GarlandGlow(i, ms) is >= 0.63 and <= 0.95, "garland flashed off or exceeded its range");
         }
     }),
+    ("Effect parallax is local, bounded and returns to neutral", _ =>
+    {
+        var normalized = EffectsParallax.Pointer(80, 20, 100, 100);
+        Check(Math.Abs(normalized.X - 0.6) < 0.0001 && Math.Abs(normalized.Y + 0.6) < 0.0001,
+            "normalized pointer position was wrong");
+        Check(EffectsParallax.Pointer(105, 50, 100, 100) == default &&
+            EffectsParallax.Pointer(2, 1, 0, 0) == default &&
+            EffectsParallax.Pointer(double.NaN, 1, 80, 100) == default, "outside or invalid position was accepted");
+        var target = new EffectsOffset(1, -1);
+        var frame = EffectsParallax.Step(default, target);
+        Check(frame.X is > 0 and < 1 && frame.Y is < 0 and > -1, "initial response did not ease");
+        for (int i = 0; i < 50; i++) frame = EffectsParallax.Step(frame, default);
+        Check(frame == default && EffectsParallax.Amplitude(0) < EffectsParallax.Amplitude(2), "depth or return to center failed");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
