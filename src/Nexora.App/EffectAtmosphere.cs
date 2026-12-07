@@ -15,11 +15,13 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
     ];
     private int palette;
     private long elapsed;
+    private EffectsOffset pointerOffset;
 
-    internal void Update(int preset, long milliseconds)
+    internal void Update(int preset, long milliseconds, EffectsOffset offset)
     {
         palette = preset is >= 0 and <= 4 ? preset : 0;
         elapsed = milliseconds;
+        pointerOffset = offset;
         InvalidateVisual();
     }
 
@@ -38,17 +40,22 @@ internal sealed partial class EffectAtmosphere : FrameworkElement
             return;
         }
         var brushes = Palettes[palette];
+        Point DepthShift(Point at, int depth)
+        {
+            double amount = EffectsParallax.Amplitude(depth);
+            return new(at.X + pointerOffset.X * amount, at.Y + pointerOffset.Y * amount);
+        }
         double t = (Math.Max(0, elapsed) % 24_000) * (2 * Math.PI / 24_000);
-        dc.DrawEllipse(brushes[0], null, new Point(w * (0.32 + 0.15 * Math.Sin(t)), h * (0.34 + 0.11 * Math.Cos(t))),
+        dc.DrawEllipse(brushes[0], null, DepthShift(new Point(w * (0.32 + 0.15 * Math.Sin(t)), h * (0.34 + 0.11 * Math.Cos(t))), 0),
             w * 0.52, h * 0.75);
-        dc.DrawEllipse(brushes[1], null, new Point(w * (0.72 + 0.12 * Math.Cos(t)), h * (0.67 + 0.14 * Math.Sin(t))),
+        dc.DrawEllipse(brushes[1], null, DepthShift(new Point(w * (0.72 + 0.12 * Math.Cos(t)), h * (0.67 + 0.14 * Math.Sin(t))), 1),
             w * 0.45, h * 0.85);
-        dc.DrawEllipse(brushes[2], null, new Point(w * (0.65 + 0.12 * Math.Sin(t + 1.1)), h * (0.10 + 0.16 * Math.Cos(t))),
+        dc.DrawEllipse(brushes[2], null, DepthShift(new Point(w * (0.65 + 0.12 * Math.Sin(t + 1.1)), h * (0.10 + 0.16 * Math.Cos(t))), 2),
             w * 0.37, h * 0.64);
         for (int i = 0; i < EffectsAtmosphere.ParticleCount; i++)
         {
             var dot = EffectsAtmosphere.Particle(i, elapsed);
-            var position = new Point(w * dot.X, h * dot.Y);
+            var position = DepthShift(new Point(w * dot.X, h * dot.Y), dot.Depth);
             if (i % 9 == 6)
                 dc.DrawEllipse(brushes[dot.Depth], null, position, dot.Radius * 2.6, dot.Radius * 2.6);
             dc.DrawEllipse(brushes[3 + dot.Depth], null, position, dot.Radius, dot.Radius);
