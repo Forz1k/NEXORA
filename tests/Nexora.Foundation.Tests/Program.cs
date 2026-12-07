@@ -151,6 +151,21 @@ var tests = new (string Name, Action<string> Run)[]
         proof.Observe(45, true, false, false, false);
         Check(proof.HiddenWithStableApplication, "stable app focus with a hidden layer was not recorded");
     }),
+    ("CPU measurement never reports an uncorroborated zero as load", _ =>
+    {
+        var measured = EffectsCpuMeasurement.Evaluate(TimeSpan.TicksPerSecond, 123, 10, 4, true);
+        Check(measured is { Status: "process-time-and-cycle-progress", OneLogicalCorePercent: 10, AllLogicalCoresPercent: 2.5 },
+            "process load was misnormalized");
+        var zero = EffectsCpuMeasurement.Evaluate(0, 123, 10, 4, true);
+        Check(zero is { Status: "cycles-without-reported-time", AllLogicalCoresPercent: null }, "zero discarded cycle progress");
+        Check(EffectsCpuMeasurement.Evaluate(0, 0, 10, 4, true).AllLogicalCoresPercent is null &&
+            EffectsCpuMeasurement.Evaluate(TimeSpan.TicksPerSecond, 0, 10, 4, true).AllLogicalCoresPercent is null &&
+            EffectsCpuMeasurement.Evaluate(TimeSpan.TicksPerSecond, null, 10, 4, true).Status == "process-time-only",
+            "counter disagreement or absence was not marked");
+        Check(EffectsCpuMeasurement.Evaluate(1, 0, 0, 4, true).Status == "unavailable" &&
+            EffectsCpuMeasurement.Evaluate(TimeSpan.TicksPerSecond * 5, 1, 1, 4, true).Status == "counter-out-of-range",
+            "impossible observations passed");
+    }),
     ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
     {
         var economy = EffectsQuality.FromSelection(0);
