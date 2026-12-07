@@ -169,6 +169,8 @@ try {
     $uninstall = Join-Path $install 'unins000.exe'
     $uninstallLog = Join-Path $logs 'uninstall.log'
     try {
+        (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() |
+            Set-Content -LiteralPath (Join-Path $logs 'installed-nexora-sha256.txt') -Encoding asciiNoBOM
         if (!(Test-Path -LiteralPath $registration)) { throw 'Per-user uninstall registration is missing.' }
         if (!(Test-Path -LiteralPath $startMenuLink)) { throw 'The Start menu shortcut is missing.' }
         if ($canSeedRunValue) {
