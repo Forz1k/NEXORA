@@ -84,6 +84,7 @@ public partial class App : Application
                             log.Write("effects_benchmark_hosted_verified");
                             await window.RunDesktopEffectSurfaceSmokeAsync(directory);
                             log.Write("effects_desktop_layer_hosted_verified");
+                            await window.ObserveRealHostedDesktopAsync(directory);
                         }
                         else window.RunSmoke();
                         log.Write("smoke_passed");
