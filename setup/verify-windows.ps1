@@ -178,11 +178,11 @@ try {
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $appLog -Pattern 'dock_native_notepad_window_verified_and_closed')) {
                 throw 'NEXORA did not verify the actual Notepad window on the hosted runner.'
             }
-            if (!(Select-String -Quiet -SimpleMatch -LiteralPath $appLog -Pattern 'pointer_trail_native_round_trip_verified')) {
+            if (!(Select-String -Quiet -SimpleMatch -LiteralPath $appLog -Pattern 'pointer_trail_native_timer_verified')) {
                 throw 'NEXORA did not prove native pointer trail recovery on the hosted runner.'
             }
             Write-Host 'Hosted native Dock check launched the installed Notepad window and closed its own process.'
-            Write-Host 'Hosted native mouse trail check applied the preview and restored the original Windows setting.'
+            Write-Host 'Hosted native mouse trail test waited for the ten-second timer and verified the original Windows setting.'
             $hostedSmokePassed = $true
         }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
@@ -228,6 +228,16 @@ public static class NexoraHostedPointerFixture
                 $pending = $true
                 if (![NexoraHostedPointerFixture]::Write(4) -or [NexoraHostedPointerFixture]::Read() -ne 4) {
                     throw 'Failed to seed a transient pending Windows mouse trail state.'
+                }
+                Invoke-CheckedProcess $exe '--qa-pointer-hosted-startup-recovery' 15
+                if ((Test-Path -LiteralPath $fixture) -or
+                    ![NexoraHostedPointerFixture]::Same($originalTrail,[NexoraHostedPointerFixture]::Read())) {
+                    throw 'A new NEXORA process did not recover the original Windows setting on startup.'
+                }
+                Write-Host 'Hosted new-process startup restored an interrupted pointer preview.'
+                [IO.File]::WriteAllText($fixture, ("v1:" + $originalTrail))
+                if (![NexoraHostedPointerFixture]::Write(4) -or [NexoraHostedPointerFixture]::Read() -ne 4) {
+                    throw 'Failed to seed the separate uninstall recovery fixture.'
                 }
             }
             Invoke-CheckedProcess $uninstall "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""
