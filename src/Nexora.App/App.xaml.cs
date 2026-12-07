@@ -72,7 +72,7 @@ public partial class App : Application
                 }
                 var timeout = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
                 timeout.Tick += (_, _) => { timeout.Stop(); log.Write("secondary_widget_qa_timed_out"); Stop(1); };
-                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
                 {
                     timeout.Stop();
                     try
@@ -83,7 +83,7 @@ public partial class App : Application
                             window.RunWidgetNotePrivacyQa();
                             window.RunFloatingClockQa();
                         }
-                        else window.RunSecondaryWidgetQa();
+                        else await window.RunSecondaryWidgetQa();
                         log.Write(layoutQa ? "layout_qa_passed" : "secondary_widget_qa_passed");
                         Stop(0);
                     }
