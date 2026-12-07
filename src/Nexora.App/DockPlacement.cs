@@ -27,11 +27,14 @@ internal static class DockPlacement
         if (screen is null) return false;
         var area = screen.WorkingArea;
         var dpi = VisualTreeHelper.GetDpi(dock);
-        int width = (int)Math.Ceiling(dock.Width * dpi.DpiScaleX);
-        int height = (int)Math.Ceiling(dock.Height * dpi.DpiScaleY);
-        var order = DockCatalog.Position(area.Left, area.Top, area.Right, area.Bottom, width, height, 12);
+        var fit = DockCatalog.FitPanel(area.Left, area.Top, area.Right, area.Bottom,
+            Scale(DockWindow.PreferredWidth, dpi.DpiScaleX), Scale(DockWindow.PreferredHeight, dpi.DpiScaleY),
+            Scale(DockWindow.MinimumViewportWidth, dpi.DpiScaleX), Scale(DockWindow.MinimumViewportHeight, dpi.DpiScaleY), 12);
+        if (fit is not { } p) return false;
         var hwnd = new WindowInteropHelper(dock).EnsureHandle();
         const uint NoZOrderOrActivation = 0x0014;
-        return order is { } p && SetWindowPos(hwnd, IntPtr.Zero, p.X, p.Y, width, height, NoZOrderOrActivation);
+        return SetWindowPos(hwnd, IntPtr.Zero, p.X, p.Y, p.Width, p.Height, NoZOrderOrActivation);
+
+        static int Scale(int value, double dpiScale) => (int)Math.Ceiling(value * dpiScale);
     }
 }
