@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        InitializeWidgets();
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
@@ -171,14 +172,19 @@ public partial class MainWindow : Window
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool widgets = ReferenceEquals(sender, WidgetsNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        WidgetsPage.Visibility = widgets ? Visibility.Visible : Visibility.Collapsed;
+        DiagnosticsPage.Visibility = !overview && !looks && !widgets ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : widgets ? "Виджеты" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : widgets ? "Первые локальные виджеты внутри NEXORA." :
+            "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : widgets ? WidgetsPage : DiagnosticsPage;
+        if (!overview && !looks && !widgets) ReadDiagnostics();
+        if (widgets) OpenWidgets();
+        UpdateClockTimer();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -381,6 +387,10 @@ public partial class MainWindow : Window
         DiagnosticsNav.IsChecked = true;
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
+        WidgetsNav.IsChecked = true;
+        if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
+            WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
+            throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
     }
