@@ -108,6 +108,7 @@
                                 <ComboBoxItem Tag="stream" Content="Стрим"/>
                                 <ComboBoxItem Tag="night" Content="Ночь"/>
                                 <ComboBoxItem Tag="music" Content="Музыка"/>
+                                <ComboBoxItem x:Name="ModeImportedOption" Tag="imported" Content="Из файла" Visibility="Collapsed"/>
                             </ComboBox>
                             <DockPanel>
                                 <Border x:Name="ModePreviewAccent" Width="18" Height="18" CornerRadius="5"
@@ -120,6 +121,10 @@
                             <WrapPanel Margin="0,10,0,4">
                                 <Button x:Name="ModeApply" Content="Применить профиль" Click="ApplySelectedMode" IsEnabled="False" Margin="0,0,8,5"/>
                                 <Button x:Name="ModeUndo" Content="Отменить последнее применение" Click="RestorePreviousMode" IsEnabled="False" Margin="0,0,0,5"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,4">
+                                <Button x:Name="ModeImport" Content="Открыть профиль…" Click="ImportModeProfile" IsEnabled="False" Margin="0,0,8,5"/>
+                                <Button x:Name="ModeExport" Content="Сохранить в файл…" Click="ExportModeProfile" IsEnabled="False" Margin="0,0,0,5"/>
                             </WrapPanel>
                             <TextBlock x:Name="ModeWriteStatusText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                                        AutomationProperties.LiveSetting="Polite"/>
