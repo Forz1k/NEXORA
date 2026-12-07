@@ -51,14 +51,59 @@ internal sealed partial class DockWindow : Window
         search.TextChanged += (_, _) => RenderResults();
         search.PreviewKeyDown += (_, e) =>
         {
+            if (Keyboard.Modifiers != ModifierKeys.None) return;
+            if (e.Key is Key.Down or Key.Up)
+            {
+                e.Handled = FocusResult(e.Key == Key.Up);
+                return;
+            }
             if (e.Key != Key.Enter) return;
-            var matches = results.Children.OfType<Button>().Where(b => b.IsEnabled).Take(2).ToArray();
+            var matches = EnabledResults().Take(2).ToArray();
             if (matches.Length != 1) return;
             e.Handled = true;
             Launch((string)matches[0].Tag);
         };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+                e.Handled = FocusSearch();
+            else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                CloseFromKeyboard();
+            }
+        };
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        System.Windows.Automation.AutomationProperties.SetHelpText(search, "Стрелка вниз: к результатам. Ctrl+F: вернуться к поиску.");
         RenderResults();
+    }
+
+    internal event EventHandler? ClosedWithEscape;
+
+    internal bool FocusSearch() => search.Focus();
+
+    private System.Collections.Generic.IEnumerable<Button> EnabledResults() =>
+        results.Children.OfType<Button>().Where(button => button.IsEnabled);
+
+    private bool FocusResult(bool last) =>
+        (last ? EnabledResults().LastOrDefault() : EnabledResults().FirstOrDefault())?.Focus() == true;
+
+    private void CloseFromKeyboard()
+    {
+        if (!IsActive) return;
+        Close();
+        ClosedWithEscape?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void ExerciseKeyboardFocus()
+    {
+        if (!IsActive || !search.IsKeyboardFocused)
+            throw new InvalidOperationException("Explicit focus did not reach Dock search.");
+        if (!FocusResult(last: false) || !EnabledResults().First().IsKeyboardFocused ||
+            !FocusSearch() || !FocusResult(last: true) || !EnabledResults().Last().IsKeyboardFocused ||
+            !FocusSearch() || !search.IsKeyboardFocused)
+            throw new InvalidOperationException("Dock could not focus available results and return to search.");
+        CloseFromKeyboard();
     }
 
     private void RenderResults()
