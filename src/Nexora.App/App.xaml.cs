@@ -22,6 +22,14 @@ public partial class App : Application
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        if (e.Args.Contains("--qa-dock-secondary"))
+        {
+            if (smoke || e.Args.Contains("--safe-mode") || dataIndex < 0 || dataIndex + 1 >= e.Args.Length ||
+                !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))
+            { Stop(2); return; }
+            StartDockSecondaryQa(e.Args[dataIndex + 1]);
+            return;
+        }
         if (dataIndex >= 0 && (!smoke || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1])))
         {
             Shutdown(2);
