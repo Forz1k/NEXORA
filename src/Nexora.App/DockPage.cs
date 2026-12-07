@@ -178,11 +178,16 @@ public partial class MainWindow
             throw new InvalidOperationException("The safe mode customizer exposed live controls or misplaced Settings.");
         WindowsSettingsLinks.VerifyButtonRouting();
         string? selected = null;
-        var panel = new DockWindow(id => id == "note", id => { selected = id; return true; });
+        int launchRequests = 0;
+        var panel = new DockWindow(id => id == "note", id => { selected = id; launchRequests++; return true; });
         try
         {
             panel.ExerciseSearch("note");
-            if (selected != "note") throw new InvalidOperationException("Dock click did not route to the selected catalog entry.");
+            if (selected != "note" || launchRequests != 1)
+                throw new InvalidOperationException("Dock click did not route to the selected catalog entry.");
+            panel.ExerciseEnterRepeat();
+            if (selected != "note" || launchRequests != 2)
+                throw new InvalidOperationException("Holding Enter requested more than one launch.");
         }
         finally { panel.Close(); }
     }
