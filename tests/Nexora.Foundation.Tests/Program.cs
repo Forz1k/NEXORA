@@ -2,6 +2,19 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Offline RGB palettes bound brightness and never confuse case with peripherals", _ =>
+    {
+        var keyboard = RgbPalettePreview.Get(RgbPreviewProfile.NorthernLights, RgbPreviewGroup.Peripherals, RgbPreviewZone.Keyboard, 50);
+        Check(keyboard.InGroup && keyboard.Color.Hex == "#397370", "keyboard swatch was scaled incorrectly");
+        var excluded = RgbPalettePreview.Get(RgbPreviewProfile.Sunset, RgbPreviewGroup.Peripherals, RgbPreviewZone.Case, 100);
+        Check(!excluded.InGroup && excluded.Color == default, "outside zone was included");
+        Check(RgbPalettePreview.Get(RgbPreviewProfile.Focus, RgbPreviewGroup.Case, RgbPreviewZone.Case, 1000).Color.Hex == "#D57643" &&
+            RgbPalettePreview.Get(RgbPreviewProfile.Frost, RgbPreviewGroup.All, RgbPreviewZone.Mouse, -5).Color == default &&
+            RgbPalettePreview.Get(RgbPreviewProfile.Blackout, RgbPreviewGroup.All, RgbPreviewZone.Keyboard, 100).Color == default,
+            "brightness and blackout limits were not enforced");
+        Check(!RgbPalettePreview.Get((RgbPreviewProfile)100, RgbPreviewGroup.All, RgbPreviewZone.Mouse, 100).InGroup,
+            "unknown palette defaulted to a live-looking color");
+    }),
     ("OpenRGB read-only count accepts bounded frames and rejects malformed ones", _ =>
     {
         var request = OpenRgbLocalProbe.CreateCountRequest();
