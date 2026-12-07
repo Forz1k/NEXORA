@@ -120,9 +120,11 @@ internal sealed class DesktopEffectSurface : IDisposable
             return;
         }
 
+        var work = monitor.WorkingArea;
+        if (IsDisplayed && !WithinWorkArea(work)) { Dispose(); return; }
+
         if (!IsDisplayed)
         {
-            var work = monitor.WorkingArea;
             const int margin = 20;
             int w = Math.Min(420, work.Width - margin * 2);
             int h = Math.Min(150, work.Height - margin * 2);
@@ -132,14 +134,17 @@ internal sealed class DesktopEffectSurface : IDisposable
 
             overlay.Show();
             if (evaluate() != DesktopEffectGateResult.Visible || !HasSafeStyle ||
-                !GetWindowRect(handle, out var actual) || actual.Left < work.Left || actual.Top < work.Top ||
-                actual.Right > work.Right || actual.Bottom > work.Bottom ||
-                Forms.Screen.FromHandle(handle).DeviceName != displayName)
+                !WithinWorkArea(work))
             { Dispose(); return; }
             motion.Restart();
         }
         visual.Update(3, motion.ElapsedMilliseconds, default, EffectsQuality.FromSelection(0));
     }
+
+    private bool WithinWorkArea(System.Drawing.Rectangle work) =>
+        GetWindowRect(handle, out var actual) && actual.Left >= work.Left && actual.Top >= work.Top &&
+            actual.Right <= work.Right && actual.Bottom <= work.Bottom &&
+            Forms.Screen.FromHandle(handle).DeviceName == displayName;
 
     public void Dispose()
     {
