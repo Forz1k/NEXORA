@@ -23,7 +23,7 @@ public partial class MainWindow
         bool shellWasForeground = false, windowWasVisible = false, hiddenWhenApplicationReturned = false;
         bool motionAllowed = System.Windows.SystemParameters.ClientAreaAnimation && !System.Windows.SystemParameters.HighContrast;
         bool sameShellProcess = false;
-        bool testedWithMotionFixture = false, respectedNativeMotionPreference = false;
+        bool testedWithMotionFixture = false, respectedNativeMotionPreference = false, applicationWasForeground = false;
         string foregroundKind = "not-tested";
         IntPtr own = new WindowInteropHelper(this).Handle;
         Activate();
@@ -74,11 +74,21 @@ public partial class MainWindow
                             TestGate() == DesktopEffectGateResult.Visible;
                         ((dynamic)shell).ToggleDesktop();
                         toggled = false;
+                        await Task.Delay(300);
+                        // Explorer need not restore the former foreground automatically.
+                        // Reactivate only this owned WPF window on the disposable hosted runner.
+                        if (WindowState == System.Windows.WindowState.Minimized)
+                            WindowState = System.Windows.WindowState.Normal;
+                        if (!IsVisible) Show();
+                        Activate();
                         for (int i = 0; i < 16; i++)
                         {
                             await Task.Delay(150);
-                            if (DesktopEffectSurface.GetForegroundWindow() == own && !layer.IsDisplayed)
-                            { hiddenWhenApplicationReturned = true; break; }
+                            if (DesktopEffectSurface.GetForegroundWindow() == own)
+                            {
+                                applicationWasForeground = true;
+                                if (!layer.IsDisplayed) { hiddenWhenApplicationReturned = true; break; }
+                            }
                         }
                         result = windowWasVisible && hiddenWhenApplicationReturned
                             ? testedWithMotionFixture ? "actual-hosted-focus-with-test-motion" : "native-hosted-desktop-transition-observed"
@@ -102,7 +112,8 @@ public partial class MainWindow
         JsonSerializer.Serialize(output, new
         {
             result, motionAllowed, shellWasForeground, sameShellProcess, foregroundKind,
-            respectedNativeMotionPreference, testedWithMotionFixture, windowWasVisible, hiddenWhenApplicationReturned,
+            respectedNativeMotionPreference, testedWithMotionFixture, windowWasVisible, applicationWasForeground,
+            hiddenWhenApplicationReturned,
             nativeHostedOnly = true, nativeWindows10ClientVerified = false
         });
     }
