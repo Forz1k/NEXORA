@@ -68,6 +68,27 @@ var tests = new (string Name, Action<string> Run)[]
         for (int i = 0; i < 50; i++) frame = EffectsParallax.Step(frame, default);
         Check(frame == default && EffectsParallax.Amplitude(0) < EffectsParallax.Amplitude(2), "depth or return to center failed");
     }),
+    ("Cursor glow ignores invalid points, bounds retention, fades and clears", _ =>
+    {
+        var trail = new EffectsCursorTrail();
+        Span<EffectsTrailGlow> samples = stackalloc EffectsTrailGlow[EffectsCursorTrail.Capacity];
+        trail.Add(-1, 1, 100, 100, 0);
+        trail.Add(double.NaN, 1, 100, 100, 0);
+        trail.Add(1, 1, double.PositiveInfinity, 100, 0);
+        Check(trail.CopyVisible(0, samples) == 0, "accepted invalid pointer input");
+        trail.Add(30, 50, 100, 100, 0);
+        trail.Add(60, 50, 100, 100, 1);
+        Check(trail.CopyVisible(210, samples) == 1 && samples[0] == new EffectsTrailGlow(0.3, 0.5, 0.25),
+            "sampling or fading was incorrect");
+        Check(trail.CopyVisible(420, samples) == 0, "expired point stayed visible");
+        for (int i = 1; i <= 20; i++) trail.Add(i, 50, 100, 100, i * 30);
+        Check(trail.CopyVisible(600, samples) == EffectsCursorTrail.Capacity && samples[^1] == new EffectsTrailGlow(0.2, 0.5, 1),
+            "trail storage or point ordering was not bounded");
+        Check(trail.CopyVisible(591, samples) == EffectsCursorTrail.Capacity - 1 &&
+            trail.CopyVisible(600, samples) == EffectsCursorTrail.Capacity, "a prior render discarded a new point");
+        trail.Clear();
+        Check(trail.CopyVisible(600, samples) == 0, "clear kept pointer points");
+    }),
     ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
     {
         var economy = EffectsQuality.FromSelection(0);
