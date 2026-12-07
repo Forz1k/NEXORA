@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Profiles and Smart Modes 0.7.0
+
+- Added bounded portable appearance profiles and a deterministic simulation of mode priorities.
+- Simulation does not observe Windows or apply settings; UI and transactional application are separate.
+
 ## Unreleased — Foundation 0.1.0
 - Prioritize Windows 10 22H2 x64 (19045); verify a clean client in addition to Windows Server CI. Add an unattended, hash-checked client smoke and baseline measurement script.
 - Added Windows desktop shell and live display topology, with overview, appearance and diagnostics sections.
