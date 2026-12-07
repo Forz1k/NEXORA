@@ -1,5 +1,7 @@
 # Changelog
 
+- Widgets: show total CPU activity beside RAM using local Windows counters, only while the widget page is visible. Unsupported or incomplete readings are not presented as zero.
+
 - Widgets: fixed English dates appearing in both clock surfaces of the Russian interface on English Windows.
 
 - Widgets: opened the clock in an optional separate, non-topmost WPF window on the current monitor without modifying Explorer or Windows settings. It closes if its monitor disappears.
