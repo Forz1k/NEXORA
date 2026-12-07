@@ -40,7 +40,7 @@ public partial class MainWindow
     private void ApplyWidgetSurface()
     {
         string mode = SystemParameters.HighContrast ? "standard" : widgetSurface;
-        foreach (var card in new[] { ClockCard, NoteCard, CalendarCard, MemoryCard })
+        foreach (var card in new[] { ClockCard, NoteCard, CalendarCard, MemoryCard, TimerCard })
         {
             card.ClearValue(Border.BackgroundProperty);
             card.ClearValue(Border.BorderBrushProperty);
