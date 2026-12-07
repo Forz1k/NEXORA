@@ -62,11 +62,11 @@ internal sealed class DesktopEffectSurface : IDisposable
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
-    internal static (bool Exact, bool SameProcess, string Kind) ReadShellForeground()
+    internal static (IntPtr Handle, bool Known, bool Exact, bool SameProcess, string Kind) ReadShellForeground()
     {
         var shell = GetShellWindow();
         var foreground = GetForegroundWindow();
-        if (foreground == IntPtr.Zero) return (false, false, "none");
+        if (foreground == IntPtr.Zero) return (foreground, false, false, false, "none");
         bool exact = shell != IntPtr.Zero && shell == foreground;
         uint owner = 0;
         if (shell != IntPtr.Zero) _ = GetWindowThreadProcessId(shell, out owner);
@@ -81,7 +81,7 @@ internal sealed class DesktopEffectSurface : IDisposable
             "CabinetWClass" => "file-explorer",
             _ => "other"
         };
-        return (exact, owner != 0 && owner == active, kind);
+        return (foreground, owner != 0 && active != 0, exact, owner != 0 && owner == active, kind);
     }
 
     internal static DesktopEffectGateResult ReadNativeGate(bool optedIn, string selectedDisplay) =>
