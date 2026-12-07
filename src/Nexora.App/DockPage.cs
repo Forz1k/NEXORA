@@ -110,6 +110,24 @@ public partial class MainWindow
         var hwnd = new WindowInteropHelper(panel).Handle;
         var foreground = DockPlacement.GetForegroundWindow();
         const int time = 10_000;
+
+        // A small synthetic work area inside the real screen: move only this test Dock.
+        var screenArea = Forms.Screen.FromHandle(hwnd).WorkingArea;
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(panel);
+        int compactWidth = (int)Math.Ceiling(340 * dpi.DpiScaleX) + 24;
+        int compactHeight = (int)Math.Ceiling(168 * dpi.DpiScaleY) + 24;
+        if (screenArea.Width < compactWidth || screenArea.Height < compactHeight)
+            throw new InvalidOperationException("The hosted display is too small for Dock work-area replay.");
+        var compactArea = new System.Drawing.Rectangle(screenArea.Left, screenArea.Top, compactWidth, compactHeight);
+        if (!DockPlacement.FitInWorkArea(panel, compactArea) ||
+            !DockPlacement.GetWindowRect(hwnd, out var compactBounds) ||
+            Math.Abs(compactBounds.Left - compactArea.Left - 12) > 1 ||
+            Math.Abs(compactBounds.Right - compactArea.Right + 12) > 1 ||
+            Math.Abs(compactBounds.Top - compactArea.Top - 12) > 1 ||
+            Math.Abs(compactBounds.Bottom - compactArea.Bottom + 12) > 1 ||
+            DockPlacement.GetForegroundWindow() != foreground ||
+            !DockPlacement.Fit(panel, display))
+            throw new InvalidOperationException("The compact Dock did not fit or changed foreground.");
         ApplyDockTopology(panel, () => false, time);
         ApplyDockTopology(panel, () => false, time + 350);
         if (!ReferenceEquals(dock, panel) || panel.IsVisible)
