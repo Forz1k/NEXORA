@@ -116,6 +116,22 @@ var tests = new (string Name, Action<string> Run)[]
             !DesktopEffectGate.ClientCoversMonitor(0, 0, 0, 0, 0, 0, 1920, 1080),
             "normal client area or empty rectangle was called fullscreen");
     }),
+    ("Desktop effect anchors keep their original topology and handle negative coordinates", _ =>
+    {
+        var main = new DesktopMonitorLayout("main", new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), true);
+        var left = new DesktopMonitorLayout("left", new(-1600, -120, 0, 780), new(-1600, -120, 0, 740), false);
+        var anchor = DesktopEffectDisplayAnchor.TryCreate("left", new[] { main, left }) ?? throw new Exception("no anchor");
+        Check(anchor.Selected == left && anchor.Matches(new[] { left, main }), "enumeration reorder moved the anchor");
+        Check(!anchor.Matches(new[] { main }) && !anchor.Matches(new[] { main, main }) &&
+            !anchor.Matches(new[] { main, left with { WorkArea = left.WorkArea with { Bottom = 728 } } }),
+            "missing, duplicate or resized work area kept the layer alive");
+        Check(DesktopEffectDisplayAnchor.TryCreate("new", new[] { main, left }) is null &&
+            DesktopEffectDisplayAnchor.TryCreate("left", new[] { main, left, left with { Name = "LEFT" } }) is null,
+            "fallback or ambiguous display was admitted");
+        Check(DesktopEffectDisplayAnchor.Placement(left.WorkArea) == new DesktopPixelRect(-440, 570, -20, 720) &&
+            DesktopEffectDisplayAnchor.Placement(new(0, 0, 219, 180)) is null,
+            "placement exceeded the intended work area or accepted a tiny display");
+    }),
     ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
     {
         var economy = EffectsQuality.FromSelection(0);
