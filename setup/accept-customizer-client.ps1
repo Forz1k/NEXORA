@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$InstallerPath,
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha256,
     [Parameter(Mandatory)][string]$ReportPath,
-    [switch]$IsolatedTestProfile
+    [switch]$IsolatedTestProfile,
+    [switch]$WatchPhysicalDisconnect
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -72,12 +73,21 @@ function Invoke-OwnedProcess([string]$Executable, [string]$Arguments, [int]$Seco
     } finally { $p.Dispose() }
 }
 
+function Wait-ObserverMarker([System.Diagnostics.Process]$Process,[string]$Path,[int]$Seconds) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path -LiteralPath $Path -PathType Leaf) -and !$Process.HasExited -and $clock.Elapsed.TotalSeconds -lt $Seconds) {
+        Start-Sleep -Milliseconds 150
+    }
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "No observer marker: $([IO.Path]::GetFileName($Path)). Disconnect was not accepted." }
+}
+
 Assert-CleanAccount
 $temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())
 Assert-LocalDirectory $temp
 $tag = [Guid]::NewGuid().ToString('N')
 $root = Join-Path $temp "NEXORA-DockCandidate-$tag"
 $qa = Join-Path $temp "NEXORA-dock-qa-$tag"
+$hotplug = Join-Path $temp "NEXORA-dock-hotplug-$tag"
 $install = Join-Path $root 'installed'
 $package = Join-Path $root 'package'
 $staged = Join-Path $package 'setup.exe'
@@ -88,7 +98,7 @@ $elevated = [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Secu
 $record = [ordered]@{
     result = 'incomplete'; platform = $os.Caption; build = $build; architecture = 'native AMD64'; elevated = $elevated
     sha256 = $ExpectedSha256.ToLowerInvariant(); checkedUtc = $start.ToUniversalTime().ToString('o')
-    defenderScan = $null; dock = $null; uninstall = $null
+    defenderScan = $null; dock = $null; hotplug = $null; uninstall = $null
     notCovered = @('real monitor detach','mixed DPI','real Explorer restart','actual external app or Settings launch','pointer preview')
 }
 New-Item -ItemType Directory -Path $package | Out-Null
@@ -140,6 +150,25 @@ try {
         throw 'Secondary-display proof is incomplete.'
     }
     $record.dock = $result
+    if ($WatchPhysicalDisconnect) {
+        $observer = Start-Process -FilePath $exe -ArgumentList "--qa-dock-client-hotplug-observer --data-dir `"$hotplug`"" -WindowStyle Hidden -PassThru
+        try {
+            Wait-ObserverMarker $observer (Join-Path $hotplug 'dock-hotplug-ready.txt') 15
+            Write-Host 'READY: only if agreed, unplug the second display cable. Do not disconnect or change the primary display.'
+            Wait-ObserverMarker $observer (Join-Path $hotplug 'dock-hotplug-detached.txt') 55
+            Write-Host 'OBSERVED: the second screen left and the Dock closed. Reconnect the second screen.'
+            if (!$observer.WaitForExit(45000) -or $observer.ExitCode -ne 0) { throw 'Native monitor reconnection was not confirmed.' }
+            $readout = Get-Content -LiteralPath (Join-Path $hotplug 'dock-hotplug-result.txt') -Raw
+            if ($readout -notmatch '^PASS: native secondary disconnected and reconnected; same primary geometry; Dock closed without reopening\.$') {
+                throw 'No exact native hotplug evidence.'
+            }
+            $record.hotplug = $readout
+            $record.notCovered = @($record.notCovered | Where-Object { $_ -ne 'real monitor detach' })
+        } finally {
+            if (!$observer.HasExited) { Stop-Process -InputObject $observer -Force }
+            $observer.Dispose()
+        }
+    }
 } finally {
     try {
         $uninstaller = Join-Path $install 'unins000.exe'
@@ -155,11 +184,14 @@ try {
         $hits = @(Get-WinEvent -FilterHashtable @{LogName=$defenderLog;Id=1116,1117,1118,1119;StartTime=$start} -ErrorAction SilentlyContinue |
             Where-Object { $_.ToXml().Contains($tag) })
         if ($hits.Count) { throw 'Defender reported a test match; retain only for incident review.' }
-        if ($record.dock -and $record.defenderScan) { $record.result = 'passed-nonactivating-subset' }
+        if ($record.dock -and $record.defenderScan -and (!$WatchPhysicalDisconnect -or $record.hotplug)) {
+            $record.result = if ($record.hotplug) { 'passed-secondary-with-native-hotplug' } else { 'passed-nonactivating-subset' }
+        }
     } finally {
         $resultFile = [IO.FileStream]::new($report,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         $writer = [IO.StreamWriter]::new($resultFile)
         try { $writer.Write(($record | ConvertTo-Json -Depth 4)) } finally { $writer.Dispose() }
         Write-Host "Owned fixture paths (inspect then remove separately): $root and $qa"
+        if ($WatchPhysicalDisconnect) { Write-Host "Owned observer path: $hotplug" }
     }
 }
