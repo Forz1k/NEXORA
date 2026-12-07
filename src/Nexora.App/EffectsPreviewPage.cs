@@ -139,6 +139,7 @@ public partial class MainWindow
         effectsClock.Reset();
         pointerTarget = pointerOffset = default;
         cursorTrail.Clear();
+        ResetPreviewAudio();
         atmosphere?.BeginAnimation(OpacityProperty, null);
     }
 
@@ -218,7 +219,7 @@ public partial class MainWindow
             ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
             : default;
         atmosphere.Update(preset, elapsed, pointerOffset, SceneQuality,
-            EffectRunning && CanAnimateEffects && EffectTrailToggle.IsChecked == true ? cursorTrail : null);
+            EffectRunning && CanAnimateEffects && EffectTrailToggle.IsChecked == true ? cursorTrail : null, StepPreviewAudio(elapsed));
         if (!rebuild) return;
         EffectSceneDescription.Text = preset switch
         {
