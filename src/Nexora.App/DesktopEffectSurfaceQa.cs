@@ -105,6 +105,23 @@ public partial class MainWindow
         if (sample.IsDisplayed || DesktopEffectSurface.GetForegroundWindow() != origin)
             throw new InvalidOperationException("A retired monitor surface reopened.");
 
+        var originalTopology = DesktopEffectSurface.CaptureDesktopLayout();
+        var changedTopology = originalTopology.Select(x => x.Name == display
+            ? x with { WorkArea = x.WorkArea with { Left = x.WorkArea.Left + 8 } } : x).ToArray();
+        bool layoutChanged = false;
+        using var anchored = new DesktopEffectSurface(display, () => DesktopEffectGateResult.Visible,
+            () => layoutChanged ? changedTopology : originalTopology);
+        anchored.Start();
+        if (!anchored.IsDisplayed || !anchored.HasSafeStyle)
+            throw new InvalidOperationException("The owned topology fixture was not safely visible.");
+        layoutChanged = true;
+        await Task.Delay(250);
+        if (anchored.IsDisplayed) throw new InvalidOperationException("An updated work area did not retire the layer.");
+        layoutChanged = false;
+        anchored.Apply();
+        if (anchored.IsDisplayed || DesktopEffectSurface.GetForegroundWindow() != origin)
+            throw new InvalidOperationException("The retired topology fixture reopened or stole focus.");
+
         using var file = new FileStream(Path.Combine(directory, "effects-desktop-layer.json"), FileMode.CreateNew);
         JsonSerializer.Serialize(file, new
         {
@@ -113,7 +130,8 @@ public partial class MainWindow
             autoHideOnFixture = true, retiresOnMonitorLossFixture = true,
             nativeDesktopVisibilityVerified = false, physicalMonitorLossVerified = false,
             nativeOwnedWindowCoverageVerified = true, hideAndRestoreOnOwnedProbe = true,
-            realFullscreenForegroundVerified = false, exclusiveDirect3DVerified = false
+            realFullscreenForegroundVerified = false, exclusiveDirect3DVerified = false,
+            retiresOnWorkAreaChangeFixture = true, requiresNewLayerAfterChange = true, physicalMixedDpiVerified = false
         });
     }
 }
