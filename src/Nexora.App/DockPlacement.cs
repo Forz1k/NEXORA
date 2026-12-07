@@ -25,7 +25,11 @@ internal static class DockPlacement
     {
         var screen = Forms.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == display);
         if (screen is null) return false;
-        var area = screen.WorkingArea;
+        return FitInWorkArea(dock, screen.WorkingArea);
+    }
+
+    internal static bool FitInWorkArea(DockWindow dock, System.Drawing.Rectangle area)
+    {
         var dpi = VisualTreeHelper.GetDpi(dock);
         var fit = DockCatalog.FitPanel(area.Left, area.Top, area.Right, area.Bottom,
             Scale(DockWindow.PreferredWidth, dpi.DpiScaleX), Scale(DockWindow.PreferredHeight, dpi.DpiScaleY),
