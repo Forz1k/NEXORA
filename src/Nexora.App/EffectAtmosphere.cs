@@ -5,7 +5,7 @@ using Nexora.Core;
 
 namespace Nexora.App;
 
-internal sealed class EffectAtmosphere : FrameworkElement
+internal sealed partial class EffectAtmosphere : FrameworkElement
 {
     private static readonly Brush[][] Palettes =
     [
@@ -18,7 +18,7 @@ internal sealed class EffectAtmosphere : FrameworkElement
 
     internal void Update(int preset, long milliseconds)
     {
-        palette = preset is 1 or 2 ? preset : 0;
+        palette = preset is >= 0 and <= 4 ? preset : 0;
         elapsed = milliseconds;
         InvalidateVisual();
     }
@@ -28,9 +28,16 @@ internal sealed class EffectAtmosphere : FrameworkElement
         base.OnRender(dc);
         double w = ActualWidth, h = ActualHeight;
         if (w <= 1 || h <= 1) return;
-        var brushes = Palettes[palette];
         // Clip the soft light fields and specks to the preview, never the desktop.
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), 11, 11));
+        if (palette >= 3)
+        {
+            if (palette == 3) DrawSnowScene(dc, w, h, elapsed);
+            else DrawGarlandScene(dc, w, h, elapsed);
+            dc.Pop();
+            return;
+        }
+        var brushes = Palettes[palette];
         double t = (Math.Max(0, elapsed) % 24_000) * (2 * Math.PI / 24_000);
         dc.DrawEllipse(brushes[0], null, new Point(w * (0.32 + 0.15 * Math.Sin(t)), h * (0.34 + 0.11 * Math.Cos(t))),
             w * 0.52, h * 0.75);
