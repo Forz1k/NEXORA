@@ -2,6 +2,38 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Workshop authenticates exact metadata and checks matching assets offline", _ =>
+    {
+        using var signer = System.Security.Cryptography.RSA.Create(2048);
+        using var other = System.Security.Cryptography.RSA.Create(2048);
+        byte[] key = signer.ExportSubjectPublicKeyInfo();
+        byte[] asset = [1, 2, 3];
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(asset));
+        byte[] Manifest(string path = "assets/sample.png", string minimum = "0.8.0") =>
+            System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                schema = 1, id = "qa-sample", title = "Sample", minimumApp = minimum,
+                assets = new[] { new { path, size = 3, sha256 = hash } }
+            }));
+        byte[] Sign(byte[] data) => signer.SignData(data, System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pss);
+        var original = Manifest();
+        var signature = Sign(original);
+        var verified = WorkshopTrust.Verify(original, signature, key, new(0, 8, 0));
+        Check(verified is { Verdict: WorkshopVerdict.Accepted, Metadata: { Id: "qa-sample" } } &&
+            WorkshopTrust.VerifyAsset(verified.Metadata.Assets[0], asset) &&
+            !WorkshopTrust.VerifyAsset(verified.Metadata.Assets[0], [1, 2, 4]), "asset identity was not checked");
+        Check(WorkshopTrust.Verify(original, signature, other.ExportSubjectPublicKeyInfo(), new(0, 8, 0)).Verdict == WorkshopVerdict.Untrusted &&
+            WorkshopTrust.Verify(Manifest(minimum: "0.8.1"), signature, key, new(0, 8, 0)).Verdict == WorkshopVerdict.Untrusted,
+            "a different key or altered manifest was accepted");
+        byte[] wrongPath = Manifest("assets/../sample.png");
+        byte[] future = Manifest(minimum: "0.9.0");
+        byte[] reserved = Manifest("assets/con.png");
+        Check(WorkshopTrust.Verify(wrongPath, Sign(wrongPath), key, new(0, 8, 0)).Verdict == WorkshopVerdict.InvalidMetadata &&
+            WorkshopTrust.Verify(reserved, Sign(reserved), key, new(0, 8, 0)).Verdict == WorkshopVerdict.InvalidMetadata &&
+            WorkshopTrust.Verify(future, Sign(future), key, new(0, 8, 0)).Verdict == WorkshopVerdict.Incompatible,
+            "unsafe path or incompatible version passed despite signing");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
