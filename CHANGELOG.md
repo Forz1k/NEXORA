@@ -1,5 +1,7 @@
 # Changelog
 
+- Widgets: fixed English dates appearing in both clock surfaces of the Russian interface on English Windows.
+
 - Widgets: opened the clock in an optional separate, non-topmost WPF window on the current monitor without modifying Explorer or Windows settings. It closes if its monitor disappears.
 
 - Widgets: added a local display-privacy toggle for notes. It clears the editor while hidden, does not save or delete the note, and retains unsaved text for the current session. This is not encryption.
