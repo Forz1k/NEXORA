@@ -278,13 +278,13 @@ try {
         if ((Get-FileHash -LiteralPath $video -Algorithm SHA256).Hash -ne $ExpectedMp4Sha256) {
             throw 'The original MP4 changed.'
         }
-        $home = Wait-Until 'overview tab' { Element $window 'HomeNav' }
-        $home.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Evidence 'PASS: native Windows decoder reported 320x180 and reached end; source bytes unchanged.'
+        Do-Invoke (Wait-Until 'back to overview button' { Element $window 'WallpaperBack' })
         Wait-Until 'temporary MP4 removed when leaving the library' {
             !(Test-Path -LiteralPath $cache) -or @(Get-ChildItem -LiteralPath $cache -File -Filter 'preview-*.mp4').Count -eq 0
         } 30 | Out-Null
         $videoVerified = $true
-        Evidence 'PASS: native Windows decoder reported 320x180 and reached end; source unchanged and preview copy removed.'
+        Evidence 'PASS: navigating back to Overview removed the temporary MP4 copy.'
     } else {
         Evidence 'SKIP: no verified synthetic H.264 fixture supplied; native MP4 decoding not tested.'
     }
