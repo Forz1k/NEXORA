@@ -25,6 +25,17 @@ var tests = new (string Name, Action<string> Run)[]
         catch (InvalidDataException) { refused = true; }
         Check(refused && File.ReadAllText(file) == "future-mode", "unknown preference was replaced");
     }),
+    ("System power labels distinguish charging, desktop and unavailable readings", _ =>
+    {
+        Check(WidgetPowerLabel.Format(1, 8, 63) == "63 % · заряжается", "charging status lost");
+        Check(WidgetPowerLabel.Format(0, 0, 45) == "45 % · без сети", "known battery without high/low flags lost");
+        Check(WidgetPowerLabel.Format(0, 4, 0) == "0 % · без сети", "valid zero percent was lost");
+        Check(WidgetPowerLabel.Format(1, 128, 100) == "От сети · батарея не обнаружена", "no battery claimed full battery");
+        Check(WidgetPowerLabel.Format(255, 255, 255) == WidgetPowerLabel.Unavailable, "unknown reported a charge");
+        Check(WidgetPowerLabel.Format(1, 255, 100) == "От сети · заряд неизвестен", "unknown flags manufactured a battery state");
+        Check(WidgetPowerLabel.Format(1, 0, 101) == "От сети · заряд неизвестен", "invalid charge sample accepted");
+        Check(WidgetPowerLabel.Format(0, 8, 12) == "12 % · без сети", "inconsistent sample claimed charging");
+    }),
     ("Disk available space uses binary units and honest unknown readings", _ =>
     {
         const long gib = 1024L * 1024 * 1024;
