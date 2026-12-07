@@ -14,12 +14,14 @@ public partial class MainWindow
     private static readonly Guid CalendarTileId = new("65af152a-f50b-4717-81bf-a66d1bc3c6ae");
     private static readonly Guid MemoryTileId = new("5e08f2dd-19a2-4c48-b83b-cf84330c8f19");
     private const double RowHeight = 84;
+    private static readonly Guid TimerTileId = new("94739e79-8563-4543-8684-e0f1c080755f");
     private static WidgetTile[] DefaultTiles() =>
     [
         new(ClockTileId, "clock", 0, 0, 6, 2),
         new(NoteTileId, "note", 0, 2, 12, 4, ""),
         new(CalendarTileId, "calendar", 0, 6, 12, 4),
-        new(MemoryTileId, "memory", 0, 10, 6, 2)
+        new(MemoryTileId, "memory", 0, 10, 6, 2),
+        new(TimerTileId, "timer", 6, 10, 6, 3)
     ];
     private WidgetBoard board = new(1, DefaultTiles());
     private WidgetBoard loadedBoard = new(1, []);
@@ -30,6 +32,7 @@ public partial class MainWindow
     {
         "clock" => ClockCard,
         "memory" => MemoryCard,
+        "timer" => TimerCard,
         "note" => NoteCard,
         "calendar" => CalendarCard,
         _ => throw new InvalidOperationException("Unknown widget.")
@@ -51,6 +54,7 @@ public partial class MainWindow
             TileGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(RowHeight) });
         while (TileGrid.RowDefinitions.Count > rows)
             TileGrid.RowDefinitions.RemoveAt(TileGrid.RowDefinitions.Count - 1);
+        TimerCard.Visibility = board.Tiles.Any(tile => tile.Id == TimerTileId) ? Visibility.Visible : Visibility.Collapsed;
         foreach (var tile in board.Tiles) Place(CardFor(tile), tile);
     }
 
@@ -170,6 +174,7 @@ public partial class MainWindow
             "memory" => t with { Column = 6, Row = 0, Width = 6, Height = 2 },
             "note" => t with { Column = 0, Row = 2, Width = 6, Height = 5 },
             "calendar" => t with { Column = 6, Row = 2, Width = 6, Height = 5 },
+            "timer" => t with { Column = 0, Row = 7, Width = 6, Height = 3 },
             _ => t
         }).ToArray();
         UseLayoutTemplate(template);
@@ -179,7 +184,8 @@ public partial class MainWindow
     {
         if (safeMode || readOnly || EditLayout.IsChecked != true || !EditLayout.IsEnabled) return;
         var before = board.Tiles.ToArray();
-        var next = WidgetLayout.ApplyTemplate(board, template);
+        var next = WidgetLayout.ApplyTemplate(board,
+            template.Where(item => board.Tiles.Any(tile => tile.Id == item.Id)).ToArray());
         if (before.SequenceEqual(next.Tiles)) return;
         if (SaveBoard(next, "Шаблон применён. Текст заметки не изменён."))
         {
