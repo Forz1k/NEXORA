@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha256,
     [Parameter(Mandatory)][string]$ReportPath,
     [switch]$IsolatedTestProfile,
-    [switch]$WatchPhysicalDisconnect
+    [switch]$WatchPhysicalDisconnect,
+    [switch]$SingleDisplaySanity
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -18,9 +19,13 @@ if ($os.ProductType -ne 1 -or ($build -ne 19045 -and $build -lt 22000) -or
     throw 'An interactive native x64 Windows 10 22H2 or Windows 11 client is required, not Server or emulation.'
 }
 Add-Type -AssemblyName System.Windows.Forms
+if ($SingleDisplaySanity -and $WatchPhysicalDisconnect) { throw 'Single-display sanity cannot be combined with physical disconnect.' }
+$screens = @([Windows.Forms.Screen]::AllScreens)
+$secondary = @($screens | Where-Object { !$_.Primary }).Count
 if ([Windows.Forms.SystemInformation]::TerminalServerSession -or
-    @([Windows.Forms.Screen]::AllScreens | Where-Object { !$_.Primary }).Count -ne 1) {
-    throw 'Exactly one secondary display and a local console are required.'
+    ($SingleDisplaySanity -and ($screens.Count -ne 1 -or $secondary -ne 0)) -or
+    (!$SingleDisplaySanity -and $secondary -ne 1)) {
+    throw 'A local console with the selected display configuration is required.'
 }
 
 function Assert-LocalDirectory([string]$Path) {
@@ -101,6 +106,7 @@ $record = [ordered]@{
     defenderScan = $null; dock = $null; hotplug = $null; uninstall = $null
     notCovered = @('real monitor detach','mixed DPI','real Explorer restart','actual external app or Settings launch','pointer preview')
 }
+if ($SingleDisplaySanity) { $record.notCovered += 'secondary-display placement' }
 New-Item -ItemType Directory -Path $package | Out-Null
 try {
     Copy-Item -LiteralPath $installer -Destination $staged
@@ -144,10 +150,13 @@ try {
     if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notmatch '^0\.4\.0(?:$|[+.-])') {
         throw 'Unexpected installed version.'
     }
-    Invoke-OwnedProcess $exe "--qa-dock-secondary --data-dir `"$qa`"" 20
+    $dockMode = if ($SingleDisplaySanity) { '--qa-dock-single-display' } else { '--qa-dock-secondary' }
+    $expectedDisplay = if ($SingleDisplaySanity) { 'only local display (single-display subset)' } else { 'secondary display' }
+    Invoke-OwnedProcess $exe "$dockMode --data-dir `"$qa`"" 20
     $result = Get-Content -LiteralPath (Join-Path $qa 'dock-result.txt') -Raw
-    if ($result -notmatch '^PASS: optional dock opened and closed.*Settings button routing verified without opening Windows Settings; foreground unchanged; external application not launched') {
-        throw 'Secondary-display proof is incomplete.'
+    if (!$result.StartsWith("PASS: optional dock opened and closed on $expectedDisplay;", [StringComparison]::Ordinal) -or
+        $result -notmatch 'Settings button routing verified without opening Windows Settings; foreground unchanged; external application not launched') {
+        throw 'Display-specific placement proof is incomplete.'
     }
     $record.dock = $result
     if ($WatchPhysicalDisconnect) {
@@ -185,7 +194,9 @@ try {
             Where-Object { $_.ToXml().Contains($tag) })
         if ($hits.Count) { throw 'Defender reported a test match; retain only for incident review.' }
         if ($record.dock -and $record.defenderScan -and (!$WatchPhysicalDisconnect -or $record.hotplug)) {
-            $record.result = if ($record.hotplug) { 'passed-secondary-with-native-hotplug' } else { 'passed-nonactivating-subset' }
+            $record.result = if ($record.hotplug) { 'passed-secondary-with-native-hotplug' }
+                elseif ($SingleDisplaySanity) { 'passed-single-display-subset' }
+                else { 'passed-nonactivating-subset' }
         }
     } finally {
         $resultFile = [IO.FileStream]::new($report,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
