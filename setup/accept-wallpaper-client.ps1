@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$SyntheticMp4Path,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedMp4Sha256,
+    [switch]$VerifyForegroundPolicy,
     [switch]$DisposableMachine
 )
 Set-StrictMode -Version Latest
@@ -55,6 +56,14 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class NexoraQaModal {
     private delegate bool EnumCallback(IntPtr hwnd, IntPtr param);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect bounds);
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    public static bool BoundsMatch(IntPtr hwnd, int x, int y, int width, int height) {
+        Rect bounds;
+        return GetWindowRect(hwnd, out bounds) && bounds.Left == x && bounds.Top == y &&
+            bounds.Right == x + width && bounds.Bottom == y + height;
+    }
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumCallback callback, IntPtr param);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
@@ -132,6 +141,7 @@ $uninstallLog = Join-Path $root 'uninstall.log'
 $wallRoot = Join-Path $profilePath 'wallpapers'
 $cache = Join-Path $profilePath 'mp4-preview-cache'
 $videoVerified = $false
+$foregroundPolicyVerified = $false
 $app = $null
 $journal = Join-Path $root 'checks.log'
 
@@ -161,6 +171,88 @@ function Run-Installer([string]$Path,[string]$Arguments) {
         if (!$process.WaitForExit(180000)) { Stop-Process -Id $process.Id -Force; throw 'Installer timed out.' }
         if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
     } finally { $process.Dispose() }
+}
+
+# A native foreground window must be proven independently of NEXORA's pause state.
+# Only this temporary child window is observed; no titles or content of other apps are collected.
+function Verify-GifForegroundPause($Window,[bool]$Fullscreen) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $appHandle = [IntPtr]$Window.Current.NativeWindowHandle
+    $screen = [System.Windows.Forms.Screen]::FromHandle($appHandle)
+    $bounds = $screen.Bounds
+    $tag = 'fullscreen'
+    # UTF-8 repository script remains ASCII-compatible with PowerShell 5.1.
+    $expectedReason = -join ([char[]]@(0x41f,0x43e,0x43b,0x43d,0x43e,0x44d,0x43a,0x440,0x430,0x43d,0x43d,0x43e,0x435,0x20,0x43e,0x43a,0x43d,0x43e))
+    if (!$Fullscreen) {
+        $area = $screen.WorkingArea
+        if ($area.Width -lt 320 -or $area.Height -lt 240) { throw 'VM desktop is too small for the ordinary focus fixture.' }
+        $bounds = [Drawing.Rectangle]::new(
+            ($area.Left + [int]($area.Width / 4)), ($area.Top + [int]($area.Height / 4)),
+            ([int]($area.Width / 2)), ([int]($area.Height / 2)))
+        $tag = 'ordinary'
+        $expectedReason = 'NEXORA '
+    }
+    $Window.SetFocus()
+    Wait-Until ('app owns foreground before ' + $tag) { [NexoraQaModal]::GetForegroundWindow() -eq $appHandle } 15 | Out-Null
+    Do-Invoke (Element $Window 'GifPlay')
+    Wait-Until ('GIF playing before ' + $tag) {
+        $pause = Element $Window 'GifPause'
+        $pause -and $pause.Current.IsEnabled
+    } 12 | Out-Null
+    Evidence ("START: {0} foreground fixture at x={1}, y={2}, width={3}, height={4}." -f
+        $tag,$bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height)
+
+    $fixtureCode = @'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$form = New-Object System.Windows.Forms.Form
+$form.AutoScaleMode = [Windows.Forms.AutoScaleMode]::None
+$form.FormBorderStyle = [Windows.Forms.FormBorderStyle]::None
+$form.StartPosition = [Windows.Forms.FormStartPosition]::Manual
+$form.Bounds = [Drawing.Rectangle]::new({0},{1},{2},{3})
+$form.BackColor = [Drawing.Color]::MidnightBlue
+$form.Text = 'NEXORA Synthetic Foreground Fixture'
+$form.ShowInTaskbar = $true
+$form.Add_Shown({{ $form.Activate() }})
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 45000
+$timer.Add_Tick({{ $form.Close() }})
+$timer.Start()
+try {{ [Windows.Forms.Application]::Run($form) }} finally {{ $timer.Dispose(); $form.Dispose() }}
+'@
+    $fixtureCode = $fixtureCode -f $bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($fixtureCode))
+    $fixture = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList "-NoProfile -NonInteractive -STA -WindowStyle Hidden -EncodedCommand $encoded" -PassThru
+    try {
+        $childHandle = Wait-Until ('observed exact ' + $tag + ' foreground HWND and bounds; activate the fixture in the VM if needed') {
+            $fixture.Refresh()
+            if ($fixture.HasExited) { throw 'The synthetic window process exited before foreground was established.' }
+            $handle = $fixture.MainWindowHandle
+            if ($handle -ne [IntPtr]::Zero -and [NexoraQaModal]::GetForegroundWindow() -eq $handle -and
+                [NexoraQaModal]::BoundsMatch($handle,$bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height)) { $handle }
+        } 25
+        Evidence ("OBSERVED: {0} synthetic process owns foreground with the expected bounds." -f $tag)
+        Wait-Until ('GIF paused with the distinct ' + $tag + ' reason') {
+            $pause = Element $Window 'GifPause'
+            $status = Element $Window 'MotionPolicyStatus'
+            [NexoraQaModal]::GetForegroundWindow() -eq $childHandle -and $pause -and
+                !$pause.Current.IsEnabled -and $status -and
+                $status.Current.Name.StartsWith($expectedReason,[StringComparison]::Ordinal)
+        } 8 | Out-Null
+    } finally {
+        if (!$fixture.HasExited) {
+            [void]$fixture.CloseMainWindow()
+            if (!$fixture.WaitForExit(3000)) { $fixture.Kill(); [void]$fixture.WaitForExit(3000) }
+        }
+        $fixture.Dispose()
+    }
+    $Window.SetFocus()
+    Wait-Until 'app regained foreground after closing the fixture' { [NexoraQaModal]::GetForegroundWindow() -eq $appHandle } 15 | Out-Null
+    Start-Sleep -Milliseconds 1200
+    $paused = Element $Window 'GifPause'
+    if ([NexoraQaModal]::GetForegroundWindow() -ne $appHandle -or !$paused -or $paused.Current.IsEnabled) {
+        throw 'Expected GIF to stay paused after genuine foreground recovery.'
+    }
+    Evidence ("PASS: {0} window paused the GIF with the expected reason; GIF did not resume when app regained focus." -f $tag)
 }
 
 # Invoke runs in a separate worker because a native open-file dialog can block the UIA provider.
@@ -252,6 +344,14 @@ try {
     } | Out-Null
     Evidence 'PASS: generated GIF was decoded through the real file picker and played/paused.'
 
+    if ($VerifyForegroundPolicy) {
+        Verify-GifForegroundPause $window $false
+        Verify-GifForegroundPause $window $true
+        $foregroundPolicyVerified = $true
+    } else {
+        Evidence 'SKIP: no foreground-policy request; fullscreen and ordinary focus transfer not tested by this run.'
+    }
+
     if ($video) {
         Open-Fixture $window $app.Id 'VideoChoose' $video
         Wait-Until 'verified MP4 copied and ready' {
@@ -304,5 +404,5 @@ try {
 Wait-Until 'clean application uninstall' {
     !(Test-Path -LiteralPath $exe) -and !(Test-Path -LiteralPath $reg) -and !(Test-Path -LiteralPath $shortcut)
 } 30 | Out-Null
-[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();nativeMp4Decoded=$videoVerified;checks=@(Get-Content -LiteralPath $journal)} |
+[ordered]@{status='interactive-wallpaper-preview-passed';build=$os.BuildNumber;artifactSha256=$ExpectedSha256.ToLowerInvariant();nativeMp4Decoded=$videoVerified;foregroundPolicyVerified=$foregroundPolicyVerified;checks=@(Get-Content -LiteralPath $journal)} |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'result.json') -Encoding UTF8
