@@ -24,6 +24,29 @@ internal sealed class WindowsSettingsLinks : WrapPanel
         }
     }
 
+    internal static bool RequestSystemPage(WindowsAppearanceLink target)
+    {
+        if (WindowsAppearanceLinks.Find(target.Id) != target) return false;
+        try
+        {
+            // Shell activation may not return a process when it delegates to an existing app.
+            using var request = Process.Start(new ProcessStartInfo(target.Uri) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException)
+        { return false; }
+    }
+
+    internal static bool RequestTaskbarFromButtonForHostedQa()
+    {
+        if (!DockProcessQa.IsHostedWindowsRunner) return false;
+        bool requested = false;
+        var control = new WindowsSettingsLinks(target => requested = RequestSystemPage(target));
+        control.Children.OfType<Button>().Single(button => Equals(button.Tag, "taskbar"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        return requested;
+    }
+
     internal static void VerifyButtonRouting()
     {
         WindowsAppearanceLink? captured = null;
@@ -56,13 +79,9 @@ public partial class MainWindow
 
     private void OpenWindowsAppearance(WindowsAppearanceLink target)
     {
-        if (safeMode || readOnly || WindowsAppearanceLinks.Find(target.Id) != target) return;
-        try
-        {
-            using var request = Process.Start(new ProcessStartInfo(target.Uri) { UseShellExecute = true });
-            WindowsSettingsStatus.Text = $"Передано в «Параметры»: {target.Title}.";
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException)
-        { WindowsSettingsStatus.Text = "Не удалось открыть этот раздел. Открой «Параметры» через меню «Пуск»."; }
+        if (safeMode || readOnly) return;
+        WindowsSettingsStatus.Text = WindowsSettingsLinks.RequestSystemPage(target)
+            ? $"Передано в «Параметры»: {target.Title}."
+            : "Не удалось открыть этот раздел. Открой «Параметры» через меню «Пуск».";
     }
 }
