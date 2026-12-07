@@ -23,6 +23,9 @@ public partial class App : Application
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
         bool restoreOnly = e.Args.Length == 1 && e.Args[0] == "--restore-pointer-preview";
+        bool hostedStartupRecoveryQa = e.Args.Length == 1 && e.Args[0] == "--qa-pointer-hosted-startup-recovery";
+        if (hostedStartupRecoveryQa && !DockProcessQa.IsHostedWindowsRunner)
+        { Stop(2); return; }
         bool liveDockQa = e.Args.Contains("--qa-dock-hosted-notepad");
         if (liveDockQa && (!smoke || !DockProcessQa.IsHostedWindowsRunner))
         { Stop(2); return; }
@@ -51,7 +54,7 @@ public partial class App : Application
             mutex = new Mutex(initiallyOwned: true, @"Local\NEXORA.Foundation.v1", out ownsMutex);
             if (!ownsMutex)
             {
-                if (restoreOnly) { Stop(3); return; }
+                if (restoreOnly || hostedStartupRecoveryQa) { Stop(3); return; }
                 if (!e.Args.Contains("--tray"))
                     MessageBox.Show("NEXORA уже открыта. Найди её значок в области уведомлений.", "NEXORA");
                 Shutdown();
@@ -66,6 +69,11 @@ public partial class App : Application
         {
             pointerRecovery = PointerTrailNative.Open(directory);
             var recovered = pointerRecovery.Restore();
+            if (hostedStartupRecoveryQa)
+            {
+                Stop(recovered == PointerTrailResult.Restored ? 0 : 3);
+                return;
+            }
             if (restoreOnly)
             {
                 Stop(recovered == PointerTrailResult.Unavailable ? 3 : 0);
@@ -93,8 +101,8 @@ public partial class App : Application
                             log.Write("dock_native_notepad_started");
                             await DockProcessQa.VerifyNotepadAsync(message => log.Write(message));
                             log.Write("dock_native_notepad_window_verified_and_closed");
-                            PointerTrailQa.VerifyHosted(directory);
-                            log.Write("pointer_trail_native_round_trip_verified");
+                            await PointerTrailQa.VerifyHostedAsync(directory);
+                            log.Write("pointer_trail_native_timer_verified");
                         }
                         log.Write("smoke_passed");
                         Stop(0);
