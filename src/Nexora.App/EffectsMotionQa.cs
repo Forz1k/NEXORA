@@ -21,7 +21,7 @@ public partial class MainWindow
             if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
                 throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
             EffectQualitySelection.SelectedIndex = 0;
-            if (EffectRunning || atmosphere.Quality.AtmosphereParticles != 18)
+            if (EffectRunning || atmosphere?.Quality.AtmosphereParticles != 18)
                 throw new InvalidOperationException("Economy mode did not reduce density or started itself.");
             var initial = effectsGradient ?? throw new InvalidOperationException("No gradient was rendered.");
             double offset = initial.GradientStops[1].Offset;
@@ -32,7 +32,7 @@ public partial class MainWindow
             long priorTime = effectsClock.ElapsedMilliseconds;
             EffectQualitySelection.SelectedIndex = 2;
             if (!EffectRunning || effectsTimer?.Interval != EffectsQuality.FromSelection(2).Interval ||
-                atmosphere.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
+                atmosphere?.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
                 effectsClock.ElapsedMilliseconds < priorTime)
                 throw new InvalidOperationException("Switching motion quality reset the animation or missed its update budget.");
             await Task.Delay(600);
