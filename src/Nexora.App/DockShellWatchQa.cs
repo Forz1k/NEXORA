@@ -108,7 +108,12 @@ public partial class MainWindow
             throw new InvalidOperationException("The launcher control stopped responding after Explorer restart.");
         DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ExerciseDockTopologyReplay();
+        if (!FocusDockSearch() || dock is not { } keyboardPanel)
+            throw new InvalidOperationException("Dock keyboard entry did not activate search.");
+        keyboardPanel.ExerciseKeyboardFocus();
+        if (dock is not null || !DockToggle.IsKeyboardFocused)
+            throw new InvalidOperationException("Closing the Dock with Escape did not return focus to its button.");
         WriteShellEvidence(Path.Combine(path, "result.txt"),
-            "PASS: same Dock window survived the desktop shell PID replacement and closed through its real button; topology replay hid, recovered and closed the panel without a screen switch.");
+            "PASS: same Dock window survived the desktop shell PID replacement and closed through its real button; topology replay hid, recovered and closed the panel without a screen switch; explicit keyboard entry focused search, moved through available results, and restored launcher focus on Escape.");
     }
 }
