@@ -209,6 +209,23 @@ try {
         installerSha256 = $sha
         signed = $false
     } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $artifacts 'build-info.json')
+
+    & (Join-Path $PSScriptRoot 'Test-NexoraArtifactFixtures.ps1')
+    $expectedSource = $commit
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}
+} finally {
+    Pop-Location
+    Stop-Transcript | Out-Null
+}
+ -or $env:GITHUB_SHA -cne $commit) {
+            throw 'Runner source SHA does not match the extracted Git commit.'
+        }
+        $expectedSource = $env:GITHUB_SHA
+    }
+    $evidence = & (Join-Path $PSScriptRoot 'Test-NexoraArtifact.ps1') -PackageDirectory $artifacts -ExpectedCommit $expectedSource -ExpectedVersion $version -CheckWindowsSignature
+    $evidence | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logs 'artifact-evidence.json')
+    Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {
     Pop-Location
     Stop-Transcript | Out-Null
