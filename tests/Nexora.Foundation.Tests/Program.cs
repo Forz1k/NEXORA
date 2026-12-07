@@ -131,6 +131,15 @@ var tests = new (string Name, Action<string> Run)[]
                 d.Length is > 0 and < 0.1 && d.Opacity is >= 0 and <= 0.46, "rain exceeded scene limits");
         }
     }),
+    ("Desktop effects fail closed unless exact desktop foreground and original monitor agree", _ =>
+    {
+        Check(DesktopEffectGate.Evaluate(true, true, 10, 10, true) == DesktopEffectGateResult.Visible, "desktop gate failed");
+        Check(DesktopEffectGate.Evaluate(true, true, 10, 11, true) == DesktopEffectGateResult.Hidden &&
+            DesktopEffectGate.Evaluate(false, true, 10, 10, true) == DesktopEffectGateResult.Hidden &&
+            DesktopEffectGate.Evaluate(true, false, 10, 10, true) == DesktopEffectGateResult.Hidden &&
+            DesktopEffectGate.Evaluate(true, true, 0, 0, true) == DesktopEffectGateResult.Hidden, "unsafe desktop gate allowed");
+        Check(DesktopEffectGate.Evaluate(true, true, 10, 10, false) == DesktopEffectGateResult.Retire, "lost monitor could migrate effect");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
