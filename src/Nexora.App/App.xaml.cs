@@ -21,13 +21,17 @@ public partial class App : Application
     {
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
-        bool secondaryQa = e.Args.Contains("--qa-widgets-secondary");
+        bool initialSecondaryQa = e.Args.Contains("--qa-widgets-secondary");
+        bool restartQa = e.Args.Contains("--qa-widgets-secondary-reopen");
+        bool secondaryQa = initialSecondaryQa || restartQa;
         bool layoutQa = e.Args.Contains("--qa-widget-layout");
         bool widgetQa = layoutQa || secondaryQa;
         bool isolated = smoke || widgetQa;
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
         if ((dataIndex >= 0 && (!isolated || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))) ||
-            (widgetQa && (smoke || (layoutQa && secondaryQa) || dataIndex < 0 || !IsNewSecondaryQaFolder(e.Args[dataIndex + 1]))))
+            (widgetQa && (smoke || (layoutQa && secondaryQa) || (initialSecondaryQa && restartQa) || dataIndex < 0 ||
+                !(restartQa ? MainWindow.IsPreparedWidgetRestartProfile(e.Args[dataIndex + 1])
+                    : IsNewSecondaryQaFolder(e.Args[dataIndex + 1])))))
         {
             Shutdown(2);
             return;
@@ -56,7 +60,8 @@ public partial class App : Application
         var store = new SettingsStore(directory);
         var log = new LocalLog(directory);
         var previous = store.Load();
-        log.Write(layoutQa ? "layout_qa_started" : secondaryQa ? "secondary_widget_qa_started" : smoke ? "smoke_started" : "app_started");
+        log.Write(layoutQa ? "layout_qa_started" : restartQa ? "secondary_widget_restart_qa_started" :
+            secondaryQa ? "secondary_widget_qa_started" : smoke ? "smoke_started" : "app_started");
         log.Write($"settings_{previous.Status}");
         try
         {
@@ -84,13 +89,15 @@ public partial class App : Application
                             window.RunFloatingClockQa();
                             window.RunWidgetTimerQa();
                         }
+                        else if (restartQa) window.RunSecondaryWidgetRestartQa();
                         else await window.RunSecondaryWidgetQa();
-                        log.Write(layoutQa ? "layout_qa_passed" : "secondary_widget_qa_passed");
+                        log.Write(layoutQa ? "layout_qa_passed" : restartQa ? "secondary_widget_restart_qa_passed" : "secondary_widget_qa_passed");
                         Stop(0);
                     }
                     catch (Exception ex)
                     {
-                        log.Write((layoutQa ? "layout_qa_failed_" : "secondary_widget_qa_failed_") + ex.GetType().Name);
+                        log.Write((layoutQa ? "layout_qa_failed_" : restartQa ? "secondary_widget_restart_qa_failed_" :
+                            "secondary_widget_qa_failed_") + ex.GetType().Name);
                         Stop(1);
                     }
                 }), DispatcherPriority.ApplicationIdle);
