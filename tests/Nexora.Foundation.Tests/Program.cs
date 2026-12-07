@@ -2,6 +2,17 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Winter backdrop scales within a pixel budget and keeps snow alpha smooth", _ =>
+    {
+        Check(WinterBackdropBudget.PixelSize(450, 218, 1.5, 1.5) == (675, 327) &&
+            WinterBackdropBudget.PixelSize(437.2, 218, 1.25, 1.25) == (547, 273), "DPI conversion lost pixel coverage");
+        Check(WinterBackdropBudget.PixelSize(1200, 800, 2, 2) is null &&
+            WinterBackdropBudget.PixelSize(1000, 1000, 2, 1) is null &&
+            WinterBackdropBudget.PixelSize(1, 1, double.NaN, 1) is null, "cache exceeded a safe bound");
+        Check(WinterBackdropBudget.OpacityIndex(-0.2) == 0 && WinterBackdropBudget.OpacityIndex(double.PositiveInfinity) == 0 &&
+            WinterBackdropBudget.OpacityIndex(1) == 63 && WinterBackdropBudget.OpacityIndex(0.75) == 47,
+            "snow opacity can escape its palette");
+    }),
     ("Effect preview never animates while hidden, minimized, restricted or reduced-motion", _ =>
     {
         Check(EffectsPreviewMotion.Allows(true, false, false, true, false, false, false), "healthy visible preview refused");
