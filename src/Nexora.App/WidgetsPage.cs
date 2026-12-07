@@ -27,6 +27,7 @@ public partial class MainWindow
             RenderSystemMemory();
             RenderSystemCpu();
             RenderSystemDisk();
+            RenderSystemPower();
             RenderWidgetTimer();
         };
         IsVisibleChanged += (_, _) => UpdateClockTimer();
@@ -39,6 +40,7 @@ public partial class MainWindow
         RenderClock();
         RenderSystemMemory(force: true);
         RenderSystemDisk(force: true);
+        RenderSystemPower(force: true);
         if (widgetNoteOpened) return;
         widgetNoteOpened = true;
         LoadWidgetSurface();
