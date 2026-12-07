@@ -183,6 +183,7 @@ try {
             }
             Write-Host 'Hosted native Dock check launched the installed Notepad window and closed its own process.'
             Write-Host 'Hosted native mouse trail test waited for the ten-second timer and verified the original Windows setting.'
+            & (Join-Path $PSScriptRoot 'verify-dock-shell-hosted.ps1') -NexoraExe $exe -LogDirectory $logs
             $hostedSmokePassed = $true
         }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
