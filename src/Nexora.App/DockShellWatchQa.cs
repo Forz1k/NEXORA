@@ -1,0 +1,109 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Nexora.Core;
+using Forms = System.Windows.Forms;
+
+namespace Nexora.App;
+
+public partial class App
+{
+    private void StartDockShellWatch(string supplied)
+    {
+        if (!DockProcessQa.IsHostedWindowsRunner)
+        { Stop(2); return; }
+        try
+        {
+            string target = Path.GetFullPath(supplied);
+            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+                Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? throw new InvalidOperationException()));
+            if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
+                !Path.GetFileName(target).StartsWith("NEXORA-shell-watch-", StringComparison.Ordinal) ||
+                File.Exists(target) || Directory.Exists(target))
+            { Stop(2); return; }
+            for (DirectoryInfo? part = new(temp); part is not null; part = part.Parent)
+                if ((part.Attributes & FileAttributes.ReparsePoint) != 0) { Stop(2); return; }
+            var store = new SettingsStore(target);
+            var log = new LocalLog(target);
+            var window = new MainWindow(store, log, store.Load(), false);
+            MainWindow = window;
+            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
+            {
+                try
+                {
+                    await window.ObserveDockShellRestart(target);
+                    Stop(0);
+                }
+                catch (Exception ex)
+                {
+                    log.Write("dock_shell_watch_failed_" + ex.GetType().Name);
+                    Stop(1);
+                }
+            }), DispatcherPriority.ApplicationIdle);
+            window.Show();
+        }
+        catch (Exception) { Stop(2); }
+    }
+}
+
+public partial class MainWindow
+{
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    private static uint CurrentShellOwner()
+    {
+        var shell = GetShellWindow();
+        return shell != IntPtr.Zero && GetWindowThreadProcessId(shell, out uint pid) != 0 ? pid : 0;
+    }
+
+    private static void WriteShellEvidence(string path, string value)
+    {
+        using var output = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
+        output.Write(value);
+    }
+
+    internal async Task ObserveDockShellRestart(string path)
+    {
+        uint original = CurrentShellOwner();
+        if (original == 0) throw new InvalidOperationException("No desktop Explorer is available.");
+        CustomizerNav.IsChecked = true;
+        DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var originalPanel = dock ?? throw new InvalidOperationException("Dock is not open.");
+        string? display = dockDisplay;
+        var originalWindow = new WindowInteropHelper(originalPanel).Handle;
+        if (originalWindow == IntPtr.Zero || !IsWindowVisible(originalWindow) || !originalPanel.IsFirstEntry("files"))
+            throw new InvalidOperationException("Dock is absent before restart.");
+
+        WriteShellEvidence(Path.Combine(path, "ready.txt"), original.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var clock = Stopwatch.StartNew();
+        uint replacement;
+        do
+        {
+            await Task.Delay(150);
+            replacement = CurrentShellOwner();
+        } while ((replacement == 0 || replacement == original) && clock.Elapsed < TimeSpan.FromSeconds(24));
+        if (replacement == 0 || replacement == original)
+            throw new InvalidOperationException("Explorer PID did not change.");
+
+        await Task.Delay(550);
+        if (!ReferenceEquals(dock, originalPanel) || new WindowInteropHelper(originalPanel).Handle != originalWindow ||
+            !IsWindowVisible(originalWindow) || !originalPanel.IsVisible ||
+            Forms.Screen.FromHandle(originalWindow).DeviceName != display ||
+            !originalPanel.IsFirstEntry("files"))
+            throw new InvalidOperationException("The same Dock did not survive the shell replacement.");
+        DockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (dock is not null || originalPanel.IsVisible)
+            throw new InvalidOperationException("The launcher control stopped responding after Explorer restart.");
+        WriteShellEvidence(Path.Combine(path, "result.txt"), "PASS: same Dock window survived the desktop shell PID replacement and closed through its real button.");
+    }
+}
