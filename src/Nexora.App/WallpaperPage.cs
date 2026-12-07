@@ -78,21 +78,25 @@ public partial class MainWindow
             DereferenceLinks = false
         };
         if (dialog.ShowDialog(this) != true) return;
+        string[] paths = dialog.FileNames;
+        if (paths.Length > MaxPngsPerImport)
+        {
+            WallpaperStatus.Text = $"Выбери не больше {MaxPngsPerImport} PNG за один раз. Библиотека не изменена.";
+            return;
+        }
         importInProgress = true;
         WallpaperImport.IsEnabled = false;
         WallpaperRemove.IsEnabled = false;
-        WallpaperStatus.Text = "Проверка изображения…";
+        WallpaperStatus.Text = "Проверка изображений…";
         try
         {
-            string[] paths = dialog.FileNames;
             var library = WallLibrary;
             var result = await Task.Run(() => ImportPngs(library, paths));
             if (result.Last is not null) ReloadWallpapers(result.Last);
-            if (result.Accepted == 0)
-                WallpaperStatus.Text = "Не удалось добавить PNG. Проверь файл и свободное место в библиотеке.";
-            else if (paths.Length > 1)
-                WallpaperStatus.Text = $"Принято файлов: {result.Accepted} из {paths.Length}. Изображений в библиотеке: {WallpaperList.Items.Count}.";
-            if (result.Accepted < paths.Length) log.Write("wallpaper_import_rejected");
+            WallpaperStatus.Text = result.Added == 0 && result.Duplicates == 0
+                ? "Не удалось добавить PNG. Проверь файлы и свободное место в библиотеке."
+                : $"Добавлено: {result.Added} · Уже в библиотеке: {result.Duplicates} · Не добавлено: {result.Rejected}.";
+            if (result.Rejected != 0) log.Write("wallpaper_import_rejected");
         }
         catch (Exception ex) when (IsWallpaperError(ex))
         {
@@ -107,25 +111,32 @@ public partial class MainWindow
         }
     }
 
-    private static (WallpaperEntry? Last, int Accepted) ImportPngs(WallpaperLibrary library, string[] paths)
+    private const int MaxPngsPerImport = 96;
+
+    private static (WallpaperEntry? Last, int Added, int Duplicates, int Rejected) ImportPngs(WallpaperLibrary library, string[] paths)
     {
+        if (paths.Length > MaxPngsPerImport)
+            throw new InvalidDataException("Too many PNGs selected for a single import.");
         WallpaperEntry? last = null;
-        int accepted = 0;
+        int added = 0, duplicates = 0, rejected = 0;
         foreach (string path in paths)
         {
             try
             {
                 var png = WallpaperLibrary.ReadPng(path);
                 _ = DecodeWallpaper(png);
-                last = library.Add(path, png);
-                accepted++;
+                var entry = library.Import(path, png);
+                last = entry.Entry;
+                if (entry.Added) added++;
+                else duplicates++;
             }
             catch (Exception ex) when (IsWallpaperError(ex))
             {
                 // A failed file must not discard earlier imports or skip later selections.
+                rejected++;
             }
         }
-        return (last, accepted);
+        return (last, added, duplicates, rejected);
     }
 
     private async void PreviewWallpaper(object sender, SelectionChangedEventArgs e)
@@ -444,9 +455,14 @@ public partial class MainWindow
             try
             {
                 File.WriteAllBytes(broken, [1, 2, 3]);
+                bool limitRejected = false;
+                try { _ = ImportPngs(library, Enumerable.Repeat(fixture, MaxPngsPerImport + 1).ToArray()); }
+                catch (InvalidDataException) { limitRejected = true; }
+                if (!limitRejected || library.List().Length != 0)
+                    throw new InvalidOperationException("The oversized batch touched the library.");
                 var result = ImportPngs(library, [fixture, broken, fixture]);
                 added = result.Last;
-                if (result.Accepted != 2 || added is null || library.List().Length != 1)
+                if (result.Added != 1 || result.Duplicates != 1 || result.Rejected != 1 || added is null || library.List().Length != 1)
                     throw new InvalidOperationException("Mixed import lost a valid selection or duplicated the PNG.");
             }
             finally { File.Delete(broken); }
