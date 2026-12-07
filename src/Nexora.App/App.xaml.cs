@@ -26,6 +26,11 @@ public partial class App : Application
             Stop(WindowsSettingsLinks.RequestPageFromButtonForHostedQa(e.Args[1]) ? 0 : 3);
             return;
         }
+        if (e.Args.Length == 2 && e.Args[0] == "--qa-dock-hosted-entry")
+        {
+            Stop(DockWindow.RequestBuiltInForHostedQa(e.Args[1]));
+            return;
+        }
         bool smoke = e.Args.Contains("--smoke-test");
         bool restoreOnly = e.Args.Length == 1 && e.Args[0] == "--restore-pointer-preview";
         bool hostedStartupRecoveryQa = e.Args.Length == 1 && e.Args[0] == "--qa-pointer-hosted-startup-recovery";
