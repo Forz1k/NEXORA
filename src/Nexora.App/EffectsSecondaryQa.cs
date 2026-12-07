@@ -12,7 +12,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartEffectsSecondaryQa(string supplied)
+    private void StartEffectsSecondaryQa(string supplied, bool loadProbe)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) || Forms.SystemInformation.TerminalServerSession)
         { Stop(2); return; }
@@ -41,7 +41,7 @@ public partial class App
             {
                 try
                 {
-                    await window.RunEffectsBenchmarkAsync(target, "windows-client-secondary-monitor", hosted: false);
+                    await window.RunEffectsBenchmarkAsync(target, "windows-client-secondary-monitor", hosted: false, longSample: loadProbe);
                     Stop(0);
                 }
                 catch (Exception ex) { log.Write("secondary_effects_failed_" + ex.GetType().Name); Stop(1); }
