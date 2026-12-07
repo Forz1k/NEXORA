@@ -14,7 +14,15 @@ $root = [Windows.Automation.AutomationElement]::RootElement
 $session = (Get-Process -Id $PID).SessionId
 $window = [Windows.Automation.PropertyCondition]::new(
     [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Window)
-$label = [Windows.Automation.AutomationElement]::NameProperty
+$calculatorRegistered = $false
+if ($Entry -eq 'calculator') {
+    $calculatorRegistered = @(Get-AppxPackage -Name Microsoft.WindowsCalculator | Where-Object {
+        $_.PackageFamilyName -ceq 'Microsoft.WindowsCalculator_8wekyb3d8bbwe'
+    }).Count -gt 0
+    if (!$calculatorRegistered -and !(Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) 'calc.exe') -PathType Leaf)) {
+        Write-Host 'Hosted Dock (calculator): no registered package and no legacy stub; testing the unavailable state.'
+    }
+}
 
 function Get-MatchingWindows {
     foreach ($candidate in $root.FindAll([Windows.Automation.TreeScope]::Children,$window)) {
@@ -26,7 +34,7 @@ function Get-MatchingWindows {
             $match = switch ($Entry) {
                 'files' { $owner.Name -eq 'explorer' -and $c.ClassName -eq 'CabinetWClass' }
                 'paint' { $owner.Name -eq 'mspaint' -or ($owner.Name -eq 'ApplicationFrameHost' -and $c.Name -match '\bPaint$') }
-                'calculator' { $owner.Name -in @('CalculatorApp','calc') -or ($owner.Name -eq 'ApplicationFrameHost' -and $c.Name -eq 'Calculator') }
+                'calculator' { $owner.Name -in @('CalculatorApp','Calculator') -or ($owner.Name -eq 'ApplicationFrameHost' -and $c.Name -eq 'Calculator') }
             }
             if ($match) { [pscustomobject]@{ Handle = $c.NativeWindowHandle; Element = $candidate } }
         } catch [Windows.Automation.ElementNotAvailableException] { }
@@ -42,6 +50,17 @@ $app = Start-Process -FilePath $NexoraExe -ArgumentList "--qa-dock-hosted-entry 
 if (!$app.WaitForExit(8000)) {
     Stop-Process -InputObject $app -Force
     throw "Hosted NEXORA did not return after selecting $Entry."
+}
+if ($Entry -eq 'calculator' -and !$calculatorRegistered) {
+    if ($app.ExitCode -ne 4) { throw 'Dock offered Calculator without its registered Microsoft package.' }
+    if (@(Get-MatchingWindows).Count -ne 0) { throw 'Dock opened a Calculator window without a registered package.' }
+    'PASS: Calculator unavailable without its registered Microsoft package; no launch attempted.' |
+        Set-Content -LiteralPath (Join-Path $LogDirectory 'dock-calculator-unavailable-result.txt') -Encoding UTF8
+    Write-Host 'Hosted Dock (calculator): verified unavailable state; the live window test requires a registered package.'
+    return
+}
+if ($Entry -eq 'calculator' -and $app.ExitCode -eq 4) {
+    throw 'Dock disabled Calculator despite the current user having its Microsoft package.'
 }
 if ($app.ExitCode -eq 4) {
     Write-Host "Hosted Dock ($Entry) SKIP: the fixed Windows executable is not present."
