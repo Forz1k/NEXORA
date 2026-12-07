@@ -167,7 +167,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -175,6 +175,7 @@ public partial class MainWindow : Window
         if (!ready) return;
         string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
             ReferenceEquals(sender, LooksNav) ? "appearance" :
+            ReferenceEquals(sender, WorkshopNav) ? "workshop" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
 
@@ -182,6 +183,7 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
+            ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
@@ -189,6 +191,7 @@ public partial class MainWindow : Window
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
         if (routeId == "diagnostics") ReadDiagnostics();
+        if (routeId == "workshop") RenderWorkshopOffline();
         active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.Page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -388,7 +391,12 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        WorkshopNav.IsChecked = true;
+        if (!WorkshopPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
+            throw new InvalidOperationException("Workshop did not occupy the registered integration route.");
+        VerifyWorkshopOfflineSmoke();
         DiagnosticsNav.IsChecked = true;
+        if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
