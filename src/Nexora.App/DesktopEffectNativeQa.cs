@@ -23,6 +23,7 @@ public partial class MainWindow
         bool shellWasForeground = false, windowWasVisible = false, hiddenWhenApplicationReturned = false;
         bool motionAllowed = System.Windows.SystemParameters.ClientAreaAnimation && !System.Windows.SystemParameters.HighContrast;
         bool sameShellProcess = false;
+        bool testedWithMotionFixture = false, respectedNativeMotionPreference = false;
         string foregroundKind = "not-tested";
         IntPtr own = new WindowInteropHelper(this).Handle;
         Activate();
@@ -54,16 +55,23 @@ public partial class MainWindow
                         if (foreground.Exact) { shellWasForeground = true; break; }
                     }
                     if (!shellWasForeground) result = "exact-desktop-foreground-not-observed";
-                    else if (!motionAllowed) result = "desktop-found-motion-disabled";
-                    else if (DesktopEffectSurface.ReadNativeGate(true, display) != DesktopEffectGateResult.Visible)
-                        result = "desktop-gate-changed-before-render";
                     else
                     {
-                        using var layer = new DesktopEffectSurface(display, () => DesktopEffectSurface.ReadNativeGate(true, display));
+                        var nativeDecision = DesktopEffectSurface.ReadNativeGate(true, display);
+                        respectedNativeMotionPreference = motionAllowed
+                            ? nativeDecision == DesktopEffectGateResult.Visible : nativeDecision == DesktopEffectGateResult.Hidden;
+                        if (!respectedNativeMotionPreference)
+                            throw new InvalidOperationException("Native desktop gate did not respect actual motion settings.");
+
+                        testedWithMotionFixture = !motionAllowed;
+                        DesktopEffectGateResult TestGate() => testedWithMotionFixture
+                            ? DesktopEffectSurface.ReadObservedNativeFocus(true, display, motionAllowed: true)
+                            : DesktopEffectSurface.ReadNativeGate(true, display);
+                        using var layer = new DesktopEffectSurface(display, TestGate);
                         layer.Start();
                         await Task.Delay(240);
-                        windowWasVisible = layer.IsDisplayed && layer.HasSafeStyle &&
-                            DesktopEffectSurface.ReadNativeGate(true, display) == DesktopEffectGateResult.Visible;
+                        windowWasVisible = layer.IsCompositedVisible && layer.HasSafeStyle &&
+                            TestGate() == DesktopEffectGateResult.Visible;
                         ((dynamic)shell).ToggleDesktop();
                         toggled = false;
                         for (int i = 0; i < 16; i++)
@@ -73,7 +81,8 @@ public partial class MainWindow
                             { hiddenWhenApplicationReturned = true; break; }
                         }
                         result = windowWasVisible && hiddenWhenApplicationReturned
-                            ? "native-hosted-desktop-transition-observed" : "native-hosted-layer-transition-incomplete";
+                            ? testedWithMotionFixture ? "actual-hosted-focus-with-test-motion" : "native-hosted-desktop-transition-observed"
+                            : "native-hosted-layer-transition-incomplete";
                     }
                 }
                 catch (COMException) { result = "shell-toggle-error"; }
@@ -93,7 +102,7 @@ public partial class MainWindow
         JsonSerializer.Serialize(output, new
         {
             result, motionAllowed, shellWasForeground, sameShellProcess, foregroundKind,
-            windowWasVisible, hiddenWhenApplicationReturned,
+            respectedNativeMotionPreference, testedWithMotionFixture, windowWasVisible, hiddenWhenApplicationReturned,
             nativeHostedOnly = true, nativeWindows10ClientVerified = false
         });
     }
