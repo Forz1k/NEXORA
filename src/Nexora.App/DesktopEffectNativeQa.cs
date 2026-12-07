@@ -22,7 +22,7 @@ public partial class MainWindow
         string result = "owned-window-not-foreground";
         bool shellWasForeground = false, windowWasVisible = false, hiddenWhenApplicationReturned = false;
         bool motionAllowed = System.Windows.SystemParameters.ClientAreaAnimation && !System.Windows.SystemParameters.HighContrast;
-        bool sameShellProcess = false;
+        bool sameShellProcess = false, shellPermittedMotion = false;
         bool testedWithMotionFixture = false, respectedNativeMotionPreference = false, applicationWasForeground = false;
         string foregroundKind = "not-tested";
         IntPtr own = new WindowInteropHelper(this).Handle;
@@ -57,11 +57,12 @@ public partial class MainWindow
                     if (!shellWasForeground) result = "exact-desktop-foreground-not-observed";
                     else
                     {
+                        shellPermittedMotion = DesktopEffectInterruption.ShellPermitsEffects();
                         var nativeDecision = DesktopEffectSurface.ReadNativeGate(true, display);
-                        respectedNativeMotionPreference = motionAllowed
+                        respectedNativeMotionPreference = motionAllowed && shellPermittedMotion
                             ? nativeDecision == DesktopEffectGateResult.Visible : nativeDecision == DesktopEffectGateResult.Hidden;
                         if (!respectedNativeMotionPreference)
-                            throw new InvalidOperationException("Native desktop gate did not respect actual motion settings.");
+                            throw new InvalidOperationException("Native desktop gate did not respect the motion and interruption settings.");
 
                         testedWithMotionFixture = !motionAllowed;
                         DesktopEffectGateResult TestGate() => testedWithMotionFixture
@@ -112,7 +113,7 @@ public partial class MainWindow
         JsonSerializer.Serialize(output, new
         {
             result, motionAllowed, shellWasForeground, sameShellProcess, foregroundKind,
-            respectedNativeMotionPreference, testedWithMotionFixture, windowWasVisible, applicationWasForeground,
+            respectedNativeMotionPreference, shellPermittedMotion, testedWithMotionFixture, windowWasVisible, applicationWasForeground,
             hiddenWhenApplicationReturned,
             nativeHostedOnly = true, nativeWindows10ClientVerified = false
         });
