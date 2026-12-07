@@ -63,8 +63,17 @@ public partial class MainWindow
         int height = (int)Math.Ceiling(EffectSurface.ActualHeight);
         if (width < 140 || height < 120 || width > 2400 || height > 800)
             throw new InvalidOperationException("No bounded effect surface to capture.");
+        var sample = new DrawingVisual();
+        using (var draw = sample.RenderOpen())
+            draw.DrawRectangle(new VisualBrush(EffectSurface) { Stretch = Stretch.Fill }, null, new Rect(0, 0, width, height));
         var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        image.Render(EffectSurface);
+        image.Render(sample);
+        foreach (int y in new[] { 4, height - 5 })
+        {
+            byte[] pixel = new byte[4];
+            image.CopyPixels(new Int32Rect(width / 2, y, 1, 1), pixel, 4, 0);
+            if (pixel[3] < 220) throw new InvalidOperationException("The Effects sample was clipped.");
+        }
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream = new FileStream(path, FileMode.CreateNew);
