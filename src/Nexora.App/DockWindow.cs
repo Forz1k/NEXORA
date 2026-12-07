@@ -21,7 +21,7 @@ internal sealed partial class DockWindow : Window
     internal DockWindow(Func<string, bool>? available = null, Func<string, bool>? launch = null,
         DockOrderStore? orderStore = null)
     {
-        this.available = available ?? (id => Resolve(id) is not null);
+        this.available = available ?? IsBuiltInAvailable;
         this.launch = launch ?? StartLocalApplication;
         Title = "Панель запуска NEXORA";
         Width = 480;
@@ -74,22 +74,33 @@ internal sealed partial class DockWindow : Window
 
     private void Launch(string id)
     {
-        if (DockCatalog.Find(id) is null || !available(id)) return;
+        if (DockCatalog.Find(id) is null) return;
+        if (!available(id))
+        {
+            RenderResults();
+            status.Text = "Приложение недоступно в этой установке Windows.";
+            return;
+        }
         status.Text = launch(id) ? "Открытие приложения…" : "Не удалось открыть приложение.";
     }
 
+    private static bool IsBuiltInAvailable(string id) => id == "calculator"
+        ? WindowsCalculator.IsRegistered()
+        : Resolve(id) is not null;
+
     internal static string? Resolve(string id)
     {
-        if (DockCatalog.Find(id) is not { } entry) return null;
+        if (DockCatalog.Find(id) is not { FileName: { } fileName } entry) return null;
         string folder = entry.InSystemDirectory ? Environment.SystemDirectory :
             Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         if (!Path.IsPathFullyQualified(folder) || folder.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-        string path = Path.Combine(folder, entry.FileName);
+        string path = Path.Combine(folder, fileName);
         return File.Exists(path) ? path : null;
     }
 
     private static bool StartLocalApplication(string id)
     {
+        if (id == "calculator") return WindowsCalculator.TryActivate();
         using var process = StartBuiltInProcess(id);
         return process is not null;
     }
@@ -113,14 +124,14 @@ internal sealed partial class DockWindow : Window
     {
         if (!DockProcessQa.IsHostedWindowsRunner || id is not ("files" or "paint" or "calculator") ||
             DockCatalog.Find(id) is not { } entry) return 2;
-        if (Resolve(id) is null) return 4;
         bool started = false;
         var panel = new DockWindow(launch: selected => started = StartLocalApplication(selected));
         try
         {
             panel.search.Text = entry.Title;
             var button = panel.results.Children.OfType<Button>().SingleOrDefault(item => Equals(item.Tag, id));
-            if (button is not { IsEnabled: true }) return 3;
+            if (button is null) return 3;
+            if (!button.IsEnabled) return 4;
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             return started ? 0 : 3;
         }
