@@ -96,6 +96,53 @@
                     </Border>
                 </StackPanel>
                 <StackPanel x:Name="RgbPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр палитры" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Условные зоны, не реальные устройства. Ничего не применяется."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <ComboBox x:Name="RgbPreviewPreset" SelectedIndex="0" MinWidth="155" Margin="0,0,8,6"
+                                          SelectionChanged="RgbPaletteChanged" AutomationProperties.Name="RGB-профиль">
+                                    <ComboBoxItem Content="Северное сияние"/>
+                                    <ComboBoxItem Content="Мороз"/>
+                                    <ComboBoxItem Content="Закат"/>
+                                    <ComboBoxItem Content="Тёплый фокус"/>
+                                    <ComboBoxItem Content="Без света"/>
+                                </ComboBox>
+                                <ComboBox x:Name="RgbPreviewGroupSelect" SelectedIndex="0" MinWidth="135" Margin="0,0,0,6"
+                                          SelectionChanged="RgbPaletteChanged" AutomationProperties.Name="Условная группа RGB">
+                                    <ComboBoxItem Content="Все зоны"/>
+                                    <ComboBoxItem Content="Периферия"/>
+                                    <ComboBoxItem Content="Корпус"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock x:Name="RgbBrightnessLabel" DockPanel.Dock="Right" MinWidth="44" TextAlignment="Right"/>
+                                <TextBlock DockPanel.Dock="Left" Text="Яркость" Margin="0,0,8,0"/>
+                                <Slider x:Name="RgbPreviewBrightness" Minimum="0" Maximum="100" Value="75"
+                                        SmallChange="5" LargeChange="10" AutomationProperties.Name="Яркость предпросмотра"
+                                        ValueChanged="RgbPaletteChanged" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="3">
+                                <StackPanel Margin="0,0,8,0">
+                                    <Border x:Name="RgbKeyboardSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Клавиатура" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbKeyboardText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <Border x:Name="RgbMouseSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Мышь" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbMouseText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <Border x:Name="RgbCaseSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Корпус" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbCaseText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Локальный OpenRGB" FontSize="18" FontWeight="SemiBold"/>
