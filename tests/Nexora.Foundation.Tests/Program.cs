@@ -2,6 +2,27 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Effect preview never animates while hidden, minimized, restricted or reduced-motion", _ =>
+    {
+        Check(EffectsPreviewMotion.Allows(true, false, false, true, false, false, false), "healthy visible preview refused");
+        Check(!EffectsPreviewMotion.Allows(false, false, false, true, false, false, false) &&
+            !EffectsPreviewMotion.Allows(true, true, false, true, false, false, false) &&
+            !EffectsPreviewMotion.Allows(true, false, true, true, false, false, false) &&
+            !EffectsPreviewMotion.Allows(true, false, false, false, false, false, false) &&
+            !EffectsPreviewMotion.Allows(true, false, false, true, true, false, false) &&
+            !EffectsPreviewMotion.Allows(true, false, false, true, false, true, false) &&
+            !EffectsPreviewMotion.Allows(true, false, false, true, false, false, true), "guard did not stop movement");
+    }),
+    ("Gradient motion is deterministic, bounded and loops without jumping", _ =>
+    {
+        int cycle = EffectsPreviewMotion.CycleMilliseconds;
+        Check(EffectsPreviewMotion.GradientCenter(0) == EffectsPreviewMotion.GradientCenter(-1) &&
+            EffectsPreviewMotion.GradientCenter(cycle) == EffectsPreviewMotion.GradientCenter(0), "loop reset changed the center");
+        Check(Math.Abs(EffectsPreviewMotion.GradientCenter(cycle / 4) - 0.66) < 0.0001 &&
+            Math.Abs(EffectsPreviewMotion.GradientCenter(3 * cycle / 4) - 0.34) < 0.0001 &&
+            EffectsPreviewMotion.GradientCenter(long.MaxValue) is > 0.33 and < 0.67 &&
+            EffectsPreviewMotion.FrameIntervalMilliseconds == 50, "gradient traveled outside its expected range");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
