@@ -181,6 +181,39 @@
                                 </ScrollViewer>
                             </DockPanel>
                         </Border>
+                        <Border x:Name="TimerCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Таймер — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Таймер — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+                                    <StackPanel>
+                                        <TextBlock Text="Таймер" FontSize="18" FontWeight="SemiBold"/>
+                                        <StackPanel x:Name="TimerControls" IsEnabled="False">
+                                            <TextBlock x:Name="TimerValue" Text="05:00" FontSize="30" Margin="0,3"/>
+                                            <TextBlock x:Name="TimerState" Text="Готов к запуску" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                                            <WrapPanel Margin="0,6,0,2">
+                                                <Button x:Name="TimerOneMinute" Content="1 мин" Tag="1" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="5 мин" Tag="5" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="10 мин" Tag="10" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="25 мин" Tag="25" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <WrapPanel>
+                                                <Button x:Name="TimerToggle" Content="Старт" Click="ToggleTimer" Margin="0,0,4,4"/>
+                                                <Button x:Name="TimerReset" Content="Сброс" Click="ResetTimer" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="Без звука. Отсчёт сбрасывается при выходе из NEXORA."
+                                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
                         <Border x:Name="NoteCard" Style="{StaticResource Card}" Margin="2" Padding="6">
                             <DockPanel>
                                 <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
