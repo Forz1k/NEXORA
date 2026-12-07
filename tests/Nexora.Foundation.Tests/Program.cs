@@ -2,6 +2,14 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Widget memory uses available physical bytes and rejects invalid snapshots", dir =>
+    {
+        const ulong gib = 1024UL * 1024 * 1024;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        Check(WidgetMemoryLabel.Format(16 * gib, 10 * gib, culture) == "6.0 / 16.0 ГиБ", "Incorrect physical-memory usage.");
+        Check(WidgetMemoryLabel.Format(0, 0) == WidgetMemoryLabel.Unavailable &&
+            WidgetMemoryLabel.Format(gib, 2 * gib) == WidgetMemoryLabel.Unavailable, "Invalid native counters must not display a reading.");
+    }),
     ("Widget board saves clock and private note independently of ordinary settings", dir =>
     {
         var card = new WidgetTile(Guid.NewGuid(), "note", 4, 2, 4, 3, "Local only\nLine two");
