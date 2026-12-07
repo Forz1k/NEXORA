@@ -35,6 +35,25 @@ var tests = new (string Name, Action<string> Run)[]
             Check(edge.X is >= 0 and <= 1 && edge.Y is >= 0 and <= 1 && edge.Radius is > 0 and < 2, "particle exceeded its viewport");
         }
     }),
+    ("Holiday snow wraps invisibly and garland never switches off", _ =>
+    {
+        Check(HolidayEffectsMotion.Snowflake(0, 0).Opacity == 0 &&
+            HolidayEffectsMotion.Snowflake(0, 34_999).Opacity < 0.01 &&
+            HolidayEffectsMotion.Snowflake(0, 35_000) == HolidayEffectsMotion.Snowflake(0, 0),
+            "snow popped on wrap");
+        for (int i = 0; i < HolidayEffectsMotion.SnowCount; i++)
+        {
+            var f = HolidayEffectsMotion.Snowflake(i, long.MaxValue);
+            Check(f.X is >= 0 and <= 1 && f.Y is >= 0 and < 1 &&
+                f.Opacity is >= 0 and <= 0.75, "snow exceeded its scene limits");
+        }
+        for (int i = 0; i < HolidayEffectsMotion.BulbCount; i++)
+        {
+            Check(HolidayEffectsMotion.GarlandGlow(i, 0) == HolidayEffectsMotion.GarlandGlow(i, 5_600), "garland loop jumped");
+            for (int ms = 0; ms < 5_600; ms += 73)
+                Check(HolidayEffectsMotion.GarlandGlow(i, ms) is >= 0.63 and <= 0.95, "garland flashed off or exceeded its range");
+        }
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
