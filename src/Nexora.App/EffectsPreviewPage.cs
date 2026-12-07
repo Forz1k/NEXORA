@@ -18,6 +18,7 @@ public partial class MainWindow
     private LinearGradientBrush? effectsGradient;
     private EffectAtmosphere? atmosphere;
     private bool hostedMotionProbe;
+    private bool hostedWinterReference;
     private Func<bool>? effectsNonactivatingGuard;
     private Action? effectsFrameMeasured;
     private EffectsOffset pointerTarget;
@@ -215,7 +216,9 @@ public partial class MainWindow
                 { EasingFunction = new SineEase(), FillBehavior = FillBehavior.Stop });
         long elapsed = effectsClock.ElapsedMilliseconds;
         // In the winter scene the sky is static. Snow and pointer/glow effects still animate.
-        effectsGradient.GradientStops[1].Offset = preset == 3 ? 0.5 : EffectsPreviewMotion.GradientCenter(elapsed);
+        bool reference = hostedMotionProbe && hostedWinterReference;
+        effectsGradient.GradientStops[1].Offset = preset == 3 && !reference ? 0.5 : EffectsPreviewMotion.GradientCenter(elapsed);
+        atmosphere.HostedWinterReference = reference;
         pointerOffset = EffectRunning && CanAnimateEffects
             ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
             : default;
