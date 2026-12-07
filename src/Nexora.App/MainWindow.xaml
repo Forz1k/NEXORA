@@ -20,11 +20,12 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="CustomizerNav" Content="Панель запуска" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
-                    <TextBlock Text="0.1.0" ToolTip="Локальный режим" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
+                    <TextBlock Text="0.4.0" ToolTip="Локальный режим" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Grid/>
             </DockPanel>
@@ -91,6 +92,19 @@
                             <CheckBox x:Name="StartupCheck" Content="Запускать NEXORA в трее при входе в Windows" IsEnabled="False"
                                       Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="CustomizerPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Отдельная панель запуска" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Открывай штатные приложения Windows через поиск или кнопки. Панель появляется на этом же экране и не заменяет панель задач."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                            <Button x:Name="DockToggle" Content="Открыть панель запуска" Style="{StaticResource Primary}" IsEnabled="False"
+                                    HorizontalAlignment="Left" Click="ToggleDock"/>
+                            <TextBlock x:Name="DockStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
