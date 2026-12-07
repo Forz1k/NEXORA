@@ -22,6 +22,12 @@ public partial class App : Application
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        bool effectsMotionProbe = e.Args.Contains("--qa-effects-motion");
+        if (effectsMotionProbe && (!smoke || e.Args.Length != 4 || dataIndex != 2 ||
+                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+                Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+                Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows"))
+        { Stop(2); return; }
         if (dataIndex >= 0 && (!smoke || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1])))
         {
             Shutdown(2);
@@ -55,15 +61,20 @@ public partial class App : Application
         log.Write($"settings_{previous.Status}");
         try
         {
-            var window = new MainWindow(store, log, previous, smoke || e.Args.Contains("--safe-mode"));
+            var window = new MainWindow(store, log, previous, (smoke && !effectsMotionProbe) || e.Args.Contains("--safe-mode"));
             MainWindow = window;
             if (smoke)
             {
-                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
                 {
                     try
                     {
-                        window.RunSmoke();
+                        if (effectsMotionProbe)
+                        {
+                            await window.RunEffectsMotionSmokeAsync(directory);
+                            log.Write("effects_motion_hosted_verified");
+                        }
+                        else window.RunSmoke();
                         log.Write("smoke_passed");
                         Stop(0);
                     }
