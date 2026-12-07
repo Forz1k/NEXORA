@@ -64,12 +64,18 @@ public sealed class SettingsStore(string directory)
         catch (JsonException) { return new(new(), SettingsStatus.Invalid); }
     }
 
-    public void Save(Preferences value)
+    public void Save(Preferences value) => SaveCore(value, expected: null);
+
+    public bool SaveIfUnchanged(Preferences expected, Preferences value) => SaveCore(value, expected);
+
+    private bool SaveCore(Preferences value, Preferences? expected)
     {
         if (!Preferences.IsValid(value)) throw new ArgumentException("Invalid preferences.", nameof(value));
         Directory.CreateDirectory(DirectoryPath);
         var existing = Read(FilePath);
-        if (existing.Status == SettingsStatus.NewerVersion || Read(BackupPath).Status == SettingsStatus.NewerVersion)
+        var backup = Read(BackupPath);
+        if (expected is not null && !CanSaveOver(existing, backup, expected)) return false;
+        if (existing.Status == SettingsStatus.NewerVersion || backup.Status == SettingsStatus.NewerVersion)
             throw new InvalidOperationException("Settings from a newer NEXORA version cannot be overwritten.");
         string pending = Path.Combine(DirectoryPath, $".settings-{Guid.NewGuid():N}.tmp");
         try
@@ -79,13 +85,20 @@ public sealed class SettingsStore(string directory)
                 JsonSerializer.Serialize(stream, value, Options);
                 stream.Flush(flushToDisk: true);
             }
+            if (expected is not null && (Read(FilePath) != existing || Read(BackupPath) != backup)) return false;
             if (existing.Status == SettingsStatus.Loaded) File.Replace(pending, FilePath, BackupPath);
             else if (existing.Status == SettingsStatus.Invalid)
                 File.Replace(pending, FilePath, FilePath + ".damaged");
             else File.Move(pending, FilePath);
+            return true;
         }
         finally { File.Delete(pending); }
     }
+
+    private static bool CanSaveOver(SettingsRead existing, SettingsRead backup, Preferences expected) =>
+        backup.Status != SettingsStatus.NewerVersion &&
+        (existing.Status == SettingsStatus.Loaded && existing.Value == expected ||
+         existing.Status == SettingsStatus.Default && backup.Status == SettingsStatus.Default && expected == new Preferences());
 }
 
 public sealed class LocalLog(string directory)
