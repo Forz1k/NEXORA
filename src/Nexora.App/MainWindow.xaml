@@ -102,7 +102,8 @@
                             <TextBlock Text="Выбери цветовую сцену и включи движение, если хочешь." Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
                             <TextBlock x:Name="EffectSceneDescription" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
                             <Border x:Name="EffectSurface" Height="218" CornerRadius="12" Margin="0,0,0,10"
-                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1" IsHitTestVisible="False"
+                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1"
+                                    MouseMove="EffectPointerMoved" MouseLeave="EffectPointerLeft"
                                     AutomationProperties.Name="Образец градиента"/>
                             <WrapPanel>
                                 <ComboBox x:Name="EffectPreset" SelectedIndex="0" MinWidth="142" Margin="0,0,8,6"
@@ -116,6 +117,9 @@
                                 <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
                                         Margin="0,0,0,6" Click="ToggleEffectsPreview"/>
                             </WrapPanel>
+                            <CheckBox x:Name="EffectPointerToggle" Content="Реакция на курсор внутри сцены" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectPointerPreferenceChanged" Unchecked="EffectPointerPreferenceChanged"
+                                      AutomationProperties.HelpText="Силуэты и лампочки остаются неподвижными; реагируют свет и частицы."/>
                             <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
                     </Border>
