@@ -1,6 +1,6 @@
 namespace Nexora.Core;
 
-public sealed record DockEntry(string Id, string Title, string FileName, bool InSystemDirectory, string SearchAlias);
+public sealed record DockEntry(string Id, string Title, string? FileName, bool InSystemDirectory, string SearchAlias);
 
 public static class DockCatalog
 {
@@ -9,7 +9,7 @@ public static class DockCatalog
         new("files", "Проводник", "explorer.exe", false, "explorer folders"),
         new("note", "Блокнот", "notepad.exe", true, "notepad text"),
         new("paint", "Paint", "mspaint.exe", true, "рисование рисунок"),
-        new("calculator", "Калькулятор", "calc.exe", true, "calculator calc")
+        new("calculator", "Калькулятор", null, false, "calculator calc")
     ];
 
     public static DockEntry? Find(string id) => Array.Find(Entries, entry => entry.Id == id);
