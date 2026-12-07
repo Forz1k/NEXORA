@@ -108,10 +108,12 @@ var tests = new (string Name, Action<string> Run)[]
         var library = new WallpaperLibrary(Path.Combine(dir, "library"));
         var image = WallpaperLibrary.ReadPng(source);
         Check(image.Width == 1 && image.Height == 1, "PNG dimensions were not read.");
-        var entry = library.Add(source, image);
-        Check(entry.Title == "Закат" && library.List().Length == 1, "Library list is incorrect.");
+        var first = library.Import(source, image);
+        var entry = first.Entry;
+        Check(first.Added && entry.Title == "Закат" && library.List().Length == 1, "Library list is incorrect.");
         Check(library.Read(entry).Bytes.SequenceEqual(bytes), "Stored copy changed.");
-        Check(library.Add("second name.png", image) == entry, "Duplicate bytes created another entry.");
+        var duplicate = library.Import("second name.png", image);
+        Check(!duplicate.Added && duplicate.Entry == entry && library.List().Length == 1, "Duplicate bytes created another entry.");
         library.Remove(entry);
         Check(library.List().Length == 0 && File.ReadAllBytes(source).SequenceEqual(bytes), "Removing a copy changed the source.");
     }),
