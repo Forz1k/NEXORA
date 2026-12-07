@@ -94,6 +94,15 @@ var tests = new (string Name, Action<string> Run)[]
         catch (InvalidDataException) { refused = true; }
         Check(refused && File.ReadAllText(file) == future, "future file was replaced");
     }),
+    ("Dock keyboard layout fallback preserves literal results and user order", _ =>
+    {
+        Check(DockCatalog.Search("c").Select(e => e.Id).SequenceEqual(["calculator"]),
+            "Literal English query mixed in fallback matches.");
+        string[] order = ["paint", "calculator", "files", "note"];
+        // The Russian letter 'ф' is on the English A key. Paint, Calculator, and Notepad match A.
+        Check(DockCatalog.Search("ф", order).Select(e => e.Id).SequenceEqual(["paint", "calculator", "note"]),
+            "Fallback ignored the saved result order.");
+    }),
     ("Launcher search is local and never interprets commands", _ =>
     {
         Check(DockCatalog.Search(",KJRYJN").Single().Id == "note", "Russian title typed on English keyboard.");
