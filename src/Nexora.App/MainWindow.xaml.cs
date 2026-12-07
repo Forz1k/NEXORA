@@ -179,6 +179,7 @@ public partial class MainWindow : Window
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
         RgbPage.Visibility = rgb ? Visibility.Visible : Visibility.Collapsed;
+        if (rgb) RenderRgbPalette();
         DiagnosticsPage.Visibility = !overview && !looks && !rgb ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : rgb ? "Подсветка" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
@@ -388,6 +389,7 @@ public partial class MainWindow : Window
         if (!RgbPage.IsVisible || RgbRefresh.IsEnabled || rgbRequest is not null ||
             !RgbStatus.Text.Contains("защищённом режиме", StringComparison.Ordinal))
             throw new InvalidOperationException("RGB read-only probe did not wait for explicit action.");
+        VerifyRgbPaletteSmoke();
         DiagnosticsNav.IsChecked = true;
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
