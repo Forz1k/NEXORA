@@ -177,7 +177,11 @@ try {
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $appLog -Pattern 'dock_native_notepad_window_verified_and_closed')) {
                 throw 'NEXORA did not verify the actual Notepad window on the hosted runner.'
             }
+            if (!(Select-String -Quiet -SimpleMatch -LiteralPath $appLog -Pattern 'pointer_trail_native_round_trip_verified')) {
+                throw 'NEXORA did not prove native pointer trail recovery on the hosted runner.'
+            }
             Write-Host 'Hosted native Dock check launched the installed Notepad window and closed its own process.'
+            Write-Host 'Hosted native mouse trail check applied the preview and restored the original Windows setting.'
         }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
         if (!(Test-Path -LiteralPath $screenshot -PathType Leaf)) { throw 'WPF smoke produced no screenshot.' }
