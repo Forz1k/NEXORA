@@ -12,6 +12,15 @@ public static class WallpaperPreviewLayout
         return new(left, top, right, bottom);
     }
 
+    /// <summary>Refuses missing, duplicate or uncorroborated wallpaper targets.</summary>
+    public static bool MatchesInteractiveDesktop(IReadOnlyCollection<PlaybackBounds> wallpaper, IReadOnlyCollection<PlaybackBounds> active)
+    {
+        if (wallpaper.Count == 0 || wallpaper.Count != active.Count ||
+            wallpaper.Any(s => !s.IsValid) || active.Any(s => !s.IsValid)) return false;
+        var wallpaperSet = wallpaper.ToHashSet();
+        return wallpaperSet.Count == wallpaper.Count && wallpaperSet.SetEquals(active);
+    }
+
     public static (double Width, double Height) FitFrame(int pixelWidth, int pixelHeight, double maxWidth, double maxHeight)
     {
         if (pixelWidth <= 0 || pixelHeight <= 0 || !double.IsFinite(maxWidth) || !double.IsFinite(maxHeight) ||
