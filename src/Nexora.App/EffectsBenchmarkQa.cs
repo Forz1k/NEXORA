@@ -60,7 +60,9 @@ public partial class MainWindow
                     "cycles are progress evidence, not CPU percent", "one timing sample per mode; no GPU or game test" }
             });
 
-            async Task Sample(string mode, int selection, bool animate)
+            if (hosted) await CompareHostedWinter();
+
+            async Task Sample(string mode, int selection, bool animate, int? secondsOverride = null)
             {
                 if (EffectRunning) EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 EffectQualitySelection.SelectedIndex = selection;
@@ -75,7 +77,7 @@ public partial class MainWindow
                 var clock = Stopwatch.StartNew();
                 previousUpdate = 0;
                 gaps = new List<double>();
-                await Task.Delay(TimeSpan.FromSeconds(windowSeconds));
+                await Task.Delay(TimeSpan.FromSeconds(secondsOverride ?? windowSeconds));
                 clock.Stop();
                 var endCounters = EffectsProcessCounters.Read();
                 var measuredGaps = gaps;
@@ -98,6 +100,7 @@ public partial class MainWindow
                 samples.Add(new
                 {
                     mode, updateLimit = limit, updates = count, seconds = Math.Round(seconds, 3),
+                    renderer = hostedWinterReference ? "reference" : "optimized",
                     updatesPerSecond = Math.Round(count / seconds, 2),
                     updateGapP95Milliseconds = max95,
                     winterBackdropRebuildsDuringSample = (atmosphere?.WinterBackdropBuilds ?? 0) - startBackdropBuilds,
@@ -107,9 +110,32 @@ public partial class MainWindow
                     workingSetMiBAtEnd = Math.Round(process.WorkingSet64 / (1024d * 1024d), 1)
                 });
             }
+
+            async Task CompareHostedWinter()
+            {
+                const int abSeconds = 4;
+                samples.Clear();
+                // ABBA within this installed process and same desktop, with warm-up for each phase.
+                foreach (bool reference in new[] { true, false, false, true })
+                {
+                    if (EffectRunning) EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    hostedWinterReference = reference;
+                    await Sample("smooth", 2, animate: true, secondsOverride: abSeconds);
+                }
+                hostedWinterReference = false;
+                using var comparison = new FileStream(Path.Combine(directory, "effects-winter-ab.json"), FileMode.CreateNew);
+                JsonSerializer.Serialize(comparison, new
+                {
+                    result = "hosted-winter-abba", scene = "winter-night", order = "reference,optimized,optimized,reference",
+                    sampleWindowSeconds = abSeconds, logicalProcessors = Environment.ProcessorCount,
+                    settings = "smooth 30; parallax, cursor glow and audio meter off",
+                    samples, nativeWindows10ClientVerified = false
+                });
+            }
         }
         finally
         {
+            hostedWinterReference = false;
             effectsFrameMeasured = null;
             StopEffects();
             hostedMotionProbe = false;
