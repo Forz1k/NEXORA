@@ -192,6 +192,9 @@ try {
             foreach ($appearanceRoute in @('taskbar','start','colors','background','pointer')) {
                 & (Join-Path $PSScriptRoot 'verify-settings-hosted.ps1') -NexoraExe $exe -LogDirectory $logs -Route $appearanceRoute
             }
+            foreach ($builtIn in @('files','paint','calculator')) {
+                & (Join-Path $PSScriptRoot 'verify-dock-apps-hosted.ps1') -NexoraExe $exe -LogDirectory $logs -Entry $builtIn
+            }
             $hostedSmokePassed = $true
         }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
