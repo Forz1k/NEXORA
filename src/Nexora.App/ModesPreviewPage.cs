@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Win32;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -9,6 +10,13 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private ModeProfileUndo? modeUndo;
+    private ModeProfile? importedMode;
+
+    private ModeProfile? SelectedMode()
+    {
+        string? selected = (ModePresetSelect.SelectedItem as ComboBoxItem)?.Tag as string;
+        return selected == "imported" ? importedMode : ModePresetCatalog.Find(selected);
+    }
     private void ModesPreviewChanged(object sender, RoutedEventArgs e)
     {
         if (ready && ModesPage.IsVisible) RenderModesPreview();
@@ -16,8 +24,7 @@ public partial class MainWindow
 
     private void RenderModesPreview()
     {
-        string? selected = (ModePresetSelect.SelectedItem as ComboBoxItem)?.Tag as string;
-        var preset = ModePresetCatalog.Find(selected);
+        var preset = SelectedMode();
         var next = preset?.PreviewOn(prefs);
         if (next is not null && preset is not null)
         {
@@ -38,6 +45,8 @@ public partial class MainWindow
         bool? fullscreen = ModeExampleFullscreen.IsChecked, battery = ModeExampleBattery.IsChecked;
         var simulated = ModePresetCatalog.Simulate(new(fullscreen, battery, new(hour, 0)));
         ModeExampleResult.Text = simulated?.Name ?? "Нет активного правила";
+        ModeImport.IsEnabled = !safeMode && !readOnly;
+        ModeExport.IsEnabled = !safeMode && !readOnly && preset is not null;
         ModeApply.IsEnabled = !safeMode && !readOnly && next is not null && next != prefs;
         ModeUndo.IsEnabled = !safeMode && !readOnly && modeUndo is not null && modeUndo.Applied == prefs;
         ModeExampleReason.Text = fullscreen == true ? "Полноэкранный режим · приоритет 90" :
@@ -45,10 +54,51 @@ public partial class MainWindow
             battery == true ? "Работа от батареи · приоритет 20" : "Ни одно из выбранных условий не сработало.";
     }
 
+    private void ImportModeProfile(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || readOnly || !ModesPage.IsVisible) return;
+        var dialog = new OpenFileDialog
+        {
+            Filter = "Профили NEXORA (*.json)|*.json", CheckFileExists = true, CheckPathExists = true,
+            Multiselect = false, Title = "Открыть профиль в предпросмотре"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        if (ModeProfileFiles.Import(dialog.FileName) is not { } profile)
+        {
+            ModeWriteStatusText.Text = "Не удалось открыть профиль. Нужен локальный JSON NEXORA до 4 КБ.";
+            return;
+        }
+        LoadModePreview(profile);
+        ModeWriteStatusText.Text = "Профиль открыт в предпросмотре. Настройки не изменены.";
+    }
+
+    private void LoadModePreview(ModeProfile profile)
+    {
+        importedMode = profile;
+        ModeImportedOption.Visibility = Visibility.Visible;
+        ModePresetSelect.SelectedItem = ModeImportedOption;
+        RenderModesPreview();
+    }
+
+    private void ExportModeProfile(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || readOnly || !ModesPage.IsVisible || SelectedMode() is not { } profile) return;
+        var dialog = new SaveFileDialog
+        {
+            Filter = "Профили NEXORA (*.json)|*.json", DefaultExt = ".json",
+            AddExtension = true, CheckPathExists = true, OverwritePrompt = false,
+            FileName = "nexora-profile.json", Title = "Сохранить новый файл профиля"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        ModeWriteStatusText.Text = ModeProfileFiles.ExportNew(dialog.FileName, profile)
+            ? "Новый файл профиля сохранён."
+            : "Файл не сохранён. Выбери новое имя в локальной папке.";
+    }
+
     private void ApplySelectedMode(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly || !ModesPage.IsVisible ||
-            ModePresetCatalog.Find((ModePresetSelect.SelectedItem as ComboBoxItem)?.Tag as string) is not { } profile)
+            SelectedMode() is not { } profile)
             return;
 
         var status = ModeProfileTransaction.Apply(profile, prefs, store.SaveIfUnchanged, out var undo);
@@ -98,7 +148,7 @@ public partial class MainWindow
     private void VerifyModesPreviewSmoke()
     {
         var before = prefs;
-        if (ModeApply.IsEnabled || ModeUndo.IsEnabled)
+        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled)
             throw new InvalidOperationException("Protected mode enabled profile writes.");
         ModePresetSelect.SelectedIndex = 3;
         ModeExampleFullscreen.IsChecked = false;
@@ -114,5 +164,8 @@ public partial class MainWindow
         ModeExampleHour.Value = 14;
         if (ModeExampleResult.Text != "Работа" || prefs != before)
             throw new InvalidOperationException("The battery example did not have its local effect only.");
+        LoadModePreview(new ModeProfile { Name = "Тест импорта", Theme = "Light", Accent = "#002288" });
+        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled)
+            throw new InvalidOperationException("The import preview changed preferences or bypassed protected mode.");
     }
 }
