@@ -37,7 +37,11 @@ public partial class MainWindow
         StateChanged += (_, _) => RefreshEffects();
         Activated += (_, _) => RefreshEffects();
         Deactivated += (_, _) => RefreshEffects();
-        Closed += (_, _) => StopEffects();
+        Closed += (_, _) =>
+        {
+            effectsScheduleTimer?.Stop();
+            StopEffects();
+        };
     }
 
     private void EffectPointerMoved(object sender, MouseEventArgs e)
@@ -127,7 +131,11 @@ public partial class MainWindow
     {
         if (!ready) return;
         if (!CanAnimateEffects) StopEffects();
-        if (!EffectsPage.IsVisible) return;
+        if (!EffectsPage.IsVisible)
+        {
+            RefreshEffectsSchedule();
+            return;
+        }
 
         if (SystemParameters.HighContrast)
         {
@@ -137,6 +145,7 @@ public partial class MainWindow
         }
         else PaintEffect(rebuild: true);
 
+        RefreshEffectsSchedule();
         RefreshEffectsStatus();
     }
 
