@@ -99,12 +99,19 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Локальный OpenRGB" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Проверка считывает только количество контроллеров. Цвета, режимы и профили не меняются."
+                            <TextBlock Text="Проверка показывает количество и имена контроллеров. Цвета, режимы и профили не меняются."
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,10"/>
                             <Button x:Name="RgbRefresh" Content="Проверить локальный OpenRGB" Click="CheckRgbControllers"
                                     HorizontalAlignment="Left" Margin="0,0,0,8"/>
                             <TextBlock x:Name="RgbStatus" Text="Не проверено. Подключение только по кнопке."
                                        TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                            <ItemsControl x:Name="RgbDevices" Margin="0,8,0,0" AutomationProperties.Name="RGB-контроллеры">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
                 </StackPanel>
