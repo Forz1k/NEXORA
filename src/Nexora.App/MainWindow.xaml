@@ -96,6 +96,8 @@
                     </Border>
                 </StackPanel>
                 <StackPanel x:Name="WidgetsPage" Visibility="Collapsed">
+                    <Button x:Name="FloatingClockToggle" Content="Открыть часы отдельно" Click="ToggleFloatingClock"
+                            HorizontalAlignment="Left" Margin="0,0,0,8"/>
                     <CheckBox x:Name="EditLayout" Content="Изменить раскладку" IsEnabled="False"
                               Margin="0,0,0,8" Checked="ToggleWidgetEditing" Unchecked="ToggleWidgetEditing"/>
                     <TextBlock x:Name="LayoutHelp" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,8"
