@@ -1,0 +1,73 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    internal async Task RunEffectsMotionSmokeAsync(string directory)
+    {
+        hostedMotionProbe = true;
+        try
+        {
+            Change(prefs with { ReduceMotion = false });
+            EffectsNav.IsChecked = true;
+            if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
+                throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
+            var initial = effectsGradient ?? throw new InvalidOperationException("No gradient was rendered.");
+            double offset = initial.GradientStops[1].Offset;
+            EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!EffectRunning) throw new InvalidOperationException("Hosted preview refused to start.");
+            await Task.Delay(600);
+            if (!EffectRunning || effectsGradient is null || Math.Abs(effectsGradient.GradientStops[1].Offset - offset) < 0.015)
+                throw new InvalidOperationException("The installed WPF scene did not move.");
+            CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
+
+            EffectPreset.SelectedIndex = 1;
+            await Task.Delay(500);
+            if (!EffectRunning || !EffectSceneDescription.Text.Contains("Аквамарин", StringComparison.Ordinal))
+                throw new InvalidOperationException("Palette did not change while playing.");
+            CaptureEffectSample(Path.Combine(directory, "effects-lagoon.png"));
+
+            EffectPreset.SelectedIndex = 2;
+            await Task.Delay(500);
+            CaptureEffectSample(Path.Combine(directory, "effects-ember.png"));
+
+            Change(prefs with { ReduceMotion = true });
+            if (EffectRunning || EffectToggle.IsEnabled) throw new InvalidOperationException("Reduce motion did not stop the running preview.");
+            Change(prefs with { ReduceMotion = false });
+            if (EffectRunning) throw new InvalidOperationException("Animations resumed without consent.");
+            EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!EffectRunning) throw new InvalidOperationException("Explicit restart failed.");
+            HomeNav.IsChecked = true;
+            if (EffectRunning) throw new InvalidOperationException("Leaving Effects kept a timer alive.");
+            EffectsNav.IsChecked = true;
+            if (EffectRunning) throw new InvalidOperationException("Returning to Effects restarted it.");
+        }
+        finally
+        {
+            StopEffects();
+            hostedMotionProbe = false;
+        }
+    }
+
+    private void CaptureEffectSample(string path)
+    {
+        EffectSurface.UpdateLayout();
+        int width = (int)Math.Ceiling(EffectSurface.ActualWidth);
+        int height = (int)Math.Ceiling(EffectSurface.ActualHeight);
+        if (width < 140 || height < 120 || width > 2400 || height > 800)
+            throw new InvalidOperationException("No bounded effect surface to capture.");
+        var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(EffectSurface);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = new FileStream(path, FileMode.CreateNew);
+        encoder.Save(stream);
+    }
+}
