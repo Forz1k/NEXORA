@@ -21,9 +21,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args.Length == 1 && e.Args[0] == "--qa-settings-hosted-taskbar")
+        if (e.Args.Length == 2 && e.Args[0] == "--qa-settings-hosted")
         {
-            Stop(WindowsSettingsLinks.RequestTaskbarFromButtonForHostedQa() ? 0 : 3);
+            Stop(WindowsSettingsLinks.RequestPageFromButtonForHostedQa(e.Args[1]) ? 0 : 3);
             return;
         }
         bool smoke = e.Args.Contains("--smoke-test");
