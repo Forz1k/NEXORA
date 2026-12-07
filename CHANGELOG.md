@@ -3,6 +3,7 @@
 ## Unreleased — RGB inventory 0.6.0
 
 - Added an opt-in local OpenRGB SDK connectivity and controller-count check.
+- Added an offline palette, brightness and group preview for simulated RGB zones.
 - No lighting changes, stored device data, service management, or remote connections.
 
 ## Unreleased — Foundation 0.1.0
