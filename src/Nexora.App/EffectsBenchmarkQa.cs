@@ -6,12 +6,13 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using Nexora.Core;
 
 namespace Nexora.App;
 
 public partial class MainWindow
 {
-    internal async Task RunEffectsBenchmarkAsync(string directory, string environment, bool hosted)
+    internal async Task RunEffectsBenchmarkAsync(string directory, string environment, bool hosted, bool longSample = false)
     {
         hostedMotionProbe = hosted;
         try
@@ -20,6 +21,9 @@ public partial class MainWindow
             EffectsNav.IsChecked = true;
             EffectPreset.SelectedIndex = 3;
             EffectPointerToggle.IsChecked = false;
+            EffectTrailToggle.IsChecked = false;
+            EffectAudioToggle.IsChecked = false;
+            int windowSeconds = longSample ? 25 : 10;
             if (EffectRunning || !CanAnimateEffects)
                 throw new InvalidOperationException("The selected environment does not permit a bounded preview.");
             using var process = Process.GetCurrentProcess();
@@ -47,9 +51,12 @@ public partial class MainWindow
                 environment,
                 windowsBuild = Environment.OSVersion.Version.Build,
                 scene = "winter-night",
+                sampleWindowSeconds = windowSeconds,
+                playbackMeterUsed = false,
                 logicalProcessors = Environment.ProcessorCount,
                 samples,
-                limits = new[] { "scene updates are not display FPS", "process CPU only; not GPU or DWM", "one ten-second sample per mode" }
+                limits = new[] { "scene updates are not display FPS", "process CPU only; not GPU or DWM",
+                    "cycles are progress evidence, not CPU percent", "one timing sample per mode; no GPU or game test" }
             });
 
             async Task Sample(string mode, int selection, bool animate)
@@ -61,13 +68,14 @@ public partial class MainWindow
                 if (!CanAnimateEffects || EffectRunning != animate)
                     throw new InvalidOperationException("The scene stopped or moved before the sample.");
                 process.Refresh();
-                var startCpu = process.TotalProcessorTime;
+                var startCounters = EffectsProcessCounters.Read();
                 int startUpdates = updates;
                 var clock = Stopwatch.StartNew();
                 previousUpdate = 0;
                 gaps = new List<double>();
-                await Task.Delay(TimeSpan.FromSeconds(10));
+                await Task.Delay(TimeSpan.FromSeconds(windowSeconds));
                 clock.Stop();
+                var endCounters = EffectsProcessCounters.Read();
                 var measuredGaps = gaps;
                 gaps = null;
                 process.Refresh();
@@ -78,8 +86,10 @@ public partial class MainWindow
                 int limit = animate ? SceneQuality.UpdateLimit : 0;
                 if (count < 0 || (!animate && count != 0) || (animate && (count == 0 || count > Math.Ceiling(seconds * limit) + 1)))
                     throw new InvalidOperationException("Scene update counter did not match its cap or pause.");
-                var cpu = process.TotalProcessorTime - startCpu;
-                double percentOneCore = cpu.TotalSeconds * 100 / seconds;
+                ulong? rawTicks = EffectsProcessCounters.Delta(startCounters.TimeTicks, endCounters.TimeTicks);
+                long? cpuTicks = rawTicks is ulong ticks && ticks <= long.MaxValue ? (long)ticks : null;
+                ulong? cycles = EffectsProcessCounters.Delta(startCounters.Cycles, endCounters.Cycles);
+                var cpu = EffectsCpuMeasurement.Evaluate(cpuTicks, cycles, seconds, Environment.ProcessorCount, count > 0);
                 measuredGaps.Sort();
                 double? max95 = measuredGaps.Count > 0
                     ? Math.Round(measuredGaps[(int)Math.Ceiling(measuredGaps.Count * 0.95) - 1], 2) : null;
@@ -88,9 +98,9 @@ public partial class MainWindow
                     mode, updateLimit = limit, updates = count, seconds = Math.Round(seconds, 3),
                     updatesPerSecond = Math.Round(count / seconds, 2),
                     updateGapP95Milliseconds = max95,
-                    cpuSampleZeroDuringMotion = animate && cpu == TimeSpan.Zero,
-                    processCpuPercentOneLogicalCore = Math.Round(percentOneCore, 2),
-                    processCpuPercentAllLogicalCores = Math.Round(percentOneCore / Environment.ProcessorCount, 2),
+                    cpuStatus = cpu.Status, processCpuTimeTicks = cpuTicks, processCycles = cycles,
+                    processCpuPercentOneLogicalCore = cpu.OneLogicalCorePercent,
+                    processCpuPercentAllLogicalCores = cpu.AllLogicalCoresPercent,
                     workingSetMiBAtEnd = Math.Round(process.WorkingSet64 / (1024d * 1024d), 1)
                 });
             }
