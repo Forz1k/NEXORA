@@ -137,6 +137,10 @@
                             <CheckBox x:Name="EffectTrailToggle" Content="Светящийся шлейф курсора" Margin="0,1,0,6"
                                       IsChecked="False" Checked="EffectTrailPreferenceChanged" Unchecked="EffectTrailPreferenceChanged"
                                       AutomationProperties.HelpText="Только внутри запущенной сцены. Координаты не записываются."/>
+                            <CheckBox x:Name="EffectAudioToggle" Content="Свечение в такт звуку" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectAudioPreferenceChanged" Unchecked="EffectAudioPreferenceChanged"
+                                      ToolTip="Только уровень звука на основном выходе Windows. Без микрофона и записи."
+                                      AutomationProperties.HelpText="Работает только в запущенной сцене. Если звук недоступен, свечение выключено."/>
                             <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
                     </Border>
