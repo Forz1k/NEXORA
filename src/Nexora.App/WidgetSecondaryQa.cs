@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Nexora.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -38,7 +40,7 @@ public partial class MainWindow
             area.Top + (area.Height - height) / 2, width, height, 0x0014) && OnSecondaryWithoutFocus(hwnd);
     }
 
-    internal void RunSecondaryWidgetQa()
+    internal async Task RunSecondaryWidgetQa()
     {
         var handle = new WindowInteropHelper(this).Handle;
         if (!OnSecondaryWithoutFocus(handle)) throw new InvalidOperationException("The secondary window moved or focus changed.");
@@ -47,6 +49,16 @@ public partial class MainWindow
             throw new InvalidOperationException("Widget page or clock did not open.");
         if (WidgetMemory.Text.Length == 0 || !WidgetMemory.Text.EndsWith(" ГиБ", StringComparison.Ordinal))
             throw new InvalidOperationException("Windows did not return valid physical memory counters.");
+        if (WidgetDate.Text != WidgetClockLabel.Format(DateTime.Now).Date)
+            throw new InvalidOperationException("The clock date did not match the Russian label.");
+        if (GetActiveProcessorGroupCount() == 1)
+        {
+            for (int i = 0; i < 30 && WidgetCpu.Text == CpuUnavailable; i++)
+                await Task.Delay(100);
+            if (!WidgetCpu.Text.EndsWith(" %", StringComparison.Ordinal) ||
+                !int.TryParse(WidgetCpu.Text[..^2], out int usage) || usage is < 0 or > 100)
+                throw new InvalidOperationException("The system CPU reading did not update.");
+        }
         // Use the actual layout event handlers without injecting input into the foreground app.
         RunWidgetLayoutQa();
         RunWidgetTemplateQa();
@@ -64,7 +76,7 @@ public partial class MainWindow
         if (!OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("Changing note visibility interfered with focus.");
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
-            "PASS: clock, physical memory, note save/reload, grid move/resize, layout templates/undo, local styles, privacy redaction/restore, independent clock and overlap guard; secondary bounds and original foreground verified.");
+            "PASS: Russian clock date, system CPU counters (single processor group), physical memory, note save/reload, grid move/resize, layout templates/undo, local styles, privacy redaction/restore, independent clock and overlap guard; secondary bounds and original foreground verified.");
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
