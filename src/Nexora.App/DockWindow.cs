@@ -109,6 +109,24 @@ internal sealed partial class DockWindow : Window
         { return null; }
     }
 
+    internal static int RequestBuiltInForHostedQa(string id)
+    {
+        if (!DockProcessQa.IsHostedWindowsRunner || id is not ("files" or "paint" or "calculator") ||
+            DockCatalog.Find(id) is not { } entry) return 2;
+        if (Resolve(id) is null) return 4;
+        bool started = false;
+        var panel = new DockWindow(launch: selected => started = StartLocalApplication(selected));
+        try
+        {
+            panel.search.Text = entry.Title;
+            var button = panel.results.Children.OfType<Button>().SingleOrDefault(item => Equals(item.Tag, id));
+            if (button is not { IsEnabled: true }) return 3;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return started ? 0 : 3;
+        }
+        finally { panel.Close(); }
+    }
+
     internal void ExerciseSearch(string allowedId)
     {
         search.Text = "notepad.exe /bogus";
