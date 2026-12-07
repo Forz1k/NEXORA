@@ -2,6 +2,11 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Clock labels follow the Russian widget UI even on English Windows", _ =>
+    {
+        var labels = WidgetClockLabel.Format(new DateTime(2026, 12, 7, 7, 4, 33));
+        Check(labels == ("07:04", "понедельник, 7 декабря"), "unexpected Russian clock labels");
+    }),
     ("Note privacy persists without touching the widget board and refuses corrupt files", dir =>
     {
         var store = new WidgetPrivacyStore(dir);
