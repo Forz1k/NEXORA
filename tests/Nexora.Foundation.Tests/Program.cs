@@ -89,6 +89,18 @@ var tests = new (string Name, Action<string> Run)[]
         trail.Clear();
         Check(trail.CopyVisible(600, samples) == 0, "clear kept pointer points");
     }),
+    ("Audio glow smooths bounded peaks and returns to silence", _ =>
+    {
+        Check(EffectsAudioEnvelope.Step(0, 0.019, 100) == 0 &&
+            EffectsAudioEnvelope.Step(double.NaN, double.PositiveInfinity, 100) == 0, "noise or invalid input caused glow");
+        var fast = EffectsAudioEnvelope.Step(0, 1, 200);
+        var split = EffectsAudioEnvelope.Step(EffectsAudioEnvelope.Step(0, 1, 125), 1, 75);
+        Check(fast is > 0.8 and < 1 && Math.Abs(split - fast) < 0.00001, "attack depended on frame pacing");
+        var silence = EffectsAudioEnvelope.Step(fast, -1, 100);
+        Check(silence is > 0.5 and < 0.8, "release did not ease");
+        for (int i = 0; i < 30; i++) silence = EffectsAudioEnvelope.Step(silence, 0, 80);
+        Check(silence == 0, "silence left visible glow");
+    }),
     ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
     {
         var economy = EffectsQuality.FromSelection(0);
