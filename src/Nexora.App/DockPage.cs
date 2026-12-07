@@ -3,6 +3,7 @@ using System.IO;
 using Nexora.Core;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
@@ -11,6 +12,8 @@ public partial class MainWindow
 {
     private DockWindow? dock;
     private string? dockDisplay;
+    private readonly DockDisplayRecovery dockRecovery = new();
+    private DispatcherTimer? dockRetry;
 
     private void ToggleDock(object sender, RoutedEventArgs e)
     {
@@ -26,9 +29,12 @@ public partial class MainWindow
         var panel = new DockWindow(orderStore: new DockOrderStore(Path.Combine(store.DirectoryPath, "dock")));
         dock = panel;
         dockDisplay = screen.DeviceName;
+        dockRecovery.Reset();
         panel.Closed += (_, _) =>
         {
             if (!ReferenceEquals(dock, panel)) return;
+            dockRetry?.Stop();
+            dockRecovery.Reset();
             dock = null;
             dockDisplay = null;
             DockToggle.Content = "Открыть панель запуска";
@@ -57,8 +63,73 @@ public partial class MainWindow
 
     private void RefreshDock()
     {
-        if (dock is { } panel && (dockDisplay is not { } display || !DockPlacement.Fit(panel, display)))
-            panel.Close();
+        if (dock is { } panel && dockDisplay is { } display)
+            ApplyDockTopology(panel, () => DockPlacement.Fit(panel, display), Environment.TickCount64);
+    }
+
+    private void ApplyDockTopology(DockWindow panel, Func<bool> fitChosenDisplay, long now)
+    {
+        if (!ReferenceEquals(dock, panel)) return;
+        bool fit = fitChosenDisplay();
+        if (fit && !panel.IsVisible)
+        {
+            panel.Show();
+            fit = fitChosenDisplay();
+        }
+        switch (dockRecovery.Observe(fit, now))
+        {
+            case DockDisplayAction.Keep:
+                dockRetry?.Stop();
+                return;
+            case DockDisplayAction.WaitHidden:
+                if (panel.IsVisible) panel.Hide();
+                RetryDockDisplay();
+                return;
+            default:
+                panel.Close();
+                DockStatus.Text = "Экран панели недоступен. Открой панель заново на нужном экране.";
+                return;
+        }
+    }
+
+    private void RetryDockDisplay()
+    {
+        if (dockRetry?.IsEnabled == true) return;
+        if (dockRetry is null)
+        {
+            dockRetry = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+            dockRetry.Tick += (_, _) => RefreshDock();
+        }
+        dockRetry.Start();
+    }
+
+    internal void ExerciseDockTopologyReplay()
+    {
+        var panel = dock ?? throw new InvalidOperationException("The Dock was not open for topology replay.");
+        string display = dockDisplay ?? throw new InvalidOperationException("No chosen display.");
+        var hwnd = new WindowInteropHelper(panel).Handle;
+        var foreground = DockPlacement.GetForegroundWindow();
+        const int time = 10_000;
+        ApplyDockTopology(panel, () => false, time);
+        ApplyDockTopology(panel, () => false, time + 350);
+        if (!ReferenceEquals(dock, panel) || panel.IsVisible)
+            throw new InvalidOperationException("A short display outage was not hidden safely.");
+
+        ApplyDockTopology(panel, () => DockPlacement.Fit(panel, display), time + 600);
+        if (!ReferenceEquals(dock, panel) || !panel.IsVisible || new WindowInteropHelper(panel).Handle != hwnd ||
+            Forms.Screen.FromHandle(hwnd).DeviceName != display)
+            throw new InvalidOperationException("The same Dock did not recover on the original display.");
+
+        ApplyDockTopology(panel, () => false, time + 800);
+        ApplyDockTopology(panel, () => false, time + 1_500);
+        if (!ReferenceEquals(dock, panel) || panel.IsVisible)
+            throw new InvalidOperationException("An earlier outage incorrectly shortened the later grace period.");
+        ApplyDockTopology(panel, () => false, time + 2_000);
+        if (dock is not null || panel.IsVisible || dockRetry?.IsEnabled == true || DockPlacement.GetForegroundWindow() != foreground)
+            throw new InvalidOperationException("An unavailable display did not close the panel safely.");
+        ApplyDockTopology(panel, () => true, time + 2_100);
+        if (dock is not null || panel.IsVisible)
+            throw new InvalidOperationException("Reconnection reopened the closed panel unexpectedly.");
     }
 
     internal void RunDockControlSmoke()
