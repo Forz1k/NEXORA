@@ -68,6 +68,22 @@ var tests = new (string Name, Action<string> Run)[]
         for (int i = 0; i < 50; i++) frame = EffectsParallax.Step(frame, default);
         Check(frame == default && EffectsParallax.Amplitude(0) < EffectsParallax.Amplitude(2), "depth or return to center failed");
     }),
+    ("Effect quality caps update rates and preserves bounded independent particle seeds", _ =>
+    {
+        var economy = EffectsQuality.FromSelection(0);
+        var balanced = EffectsQuality.FromSelection(1);
+        var smooth = EffectsQuality.FromSelection(2);
+        Check(economy.UpdateLimit == 15 && balanced.UpdateLimit == 20 && smooth.UpdateLimit == 30, "unexpected update limits");
+        Check(economy.Interval >= TimeSpan.FromSeconds(1d / 15) && smooth.Interval >= TimeSpan.FromSeconds(1d / 30),
+            "interval exceeded the configured ceiling");
+        Check(EffectsQuality.FromSelection(-1) == balanced && economy.Snowflakes == 27 && balanced.Snowflakes == 54 &&
+            economy.AtmosphereParticles < balanced.AtmosphereParticles && smooth.AtmosphereParticles == balanced.AtmosphereParticles,
+            "quality changed the intended density");
+        var seeds = Enumerable.Range(0, economy.Snowflakes)
+            .Select(i => EffectsQuality.SampleIndex(i, economy.Snowflakes, HolidayEffectsMotion.SnowCount)).ToArray();
+        Check(seeds.Distinct().Count() == economy.Snowflakes && seeds[0] == 0 &&
+            seeds[^1] >= 49 && seeds[^1] < HolidayEffectsMotion.SnowCount, "economy mode clustered or exceeded the seeds");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
