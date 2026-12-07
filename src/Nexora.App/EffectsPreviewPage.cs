@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Nexora.Core;
 
@@ -13,9 +14,11 @@ public partial class MainWindow
     private readonly Stopwatch effectsClock = new();
     private DispatcherTimer? effectsTimer;
     private LinearGradientBrush? effectsGradient;
+    private EffectAtmosphere? atmosphere;
+    private bool hostedMotionProbe;
 
     private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible,
-        WindowState == WindowState.Minimized, prefs.ReduceMotion, SystemParameters.ClientAreaAnimation,
+        WindowState == WindowState.Minimized, prefs.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);
 
     private bool EffectRunning => effectsTimer?.IsEnabled == true;
@@ -29,7 +32,7 @@ public partial class MainWindow
 
     private void EffectPresetChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ready && EffectsPage.IsVisible) PaintEffect(rebuild: true);
+        if (ready && EffectsPage.IsVisible) PaintEffect(rebuild: true, transition: EffectRunning && CanAnimateEffects);
     }
 
     private void ToggleEffectsPreview(object sender, RoutedEventArgs e)
@@ -61,6 +64,7 @@ public partial class MainWindow
     {
         effectsTimer?.Stop();
         effectsClock.Reset();
+        atmosphere?.BeginAnimation(OpacityProperty, null);
     }
 
     private void RefreshEffects()
@@ -72,6 +76,7 @@ public partial class MainWindow
         if (SystemParameters.HighContrast)
         {
             effectsGradient = null;
+            EffectSurface.Child = null;
             EffectSurface.SetResourceReference(Border.BackgroundProperty, SystemColors.WindowBrushKey);
         }
         else PaintEffect(rebuild: true);
@@ -84,11 +89,13 @@ public partial class MainWindow
             "Предпросмотр остановлен. Сам не запустится.";
     }
 
-    private void PaintEffect(bool rebuild)
+    private void PaintEffect(bool rebuild, bool transition = false)
     {
         if (SystemParameters.HighContrast || !EffectsPage.IsVisible) return;
+        int preset = EffectPreset.SelectedIndex;
         if (rebuild || effectsGradient is null)
         {
+            var previous = effectsGradient;
             (Color left, Color middle, Color right) = EffectPreset.SelectedIndex switch
             {
                 1 => (C("#062635"), C("#087F83"), C("#87DACC")),
@@ -101,7 +108,29 @@ public partial class MainWindow
                 GradientStops = [new GradientStop(left, 0), new GradientStop(middle, 0.5), new GradientStop(right, 1)]
             };
             EffectSurface.Background = effectsGradient;
+            if (transition && previous is not null)
+            {
+                for (int i = 0; i < effectsGradient.GradientStops.Count; i++)
+                {
+                    var stop = effectsGradient.GradientStops[i];
+                    stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(previous.GradientStops[i].Color, stop.Color,
+                        TimeSpan.FromMilliseconds(380)) { EasingFunction = new SineEase() { EasingMode = EasingMode.EaseInOut }, FillBehavior = FillBehavior.Stop });
+                }
+            }
         }
-        effectsGradient.GradientStops[1].Offset = EffectsPreviewMotion.GradientCenter(effectsClock.ElapsedMilliseconds);
+        atmosphere ??= new EffectAtmosphere { IsHitTestVisible = false };
+        if (!ReferenceEquals(EffectSurface.Child, atmosphere)) EffectSurface.Child = atmosphere;
+        if (transition)
+            atmosphere.BeginAnimation(OpacityProperty, new DoubleAnimation(0.52, 1, TimeSpan.FromMilliseconds(380))
+                { EasingFunction = new SineEase(), FillBehavior = FillBehavior.Stop });
+        long elapsed = effectsClock.ElapsedMilliseconds;
+        effectsGradient.GradientStops[1].Offset = EffectsPreviewMotion.GradientCenter(elapsed);
+        atmosphere.Update(preset, elapsed);
+        EffectSceneDescription.Text = preset switch
+        {
+            1 => "Аквамарин · блики воды и лёгкая дымка",
+            2 => "Медь · тёплое свечение и искры",
+            _ => "Индиго · розовый отблеск и звёздная пыль"
+        };
     }
 }
