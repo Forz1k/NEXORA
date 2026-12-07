@@ -49,6 +49,9 @@ public partial class MainWindow
             throw new InvalidOperationException("Widget page or clock did not open.");
         if (WidgetMemory.Text.Length == 0 || !WidgetMemory.Text.EndsWith(" ГиБ", StringComparison.Ordinal))
             throw new InvalidOperationException("Windows did not return valid physical memory counters.");
+        if (!WidgetDisk.Text.EndsWith(" ГиБ", StringComparison.Ordinal) ||
+            !WidgetDisk.Text.Contains(" / ", StringComparison.Ordinal))
+            throw new InvalidOperationException("Windows did not return valid system volume space.");
         if (WidgetDate.Text != WidgetClockLabel.Format(DateTime.Now).Date)
             throw new InvalidOperationException("The clock date did not match the Russian label.");
         if (GetActiveProcessorGroupCount() == 1)
@@ -77,7 +80,7 @@ public partial class MainWindow
         if (!OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("Changing note visibility interfered with focus.");
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
-            "PASS: Russian clock date, system CPU counters (single processor group), physical memory, note save/reload, grid move/resize, layout templates/undo, local styles, privacy redaction/restore, independent clock, timer start/pause/reset and overlap guard; secondary bounds and original foreground verified.");
+            "PASS: Russian clock date, system CPU counters (single processor group), physical memory, system disk space, note save/reload, grid move/resize, layout templates/undo, local styles, privacy redaction/restore, independent clock, timer start/pause/reset and overlap guard; secondary bounds and original foreground verified.");
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
