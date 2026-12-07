@@ -1,5 +1,7 @@
 # Changelog
 
+- Widgets: added a local 1/5/10/25-minute timer with start, pause and reset. The countdown continues while the tab is closed without collecting data. It does not notify outside NEXORA.
+
 - Widgets: show total CPU activity beside RAM using local Windows counters, only while the widget page is visible. Unsupported or incomplete readings are not presented as zero.
 
 - Widgets: fixed English dates appearing in both clock surfaces of the Russian interface on English Windows.
