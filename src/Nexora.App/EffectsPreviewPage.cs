@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -16,8 +17,10 @@ public partial class MainWindow
     private LinearGradientBrush? effectsGradient;
     private EffectAtmosphere? atmosphere;
     private bool hostedMotionProbe;
+    private EffectsOffset pointerTarget;
+    private EffectsOffset pointerOffset;
 
-    private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible,
+    private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible && (IsActive || hostedMotionProbe),
         WindowState == WindowState.Minimized, prefs.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);
 
@@ -27,7 +30,32 @@ public partial class MainWindow
     {
         IsVisibleChanged += (_, _) => RefreshEffects();
         StateChanged += (_, _) => RefreshEffects();
+        Activated += (_, _) => RefreshEffects();
+        Deactivated += (_, _) => RefreshEffects();
         Closed += (_, _) => StopEffects();
+    }
+
+    private void EffectPointerMoved(object sender, MouseEventArgs e)
+    {
+        if (!EffectRunning || !CanAnimateEffects || EffectPointerToggle.IsChecked != true) return;
+        UpdatePointerTarget(e.GetPosition(EffectSurface));
+    }
+
+    private void UpdatePointerTarget(Point point)
+    {
+        pointerTarget = EffectsParallax.Pointer(point.X, point.Y, EffectSurface.ActualWidth, EffectSurface.ActualHeight);
+    }
+
+    private void EffectPointerLeft(object sender, MouseEventArgs e) => pointerTarget = default;
+
+    private void EffectPointerPreferenceChanged(object sender, RoutedEventArgs e)
+    {
+        pointerTarget = default;
+        if (ready && !EffectRunning)
+        {
+            pointerOffset = default;
+            PaintEffect(rebuild: false);
+        }
     }
 
     private void EffectPresetChanged(object sender, SelectionChangedEventArgs e)
@@ -64,6 +92,7 @@ public partial class MainWindow
     {
         effectsTimer?.Stop();
         effectsClock.Reset();
+        pointerTarget = pointerOffset = default;
         atmosphere?.BeginAnimation(OpacityProperty, null);
     }
 
@@ -85,6 +114,7 @@ public partial class MainWindow
         EffectToggle.Content = EffectRunning ? "Остановить" : "Запустить анимацию";
         EffectStatus.Text = EffectRunning ? "Движение только в этом окне." :
             safeMode || readOnly ? "Анимация недоступна в режиме без записи." :
+            !IsActive && !hostedMotionProbe ? "Предпросмотр остановлен: окно неактивно." :
             !CanAnimateEffects ? "Статичный вид: движение ограничено настройками Windows или NEXORA." :
             "Предпросмотр остановлен. Сам не запустится.";
     }
@@ -127,7 +157,10 @@ public partial class MainWindow
                 { EasingFunction = new SineEase(), FillBehavior = FillBehavior.Stop });
         long elapsed = effectsClock.ElapsedMilliseconds;
         effectsGradient.GradientStops[1].Offset = EffectsPreviewMotion.GradientCenter(elapsed);
-        atmosphere.Update(preset, elapsed);
+        pointerOffset = EffectRunning && CanAnimateEffects
+            ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
+            : default;
+        atmosphere.Update(preset, elapsed, pointerOffset);
         EffectSceneDescription.Text = preset switch
         {
             1 => "Аквамарин · блики воды и лёгкая дымка",
