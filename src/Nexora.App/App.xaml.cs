@@ -30,6 +30,13 @@ public partial class App : Application
         if (liveDockQa && (!smoke || !DockProcessQa.IsHostedWindowsRunner))
         { Stop(2); return; }
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        if (e.Args.Contains("--qa-dock-hosted-shell-watch"))
+        {
+            if (smoke || dataIndex < 0 || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))
+            { Stop(2); return; }
+            StartDockShellWatch(e.Args[dataIndex + 1]);
+            return;
+        }
         if (e.Args.Contains("--qa-dock-secondary"))
         {
             if (smoke || e.Args.Contains("--safe-mode") || dataIndex < 0 || dataIndex + 1 >= e.Args.Length ||
