@@ -12,12 +12,14 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private static readonly Guid CalendarTileId = new("65af152a-f50b-4717-81bf-a66d1bc3c6ae");
+    private static readonly Guid MemoryTileId = new("5e08f2dd-19a2-4c48-b83b-cf84330c8f19");
     private const double RowHeight = 84;
     private static WidgetTile[] DefaultTiles() =>
     [
         new(ClockTileId, "clock", 0, 0, 6, 2),
         new(NoteTileId, "note", 0, 2, 12, 4, ""),
-        new(CalendarTileId, "calendar", 0, 6, 12, 4)
+        new(CalendarTileId, "calendar", 0, 6, 12, 4),
+        new(MemoryTileId, "memory", 0, 10, 6, 2)
     ];
     private WidgetBoard board = new(1, DefaultTiles());
     private WidgetBoard loadedBoard = new(1, []);
@@ -27,6 +29,7 @@ public partial class MainWindow
     private Border CardFor(WidgetTile tile) => tile.Kind switch
     {
         "clock" => ClockCard,
+        "memory" => MemoryCard,
         "note" => NoteCard,
         "calendar" => CalendarCard,
         _ => throw new InvalidOperationException("Unknown widget.")
