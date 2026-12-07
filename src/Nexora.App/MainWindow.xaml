@@ -129,10 +129,10 @@
                         <Border x:Name="ClockCard" Style="{StaticResource Card}" Margin="2" Padding="6">
                             <DockPanel>
                                 <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
-                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                    <Thumb x:Name="ClockMoveHandle" Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
                                            ToolTip="Переместить" AutomationProperties.Name="Часы — переместить"
                                            DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
-                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                    <Thumb x:Name="ClockSizeHandle" Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
                                            ToolTip="Изменить размер" AutomationProperties.Name="Часы — изменить размер"
                                            DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
                                 </WrapPanel>

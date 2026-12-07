@@ -22,10 +22,12 @@ public partial class App : Application
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
         bool secondaryQa = e.Args.Contains("--qa-widgets-secondary");
-        bool isolated = smoke || secondaryQa;
+        bool layoutQa = e.Args.Contains("--qa-widget-layout");
+        bool widgetQa = layoutQa || secondaryQa;
+        bool isolated = smoke || widgetQa;
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
         if ((dataIndex >= 0 && (!isolated || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))) ||
-            (secondaryQa && (smoke || dataIndex < 0 || !IsNewSecondaryQaFolder(e.Args[dataIndex + 1]))))
+            (widgetQa && (smoke || (layoutQa && secondaryQa) || dataIndex < 0 || !IsNewSecondaryQaFolder(e.Args[dataIndex + 1]))))
         {
             Shutdown(2);
             return;
@@ -54,15 +56,15 @@ public partial class App : Application
         var store = new SettingsStore(directory);
         var log = new LocalLog(directory);
         var previous = store.Load();
-        log.Write(secondaryQa ? "secondary_widget_qa_started" : smoke ? "smoke_started" : "app_started");
+        log.Write(layoutQa ? "layout_qa_started" : secondaryQa ? "secondary_widget_qa_started" : smoke ? "smoke_started" : "app_started");
         log.Write($"settings_{previous.Status}");
         try
         {
             var window = new MainWindow(store, log, previous, smoke || e.Args.Contains("--safe-mode"));
             MainWindow = window;
-            if (secondaryQa)
+            if (widgetQa)
             {
-                if (!window.PrepareSecondaryWidgetQa())
+                if (secondaryQa && !window.PrepareSecondaryWidgetQa())
                 {
                     log.Write("secondary_widget_qa_no_safe_monitor");
                     Stop(2);
@@ -75,13 +77,14 @@ public partial class App : Application
                     timeout.Stop();
                     try
                     {
-                        window.RunSecondaryWidgetQa();
-                        log.Write("secondary_widget_qa_passed");
+                        if (layoutQa) window.RunWidgetLayoutQa();
+                        else window.RunSecondaryWidgetQa();
+                        log.Write(layoutQa ? "layout_qa_passed" : "secondary_widget_qa_passed");
                         Stop(0);
                     }
                     catch (Exception ex)
                     {
-                        log.Write("secondary_widget_qa_failed_" + ex.GetType().Name);
+                        log.Write((layoutQa ? "layout_qa_failed_" : "secondary_widget_qa_failed_") + ex.GetType().Name);
                         Stop(1);
                     }
                 }), DispatcherPriority.ApplicationIdle);

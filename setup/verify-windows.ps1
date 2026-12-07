@@ -183,6 +183,10 @@ try {
             throw 'WPF smoke screenshot is not a valid PNG artifact.'
         }
         Write-Host 'Installed WPF smoke passed.'
+        $widgetFixture = Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-widget-qa-' + [Guid]::NewGuid().ToString('N'))
+        Invoke-CheckedProcess $exe "--qa-widget-layout --data-dir `"$widgetFixture`"" 45
+        Copy-Item -LiteralPath (Join-Path $widgetFixture 'widget-layout.png') -Destination $logs
+        Write-Host 'Installed widget layout editing and draft-note isolation passed.'
     } finally {
         foreach ($name in @('smoke-window.png', 'nexora.log')) {
             $entry = Join-Path $smokeData $name

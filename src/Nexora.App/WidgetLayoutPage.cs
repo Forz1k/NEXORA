@@ -124,6 +124,37 @@ public partial class MainWindow
         CommitPlacement(ChangedTile((Thumb)sender, dx, dy));
     }
 
+    internal void RunWidgetLayoutQa()
+    {
+        WidgetsNav.IsChecked = true;
+        EditLayout.IsChecked = true;
+        UpdateLayout();
+        var inputSource = PresentationSource.FromVisual(this) ?? throw new InvalidOperationException("Window handle missing.");
+        void Press(Thumb thumb, Key key)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, inputSource, Environment.TickCount, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            thumb.RaiseEvent(args);
+            if (!args.Handled) throw new InvalidOperationException("Layout key was not handled.");
+        }
+
+        WidgetNote.Text = "Unsaved synthetic note";
+        Press(ClockMoveHandle, Key.Right);
+        Press(ClockSizeHandle, Key.Right);
+        Press(ClockSizeHandle, Key.Down); // blocked by the note in row 2
+        var saved = WidgetStore.Load();
+        var clock = saved.Tiles.Single(t => t.Id == ClockTileId);
+        if (clock is not { Column: 1, Width: 7, Height: 2 } ||
+            Grid.GetColumn(ClockCard) != clock.Column || Grid.GetColumnSpan(ClockCard) != clock.Width ||
+            saved.Tiles.Single(t => t.Id == NoteTileId).Note != "")
+            throw new InvalidOperationException("Widget placement or draft note isolation failed.");
+        WidgetSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (WidgetStore.Load().Tiles.Single(t => t.Id == NoteTileId).Note != WidgetNote.Text)
+            throw new InvalidOperationException("Explicit note save failed after editing layout.");
+        ClockMoveHandle.BringIntoView();
+        CaptureWindow(System.IO.Path.Combine(store.DirectoryPath, "widget-layout.png"));
+    }
+
     private void CommitPlacement(WidgetTile tile)
     {
         if (EditLayout.IsChecked != true || board.Tiles.Contains(tile)) return;

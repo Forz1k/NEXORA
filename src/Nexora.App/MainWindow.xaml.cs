@@ -363,6 +363,19 @@ public partial class MainWindow : Window
         DiagnosticsValue.Text = $"Рабочий набор: {process.WorkingSet64 / (1024d * 1024):F1} МБ · CPU с запуска: {process.TotalProcessorTime.TotalSeconds:F2} с";
     }
 
+    private void CaptureWindow(string path)
+    {
+        UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var rendering = new RenderTargetBitmap(
+            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        rendering.Render(this);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(rendering));
+        using (var png = File.Create(path)) encoder.Save(png);
+    }
+
     internal void RunSmoke()
     {
         if (!IsLoaded || ActualWidth < MinWidth || string.IsNullOrEmpty(PageSubtitle.Text) ||
@@ -373,14 +386,7 @@ public partial class MainWindow : Window
             log.Write("startup_window_exceeds_work_area");
             throw new InvalidOperationException("The startup window exceeded the monitor work area.");
         }
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var rendering = new RenderTargetBitmap(
-            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
-            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        rendering.Render(this);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(rendering));
-        using (var png = File.Create(Path.Combine(store.DirectoryPath, "smoke-window.png"))) encoder.Save(png);
+        CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-window.png"));
         LooksNav.IsChecked = true;
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
