@@ -98,9 +98,10 @@
                 <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="Градиенты" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Атмосферные сцены" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Выбери цветовую сцену и включи движение, если хочешь." Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
-                            <Border x:Name="EffectSurface" Height="140" CornerRadius="12" Margin="0,0,0,10"
+                            <TextBlock x:Name="EffectSceneDescription" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                            <Border x:Name="EffectSurface" Height="218" CornerRadius="12" Margin="0,0,0,10"
                                     BorderBrush="{DynamicResource Divider}" BorderThickness="1" IsHitTestVisible="False"
                                     AutomationProperties.Name="Образец градиента"/>
                             <WrapPanel>
