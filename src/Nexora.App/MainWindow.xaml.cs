@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         {
             StartupHelp.Text = "В безопасном режиме настройки не записываются, автозапуск не изменяется.";
             OpenData.IsEnabled = false;
+            FloatingClockToggle.IsEnabled = false;
             ShowNotice("Безопасный режим. Изменения оформления действуют только до закрытия.");
         }
         else
@@ -68,7 +69,11 @@ public partial class MainWindow : Window
             LoadStartup();
             if (read.Status is SettingsStatus.RestoredBackup) ShowNotice("Использована последняя исправная копия настроек.");
             if (read.Status is SettingsStatus.Invalid) ShowNotice("Настройки повреждены. Используются значения по умолчанию.");
-            if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
+            if (readOnly)
+            {
+                FloatingClockToggle.IsEnabled = false;
+                ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
+            }
         }
         ready = true;
         HomeNav.IsChecked = true;
@@ -111,7 +116,7 @@ public partial class MainWindow : Window
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); RefreshFloatingClock(); }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -180,7 +185,7 @@ public partial class MainWindow : Window
         DiagnosticsPage.Visibility = !overview && !looks && !widgets ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : widgets ? "Виджеты" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : widgets ? "Первые локальные виджеты внутри NEXORA." :
+            "Выбери тему и акцент NEXORA." : widgets ? "Локальные виджеты и отдельное окно часов." :
             "Состояние и локальные данные приложения.";
         var active = overview ? OverviewPage : looks ? LooksPage : widgets ? WidgetsPage : DiagnosticsPage;
         if (!overview && !looks && !widgets) ReadDiagnostics();
