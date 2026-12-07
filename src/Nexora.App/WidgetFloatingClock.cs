@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Nexora.Core;
 using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
@@ -135,8 +136,8 @@ public partial class MainWindow
         var dpi = VisualTreeHelper.GetDpi(clock);
         int width = (int)Math.Ceiling(clock.Width * dpi.DpiScaleX);
         int height = (int)Math.Ceiling(clock.Height * dpi.DpiScaleY);
-        if (area.Width < width + 24 || area.Height < height + 24) return false;
-        return SetWindowPos(hwnd, IntPtr.Zero, area.Right - width - 12, area.Top + 12, width, height, 0x0014);
+        var position = WidgetClockPlacement.Fit(clockCorner, area.Left, area.Top, area.Right, area.Bottom, width, height, 12);
+        return position is { } p && SetWindowPos(hwnd, IntPtr.Zero, p.X, p.Y, width, height, 0x0014);
     }
 
     internal void RunFloatingClockQa(bool secondary = false)
@@ -153,6 +154,17 @@ public partial class MainWindow
             r.Left < area.Left || r.Top < area.Top || r.Right > area.Right || r.Bottom > area.Bottom ||
             (secondary && !OnSecondaryWithoutFocus(hwnd)))
             throw new InvalidOperationException("Clock visibility, placement or activation guard failed.");
+        foreach (var corner in Enum.GetValues<WidgetClockCorner>())
+        {
+            FloatingClockCorner.SelectedValue = corner.ToString();
+            if (ClockCornerStore.Load() != corner || !GetWindowRect(hwnd, out var actual) ||
+                (corner is WidgetClockCorner.TopLeft or WidgetClockCorner.BottomLeft
+                    ? Math.Abs(actual.Left - area.Left - 12) > 1 : Math.Abs(area.Right - actual.Right - 12) > 1) ||
+                (corner is WidgetClockCorner.BottomLeft or WidgetClockCorner.BottomRight
+                    ? Math.Abs(area.Bottom - actual.Bottom - 12) > 1 : Math.Abs(actual.Top - area.Top - 12) > 1) ||
+                (secondary && !OnSecondaryWithoutFocus(hwnd)))
+                throw new InvalidOperationException("Clock corner did not persist or fit without activation.");
+        }
         FloatingClockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (floatingClock is not null || clock.IsVisible ||
             (secondary && !OnSecondaryWithoutFocus(main)))
