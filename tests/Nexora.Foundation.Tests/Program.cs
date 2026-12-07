@@ -110,6 +110,21 @@ var tests = new (string Name, Action<string> Run)[]
         Check(DockCatalog.Position(0, 0, 500, 300, 480, 228, 12) is null, "too-small work area accepted");
         Check(DockCatalog.Position(10, 0, 0, 1000, 480, 228, 12) is null, "inverted work area accepted");
     }),
+    ("Dock compacts for high scaling without losing margins or its minimum viewport", _ =>
+    {
+        Check(DockCatalog.FitPanel(0, 0, 1920, 1040, 480, 228, 280, 140, 12) ==
+            (720, 800, 480, 228), "normal placement changed");
+        // Effective 200% sizing when the usable screen is only 800 x 430 physical pixels.
+        Check(DockCatalog.FitPanel(-800, -70, 0, 360, 960, 456, 560, 280, 12) ==
+            (-788, -58, 776, 406), "compact panel violated work-area margins");
+        Check(DockCatalog.FitPanel(0, 0, 584, 304, 960, 456, 560, 280, 12) ==
+            (12, 12, 560, 280), "minimum viewport rejected at the exact boundary");
+        Check(DockCatalog.FitPanel(0, 0, 583, 304, 960, 456, 560, 280, 12) is null &&
+            DockCatalog.FitPanel(0, 0, 584, 303, 960, 456, 560, 280, 12) is null &&
+            DockCatalog.FitPanel(10, 0, 0, 300, 480, 228, 280, 140, 12) is null &&
+            DockCatalog.FitPanel(0, 0, 800, 600, 480, 228, 280, 140, int.MaxValue) is null,
+            "unusable, inverted or overflowing work area was accepted");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
