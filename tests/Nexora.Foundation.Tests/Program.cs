@@ -111,7 +111,7 @@ var tests = new (string Name, Action<string> Run)[]
         int[] expected = [3, 3, 1, 1, 2, 2, 0, 0, 3];
         Check(hours.Select(EffectsDailySchedule.PresetForHour).SequenceEqual(expected), "daily scene switch failed");
         bool refused = false;
-        try { _ = EffectsDailySchedule.PresetForHour(24); }
+        try { EffectsDailySchedule.PresetForHour(24); }
         catch (ArgumentOutOfRangeException) { refused = true; }
         Check(refused, "invalid local hour was accepted");
     }),
