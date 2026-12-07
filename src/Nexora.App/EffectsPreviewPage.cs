@@ -17,10 +17,13 @@ public partial class MainWindow
     private LinearGradientBrush? effectsGradient;
     private EffectAtmosphere? atmosphere;
     private bool hostedMotionProbe;
+    private Func<bool>? effectsNonactivatingGuard;
+    private Action? effectsFrameMeasured;
     private EffectsOffset pointerTarget;
     private EffectsOffset pointerOffset;
 
-    private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible && (IsActive || hostedMotionProbe),
+    private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
+        (effectsNonactivatingGuard is not null ? effectsNonactivatingGuard() : IsActive || hostedMotionProbe),
         WindowState == WindowState.Minimized, prefs.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);
 
@@ -93,6 +96,7 @@ public partial class MainWindow
             {
                 if (!CanAnimateEffects) { RefreshEffects(); return; }
                 PaintEffect(rebuild: false);
+                effectsFrameMeasured?.Invoke();
             };
         }
         effectsClock.Restart();
