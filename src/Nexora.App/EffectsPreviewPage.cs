@@ -13,6 +13,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private readonly Stopwatch effectsClock = new();
+    private readonly EffectsFrameClock frameClock = new();
     private DispatcherTimer? effectsTimer;
     private LinearGradientBrush? effectsGradient;
     private EffectAtmosphere? atmosphere;
@@ -65,7 +66,11 @@ public partial class MainWindow
     private void EffectQualityChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready) return;
-        if (effectsTimer is not null) effectsTimer.Interval = SceneQuality.Interval;
+        if (EffectRunning)
+        {
+            frameClock.Reset(effectsClock.Elapsed, SceneQuality.Interval);
+            effectsTimer!.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
+        }
         if (EffectsPage.IsVisible)
         {
             PaintEffect(rebuild: false);
@@ -95,11 +100,17 @@ public partial class MainWindow
             effectsTimer.Tick += (_, _) =>
             {
                 if (!CanAnimateEffects) { RefreshEffects(); return; }
-                PaintEffect(rebuild: false);
-                effectsFrameMeasured?.Invoke();
+                if (frameClock.TryAdvance(effectsClock.Elapsed))
+                {
+                    PaintEffect(rebuild: false);
+                    effectsFrameMeasured?.Invoke();
+                }
+                effectsTimer!.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
             };
         }
         effectsClock.Restart();
+        frameClock.Reset(TimeSpan.Zero, SceneQuality.Interval);
+        effectsTimer.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
         effectsTimer.Start();
         RefreshEffects();
     }
