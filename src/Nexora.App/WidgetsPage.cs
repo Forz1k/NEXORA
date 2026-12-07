@@ -85,9 +85,9 @@ public partial class MainWindow
         SaveBoard(new(1, tiles), "Заметка сохранена на этом компьютере.");
     }
 
-    private void SaveBoard(WidgetBoard next, string success)
+    private bool SaveBoard(WidgetBoard next, string success)
     {
-        if (safeMode || readOnly || !EditLayout.IsEnabled) return;
+        if (safeMode || readOnly || !EditLayout.IsEnabled) return false;
         try
         {
             var current = WidgetStore.Load();
@@ -96,16 +96,18 @@ public partial class MainWindow
                 EditLayout.IsChecked = false;
                 EditLayout.IsEnabled = WidgetSave.IsEnabled = false;
                 WidgetStatus.Text = "Файл изменился. Скопируй несохранённый текст и открой NEXORA заново.";
-                return;
+                return false;
             }
             WidgetStore.Save(next);
             loadedBoard = board = next;
             RenderTiles();
             WidgetStatus.Text = success;
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             WidgetStatus.Text = "Не удалось записать изменения. Текст остался в поле ввода.";
+            return false;
         }
     }
 }
