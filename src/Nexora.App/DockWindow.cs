@@ -10,7 +10,7 @@ using Nexora.Core;
 
 namespace Nexora.App;
 
-internal sealed class DockWindow : Window
+internal sealed partial class DockWindow : Window
 {
     private readonly TextBox search = new() { MaxLength = 100, Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(6) };
     private readonly WrapPanel results = new();
@@ -18,7 +18,8 @@ internal sealed class DockWindow : Window
     private readonly Func<string, bool> available;
     private readonly Func<string, bool> launch;
 
-    internal DockWindow(Func<string, bool>? available = null, Func<string, bool>? launch = null)
+    internal DockWindow(Func<string, bool>? available = null, Func<string, bool>? launch = null,
+        DockOrderStore? orderStore = null)
     {
         this.available = available ?? (id => Resolve(id) is not null);
         this.launch = launch ?? StartLocalApplication;
@@ -42,6 +43,7 @@ internal sealed class DockWindow : Window
         status.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
         shell.Children.Add(status);
+        if (orderStore is not null) shell.Children.Add(CreateOrderEditor(orderStore));
         Content = new ScrollViewer { Content = shell, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         search.TextChanged += (_, _) => RenderResults();
@@ -60,7 +62,7 @@ internal sealed class DockWindow : Window
     private void RenderResults()
     {
         results.Children.Clear();
-        foreach (var item in DockCatalog.Search(search.Text))
+        foreach (var item in DockCatalog.Search(search.Text, order))
         {
             var button = new Button { Content = item.Title, Tag = item.Id, IsEnabled = available(item.Id), Margin = new(0, 0, 6, 6) };
             if (!button.IsEnabled) button.ToolTip = "Нет в этой установке Windows";
