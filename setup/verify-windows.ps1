@@ -179,7 +179,7 @@ try {
         Write-Host 'Installed WPF smoke passed.'
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
             $motion = Join-Path $OutputDirectory 'effects-motion-data'
-            Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 40
+            Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 85
             $motionLog = Join-Path $motion 'nexora.log'
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $motionLog -Pattern 'effects_motion_hosted_verified')) {
                 throw 'No installed Effects movement/pause proof.'
@@ -192,6 +192,10 @@ try {
                 Copy-Item -LiteralPath $sample -Destination $logs
             }
             Copy-Item -LiteralPath $motionLog -Destination (Join-Path $logs 'effects-motion.log')
+            $bench = Join-Path $motion 'effects-performance.json'
+            if (!(Test-Path -LiteralPath $bench -PathType Leaf)) { throw 'No Effects benchmark evidence.' }
+            Copy-Item -LiteralPath $bench -Destination $logs
+            Write-Host ('Effects performance: ' + (Get-Content -LiteralPath $bench -Raw))
             Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered five samples.'
         }
     } finally {
