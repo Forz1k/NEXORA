@@ -52,3 +52,8 @@
 из интерактивной сессии изолированной ВМ, сохранять отчёты и восстанавливать
 снимок между кандидатами; физическое железо проверять отдельно.
 Не запускать собственный постоянный runner для непроверенного PR.
+
+
+### Scoped secondary-monitor widget acceptance
+
+For the isolated local note/clock check, use a Windows 10 desktop with exactly one secondary screen and the verified private candidate. Run the installed app with `--qa-widgets-secondary --data-dir <new temp folder named NEXORA-widget-qa-…>`. It takes no keyboard or pointer input, refuses remote and ambiguous display layouts, verifies the test window bounds before showing, and refuses to proceed if the already-foreground application changes. It exercises the real clock route and button that saves a single synthetic note in the fresh folder, then closes. The ordinary user profile is not used. No desktop wallpaper, monitor, power or autostart setting is written. Without a physical interactive pass, CI alone does not establish this condition.
