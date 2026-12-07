@@ -2,6 +2,16 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Disk available space uses binary units and honest unknown readings", _ =>
+    {
+        const long gib = 1024L * 1024 * 1024;
+        Check(WidgetDiskLabel.Format(10 * gib, 5 * gib / 2) == "2,5 / 10,0 ГиБ", "incorrect values or culture");
+        Check(WidgetDiskLabel.Format(10 * gib, 0) == "0,0 / 10,0 ГиБ", "zero available is valid");
+        Check(WidgetDiskLabel.Format(gib, gib) == "1,0 / 1,0 ГиБ", "100 percent available is valid");
+        Check(WidgetDiskLabel.Format(gib, -1) == WidgetDiskLabel.Unavailable &&
+            WidgetDiskLabel.Format(0, 0) == WidgetDiskLabel.Unavailable &&
+            WidgetDiskLabel.Format(gib, gib + 1) == WidgetDiskLabel.Unavailable, "invalid samples accepted");
+    }),
     ("Widget countdown uses elapsed time across updates, pause and reset", _ =>
     {
         var c = new WidgetCountdown(1);
