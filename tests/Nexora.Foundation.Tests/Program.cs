@@ -100,6 +100,17 @@ var tests = new (string Name, Action<string> Run)[]
         Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([left, right], [left, left]), "A duplicated active bound was accepted.");
         Check(!WallpaperPreviewLayout.MatchesInteractiveDesktop([], []), "An unavailable desktop was accepted.");
     }),
+    ("Wallpaper title filter is case-insensitive, ordered and does not search storage filenames", _ =>
+    {
+        var forest = new WallpaperEntry("file-secret-1.png", "Лес ночью", 10);
+        var city = new WallpaperEntry("file-secret-2.png", "City at Night", 20);
+        var mountain = new WallpaperEntry("file-secret-3.png", "Лес у гор", 30);
+        WallpaperEntry[] entries = [forest, city, mountain];
+        Check(WallpaperLibrary.FilterTitles(entries, "  ЛЕС  ").SequenceEqual(new[] { forest, mountain }), "Cyrillic filter changed order");
+        Check(WallpaperLibrary.FilterTitles(entries, "night").SequenceEqual(new[] { city }), "Latin filter failed");
+        Check(WallpaperLibrary.FilterTitles(entries, " ").SequenceEqual(entries), "empty filter hid entries");
+        Check(WallpaperLibrary.FilterTitles(entries, "file-secret").Length == 0, "storage filename became searchable");
+    }),
     ("Wallpaper imports a valid still PNG and never moves its source", dir =>
     {
         string source = Path.Combine(dir, "Закат.png");
