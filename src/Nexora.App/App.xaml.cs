@@ -22,11 +22,13 @@ public partial class App : Application
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
-        if (e.Args.Contains("--qa-effects-secondary"))
+        bool loadProbe = e.Args.Contains("--qa-effects-secondary-load");
+        if (loadProbe || e.Args.Contains("--qa-effects-secondary"))
         {
-            if (smoke || e.Args.Length != 3 || e.Args[0] != "--qa-effects-secondary" || dataIndex != 1 ||
+            string flag = loadProbe ? "--qa-effects-secondary-load" : "--qa-effects-secondary";
+            if (smoke || e.Args.Length != 3 || e.Args[0] != flag || dataIndex != 1 ||
                 !Path.IsPathFullyQualified(e.Args[2])) { Stop(2); return; }
-            StartEffectsSecondaryQa(e.Args[2]);
+            StartEffectsSecondaryQa(e.Args[2], loadProbe);
             return;
         }
         bool effectsMotionProbe = e.Args.Contains("--qa-effects-motion");
