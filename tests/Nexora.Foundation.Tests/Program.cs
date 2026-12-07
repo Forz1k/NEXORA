@@ -2,6 +2,19 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Widget templates preserve saved notes and can restore previous geometry", dir =>
+    {
+        var clock = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 6, 2);
+        var note = new WidgetTile(Guid.NewGuid(), "note", 0, 2, 12, 4, "Keep private");
+        var first = new WidgetBoard(1, [clock, note]);
+        WidgetTile[] template = [clock, note with { Column = 6, Row = 0, Width = 6, Note = "Ignore this" }];
+        var second = WidgetLayout.ApplyTemplate(first, template);
+        Check(second.Tiles[1].Column == 6 && second.Tiles[1].Note == "Keep private", "Private text changed with geometry.");
+        var edited = second with { Tiles = [second.Tiles[0], second.Tiles[1] with { Note = "Newly saved" }] };
+        var restored = WidgetLayout.ApplyTemplate(edited, first.Tiles);
+        Check(restored.Tiles[1].Row == 2 && restored.Tiles[1].Note == "Newly saved", "Undo discarded newly saved note.");
+        Throws<InvalidDataException>(() => WidgetLayout.ApplyTemplate(first, [clock, template[1] with { Column = 1 }]));
+    }),
     ("Widget memory uses available physical bytes and rejects invalid snapshots", dir =>
     {
         const ulong gib = 1024UL * 1024 * 1024;
