@@ -2,6 +2,18 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Offline Workshop combines text, category and compatibility filters", _ =>
+    {
+        var current = new Version(0, 8, 0);
+        Check(WorkshopOfflineCatalog.Search("  МОРОЗ ", WorkshopSampleKind.Appearance, true, current)
+            is [{ Sample.Title: "Морозный вечер", Compatible: true }], "catalog search or category selection was wrong");
+        Check(WorkshopOfflineCatalog.Search(null, WorkshopSampleKind.Widgets, false, current) is [{ Compatible: false }] &&
+            WorkshopOfflineCatalog.Search(null, WorkshopSampleKind.Widgets, true, current).Count == 0 &&
+            WorkshopOfflineCatalog.Search(null, WorkshopSampleKind.Widgets, true, new(0, 9, 0)).Count == 1,
+            "compatibility filter did not consult the version");
+        Check(WorkshopOfflineCatalog.Search(new string('f', 81), WorkshopSampleKind.All, false, current).Count == 0,
+            "search input cap was not applied");
+    }),
     ("Workshop authenticates exact metadata and checks matching assets offline", _ =>
     {
         using var signer = System.Security.Cryptography.RSA.Create(2048);
