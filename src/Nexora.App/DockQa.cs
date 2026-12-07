@@ -55,6 +55,7 @@ public partial class App
                     DockWindow.Resolve("notepad.exe /bogus") is not null)
                     throw new InvalidOperationException("Expected fixed local app entry is unavailable.");
                 panel.ExerciseSearch("note");
+                WindowsSettingsLinks.VerifyButtonRouting();
                 if (selected != "note" || DockPlacement.GetForegroundWindow() != foreground)
                     throw new InvalidOperationException("Dock click did not dispatch without activation.");
                 panel.ExerciseOrder();
@@ -78,7 +79,7 @@ public partial class App
                     throw new InvalidOperationException("Dock closure changed foreground.");
                 Directory.CreateDirectory(directory);
                 using (var proof = new StreamWriter(new FileStream(Path.Combine(directory, "dock-result.txt"), FileMode.CreateNew)))
-                    proof.Write("PASS: optional dock opened and closed on secondary display; local Notepad target, search and click routing verified; order changed, reopened and reset; foreground unchanged; external application not launched.");
+                    proof.Write("PASS: optional dock opened and closed on secondary display; local Notepad target, search and click routing verified; order changed, reopened and reset; Settings button routing verified without opening Windows Settings; foreground unchanged; external application not launched.");
                 Stop(0);
             }
             catch (Exception) { Stop(1); }
