@@ -3,6 +3,7 @@
 ## Unreleased — Workshop 0.8.0
 
 - Added an offline trust boundary for signed manifest bytes, app compatibility and bounded assets.
+- Added a searchable offline showcase with categories and compatibility badges.
 - No publishing, installation, remote metadata or production trust key.
 
 ## Unreleased — Foundation 0.1.0
