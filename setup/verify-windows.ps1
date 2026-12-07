@@ -169,7 +169,16 @@ try {
             New-ItemProperty -Path $runKey -Name 'NEXORA' -PropertyType String -Value ('"' + $exe + '" --tray') | Out-Null
             $seeded = $true
         }
-        Invoke-CheckedProcess $exe "--smoke-test --data-dir `"$smokeData`"" 45
+        $liveDock = ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows')
+        $dockSwitch = if ($liveDock) { ' --qa-dock-hosted-notepad' } else { '' }
+        Invoke-CheckedProcess $exe "--smoke-test --data-dir `"$smokeData`"$dockSwitch" 45
+        if ($liveDock) {
+            $appLog = Join-Path $smokeData 'nexora.log'
+            if (!(Select-String -Quiet -SimpleMatch -LiteralPath $appLog -Pattern 'dock_native_notepad_window_verified_and_closed')) {
+                throw 'NEXORA did not verify the actual Notepad window on the hosted runner.'
+            }
+            Write-Host 'Hosted native Dock check launched the installed Notepad window and closed its own process.'
+        }
         $screenshot = Join-Path $smokeData 'smoke-window.png'
         if (!(Test-Path -LiteralPath $screenshot -PathType Leaf)) { throw 'WPF smoke produced no screenshot.' }
         $bytes = [IO.File]::ReadAllBytes($screenshot)
