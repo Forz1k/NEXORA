@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, initialArea.Height);
         ContentRendered += CenterFirstRender;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
+        InitializeEffects();
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
@@ -170,7 +171,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -178,6 +179,7 @@ public partial class MainWindow : Window
         if (!ready) return;
         string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
             ReferenceEquals(sender, LooksNav) ? "appearance" :
+            ReferenceEquals(sender, EffectsNav) ? "effects" :
             ReferenceEquals(sender, ModesNav) ? "modes" :
             ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
@@ -189,6 +191,7 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
+            ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
@@ -202,6 +205,7 @@ public partial class MainWindow : Window
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
         if (routeId == "rgb") RenderRgbPalette();
+        RefreshEffects();
         active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.Page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -281,6 +285,7 @@ public partial class MainWindow : Window
                 SystemColors.HighlightColor, SystemColors.HighlightTextColor, SystemColors.WindowTextColor];
         for (int i = 0; i < BrushNames.Length; i++)
             Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
+        RefreshEffects();
     }
 
     private static Color C(string value) => (Color)ColorConverter.ConvertFromString(value);
@@ -403,8 +408,13 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        EffectsNav.IsChecked = true;
+        if (!EffectsPage.IsVisible || EffectRunning || EffectToggle.IsEnabled || EffectSurface.Background is null)
+            throw new InvalidOperationException("The private integrated Effects page was not static in protected mode.");
+        EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (EffectRunning) throw new InvalidOperationException("Effects started in safe mode.");
         ModesNav.IsChecked = true;
-        if (!ModesPage.IsVisible || WorkshopPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
+        if (!ModesPage.IsVisible || EffectsPage.IsVisible || EffectRunning || WorkshopPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
             throw new InvalidOperationException("Modes did not occupy the registered integration route.");
         VerifyModesPreviewSmoke();
         RgbNav.IsChecked = true;
