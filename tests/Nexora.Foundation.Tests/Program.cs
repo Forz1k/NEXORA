@@ -2,6 +2,40 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Portable profiles validate scope, version and duplicate JSON", _ =>
+    {
+        var before = new Preferences { Theme = "System", Accent = "#9D87FF" };
+        var profile = new ModeProfile { Name = "Ночной", Theme = "Dark", Accent = "#FFE0AA", ReduceMotion = true };
+        var bytes = ModeProfileDocument.Write(profile);
+        Check(bytes is not null && ModeProfileDocument.Read(bytes) == profile, "profile did not round-trip");
+        var preview = profile.PreviewOn(before);
+        Check(preview is { Theme: "Dark", Accent: "#FFE0AA", ReduceMotion: true } && before.Theme == "System",
+            "preview mutated the original preferences");
+        static ModeProfile? Read(string json) => ModeProfileDocument.Read(System.Text.Encoding.UTF8.GetBytes(json));
+        Check(Read("""{"schema":1,"name":"X","theme":"Dark","accent":"#000000","reduceMotion":false,"startup":true}""") is null &&
+            Read("""{"schema":1,"name":"X","theme":"Dark","theme":"Light","accent":"#000000","reduceMotion":false}""") is null &&
+            Read("""{"schema":2,"name":"X","theme":"Dark","accent":"#000000","reduceMotion":false}""") is null &&
+            Read("""{"schema":1,"name":"X","theme":"Dark","accent":"#000000"}""") is null,
+            "unsafe, ambiguous, newer or incomplete document was accepted");
+        Check(ModeProfileDocument.Read(new byte[ModeProfileDocument.MaximumBytes + 1]) is null &&
+            ModeProfileDocument.Write(profile with { Name = " x " }) is null, "document limits were not enforced");
+    }),
+    ("Smart mode preview is deterministic, handles midnight and does not infer unavailable facts", _ =>
+    {
+        var night = new ModePreviewRule("night", ModeTrigger.LocalTime, 20, new(22, 0), new(6, 0));
+        var game = new ModePreviewRule("games", ModeTrigger.Fullscreen, 80);
+        var work = new ModePreviewRule("work", ModeTrigger.OnBattery, 80);
+        Check(ModeRulePreview.Select([night], new(null, null, new(23, 45))) == "night" &&
+            ModeRulePreview.Select([night], new(null, null, new(5, 59))) == "night" &&
+            ModeRulePreview.Select([night], new(null, null, new(6, 0))) is null,
+            "midnight or exclusive end was handled incorrectly");
+        Check(ModeRulePreview.Select([night, work, game], new(true, true, new(23, 0))) == "games" &&
+            ModeRulePreview.Select([game, work], new(null, null, null)) is null,
+            "conflicting or unknown input was mishandled");
+        Check(ModeRulePreview.Select([game, work with { ProfileId = "launch-shell" }], new(true, true, null)) is null &&
+            ModeRulePreview.Select([night with { EndsAt = new(22, 0) }], new(null, null, new(22, 0))) is null,
+            "unsafe or ambiguous rule set was not rejected");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
