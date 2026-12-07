@@ -18,6 +18,7 @@ public partial class MainWindow
         {
             Change(prefs with { ReduceMotion = false });
             EffectsNav.IsChecked = true;
+            ExerciseEffectsDailySchedule();
             if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
                 throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
             EffectQualitySelection.SelectedIndex = 0;
