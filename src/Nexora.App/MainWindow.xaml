@@ -20,7 +20,8 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="EffectsNav" Content="Эффекты" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -91,6 +92,28 @@
                             <CheckBox x:Name="StartupCheck" Content="Запускать NEXORA в трее при входе в Windows" IsEnabled="False"
                                       Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Градиенты" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбери цветовую сцену и включи движение, если хочешь." Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <Border x:Name="EffectSurface" Height="140" CornerRadius="12" Margin="0,0,0,10"
+                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1" IsHitTestVisible="False"
+                                    AutomationProperties.Name="Образец градиента"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="EffectPreset" SelectedIndex="0" MinWidth="142" Margin="0,0,8,6"
+                                          SelectionChanged="EffectPresetChanged" AutomationProperties.Name="Цветовая сцена">
+                                    <ComboBoxItem Content="Сумерки"/>
+                                    <ComboBoxItem Content="Лагуна"/>
+                                    <ComboBoxItem Content="Тёплый свет"/>
+                                </ComboBox>
+                                <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
+                                        Margin="0,0,0,6" Click="ToggleEffectsPreview"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
