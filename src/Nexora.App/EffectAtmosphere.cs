@@ -1,0 +1,70 @@
+using System;
+using System.Windows;
+using System.Windows.Media;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+internal sealed class EffectAtmosphere : FrameworkElement
+{
+    private static readonly Brush[][] Palettes =
+    [
+        [Mist(0xB75DDF, 136), Mist(0xF9A3BE, 114), Mist(0x779EFF, 100), Dot(0xCFCAFC, 100), Dot(0xDBDDFF, 160), Dot(0xFFF0E8, 205)],
+        [Mist(0x2BB9B1, 150), Mist(0x8FFFE8, 114), Mist(0x3B80DD, 110), Dot(0xA7E9E8, 105), Dot(0xC0FAF5, 159), Dot(0xE2FFF2, 205)],
+        [Mist(0xD43B68, 122), Mist(0xFFE0A6, 116), Mist(0xF79563, 99), Dot(0xF1AAB5, 104), Dot(0xFFE0B5, 158), Dot(0xFFF5CE, 203)]
+    ];
+    private int palette;
+    private long elapsed;
+
+    internal void Update(int preset, long milliseconds)
+    {
+        palette = preset is 1 or 2 ? preset : 0;
+        elapsed = milliseconds;
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        double w = ActualWidth, h = ActualHeight;
+        if (w <= 1 || h <= 1) return;
+        var brushes = Palettes[palette];
+        // Clip the soft light fields and specks to the preview, never the desktop.
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), 11, 11));
+        double t = (Math.Max(0, elapsed) % 24_000) * (2 * Math.PI / 24_000);
+        dc.DrawEllipse(brushes[0], null, new Point(w * (0.32 + 0.15 * Math.Sin(t)), h * (0.34 + 0.11 * Math.Cos(t))),
+            w * 0.52, h * 0.75);
+        dc.DrawEllipse(brushes[1], null, new Point(w * (0.72 + 0.12 * Math.Cos(t)), h * (0.67 + 0.14 * Math.Sin(t))),
+            w * 0.45, h * 0.85);
+        dc.DrawEllipse(brushes[2], null, new Point(w * (0.65 + 0.12 * Math.Sin(t + 1.1)), h * (0.10 + 0.16 * Math.Cos(t))),
+            w * 0.37, h * 0.64);
+        for (int i = 0; i < EffectsAtmosphere.ParticleCount; i++)
+        {
+            var dot = EffectsAtmosphere.Particle(i, elapsed);
+            var position = new Point(w * dot.X, h * dot.Y);
+            if (i % 9 == 6)
+                dc.DrawEllipse(brushes[dot.Depth], null, position, dot.Radius * 2.6, dot.Radius * 2.6);
+            dc.DrawEllipse(brushes[3 + dot.Depth], null, position, dot.Radius, dot.Radius);
+        }
+        dc.Pop();
+    }
+
+    private static Color Hue(uint rgb, byte alpha) => Color.FromArgb(alpha, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
+    private static Brush Mist(uint rgb, byte alpha)
+    {
+        var brush = new RadialGradientBrush();
+        brush.GradientStops.Add(new GradientStop(Hue(rgb, alpha), 0));
+        brush.GradientStops.Add(new GradientStop(Hue(rgb, (byte)(alpha / 3)), 0.57));
+        brush.GradientStops.Add(new GradientStop(Hue(rgb, 0), 1));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush Dot(uint rgb, byte alpha)
+    {
+        var brush = new SolidColorBrush(Hue(rgb, alpha));
+        brush.Freeze();
+        return brush;
+    }
+}
