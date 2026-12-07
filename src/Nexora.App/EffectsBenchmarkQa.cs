@@ -53,6 +53,7 @@ public partial class MainWindow
                 scene = "winter-night",
                 sampleWindowSeconds = windowSeconds,
                 playbackMeterUsed = false,
+                winterBackdropBuilds = atmosphere?.WinterBackdropBuilds ?? 0,
                 logicalProcessors = Environment.ProcessorCount,
                 samples,
                 limits = new[] { "scene updates are not display FPS", "process CPU only; not GPU or DWM",
@@ -70,6 +71,7 @@ public partial class MainWindow
                 process.Refresh();
                 var startCounters = EffectsProcessCounters.Read();
                 int startUpdates = updates;
+                int startBackdropBuilds = atmosphere?.WinterBackdropBuilds ?? 0;
                 var clock = Stopwatch.StartNew();
                 previousUpdate = 0;
                 gaps = new List<double>();
@@ -98,6 +100,7 @@ public partial class MainWindow
                     mode, updateLimit = limit, updates = count, seconds = Math.Round(seconds, 3),
                     updatesPerSecond = Math.Round(count / seconds, 2),
                     updateGapP95Milliseconds = max95,
+                    winterBackdropRebuildsDuringSample = (atmosphere?.WinterBackdropBuilds ?? 0) - startBackdropBuilds,
                     cpuStatus = cpu.Status, processCpuTimeTicks = cpuTicks, processCycles = cycles,
                     processCpuPercentOneLogicalCore = cpu.OneLogicalCorePercent,
                     processCpuPercentAllLogicalCores = cpu.AllLogicalCoresPercent,
