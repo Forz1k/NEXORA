@@ -45,6 +45,10 @@ public partial class MainWindow
         WidgetsNav.IsChecked = true;
         if (WidgetsPage.Visibility != Visibility.Visible || WidgetClock.Text.Length != 5 || !WidgetNote.IsEnabled)
             throw new InvalidOperationException("Widget page or clock did not open.");
+        // Use the actual layout event handlers without injecting input into the foreground app.
+        RunWidgetLayoutQa();
+        if (!OnSecondaryWithoutFocus(handle))
+            throw new InvalidOperationException("The layout check moved the window or changed foreground.");
         const string fixture = "NEXORA synthetic acceptance note";
         WidgetNote.Text = fixture;
         WidgetSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -52,7 +56,7 @@ public partial class MainWindow
             !OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("The note did not round-trip or the test window interfered with focus.");
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
-            "PASS: clock, synthetic note UI save/reload; secondary bounds and original foreground verified.");
+            "PASS: clock, note save/reload, grid move/resize and overlap guard; secondary bounds and original foreground verified.");
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
