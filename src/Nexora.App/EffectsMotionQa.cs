@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Nexora.Core;
 
 namespace Nexora.App;
 
@@ -19,10 +20,21 @@ public partial class MainWindow
             EffectsNav.IsChecked = true;
             if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
                 throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
+            EffectQualitySelection.SelectedIndex = 0;
+            if (EffectRunning || atmosphere.Quality.AtmosphereParticles != 18)
+                throw new InvalidOperationException("Economy mode did not reduce density or started itself.");
             var initial = effectsGradient ?? throw new InvalidOperationException("No gradient was rendered.");
             double offset = initial.GradientStops[1].Offset;
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (!EffectRunning) throw new InvalidOperationException("Hosted preview refused to start.");
+            if (!EffectRunning || effectsTimer?.Interval != EffectsQuality.FromSelection(0).Interval)
+                throw new InvalidOperationException("Hosted economy preview refused its update budget.");
+            await Task.Delay(180);
+            long priorTime = effectsClock.ElapsedMilliseconds;
+            EffectQualitySelection.SelectedIndex = 2;
+            if (!EffectRunning || effectsTimer?.Interval != EffectsQuality.FromSelection(2).Interval ||
+                atmosphere.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
+                effectsClock.ElapsedMilliseconds < priorTime)
+                throw new InvalidOperationException("Switching motion quality reset the animation or missed its update budget.");
             await Task.Delay(600);
             if (!EffectRunning || effectsGradient is null || Math.Abs(effectsGradient.GradientStops[1].Offset - offset) < 0.015)
                 throw new InvalidOperationException("The installed WPF scene did not move.");
@@ -38,6 +50,7 @@ public partial class MainWindow
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
                 throw new InvalidOperationException("Scene did not return smoothly after the pointer left.");
             EffectPointerToggle.IsChecked = false;
+            EffectQualitySelection.SelectedIndex = 1;
             CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
 
             EffectPreset.SelectedIndex = 1;
