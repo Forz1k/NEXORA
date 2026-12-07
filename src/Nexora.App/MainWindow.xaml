@@ -145,6 +145,13 @@
                             <TextBlock Text="Предпросмотр GIF" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="GifStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
                                        Text="Открой локальный GIF. Он не добавляется в библиотеку и не меняет обои."/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <Label Target="{Binding ElementName=GifRate}" Content="Лимит кадров/с" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="GifRate" AutomationProperties.Name="Лимит кадров в секунду для GIF"
+                                          MinWidth="72" SelectedIndex="1">
+                                    <ComboBoxItem Content="15"/><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/>
+                                </ComboBox>
+                            </WrapPanel>
                             <WrapPanel>
                                 <Button x:Name="GifChoose" Content="Открыть GIF" Click="OpenGif" Margin="0,0,8,8"/>
                                 <Button x:Name="GifPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayGif" Margin="0,0,8,8"/>

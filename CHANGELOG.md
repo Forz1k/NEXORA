@@ -21,3 +21,6 @@
 - Added validated versioned preferences, atomic write and a last-known-good backup.
 - Prepared an Inno Setup per-user package and private Windows CI with build, test, install, launch and uninstall gates.
 - Nothing has been tagged, merged or released. Native Windows acceptance remains required.
+
+### GIF preview frame rate
+The GIF preview offers session limits of 15, 30 (default) and 60 FPS. Frames follow elapsed playback time across pauses and late timer ticks. The cap applies to preview scheduling. Actual client frame rates, GPU decoding and desktop playback require separate measurements.

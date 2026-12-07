@@ -17,3 +17,6 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 | 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
+
+### GIF preview frame rate
+The GIF preview offers session limits of 15, 30 (default) and 60 FPS. Frames follow elapsed playback time across pauses and late timer ticks. The cap applies to preview scheduling. Actual client frame rates, GPU decoding and desktop playback require separate measurements.

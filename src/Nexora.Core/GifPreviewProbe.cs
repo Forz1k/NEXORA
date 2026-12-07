@@ -59,7 +59,7 @@ public static class GifPreviewProbe
                             if ((flags & 0xe2) != 0 || ((flags >> 2) & 7) > 3)
                                 throw new InvalidDataException("Unsupported GIF frame control.");
                             int hundredths = Take() | (Take() << 8);
-                            delay = Math.Clamp(hundredths * 10, 34, 5000);
+                            delay = hundredths == 0 ? 34 : Math.Min(hundredths * 10, 5000);
                             Skip(1);
                             if (Take() != 0) throw new InvalidDataException("Unterminated GIF frame control.");
                             controlPending = true;

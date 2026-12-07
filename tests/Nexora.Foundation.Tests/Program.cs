@@ -288,6 +288,18 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => transaction.Apply(desktop.State, intended));
         Check(desktop.Writes == 0 && undo.Read() is null, "An unsupported baseline wrote state.");
     }),
+    ("GIF timeline samples source time under a display cap", _ =>
+    {
+        var bytes = MakeGif(2);
+        bytes[23] = 2; // first graphic control delay, in hundredths of a second
+        var delays = GifPreviewProbe.Parse(bytes).FrameMilliseconds;
+        Check(delays.SequenceEqual([20, 34]), "Source delay was lost.");
+        var timeline = new GifTimeline(delays);
+        Check(timeline.Sample(0, 60) == (0, 20), "Fast preview schedule.");
+        Check(timeline.Sample(20, 60) == (1, 34), "Frame boundary.");
+        Check(timeline.Sample(54, 30) == (0, 34), "Loop boundary.");
+        Check(timeline.Sample(1000, 15) == (1, 67), "Late tick must skip elapsed frames.");
+    }),
     ("GIF preflight detects two frames and bounds fast delays", dir =>
     {
         string path = Path.Combine(dir, "test.gif");

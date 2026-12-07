@@ -13,3 +13,6 @@
 | 0.2 | Gated on 0.1 acceptance. |
 
 Record verification with commit, runner/OS, command, and result. Keep visual design concepts separate from native screenshots. Performance goals are not measurements.
+
+### GIF preview frame rate
+The GIF preview offers session limits of 15, 30 (default) and 60 FPS. Frames follow elapsed playback time across pauses and late timer ticks. The cap applies to preview scheduling. Actual client frame rates, GPU decoding and desktop playback require separate measurements.
