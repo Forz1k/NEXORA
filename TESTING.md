@@ -93,6 +93,12 @@ Run `setup/accept-wallpaper-client.ps1` from Windows PowerShell 5.1 under a clea
 
 - Set different images in the draft plan, restart, and reconnect monitors in a different arrangement. Assignments must follow the actual physical display identity, not its index or coordinates. Verify that detaching temporarily retains the plan, referenced image copies are not deletable, and explicit clearing removes assignments only. No draft may call the Windows setter.
 
+### Optional GIF process baseline in the client VM
+
+Add `-PerformanceSeconds 30` (range 15–120) to the same clean-client command to sample the installed process with a loaded and paused GIF, during explicit playback, and after leaving the library. Each phase has a short warm-up and records the actual interval, cumulative process CPU, working set and private bytes. The harness stops if the dedicated test app loses focus or changes playback state. It writes `gif-process-measurement.json` only after all three phases; partial progress in `checks.log` is not a complete result.
+
+This is a before/playing/after diagnostic for the supplied two-frame 1×1 fixture. CPU is normalized by the VM's logical CPUs. Private bytes are not private working set. The test does not measure rendered frame changes, monitor refresh, GPU decode, energy, game frame times, long idle or sleep, and has no performance pass threshold. Keep these separate from true desktop animation acceptance.
+
 ### Native experiment: multiple displays in a Windows 10 VM
 With two attached virtual displays and ordinary static backgrounds, populate the draft plan with one PNG for each display. Only an explicit `--experimental-wallpaper` launch and confirmation can apply it. Verify visual results on both displays, then disconnect one and restore the other without discarding the detached display's snapshot. Reconnect and finish recovery. Reconfigure one wallpaper outside NEXORA and verify default recovery does not overwrite it. Simulated tests must inject a partial write and show that all required copies existed before the first write. Neither CI nor a single virtual display verifies the two-display Windows behavior. No physical PC is used for acceptance.
 
