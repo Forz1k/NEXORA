@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Customizer 0.4.0
+- Added an opt-in standalone dock that stays within the current monitor work area. No Explorer changes or taskbar replacement.
+- Added local search for Explorer, Notepad, Paint and Calculator. Entries are fixed Windows executables; absent apps are disabled. No arbitrary commands, elevated launch, file association changes or web requests.
+- Added shell-independent second-display QA and installed WPF search/click smoke. Native app launch and display detach have separate acceptance gates.
+- This candidate is an independent branch from Foundation; it does not bundle unfinished wallpaper and widget branches.
+
 ## Unreleased — Foundation 0.1.0
 - Prioritize Windows 10 22H2 x64 (19045); verify a clean client in addition to Windows Server CI. Add an unattended, hash-checked client smoke and baseline measurement script.
 - Added Windows desktop shell and live display topology, with overview, appearance and diagnostics sections.
