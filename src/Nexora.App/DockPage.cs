@@ -3,6 +3,7 @@ using System.IO;
 using Nexora.Core;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
@@ -14,6 +15,20 @@ public partial class MainWindow
     private string? dockDisplay;
     private readonly DockDisplayRecovery dockRecovery = new();
     private DispatcherTimer? dockRetry;
+
+    private void DockToggleKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Down || Keyboard.Modifiers != ModifierKeys.None || !DockToggle.IsKeyboardFocused) return;
+        e.Handled = true;
+        FocusDockSearch();
+    }
+
+    private bool FocusDockSearch()
+    {
+        if (safeMode || readOnly) return false;
+        if (dock is null) ToggleDock(DockToggle, new RoutedEventArgs());
+        return dock is { IsVisible: true } panel && panel.Activate() && panel.FocusSearch();
+    }
 
     private void ToggleDock(object sender, RoutedEventArgs e)
     {
@@ -38,6 +53,11 @@ public partial class MainWindow
             dock = null;
             dockDisplay = null;
             DockToggle.Content = "Открыть панель запуска";
+        };
+        panel.ClosedWithEscape += (_, _) =>
+        {
+            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            if (Activate()) DockToggle.Focus();
         };
         panel.DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
         {
