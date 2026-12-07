@@ -2,6 +2,16 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Built-in mode preview always maps to a valid appearance profile", _ =>
+    {
+        Check(new[] { "games", "work", "stream", "night", "music" }.All(id => ModeProfile.IsValid(ModePresetCatalog.Find(id))) &&
+            ModePresetCatalog.Find("untrusted") is null, "unexpected built-in profiles");
+        Check(ModePresetCatalog.Simulate(new(true, true, new(23, 0)))?.Name == "Игра" &&
+            ModePresetCatalog.Simulate(new(null, true, new(3, 0)))?.Name == "Ночь" &&
+            ModePresetCatalog.Simulate(new(null, true, new(15, 0)))?.Name == "Работа" &&
+            ModePresetCatalog.Simulate(new(null, null, null)) is null,
+            "simple examples did not correspond to their priorities");
+    }),
     ("Portable profiles validate scope, version and duplicate JSON", _ =>
     {
         var before = new Preferences { Theme = "System", Accent = "#9D87FF" };
