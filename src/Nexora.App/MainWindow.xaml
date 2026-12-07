@@ -117,6 +117,15 @@
                                 <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
                                         Margin="0,0,0,6" Click="ToggleEffectsPreview"/>
                             </WrapPanel>
+                            <WrapPanel Margin="0,1,0,6">
+                                <Label Target="{Binding ElementName=EffectQualitySelection}" Content="Плавность" Padding="0,3,8,2"/>
+                                <ComboBox x:Name="EffectQualitySelection" SelectedIndex="1" MinWidth="185" SelectionChanged="EffectQualityChanged"
+                                          AutomationProperties.Name="Плавность анимации">
+                                    <ComboBoxItem Content="Экономия · 15 обновл./с"/>
+                                    <ComboBoxItem Content="Баланс · 20 обновл./с"/>
+                                    <ComboBoxItem Content="Плавно · 30 обновл./с"/>
+                                </ComboBox>
+                            </WrapPanel>
                             <CheckBox x:Name="EffectPointerToggle" Content="Реакция на курсор внутри сцены" Margin="0,1,0,6"
                                       IsChecked="False" Checked="EffectPointerPreferenceChanged" Unchecked="EffectPointerPreferenceChanged"
                                       AutomationProperties.HelpText="Силуэты и лампочки остаются неподвижными; реагируют свет и частицы."/>
