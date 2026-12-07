@@ -204,6 +204,9 @@ try {
             Copy-Item -LiteralPath $nativeLayer -Destination $logs
             Write-Host ('Effects native hosted desktop: ' + (Get-Content -LiteralPath $nativeLayer -Raw))
             Write-Host ('Effects performance: ' + (Get-Content -LiteralPath $bench -Raw))
+            $ab = Join-Path $motion 'effects-winter-ab.json'
+            if (!(Test-Path -LiteralPath $ab -PathType Leaf)) { throw 'No Effects same-run comparison evidence.' }
+            Write-Host ('Effects winter ABBA: ' + (Get-Content -LiteralPath $ab -Raw))
             Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered six samples.'
         }
     } finally {
