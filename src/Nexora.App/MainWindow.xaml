@@ -146,6 +146,26 @@
                                 </ScrollViewer>
                             </DockPanel>
                         </Border>
+                        <Border x:Name="MemoryCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb x:Name="MemoryMoveHandle" Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Память — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb x:Name="MemorySizeHandle" Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Память — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Память" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WidgetMemory" FontSize="22" Margin="0,6,0,1"/>
+                            <TextBlock Text="Оперативная память Windows" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
                         <Border x:Name="NoteCard" Style="{StaticResource Card}" Margin="2" Padding="6">
                             <DockPanel>
                                 <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
