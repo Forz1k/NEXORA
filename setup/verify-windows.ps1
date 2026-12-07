@@ -47,7 +47,11 @@ try {
     $parseErrors = $null
     [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'accept-customizer-client.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
     if ($parseErrors.Count -gt 0) { $parseErrors | Out-Host; throw 'Customizer client script did not parse.' }
-    Write-Host 'Customizer client script parsed; no client test was run on hosted Windows Server.'
+    $tokens = $null
+    $parseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'observe-dock-shell-client.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
+    if ($parseErrors.Count -gt 0) { $parseErrors | Out-Host; throw 'Customizer client shell observer did not parse.' }
+    Write-Host 'Customizer client acceptance and shell scripts parsed; no client test was run on hosted Windows Server.'
     $project = 'src/Nexora.App/Nexora.App.csproj'
     $testProject = 'tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj'
     $version = (dotnet msbuild $project -nologo -getProperty:Version | Out-String).Trim()
