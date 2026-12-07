@@ -42,12 +42,16 @@ jobs:
 
       - name: Parse Windows 10 acceptance scripts
         run: |
-          foreach ($script in @('setup/accept-win10.ps1','setup/accept-wallpaper-client.ps1','setup/New-WallpaperFixtures.ps1')) {
+          foreach ($script in @('setup/accept-win10.ps1','setup/accept-wallpaper-client.ps1','setup/New-WallpaperFixtures.ps1','setup/probe-desktop-gif.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
             if ($errors.Count -gt 0) { $errors | Out-Host; throw "Acceptance script did not parse: $script" }
           }
+
+      - name: Compile isolated desktop layer probe
+        shell: powershell
+        run: .\setup\probe-desktop-gif.ps1 -CompileOnly
 
       - name: Generate local wallpaper fixtures
         run: |
