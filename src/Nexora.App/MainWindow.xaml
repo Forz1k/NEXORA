@@ -107,6 +107,12 @@
                         <Button x:Name="ColumnsTemplate" Content="В две колонки" Margin="0,0,6,4" Click="UseColumnsTemplate"/>
                         <Button x:Name="UndoTemplate" Content="Отменить шаблон" Margin="0,0,6,4" IsEnabled="False" Click="UndoLayoutTemplate"/>
                     </WrapPanel>
+                    <WrapPanel x:Name="WidgetSurfaceControls" IsEnabled="False" Margin="0,6,0,8">
+                        <TextBlock Text="Оформление:" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <Button Content="Обычное" Tag="standard" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                        <Button x:Name="OutlinedSurface" Content="Контурное" Tag="outline" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                        <Button Content="Минимальное" Tag="minimal" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                    </WrapPanel>
                     <Grid x:Name="TileGrid">
                         <Grid.Resources>
                             <Style x:Key="LayoutHandle" TargetType="Thumb">
