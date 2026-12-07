@@ -84,6 +84,27 @@ var tests = new (string Name, Action<string> Run)[]
         Check(seeds.Distinct().Count() == economy.Snowflakes && seeds[0] == 0 &&
             seeds[^1] >= 49 && seeds[^1] < HolidayEffectsMotion.SnowCount, "economy mode clustered or exceeded the seeds");
     }),
+    ("Effect frame pacing compensates for late dispatcher ticks and never catches up in a burst", _ =>
+    {
+        foreach (int i in new[] { 0, 1, 2 })
+        {
+            var quality = EffectsQuality.FromSelection(i);
+            var clock = new EffectsFrameClock();
+            clock.Reset(TimeSpan.Zero, quality.Interval);
+            int count = 0;
+            for (int tick = 1; tick <= 384; tick++)
+                if (clock.TryAdvance(TimeSpan.FromTicks(156250L * tick))) count++;
+            Check(Math.Abs(count - 6 * quality.UpdateLimit) <= 1, "late dispatcher ticks accumulated drift");
+        }
+        var burst = new EffectsFrameClock();
+        burst.Reset(TimeSpan.Zero, TimeSpan.FromMilliseconds(50));
+        var delayed = TimeSpan.FromMilliseconds(165);
+        Check(burst.TryAdvance(delayed) && !burst.TryAdvance(delayed) &&
+            burst.DelayFrom(delayed) == TimeSpan.FromMilliseconds(35), "missed slots were replayed or moved");
+        burst.Reset(delayed, TimeSpan.FromMilliseconds(25));
+        Check(!burst.TryAdvance(TimeSpan.FromMilliseconds(189)) && burst.TryAdvance(TimeSpan.FromMilliseconds(190)),
+            "quality change did not rebase its cadence");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
