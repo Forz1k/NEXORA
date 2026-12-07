@@ -166,22 +166,32 @@ public partial class MainWindow : Window
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
 
+    private static readonly ShellComposition FoundationShell = new(
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("diagnostics", "foundation", true)],
+        []);
+
     private void Navigate(object sender, RoutedEventArgs e)
     {
         if (!ready) return;
-        bool overview = ReferenceEquals(sender, HomeNav);
-        bool looks = ReferenceEquals(sender, LooksNav);
-        OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
-        LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
-        PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
-        active.BeginAnimation(OpacityProperty, null);
+        string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
+            ReferenceEquals(sender, LooksNav) ? "appearance" :
+            ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
+        if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+
+        var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
+        {
+            ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
+            ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
+            ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
+        };
+        var active = entries.Single(x => x.Id == routeId);
+        foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = active.Title;
+        PageSubtitle.Text = active.Subtitle;
+        if (routeId == "diagnostics") ReadDiagnostics();
+        active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
-            active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
+            active.Page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
     }
 
     private void OpenLooks(object sender, RoutedEventArgs e) => LooksNav.IsChecked = true;
