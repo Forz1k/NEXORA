@@ -107,6 +107,22 @@
                                        Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="След указателя" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="10 секунд предпросмотра. NEXORA вернёт исходный параметр и не сохранит новый в Windows."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                            <WrapPanel>
+                                <Button x:Name="PreviewTrailButton" Content="Показать след" Click="PreviewPointerTrail" Margin="0,0,8,4" IsEnabled="False"/>
+                                <Button x:Name="RestoreTrailButton" Content="Восстановить" Click="RestorePointerTrail" Margin="0,0,0,4" IsEnabled="False"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="TrailStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <TextBlock Text="Изменения Explorer, прозрачность, размытие, плавающая панель задач и замена меню «Пуск» в этой сборке недоступны."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                    </Border>
                 </StackPanel>
                 <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">
