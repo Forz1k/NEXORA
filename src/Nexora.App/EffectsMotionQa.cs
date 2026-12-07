@@ -51,6 +51,22 @@ public partial class MainWindow
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
                 throw new InvalidOperationException("Scene did not return smoothly after the pointer left.");
             EffectPointerToggle.IsChecked = false;
+            if (EffectTrailToggle.IsChecked == true || atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("Cursor glow was not off by default.");
+            EffectTrailToggle.IsChecked = true;
+            TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.6, EffectSurface.ActualHeight * 0.5));
+            await Task.Delay(100);
+            if (atmosphere.VisibleCursorGlows != 1 || Math.Abs(pointerOffset.X) >= 0.08 ||
+                Math.Abs(pointerOffset.Y) >= 0.08)
+                throw new InvalidOperationException("Installed cursor glow did not render independently of parallax.");
+            CaptureEffectSample(Path.Combine(directory, "effects-cursor-glow.png"));
+            await Task.Delay(500);
+            if (atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("The glow did not expire after motion ceased.");
+            TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.4, EffectSurface.ActualHeight * 0.5));
+            EffectTrailToggle.IsChecked = false;
+            if (atmosphere.VisibleCursorGlows != 0)
+                throw new InvalidOperationException("Turning off the glow kept samples visible.");
             EffectQualitySelection.SelectedIndex = 1;
             CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
 
@@ -86,8 +102,10 @@ public partial class MainWindow
             if (EffectRunning) throw new InvalidOperationException("Animations resumed without consent.");
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!EffectRunning) throw new InvalidOperationException("Explicit restart failed.");
+            EffectTrailToggle.IsChecked = true;
+            TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.4, EffectSurface.ActualHeight * 0.5));
             HomeNav.IsChecked = true;
-            if (EffectRunning || pointerOffset != default)
+            if (EffectRunning || pointerOffset != default || atmosphere.VisibleCursorGlows != 0)
                 throw new InvalidOperationException("Leaving Effects kept motion or cursor state alive.");
             EffectsNav.IsChecked = true;
             if (EffectRunning) throw new InvalidOperationException("Returning to Effects restarted it.");
