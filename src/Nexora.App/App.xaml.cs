@@ -29,6 +29,14 @@ public partial class App : Application
         bool widgetQa = layoutQa || secondaryQa;
         bool isolated = smoke || widgetQa;
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        if (e.Args.Contains("--qa-profile-crash-hosted"))
+        {
+            if (e.Args.Length != 4 || dataIndex != 2 || e.Args[0] != "--qa-profile-crash-hosted" ||
+                e.Args[1] is not ("hold" or "reopen") || !Path.IsPathFullyQualified(e.Args[3]))
+            { Stop(2); return; }
+            StartProfileCrashQa(e.Args[3], e.Args[1] == "reopen");
+            return;
+        }
         if (e.Args.Contains("--qa-profile-recovery-hosted"))
         {
             if (e.Args.Length != 4 || dataIndex != 2 || e.Args[0] != "--qa-profile-recovery-hosted" ||
