@@ -57,13 +57,19 @@ public partial class App
             MainWindow = window;
             Func<bool>? guard = display is null ? () => window.IsLoaded : window.PlaceWallpaperQaWindow(display);
             if (guard is null) { proof.Write("local_features_no_safe_window"); Stop(2); return; }
-            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
             {
                 string phase = "window";
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
+                    if (hosted)
+                    {
+                        phase = "rgb-loopback";
+                        await window.VerifyHostedRgbLoopbackAsync();
+                        proof.Write("rgb_hosted_readonly_verified");
+                    }
                     if (!guard()) throw new InvalidOperationException();
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);

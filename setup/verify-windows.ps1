@@ -185,7 +185,11 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' local_features_hosted_verified$')) {
                     throw 'No installed local profile and Workshop proof.'
                 }
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' rgb_hosted_readonly_verified$')) {
+                    throw 'No installed read-only RGB loopback proof.'
+                }
                 Write-Host 'Installed local profile preview, apply, undo, conflict protection and offline Workshop passed.'
+                Write-Host 'Installed RGB inventory used only approved read commands, then cancelled its request when leaving.'
             } finally {
                 $localLog = Join-Path $localFixture 'nexora.log'
                 if (Test-Path -LiteralPath $localLog -PathType Leaf) {
