@@ -20,11 +20,12 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="EffectsNav" Content="Эффекты" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="RgbNav" Content="Подсветка" TabIndex="4" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="5" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="6" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WidgetsNav" Content="Виджеты" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="EffectsNav" Content="Эффекты" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="4" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="RgbNav" Content="Подсветка" TabIndex="5" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="6" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="7" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -97,6 +98,194 @@
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>
+                </StackPanel>
+                <StackPanel x:Name="WidgetsPage" Visibility="Collapsed">
+                    <WrapPanel Margin="0,0,0,8">
+                        <Button x:Name="FloatingClockToggle" Content="Открыть часы отдельно" Click="ToggleFloatingClock"
+                                HorizontalAlignment="Left" Margin="0,0,10,4"/>
+                        <TextBlock Text="Угол экрана" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <ComboBox x:Name="FloatingClockCorner" AutomationProperties.Name="Угол экрана для отдельного окна часов"
+                                  IsEnabled="False" SelectedValuePath="Tag" SelectionChanged="SelectFloatingClockCorner"
+                                  MinWidth="155" Margin="0,0,0,4">
+                            <ComboBoxItem Tag="TopRight">Справа сверху</ComboBoxItem>
+                            <ComboBoxItem Tag="TopLeft">Слева сверху</ComboBoxItem>
+                            <ComboBoxItem Tag="BottomRight">Справа снизу</ComboBoxItem>
+                            <ComboBoxItem Tag="BottomLeft">Слева снизу</ComboBoxItem>
+                        </ComboBox>
+                    </WrapPanel>
+                    <CheckBox x:Name="EditLayout" Content="Изменить раскладку" IsEnabled="False"
+                              Margin="0,0,0,8" Checked="ToggleWidgetEditing" Unchecked="ToggleWidgetEditing"/>
+                    <TextBlock x:Name="LayoutHelp" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="Потяни за ручку перемещения или размера. С клавиатуры выбери ручку клавишей Tab и используй стрелки."/>
+                            <TextBlock x:Name="WidgetStatus" Foreground="{DynamicResource Muted}"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel Margin="0,6,0,6" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                        <Button Content="Исходная" Margin="0,0,6,4" Click="UseDefaultTemplate"/>
+                        <Button x:Name="ColumnsTemplate" Content="В две колонки" Margin="0,0,6,4" Click="UseColumnsTemplate"/>
+                        <Button x:Name="UndoTemplate" Content="Отменить шаблон" Margin="0,0,6,4" IsEnabled="False" Click="UndoLayoutTemplate"/>
+                    </WrapPanel>
+                    <WrapPanel x:Name="WidgetSurfaceControls" IsEnabled="False" Margin="0,6,0,8">
+                        <TextBlock Text="Оформление:" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <Button Content="Обычное" Tag="standard" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                        <Button x:Name="OutlinedSurface" Content="Контурное" Tag="outline" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                        <Button Content="Минимальное" Tag="minimal" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                    </WrapPanel>
+                    <Grid x:Name="TileGrid">
+                        <Grid.Resources>
+                            <Style x:Key="LayoutHandle" TargetType="Thumb">
+                                <Setter Property="Focusable" Value="True"/>
+                                <Setter Property="MinWidth" Value="30"/>
+                                <Setter Property="Height" Value="28"/>
+                                <Setter Property="Margin" Value="1"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="Frame" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}"
+                                                    BorderThickness="1" CornerRadius="3">
+                                                <TextBlock Text="{TemplateBinding Tag}" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Grid.Resources>
+                        <Border x:Name="ClockCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb x:Name="ClockMoveHandle" Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Часы — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb x:Name="ClockSizeHandle" Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Часы — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Часы" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WidgetClock" FontSize="34" Margin="0,6,0,1"/>
+                            <TextBlock x:Name="WidgetDate" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="MemoryCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb x:Name="MemoryMoveHandle" Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Память — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb x:Name="MemorySizeHandle" Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Память — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Система" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Загрузка процессора" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetCpu" FontSize="20" AutomationProperties.Name="Загрузка процессора"/>
+                            <TextBlock Text="Оперативная память" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetMemory" FontSize="20" AutomationProperties.Name="Оперативная память"/>
+                            <TextBlock Text="Доступно на системном диске" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="WidgetDisk" FontSize="18" AutomationProperties.Name="Доступно на системном диске" TextWrapping="Wrap"/>
+                            <TextBlock Text="Питание" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetPower" FontSize="18" AutomationProperties.Name="Питание" TextWrapping="Wrap"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="TimerCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Таймер — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Таймер — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+                                    <StackPanel>
+                                        <TextBlock Text="Таймер" FontSize="18" FontWeight="SemiBold"/>
+                                        <StackPanel x:Name="TimerControls" IsEnabled="False">
+                                            <TextBlock x:Name="TimerValue" Text="05:00" FontSize="30" Margin="0,3"/>
+                                            <TextBlock x:Name="TimerState" Text="Готов к запуску" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                                            <WrapPanel Margin="0,6,0,2">
+                                                <Button x:Name="TimerOneMinute" Content="1 мин" Tag="1" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="5 мин" Tag="5" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="10 мин" Tag="10" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="25 мин" Tag="25" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <WrapPanel>
+                                                <Button x:Name="TimerToggle" Content="Старт" Click="ToggleTimer" Margin="0,0,4,4"/>
+                                                <Button x:Name="TimerReset" Content="Сброс" Click="ResetTimer" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="Без звука. Отсчёт сбрасывается при выходе из NEXORA."
+                                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="NoteCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Заметка — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Заметка — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Локальная заметка" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Сохраняется только на этом компьютере. На рабочем столе не отображается."
+                                       Foreground="{DynamicResource Muted}" Margin="0,5,0,10"/>
+                            <Button x:Name="WidgetNotePrivacy" Content="Показать текст" HorizontalAlignment="Left"
+                                    Margin="0,0,0,5" Click="ToggleWidgetNotePrivacy" IsEnabled="False"/>
+                            <TextBlock x:Name="WidgetNoteHidden" Text="Текст заметки скрыт."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5"/>
+                            <TextBox x:Name="WidgetNote" AutomationProperties.Name="Текст локальной заметки" Visibility="Collapsed"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     MinHeight="90" MaxHeight="220" MaxLength="2048" IsEnabled="False"/>
+                            <Button x:Name="WidgetSave" Content="Сохранить заметку" HorizontalAlignment="Left"
+                                    Margin="0,10,0,5" Click="SaveWidgetNote" IsEnabled="False" Visibility="Collapsed"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="CalendarCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Календарь — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Календарь — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Календарь" FontSize="18" FontWeight="SemiBold"/>
+                            <Calendar x:Name="WidgetCalendar" Language="ru-RU" FirstDayOfWeek="Monday"
+                                      HorizontalAlignment="Left" Margin="0,8,0,4"
+                                      AutomationProperties.Name="Локальный календарь"/>
+                            <Button x:Name="CalendarToday" Content="Сегодня" HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Перейти к сегодняшней дате" Click="ShowCalendarToday"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
                 </StackPanel>
                 <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">
