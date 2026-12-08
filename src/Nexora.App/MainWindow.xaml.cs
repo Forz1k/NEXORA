@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
@@ -445,6 +446,8 @@ public partial class MainWindow : Window
             log.Write("startup_window_exceeds_work_area");
             throw new InvalidOperationException("The startup window exceeded the monitor work area.");
         }
+        if (AppVersionLabel.Text != typeof(MainWindow).Assembly.GetName().Version?.ToString(3))
+            throw new InvalidOperationException("The displayed build version disagreed with the installed assembly.");
         CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-window.png"));
         LooksNav.IsChecked = true;
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
