@@ -205,6 +205,16 @@ try {
                     }
                     Copy-Item -LiteralPath $frame -Destination $logs
                 }
+                $studioFrames = Join-Path $localFixture 'studio-motion-frames'
+                if (Test-Path -LiteralPath $studioFrames -PathType Container) {
+                    $frameCount = @(Get-ChildItem -LiteralPath $studioFrames -File -Filter 'c-*.png').Count
+                    if ($frameCount -ne 28 -or !(Test-Path -LiteralPath (Join-Path $studioFrames 'timing.tsv') -PathType Leaf)) {
+                        throw 'Installed Studio motion sequence incomplete.'
+                    }
+                    $savedFrames = Join-Path $logs 'studio-motion-frames'
+                    New-Item -ItemType Directory -Path $savedFrames | Out-Null
+                    Get-ChildItem -LiteralPath $studioFrames -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $savedFrames }
+                }
                 Write-Host 'Installed Studio design verified: dark, light, compact, navigation and reduced motion.'
                 Write-Host 'Installed local profile preview, apply, undo, conflict protection and offline Workshop passed.'
                 Write-Host 'Installed RGB inventory used only approved read commands, then cancelled its request when leaving.'

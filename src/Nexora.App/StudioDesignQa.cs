@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -42,6 +45,42 @@ public partial class MainWindow
                 throw new InvalidOperationException($"Installed Studio route {route.Name} did not open.");
             CaptureStudioClient(Path.Combine(directory, "studio-page-" + route.Name + ".png"));
         }
+    }
+
+    private async Task RecordStudioMotionFramesAsync(string directory, Nexora.Core.Preferences starting)
+    {
+        if (SystemParameters.HighContrast) return;
+        var folder = Path.Combine(directory, "studio-motion-frames");
+        Directory.CreateDirectory(folder);
+        var timeline = new List<string>();
+        var timer = Stopwatch.StartNew();
+        int frame = 0;
+        var targets = new[] { HomeNav, EffectsNav, WallpaperNav, HomeNav };
+        try
+        {
+            Change(starting with { ReduceMotion = false });
+            foreach (var target in targets)
+            {
+                target.IsChecked = true;
+                for (int i = 0; i < 7; i++)
+                {
+                    await Task.Delay(i == 0 ? 22 : 35);
+                    string name = $"c-{frame++:D2}.png";
+                    var pixels = new RenderTargetBitmap(720,
+                        (int)Math.Ceiling(StudioRoot.ActualHeight * 720 / StudioRoot.ActualWidth),
+                        96 * 720 / StudioRoot.ActualWidth, 96 * 720 / StudioRoot.ActualWidth, PixelFormats.Pbgra32);
+                    pixels.Render(StudioRoot);
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(pixels));
+                    long elapsed = timer.ElapsedMilliseconds;
+                    using (var stream = new FileStream(Path.Combine(folder, name), FileMode.CreateNew)) encoder.Save(stream);
+                    timeline.Add(name + "\t" + elapsed.ToString(CultureInfo.InvariantCulture));
+                }
+                await Task.Delay(440);
+            }
+            File.WriteAllLines(Path.Combine(folder, "timing.tsv"), timeline);
+        }
+        finally { Change(starting); StopStudioMotion(); }
     }
 
     internal async Task VerifyStudioDesignAsync(string directory)
@@ -110,6 +149,7 @@ public partial class MainWindow
             if (!WallpaperPage.IsVisible || WallpaperPage.Opacity != 1 || studioMovingPage is not null)
                 throw new InvalidOperationException("Reduced motion did not take immediate effect.");
             VerifyStudioEveryModule(directory);
+            await RecordStudioMotionFramesAsync(directory, starting);
         }
         finally
         {

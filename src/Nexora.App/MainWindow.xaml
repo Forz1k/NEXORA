@@ -105,6 +105,11 @@
                                         <GradientStop Color="#174652" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Grid.Background>
+                                <Image Opacity="0.23" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="Fant">
+                                    <Image.Source>
+                                        <BitmapImage UriSource="/Nexora;component/Assets/liquid-aurora-wallpaper.png" DecodePixelWidth="560"/>
+                                    </Image.Source>
+                                </Image>
                                 <Viewbox Stretch="UniformToFill" StretchDirection="Both">
                                     <Canvas Width="362" Height="248">
                                         <Path Data="M 4,221 C 78,87 178,74 342,45 M 22,254 C 102,112 196,108 376,70 M -20,200 C 32,70 181,34 324,17"

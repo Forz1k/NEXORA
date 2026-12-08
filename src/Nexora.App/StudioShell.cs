@@ -317,7 +317,9 @@ public partial class MainWindow
                 if (element.ToolTip is string tip && !System.Windows.Data.BindingOperations.IsDataBound(element, ToolTipProperty))
                     Convert("tip", tip, v => element.SetCurrentValue(ToolTipProperty, v));
                 var accessible = AutomationProperties.GetName(element);
-                if (!string.IsNullOrEmpty(accessible)) Convert("automation", accessible, v => AutomationProperties.SetName(element, v));
+                if (!string.IsNullOrEmpty(accessible) &&
+                    !System.Windows.Data.BindingOperations.IsDataBound(element, AutomationProperties.NameProperty))
+                    Convert("automation", accessible, v => element.SetCurrentValue(AutomationProperties.NameProperty, v));
             }
             foreach (var child in LogicalTreeHelper.GetChildren(target).OfType<DependencyObject>()) Visit(child);
 
