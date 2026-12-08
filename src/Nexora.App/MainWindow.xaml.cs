@@ -455,6 +455,8 @@ public partial class MainWindow : Window
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
         SmokeWallpaper(store.DirectoryPath);
+        VerifyWallpaperGifQa();
+        _ = VerifiedWallpaperVideoFixture();
         WidgetsNav.IsChecked = true;
         if (!widgetClockTimer.IsEnabled) throw new InvalidOperationException("Widget sampling did not start upon navigation.");
         if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||

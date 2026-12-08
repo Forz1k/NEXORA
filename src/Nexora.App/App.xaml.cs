@@ -36,6 +36,15 @@ public partial class App : Application
             StartEffectsOperatorQa(e.Args[2]);
             return;
         }
+        if (e.Args.Contains("--qa-wallpaper-secondary-video") || e.Args.Contains("--qa-wallpaper-secondary"))
+        {
+            bool video = e.Args[0] == "--qa-wallpaper-secondary-video";
+            if (smoke || widgetQa || e.Args.Length != 3 ||
+                e.Args[0] != (video ? "--qa-wallpaper-secondary-video" : "--qa-wallpaper-secondary") ||
+                dataIndex != 1 || !Path.IsPathFullyQualified(e.Args[2])) { Stop(2); return; }
+            StartWallpaperSecondaryQa(e.Args[2], video);
+            return;
+        }
         bool loadProbe = e.Args.Contains("--qa-effects-secondary-load");
         if (loadProbe || e.Args.Contains("--qa-effects-secondary"))
         {
