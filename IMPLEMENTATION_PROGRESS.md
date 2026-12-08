@@ -22,3 +22,6 @@ Multi-select PNG import validates and decodes each selected file independently. 
 
 ### GIF preview raster transfer
 GIF preview no longer PNG-encodes and decodes each raster after rendering it. The bounded output is copied into a frozen WPF bitmap with premultiplied alpha. Installed smoke checks row order, alpha and frame lifetime after the GDI raster is freed. This removes one processing round trip; client CPU, timing and GPU behavior are not inferred from that change.
+
+### GIF preview cancellation
+Leaving the Wallpaper page, minimizing or hiding NEXORA invalidates an unfinished GIF selection. The bounded decoder checks for cancellation before opening and between frames; a native call already in progress is allowed to return. The installed read-only smoke exercises discarding a request and rejecting canceled decode, not timing on physical Windows.
