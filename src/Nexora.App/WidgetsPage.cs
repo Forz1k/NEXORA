@@ -20,6 +20,7 @@ public partial class MainWindow
     {
         for (int i = 0; i < WidgetBoardStore.Columns; i++) TileGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
         RenderTiles();
+        ChecklistPanel.IsEnabled = !safeMode && !readOnly;
         TimerControls.IsEnabled = !safeMode && !readOnly;
         widgetClockTimer.Tick += (_, _) =>
         {
@@ -28,11 +29,16 @@ public partial class MainWindow
             RenderSystemCpu();
             RenderSystemDisk();
             RenderSystemPower();
+            RenderSystemNetwork();
             RenderWidgetTimer();
         };
         IsVisibleChanged += (_, _) => UpdateClockTimer();
         StateChanged += (_, _) => UpdateClockTimer();
-        Closed += (_, _) => widgetClockTimer.Stop();
+        Closed += (_, _) =>
+        {
+            widgetClockTimer.Stop();
+            ResetNetworkObservation();
+        };
     }
 
     private void OpenWidgets()
@@ -41,6 +47,7 @@ public partial class MainWindow
         RenderSystemMemory(force: true);
         RenderSystemDisk(force: true);
         RenderSystemPower(force: true);
+        RenderSystemNetwork();
         if (widgetNoteOpened) return;
         widgetNoteOpened = true;
         LoadWidgetSurface();
@@ -92,6 +99,7 @@ public partial class MainWindow
         {
             widgetClockTimer.Stop();
             previousCpu = null;
+            ResetNetworkObservation();
         }
     }
 

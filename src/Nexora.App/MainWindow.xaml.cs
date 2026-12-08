@@ -458,6 +458,9 @@ public partial class MainWindow : Window
         if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
             throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        if (ChecklistPanel.IsEnabled || ChecklistPanel.IsExpanded || ChecklistItems.Children.Count != 0 ||
+            WidgetNetwork.Text != "Недоступно в безопасном режиме")
+            throw new InvalidOperationException("Widget checklist or network counters ignored safe mode.");
         if (WidgetPower.Text != "Недоступно в безопасном режиме")
             throw new InvalidOperationException("Widget power telemetry ignored safe mode.");
         var movedClock = board.Tiles[0] with { Column = 2, Width = 8 };

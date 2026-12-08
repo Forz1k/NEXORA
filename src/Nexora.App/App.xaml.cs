@@ -109,6 +109,7 @@ public partial class App : Application
                             window.RunWidgetNotePrivacyQa();
                             window.RunFloatingClockQa();
                             window.RunWidgetTimerQa();
+                            window.RunWidgetChecklistQa();
                         }
                         else if (restartQa) window.RunSecondaryWidgetRestartQa();
                         else await window.RunSecondaryWidgetQa();
