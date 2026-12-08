@@ -7,6 +7,7 @@ param(
     [ValidateRange(60,300)][int]$SampleSeconds = 60
 )
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'assert-uninstalled.ps1')
 $ErrorActionPreference = 'Stop'
 if (!$DisposableMachine) { throw 'Use an isolated, disposable Windows 10 test machine and explicitly pass -DisposableMachine.' }
 $os = Get-CimInstance Win32_OperatingSystem
@@ -115,11 +116,9 @@ try {
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
         $removeLog = Join-Path $root 'uninstall.log'
         Invoke-VerifiedProcess $uninstaller "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$removeLog`"" 120
-        $until = (Get-Date).AddSeconds(15)
-        while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 250 }
     }
-    if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $registration) -or
-        (Test-Path -LiteralPath $shortcut) -or ($null -ne (Get-StartupValue))) { throw 'Test installation cleanup failed.' }
+    Assert-NexoraUninstalled $installDir $registration $shortcut
+    if ($null -ne (Get-StartupValue)) { throw 'Test installation left an autostart entry.' }
 }
 $sample['installerSha256'] = $ExpectedSha256.ToLowerInvariant()
 $sample['status'] = 'client-smoke-passed'

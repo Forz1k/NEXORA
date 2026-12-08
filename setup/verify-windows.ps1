@@ -2,6 +2,7 @@
 param([Parameter(Mandatory)][string]$OutputDirectory)
 
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'assert-uninstalled.ps1')
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows) { throw 'This verification requires Windows x64, PowerShell 7, .NET 10 and Inno Setup 6.' }
 
@@ -160,6 +161,11 @@ try {
     $uninstallLog = Join-Path $logs 'uninstall.log'
     try {
         if (!(Test-Path -LiteralPath $registration)) { throw 'Per-user uninstall registration is missing.' }
+        $registeredVersion = Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion
+        $binaryVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $install 'Nexora.dll')).Version.ToString(3)
+        if ($registeredVersion -ne $version -or $binaryVersion -ne $version) {
+            throw "Version mismatch: project=$version, installed assembly=$binaryVersion, uninstall entry=$registeredVersion."
+        }
         if (!(Test-Path -LiteralPath $startMenuLink)) { throw 'The Start menu shortcut is missing.' }
         if ($canSeedRunValue) {
             if ($null -ne (Get-NexoraStartupRegistration)) {
@@ -177,17 +183,17 @@ try {
             throw 'WPF smoke screenshot is not a valid PNG artifact.'
         }
         Write-Host 'Installed WPF smoke passed.'
+        $widgetFixture = Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-widget-qa-' + [Guid]::NewGuid().ToString('N'))
+        Invoke-CheckedProcess $exe "--qa-widget-layout --data-dir `"$widgetFixture`"" 45
+        Copy-Item -LiteralPath (Join-Path $widgetFixture 'widget-layout.png') -Destination $logs
+        Write-Host 'Installed widget layout editing and draft-note isolation passed.'
     } finally {
         foreach ($name in @('smoke-window.png', 'nexora.log')) {
             $entry = Join-Path $smokeData $name
             if (Test-Path -LiteralPath $entry -PathType Leaf) { Copy-Item -LiteralPath $entry -Destination $logs }
         }
         Invoke-CheckedProcess $uninstall "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""
-        $deadline = (Get-Date).AddSeconds(15)
-        while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-        if (Test-Path -LiteralPath $exe) { throw 'Uninstall left the installed application executable behind.' }
-        if (Test-Path -LiteralPath $registration) { throw 'Uninstall left its per-user registration behind.' }
-        if (Test-Path -LiteralPath $startMenuLink) { throw 'Uninstall left its Start menu shortcut behind.' }
+        Assert-NexoraUninstalled $install $registration $startMenuLink
         if ($seeded -and $null -ne (Get-NexoraStartupRegistration)) {
             Select-String -LiteralPath $uninstallLog -Pattern 'startup value' | ForEach-Object { Write-Host $_.Line }
             throw 'Uninstall left its matching autostart entry behind.'

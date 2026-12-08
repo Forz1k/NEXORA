@@ -38,6 +38,8 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+        InitializeWidgets();
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
@@ -59,6 +61,7 @@ public partial class MainWindow : Window
         {
             StartupHelp.Text = "В безопасном режиме настройки не записываются, автозапуск не изменяется.";
             OpenData.IsEnabled = false;
+            FloatingClockToggle.IsEnabled = false;
             ShowNotice("Безопасный режим. Изменения оформления действуют только до закрытия.");
         }
         else
@@ -66,7 +69,11 @@ public partial class MainWindow : Window
             LoadStartup();
             if (read.Status is SettingsStatus.RestoredBackup) ShowNotice("Использована последняя исправная копия настроек.");
             if (read.Status is SettingsStatus.Invalid) ShowNotice("Настройки повреждены. Используются значения по умолчанию.");
-            if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
+            if (readOnly)
+            {
+                FloatingClockToggle.IsEnabled = false;
+                ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
+            }
         }
         ready = true;
         HomeNav.IsChecked = true;
@@ -109,7 +116,7 @@ public partial class MainWindow : Window
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); RefreshFloatingClock(); }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -164,21 +171,26 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private void Navigate(object sender, RoutedEventArgs e)
     {
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool widgets = ReferenceEquals(sender, WidgetsNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        WidgetsPage.Visibility = widgets ? Visibility.Visible : Visibility.Collapsed;
+        DiagnosticsPage.Visibility = !overview && !looks && !widgets ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : widgets ? "Виджеты" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : widgets ? "Локальные виджеты и отдельное окно часов." :
+            "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : widgets ? WidgetsPage : DiagnosticsPage;
+        if (!overview && !looks && !widgets) ReadDiagnostics();
+        if (widgets) OpenWidgets();
+        UpdateClockTimer();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -356,6 +368,19 @@ public partial class MainWindow : Window
         DiagnosticsValue.Text = $"Рабочий набор: {process.WorkingSet64 / (1024d * 1024):F1} МБ · CPU с запуска: {process.TotalProcessorTime.TotalSeconds:F2} с";
     }
 
+    private void CaptureWindow(string path)
+    {
+        UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var rendering = new RenderTargetBitmap(
+            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        rendering.Render(this);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(rendering));
+        using (var png = File.Create(path)) encoder.Save(png);
+    }
+
     internal void RunSmoke()
     {
         if (!IsLoaded || ActualWidth < MinWidth || string.IsNullOrEmpty(PageSubtitle.Text) ||
@@ -366,14 +391,7 @@ public partial class MainWindow : Window
             log.Write("startup_window_exceeds_work_area");
             throw new InvalidOperationException("The startup window exceeded the monitor work area.");
         }
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var rendering = new RenderTargetBitmap(
-            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
-            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        rendering.Render(this);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(rendering));
-        using (var png = File.Create(Path.Combine(store.DirectoryPath, "smoke-window.png"))) encoder.Save(png);
+        CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-window.png"));
         LooksNav.IsChecked = true;
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
@@ -381,6 +399,26 @@ public partial class MainWindow : Window
         DiagnosticsNav.IsChecked = true;
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
+        WidgetsNav.IsChecked = true;
+        if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
+            WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
+            throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        if (WidgetNetwork.Text != "Недоступно в безопасном режиме" || networkObservationPending || lastNetworkObservation is not null)
+            throw new InvalidOperationException("Network counters were not disabled in safe mode.");
+        if (WidgetPower.Text != "Недоступно в безопасном режиме")
+            throw new InvalidOperationException("Widget power telemetry ignored safe mode.");
+        var movedClock = board.Tiles[0] with { Column = 2, Width = 8 };
+        board = board with { Tiles = [movedClock, board.Tiles[1], board.Tiles[2]] };
+        RenderTiles();
+        if (Grid.GetColumn(ClockCard) != 2 || Grid.GetColumnSpan(ClockCard) != 8 ||
+            Grid.GetRow(CalendarCard) != 6 || EditLayout.IsEnabled)
+            throw new InvalidOperationException("Widget grid rendering or safe-mode editing guard failed.");
+        WidgetCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Year;
+        WidgetCalendar.DisplayDate = new DateTime(2001, 2, 1);
+        CalendarToday.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (WidgetCalendar.DisplayMode != System.Windows.Controls.CalendarMode.Month ||
+            WidgetCalendar.DisplayDate.Date != DateTime.Today || WidgetCalendar.SelectedDate != DateTime.Today)
+            throw new InvalidOperationException("Calendar failed to return to today.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
     }

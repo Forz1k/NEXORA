@@ -11,7 +11,7 @@
     <AssemblyName>Nexora</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>nexora.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Nexora.Core/Nexora.Core.csproj" />
