@@ -60,7 +60,12 @@ public partial class MainWindow
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             var remove = new Button { Content = "Убрать", Margin = new Thickness(10, 0, 0, 0) };
             System.Windows.Automation.AutomationProperties.SetName(remove, "Убрать задачу: " + item.Title);
-            remove.Click += (_, _) => SaveChecklist(checklist.Where(t => t.Id != item.Id).ToArray());
+            remove.Click += (_, _) =>
+            {
+                bool hadFocus = remove.IsKeyboardFocusWithin;
+                if (SaveChecklist(checklist.Where(t => t.Id != item.Id).ToArray()) && hadFocus)
+                    ChecklistTitle.Focus();
+            };
             DockPanel.SetDock(remove, Dock.Right);
             row.Children.Add(remove);
             var mark = new CheckBox
@@ -70,8 +75,10 @@ public partial class MainWindow
             };
             mark.Click += (_, _) =>
             {
-                if (!SaveChecklist(checklist.Select(t => t.Id == item.Id ? t with { Done = mark.IsChecked == true } : t).ToArray()))
-                    mark.IsChecked = item.Done;
+                bool done = mark.IsChecked == true;
+                var before = checklist.Single(t => t.Id == item.Id);
+                if (!SaveChecklist(checklist.Select(t => t.Id == item.Id ? t with { Done = done } : t).ToArray(), redraw: false))
+                    mark.IsChecked = before.Done;
             };
             row.Children.Add(mark);
             ChecklistItems.Children.Add(row);
@@ -98,7 +105,7 @@ public partial class MainWindow
         if (SaveChecklist([.. checklist, new(Guid.NewGuid(), title, false)])) ChecklistTitle.Clear();
     }
 
-    private bool SaveChecklist(WidgetChecklistItem[] next)
+    private bool SaveChecklist(WidgetChecklistItem[] next, bool redraw = true)
     {
         if (safeMode || readOnly || !checklistLoaded || !ChecklistPanel.IsExpanded) return false;
         try
@@ -109,7 +116,7 @@ public partial class MainWindow
                 return false;
             }
             checklist = next;
-            RenderChecklist();
+            if (redraw) RenderChecklist();
             ChecklistStatus.Text = $"Задачи: {checklist.Length} из {WidgetChecklistStore.Limit}. Сохранено на этом ПК.";
             return true;
         }
@@ -129,7 +136,8 @@ public partial class MainWindow
         var mark = (CheckBox)row.Children[1];
         mark.IsChecked = true;
         mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (ChecklistStore.Load() is not [{ Title: "Синтетическая задача", Done: true }])
+        if (ChecklistStore.Load() is not [{ Title: "Синтетическая задача", Done: true }] ||
+            !ReferenceEquals(row, ChecklistItems.Children[0]))
             throw new InvalidOperationException("Widget checklist did not persist completion.");
         ChecklistPanel.IsExpanded = false;
         if (ChecklistItems.Children.Count != 0 || checklistLoaded || ChecklistTitle.Text.Length != 0)

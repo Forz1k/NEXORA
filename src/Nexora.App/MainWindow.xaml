@@ -304,7 +304,7 @@
                                 <DockPanel Margin="0,6,0,0">
                                     <Button x:Name="ChecklistAdd" DockPanel.Dock="Right" Content="Добавить"
                                             Click="AddChecklist" IsEnabled="False" Margin="8,0,0,0"/>
-                                    <TextBox x:Name="ChecklistTitle" MaxLength="96" IsEnabled="False"
+                                    <TextBox x:Name="ChecklistTitle" MaxLength="96" IsEnabled="False" IsUndoEnabled="False"
                                              AutomationProperties.Name="Название новой задачи"
                                              KeyDown="AddChecklistOnEnter"/>
                                 </DockPanel>
