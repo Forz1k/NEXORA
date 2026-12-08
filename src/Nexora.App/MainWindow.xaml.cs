@@ -51,6 +51,9 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, initialArea.Height);
         ContentRendered += CenterFirstRender;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
+        InitializeGifPreview();
+        InitializeVideoPreview();
+        InitializePlaybackGuard();
         InitializeWidgets();
         InitializeEffects();
         SyncControls();
@@ -107,6 +110,7 @@ public partial class MainWindow : Window
 
     private void WindowClosed(object? sender, EventArgs e)
     {
+        wallpaperTopologyRetry?.Stop();
         LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
@@ -114,7 +118,12 @@ public partial class MainWindow : Window
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() =>
+        {
+            FitToWorkArea(center: false);
+            RefreshMonitors();
+            if (WallpaperPage.IsVisible) RefreshWallpaperTargets();
+        }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -172,7 +181,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -180,6 +189,7 @@ public partial class MainWindow : Window
         if (!ready) return;
         string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
             ReferenceEquals(sender, LooksNav) ? "appearance" :
+            ReferenceEquals(sender, WallpaperNav) ? "wallpaper" :
             ReferenceEquals(sender, WidgetsNav) ? "widgets" :
             ReferenceEquals(sender, EffectsNav) ? "effects" :
             ReferenceEquals(sender, ModesNav) ? "modes" :
@@ -193,6 +203,7 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
+            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Локальные виджеты и отдельное окно часов."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
@@ -209,6 +220,17 @@ public partial class MainWindow : Window
         if (routeId == "modes") RenderModesPreview();
         if (routeId == "rgb") RenderRgbPalette();
         if (routeId == "widgets") OpenWidgets();
+        PageScroll.ScrollToTop();
+        if (routeId == "wallpaper")
+        {
+            ReloadWallpapers();
+            RefreshWallpaperTargets();
+        }
+        else
+        {
+            ClearGif();
+            ClearVideo();
+        }
         RefreshEffects();
         active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
@@ -418,8 +440,9 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        SmokeWallpaper(store.DirectoryPath);
         WidgetsNav.IsChecked = true;
-        if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
+        if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
             throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
         if (WidgetPower.Text != "Недоступно в безопасном режиме")
