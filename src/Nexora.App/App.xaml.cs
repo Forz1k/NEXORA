@@ -16,18 +16,48 @@ public partial class App : Application
     private bool ownsMutex;
     private Tray? tray;
     internal bool Exiting { get; private set; }
+    internal bool ExperimentalWallpaper => false; // Preview-only in this integration candidate.
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
+        bool initialSecondaryQa = e.Args.Contains("--qa-widgets-secondary");
+        bool restartQa = e.Args.Contains("--qa-widgets-secondary-reopen");
+        bool secondaryQa = initialSecondaryQa || restartQa;
+        bool layoutQa = e.Args.Contains("--qa-widget-layout");
+        bool widgetQa = layoutQa || secondaryQa;
+        bool isolated = smoke || widgetQa;
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
-        if (dataIndex >= 0 && (!smoke || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1])))
+        bool loadProbe = e.Args.Contains("--qa-effects-secondary-load");
+        if (loadProbe || e.Args.Contains("--qa-effects-secondary"))
+        {
+            string flag = loadProbe ? "--qa-effects-secondary-load" : "--qa-effects-secondary";
+            if (smoke || e.Args.Length != 3 || e.Args[0] != flag || dataIndex != 1 ||
+                !Path.IsPathFullyQualified(e.Args[2])) { Stop(2); return; }
+            StartEffectsSecondaryQa(e.Args[2], loadProbe);
+            return;
+        }
+        bool effectsMotionProbe = e.Args.Contains("--qa-effects-motion");
+        if (effectsMotionProbe && (!smoke || e.Args.Length != 4 || dataIndex != 2 ||
+                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+                Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+                Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows"))
+        { Stop(2); return; }
+        if ((dataIndex >= 0 && (!isolated || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1]))) ||
+            (widgetQa && (smoke || effectsMotionProbe || (layoutQa && secondaryQa) || (initialSecondaryQa && restartQa) ||
+                e.Args.Length != 3 || dataIndex != 1 || e.Args[0] != (layoutQa ? "--qa-widget-layout" :
+                    restartQa ? "--qa-widgets-secondary-reopen" : "--qa-widgets-secondary") ||
+                (layoutQa && (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+                    Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+                    Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows")) ||
+                !(restartQa ? global::Nexora.App.MainWindow.IsPreparedWidgetRestartProfile(e.Args[dataIndex + 1])
+                    : IsNewSecondaryQaFolder(e.Args[dataIndex + 1])))))
         {
             Shutdown(2);
             return;
         }
-        if (!smoke)
+        if (!isolated)
         {
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045))
             {
@@ -45,25 +75,71 @@ public partial class App : Application
             }
         }
 
-        string directory = smoke ? (dataIndex >= 0 ? e.Args[dataIndex + 1] :
+        string directory = isolated ? (dataIndex >= 0 ? e.Args[dataIndex + 1] :
             Path.Combine(Path.GetTempPath(), $"NEXORA-smoke-{Guid.NewGuid():N}")) :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NEXORA");
         var store = new SettingsStore(directory);
         var log = new LocalLog(directory);
         var previous = store.Load();
-        log.Write(smoke ? "smoke_started" : "app_started");
+        log.Write(layoutQa ? "layout_qa_started" : restartQa ? "secondary_widget_restart_qa_started" :
+            secondaryQa ? "secondary_widget_qa_started" : smoke ? "smoke_started" : "app_started");
         log.Write($"settings_{previous.Status}");
         try
         {
-            var window = new MainWindow(store, log, previous, smoke || e.Args.Contains("--safe-mode"));
+            var window = new MainWindow(store, log, previous, (smoke && !effectsMotionProbe) || e.Args.Contains("--safe-mode"));
             MainWindow = window;
+            if (widgetQa)
+            {
+                if (secondaryQa && !window.PrepareSecondaryWidgetQa())
+                {
+                    log.Write("secondary_widget_qa_no_safe_monitor");
+                    Stop(2);
+                    return;
+                }
+                var timeout = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
+                timeout.Tick += (_, _) => { timeout.Stop(); log.Write("secondary_widget_qa_timed_out"); Stop(1); };
+                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
+                {
+                    timeout.Stop();
+                    try
+                    {
+                        if (layoutQa)
+                        {
+                            window.RunWidgetLayoutQa();
+                            window.RunWidgetNotePrivacyQa();
+                            window.RunFloatingClockQa();
+                            window.RunWidgetTimerQa();
+                        }
+                        else if (restartQa) window.RunSecondaryWidgetRestartQa();
+                        else await window.RunSecondaryWidgetQa();
+                        log.Write(layoutQa ? "layout_qa_passed" : restartQa ? "secondary_widget_restart_qa_passed" : "secondary_widget_qa_passed");
+                        Stop(0);
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Write((layoutQa ? "layout_qa_failed_" : restartQa ? "secondary_widget_restart_qa_failed_" :
+                            "secondary_widget_qa_failed_") + ex.GetType().Name);
+                        Stop(1);
+                    }
+                }), DispatcherPriority.ApplicationIdle);
+                timeout.Start();
+                window.Show();
+                return;
+            }
             if (smoke)
             {
-                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+                window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
                 {
                     try
                     {
-                        window.RunSmoke();
+                        if (effectsMotionProbe)
+                        {
+                            await window.RunEffectsMotionSmokeAsync(directory);
+                            log.Write("effects_motion_hosted_verified");
+                            await window.RunEffectsBenchmarkAsync(directory, "windows-server-ci", hosted: true);
+                            log.Write("effects_benchmark_hosted_verified");
+                        }
+                        else window.RunSmoke();
                         log.Write("smoke_passed");
                         Stop(0);
                     }
@@ -85,9 +161,26 @@ public partial class App : Application
         catch (Exception ex)
         {
             log.Write("startup_failed_" + ex.GetType().Name);
-            if (!smoke) MessageBox.Show("Не удалось запустить NEXORA. Повтори запуск с параметром --safe-mode.", "NEXORA");
+            if (!isolated) MessageBox.Show("Не удалось запустить NEXORA. Повтори запуск с параметром --safe-mode.", "NEXORA");
             Stop(1);
         }
+    }
+
+    private static bool IsNewSecondaryQaFolder(string supplied)
+    {
+        try
+        {
+            string target = Path.GetFullPath(supplied);
+            string parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            if (new DriveInfo(Path.GetPathRoot(parent)!).DriveType != DriveType.Fixed) return false;
+            for (DirectoryInfo? part = new(parent); part is not null; part = part.Parent)
+                if ((part.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            return string.Equals(Path.GetDirectoryName(target), parent, StringComparison.OrdinalIgnoreCase) &&
+                Path.GetFileName(target).StartsWith("NEXORA-widget-qa-", StringComparison.Ordinal) &&
+                !File.Exists(target) && !Directory.Exists(target);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException)
+        { return false; }
     }
 
     private void Stop(int code)

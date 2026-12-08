@@ -43,6 +43,33 @@ Name: "{userprograms}\NEXORA"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
+function HasUnresolvedRecovery(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{localappdata}\NEXORA\wallpaper-rollback\wallpaper-undo.json')) or
+    FileExists(ExpandConstant('{localappdata}\NEXORA\wallpaper-batch\batch-pending.json')) or
+    FileExists(ExpandConstant('{localappdata}\NEXORA\customizer\pointer-trail-preview-v1.txt'));
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := not HasUnresolvedRecovery();
+  if not Result then begin
+    Log('Install blocked: a NEXORA recovery record is still pending.');
+    if not WizardSilent then
+      MsgBox('Resolve the pending recovery with the NEXORA version that created it before installing this candidate.', mbError, MB_OK);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := not HasUnresolvedRecovery();
+  if not Result then begin
+    Log('Uninstall blocked: a NEXORA recovery record is still pending.');
+    if not UninstallSilent then
+      MsgBox('NEXORA left the installed files and pending recovery record in place. Resolve recovery before uninstalling.', mbError, MB_OK);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   RunKey, ExistingCommand, InstalledCommand: String;

@@ -20,16 +20,23 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WallpaperNav" Content="Обои" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WidgetsNav" Content="Виджеты" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="EffectsNav" Content="Эффекты" TabIndex="4" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="5" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="RgbNav" Content="Подсветка" TabIndex="6" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="7" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="CustomizerNav" Content="Панель запуска" TabIndex="8" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="9" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
-                    <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
-                    <TextBlock Text="0.1.0" ToolTip="Локальный режим" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
+                    <TextBlock Text="ЧАСТНЫЙ КАНДИДАТ" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="AppVersionLabel" ToolTip="Версия этой сборки" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Grid/>
             </DockPanel>
         </Border>
-        <ScrollViewer Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="PageScroll" Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="MainContent" Margin="28,25,28,12">
                 <TextBlock Text="ПЕРСОНАЛИЗАЦИЯ WINDOWS" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/>
                 <TextBlock x:Name="PageTitle" Text="Рабочий стол" FontSize="36" FontWeight="SemiBold" Margin="0,4,0,5"/>
@@ -54,11 +61,12 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Быстрые действия" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Сейчас доступны настройка NEXORA, обзор экранов и локальная диагностика."
+                            <TextBlock Text="Открой обои, виджеты, эффекты или настройки через боковое меню."
                                        Foreground="{DynamicResource Muted}" Margin="0,5,0,12"/>
                             <WrapPanel>
                                 <Button Content="Настроить оформление" Style="{StaticResource Primary}" Click="OpenLooks" Margin="0,0,8,8"/>
                                 <Button Content="Обновить экраны" Click="RefreshDisplays" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperShortcut" Content="Библиотека обоев" Click="OpenWallpapers" Margin="0,0,8,8"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
@@ -92,6 +100,566 @@
                                       Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="WallpaperPage" Visibility="Collapsed">
+                    <WrapPanel Margin="0,0,0,12">
+                        <Button x:Name="WallpaperBack" Content="К обзору" Click="CloseWallpapers" Margin="0,0,8,8"/>
+                        <Button x:Name="WallpaperImport" Content="Добавить PNG" Click="ImportWallpaper" Margin="0,0,8,8"/>
+                        <Button x:Name="WallpaperRemove" Content="Убрать копию" Click="RemoveWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                    </WrapPanel>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Мои изображения" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
+                            <Label Content="Поиск по названию" Target="{Binding ElementName=WallpaperSearch}" Padding="0,0,0,4"/>
+                            <DockPanel Margin="0,0,0,5">
+                                <Button x:Name="WallpaperClearSearch" DockPanel.Dock="Right" Content="Очистить" IsEnabled="False"
+                                        AutomationProperties.Name="Очистить поиск обоев" Click="ClearWallpaperSearch" Margin="8,0,0,0"/>
+                                <TextBox x:Name="WallpaperSearch" MaxLength="96" TextChanged="WallpaperSearchChanged"
+                                         AutomationProperties.Name="Поиск обоев по названию" Padding="6,3"/>
+                            </DockPanel>
+                            <TextBlock x:Name="WallpaperSearchStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite" Margin="0,0,0,5"/>
+                            <ListBox x:Name="WallpaperList" MaxHeight="180" DisplayMemberPath="Title"
+                                     AutomationProperties.Name="Локальные изображения PNG"
+                                     Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}"
+                                     BorderBrush="{DynamicResource Divider}" SelectionChanged="PreviewWallpaper"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperDimensions" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
+                            <TextBlock Text="Экран для предпросмотра" Margin="0,6,0,3"/>
+                            <ComboBox x:Name="WallpaperTargetList" DisplayMemberPath="Label" AutomationProperties.Name="Экран для предпросмотра"
+                                      SelectionChanged="ChangeWallpaperFrame" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="WallpaperTargetNotice" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                            <ComboBox x:Name="WallpaperMode" SelectedIndex="0" AutomationProperties.Name="Способ размещения"
+                                      SelectionChanged="ChangeWallpaperFrame" Margin="0,0,0,12">
+                                <ComboBoxItem Content="Вписать целиком"/>
+                                <ComboBoxItem Content="Заполнить с обрезкой"/>
+                            </ComboBox>
+                            <Grid x:Name="WallpaperFrameArea" SizeChanged="ResizeWallpaperFrame">
+                                <Border x:Name="WallpaperFrame" HorizontalAlignment="Center" ClipToBounds="True" CornerRadius="8"
+                                        Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Height="140">
+                                    <Grid ClipToBounds="True">
+                                        <Image x:Name="WallpaperPreview" Stretch="Uniform" AutomationProperties.Name="Предпросмотр выбранного изображения"/>
+                                        <Canvas x:Name="WallpaperSpanLines" IsHitTestVisible="False" ClipToBounds="True"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <TextBlock Text="Предпросмотр не меняет обои Windows. Копии изображений остаются на этом компьютере." Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="План для экранов" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperPlanSummary" Margin="0,6,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="WallpaperPlanAssign" Content="Запомнить для экрана" Click="AssignWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperPlanClear" Content="Убрать назначение" Click="ClearWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperPlanDetached" Content="Очистить отключённые" Click="ClearDetachedWallpaperPlan" IsEnabled="False" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="WallpaperPlanStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button x:Name="WallpaperApplyPlan" Content="Применить план · эксперимент" Click="ApplyWallpaperPlan"
+                                        IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperRestorePlan" Content="Вернуть обои экранов" Click="RestoreWallpaperPlan"
+                                        IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperRestorePlanDisplay" Content="Вернуть снимок выбранного экрана" Click="RestoreWallpaperPlanDisplay"
+                                        IsEnabled="False" Visibility="Collapsed" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="WallpaperBatchMessage" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Когда показывать анимацию" FontSize="18" FontWeight="SemiBold"/>
+                            <CheckBox x:Name="MotionUseWindow" Content="Ограничить время предпросмотра" Margin="0,8,0,8"/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <TextBox x:Name="MotionFrom" Text="22:00" Width="65" AutomationProperties.Name="Начало, часы и минуты" Margin="0,0,8,4"/>
+                                <TextBox x:Name="MotionUntil" Text="07:00" Width="65" AutomationProperties.Name="Конец, часы и минуты" Margin="0,0,8,4"/>
+                                <Button x:Name="MotionSaveWindow" Content="Сохранить часы" Click="SavePlaybackWindow" Margin="0,0,8,4"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="MotionPolicyStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"
+                                       Text="Анимация на паузе, когда NEXORA не на переднем плане. Автозапуска нет."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр GIF" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="GifStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
+                                       Text="Открой локальный GIF. Он не добавляется в библиотеку и не меняет обои."/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <Label Target="{Binding ElementName=GifRate}" Content="Лимит кадров/с" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="GifRate" AutomationProperties.Name="Лимит кадров в секунду для GIF"
+                                          MinWidth="72" SelectedIndex="1">
+                                    <ComboBoxItem Content="15"/><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <WrapPanel>
+                                <Button x:Name="GifChoose" Content="Открыть GIF" Click="OpenGif" Margin="0,0,8,8"/>
+                                <Button x:Name="GifPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayGif" Margin="0,0,8,8"/>
+                                <Button x:Name="GifPause" Content="Пауза" IsEnabled="False" Click="PauseGifClick" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <Image x:Name="GifSurface" MaxHeight="240" Stretch="Uniform" AutomationProperties.Name="Предпросмотр GIF"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр MP4 · эксперимент" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="VideoStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
+                                       Text="Локальный H.264 без звуковой дорожки: до 60 секунд, 1080p и 30 кадров/с."/>
+                            <WrapPanel>
+                                <Button x:Name="VideoChoose" Content="Открыть MP4" Click="OpenVideo" Margin="0,0,8,8"/>
+                                <Button x:Name="VideoPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayVideo" Margin="0,0,8,8"/>
+                                <Button x:Name="VideoPause" Content="Пауза" IsEnabled="False" Click="PauseVideoClick" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <ContentControl x:Name="VideoSurface" Focusable="False" HorizontalContentAlignment="Stretch"
+                                            AutomationProperties.Name="Предпросмотр MP4"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="WallpaperSystemPanel" Style="{StaticResource Card}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Применение в Windows · эксперимент" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WallpaperSystemStatus" Foreground="{DynamicResource Muted}"
+                                       AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="WallpaperApply" Content="Применить изображение" Click="ApplyWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperRestore" Content="Вернуть прежние обои" Click="RestoreWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperManualRestore" Content="Восстановить снимок вручную" Click="ManualRestoreWallpaper"
+                                        Visibility="Collapsed" IsEnabled="False" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="WidgetsPage" Visibility="Collapsed">
+                    <WrapPanel Margin="0,0,0,8">
+                        <Button x:Name="FloatingClockToggle" Content="Открыть часы отдельно" Click="ToggleFloatingClock"
+                                HorizontalAlignment="Left" Margin="0,0,10,4"/>
+                        <TextBlock Text="Угол экрана" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <ComboBox x:Name="FloatingClockCorner" AutomationProperties.Name="Угол экрана для отдельного окна часов"
+                                  IsEnabled="False" SelectedValuePath="Tag" SelectionChanged="SelectFloatingClockCorner"
+                                  MinWidth="155" Margin="0,0,0,4">
+                            <ComboBoxItem Tag="TopRight">Справа сверху</ComboBoxItem>
+                            <ComboBoxItem Tag="TopLeft">Слева сверху</ComboBoxItem>
+                            <ComboBoxItem Tag="BottomRight">Справа снизу</ComboBoxItem>
+                            <ComboBoxItem Tag="BottomLeft">Слева снизу</ComboBoxItem>
+                        </ComboBox>
+                    </WrapPanel>
+                    <CheckBox x:Name="EditLayout" Content="Изменить раскладку" IsEnabled="False"
+                              Margin="0,0,0,8" Checked="ToggleWidgetEditing" Unchecked="ToggleWidgetEditing"/>
+                    <TextBlock x:Name="LayoutHelp" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,8"
+                               Text="Потяни за ручку перемещения или размера. С клавиатуры выбери ручку клавишей Tab и используй стрелки."/>
+                            <TextBlock x:Name="WidgetStatus" Foreground="{DynamicResource Muted}"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel Margin="0,6,0,6" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                        <Button Content="Исходная" Margin="0,0,6,4" Click="UseDefaultTemplate"/>
+                        <Button x:Name="ColumnsTemplate" Content="В две колонки" Margin="0,0,6,4" Click="UseColumnsTemplate"/>
+                        <Button x:Name="UndoTemplate" Content="Отменить шаблон" Margin="0,0,6,4" IsEnabled="False" Click="UndoLayoutTemplate"/>
+                    </WrapPanel>
+                    <WrapPanel x:Name="WidgetSurfaceControls" IsEnabled="False" Margin="0,6,0,8">
+                        <TextBlock Text="Оформление:" VerticalAlignment="Center" Margin="0,0,8,4"/>
+                        <Button Content="Обычное" Tag="standard" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                        <Button x:Name="OutlinedSurface" Content="Контурное" Tag="outline" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                        <Button Content="Минимальное" Tag="minimal" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
+                    </WrapPanel>
+                    <Grid x:Name="TileGrid">
+                        <Grid.Resources>
+                            <Style x:Key="LayoutHandle" TargetType="Thumb">
+                                <Setter Property="Focusable" Value="True"/>
+                                <Setter Property="MinWidth" Value="30"/>
+                                <Setter Property="Height" Value="28"/>
+                                <Setter Property="Margin" Value="1"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="Frame" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}"
+                                                    BorderThickness="1" CornerRadius="3">
+                                                <TextBlock Text="{TemplateBinding Tag}" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Grid.Resources>
+                        <Border x:Name="ClockCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb x:Name="ClockMoveHandle" Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Часы — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb x:Name="ClockSizeHandle" Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Часы — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Часы" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WidgetClock" FontSize="34" Margin="0,6,0,1"/>
+                            <TextBlock x:Name="WidgetDate" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="MemoryCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb x:Name="MemoryMoveHandle" Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Память — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb x:Name="MemorySizeHandle" Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Память — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Система" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Загрузка процессора" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetCpu" FontSize="20" AutomationProperties.Name="Загрузка процессора"/>
+                            <TextBlock Text="Оперативная память" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetMemory" FontSize="20" AutomationProperties.Name="Оперативная память"/>
+                            <TextBlock Text="Доступно на системном диске" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="WidgetDisk" FontSize="18" AutomationProperties.Name="Доступно на системном диске" TextWrapping="Wrap"/>
+                            <TextBlock Text="Питание" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <TextBlock x:Name="WidgetPower" FontSize="18" AutomationProperties.Name="Питание" TextWrapping="Wrap"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="TimerCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Таймер — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Таймер — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+                                    <StackPanel>
+                                        <TextBlock Text="Таймер" FontSize="18" FontWeight="SemiBold"/>
+                                        <StackPanel x:Name="TimerControls" IsEnabled="False">
+                                            <TextBlock x:Name="TimerValue" Text="05:00" FontSize="30" Margin="0,3"/>
+                                            <TextBlock x:Name="TimerState" Text="Готов к запуску" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                                            <WrapPanel Margin="0,6,0,2">
+                                                <Button x:Name="TimerOneMinute" Content="1 мин" Tag="1" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="5 мин" Tag="5" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="10 мин" Tag="10" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                                <Button Content="25 мин" Tag="25" Click="OnTimerPreset" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <WrapPanel>
+                                                <Button x:Name="TimerToggle" Content="Старт" Click="ToggleTimer" Margin="0,0,4,4"/>
+                                                <Button x:Name="TimerReset" Content="Сброс" Click="ResetTimer" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="Без звука. Отсчёт сбрасывается при выходе из NEXORA."
+                                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="NoteCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Заметка — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Заметка — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Локальная заметка" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Сохраняется только на этом компьютере. На рабочем столе не отображается."
+                                       Foreground="{DynamicResource Muted}" Margin="0,5,0,10"/>
+                            <Button x:Name="WidgetNotePrivacy" Content="Показать текст" HorizontalAlignment="Left"
+                                    Margin="0,0,0,5" Click="ToggleWidgetNotePrivacy" IsEnabled="False"/>
+                            <TextBlock x:Name="WidgetNoteHidden" Text="Текст заметки скрыт."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5"/>
+                            <TextBox x:Name="WidgetNote" AutomationProperties.Name="Текст локальной заметки" Visibility="Collapsed"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     MinHeight="90" MaxHeight="220" MaxLength="2048" IsEnabled="False"/>
+                            <Button x:Name="WidgetSave" Content="Сохранить заметку" HorizontalAlignment="Left"
+                                    Margin="0,10,0,5" Click="SaveWidgetNote" IsEnabled="False" Visibility="Collapsed"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="CalendarCard" Style="{StaticResource Card}" Margin="2" Padding="6">
+                            <DockPanel>
+                                <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}">
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll"
+                                           ToolTip="Переместить" AutomationProperties.Name="Календарь — переместить"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE"
+                                           ToolTip="Изменить размер" AutomationProperties.Name="Календарь — изменить размер"
+                                           DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                </WrapPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+
+                        <StackPanel>
+                            <TextBlock Text="Календарь" FontSize="18" FontWeight="SemiBold"/>
+                            <Calendar x:Name="WidgetCalendar" Language="ru-RU" FirstDayOfWeek="Monday"
+                                      HorizontalAlignment="Left" Margin="0,8,0,4"
+                                      AutomationProperties.Name="Локальный календарь"/>
+                            <Button x:Name="CalendarToday" Content="Сегодня" HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Перейти к сегодняшней дате" Click="ShowCalendarToday"/>
+                        </StackPanel> 
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+                <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Атмосферные сцены" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбери цветовую сцену и включи движение, если хочешь." Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <TextBlock x:Name="EffectSceneDescription" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                            <Border x:Name="EffectSurface" Height="218" CornerRadius="12" Margin="0,0,0,10"
+                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1"
+                                    MouseMove="EffectPointerMoved" MouseLeave="EffectPointerLeft"
+                                    AutomationProperties.Name="Образец градиента"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="EffectPreset" SelectedIndex="0" MinWidth="142" Margin="0,0,8,6"
+                                          SelectionChanged="EffectPresetChanged" AutomationProperties.Name="Цветовая сцена">
+                                    <ComboBoxItem Content="Сумерки"/>
+                                    <ComboBoxItem Content="Лагуна"/>
+                                    <ComboBoxItem Content="Тёплый свет"/>
+                                    <ComboBoxItem Content="Зимняя ночь"/>
+                                    <ComboBoxItem Content="Новогодняя гирлянда"/>
+                                    <ComboBoxItem Content="Дождь за стеклом"/>
+                                </ComboBox>
+                                <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
+                                        Margin="0,0,0,6" Click="ToggleEffectsPreview"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,1,0,6">
+                                <Label Target="{Binding ElementName=EffectQualitySelection}" Content="Плавность" Padding="0,3,8,2"/>
+                                <ComboBox x:Name="EffectQualitySelection" SelectedIndex="1" MinWidth="185" SelectionChanged="EffectQualityChanged"
+                                          AutomationProperties.Name="Плавность анимации">
+                                    <ComboBoxItem Content="Экономия · 15 обновл./с"/>
+                                    <ComboBoxItem Content="Баланс · 20 обновл./с"/>
+                                    <ComboBoxItem Content="Плавно · 30 обновл./с"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <CheckBox x:Name="EffectScheduleCheck" Content="Сцена по местному времени" IsChecked="False" Margin="0,1,0,6"
+                                      Checked="EffectScheduleChanged" Unchecked="EffectScheduleChanged"
+                                      ToolTip="Ночь: снег · Утро: лагуна · День: тёплый свет · Вечер: сумерки. Не запускает анимацию."
+                                      AutomationProperties.HelpText="Сцена меняется только внутри открытого предпросмотра; анимация запускается отдельно."/>
+                            <CheckBox x:Name="EffectPointerToggle" Content="Реакция на курсор внутри сцены" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectPointerPreferenceChanged" Unchecked="EffectPointerPreferenceChanged"
+                                      AutomationProperties.HelpText="Силуэты и лампочки остаются неподвижными; реагируют свет и частицы."/>
+                            <CheckBox x:Name="EffectTrailToggle" Content="Светящийся шлейф курсора" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectTrailPreferenceChanged" Unchecked="EffectTrailPreferenceChanged"
+                                      AutomationProperties.HelpText="Только внутри запущенной сцены. Координаты не записываются."/>
+                            <CheckBox x:Name="EffectAudioToggle" Content="Свечение в такт звуку" Margin="0,1,0,6"
+                                      IsChecked="False" Checked="EffectAudioPreferenceChanged" Unchecked="EffectAudioPreferenceChanged"
+                                      ToolTip="Только уровень звука на основном выходе Windows. Без микрофона и записи."
+                                      AutomationProperties.HelpText="Работает только в запущенной сцене. Если звук недоступен, свечение выключено."/>
+                            <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="ModesPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Профили оформления" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбор показывает предпросмотр. Кнопка меняет только настройки NEXORA, не Windows."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <ComboBox x:Name="ModePresetSelect" SelectedIndex="0" HorizontalAlignment="Left" MinWidth="155"
+                                      Margin="0,0,0,10" SelectionChanged="ModesPreviewChanged" AutomationProperties.Name="Профиль оформления">
+                                <ComboBoxItem Tag="games" Content="Игра"/>
+                                <ComboBoxItem Tag="work" Content="Работа"/>
+                                <ComboBoxItem Tag="stream" Content="Стрим"/>
+                                <ComboBoxItem Tag="night" Content="Ночь"/>
+                                <ComboBoxItem Tag="music" Content="Музыка"/>
+                                <ComboBoxItem x:Name="ModeImportedOption" Tag="imported" Content="Из файла" Visibility="Collapsed"/>
+                            </ComboBox>
+                            <DockPanel>
+                                <Border x:Name="ModePreviewAccent" Width="18" Height="18" CornerRadius="5"
+                                        VerticalAlignment="Top" Margin="0,2,8,0" DockPanel.Dock="Left"/>
+                                <StackPanel>
+                                    <TextBlock x:Name="ModePreviewName" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ModePreviewDetails" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <WrapPanel Margin="0,10,0,4">
+                                <Button x:Name="ModeApply" Content="Применить профиль" Click="ApplySelectedMode" IsEnabled="False" Margin="0,0,8,5"/>
+                                <Button x:Name="ModeUndo" Content="Отменить последнее применение" Click="RestorePreviousMode" IsEnabled="False" Margin="0,0,0,5"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,4">
+                                <Button x:Name="ModeImport" Content="Открыть профиль…" Click="ImportModeProfile" IsEnabled="False" Margin="0,0,8,5"/>
+                                <Button x:Name="ModeExport" Content="Сохранить в файл…" Click="ExportModeProfile" IsEnabled="False" Margin="0,0,0,5"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="ModeWriteStatusText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Какое правило сработает?" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Это примеры условий, а не наблюдение за твоим компьютером."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,9"/>
+                            <CheckBox x:Name="ModeExampleFullscreen" Content="Полноэкранное приложение" Margin="0,0,0,5"
+                                      Checked="ModesPreviewChanged" Unchecked="ModesPreviewChanged"/>
+                            <CheckBox x:Name="ModeExampleBattery" Content="Работа от батареи" Margin="0,0,0,8"
+                                      Checked="ModesPreviewChanged" Unchecked="ModesPreviewChanged"/>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock x:Name="ModeExampleTime" DockPanel.Dock="Right" MinWidth="55" TextAlignment="Right"/>
+                                <TextBlock DockPanel.Dock="Left" Text="Пример времени" Margin="0,0,8,0"/>
+                                <Slider x:Name="ModeExampleHour" Minimum="0" Maximum="23" Value="14" TickFrequency="1"
+                                        IsSnapToTickEnabled="True" ValueChanged="ModesPreviewChanged"
+                                        AutomationProperties.Name="Условное местное время"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ModeExampleResult" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="ModeExampleReason" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="RgbPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Предпросмотр палитры" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Условные зоны, не реальные устройства. Ничего не применяется."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <WrapPanel Margin="0,0,0,8">
+                                <ComboBox x:Name="RgbPreviewPreset" SelectedIndex="0" MinWidth="155" Margin="0,0,8,6"
+                                          SelectionChanged="RgbPaletteChanged" AutomationProperties.Name="RGB-профиль">
+                                    <ComboBoxItem Content="Северное сияние"/>
+                                    <ComboBoxItem Content="Мороз"/>
+                                    <ComboBoxItem Content="Закат"/>
+                                    <ComboBoxItem Content="Тёплый фокус"/>
+                                    <ComboBoxItem Content="Без света"/>
+                                </ComboBox>
+                                <ComboBox x:Name="RgbPreviewGroupSelect" SelectedIndex="0" MinWidth="135" Margin="0,0,0,6"
+                                          SelectionChanged="RgbPaletteChanged" AutomationProperties.Name="Условная группа RGB">
+                                    <ComboBoxItem Content="Все зоны"/>
+                                    <ComboBoxItem Content="Периферия"/>
+                                    <ComboBoxItem Content="Корпус"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock x:Name="RgbBrightnessLabel" DockPanel.Dock="Right" MinWidth="44" TextAlignment="Right"/>
+                                <TextBlock DockPanel.Dock="Left" Text="Яркость" Margin="0,0,8,0"/>
+                                <Slider x:Name="RgbPreviewBrightness" Minimum="0" Maximum="100" Value="75"
+                                        SmallChange="5" LargeChange="10" AutomationProperties.Name="Яркость предпросмотра"
+                                        ValueChanged="RgbPaletteChanged" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="3">
+                                <StackPanel Margin="0,0,8,0">
+                                    <Border x:Name="RgbKeyboardSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Клавиатура" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbKeyboardText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <Border x:Name="RgbMouseSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Мышь" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbMouseText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <Border x:Name="RgbCaseSample" Height="29" CornerRadius="7"/>
+                                    <TextBlock Text="Корпус" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="RgbCaseText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Локальный OpenRGB" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Проверка показывает количество и имена контроллеров. Цвета, режимы и профили не меняются."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+                            <Button x:Name="RgbRefresh" Content="Проверить локальный OpenRGB" Click="CheckRgbControllers"
+                                    HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="RgbStatus" Text="Не проверено. Подключение только по кнопке."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                            <ItemsControl x:Name="RgbDevices" Margin="0,8,0,0" AutomationProperties.Name="RGB-контроллеры">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2,0,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="WorkshopPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Примеры Workshop" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Локальная витрина. Здесь нет загрузок, установки или публикации."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,9"/>
+                            <TextBlock Text="Поиск по названию или описанию" Margin="0,0,0,4"/>
+                            <TextBox x:Name="WorkshopQuery" MaxLength="80" TextChanged="WorkshopFilterChanged"
+                                     AutomationProperties.Name="Поиск в примерах Workshop" Margin="0,0,0,9"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="WorkshopCategory" SelectedIndex="0" MinWidth="135" Margin="0,0,8,6"
+                                          SelectionChanged="WorkshopFilterChanged" AutomationProperties.Name="Категория Workshop">
+                                    <ComboBoxItem Content="Все категории"/>
+                                    <ComboBoxItem Content="Эффекты"/>
+                                    <ComboBoxItem Content="Оформление"/>
+                                    <ComboBoxItem Content="Виджеты"/>
+                                </ComboBox>
+                                <CheckBox x:Name="WorkshopCompatibleOnly" Content="Для моей версии" Margin="0,2,0,6"
+                                          Checked="WorkshopFilterChanged" Unchecked="WorkshopFilterChanged"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="WorkshopCount" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl x:Name="WorkshopItems" AutomationProperties.Name="Примеры Workshop">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Category}" Foreground="{DynamicResource Muted}" Margin="0,2,0,4"/>
+                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Availability}" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <StackPanel x:Name="CustomizerPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Отдельная панель запуска" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Открывай штатные приложения Windows через поиск или кнопки. Панель появляется на этом же экране и не заменяет панель задач."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                            <Button x:Name="DockToggle" Content="Открыть панель запуска" Style="{StaticResource Primary}" IsEnabled="False"
+                                    HorizontalAlignment="Left" Click="ToggleDock" PreviewKeyDown="DockToggleKeyDown"
+                                    AutomationProperties.HelpText="Стрелка вниз откроет панель и перенесёт фокус в поиск."/>
+                            <TextBlock x:Name="DockStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Параметры оформления Windows" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Кнопки открывают штатные разделы. NEXORA не меняет эти настройки за тебя."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                            <ContentControl x:Name="WindowsSettingsLinksHost"/>
+                            <TextBlock x:Name="WindowsSettingsStatus" AutomationProperties.LiveSetting="Polite"
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <TextBlock Text="Изменения Explorer, прозрачность, размытие, плавающая панель задач и замена меню «Пуск» в этой сборке недоступны."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                     </Border>
                 </StackPanel>
                 <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">

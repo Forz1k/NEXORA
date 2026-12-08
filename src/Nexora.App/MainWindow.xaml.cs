@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
@@ -51,6 +52,11 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, initialArea.Height);
         ContentRendered += CenterFirstRender;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
+        InitializeGifPreview();
+        InitializeVideoPreview();
+        InitializePlaybackGuard();
+        InitializeWidgets();
+        InitializeEffects();
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
@@ -69,6 +75,8 @@ public partial class MainWindow : Window
             if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
         }
         ready = true;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
+        LeaveRgbPage();
         HomeNav.IsChecked = true;
         SizeChanged += (_, _) => ResizeLayout();
         ResizeLayout();
@@ -103,13 +111,23 @@ public partial class MainWindow : Window
 
     private void WindowClosed(object? sender, EventArgs e)
     {
+        wallpaperTopologyRetry?.Stop();
+        dockRetry?.Stop();
+        dock?.Close();
+        LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() =>
+        {
+            FitToWorkArea(center: false);
+            RefreshMonitors();
+            if (WallpaperPage.IsVisible) RefreshWallpaperTargets();
+            RefreshDock();
+        }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -164,24 +182,70 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
+
+    private static readonly ShellComposition FoundationShell = new(
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("diagnostics", "foundation", true)],
+        []);
 
     private void Navigate(object sender, RoutedEventArgs e)
     {
         if (!ready) return;
-        bool overview = ReferenceEquals(sender, HomeNav);
-        bool looks = ReferenceEquals(sender, LooksNav);
-        OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
-        LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
-        PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
-        active.BeginAnimation(OpacityProperty, null);
+        string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
+            ReferenceEquals(sender, LooksNav) ? "appearance" :
+            ReferenceEquals(sender, WallpaperNav) ? "wallpaper" :
+            ReferenceEquals(sender, WidgetsNav) ? "widgets" :
+            ReferenceEquals(sender, EffectsNav) ? "effects" :
+            ReferenceEquals(sender, ModesNav) ? "modes" :
+            ReferenceEquals(sender, RgbNav) ? "rgb" :
+            ReferenceEquals(sender, WorkshopNav) ? "workshop" :
+            ReferenceEquals(sender, CustomizerNav) ? "dock" :
+            ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
+        if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        if (routeId != "rgb") LeaveRgbPage();
+
+        var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
+        {
+            ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
+            ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
+            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
+            ("widgets", WidgetsPage, "Виджеты", "Локальные виджеты и отдельное окно часов."),
+            ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
+            ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
+            ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
+            ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
+            ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
+            ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
+        };
+        var active = entries.Single(x => x.Id == routeId);
+        foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = active.Title;
+        PageSubtitle.Text = active.Subtitle;
+        if (routeId == "diagnostics") ReadDiagnostics();
+        if (routeId == "workshop") RenderWorkshopOffline();
+        if (routeId == "modes") RenderModesPreview();
+        if (routeId == "rgb") RenderRgbPalette();
+        if (routeId == "widgets") OpenWidgets();
+        if (routeId == "dock")
+        {
+            DockToggle.IsEnabled = !safeMode && !readOnly;
+            SetupWindowsSettingsLinks();
+        }
+        PageScroll.ScrollToTop();
+        if (routeId == "wallpaper")
+        {
+            ReloadWallpapers();
+            RefreshWallpaperTargets();
+        }
+        else
+        {
+            ClearGif();
+            ClearVideo();
+        }
+        RefreshEffects();
+        active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
-            active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
+            active.Page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
     }
 
     private void OpenLooks(object sender, RoutedEventArgs e) => LooksNav.IsChecked = true;
@@ -226,6 +290,8 @@ public partial class MainWindow : Window
     private void Change(Preferences next)
     {
         if (next == prefs) return;
+        modeUndo = null;
+        ModeWriteStatusText.Text = string.Empty;
         prefs = next;
         SyncControls();
         ApplyTheme();
@@ -256,6 +322,7 @@ public partial class MainWindow : Window
                 SystemColors.HighlightColor, SystemColors.HighlightTextColor, SystemColors.WindowTextColor];
         for (int i = 0; i < BrushNames.Length; i++)
             Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
+        RefreshEffects();
     }
 
     private static Color C(string value) => (Color)ColorConverter.ConvertFromString(value);
@@ -356,6 +423,19 @@ public partial class MainWindow : Window
         DiagnosticsValue.Text = $"Рабочий набор: {process.WorkingSet64 / (1024d * 1024):F1} МБ · CPU с запуска: {process.TotalProcessorTime.TotalSeconds:F2} с";
     }
 
+    private void CaptureWindow(string path)
+    {
+        UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var rendering = new RenderTargetBitmap(
+            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        rendering.Render(this);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(rendering));
+        using (var png = File.Create(path)) encoder.Save(png);
+    }
+
     internal void RunSmoke()
     {
         if (!IsLoaded || ActualWidth < MinWidth || string.IsNullOrEmpty(PageSubtitle.Text) ||
@@ -366,19 +446,53 @@ public partial class MainWindow : Window
             log.Write("startup_window_exceeds_work_area");
             throw new InvalidOperationException("The startup window exceeded the monitor work area.");
         }
-        var dpi = VisualTreeHelper.GetDpi(this);
-        var rendering = new RenderTargetBitmap(
-            (int)Math.Ceiling(ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(ActualHeight * dpi.DpiScaleY),
-            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-        rendering.Render(this);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(rendering));
-        using (var png = File.Create(Path.Combine(store.DirectoryPath, "smoke-window.png"))) encoder.Save(png);
+        if (AppVersionLabel.Text != typeof(MainWindow).Assembly.GetName().Version?.ToString(3))
+            throw new InvalidOperationException("The displayed build version disagreed with the installed assembly.");
+        CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-window.png"));
         LooksNav.IsChecked = true;
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        SmokeWallpaper(store.DirectoryPath);
+        WidgetsNav.IsChecked = true;
+        if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
+            WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
+            throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        if (WidgetPower.Text != "Недоступно в безопасном режиме")
+            throw new InvalidOperationException("Widget power telemetry ignored safe mode.");
+        var movedClock = board.Tiles[0] with { Column = 2, Width = 8 };
+        board = board with { Tiles = [movedClock, board.Tiles[1], board.Tiles[2]] };
+        RenderTiles();
+        if (Grid.GetColumn(ClockCard) != 2 || Grid.GetColumnSpan(ClockCard) != 8 ||
+            Grid.GetRow(CalendarCard) != 6 || EditLayout.IsEnabled)
+            throw new InvalidOperationException("Widget grid rendering or safe-mode editing guard failed.");
+        WidgetCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Year;
+        WidgetCalendar.DisplayDate = new DateTime(2001, 2, 1);
+        CalendarToday.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (WidgetCalendar.DisplayMode != System.Windows.Controls.CalendarMode.Month ||
+            WidgetCalendar.DisplayDate.Date != DateTime.Today || WidgetCalendar.SelectedDate != DateTime.Today)
+            throw new InvalidOperationException("Calendar failed to return to today.");
+        EffectsNav.IsChecked = true;
+        if (WidgetsPage.IsVisible || !EffectsPage.IsVisible || EffectRunning || EffectToggle.IsEnabled || EffectSurface.Background is null)
+            throw new InvalidOperationException("The private integrated Effects page was not static in protected mode.");
+        EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (EffectRunning) throw new InvalidOperationException("Effects started in safe mode.");
+        ModesNav.IsChecked = true;
+        if (!ModesPage.IsVisible || EffectsPage.IsVisible || EffectRunning || WorkshopPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
+            throw new InvalidOperationException("Modes did not occupy the registered integration route.");
+        VerifyModesPreviewSmoke();
+        RgbNav.IsChecked = true;
+        if (!RgbPage.IsVisible || ModesPage.IsVisible || RgbRefresh.IsEnabled || rgbRequest is not null)
+            throw new InvalidOperationException("The private RGB route did not stay offline in protected mode.");
+        VerifyRgbPaletteSmoke();
+        WorkshopNav.IsChecked = true;
+        if (!WorkshopPage.IsVisible || RgbPage.IsVisible || ModesPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
+            throw new InvalidOperationException("Workshop did not occupy the registered integration route.");
+        VerifyWorkshopOfflineSmoke();
+        RunDockControlSmoke();
+        if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
+        if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
