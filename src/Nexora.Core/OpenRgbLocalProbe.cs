@@ -7,7 +7,10 @@ using System.Text;
 namespace Nexora.Core;
 
 public enum OpenRgbCheckStatus { Connected, Unavailable, TimedOut, InvalidReply, Interrupted }
-public readonly record struct OpenRgbControllerSummary(string Name, string Vendor);
+public enum OpenRgbControllerKind { Unknown, Motherboard, Memory, Graphics, Cooler, Strip, Keyboard, Mouse,
+    MouseMat, Headset, HeadsetStand, Gamepad, Light, Speakers }
+public readonly record struct OpenRgbControllerSummary(string Name, string Vendor,
+    OpenRgbControllerKind Kind = OpenRgbControllerKind.Unknown);
 public readonly record struct OpenRgbCheckResult(OpenRgbCheckStatus Status, uint? ControllerCount,
     uint? ServerProtocol = null, IReadOnlyList<OpenRgbControllerSummary>? Summaries = null, bool SummariesComplete = false);
 
@@ -144,10 +147,21 @@ public static class OpenRgbLocalProbe
     {
         if (data.Length < 14 || BinaryPrimitives.ReadUInt32LittleEndian(data) != (uint)data.Length)
             throw new InvalidDataException("Invalid SDK device description length.");
-        int offset = 8; // Skip packet length and numeric controller type.
+        // Stable early RGBController device types; later or unknown SDK values are not guessed.
+        var kind = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4, 4)) switch
+        {
+            0 => OpenRgbControllerKind.Motherboard, 1 => OpenRgbControllerKind.Memory,
+            2 => OpenRgbControllerKind.Graphics, 3 => OpenRgbControllerKind.Cooler,
+            4 => OpenRgbControllerKind.Strip, 5 => OpenRgbControllerKind.Keyboard,
+            6 => OpenRgbControllerKind.Mouse, 7 => OpenRgbControllerKind.MouseMat,
+            8 => OpenRgbControllerKind.Headset, 9 => OpenRgbControllerKind.HeadsetStand,
+            10 => OpenRgbControllerKind.Gamepad, 11 => OpenRgbControllerKind.Light,
+            12 => OpenRgbControllerKind.Speakers, _ => OpenRgbControllerKind.Unknown
+        };
+        int offset = 8;
         string name = ReadText(data, ref offset);
         string vendor = ReadText(data, ref offset);
-        return new(name.Length == 0 ? "Контроллер OpenRGB" : name, vendor);
+        return new(name.Length == 0 ? "Контроллер OpenRGB" : name, vendor, kind);
     }
 
     private static string ReadText(byte[] data, ref int offset)

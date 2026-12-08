@@ -2,6 +2,8 @@
 
 ## Unreleased — RGB inventory 0.6.0
 
+- Display known SDK device categories beside controller names; unknown types stay unknown.
+
 - Added an opt-in local OpenRGB SDK connectivity and controller-count check.
 - Added an offline palette, brightness and group preview for simulated RGB zones.
 - No lighting changes, stored device data, service management, or remote connections.

@@ -43,7 +43,7 @@ public partial class MainWindow
                 OpenRgbCheckStatus.Interrupted => "Проверка остановлена.",
                 _ => "Локальный OpenRGB недоступен. Если он установлен, запусти его SDK-сервер вручную."
             };
-            RgbDevices.ItemsSource = result.Summaries?.Select(x => string.IsNullOrEmpty(x.Vendor) ? x.Name : $"{x.Name} · {x.Vendor}");
+            RgbDevices.ItemsSource = result.Summaries?.Select(FormatRgbDevice).ToArray();
         }
         finally
         {
@@ -53,6 +53,29 @@ public partial class MainWindow
                 RgbRefresh.IsEnabled = !safeMode && !readOnly;
             }
         }
+    }
+
+    private static string FormatRgbDevice(OpenRgbControllerSummary item)
+    {
+        string kind = item.Kind switch
+        {
+            OpenRgbControllerKind.Motherboard => "Материнская плата",
+            OpenRgbControllerKind.Memory => "Оперативная память",
+            OpenRgbControllerKind.Graphics => "Видеокарта",
+            OpenRgbControllerKind.Cooler => "Охлаждение",
+            OpenRgbControllerKind.Strip => "Светодиодная лента",
+            OpenRgbControllerKind.Keyboard => "Клавиатура",
+            OpenRgbControllerKind.Mouse => "Мышь",
+            OpenRgbControllerKind.MouseMat => "Коврик",
+            OpenRgbControllerKind.Headset => "Гарнитура",
+            OpenRgbControllerKind.HeadsetStand => "Подставка для гарнитуры",
+            OpenRgbControllerKind.Gamepad => "Геймпад",
+            OpenRgbControllerKind.Light => "Светильник",
+            OpenRgbControllerKind.Speakers => "Колонки",
+            _ => "Тип не определён"
+        };
+        string label = string.IsNullOrEmpty(item.Vendor) ? item.Name : $"{item.Name} · {item.Vendor}";
+        return $"{kind}: {label}";
     }
 
     private static string FormatRgbStatus(OpenRgbCheckResult result)

@@ -35,7 +35,7 @@ var tests = new (string Name, Action<string> Run)[]
     }),
     ("OpenRGB inventory negotiates on a real loopback fixture and drops stale or legacy details", _ =>
     {
-        foreach (var scenario in new[] { "native-v6", "changed-list", "legacy" })
+        foreach (var scenario in new[] { "native-v6", "unknown-type", "changed-list", "legacy" })
             ExerciseLoopback(scenario).GetAwaiter().GetResult();
 
         static async Task ExerciseLoopback(string scenario)
@@ -67,6 +67,7 @@ var tests = new (string Name, Action<string> Run)[]
                             byte[] body = [0, 0, 0, 0, 0, 0, 0, 0, (byte)name.Length, 0, .. name,
                                 (byte)vendor.Length, 0, .. vendor, 0, 0, 0, 0];
                             body[0] = (byte)body.Length;
+                            body[4] = scenario == "unknown-type" ? (byte)255 : (byte)6;
                             byte[] frame = Reply(1, body);
                             await wire.WriteAsync(frame.AsMemory(0, 7), timeout.Token);
                             await wire.WriteAsync(frame.AsMemory(7), timeout.Token);
@@ -88,7 +89,12 @@ var tests = new (string Name, Action<string> Run)[]
             {
                 case "native-v6":
                     Check(actual is { Status: OpenRgbCheckStatus.Connected, ServerProtocol: 6, ControllerCount: 1, SummariesComplete: true } &&
-                        actual.Summaries is [{ Name: "Test RGB", Vendor: "Fixture" }], "read-only negotiated metadata was incorrect");
+                        actual.Summaries is [{ Name: "Test RGB", Vendor: "Fixture", Kind: OpenRgbControllerKind.Mouse }],
+                        "known SDK device category was not read or metadata was incorrect");
+                    break;
+                case "unknown-type":
+                    Check(actual.Summaries is [{ Kind: OpenRgbControllerKind.Unknown }],
+                        "unknown category was guessed or dropped the remaining metadata");
                     break;
                 case "changed-list":
                     Check(actual is { Status: OpenRgbCheckStatus.Connected, ControllerCount: 1, Summaries: null },
