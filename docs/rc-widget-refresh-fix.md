@@ -1,0 +1,5 @@
+# Widget refresh regression in the private 1.0 draft
+
+Windows 10 19045 diagnostic build from #16 reached the system CPU check on the second monitor but found no current reading. The combined navigation initialized the Widgets page but omitted the timer update from the Widget Studio implementation. The periodic clock and system sampling therefore did not begin solely by switching to Widgets. This change starts the existing UI timer when navigating to visible Widgets and stops it when leaving; it does not change counters, poll frequency, private settings, foreground rules or Windows. The installed read-only smoke now explicitly exercises both transitions.
+
+Keep #12 fixed and do not infer client acceptance from hosted CI. The exact #16 artifact separately passed the 4-by-25-second in-app Effects probe on Windows 10; that is not proof of desktop effects, game behavior, display FPS, or proof that this separate fix passed physical testing. Repeat normal-profile-free Widget QA only in an authorized second-monitor session after checksum and Defender verification.

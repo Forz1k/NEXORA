@@ -226,6 +226,7 @@ public partial class MainWindow : Window
         if (routeId == "modes") RenderModesPreview();
         if (routeId == "rgb") RenderRgbPalette();
         if (routeId == "widgets") OpenWidgets();
+        UpdateClockTimer();
         if (routeId == "dock")
         {
             DockToggle.IsEnabled = !safeMode && !readOnly;
@@ -455,6 +456,7 @@ public partial class MainWindow : Window
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
         SmokeWallpaper(store.DirectoryPath);
         WidgetsNav.IsChecked = true;
+        if (!widgetClockTimer.IsEnabled) throw new InvalidOperationException("Widget sampling did not start upon navigation.");
         if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
             throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
@@ -473,6 +475,7 @@ public partial class MainWindow : Window
             WidgetCalendar.DisplayDate.Date != DateTime.Today || WidgetCalendar.SelectedDate != DateTime.Today)
             throw new InvalidOperationException("Calendar failed to return to today.");
         EffectsNav.IsChecked = true;
+        if (widgetClockTimer.IsEnabled) throw new InvalidOperationException("Widget sampling continued after navigation away.");
         if (WidgetsPage.IsVisible || !EffectsPage.IsVisible || EffectRunning || EffectToggle.IsEnabled || EffectSurface.Background is null)
             throw new InvalidOperationException("The private integrated Effects page was not static in protected mode.");
         EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
