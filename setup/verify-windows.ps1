@@ -226,6 +226,10 @@ try {
         }
     }
 
+    if ($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows') {
+        & (Join-Path $PSScriptRoot 'Test-NexoraProfileRetention.ps1') -SetupPath $setup -LogDirectory $logs
+    }
+
     $sha = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
     "$sha  $(Split-Path -Leaf $setup)" | Set-Content -Encoding ascii (Join-Path $artifacts 'SHA256SUMS.txt')
     $commit = (git rev-parse HEAD | Out-String).Trim()
