@@ -3,7 +3,7 @@
         MinWidth="650" MinHeight="460" Background="{DynamicResource Ground}"
         Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable, Segoe UI" FontSize="14"
         WindowStartupLocation="CenterScreen" Closing="WindowClosing" Closed="WindowClosed">
-    <Grid x:Name="StudioRoot">
+    <Grid x:Name="StudioRoot" Background="{DynamicResource Ground}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border x:Name="Sidebar" Grid.Column="0" Width="220" Padding="16,18"
                 Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,1,0">
