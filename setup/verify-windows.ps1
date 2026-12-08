@@ -209,6 +209,28 @@ try {
         installerSha256 = $sha
         signed = $false
     } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $artifacts 'build-info.json')
+
+    & (Join-Path $PSScriptRoot 'Test-NexoraArtifactFixtures.ps1')
+    & (Join-Path $PSScriptRoot 'Test-NexoraPrivateZipFixtures.ps1')
+    $localZip = Join-Path $OutputDirectory 'local-verification.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($artifacts, $localZip, [IO.Compression.CompressionLevel]::Fastest, $false)
+    $localZipSha = (Get-FileHash -LiteralPath $localZip -Algorithm SHA256).Hash
+    $zipProof = & (Join-Path $PSScriptRoot 'Test-NexoraPrivateZip.ps1') -ArchivePath $localZip -ExpectedArchiveSha256 $localZipSha -ExpectedInstallerSha256 $sha -ExpectedVersion $version
+    Write-Output ("Local CI ZIP evidence: " + ($zipProof | ConvertTo-Json -Compress))
+    [IO.File]::Delete($localZip)
+    & (Join-Path $PSScriptRoot 'Test-NexoraEffectsClientEvidenceFixtures.ps1')
+    & (Join-Path $PSScriptRoot 'Test-NexoraGpuEvidenceFixtures.ps1')
+    & (Join-Path $PSScriptRoot 'Test-NexoraProcessBaselineFixtures.ps1')
+    $expectedSource = $commit
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_SHA -cne $commit) {
+            throw 'Runner source SHA does not match the extracted Git commit.'
+        }
+        $expectedSource = $env:GITHUB_SHA
+    }
+    $evidence = & (Join-Path $PSScriptRoot 'Test-NexoraArtifact.ps1') -PackageDirectory $artifacts -ExpectedCommit $expectedSource -ExpectedVersion $version -CheckWindowsSignature
+    $evidence | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logs 'artifact-evidence.json')
+    Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {
     Pop-Location
     Stop-Transcript | Out-Null
