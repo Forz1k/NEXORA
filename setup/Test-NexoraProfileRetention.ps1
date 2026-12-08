@@ -59,6 +59,7 @@ function Uninstall-Fixture([string]$logName) {
 $fixtures = [ordered]@{
     'settings.json' = '{"schema":1,"theme":"Dark","accent":"#8866CC","reduceMotion":true}'
     'settings.json.bak' = '{"schema":1,"theme":"Light","accent":"#4455AA","reduceMotion":false}'
+    'widgets\checklist-v1.json' = '{"Schema":1,"Items":[{"Id":"6846c397-8d20-48b6-a59b-409090f89665","Title":"Synthetic CI task","Done":true}]}'
     'widgets\widget-board.json' = '{"Schema":1,"Tiles":[{"Id":"35b843f6-f6e1-4120-ba1b-409700cb81f4","Kind":"note","Column":5,"Row":2,"Width":7,"Height":3,"Note":"Synthetic CI note"}]}'
 }
 $expected = [ordered]@{}
@@ -108,4 +109,4 @@ try {
         }
     }
 }
-Write-Host 'Hosted same-version reinstall and uninstall preserved synthetic settings, backup and widget board byte for byte.'
+Write-Host 'Hosted same-version reinstall and uninstall preserved synthetic settings, backup, widget board and local checklist byte for byte.'

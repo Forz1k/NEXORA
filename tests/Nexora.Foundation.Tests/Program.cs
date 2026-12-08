@@ -2,6 +2,60 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Checklist stays separate, preserves Unicode, and refuses stale or future files", dir =>
+    {
+        var root = Path.Combine(dir, "checklist-case");
+        var store = new WidgetChecklistStore(root);
+        Check(store.Load().Length == 0 && !Directory.Exists(root), "reading created profile data");
+        var item = new WidgetChecklistItem(Guid.NewGuid(), "Проверить сборку ☃", false);
+        Check(store.TrySave([], [item]), "initial checklist did not save");
+        Check(new WidgetChecklistStore(root).Load().SequenceEqual([item]), "Unicode task did not round-trip");
+        Check(!store.TrySave([], []) && store.Load().SequenceEqual([item]), "stale snapshot replaced file");
+        var done = item with { Done = true };
+        Check(store.TrySave([item], [done]) && store.Load().SequenceEqual([done]), "completion did not persist");
+        Check(!File.Exists(Path.Combine(root, "widget-board.json")), "checklist wrote widget geometry");
+        var file = Path.Combine(root, "checklist-v1.json");
+        const string future = """{"Schema":2,"Items":[]}""";
+        File.WriteAllText(file, future);
+        bool refused = false;
+        try { _ = store.TrySave([done], []); }
+        catch (InvalidDataException) { refused = true; }
+        Check(refused && File.ReadAllText(file) == future, "future schema was overwritten");
+    }),
+    ("Checklist rejects duplicates, control characters, empty titles and oversized data", dir =>
+    {
+        var store = new WidgetChecklistStore(Path.Combine(dir, "checklist-limits"));
+        var item = new WidgetChecklistItem(Guid.NewGuid(), "Valid task", false);
+        Check(!WidgetChecklistStore.IsValidTitle("") && !WidgetChecklistStore.IsValidTitle(" new") &&
+            !WidgetChecklistStore.IsValidTitle("multi\nline") &&
+            !WidgetChecklistStore.IsValidTitle(new string('x', 97)) &&
+            !WidgetChecklistStore.IsValidTitle("\ud800"), "invalid title accepted");
+        void Reject(WidgetChecklistItem[] entries)
+        {
+            bool refused = false;
+            try { _ = store.TrySave([], entries); }
+            catch (InvalidDataException) { refused = true; }
+            Check(refused, "invalid list accepted");
+        }
+        Reject([item, item]);
+        Reject(Enumerable.Range(0, 17).Select(_ => item with { Id = Guid.NewGuid() }).ToArray());
+        Check(store.Load().Length == 0, "rejected entries created state");
+    }),
+    ("Network rates compare only a continuous set of counters and reject resets", _ =>
+    {
+        var before = new Dictionary<string, WidgetNetworkCounters> { ["a"] = new(100, 8), ["b"] = new(500, 60) };
+        var after = new Dictionary<string, WidgetNetworkCounters> { ["b"] = new(3536, 250), ["a"] = new(1184, 18) };
+        var rate = WidgetNetworkRate.Between(before, after, 4);
+        Check(rate is { ReceiveBytesPerSecond: 1030, SendBytesPerSecond: 50 }, "total rate is wrong");
+        Check(rate!.Value.Format() == "Приём 1 КиБ/с · Отправка 50 Б/с", "Russian units or directions differ");
+        Check(WidgetNetworkRate.Between(after, after, 5) is { ReceiveBytesPerSecond: 0, SendBytesPerSecond: 0 },
+            "valid idle interval did not report zero");
+        Check(WidgetNetworkRate.Between(after, before, 4) is null && WidgetNetworkRate.Between(before, after, 0) is null &&
+            WidgetNetworkRate.Between(before, after, 21) is null, "reset or stale interval accepted");
+        after.Remove("a");
+        after.Add("c", new(1184, 18));
+        Check(WidgetNetworkRate.Between(before, after, 4) is null, "interface replacement counted as traffic");
+    }),
     ("Customizer links open only fixed documented Windows Settings routes", _ =>
     {
         var links = WindowsAppearanceLinks.All;

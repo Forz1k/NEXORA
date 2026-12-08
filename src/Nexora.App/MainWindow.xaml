@@ -337,6 +337,8 @@
                             <TextBlock x:Name="WidgetDisk" FontSize="18" AutomationProperties.Name="Доступно на системном диске" TextWrapping="Wrap"/>
                             <TextBlock Text="Питание" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
                             <TextBlock x:Name="WidgetPower" FontSize="18" AutomationProperties.Name="Питание" TextWrapping="Wrap"/>
+                            <TextBlock Text="Трафик Ethernet и Wi‑Fi" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="WidgetNetwork" Text="—" FontSize="18" AutomationProperties.Name="Трафик Ethernet и Wi‑Fi" TextWrapping="Wrap"/>
                         </StackPanel> 
                                 </ScrollViewer>
                             </DockPanel>
@@ -436,6 +438,26 @@
                             </DockPanel>
                         </Border>
                     </Grid>
+                    <Expander x:Name="ChecklistPanel" Header="Личный список задач" IsEnabled="False"
+                              Expanded="OpenChecklist" Collapsed="HideChecklist"
+                              IsVisibleChanged="ChecklistVisibilityChanged" Margin="2,10,2,4">
+                        <Border Style="{StaticResource Card}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Text="Только на этом ПК. Сворачивай список, чтобы скрыть его."
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+                                <StackPanel x:Name="ChecklistItems"/>
+                                <DockPanel Margin="0,6,0,0">
+                                    <Button x:Name="ChecklistAdd" DockPanel.Dock="Right" Content="Добавить"
+                                            Click="AddChecklist" IsEnabled="False" Margin="8,0,0,0"/>
+                                    <TextBox x:Name="ChecklistTitle" MaxLength="96" IsEnabled="False" IsUndoEnabled="False"
+                                             AutomationProperties.Name="Название новой задачи"
+                                             KeyDown="AddChecklistOnEnter"/>
+                                </DockPanel>
+                                <TextBlock x:Name="ChecklistStatus" Foreground="{DynamicResource Muted}"
+                                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Expander>
                 </StackPanel>
                 <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">
