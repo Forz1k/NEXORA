@@ -2,6 +2,20 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Local mode snapshot does not invent battery or fullscreen signals", _ =>
+    {
+        Check(ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 0, 1).SuggestedMode?.Name == "Работа",
+            "confirmed battery status did not suggest Work");
+        Check(ModeConditionSnapshot.FromWindowsPower(new(23, 45), true, 0, 1).SuggestedMode?.Name == "Ночь",
+            "observed overnight time lost priority");
+        Check(ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 1, 128).OnBattery == false,
+            "confirmed AC status lost");
+        Check(ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 0, 128).SuggestedMode is null &&
+            ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 0, 255).OnBattery is null &&
+            ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 255, 1).OnBattery is null &&
+            ModeConditionSnapshot.FromWindowsPower(new(14, 30), false, 0, 1).OnBattery is null,
+            "contradictory power flags invented battery use");
+    }),
     ("Profile files are bounded, local and never overwrite an existing export", directory =>
     {
         var path = Path.Combine(directory, "test-profile.json");

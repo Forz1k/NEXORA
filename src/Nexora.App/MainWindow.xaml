@@ -150,6 +150,18 @@
                             <TextBlock x:Name="ModeExampleReason" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Проверить текущие условия" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="По нажатию читаются время Windows и питание. Полноэкранный режим не проверяется. Профиль не применяется."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,9"/>
+                            <Button x:Name="ModeNowRefresh" Content="Сделать снимок условий" Click="ReadModeConditions"
+                                    HorizontalAlignment="Left" IsEnabled="False" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="ModeNowResult" Text="Снимок ещё не сделан." TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="ModeNowSuggestion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
                 <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">

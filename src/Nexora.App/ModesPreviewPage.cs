@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -49,10 +50,44 @@ public partial class MainWindow
         ModeExport.IsEnabled = !safeMode && !readOnly && preset is not null;
         ModeApply.IsEnabled = !safeMode && !readOnly && next is not null && next != prefs;
         ModeUndo.IsEnabled = !safeMode && !readOnly && modeUndo is not null && modeUndo.Applied == prefs;
+        ModeNowRefresh.IsEnabled = !safeMode && !readOnly;
         ModeExampleReason.Text = fullscreen == true ? "Полноэкранный режим · приоритет 90" :
             hour is >= 22 or < 6 ? "Ночной интервал 22:00–06:00 · приоритет 50" :
             battery == true ? "Работа от батареи · приоритет 20" : "Ни одно из выбранных условий не сработало.";
     }
+
+    private void ReadModeConditions(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || readOnly || !ModesPage.IsVisible || !ModeNowRefresh.IsEnabled) return;
+        bool success = GetSystemPowerStatus(out var power);
+        ShowModeConditionSnapshot(ModeConditionSnapshot.FromWindowsPower(
+            TimeOnly.FromDateTime(DateTime.Now), success, power.AcStatus, power.BatteryFlags));
+    }
+
+    private void ShowModeConditionSnapshot(ModeConditionSnapshot snapshot)
+    {
+        string power = snapshot.OnBattery switch
+        {
+            true => "от батареи",
+            false => "от сети",
+            null => "неизвестно"
+        };
+        ModeNowResult.Text = $"Снимок {snapshot.LocalTime:HH\\:mm} · питание: {power}.";
+        ModeNowSuggestion.Text = snapshot.SuggestedMode is { } mode
+            ? $"По этим условиям: {mode.Name}. Настройки не изменены."
+            : "По этим условиям ни одно правило не сработало. Настройки не изменены.";
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ModeNativePower
+    {
+        public byte AcStatus, BatteryFlags, BatteryLifePercent, SystemStatus;
+        public uint BatteryLifeSeconds, BatteryFullLifetimeSeconds;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemPowerStatus(out ModeNativePower status);
 
     private void ImportModeProfile(object sender, RoutedEventArgs e)
     {
@@ -148,8 +183,15 @@ public partial class MainWindow
     private void VerifyModesPreviewSmoke()
     {
         var before = prefs;
-        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled)
-            throw new InvalidOperationException("Protected mode enabled profile writes.");
+        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || ModeNowRefresh.IsEnabled)
+            throw new InvalidOperationException("Protected mode enabled profile writes or power sampling.");
+        ModeNowRefresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (ModeNowResult.Text != "Снимок ещё не сделан.")
+            throw new InvalidOperationException("Protected mode accepted a live observation.");
+        ShowModeConditionSnapshot(ModeConditionSnapshot.FromWindowsPower(new(23, 45), true, 0, 1));
+        if (!ModeNowResult.Text.Contains("23:45", StringComparison.Ordinal) ||
+            !ModeNowSuggestion.Text.Contains("Ночь", StringComparison.Ordinal) || prefs != before)
+            throw new InvalidOperationException("The read-only snapshot preview lost local time, rule priority, or preference isolation.");
         ModePresetSelect.SelectedIndex = 3;
         ModeExampleFullscreen.IsChecked = false;
         ModeExampleBattery.IsChecked = true;
