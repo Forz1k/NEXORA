@@ -12,6 +12,7 @@ var tests = new (string Name, Action<string> Run)[]
             "confirmed AC status lost");
         Check(ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 0, 128).SuggestedMode is null &&
             ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 0, 255).OnBattery is null &&
+            ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 0, 8).OnBattery is null &&
             ModeConditionSnapshot.FromWindowsPower(new(14, 30), true, 255, 1).OnBattery is null &&
             ModeConditionSnapshot.FromWindowsPower(new(14, 30), false, 0, 1).OnBattery is null,
             "contradictory power flags invented battery use");

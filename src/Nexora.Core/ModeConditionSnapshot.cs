@@ -10,7 +10,7 @@ public readonly record struct ModeConditionSnapshot(TimeOnly LocalTime, bool? On
         bool? battery = acStatus switch
         {
             1 => false,
-            0 when batteryFlags != 255 && (batteryFlags & 128) == 0 => true,
+            0 when (batteryFlags & ~7) == 0 => true,
             _ => null
         };
         return new(time, battery);
