@@ -7,9 +7,16 @@ namespace Nexora.App;
 
 public partial class App
 {
-    // Called only by the GitHub-hosted Windows motion route. Never reads or plays user audio.
-    private static async Task<string> RunHostedAudioEndpointQaAsync(string directory)
+    // Uses only scalar peaks and a generated tone; never records or opens personal audio.
+    // On the client, the authenticated QA route supplies the second-screen/foreground guard.
+    private static async Task<string> RunHostedAudioEndpointQaAsync(string directory, Func<bool>? guard = null)
     {
+        void CheckGuard()
+        {
+            if (guard?.Invoke() == false) throw new InvalidOperationException("The secondary test window changed.");
+        }
+
+        CheckGuard();
         if (!await Task.Run(PlaybackPeakSampler.HasDefaultRenderMeter)) return "effects_endpoint_unavailable";
         string tone = Path.Combine(directory, "synthetic-tone.wav");
         var sampler = new PlaybackPeakSampler();
@@ -17,8 +24,12 @@ public partial class App
         bool created = false;
         try
         {
-            await Task.Delay(320);
-            if (sampler.Peak > 0.01f) return "effects_endpoint_not_quiet";
+            for (int i = 0; i < 7; i++)
+            {
+                await Task.Delay(100);
+                CheckGuard();
+                if (sampler.Peak > 0.01f) return "effects_endpoint_not_quiet";
+            }
 
             using (var stream = new FileStream(tone, FileMode.CreateNew))
             {
@@ -43,11 +54,13 @@ public partial class App
             player.Open(new Uri(tone, UriKind.Absolute));
             if (!await opened.Task.WaitAsync(TimeSpan.FromSeconds(4)))
                 throw new InvalidOperationException("The generated WAV could not be opened.");
+            CheckGuard();
+            if (sampler.Peak > 0.01f) return "effects_endpoint_not_quiet";
             player.Play();
-            if (!await PollAsync(() => sampler.Peak > 0.03f, 2300))
+            if (!await PollAsync(() => { CheckGuard(); return sampler.Peak > 0.03f; }, 2300))
                 throw new InvalidOperationException("The render meter did not see the generated signal.");
             player.Stop();
-            if (!await PollAsync(() => sampler.Peak < 0.01f, 1400))
+            if (!await PollAsync(() => { CheckGuard(); return sampler.Peak < 0.01f; }, 1400))
                 throw new InvalidOperationException("The render meter did not return to silence after stop.");
             sampler.Cancel();
             if (!await PollAsync(() => sampler.Complete && sampler.Peak == 0, 800))

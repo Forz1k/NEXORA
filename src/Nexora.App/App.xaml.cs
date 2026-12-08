@@ -29,20 +29,30 @@ public partial class App : Application
         bool widgetQa = layoutQa || secondaryQa;
         bool isolated = smoke || widgetQa;
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
-        if (e.Args.Contains("--qa-profile-crash-hosted"))
+        if (e.Args.Contains("--qa-profile-crash-hosted") || e.Args.Contains("--qa-profile-crash-secondary"))
         {
-            if (e.Args.Length != 4 || dataIndex != 2 || e.Args[0] != "--qa-profile-crash-hosted" ||
+            if (e.Args.Length != 4 || dataIndex != 2 ||
+                e.Args[0] is not ("--qa-profile-crash-hosted" or "--qa-profile-crash-secondary") ||
                 e.Args[1] is not ("hold" or "reopen") || !Path.IsPathFullyQualified(e.Args[3]))
             { Stop(2); return; }
-            StartProfileCrashQa(e.Args[3], e.Args[1] == "reopen");
+            StartProfileCrashQa(e.Args[3], e.Args[1] == "reopen", e.Args[0] == "--qa-profile-crash-hosted");
             return;
         }
-        if (e.Args.Contains("--qa-profile-recovery-hosted"))
+        if (e.Args.Contains("--qa-profile-recovery-hosted") || e.Args.Contains("--qa-profile-recovery-secondary"))
         {
-            if (e.Args.Length != 4 || dataIndex != 2 || e.Args[0] != "--qa-profile-recovery-hosted" ||
+            if (e.Args.Length != 4 || dataIndex != 2 ||
+                e.Args[0] is not ("--qa-profile-recovery-hosted" or "--qa-profile-recovery-secondary") ||
                 e.Args[1] is not ("backup" or "future") || !Path.IsPathFullyQualified(e.Args[3]))
             { Stop(2); return; }
-            StartProfileRecoveryQa(e.Args[3], e.Args[1] == "future");
+            StartProfileRecoveryQa(e.Args[3], e.Args[1] == "future", e.Args[0] == "--qa-profile-recovery-hosted");
+            return;
+        }
+        if (e.Args.Contains("--qa-audio-secondary"))
+        {
+            if (e.Args.Length != 3 || dataIndex != 1 || e.Args[0] != "--qa-audio-secondary" ||
+                !Path.IsPathFullyQualified(e.Args[2]))
+            { Stop(2); return; }
+            StartLocalFeaturesQa(e.Args[2], hosted: false, audioOnly: true);
             return;
         }
         if (e.Args.Contains("--qa-local-features-secondary") || e.Args.Contains("--qa-local-features-hosted"))

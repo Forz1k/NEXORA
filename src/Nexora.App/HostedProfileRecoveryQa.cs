@@ -4,17 +4,27 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
 using Nexora.Core;
+using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
 
 public partial class App
 {
-    private void StartProfileRecoveryQa(string supplied, bool future)
+    private void StartProfileRecoveryQa(string supplied, bool future, bool hosted)
     {
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+        if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
-            Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows")
+            Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" :
+            Environment.OSVersion.Version.Build != 19045 || Forms.SystemInformation.TerminalServerSession)
         { Stop(2); return; }
+        Forms.Screen? display = null;
+        if (!hosted)
+        {
+            var screens = Forms.Screen.AllScreens.Where(x => !x.Primary).ToArray();
+            if (screens.Length != 1 || screens[0].WorkingArea.Width < 680 || screens[0].WorkingArea.Height < 620)
+            { Stop(2); return; }
+            display = screens[0];
+        }
 
         LocalLog? log = null;
         string scenario = future ? "future" : "backup";
@@ -59,11 +69,15 @@ public partial class App
                 IsHitTestVisible = false
             };
             MainWindow = window;
+            Func<bool>? guard = display is null ? () => window.IsLoaded : window.PlaceWallpaperQaWindow(display);
+            if (guard is null) { proof.Write("profile_recovery_no_safe_window"); Stop(2); return; }
             window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
             {
                 try
                 {
+                    if (!guard()) throw new InvalidOperationException();
                     window.VerifyHostedProfileRecovery(future, seeded, primary, baseline, step => phase = step);
+                    if (!guard()) throw new InvalidOperationException();
                     proof.Write("profile_recovery_" + scenario + "_verified");
                     Stop(0);
                 }
