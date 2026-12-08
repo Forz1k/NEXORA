@@ -75,6 +75,14 @@ internal sealed class PlaybackPeakSampler
         }
     }
 
+    internal static bool HasDefaultRenderMeter()
+    {
+        var meter = OpenDefaultOutput();
+        try { return meter is not null && meter.GetPeakValue(out _) >= 0; }
+        catch (COMException) { return false; }
+        finally { ReleaseCom(meter); }
+    }
+
     private static IAudioMeter? OpenDefaultOutput()
     {
         object? enumerator = null, instance = null;
