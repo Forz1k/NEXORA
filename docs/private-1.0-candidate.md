@@ -9,3 +9,5 @@ Installer and uninstaller stop when they find an unfinished legacy wallpaper or 
 ## Client readiness before an authorized test
 
 Run `setup/Get-NexoraClientPreflight.ps1` only during an agreed client session. It reads supported OS/architecture, local session, single secondary work area, known NEXORA installation conflicts, and Defender readiness; it neither installs nor starts NEXORA, changes focus, runs the scanner or edits settings. CI tests synthetic eligibility data, not the physical device. Follow with the independent checksum and a separate actual Defender scan; stop at any warning.
+
+The side navigation displays the installed assembly version and a private-candidate label. Use only frames from the matching CI artifact. The common smoke dashboard is protected mode, widget note/layout fixtures are synthetic, and screenshots do not prove physical Windows 10 acceptance.
