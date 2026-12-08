@@ -1,0 +1,129 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Threading;
+using Nexora.Core;
+using Forms = System.Windows.Forms;
+
+namespace Nexora.App;
+
+public partial class App
+{
+    private void StartLocalFeaturesQa(string supplied, bool hosted)
+    {
+        if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+            Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" :
+            Environment.OSVersion.Version.Build != 19045 || Forms.SystemInformation.TerminalServerSession)
+        { Stop(2); return; }
+
+        LocalLog? log = null;
+        try
+        {
+            string target = Path.GetFullPath(supplied);
+            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            const string prefix = "NEXORA-local-features-";
+            string name = Path.GetFileName(target);
+            if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
+                !name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !Guid.TryParseExact(name[prefix.Length..], "N", out _) ||
+                new DriveInfo(Path.GetPathRoot(temp)!).DriveType != DriveType.Fixed ||
+                File.Exists(target) || Directory.Exists(target))
+            { Stop(2); return; }
+            for (DirectoryInfo? part = new(temp); part is not null; part = part.Parent)
+                if ((part.Attributes & FileAttributes.ReparsePoint) != 0) { Stop(2); return; }
+
+            Forms.Screen? display = null;
+            if (!hosted)
+            {
+                var secondary = Forms.Screen.AllScreens.Where(x => !x.Primary).ToArray();
+                if (secondary.Length != 1 || secondary[0].WorkingArea.Width < 680 || secondary[0].WorkingArea.Height < 620)
+                { Stop(2); return; }
+                display = secondary[0];
+            }
+            Directory.CreateDirectory(target);
+            var store = new SettingsStore(target);
+            log = new LocalLog(target);
+            var proof = log;
+            store.Save(new Preferences { Theme = "Dark", Accent = "#7755AA", ReduceMotion = true });
+            var window = new MainWindow(store, proof, store.Load(), false, isolatedQa: true)
+            {
+                Title = "NEXORA · тест профиля и Workshop",
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                IsHitTestVisible = false
+            };
+            MainWindow = window;
+            Func<bool>? guard = display is null ? () => window.IsLoaded : window.PlaceWallpaperQaWindow(display);
+            if (guard is null) { proof.Write("local_features_no_safe_window"); Stop(2); return; }
+            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+            {
+                string phase = "window";
+                try
+                {
+                    if (!guard()) throw new InvalidOperationException();
+                    window.VerifyLocalFeaturesQa(guard, step => phase = step);
+                    if (!guard()) throw new InvalidOperationException();
+                    proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
+                    Stop(0);
+                }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); Stop(1); }
+            }), DispatcherPriority.ApplicationIdle);
+            window.Show();
+        }
+        catch (Exception ex) { log?.Write("local_features_setup_failed_" + ex.GetType().Name); Stop(2); }
+    }
+}
+
+public partial class MainWindow
+{
+    internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)
+    {
+        void Require(bool condition)
+        {
+            if (!condition || !guard()) throw new InvalidOperationException();
+        }
+
+        phase("preview");
+        ModesNav.IsChecked = true;
+        var before = prefs;
+        var initialBytes = File.ReadAllBytes(store.FilePath);
+        var fixture = new ModeProfile { Name = "Тестовый профиль", Theme = "Light", Accent = "#002288" };
+        string path = Path.Combine(store.DirectoryPath, "synthetic-mode.json");
+        Require(ModeProfileFiles.ExportNew(path, fixture));
+        Require(!ModeProfileFiles.ExportNew(path, fixture with { Name = "Нельзя перезаписать" }));
+        var imported = ModeProfileFiles.Import(path);
+        Require(imported == fixture);
+        LoadModePreview(imported!);
+        Require(ModesPage.IsVisible && ModePreviewName.Text == fixture.Name && prefs == before &&
+            File.ReadAllBytes(store.FilePath).SequenceEqual(initialBytes) && ModeApply.IsEnabled && !ModeUndo.IsEnabled);
+
+        phase("apply");
+        var expected = fixture.PreviewOn(before);
+        ModeApply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(expected is not null && prefs == expected && store.Load().Value == expected &&
+            LightTheme.IsChecked == true && ReduceMotionCheck.IsChecked == false &&
+            !ModeApply.IsEnabled && ModeUndo.IsEnabled);
+
+        phase("undo");
+        ModeUndo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(prefs == before && store.Load().Value == before && DarkTheme.IsChecked == true &&
+            ModeApply.IsEnabled && !ModeUndo.IsEnabled);
+
+        phase("conflict");
+        ModeApply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var external = before with { Accent = "#228844" };
+        store.Save(external);
+        var externalBytes = File.ReadAllBytes(store.FilePath);
+        ModeUndo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(prefs == expected && store.Load().Value == external && !ModeUndo.IsEnabled &&
+            File.ReadAllBytes(store.FilePath).SequenceEqual(externalBytes));
+
+        phase("workshop");
+        WorkshopNav.IsChecked = true;
+        Require(WorkshopPage.IsVisible);
+        VerifyWorkshopOfflineSmoke();
+        Require(File.ReadAllBytes(store.FilePath).SequenceEqual(externalBytes));
+    }
+}

@@ -178,6 +178,20 @@ try {
         }
         Write-Host 'Installed WPF smoke passed.'
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+            $localFixture = Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-local-features-' + [Guid]::NewGuid().ToString('N'))
+            try {
+                Invoke-CheckedProcess $exe ('--qa-local-features-hosted --data-dir "{0}"' -f $localFixture) 35
+                $localLog = Join-Path $localFixture 'nexora.log'
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' local_features_hosted_verified$')) {
+                    throw 'No installed local profile and Workshop proof.'
+                }
+                Write-Host 'Installed local profile preview, apply, undo, conflict protection and offline Workshop passed.'
+            } finally {
+                $localLog = Join-Path $localFixture 'nexora.log'
+                if (Test-Path -LiteralPath $localLog -PathType Leaf) {
+                    Copy-Item -LiteralPath $localLog -Destination (Join-Path $logs 'local-features.log')
+                }
+            }
             $motion = Join-Path $OutputDirectory 'effects-motion-data'
             Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
             $motionLog = Join-Path $motion 'nexora.log'
