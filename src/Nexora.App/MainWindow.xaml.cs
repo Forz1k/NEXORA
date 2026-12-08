@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     internal bool TrayAvailable { get; set; }
     private static readonly string[] BrushNames = ["Ground", "Panel", "Elevated", "Divider", "Ink", "Muted", "Accent", "OnAccent", "Positive"];
 
-    internal MainWindow(SettingsStore store, LocalLog log, SettingsRead read, bool safeMode)
+    internal MainWindow(SettingsStore store, LocalLog log, SettingsRead read, bool safeMode, bool isolatedQa = false)
     {
         this.store = store;
         this.log = log;
@@ -69,7 +69,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            LoadStartup();
+            if (!isolatedQa) LoadStartup();
+            else StartupCheck.IsEnabled = false;
             if (read.Status is SettingsStatus.RestoredBackup) ShowNotice("Использована последняя исправная копия настроек.");
             if (read.Status is SettingsStatus.Invalid) ShowNotice("Настройки повреждены. Используются значения по умолчанию.");
             if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
