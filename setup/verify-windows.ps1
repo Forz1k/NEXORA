@@ -198,6 +198,9 @@ try {
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $motionLog -Pattern 'effects_motion_hosted_verified')) {
                 throw 'No installed Effects movement/pause proof.'
             }
+            $nativeAudioResult = @(Get-Content -LiteralPath $motionLog | Where-Object { $_ -match ' effects_endpoint_(verified|unavailable|not_quiet)$' })
+            if ($nativeAudioResult.Count -ne 1) { throw 'No distinct native audio meter result.' }
+            Write-Host ('Hosted audio meter: ' + $nativeAudioResult[0])
             foreach ($scene in @('effects-twilight.png','effects-lagoon.png','effects-ember.png','effects-winter-night.png','effects-holiday-garland.png','effects-rain-on-glass.png')) {
                 $sample = Join-Path $motion $scene
                 if (!(Test-Path -LiteralPath $sample -PathType Leaf) -or (Get-Item -LiteralPath $sample).Length -lt 1000) {

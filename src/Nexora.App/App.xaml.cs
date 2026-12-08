@@ -161,6 +161,7 @@ public partial class App : Application
                         {
                             await window.RunEffectsMotionSmokeAsync(directory);
                             log.Write("effects_motion_hosted_verified");
+                            log.Write(await RunHostedAudioEndpointQaAsync(directory));
                             await window.RunEffectsBenchmarkAsync(directory, "windows-server-ci", hosted: true);
                             log.Write("effects_benchmark_hosted_verified");
                         }
