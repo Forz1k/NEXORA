@@ -2,6 +2,95 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Customizer links open only fixed documented Windows Settings routes", _ =>
+    {
+        var links = WindowsAppearanceLinks.All;
+        Check(links.Count == 5 && links.Select(l => l.Id).Distinct().Count() == 5, "invalid navigation list");
+        Check(WindowsAppearanceLinks.Find("taskbar")?.Uri == "ms-settings:taskbar" &&
+            WindowsAppearanceLinks.Find("start")?.Uri == "ms-settings:personalization-start" &&
+            WindowsAppearanceLinks.Find("colors")?.Uri == "ms-settings:colors" &&
+            WindowsAppearanceLinks.Find("background")?.Uri == "ms-settings:personalization-background" &&
+            WindowsAppearanceLinks.Find("pointer")?.Uri == "ms-settings:easeofaccess-mousepointer", "incorrect documented route");
+        Check(WindowsAppearanceLinks.Find("TASKBAR") is null &&
+            WindowsAppearanceLinks.Find("ms-settings:windowsupdate") is null &&
+            WindowsAppearanceLinks.Find("start?x=y") is null, "unapproved route was accepted");
+    }),
+    ("Dock waits through transient display loss and closes after a bounded outage", _ =>
+    {
+        var recovery = new DockDisplayRecovery();
+        Check(recovery.Observe(false, 5000) == DockDisplayAction.WaitHidden &&
+            recovery.Observe(false, 6199) == DockDisplayAction.WaitHidden, "transient display event closed the dock");
+        Check(recovery.Observe(true, 6200) == DockDisplayAction.Keep, "original display did not recover");
+        Check(recovery.Observe(false, 6250) == DockDisplayAction.WaitHidden &&
+            recovery.Observe(false, 7450) == DockDisplayAction.Close, "permanent absence kept a hidden dock");
+        recovery.Reset();
+        Check(recovery.Observe(false, 7500) == DockDisplayAction.WaitHidden, "old timeout leaked into the next panel");
+    }),
+    ("Launcher order moves one item and search respects the new order", _ =>
+    {
+        var before = DockCatalog.DefaultOrder();
+        var moved = DockCatalog.Move(before, "note", -1);
+        Check(before[0] == "files" && moved[0] == "note" && moved[1] == "files", "wrong move");
+        Check(DockCatalog.Search("", moved).Select(e => e.Id).SequenceEqual(moved), "unfiltered order did not change");
+        Check(DockCatalog.Search("notepad", moved).Single().Id == "note", "filter broke");
+        Check(DockCatalog.Move(moved, "note", -1).SequenceEqual(moved) &&
+            DockCatalog.Move(moved, "no-such-item", 1).SequenceEqual(moved), "edge move changed order");
+    }),
+    ("Launcher order saves only all known unique entries and preserves future files", dir =>
+    {
+        var profile = Path.Combine(dir, "dock-order");
+        var store = new DockOrderStore(profile);
+        Check(store.Load().SequenceEqual(DockCatalog.DefaultOrder()) && !Directory.Exists(profile), "default touched disk");
+        var moved = DockCatalog.Move(store.Load(), "note", -1);
+        store.Save(moved);
+        Check(new DockOrderStore(profile).Load().SequenceEqual(moved), "preferences did not round-trip");
+        bool duplicateRefused = false;
+        try { store.Save(["note", "note", "paint", "files"]); }
+        catch (InvalidDataException) { duplicateRefused = true; }
+        Check(duplicateRefused && store.Load().SequenceEqual(moved), "duplicate entries were saved");
+        var file = Path.Combine(profile, "dock-order-v1.txt");
+        const string future = "v2\nfiles\nnote\npaint\ncalculator";
+        File.WriteAllText(file, future);
+        bool refused = false;
+        try { store.Save(DockCatalog.DefaultOrder()); }
+        catch (InvalidDataException) { refused = true; }
+        Check(refused && File.ReadAllText(file) == future, "future file was replaced");
+    }),
+    ("Launcher search is local and never interprets commands", _ =>
+    {
+        Check(DockCatalog.Search(",KJRYJN").Single().Id == "note", "Russian title typed on English keyboard.");
+        Check(DockCatalog.Search("тщеузфв").Single().Id == "note", "English alias typed on Russian keyboard.");
+        Check(DockCatalog.Search(",kjryjn /foo").Length == 0, "Invalid command text was transformed.");
+        Check(DockCatalog.Search("фa").Length == 0, "Mixed scripts were transformed.");
+        Check(DockCatalog.Search(" ").Length == 4, "catalog not complete");
+        Check(DockCatalog.Search(" notepad ").Single().Id == "note", "English search failed");
+        Check(DockCatalog.Search("КАЛЬКУЛЯТОР").Single().Id == "calculator", "Russian search failed");
+        Check(DockCatalog.Search("notepad.exe /foo").Length == 0 &&
+            DockCatalog.Find("../notepad.exe") is null && DockCatalog.Find("https://example.com") is null,
+            "free-form commands or URLs must not become launch targets");
+        Check(DockCatalog.Find("files") is { FileName: "explorer.exe", InSystemDirectory: false }, "unexpected Explorer route");
+    }),
+    ("Launcher stays above the taskbar on negative-coordinate screens", _ =>
+    {
+        Check(DockCatalog.Position(-1440, -20, 0, 900, 480, 228, 12) == (-960, 660), "wrong bottom center");
+        Check(DockCatalog.Position(0, 0, 500, 300, 480, 228, 12) is null, "too-small work area accepted");
+        Check(DockCatalog.Position(10, 0, 0, 1000, 480, 228, 12) is null, "inverted work area accepted");
+    }),
+    ("Dock compacts for high scaling without losing margins or its minimum viewport", _ =>
+    {
+        Check(DockCatalog.FitPanel(0, 0, 1920, 1040, 480, 228, 280, 140, 12) ==
+            (720, 800, 480, 228), "normal placement changed");
+        // Effective 200% sizing when the usable screen is only 800 x 430 physical pixels.
+        Check(DockCatalog.FitPanel(-800, -70, 0, 360, 960, 456, 560, 280, 12) ==
+            (-788, -58, 776, 406), "compact panel violated work-area margins");
+        Check(DockCatalog.FitPanel(0, 0, 584, 304, 960, 456, 560, 280, 12) ==
+            (12, 12, 560, 280), "minimum viewport rejected at the exact boundary");
+        Check(DockCatalog.FitPanel(0, 0, 583, 304, 960, 456, 560, 280, 12) is null &&
+            DockCatalog.FitPanel(0, 0, 584, 303, 960, 456, 560, 280, 12) is null &&
+            DockCatalog.FitPanel(10, 0, 0, 300, 480, 228, 280, 140, 12) is null &&
+            DockCatalog.FitPanel(0, 0, 800, 600, 480, 228, 280, 140, int.MaxValue) is null,
+            "unusable, inverted or overflowing work area was accepted");
+    }),
     ("Wallpaper target bounds must exactly match independently observed screens", _ =>
     {
         PlaybackBounds left = new(-1280, 0, 0, 800), right = new(0, 0, 1920, 1080), moved = new(0, 20, 1920, 1100);
