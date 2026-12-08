@@ -111,6 +111,8 @@ public partial class MainWindow : Window
     private void WindowClosed(object? sender, EventArgs e)
     {
         wallpaperTopologyRetry?.Stop();
+        dockRetry?.Stop();
+        dock?.Close();
         LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
@@ -123,6 +125,7 @@ public partial class MainWindow : Window
             FitToWorkArea(center: false);
             RefreshMonitors();
             if (WallpaperPage.IsVisible) RefreshWallpaperTargets();
+            RefreshDock();
         }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
@@ -181,7 +184,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -195,6 +198,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, ModesNav) ? "modes" :
             ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
+            ReferenceEquals(sender, CustomizerNav) ? "dock" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
         if (routeId != "rgb") LeaveRgbPage();
@@ -209,6 +213,7 @@ public partial class MainWindow : Window
             ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
+            ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
@@ -220,6 +225,11 @@ public partial class MainWindow : Window
         if (routeId == "modes") RenderModesPreview();
         if (routeId == "rgb") RenderRgbPalette();
         if (routeId == "widgets") OpenWidgets();
+        if (routeId == "dock")
+        {
+            DockToggle.IsEnabled = !safeMode && !readOnly;
+            SetupWindowsSettingsLinks();
+        }
         PageScroll.ScrollToTop();
         if (routeId == "wallpaper")
         {
@@ -476,6 +486,8 @@ public partial class MainWindow : Window
         if (!WorkshopPage.IsVisible || RgbPage.IsVisible || ModesPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
             throw new InvalidOperationException("Workshop did not occupy the registered integration route.");
         VerifyWorkshopOfflineSmoke();
+        RunDockControlSmoke();
+        if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
