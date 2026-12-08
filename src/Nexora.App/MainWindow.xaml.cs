@@ -69,6 +69,8 @@ public partial class MainWindow : Window
             if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
         }
         ready = true;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
+        LeaveRgbPage();
         HomeNav.IsChecked = true;
         SizeChanged += (_, _) => ResizeLayout();
         ResizeLayout();
@@ -103,6 +105,7 @@ public partial class MainWindow : Window
 
     private void WindowClosed(object? sender, EventArgs e)
     {
+        LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
@@ -171,14 +174,18 @@ public partial class MainWindow : Window
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool rgb = ReferenceEquals(sender, RgbNav);
+        if (!rgb) LeaveRgbPage();
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        RgbPage.Visibility = rgb ? Visibility.Visible : Visibility.Collapsed;
+        if (rgb) RenderRgbPalette();
+        DiagnosticsPage.Visibility = !overview && !looks && !rgb ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : rgb ? "Подсветка" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : rgb ? "Локальная проверка контроллеров, без изменений." : "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : rgb ? RgbPage : DiagnosticsPage;
+        if (!overview && !looks && !rgb) ReadDiagnostics();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -378,6 +385,11 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        RgbNav.IsChecked = true;
+        if (!RgbPage.IsVisible || RgbRefresh.IsEnabled || rgbRequest is not null ||
+            !RgbStatus.Text.Contains("защищённом режиме", StringComparison.Ordinal))
+            throw new InvalidOperationException("RGB read-only probe did not wait for explicit action.");
+        VerifyRgbPaletteSmoke();
         DiagnosticsNav.IsChecked = true;
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
