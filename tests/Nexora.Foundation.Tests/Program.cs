@@ -2,6 +2,18 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Wallpaper preview navigation is limited to visible matches and wraps safely", _ =>
+    {
+        WallpaperEntry a = new("a.png", "Лес", 1), b = new("b.png", "Город", 1), c = new("c.png", "Снег", 1);
+        Check(WallpaperLibrary.StepPreview([], a, true) is null, "empty list returned an entry");
+        Check(WallpaperLibrary.StepPreview([b], b, true) is null, "one-item list repeated its selection");
+        Check(WallpaperLibrary.StepPreview([a, c], b, true) == a &&
+              WallpaperLibrary.StepPreview([a, c], b, false) == c, "filtered-out selection did not fall back");
+        Check(WallpaperLibrary.StepPreview([a, c], c, true) == a &&
+              WallpaperLibrary.StepPreview([a, c], a, false) == c, "preview did not wrap");
+        Check(WallpaperLibrary.StepPreview([a, b, c], a, true) == b &&
+              WallpaperLibrary.StepPreview([a, b, c], c, false) == b, "preview skipped a visible item");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
