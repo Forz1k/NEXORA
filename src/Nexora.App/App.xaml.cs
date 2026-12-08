@@ -16,6 +16,7 @@ public partial class App : Application
     private bool ownsMutex;
     private Tray? tray;
     internal bool Exiting { get; private set; }
+    internal bool ExperimentalWallpaper => false; // Preview-only in this integration candidate.
 
     protected override void OnStartup(StartupEventArgs e)
     {
