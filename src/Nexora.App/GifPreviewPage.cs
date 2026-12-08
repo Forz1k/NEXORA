@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
@@ -144,22 +145,54 @@ public partial class MainWindow
                 graphics.CompositingMode = Drawing.Drawing2D.CompositingMode.SourceCopy;
                 graphics.DrawImage(decoder, new Drawing.Rectangle(0, 0, width, height));
             }
-            using var encoded = new MemoryStream();
-            raster.Save(encoded, Gdi.ImageFormat.Png);
-            encoded.Position = 0;
-            var frame = new BitmapImage();
-            frame.BeginInit();
-            frame.StreamSource = encoded;
-            frame.CacheOption = BitmapCacheOption.OnLoad;
-            frame.EndInit();
-            frame.Freeze();
-            frames[i] = frame;
+            frames[i] = CopyGifRaster(raster);
         }
         return new(frames, new GifTimeline(source.FrameMilliseconds));
     }
 
+    private static BitmapSource CopyGifRaster(Drawing.Bitmap raster)
+    {
+        int width = raster.Width, height = raster.Height;
+        int lineBytes = checked(width * 4);
+        var bounds = new Drawing.Rectangle(0, 0, width, height);
+        var bits = raster.LockBits(bounds, Gdi.ImageLockMode.ReadOnly, Gdi.PixelFormat.Format32bppPArgb);
+        try
+        {
+            if (bits.Scan0 == IntPtr.Zero || Math.Abs((long)bits.Stride) < lineBytes)
+                throw new InvalidDataException("GIF raster does not have a complete scanline.");
+            var frame = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
+            var target = new Int32Rect(0, 0, width, height);
+            // WritePixels synchronously copies the GDI raster into the WPF frame before we unlock it.
+            if (bits.Stride > 0)
+                frame.WritePixels(target, bits.Scan0, checked((height - 1) * bits.Stride + lineBytes), bits.Stride);
+            else
+            {
+                var rows = new byte[checked(lineBytes * height)];
+                for (int y = 0; y < height; y++)
+                    Marshal.Copy(IntPtr.Add(bits.Scan0, checked(y * bits.Stride)), rows, y * lineBytes, lineBytes);
+                frame.WritePixels(target, rows, lineBytes, 0);
+            }
+            frame.Freeze();
+            return frame;
+        }
+        finally { raster.UnlockBits(bits); }
+    }
+
     private void SmokeGif()
     {
+        BitmapSource copied;
+        using (var raster = new Drawing.Bitmap(2, 2, Gdi.PixelFormat.Format32bppPArgb))
+        {
+            raster.SetPixel(0, 0, Drawing.Color.Red);
+            raster.SetPixel(0, 1, Drawing.Color.FromArgb(128, 0, 0, 255));
+            copied = CopyGifRaster(raster);
+        }
+        byte[] rgba = new byte[16];
+        copied.CopyPixels(rgba, 8, 0);
+        if (!copied.IsFrozen || copied.Format != PixelFormats.Pbgra32 ||
+            rgba[0] != 0 || rgba[2] != 255 || rgba[3] != 255 ||
+            rgba[8] != 128 || rgba[10] != 0 || rgba[11] != 128)
+            throw new InvalidOperationException("GIF raster copy did not preserve row order and premultiplied alpha.");
         byte[] fixture = [
             71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 0, 0, 0, 255, 255, 255,
             33, 249, 4, 0, 0, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0,

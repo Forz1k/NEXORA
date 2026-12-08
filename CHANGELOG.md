@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — Wallpaper 0.2.0 candidate
+- GIF preview copies decoded frames directly into WPF instead of encoding and decoding a temporary PNG in memory for every frame. Existing GIF limits and foreground policy are unchanged.
 - Added a local still-PNG library and preview with format, dimension and storage limits. Import makes a separate copy; duplicates are reused and removing a copy leaves the original intact.
 - Added read-only screen discovery for per-display and multi-screen span preview, with fit/fill and screen outlines. No desktop settings are written.
 - Added an opt-in experimental static wallpaper apply/restore path for one local display. It records an independent rollback image before requesting the change, refuses unsupported Windows backgrounds, and will not replace an externally changed background during recovery.

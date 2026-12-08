@@ -19,3 +19,6 @@ The GIF preview offers session limits of 15, 30 (default) and 60 FPS. Frames fol
 
 ### Windows 10 wallpaper library
 Multi-select PNG import validates and decodes each selected file independently. A rejected file does not prevent later selections from being imported. Duplicate selections reuse the existing copy. Installed smoke exercises a mixed selection. Windows 10 22H2 x64 (19045) remains the primary client acceptance target; Windows 11 is secondary.
+
+### GIF preview raster transfer
+GIF preview no longer PNG-encodes and decodes each raster after rendering it. The bounded output is copied into a frozen WPF bitmap with premultiplied alpha. Installed smoke checks row order, alpha and frame lifetime after the GDI raster is freed. This removes one processing round trip; client CPU, timing and GPU behavior are not inferred from that change.
