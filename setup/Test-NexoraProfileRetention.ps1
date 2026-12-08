@@ -106,6 +106,26 @@ try {
     Assert-Retention
     Uninstall-Fixture 'profile-retention-uninstall.log'
     Assert-Retention
+    if ($crossVersion) {
+        Install-Fixture 'profile-retention-restore-previous.log' $firstBuild
+        if ((Get-ItemProperty -LiteralPath $reg).DisplayVersion -cne $initialVersion -or
+            (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -cne $initialExe) {
+            throw 'Reinstallation did not restore the original version and executable.'
+        }
+        Assert-Retention
+        $smoke = Join-Path $LogDirectory 'restored-foundation-smoke'
+        Invoke-OwnedFixture $exe ('--smoke-test --data-dir "{0}"' -f $smoke)
+        $frame = Join-Path $smoke 'smoke-window.png'
+        if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or
+            (Get-Item -LiteralPath $frame).Length -le 8 -or
+            [BitConverter]::ToString([IO.File]::ReadAllBytes($frame), 0, 8) -cne '89-50-4E-47-0D-0A-1A-0A') {
+            throw 'Restored application did not produce its WPF smoke screenshot.'
+        }
+        Assert-Retention
+        Uninstall-Fixture 'profile-retention-restored-uninstall.log'
+        Assert-Retention
+        Write-Host 'Previous executable restored and launched with isolated smoke data. Synthetic profile hashes survived recovery and final uninstall.'
+    }
 } finally {
     if ((Is-OwnedRegistration) -and (Test-Path -LiteralPath $uninstall -PathType Leaf)) {
         Uninstall-Fixture 'profile-retention-cleanup.log'
