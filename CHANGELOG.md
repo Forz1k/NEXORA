@@ -17,6 +17,7 @@
 - Widgets: added a local Windows physical-memory card with a five-second refresh only while the widget page is visible. No system data is saved or sent.
 
 ## Draft — Widgets 0.3 groundwork
+- Widgets: added a collapsed, offline checklist of up to 16 tasks; it clears the visible list on collapse and never writes to the note or layout document. Unavailable in safe/read-only mode.
 - Widget builds use version 0.3.0. The sidebar reads the assembly version, and installer verification compares the installed assembly and Windows uninstall entry with the project version.
 - Added a Russian offline month calendar with keyboard navigation and a Today command. Installer verification now checks the entire dedicated installation directory, Start menu shortcut and uninstall registration after removal.
 - Added bounded local storage for clock and note tiles on a snapped grid. Added a local clock and explicit-save note in the NEXORA dashboard. The desktop editor, providers, and sharing are not enabled.

@@ -20,6 +20,7 @@ public partial class MainWindow
     {
         for (int i = 0; i < WidgetBoardStore.Columns; i++) TileGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
         RenderTiles();
+        ChecklistPanel.IsEnabled = !safeMode && !readOnly;
         TimerControls.IsEnabled = !safeMode && !readOnly;
         widgetClockTimer.Tick += (_, _) =>
         {

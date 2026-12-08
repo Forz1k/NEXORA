@@ -23,3 +23,6 @@ Widget packaging: the 0.3 branch now builds version 0.3.0. Installer acceptance 
 The clock, note and calendar use a 12-column dashboard grid. Edit handles move or resize with pointer dragging or arrow keys. Valid changes save locally; overlaps and out-of-bounds changes are rejected. Existing notes are retained and editing layout does not commit draft note text. Installed smoke checks WPF grid placement in safe mode. Interactive pointer/keyboard and DPI acceptance on Windows 10 22H2 x64 remains open, as does desktop placement outside the dashboard.
 
 The dedicated installed layout check uses a fresh synthetic folder, routes arrow-key events to the edit handles, reads saved geometry, checks a rejected overlap, and verifies that draft note text is written only on explicit save. The diagnostics artifact includes widget-layout.png.
+
+### Local checklist
+A collapsed checklist in Widget Studio supports adding, completing and removing up to 16 local tasks. It clears the displayed list on collapse and does not read it in safe/read-only mode. This is display privacy, not encryption. It uses a separate bounded schema; no synchronization, telemetry or notification. Installed smoke exercises completion, collapse/reopen and removal with synthetic data. Interactive client acceptance remains open.
