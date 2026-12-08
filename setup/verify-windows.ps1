@@ -208,6 +208,7 @@ try {
                 }
             }
             Write-Host 'Installed profile recovery verified: corrupt primary, retained backup, and newer schema protection.'
+            & (Join-Path $PSScriptRoot 'Test-NexoraOwnedProfileCrash.ps1') -InstalledExe $exe -LogDirectory $logs
             $motion = Join-Path $OutputDirectory 'effects-motion-data'
             Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
             $motionLog = Join-Path $motion 'nexora.log'
