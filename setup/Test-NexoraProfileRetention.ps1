@@ -62,9 +62,9 @@ function Uninstall-Fixture([string]$logName) {
     }
     Invoke-OwnedFixture $uninstall ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /LOG="{0}"' -f (Join-Path $LogDirectory $logName))
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
-    while ((Test-Path -LiteralPath $exe) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
-    if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $shortcut)) {
-        throw 'Fixture uninstall did not remove the program and registration.'
+    while ((Test-Path -LiteralPath $install) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    if ((Test-Path -LiteralPath $install) -or (Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $shortcut)) {
+        throw 'Fixture uninstall did not finish removing its directory, registration and shortcut.'
     }
 }
 $fixtures = [ordered]@{
