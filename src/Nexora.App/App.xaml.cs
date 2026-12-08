@@ -45,6 +45,14 @@ public partial class App : Application
             StartProfileRecoveryQa(e.Args[3], e.Args[1] == "future");
             return;
         }
+        if (e.Args.Contains("--qa-audio-secondary"))
+        {
+            if (e.Args.Length != 3 || dataIndex != 1 || e.Args[0] != "--qa-audio-secondary" ||
+                !Path.IsPathFullyQualified(e.Args[2]))
+            { Stop(2); return; }
+            StartLocalFeaturesQa(e.Args[2], hosted: false, audioOnly: true);
+            return;
+        }
         if (e.Args.Contains("--qa-local-features-secondary") || e.Args.Contains("--qa-local-features-hosted"))
         {
             if (e.Args.Length != 3 || dataIndex != 1 || !Path.IsPathFullyQualified(e.Args[2]) ||

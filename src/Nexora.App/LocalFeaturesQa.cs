@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -23,7 +23,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            const string prefix = "NEXORA-local-features-";
+            string prefix = audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -63,6 +63,14 @@ public partial class App
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
+                    if (audioOnly)
+                    {
+                        phase = "quiet-native-playback";
+                        proof.Write(await RunHostedAudioEndpointQaAsync(target, guard));
+                        if (!guard()) throw new InvalidOperationException();
+                        Stop(0);
+                        return;
+                    }
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)
                     {
