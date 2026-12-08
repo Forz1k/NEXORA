@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, initialArea.Height);
         ContentRendered += CenterFirstRender;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
+        InitializeWidgets();
         InitializeEffects();
         SyncControls();
         ApplyTheme();
@@ -168,10 +169,10 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -179,6 +180,7 @@ public partial class MainWindow : Window
         if (!ready) return;
         string? routeId = ReferenceEquals(sender, HomeNav) ? "overview" :
             ReferenceEquals(sender, LooksNav) ? "appearance" :
+            ReferenceEquals(sender, WidgetsNav) ? "widgets" :
             ReferenceEquals(sender, EffectsNav) ? "effects" :
             ReferenceEquals(sender, ModesNav) ? "modes" :
             ReferenceEquals(sender, RgbNav) ? "rgb" :
@@ -191,6 +193,7 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
+            ("widgets", WidgetsPage, "Виджеты", "Локальные виджеты и отдельное окно часов."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
@@ -205,6 +208,7 @@ public partial class MainWindow : Window
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
         if (routeId == "rgb") RenderRgbPalette();
+        if (routeId == "widgets") OpenWidgets();
         RefreshEffects();
         active.Page.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
@@ -408,8 +412,26 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        WidgetsNav.IsChecked = true;
+        if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
+            WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
+            throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        if (WidgetPower.Text != "Недоступно в безопасном режиме")
+            throw new InvalidOperationException("Widget power telemetry ignored safe mode.");
+        var movedClock = board.Tiles[0] with { Column = 2, Width = 8 };
+        board = board with { Tiles = [movedClock, board.Tiles[1], board.Tiles[2]] };
+        RenderTiles();
+        if (Grid.GetColumn(ClockCard) != 2 || Grid.GetColumnSpan(ClockCard) != 8 ||
+            Grid.GetRow(CalendarCard) != 6 || EditLayout.IsEnabled)
+            throw new InvalidOperationException("Widget grid rendering or safe-mode editing guard failed.");
+        WidgetCalendar.DisplayMode = System.Windows.Controls.CalendarMode.Year;
+        WidgetCalendar.DisplayDate = new DateTime(2001, 2, 1);
+        CalendarToday.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (WidgetCalendar.DisplayMode != System.Windows.Controls.CalendarMode.Month ||
+            WidgetCalendar.DisplayDate.Date != DateTime.Today || WidgetCalendar.SelectedDate != DateTime.Today)
+            throw new InvalidOperationException("Calendar failed to return to today.");
         EffectsNav.IsChecked = true;
-        if (!EffectsPage.IsVisible || EffectRunning || EffectToggle.IsEnabled || EffectSurface.Background is null)
+        if (WidgetsPage.IsVisible || !EffectsPage.IsVisible || EffectRunning || EffectToggle.IsEnabled || EffectSurface.Background is null)
             throw new InvalidOperationException("The private integrated Effects page was not static in protected mode.");
         EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (EffectRunning) throw new InvalidOperationException("Effects started in safe mode.");
