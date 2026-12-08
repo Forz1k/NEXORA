@@ -59,6 +59,25 @@ public partial class MainWindow
         RenderWallpaperSearch(WallpaperList.SelectedItem as WallpaperEntry);
     }
 
+    private void StepWallpaperPreview(object sender, RoutedEventArgs e)
+    {
+        if (WallpaperList.ItemsSource is not WallpaperEntry[] entries || sender is not Button { Tag: string direction }) return;
+        var current = WallpaperList.SelectedItem as WallpaperEntry;
+        if (WallpaperLibrary.StepPreview(entries, current, direction == "next") is { } next)
+        {
+            WallpaperList.SelectedItem = next;
+            WallpaperList.ScrollIntoView(next);
+        }
+    }
+
+    private void UpdateWallpaperPreviewNavigation()
+    {
+        if (WallpaperPrevious is null || WallpaperNext is null || WallpaperList is null) return;
+        bool canNavigate = WallpaperList.Items.Count > 1 ||
+            (WallpaperList.Items.Count == 1 && WallpaperList.SelectedItem is null);
+        WallpaperPrevious.IsEnabled = WallpaperNext.IsEnabled = canNavigate;
+    }
+
     private void RenderWallpaperSearch(WallpaperEntry? selected)
     {
         string query = WallpaperSearch.Text.Trim();
@@ -70,6 +89,7 @@ public partial class MainWindow
             WallpaperList.SelectedItem = matches.FirstOrDefault(e => e.FileName == selected.FileName);
         WallpaperSearchStatus.Text = query.Length == 0 ? "" : matches.Length == 0
             ? "Совпадений нет." : $"Найдено: {matches.Length} из {cachedWallpaperEntries.Length}.";
+        UpdateWallpaperPreviewNavigation();
     }
 
     private void ReloadWallpapers(WallpaperEntry? selected = null)
@@ -166,6 +186,7 @@ public partial class MainWindow
 
     private async void PreviewWallpaper(object sender, SelectionChangedEventArgs e)
     {
+        UpdateWallpaperPreviewNavigation();
         int revision = ++previewRevision;
         WallpaperPreview.Source = null;
         previewWidth = previewHeight = 0;
@@ -501,6 +522,22 @@ public partial class MainWindow
                 if (WallpaperList.Items.Count != 1 || WallpaperList.SelectedItem is not null || !WallpaperSearchStatus.Text.StartsWith("Найдено:", StringComparison.Ordinal))
                     throw new InvalidOperationException("The wallpaper filter did not match the title without applying it.");
                 WallpaperSearch.Clear();
+                if (!WallpaperNext.IsEnabled || !WallpaperPrevious.IsEnabled)
+                    throw new InvalidOperationException("The visible preview could not be selected from the navigation buttons.");
+                var oldLibrary = wallpaperLibrary;
+                wallpaperLibrary = library;
+                try
+                {
+                    WallpaperNext.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if (!Equals(WallpaperList.SelectedItem, added) || WallpaperNext.IsEnabled ||
+                        WallpaperPrevious.IsEnabled || WallpaperApply.IsEnabled)
+                        throw new InvalidOperationException("Preview navigation did not select the only visible PNG read-only.");
+                }
+                finally
+                {
+                    WallpaperList.SelectedItem = null;
+                    wallpaperLibrary = oldLibrary;
+                }
                 if (WallpaperList.Items.Count != 1 || WallpaperClearSearch.IsEnabled)
                     throw new InvalidOperationException("Clearing the filter did not restore the full list.");
             }

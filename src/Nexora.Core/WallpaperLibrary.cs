@@ -105,6 +105,17 @@ public sealed class WallpaperLibrary(string directory)
         return entries.Where(entry => entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
+    // Browse the visible result set without touching files or Windows wallpaper state.
+    public static WallpaperEntry? StepPreview(WallpaperEntry[] visible, WallpaperEntry? current, bool forward)
+    {
+        if (visible.Length == 0) return null;
+        int index = current is null ? -1 : Array.FindIndex(visible, e => e.FileName == current.FileName);
+        if (index < 0) return forward ? visible[0] : visible[^1];
+        if (visible.Length == 1) return null;
+        int next = (index + (forward ? 1 : visible.Length - 1)) % visible.Length;
+        return visible[next];
+    }
+
     public WallpaperEntry Add(string sourceName, WallpaperPng image) => Import(sourceName, image).Entry;
 
     public WallpaperImportOutcome Import(string sourceName, WallpaperPng image)

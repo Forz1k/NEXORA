@@ -125,6 +125,12 @@
                                      AutomationProperties.Name="Локальные изображения PNG"
                                      Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}"
                                      BorderBrush="{DynamicResource Divider}" SelectionChanged="PreviewWallpaper"/>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button x:Name="WallpaperPrevious" Content="Назад" Tag="previous" Click="StepWallpaperPreview"
+                                        AutomationProperties.Name="Предыдущее изображение в предпросмотре" IsEnabled="False" Margin="0,0,6,4"/>
+                                <Button x:Name="WallpaperNext" Content="Дальше" Tag="next" Click="StepWallpaperPreview"
+                                        AutomationProperties.Name="Следующее изображение в предпросмотре" IsEnabled="False" Margin="0,0,6,4"/>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
@@ -357,6 +363,15 @@
                                                 <Button Content="10 мин" Tag="10" Click="OnTimerPreset" Margin="0,0,4,4"/>
                                                 <Button Content="25 мин" Tag="25" Click="OnTimerPreset" Margin="0,0,4,4"/>
                                             </WrapPanel>
+                                            <WrapPanel Margin="0,0,0,3">
+                                                <TextBox x:Name="TimerCustomMinutes" Width="56" MaxLength="3" Margin="0,0,4,4"
+                                                         VerticalContentAlignment="Center"
+                                                         AutomationProperties.Name="Своя длительность, от 1 до 120 минут"
+                                                         PreviewKeyDown="CustomTimerKey"/>
+                                                <Button x:Name="TimerApplyCustom" Content="Задать минуты" Click="ApplyCustomTimer" Margin="0,0,4,4"/>
+                                            </WrapPanel>
+                                            <TextBlock x:Name="TimerInputStatus" Foreground="{DynamicResource Muted}"
+                                                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                             <WrapPanel>
                                                 <Button x:Name="TimerToggle" Content="Старт" Click="ToggleTimer" Margin="0,0,4,4"/>
                                                 <Button x:Name="TimerReset" Content="Сброс" Click="ResetTimer" Margin="0,0,4,4"/>
