@@ -38,6 +38,10 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         InitializeComponent();
+        AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
+        InitializeGifPreview();
+        InitializeVideoPreview();
+        InitializePlaybackGuard();
         MinWidth = 440;
         MinHeight = 300;
         var wrapped = new Style(typeof(TextBlock));
@@ -103,13 +107,19 @@ public partial class MainWindow : Window
 
     private void WindowClosed(object? sender, EventArgs e)
     {
+        wallpaperTopologyRetry?.Stop();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
     }
 
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { FitToWorkArea(center: false); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() =>
+        {
+            FitToWorkArea(center: false);
+            RefreshMonitors();
+            if (WallpaperPage.Visibility == Visibility.Visible) RefreshWallpaperTargets();
+        }));
 
     private void CenterFirstRender(object? sender, EventArgs e)
     {
@@ -171,14 +181,28 @@ public partial class MainWindow : Window
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool wallpaper = ReferenceEquals(sender, WallpaperNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        DiagnosticsPage.Visibility = !overview && !looks && !wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperPage.Visibility = wallpaper ? Visibility.Visible : Visibility.Collapsed;
+        if (!wallpaper)
+        {
+            ClearGif();
+            ClearVideo();
+        }
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : wallpaper ? "Библиотека обоев" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : wallpaper ? "Подбери изображение и посмотри, как оно выглядит." :
+            "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : wallpaper ? WallpaperPage : DiagnosticsPage;
+        PageScroll.ScrollToTop();
+        if (wallpaper)
+        {
+            ReloadWallpapers();
+            RefreshWallpaperTargets();
+        }
+        else if (!overview && !looks) ReadDiagnostics();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -383,5 +407,9 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
+        SmokeWallpaper(store.DirectoryPath);
+        SmokeGif();
+        if (VideoChoose.IsEnabled || VideoPlay.IsEnabled || VideoSurface.Content is not null)
+            throw new InvalidOperationException("MP4 preview was not inert in installed smoke.");
     }
 }

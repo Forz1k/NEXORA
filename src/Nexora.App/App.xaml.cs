@@ -16,11 +16,13 @@ public partial class App : Application
     private bool ownsMutex;
     private Tray? tray;
     internal bool Exiting { get; private set; }
+    internal bool ExperimentalWallpaper { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         bool smoke = e.Args.Contains("--smoke-test");
+        ExperimentalWallpaper = !smoke && !e.Args.Contains("--safe-mode") && e.Args.Contains("--experimental-wallpaper");
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
         if (dataIndex >= 0 && (!smoke || dataIndex + 1 >= e.Args.Length || !Path.IsPathFullyQualified(e.Args[dataIndex + 1])))
         {

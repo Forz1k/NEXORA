@@ -13,3 +13,15 @@
 | 0.2 | Gated on 0.1 acceptance. |
 
 Record verification with commit, runner/OS, command, and result. Keep visual design concepts separate from native screenshots. Performance goals are not measurements.
+
+### GIF preview frame rate
+The GIF preview offers session limits of 15, 30 (default) and 60 FPS. Frames follow elapsed playback time across pauses and late timer ticks. The cap applies to preview scheduling. Actual client frame rates, GPU decoding and desktop playback require separate measurements.
+
+### Windows 10 wallpaper library
+Multi-select PNG import validates and decodes each selected file independently. A rejected file does not prevent later selections from being imported. Duplicate selections reuse the existing copy. Installed smoke exercises a mixed selection. Windows 10 22H2 x64 (19045) remains the primary client acceptance target; Windows 11 is secondary.
+
+### GIF preview raster transfer
+GIF preview no longer PNG-encodes and decodes each raster after rendering it. The bounded output is copied into a frozen WPF bitmap with premultiplied alpha. Installed smoke checks row order, alpha and frame lifetime after the GDI raster is freed. This removes one processing round trip; client CPU, timing and GPU behavior are not inferred from that change.
+
+### GIF preview cancellation
+Leaving the Wallpaper page, minimizing or hiding NEXORA invalidates an unfinished GIF selection. The bounded decoder checks for cancellation before opening and between frames; a native call already in progress is allowed to return. The installed read-only smoke exercises discarding a request and rejecting canceled decode, not timing on physical Windows.
