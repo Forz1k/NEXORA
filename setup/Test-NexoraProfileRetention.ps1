@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$SetupPath,
-    [Parameter(Mandatory)][string]$LogDirectory
+    [Parameter(Mandatory)][string]$LogDirectory,
+    [string]$PreviousSetupPath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,16 @@ $runnerTemp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($en
 $build = [IO.Path]::GetFullPath($SetupPath)
 if (!$build.StartsWith($runnerTemp + '\', [StringComparison]::OrdinalIgnoreCase) -or
     !(Test-Path -LiteralPath $build -PathType Leaf)) { throw 'Expected an installer created by this hosted job.' }
+$firstBuild = $build
+$crossVersion = ![string]::IsNullOrWhiteSpace($PreviousSetupPath)
+if ($crossVersion) {
+    $firstBuild = [IO.Path]::GetFullPath($PreviousSetupPath)
+    if (!$firstBuild.StartsWith($runnerTemp + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        !(Test-Path -LiteralPath $firstBuild -PathType Leaf) -or
+        [string]::Equals($firstBuild, $build, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Expected a separate previous installer in the hosted runner.'
+    }
+}
 $install = Join-Path $runnerTemp ('nexora-profile-retention-' + [Guid]::NewGuid().ToString('N'))
 $profile = Join-Path $env:LOCALAPPDATA 'NEXORA'
 $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXORA-Desktop-PerUser_is1'
@@ -38,8 +49,8 @@ function Is-OwnedRegistration {
     if ($entry.PSObject.Properties.Name -notcontains 'InstallLocation') { return $false }
     return [string]::Equals($entry.InstallLocation.TrimEnd('\'), $install, [StringComparison]::OrdinalIgnoreCase)
 }
-function Install-Fixture([string]$logName) {
-    Invoke-OwnedFixture $build ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR="{0}" /LOG="{1}"' -f $install, (Join-Path $LogDirectory $logName))
+function Install-Fixture([string]$logName, [string]$file = $build) {
+    Invoke-OwnedFixture $file ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR="{0}" /LOG="{1}"' -f $install, (Join-Path $LogDirectory $logName))
     if (!(Is-OwnedRegistration) -or !(Test-Path -LiteralPath $exe -PathType Leaf) -or
         !(Test-Path -LiteralPath $shortcut -PathType Leaf) -or !(Test-Path -LiteralPath $uninstall -PathType Leaf)) {
         throw 'Fixture did not install into its own disposable directory.'
@@ -74,7 +85,10 @@ function Assert-Retention {
     }
 }
 try {
-    Install-Fixture 'profile-retention-first-install.log'
+    Install-Fixture 'profile-retention-first-install.log' $firstBuild
+    $initialVersion = (Get-ItemProperty -LiteralPath $reg).DisplayVersion
+    $initialExe = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    if ($crossVersion -and $initialVersion -cne '0.1.0') { throw 'Unexpected previous installed version.' }
     if (Test-Path -LiteralPath $profile) { throw 'Setup unexpectedly created a new user data folder.' }
     New-Item -Path $profile -ItemType Directory | Out-Null
     $madeProfile = $true
@@ -85,6 +99,10 @@ try {
         $expected[$name] = (Get-FileHash -LiteralPath $leaf -Algorithm SHA256).Hash
     }
     Install-Fixture 'profile-retention-reinstall.log'
+    if ($crossVersion -and ((Get-ItemProperty -LiteralPath $reg).DisplayVersion -cne '1.0.0' -or
+        (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ceq $initialExe)) {
+        throw 'Upgrade did not replace 0.1.0 with the 1.0.0 executable.'
+    }
     Assert-Retention
     Uninstall-Fixture 'profile-retention-uninstall.log'
     Assert-Retention
@@ -108,4 +126,8 @@ try {
         }
     }
 }
-Write-Host 'Hosted same-version reinstall and uninstall preserved synthetic settings, backup and widget board byte for byte.'
+if ($crossVersion) {
+    Write-Host 'Hosted upgrade 0.1.0 to 1.0.0 replaced the executable and preserved synthetic settings, backup and widget board byte for byte through uninstall.'
+} else {
+    Write-Host 'Hosted same-version reinstall and uninstall preserved synthetic settings, backup and widget board byte for byte.'
+}
