@@ -1,0 +1,165 @@
+{
+  "content": "read-only change overlap, not merge conflict proof",
+  "observedUtc": "2026-12-07T23:25:00Z",
+  "drafts": [
+    {
+      "pullRequest": 2,
+      "source": "4b6118d4c48ab4d8fa333e4d1eb505bfa1f6f0a0",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 33
+    },
+    {
+      "pullRequest": 3,
+      "source": "b42890530148c64b47aeb94e92340c6189227281",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 37
+    },
+    {
+      "pullRequest": 4,
+      "source": "c9ea9c983fe3a182facc84294d365a564f7a8956",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 37
+    },
+    {
+      "pullRequest": 6,
+      "source": "d7966911e371e27ff4fa08aea6884bbfae9fa9ab",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 36
+    },
+    {
+      "pullRequest": 7,
+      "source": "60fe693588068527c89ec8505de88180906d583d",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 12
+    },
+    {
+      "pullRequest": 8,
+      "source": "bf5f9a844e9c7290548e5676b194c420cd7876bf",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 14
+    },
+    {
+      "pullRequest": 9,
+      "source": "fe9af315bed0de01b703f6d0391d96bab9caf9eb",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 10
+    },
+    {
+      "pullRequest": 10,
+      "source": "6d7fb46dda9b23aea5a10c00c7d2510391543036",
+      "base": "67bee9047aa3186f5f08074fbb3e40e8da6f189e",
+      "filesChanged": 7
+    }
+  ],
+  "sharedPaths": [
+    {
+      "path": "ROADMAP.md",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "path": "src/Nexora.App/Nexora.App.csproj",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "path": "CHANGELOG.md",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "path": "src/Nexora.App/MainWindow.xaml",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "path": "src/Nexora.App/MainWindow.xaml.cs",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "path": "tests/Nexora.Foundation.Tests/Program.cs",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "path": "setup/verify-windows.ps1",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6,
+        10
+      ]
+    },
+    {
+      "path": "src/Nexora.App/App.xaml.cs",
+      "pullRequests": [
+        2,
+        3,
+        4,
+        6
+      ]
+    },
+    {
+      "path": "IMPLEMENTATION_PROGRESS.md",
+      "pullRequests": [
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "path": "TESTING.md",
+      "pullRequests": [
+        2,
+        3,
+        4
+      ]
+    }
+  ]
+}
