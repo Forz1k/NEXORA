@@ -71,6 +71,12 @@ public partial class App
                         Stop(0);
                         return;
                     }
+                    if (hosted)
+                    {
+                        phase = "studio-design";
+                        await window.VerifyStudioDesignAsync(target);
+                        proof.Write("studio_design_hosted_verified");
+                    }
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)
                     {

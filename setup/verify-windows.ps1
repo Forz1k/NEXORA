@@ -188,6 +188,17 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' rgb_hosted_readonly_verified$')) {
                     throw 'No installed read-only RGB loopback proof.'
                 }
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
+                    throw 'No installed studio layout and motion proof.'
+                }
+                foreach ($image in @('studio-dark.png','studio-light.png','studio-compact.png')) {
+                    $frame = Join-Path $localFixture $image
+                    if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
+                        throw "No installed Studio screenshot: $image."
+                    }
+                    Copy-Item -LiteralPath $frame -Destination $logs
+                }
+                Write-Host 'Installed Studio design verified: dark, light, compact, navigation and reduced motion.'
                 Write-Host 'Installed local profile preview, apply, undo, conflict protection and offline Workshop passed.'
                 Write-Host 'Installed RGB inventory used only approved read commands, then cancelled its request when leaving.'
             } finally {

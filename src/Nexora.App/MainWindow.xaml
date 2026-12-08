@@ -5,68 +5,128 @@
         WindowStartupLocation="CenterScreen" Closing="WindowClosing" Closed="WindowClosed">
     <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border x:Name="Sidebar" Grid.Column="0" Width="218" Padding="18" Background="{DynamicResource Panel}"
-                BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,1,0">
+        <Border x:Name="Sidebar" Grid.Column="0" Width="220" Padding="16,18"
+                Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,1,0">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="2,6,0,18">
-                        <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource Elevated}" Margin="0,0,6,0">
-                            <TextBlock Text="N" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"
-                                       Foreground="{DynamicResource Accent}" FontSize="14"/>
-                        </Border>
-                        <TextBlock Text="NEXORA" FontWeight="Bold" VerticalAlignment="Center" FontSize="18"/>
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="2,2,0,20">
+                    <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Accent}" Margin="0,0,9,0">
+                        <Viewbox Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <Path Data="M 2,17 L 2,3 L 13,14 L 13,1 M 15,8 L 19,4"
+                                  Stroke="{DynamicResource OnAccent}" StrokeThickness="2.2" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Viewbox>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="NEXORA" FontWeight="Bold" FontSize="17"/>
+                        <TextBlock Text="STUDIO" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
                     </StackPanel>
-                    <TextBlock Text="РАБОЧЕЕ ПРОСТРАНСТВО" FontSize="10" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
-                    <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="WallpaperNav" Content="Обои" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="WidgetsNav" Content="Виджеты" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="EffectsNav" Content="Эффекты" TabIndex="4" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="5" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="RgbNav" Content="Подсветка" TabIndex="6" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="7" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="CustomizerNav" Content="Панель запуска" TabIndex="8" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="9" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
-                    <TextBlock Text="ЧАСТНЫЙ КАНДИДАТ" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="AppVersionLabel" ToolTip="Версия этой сборки" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
-                </StackPanel>
-                <Grid/>
+                <Border DockPanel.Dock="Bottom" CornerRadius="9" Background="{DynamicResource Elevated}" Padding="9,7" Margin="0,8,0,0">
+                    <StackPanel>
+                        <TextBlock Text="ПРЕДРЕЛИЗ" Foreground="{DynamicResource Positive}" FontSize="10" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="AppVersionLabel" ToolTip="Версия этой сборки" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel>
+                        <TextBlock Text="СТУДИЯ" Style="{StaticResource NavSection}"/>
+                        <RadioButton x:Name="HomeNav" Content="Обзор" Tag="&#xE80F;" TabIndex="0" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="LooksNav" Content="Оформление" Tag="&#xE771;" TabIndex="1" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="WallpaperNav" Content="Обои" Tag="&#xEB9F;" TabIndex="2" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="WidgetsNav" Content="Виджеты" Tag="&#xE8A9;" TabIndex="3" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="EffectsNav" Content="Эффекты" Tag="&#xE9F9;" TabIndex="4" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="ModesNav" Content="Режимы" Tag="&#xE713;" TabIndex="5" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <TextBlock Text="ИНСТРУМЕНТЫ" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
+                        <RadioButton x:Name="RgbNav" Content="Подсветка" Tag="&#xE706;" TabIndex="6" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="WorkshopNav" Content="Workshop" Tag="&#xE74C;" TabIndex="7" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="CustomizerNav" Content="Панель запуска" Tag="&#xECAA;" TabIndex="8" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                        <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" Tag="&#xE9D9;" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
+                    </StackPanel>
+                </ScrollViewer>
             </DockPanel>
         </Border>
         <ScrollViewer x:Name="PageScroll" Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="MainContent" Margin="28,25,28,12">
-                <TextBlock Text="ПЕРСОНАЛИЗАЦИЯ WINDOWS" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/>
+                <TextBlock x:Name="PageKicker" Text="ПЕРСОНАЛИЗАЦИЯ WINDOWS" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/>
                 <TextBlock x:Name="PageTitle" Text="Рабочий стол" FontSize="36" FontWeight="SemiBold" Margin="0,4,0,5"/>
-                <TextBlock x:Name="PageSubtitle" Foreground="{DynamicResource Muted}" Margin="0,0,0,20"/>
+                <TextBlock x:Name="PageSubtitle" Foreground="{DynamicResource Muted}" Margin="0,0,0,17"/>
                 <TextBlock x:Name="Notice" Foreground="{DynamicResource Positive}" AutomationProperties.LiveSetting="Polite"
                            Visibility="Collapsed" Margin="0,0,0,12"/>
                 <StackPanel x:Name="OverviewPage">
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Схема экранов" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Текущее расположение экранов. Цвета на схеме показывают акцент NEXORA, а не содержимое рабочего стола."
-                                       Foreground="{DynamicResource Muted}" Margin="0,5,0,15"/>
-                            <Border CornerRadius="12" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1">
-                                <Viewbox Height="190" Stretch="Uniform" Margin="8">
-                                    <Canvas x:Name="DisplayMap" Width="600" Height="208" ClipToBounds="True"/>
+                    <Border x:Name="StudioHero" Style="{StaticResource Card}" CornerRadius="20" Padding="0" ClipToBounds="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3*"/>
+                                <ColumnDefinition x:Name="StudioArtColumn" Width="2*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="StudioHeroCopy" Margin="24,22,10,22" VerticalAlignment="Center">
+                                <Border Background="{DynamicResource Elevated}" CornerRadius="7" HorizontalAlignment="Left" Padding="8,4">
+                                    <TextBlock Text="ТВОЯ СТУДИЯ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+                                </Border>
+                                <TextBlock x:Name="StudioHeroTitle" Text="Сделай рабочий стол своим" FontSize="29"
+                                           FontWeight="SemiBold" Margin="0,9,0,5" AutomationProperties.HeadingLevel="Level2"/>
+                                <TextBlock Text="Обои, виджеты и эффекты. Всё можно сначала увидеть в предпросмотре."
+                                           Foreground="{DynamicResource Muted}" FontSize="13" MaxWidth="390" HorizontalAlignment="Left"/>
+                                <WrapPanel Margin="0,14,0,0">
+                                    <Button x:Name="StudioEffectsShortcut" Content="Открыть эффекты" Style="{StaticResource Primary}" Click="OpenStudioEffects" Margin="0,0,7,5"/>
+                                    <Button x:Name="WallpaperShortcut" Content="Обои" Click="OpenWallpapers" Margin="0,0,0,5"
+                                            AutomationProperties.Name="Открыть библиотеку обоев"/>
+                                </WrapPanel>
+                            </StackPanel>
+                            <Grid x:Name="StudioArt" Grid.Column="1" ClipToBounds="True" IsHitTestVisible="False">
+                                <Grid.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#111B36" Offset="0"/>
+                                        <GradientStop Color="#272052" Offset="0.57"/>
+                                        <GradientStop Color="#174652" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Grid.Background>
+                                <Viewbox Stretch="UniformToFill" StretchDirection="Both">
+                                    <Canvas Width="362" Height="248">
+                                        <Path Data="M 4,221 C 78,87 178,74 342,45 M 22,254 C 102,112 196,108 376,70 M -20,200 C 32,70 181,34 324,17"
+                                              Stroke="#54A491CF" StrokeThickness="1"/>
+                                        <Path Data="M -22,168 C 79,188 164,73 376,130 L 376,151 C 199,93 96,225 -18,195 Z"
+                                              Fill="#526E70DC"/>
+                                        <Path Data="M -24,191 C 71,229 193,107 381,124 L 381,134 C 193,119 63,241 -24,199 Z"
+                                              Fill="#737DDCF1"/>
+                                        <Path Data="M 37,262 C 130,192 197,220 370,105 L 381,127 C 209,242 159,227 69,267 Z"
+                                              Fill="#5067F3D0"/>
+                                        <Ellipse Width="128" Height="128" Canvas.Left="177" Canvas.Top="57"
+                                                 Stroke="#857FECDD" StrokeThickness="1"/>
+                                        <Ellipse Width="92" Height="92" Canvas.Left="195" Canvas.Top="75"
+                                                 Stroke="#70D4E1FF" StrokeThickness="1"/>
+                                        <Ellipse Width="178" Height="106" Canvas.Left="151" Canvas.Top="70" Stroke="#9D95A7FF"
+                                                 StrokeThickness="1.1" RenderTransformOrigin="0.5,0.5">
+                                            <Ellipse.RenderTransform><RotateTransform Angle="-31"/></Ellipse.RenderTransform>
+                                        </Ellipse>
+                                        <Path Data="M 219,144 L 219,102 L 260,142 L 260,100 M 269,112 L 280,101"
+                                              Stroke="#F3F4FF" StrokeThickness="2.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <Ellipse Width="7" Height="7" Canvas.Left="169" Canvas.Top="146" Fill="#AEC7BDFF"/>
+                                        <Ellipse Width="6" Height="6" Canvas.Left="308" Canvas.Top="89" Fill="#A9A1FFE3"/>
+                                        <Ellipse Width="4" Height="4" Canvas.Left="106" Canvas.Top="82" Fill="#D4DDE8FF"/>
+                                        <Ellipse Width="4" Height="4" Canvas.Left="313" Canvas.Top="161" Fill="#D4A8FFE5"/>
+                                        <Path Data="M 294,51 L 294,63 M 288,57 L 300,57 M 135,145 L 135,155 M 130,150 L 140,150"
+                                              Stroke="#8BBADCFF" StrokeThickness="1"/>
+                                    </Canvas>
                                 </Viewbox>
-                            </Border>
-                            <WrapPanel x:Name="MonitorList" Margin="0,14,0,2"/>
-                            <TextBlock x:Name="MonitorDetails" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
-                        </StackPanel>
+                            </Grid>
+                        </Grid>
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="Быстрые действия" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Открой обои, виджеты, эффекты или настройки через боковое меню."
+                            <TextBlock Text="Мои экраны" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+                            <TextBlock Text="Расположение мониторов в Windows. Схема не показывает содержимое рабочего стола."
                                        Foreground="{DynamicResource Muted}" Margin="0,5,0,12"/>
-                            <WrapPanel>
-                                <Button Content="Настроить оформление" Style="{StaticResource Primary}" Click="OpenLooks" Margin="0,0,8,8"/>
-                                <Button Content="Обновить экраны" Click="RefreshDisplays" Margin="0,0,8,8"/>
-                                <Button x:Name="WallpaperShortcut" Content="Библиотека обоев" Click="OpenWallpapers" Margin="0,0,8,8"/>
+                            <Border CornerRadius="12" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1">
+                                <Viewbox Height="148" Stretch="Uniform" Margin="8">
+                                    <Canvas x:Name="DisplayMap" Width="600" Height="208" ClipToBounds="True"/>
+                                </Viewbox>
+                            </Border>
+                            <WrapPanel x:Name="MonitorList" Margin="0,12,0,0"/>
+                            <TextBlock x:Name="MonitorDetails" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+                            <WrapPanel Margin="0,10,0,0">
+                                <Button Content="Обновить экраны" Click="RefreshDisplays" Margin="0,0,8,5"/>
+                                <Button Content="Настроить оформление" Click="OpenLooks" Margin="0,0,8,5"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>

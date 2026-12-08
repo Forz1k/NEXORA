@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    internal async Task VerifyStudioDesignAsync(string directory)
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+            Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows")
+            throw new InvalidOperationException("Studio UI QA is hosted only.");
+
+        var starting = prefs;
+        double originalWidth = Width;
+        try
+        {
+            studioMotionQa = true;
+            HomeNav.IsChecked = true;
+            Width = Math.Min(1040, SystemParameters.WorkArea.Width);
+            UpdateLayout();
+            VerifyStudioFrame(wide: ActualWidth >= 790 && !SystemParameters.HighContrast);
+            var accent = ((SolidColorBrush)ResourceBrush("Accent")).Color;
+            var panel = ((SolidColorBrush)ResourceBrush("Panel")).Color;
+            if (!SystemParameters.HighContrast && StudioContrast(accent, panel) < 4.5)
+                throw new InvalidOperationException("The selected accent does not contrast with Studio panels.");
+            CaptureWindow(Path.Combine(directory, "studio-dark.png"));
+
+            Change(starting with { Theme = "Light", ReduceMotion = true });
+            CaptureWindow(Path.Combine(directory, "studio-light.png"));
+
+            Width = Math.Min(610, SystemParameters.WorkArea.Width);
+            UpdateLayout();
+            VerifyStudioFrame(wide: false);
+            if (StudioHeroTitle.ActualHeight > 120 || PageScroll.ViewportWidth <= 0 ||
+                PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1)
+                throw new InvalidOperationException("The compact Studio clipped horizontally.");
+            CaptureWindow(Path.Combine(directory, "studio-compact.png"));
+
+            Width = originalWidth;
+            UpdateLayout();
+            Change(starting with { ReduceMotion = false });
+            StudioEffectsShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!EffectsPage.IsVisible || EffectRunning)
+                throw new InvalidOperationException("The Studio shortcut did not navigate, or started an effect.");
+            if (!SystemParameters.HighContrast && (studioMovingPage != EffectsPage || studioPageOffset is null))
+                throw new InvalidOperationException("The installed page transition did not run.");
+            HomeNav.IsChecked = true;
+            if (!SystemParameters.HighContrast && studioMovingPage != OverviewPage)
+                throw new InvalidOperationException("Rapid navigation did not cancel the old animation.");
+            await Task.Delay(580);
+            if (studioMovingPage is not null || OverviewPage.Opacity != 1 || PageTitle.Opacity != 1)
+                throw new InvalidOperationException("Studio animations did not return to a stable state.");
+
+            Change(starting with { ReduceMotion = true });
+            WallpaperShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!WallpaperPage.IsVisible || WallpaperPage.Opacity != 1 || studioMovingPage is not null)
+                throw new InvalidOperationException("Reduced motion did not take immediate effect.");
+        }
+        finally
+        {
+            studioMotionQa = false;
+            StopStudioMotion();
+            Width = originalWidth;
+            Change(starting);
+            HomeNav.IsChecked = true;
+        }
+
+        void VerifyStudioFrame(bool wide)
+        {
+            if (!OverviewPage.IsVisible || !StudioHero.IsVisible ||
+                !(RuntimeCheckFrame(StudioEffectsShortcut) && RuntimeCheckFrame(WallpaperShortcut)) ||
+                (StudioArt.Visibility == Visibility.Visible) != wide)
+                throw new InvalidOperationException("The Studio hero, responsive artwork, or shortcuts were not laid out.");
+        }
+
+        bool RuntimeCheckFrame(FrameworkElement child)
+        {
+            if (child.ActualWidth <= 10 || child.ActualHeight <= 10) return false;
+            var point = child.TranslatePoint(new Point(), StudioHero);
+            return point.X >= 0 && point.Y >= 0 &&
+                point.X + child.ActualWidth <= StudioHero.ActualWidth + 1 &&
+                point.Y + child.ActualHeight <= StudioHero.ActualHeight + 1;
+        }
+    }
+}
