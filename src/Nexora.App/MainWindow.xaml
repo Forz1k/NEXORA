@@ -232,37 +232,6 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <StackPanel x:Name="LooksPage" Visibility="Collapsed">
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Тема приложения" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Изменения видны сразу и действуют только на NEXORA."
-                                       Foreground="{DynamicResource Muted}" Margin="0,5,0,14"/>
-                            <WrapPanel>
-                                <RadioButton x:Name="SystemTheme" Tag="System" Content="Как в Windows" GroupName="Theme" Style="{StaticResource Nav}" Checked="ThemeChanged" Margin="0,0,8,8"/>
-                                <RadioButton x:Name="DarkTheme" Tag="Dark" Content="Тёмная" GroupName="Theme" Style="{StaticResource Nav}" Checked="ThemeChanged" Margin="0,0,8,8"/>
-                                <RadioButton x:Name="LightTheme" Tag="Light" Content="Светлая" GroupName="Theme" Style="{StaticResource Nav}" Checked="ThemeChanged" Margin="0,0,8,8"/>
-                            </WrapPanel>
-                            <TextBlock Text="Акцент" FontWeight="SemiBold" Margin="0,12,0,8"/>
-                            <WrapPanel>
-                                <Button Content="Фиолетовый" Tag="#9D87FF" Click="AccentChanged" Margin="0,0,8,8"/>
-                                <Button Content="Мятный" Tag="#73E3C5" Click="AccentChanged" Margin="0,0,8,8"/>
-                                <Button Content="Голубой" Tag="#81BBF9" Click="AccentChanged" Margin="0,0,8,8"/>
-                                <Button Content="Персиковый" Tag="#F7A986" Click="AccentChanged" Margin="0,0,8,8"/>
-                            </WrapPanel>
-                            <TextBlock x:Name="AccentName" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
-                            <CheckBox x:Name="ReduceMotionCheck" Content="Уменьшить движение" Checked="MotionChanged" Unchecked="MotionChanged"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Поведение" FontSize="18" FontWeight="SemiBold"/>
-                            <CheckBox x:Name="StartupCheck" Content="Запускать NEXORA в трее при входе в Windows" IsEnabled="False"
-                                      Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
-                            <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
                 <StackPanel x:Name="WidgetsPage" Visibility="Collapsed">
                     <WrapPanel Margin="0,0,0,8">
                         <Button x:Name="FloatingClockToggle" Content="Открыть часы отдельно" Click="ToggleFloatingClock"
