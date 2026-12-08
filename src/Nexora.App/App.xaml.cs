@@ -21,6 +21,13 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--qa-wallpaper-secondary"))
+        {
+            if (e.Args.Length != 3 || e.Args[0] != "--qa-wallpaper-secondary" || e.Args[1] != "--data-dir" ||
+                !Path.IsPathFullyQualified(e.Args[2])) { Stop(2); return; }
+            StartWallpaperSecondaryQa(e.Args[2]);
+            return;
+        }
         bool smoke = e.Args.Contains("--smoke-test");
         ExperimentalWallpaper = !smoke && !e.Args.Contains("--safe-mode") && e.Args.Contains("--experimental-wallpaper");
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
