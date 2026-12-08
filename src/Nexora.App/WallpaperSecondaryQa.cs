@@ -12,7 +12,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartWallpaperSecondaryQa(string supplied)
+    private void StartWallpaperSecondaryQa(string supplied, bool videoProbe = false)
     {
         if (Environment.OSVersion.Version.Build != 19045 || Forms.SystemInformation.TerminalServerSession)
         { Stop(2); return; }
@@ -40,19 +40,27 @@ public partial class App
             MainWindow = window;
             var guard = window.PlaceWallpaperQaWindow(displays[0]);
             if (guard is null) { log.Write("wallpaper_secondary_no_safe_window"); Stop(2); return; }
-            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(() =>
+            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
             {
                 string phase = "window";
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
-                    phase = "png";
-                    window.VerifyWallpaperPngQa(target);
-                    phase = "gif";
-                    window.VerifyWallpaperGifQa();
+                    if (!videoProbe)
+                    {
+                        phase = "png";
+                        window.VerifyWallpaperPngQa(target);
+                        phase = "gif";
+                        window.VerifyWallpaperGifQa();
+                    }
+                    else
+                    {
+                        phase = "video";
+                        await window.VerifyWallpaperVideoQaAsync(target, guard);
+                    }
                     phase = "final-window";
                     if (!guard()) throw new InvalidOperationException();
-                    log.Write("wallpaper_secondary_png_gif_verified");
+                    log.Write(!videoProbe ? "wallpaper_secondary_png_gif_verified" : "wallpaper_secondary_mp4_verified");
                     Stop(0);
                 }
                 catch (Exception ex) { log.Write("wallpaper_secondary_failed_" + phase + "_" + ex.GetType().Name); Stop(1); }

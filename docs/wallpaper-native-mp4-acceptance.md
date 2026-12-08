@@ -1,0 +1,5 @@
+# Native decoder check on the second monitor
+
+The separate client QA route checks only the known silent two-second 320×180 synthetic H.264 clip embedded in this QA build. It starts the existing WPF MediaElement in a fresh protected temp profile on the secondary screen without activation, observes opened dimensions, position advance and normal end, and verifies cleanup of its disposable media copy. The normal Play command is not invoked in protected mode. This is native decoder and cache evidence only, not hardware decoding telemetry, arbitrary file support, actual background playback, or a change to the user's wallpaper. No other input file digest is accepted.
+
+Before an exact package run, separately verify the archive and installer digests, then scan their staging folder with Microsoft Defender; if anything changes, stop. Its embedded fixture SHA-256 is `2eda72fd62a3d7e2718037964024286eaf1207792665fc74de9d65a7f36fbb52`; it uses no external clip or user-data files. Exit 0 and `wallpaper_secondary_mp4_verified` are both required.
