@@ -117,6 +117,7 @@ public partial class App : Application
                     }
                     catch (Exception ex)
                     {
+                        if (initialSecondaryQa) log.Write("secondary_widget_qa_phase_" + window.WidgetSecondaryQaPhase);
                         log.Write((layoutQa ? "layout_qa_failed_" : restartQa ? "secondary_widget_restart_qa_failed_" :
                             "secondary_widget_qa_failed_") + ex.GetType().Name);
                         Stop(1);

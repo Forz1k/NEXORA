@@ -44,7 +44,13 @@ public partial class App
                     await window.RunEffectsBenchmarkAsync(target, "windows-client-secondary-monitor", hosted: false, longSample: loadProbe);
                     Stop(0);
                 }
-                catch (Exception ex) { log.Write("secondary_effects_failed_" + ex.GetType().Name); Stop(1); }
+                catch (Exception ex)
+                {
+                    log.Write("secondary_effects_qa_phase_" + window.EffectsSecondaryQaPhase);
+                    log.Write("secondary_effects_qa_guard_" + window.EffectsSecondaryQaGuard);
+                    log.Write("secondary_effects_failed_" + ex.GetType().Name);
+                    Stop(1);
+                }
             }), DispatcherPriority.ApplicationIdle);
             window.Show();
         }
@@ -56,6 +62,9 @@ public partial class MainWindow
 {
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern IntPtr GetForegroundWindow();
+
+    internal string EffectsSecondaryQaGuard { get; private set; } = "not-checked";
+    internal string EffectsSecondaryQaPhase { get; private set; } = "startup";
 
     internal bool PlaceEffectsSecondaryProbe(Forms.Screen display)
     {
@@ -72,8 +81,12 @@ public partial class MainWindow
             Forms.Screen.FromHandle(hwnd).DeviceName != display.DeviceName || GetForegroundWindow() != foreground)
             return false;
         effectsNonactivatingGuard = () =>
-            !IsActive && !ShowInTaskbar && GetForegroundWindow() == foreground &&
-            Forms.Screen.FromHandle(hwnd).DeviceName == display.DeviceName && IsWithinWorkArea();
+        {
+            EffectsSecondaryQaGuard = IsActive || ShowInTaskbar || GetForegroundWindow() != foreground ? "foreground-guard" :
+                Forms.Screen.FromHandle(hwnd).DeviceName != display.DeviceName ? "display-guard" :
+                !IsWithinWorkArea() ? "work-area-guard" : "window-ok";
+            return EffectsSecondaryQaGuard == "window-ok";
+        };
         return true;
     }
 }
