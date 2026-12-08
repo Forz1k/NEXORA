@@ -21,6 +21,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--qa-wallpaper-secondary-video"))
+        {
+            if (e.Args.Length != 3 || e.Args[0] != "--qa-wallpaper-secondary-video" || e.Args[1] != "--data-dir" ||
+                !Path.IsPathFullyQualified(e.Args[2]))
+            { Stop(2); return; }
+            StartWallpaperSecondaryQa(e.Args[2], videoProbe: true);
+            return;
+        }
         if (e.Args.Contains("--qa-wallpaper-secondary"))
         {
             if (e.Args.Length != 3 || e.Args[0] != "--qa-wallpaper-secondary" || e.Args[1] != "--data-dir" ||

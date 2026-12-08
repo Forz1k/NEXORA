@@ -409,6 +409,7 @@ public partial class MainWindow : Window
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");
         SmokeWallpaper(store.DirectoryPath);
         SmokeGif();
+        _ = VerifiedWallpaperVideoFixture();
         if (VideoChoose.IsEnabled || VideoPlay.IsEnabled || VideoSurface.Content is not null)
             throw new InvalidOperationException("MP4 preview was not inert in installed smoke.");
     }
