@@ -88,6 +88,12 @@
                                      AutomationProperties.Name="Локальные изображения PNG"
                                      Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}"
                                      BorderBrush="{DynamicResource Divider}" SelectionChanged="PreviewWallpaper"/>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button x:Name="WallpaperPrevious" Content="Назад" Tag="previous" Click="StepWallpaperPreview"
+                                        AutomationProperties.Name="Предыдущее изображение в предпросмотре" IsEnabled="False" Margin="0,0,6,4"/>
+                                <Button x:Name="WallpaperNext" Content="Дальше" Tag="next" Click="StepWallpaperPreview"
+                                        AutomationProperties.Name="Следующее изображение в предпросмотре" IsEnabled="False" Margin="0,0,6,4"/>
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
