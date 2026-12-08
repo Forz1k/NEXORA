@@ -61,6 +61,22 @@ var tests = new (string Name, Action<string> Run)[]
         c.SelectMinutes(25);
         Check(!c.IsRunning && c.SecondsRemaining(900000) == 1500, "preset did not reset");
     }),
+    ("Custom timer duration rejects invalid input and protects active countdown", _ =>
+    {
+        var c = new WidgetCountdown();
+        foreach (string invalid in new[] { "", "0", "121", "1.5", "+5", " 5", "0050" })
+            Check(!c.TrySetCustomMinutes(invalid) && c.Minutes == 5, "invalid duration replaced preset");
+        Check(c.TrySetCustomMinutes("120") && c.SecondsRemaining(999) == 7200 && !c.IsRunning,
+            "custom maximum rejected or auto-started");
+        c.Toggle(1000);
+        Check(!c.TrySetCustomMinutes("10") && c.IsRunning && c.Minutes == 120,
+            "custom duration interrupted running timer");
+        c.Toggle(6000);
+        Check(c.IsPaused && c.SecondsRemaining(12000) == 7195 && !c.TrySetCustomMinutes("1"),
+            "custom duration interrupted paused timer");
+        c.Reset();
+        Check(c.TrySetCustomMinutes("1") && c.SecondsRemaining(13000) == 60, "custom minimum rejected");
+    }),
     ("Optional timer never overwrites a full custom board", _ =>
     {
         var only = new WidgetTile(Guid.NewGuid(), "clock", 0, 0, 12, 64);
