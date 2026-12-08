@@ -1,0 +1,111 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$SetupPath,
+    [Parameter(Mandatory)][string]$LogDirectory
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
+    throw 'Profile-retention fixtures require an isolated hosted Windows runner.'
+}
+$runnerTemp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
+$build = [IO.Path]::GetFullPath($SetupPath)
+if (!$build.StartsWith($runnerTemp + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    !(Test-Path -LiteralPath $build -PathType Leaf)) { throw 'Expected an installer created by this hosted job.' }
+$install = Join-Path $runnerTemp ('nexora-profile-retention-' + [Guid]::NewGuid().ToString('N'))
+$profile = Join-Path $env:LOCALAPPDATA 'NEXORA'
+$reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXORA-Desktop-PerUser_is1'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'NEXORA.lnk'
+$exe = Join-Path $install 'Nexora.exe'
+$uninstall = Join-Path $install 'unins000.exe'
+if ((Test-Path -LiteralPath $profile) -or (Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $shortcut) -or
+    (Test-Path -LiteralPath $install) -or (Get-Process -Name Nexora -ErrorAction SilentlyContinue)) {
+    throw 'Refusing to use a runner with pre-existing NEXORA state.'
+}
+function Invoke-OwnedFixture([string]$file, [string]$arguments) {
+    $own = Start-Process -FilePath $file -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    try {
+        if (!$own.WaitForExit(90000)) {
+            if (!$own.HasExited) { $own.Kill(); $own.WaitForExit(4000) | Out-Null }
+            throw 'Hosted setup fixture timed out.'
+        }
+        if ($own.ExitCode -ne 0) { throw "Hosted setup fixture exited with $($own.ExitCode)." }
+    } finally { $own.Dispose() }
+}
+function Is-OwnedRegistration {
+    if (!(Test-Path -LiteralPath $reg)) { return $false }
+    $entry = Get-ItemProperty -LiteralPath $reg
+    if ($entry.PSObject.Properties.Name -notcontains 'InstallLocation') { return $false }
+    return [string]::Equals($entry.InstallLocation.TrimEnd('\'), $install, [StringComparison]::OrdinalIgnoreCase)
+}
+function Install-Fixture([string]$logName) {
+    Invoke-OwnedFixture $build ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR="{0}" /LOG="{1}"' -f $install, (Join-Path $LogDirectory $logName))
+    if (!(Is-OwnedRegistration) -or !(Test-Path -LiteralPath $exe -PathType Leaf) -or
+        !(Test-Path -LiteralPath $shortcut -PathType Leaf) -or !(Test-Path -LiteralPath $uninstall -PathType Leaf)) {
+        throw 'Fixture did not install into its own disposable directory.'
+    }
+}
+function Uninstall-Fixture([string]$logName) {
+    if (!(Is-OwnedRegistration) -or !(Test-Path -LiteralPath $uninstall -PathType Leaf)) {
+        throw 'Fixture cannot establish uninstaller ownership.'
+    }
+    Invoke-OwnedFixture $uninstall ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /LOG="{0}"' -f (Join-Path $LogDirectory $logName))
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    while ((Test-Path -LiteralPath $exe) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $reg) -or (Test-Path -LiteralPath $shortcut)) {
+        throw 'Fixture uninstall did not remove the program and registration.'
+    }
+}
+$fixtures = [ordered]@{
+    'settings.json' = '{"schema":1,"theme":"Dark","accent":"#8866CC","reduceMotion":true}'
+    'settings.json.bak' = '{"schema":1,"theme":"Light","accent":"#4455AA","reduceMotion":false}'
+    'widgets\widget-board.json' = '{"Schema":1,"Tiles":[{"Id":"35b843f6-f6e1-4120-ba1b-409700cb81f4","Kind":"note","Column":5,"Row":2,"Width":7,"Height":3,"Note":"Synthetic CI note"}]}'
+}
+$expected = [ordered]@{}
+$madeProfile = $false
+function Assert-Retention {
+    foreach ($name in $expected.Keys) {
+        $leaf = Join-Path $profile $name
+        if (!(Test-Path -LiteralPath $leaf -PathType Leaf) -or
+            ((Get-Item -LiteralPath $leaf).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $leaf -Algorithm SHA256).Hash -cne $expected[$name]) {
+            throw 'Synthetic profile content did not survive byte for byte.'
+        }
+    }
+}
+try {
+    Install-Fixture 'profile-retention-first-install.log'
+    if (Test-Path -LiteralPath $profile) { throw 'Setup unexpectedly created a new user data folder.' }
+    New-Item -Path $profile -ItemType Directory | Out-Null
+    $madeProfile = $true
+    New-Item -Path (Join-Path $profile 'widgets') -ItemType Directory | Out-Null
+    foreach ($name in $fixtures.Keys) {
+        $leaf = Join-Path $profile $name
+        [IO.File]::WriteAllText($leaf, $fixtures[$name], [Text.UTF8Encoding]::new($false))
+        $expected[$name] = (Get-FileHash -LiteralPath $leaf -Algorithm SHA256).Hash
+    }
+    Install-Fixture 'profile-retention-reinstall.log'
+    Assert-Retention
+    Uninstall-Fixture 'profile-retention-uninstall.log'
+    Assert-Retention
+} finally {
+    if ((Is-OwnedRegistration) -and (Test-Path -LiteralPath $uninstall -PathType Leaf)) {
+        Uninstall-Fixture 'profile-retention-cleanup.log'
+    }
+    if ($madeProfile) {
+        foreach ($name in $expected.Keys) {
+            $leaf = Join-Path $profile $name
+            if ((Test-Path -LiteralPath $leaf -PathType Leaf) -and
+                !((Get-Item -LiteralPath $leaf).Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                (Get-FileHash -LiteralPath $leaf -Algorithm SHA256).Hash -ceq $expected[$name]) {
+                Remove-Item -LiteralPath $leaf
+            }
+        }
+        foreach ($folder in @((Join-Path $profile 'widgets'), $profile)) {
+            if ((Test-Path -LiteralPath $folder -PathType Container) -and
+                !((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                @(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0) { Remove-Item -LiteralPath $folder }
+        }
+    }
+}
+Write-Host 'Hosted same-version reinstall and uninstall preserved synthetic settings, backup and widget board byte for byte.'
