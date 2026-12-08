@@ -7,3 +7,6 @@ No production key, service, network clients, archive extraction, file installati
 ## Local showcase
 
 The installed Workshop page lists three application-bundled demonstration cards. Search, category and version filters run entirely in process and no card has an asset URL or install action. These demo cards are not the public catalog and are intentionally separate from the signed metadata trust boundary.
+
+## Local archive validator
+The core can verify an already-open, bounded ZIP stream against an independently supplied trusted key. It checks a small single-volume ZIP directory before the general reader, then admits exactly the signed manifest, binary signature and named assets. Resource bytes are streamed for size and SHA-256, with no files written. Unknown extra entries, duplicate Windows names, link/reparse metadata and unsupported ZIP features are rejected. This is format and provenance validation; it does not parse PNG, WebP or JSON resources. No picker, installed command, production trust key, upload, download, extraction to disk or external service is wired to it.

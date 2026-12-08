@@ -2,6 +2,51 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Workshop archive requires trusted exact assets and rejects extras without unpacking", _ =>
+    {
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        var key = rsa.ExportSubjectPublicKeyInfo();
+        byte[] data = [1, 2, 3];
+        byte[] manifest = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            schema = 1, id = "qa-package", title = "Synthetic preview", minimumApp = "0.8.0",
+            assets = new[] { new { path = "assets/sample.png", size = data.Length,
+                sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)) } }
+        }));
+        byte[] signature = rsa.SignData(manifest, System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pss);
+
+        WorkshopArchiveResult CheckArchive(byte[] resource, string? extra = null, bool link = false, bool append = false)
+        {
+            using var zipData = new MemoryStream();
+            using (var zip = new System.IO.Compression.ZipArchive(zipData, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+            {
+                void Add(string name, byte[] bytes, bool isLink = false)
+                {
+                    var item = zip.CreateEntry(name);
+                    if (isLink) item.ExternalAttributes = unchecked((int)0xA1FF0000U);
+                    using var stream = item.Open();
+                    stream.Write(bytes);
+                }
+                Add("manifest.json", manifest);
+                Add("manifest.sig", signature);
+                Add("assets/sample.png", resource, link);
+                if (extra is not null) Add(extra, [0]);
+            }
+            if (append) zipData.WriteByte(0);
+            return WorkshopArchive.Verify(zipData, key, new(0, 8, 0));
+        }
+
+        Check(CheckArchive(data) is { Verdict: WorkshopArchiveVerdict.Accepted, Metadata.Id: "qa-package" },
+            "valid signed archive was refused");
+        Check(CheckArchive([1, 2, 4]).Verdict == WorkshopArchiveVerdict.IncorrectAsset &&
+            CheckArchive(data, "extra.json").Verdict == WorkshopArchiveVerdict.IncorrectAsset,
+            "changed or unexpected resources passed validation");
+        Check(CheckArchive(data, "ASSETS/SAMPLE.PNG").Verdict == WorkshopArchiveVerdict.InvalidArchive &&
+            CheckArchive(data, link: true).Verdict == WorkshopArchiveVerdict.InvalidArchive &&
+            CheckArchive(data, append: true).Verdict == WorkshopArchiveVerdict.InvalidArchive,
+            "duplicate name, link metadata, or unbounded archive tail was accepted");
+    }),
     ("Offline Workshop combines text, category and compatibility filters", _ =>
     {
         var current = new Version(0, 8, 0);
