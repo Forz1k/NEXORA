@@ -4,11 +4,27 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Nexora.App;
 
 public partial class MainWindow
 {
+    private void CaptureStudioClient(string file)
+    {
+        UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(StudioRoot);
+        var image = new RenderTargetBitmap(
+            (int)Math.Ceiling(StudioRoot.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(StudioRoot.ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        image.Render(StudioRoot);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var output = new FileStream(file, FileMode.CreateNew);
+        encoder.Save(output);
+    }
+
     internal async Task VerifyStudioDesignAsync(string directory)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
@@ -30,10 +46,10 @@ public partial class MainWindow
             var panel = ((SolidColorBrush)ResourceBrush("Panel")).Color;
             if (!SystemParameters.HighContrast && StudioContrast(accent, panel) < 4.5)
                 throw new InvalidOperationException("The selected accent does not contrast with Studio panels.");
-            CaptureWindow(Path.Combine(directory, "studio-dark.png"));
+            CaptureStudioClient(Path.Combine(directory, "studio-dark.png"));
 
             Change(starting with { Theme = "Light", ReduceMotion = true });
-            CaptureWindow(Path.Combine(directory, "studio-light.png"));
+            CaptureStudioClient(Path.Combine(directory, "studio-light.png"));
 
             Width = Math.Min(610, SystemParameters.WorkArea.Width);
             Height = Math.Min(515, SystemParameters.WorkArea.Height);
@@ -42,7 +58,7 @@ public partial class MainWindow
             if (StudioHeroTitle.ActualHeight > 120 || PageScroll.ViewportWidth <= 0 ||
                 PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1)
                 throw new InvalidOperationException("The compact Studio clipped horizontally.");
-            CaptureWindow(Path.Combine(directory, "studio-compact.png"));
+            CaptureStudioClient(Path.Combine(directory, "studio-compact.png"));
             StudioNavScroll.ScrollToEnd();
             await Task.Delay(70);
             UpdateLayout();
@@ -65,7 +81,7 @@ public partial class MainWindow
             if (!SystemParameters.HighContrast && studioMovingPage != OverviewPage)
                 throw new InvalidOperationException("Rapid navigation did not cancel the old animation.");
             await Task.Delay(65);
-            CaptureWindow(Path.Combine(directory, "studio-transition.png"));
+            CaptureStudioClient(Path.Combine(directory, "studio-transition.png"));
             await Task.Delay(520);
             if (studioMovingPage is not null || OverviewPage.Opacity != 1 || PageTitle.Opacity != 1)
                 throw new InvalidOperationException("Studio animations did not return to a stable state.");

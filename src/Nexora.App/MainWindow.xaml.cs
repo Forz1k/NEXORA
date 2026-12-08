@@ -90,7 +90,7 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        Sidebar.Width = ActualWidth >= 900 ? 220 : ActualWidth >= 630 ? 175 : 137;
+        Sidebar.Width = ActualWidth >= 900 ? 220 : ActualWidth >= 630 ? 175 : 151;
         Sidebar.Padding = ActualWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
         double gutter = ActualWidth >= 900 ? 28 : ActualWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter, ActualWidth >= 630 ? 23 : 15, gutter, 12);

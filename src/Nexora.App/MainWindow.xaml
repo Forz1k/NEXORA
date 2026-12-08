@@ -3,7 +3,7 @@
         MinWidth="650" MinHeight="460" Background="{DynamicResource Ground}"
         Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable, Segoe UI" FontSize="14"
         WindowStartupLocation="CenterScreen" Closing="WindowClosing" Closed="WindowClosed">
-    <Grid>
+    <Grid x:Name="StudioRoot">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border x:Name="Sidebar" Grid.Column="0" Width="220" Padding="16,18"
                 Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,1,0">
@@ -28,6 +28,7 @@
                     </StackPanel>
                 </Border>
                 <ScrollViewer x:Name="StudioNavScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources>
                     <StackPanel>
                         <TextBlock Text="СТУДИЯ" Style="{StaticResource NavSection}"/>
                         <RadioButton x:Name="HomeNav" Content="Обзор" Tag="&#xE80F;" TabIndex="0" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
@@ -46,6 +47,7 @@
             </DockPanel>
         </Border>
         <ScrollViewer x:Name="PageScroll" Grid.Column="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources>
             <StackPanel x:Name="MainContent" Margin="28,25,28,12">
                 <TextBlock x:Name="PageKicker" Text="ПЕРСОНАЛИЗАЦИЯ WINDOWS" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/>
                 <TextBlock x:Name="PageTitle" Text="Рабочий стол" FontSize="36" FontWeight="SemiBold" Margin="0,4,0,5"/>
@@ -63,7 +65,7 @@
                                 <Border Background="{DynamicResource Elevated}" CornerRadius="7" HorizontalAlignment="Left" Padding="8,4">
                                     <TextBlock Text="ТВОЯ СТУДИЯ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
                                 </Border>
-                                <TextBlock x:Name="StudioHeroTitle" Text="Сделай рабочий стол своим" FontSize="29"
+                                <TextBlock x:Name="StudioHeroTitle" Text="Твой стиль на экране" FontSize="29"
                                            FontWeight="SemiBold" Margin="0,9,0,5" AutomationProperties.HeadingLevel="Level2"/>
                                 <TextBlock Text="Обои, виджеты и эффекты. Всё можно сначала увидеть в предпросмотре."
                                            Foreground="{DynamicResource Muted}" FontSize="13" MaxWidth="390" HorizontalAlignment="Left"/>
