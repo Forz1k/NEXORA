@@ -25,6 +25,25 @@ public partial class MainWindow
         encoder.Save(output);
     }
 
+    private void VerifyStudioEveryModule(string directory)
+    {
+        foreach (var route in new (RadioButton Nav, FrameworkElement Page, string Name)[]
+        {
+            (WallpaperNav, WallpaperPage, "wallpapers"), (WidgetsNav, WidgetsPage, "widgets"),
+            (EffectsNav, EffectsPage, "effects"), (LooksNav, LooksPage, "appearance"),
+            (ModesNav, ModesPage, "profiles"), (RgbNav, RgbPage, "rgb"),
+            (WorkshopNav, WorkshopPage, "workshop"), (CustomizerNav, CustomizerPage, "dock"),
+            (SettingsNav, SettingsPage, "settings"), (DiagnosticsNav, DiagnosticsPage, "diagnostics")
+        })
+        {
+            route.Nav.IsChecked = true;
+            UpdateLayout();
+            if (!route.Page.IsVisible || string.IsNullOrWhiteSpace(PageTitle.Text))
+                throw new InvalidOperationException($"Installed Studio route {route.Name} did not open.");
+            CaptureStudioClient(Path.Combine(directory, "studio-page-" + route.Name + ".png"));
+        }
+    }
+
     internal async Task VerifyStudioDesignAsync(string directory)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
@@ -90,6 +109,7 @@ public partial class MainWindow
             WallpaperShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!WallpaperPage.IsVisible || WallpaperPage.Opacity != 1 || studioMovingPage is not null)
                 throw new InvalidOperationException("Reduced motion did not take immediate effect.");
+            VerifyStudioEveryModule(directory);
         }
         finally
         {

@@ -16,5 +16,6 @@
   <ItemGroup>
     <ProjectReference Include="../Nexora.Core/Nexora.Core.csproj" />
     <Resource Include="nexora.ico" />
+    <EmbeddedResource Include="LiquidAurora.en.tsv" LogicalName="Nexora.App.LiquidAurora.en.tsv" />
   </ItemGroup>
 </Project>

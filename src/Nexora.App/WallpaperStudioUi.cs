@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private const int WallpaperStudioThumbnailSide = 224;
+    private const int WallpaperStudioCacheEntries = 24;
+    private readonly HashSet<Image> wallpaperStudioImages = new();
+    private readonly Dictionary<WallpaperEntry, BitmapSource?> wallpaperStudioCache = new();
+    private readonly Queue<WallpaperEntry> wallpaperStudioCacheOrder = new();
+    private bool wallpaperStudioRefreshQueued;
+    private bool wallpaperStudioDecodeInFlight;
+
+    private void WallpaperStudioThumbnailLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Image image || !wallpaperStudioImages.Add(image)) return;
+        image.Unloaded += WallpaperStudioThumbnailUnloaded;
+        image.DataContextChanged += WallpaperStudioThumbnailContextChanged;
+        image.IsVisibleChanged += WallpaperStudioThumbnailContextChanged;
+        QueueWallpaperStudioThumbnails();
+    }
+
+    private void WallpaperStudioThumbnailUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Image image) return;
+        wallpaperStudioImages.Remove(image);
+        image.Unloaded -= WallpaperStudioThumbnailUnloaded;
+        image.DataContextChanged -= WallpaperStudioThumbnailContextChanged;
+        image.IsVisibleChanged -= WallpaperStudioThumbnailContextChanged;
+        image.Source = null;
+        image.Tag = null;
+    }
+
+    private void WallpaperStudioThumbnailContextChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        QueueWallpaperStudioThumbnails();
+
+    private void WallpaperStudioGalleryScrolled(object sender, ScrollChangedEventArgs e) =>
+        QueueWallpaperStudioThumbnails();
+
+    private void QueueWallpaperStudioThumbnails()
+    {
+        if (wallpaperStudioRefreshQueued || Dispatcher.HasShutdownStarted || WallpaperList is null) return;
+        wallpaperStudioRefreshQueued = true;
+        Dispatcher.BeginInvoke(new Action(RefreshWallpaperStudioThumbnails), DispatcherPriority.Background);
+    }
+
+    private async void RefreshWallpaperStudioThumbnails()
+    {
+        wallpaperStudioRefreshQueued = false;
+        // Releasing offscreen image references keeps the live tile working set bounded. The cache
+        // itself holds only small frozen thumbnails and reuses them when scrolling back.
+        var viewport = WallpaperPage.IsVisible && !safeMode && WallpaperListViewToggle.IsChecked != true
+            ? FindWallpaperStudioViewport(WallpaperList) : null;
+        WallpaperEntry? pending = null;
+        foreach (var image in wallpaperStudioImages.ToArray())
+        {
+            if (viewport is null || image.DataContext is not WallpaperEntry entry ||
+                !WallpaperStudioTileInView(image, viewport))
+            {
+                if (image.Source is not null) image.Source = null;
+                if (image.Tag is not null) image.Tag = null;
+                continue;
+            }
+
+            if (image.Tag is WallpaperEntry rendered && rendered != entry)
+            {
+                image.Source = null;
+                image.Tag = null;
+            }
+            if (image.Tag is WallpaperEntry) continue;
+            if (wallpaperStudioCache.TryGetValue(entry, out var cached))
+            {
+                image.Source = cached;
+                image.Tag = entry;
+            }
+            else pending ??= entry;
+        }
+
+        if (pending is null || wallpaperStudioDecodeInFlight || Dispatcher.HasShutdownStarted) return;
+        wallpaperStudioDecodeInFlight = true;
+        var source = pending;
+        try
+        {
+            var library = WallLibrary;
+            BitmapSource? thumbnail = await Task.Run(() => ReadWallpaperStudioThumbnail(library, source));
+            if (wallpaperStudioCache.Count >= WallpaperStudioCacheEntries)
+                wallpaperStudioCache.Remove(wallpaperStudioCacheOrder.Dequeue());
+            wallpaperStudioCache[source] = thumbnail;
+            wallpaperStudioCacheOrder.Enqueue(source);
+        }
+        finally
+        {
+            wallpaperStudioDecodeInFlight = false;
+            QueueWallpaperStudioThumbnails();
+        }
+    }
+
+    private static BitmapSource? ReadWallpaperStudioThumbnail(WallpaperLibrary library, WallpaperEntry entry)
+    {
+        try
+        {
+            // Validate path, size, PNG encoding, dimensions and content hash with the existing
+            // library before passing local data to WPF. Do not retain source bytes in the gallery.
+            var png = library.Read(entry);
+            using var stream = new MemoryStream(png.Bytes, writable: false);
+            var scaled = new BitmapImage();
+            scaled.BeginInit();
+            scaled.CacheOption = BitmapCacheOption.OnLoad;
+            scaled.StreamSource = stream;
+            if (png.Width >= png.Height)
+                scaled.DecodePixelWidth = Math.Min(png.Width, WallpaperStudioThumbnailSide);
+            else
+                scaled.DecodePixelHeight = Math.Min(png.Height, WallpaperStudioThumbnailSide);
+            scaled.EndInit();
+            if (scaled.PixelWidth > WallpaperStudioThumbnailSide || scaled.PixelHeight > WallpaperStudioThumbnailSide)
+                return null;
+            scaled.Freeze();
+            return scaled;
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is InvalidOperationException ||
+            ex is System.Runtime.InteropServices.COMException || ex is ArgumentException || ex is FormatException)
+        {
+            return null; // An invalid/corrupt copy keeps its truthful PNG placeholder in the gallery.
+        }
+    }
+
+    private static ScrollContentPresenter? FindWallpaperStudioViewport(DependencyObject node)
+    {
+        if (node is ScrollContentPresenter viewport) return viewport;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+        {
+            if (FindWallpaperStudioViewport(VisualTreeHelper.GetChild(node, i)) is { } result) return result;
+        }
+        return null;
+    }
+
+    private static bool WallpaperStudioTileInView(Image image, FrameworkElement viewport)
+    {
+        if (!image.IsLoaded || !image.IsVisible || image.ActualWidth <= 0 || image.ActualHeight <= 0 ||
+            viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return false;
+        try
+        {
+            Rect bounds = image.TransformToAncestor(viewport).TransformBounds(
+                new Rect(0, 0, image.ActualWidth, image.ActualHeight));
+            return bounds.IntersectsWith(new Rect(0, 0, viewport.ActualWidth, viewport.ActualHeight));
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // Tile was recycled while the gallery was being measured.
+        }
+    }
+}

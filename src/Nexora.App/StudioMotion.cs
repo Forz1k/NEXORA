@@ -13,7 +13,7 @@ public partial class MainWindow
     private int studioMotionGeneration;
     private bool studioMotionQa;
 
-    private bool StudioMotionAvailable => !safeMode && !readOnly && !prefs.ReduceMotion &&
+    private bool StudioMotionAvailable => !safeMode && !readOnly && !prefs.ReduceMotion && studioOptions.Motion > 0 &&
         !SystemParameters.HighContrast && (SystemParameters.ClientAreaAnimation || studioMotionQa);
 
     private void UpdateStudioLayout()
@@ -31,7 +31,12 @@ public partial class MainWindow
     private void RevealStudioOnFirstRender(object? sender, EventArgs e)
     {
         ContentRendered -= RevealStudioOnFirstRender;
-        if (HomeNav.IsChecked == true) PlayStudioTransition(OverviewPage);
+        if (HomeNav.IsChecked == true)
+        {
+            PlayStudioTransition(OverviewPage);
+            if (!studioOptions.SkipIntro && StudioMotionAvailable && ShowActivated && studioOptions.Motion >= 2)
+                StudioWordmark.BeginAnimation(OpacityProperty, StudioEase(0.55, 1, 455));
+        }
     }
 
     private void PlayStudioTransition(FrameworkElement page)
@@ -44,23 +49,25 @@ public partial class MainWindow
         studioMovingPage = page;
         studioPageOffset = new TranslateTransform();
         page.RenderTransform = studioPageOffset;
-        studioPageOffset.BeginAnimation(TranslateTransform.YProperty, StudioEase(10, 0, 245));
-        page.BeginAnimation(OpacityProperty, StudioEase(0.78, 1, 200));
-        PageTitle.BeginAnimation(OpacityProperty, StudioEase(0.75, 1, 180));
+        int speed = studioOptions.Motion == 1 ? 145 : 245;
+        double lift = studioOptions.Motion == 1 ? 4 : 10;
+        studioPageOffset.BeginAnimation(TranslateTransform.YProperty, StudioEase(lift, 0, speed));
+        page.BeginAnimation(OpacityProperty, StudioEase(studioOptions.Motion == 1 ? 0.9 : 0.78, 1, Math.Min(speed, 200)));
+        PageTitle.BeginAnimation(OpacityProperty, StudioEase(0.78, 1, Math.Min(speed, 180)));
 
-        bool art = ReferenceEquals(page, OverviewPage) && StudioArt.Visibility == Visibility.Visible;
+        bool art = studioOptions.Motion >= 2 && ReferenceEquals(page, OverviewPage) && StudioArt.Visibility == Visibility.Visible;
         if (art)
         {
             studioArtOffset = new TranslateTransform();
             StudioArt.RenderTransform = studioArtOffset;
-            var drift = StudioEase(16, 0, 440);
+            var drift = StudioEase(studioOptions.Motion == 3 ? 24 : 14, 0, studioOptions.Motion == 3 ? 540 : 440);
             drift.Completed += (_, _) => { if (studioMotionGeneration == generation) StopStudioMotion(); };
             studioArtOffset.BeginAnimation(TranslateTransform.XProperty, drift);
         }
         else
         {
             // This clock also owns the others and is replaced on rapid navigation.
-            var settle = StudioEase(10, 0, 245);
+            var settle = StudioEase(lift, 0, speed);
             settle.Completed += (_, _) => { if (studioMotionGeneration == generation) StopStudioMotion(); };
             studioPageOffset.BeginAnimation(TranslateTransform.YProperty, settle);
         }
@@ -73,6 +80,9 @@ public partial class MainWindow
         studioPageOffset?.BeginAnimation(TranslateTransform.YProperty, null);
         studioArtOffset?.BeginAnimation(TranslateTransform.XProperty, null);
         PageTitle.BeginAnimation(OpacityProperty, null);
+        StudioRoot.BeginAnimation(OpacityProperty, null);
+        StudioWordmark.BeginAnimation(OpacityProperty, null);
+        StopStudioPointerMotion();
         studioMovingPage = null;
         studioPageOffset = studioArtOffset = null;
     }

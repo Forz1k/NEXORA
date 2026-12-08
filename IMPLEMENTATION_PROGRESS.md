@@ -1,5 +1,11 @@
 # Implementation progress
 
+## Liquid Aurora / private WPF draft
+
+- Implemented shell, responsive bento workspace, main UI motion policy, command palette, compact mode, theme settings and existing module views.
+- Installed Windows Server QA captures the real WPF dashboard in dark/light/compact and all ten module screens; checks rapid navigation, reduced motion and module routing. Do not equate hosted QA with Windows 10 mixed-DPI/hardware acceptance.
+- Physical session deferred by the owner; do not attach or claim a release. Editable source and exact release gates remain tracked in the draft.
+
 | Gate | State |
 | --- | --- |
 | Veil reference | Original 84.13-second video inspected. See architecture for observations and limits. |

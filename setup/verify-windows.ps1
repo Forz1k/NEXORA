@@ -198,6 +198,13 @@ try {
                     }
                     Copy-Item -LiteralPath $frame -Destination $logs
                 }
+                foreach ($name in @('wallpapers','widgets','effects','appearance','profiles','rgb','workshop','dock','settings','diagnostics')) {
+                    $frame = Join-Path $localFixture ('studio-page-' + $name + '.png')
+                    if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
+                        throw "No installed Studio module screenshot: $name."
+                    }
+                    Copy-Item -LiteralPath $frame -Destination $logs
+                }
                 Write-Host 'Installed Studio design verified: dark, light, compact, navigation and reduced motion.'
                 Write-Host 'Installed local profile preview, apply, undo, conflict protection and offline Workshop passed.'
                 Write-Host 'Installed RGB inventory used only approved read commands, then cancelled its request when leaving.'
