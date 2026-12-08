@@ -192,6 +192,8 @@
                             <TextBlock x:Name="WidgetDisk" FontSize="18" AutomationProperties.Name="Доступно на системном диске" TextWrapping="Wrap"/>
                             <TextBlock Text="Питание" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
                             <TextBlock x:Name="WidgetPower" FontSize="18" AutomationProperties.Name="Питание" TextWrapping="Wrap"/>
+                            <TextBlock Text="Трафик Ethernet и Wi‑Fi" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="WidgetNetwork" Text="—" FontSize="18" AutomationProperties.Name="Трафик Ethernet и Wi‑Fi" TextWrapping="Wrap"/>
                         </StackPanel> 
                                 </ScrollViewer>
                             </DockPanel>

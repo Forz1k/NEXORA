@@ -204,6 +204,21 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Save(new(1, [])));
         Check(File.ReadAllText(path) == future, "Future board was overwritten.");
     }),
+    ("Network rates compare only a continuous set of counters and reject resets", _ =>
+    {
+        var before = new Dictionary<string, WidgetNetworkCounters> { ["a"] = new(100, 8), ["b"] = new(500, 60) };
+        var after = new Dictionary<string, WidgetNetworkCounters> { ["b"] = new(3536, 250), ["a"] = new(1184, 18) };
+        var rate = WidgetNetworkRate.Between(before, after, 4);
+        Check(rate is { ReceiveBytesPerSecond: 1030, SendBytesPerSecond: 50 }, "total rate is wrong");
+        Check(rate!.Value.Format() == "Приём 1 КиБ/с · Отправка 50 Б/с", "Russian units or directions differ");
+        Check(WidgetNetworkRate.Between(after, after, 5) is { ReceiveBytesPerSecond: 0, SendBytesPerSecond: 0 },
+            "valid idle interval did not report zero");
+        Check(WidgetNetworkRate.Between(after, before, 4) is null && WidgetNetworkRate.Between(before, after, 0) is null &&
+            WidgetNetworkRate.Between(before, after, 21) is null, "reset or stale interval accepted");
+        after.Remove("a");
+        after.Add("c", new(1184, 18));
+        Check(WidgetNetworkRate.Between(before, after, 4) is null, "interface replacement counted as traffic");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();

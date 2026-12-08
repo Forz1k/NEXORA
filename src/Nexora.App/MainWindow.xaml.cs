@@ -403,6 +403,8 @@ public partial class MainWindow : Window
         if (WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)
             throw new InvalidOperationException("Safe smoke must never expose or save a private widget note.");
+        if (WidgetNetwork.Text != "Недоступно в безопасном режиме" || networkObservationPending || lastNetworkObservation is not null)
+            throw new InvalidOperationException("Network counters were not disabled in safe mode.");
         if (WidgetPower.Text != "Недоступно в безопасном режиме")
             throw new InvalidOperationException("Widget power telemetry ignored safe mode.");
         var movedClock = board.Tiles[0] with { Column = 2, Width = 8 };
