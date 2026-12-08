@@ -30,8 +30,8 @@
                     <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="9" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
-                    <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
-                    <TextBlock Text="0.1.0" ToolTip="Локальный режим" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
+                    <TextBlock Text="ЧАСТНЫЙ КАНДИДАТ" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="AppVersionLabel" ToolTip="Версия этой сборки" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Grid/>
             </DockPanel>
@@ -61,7 +61,7 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Быстрые действия" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Сейчас доступны настройка NEXORA, обзор экранов и локальная диагностика."
+                            <TextBlock Text="Открой обои, виджеты, эффекты или настройки через боковое меню."
                                        Foreground="{DynamicResource Muted}" Margin="0,5,0,12"/>
                             <WrapPanel>
                                 <Button Content="Настроить оформление" Style="{StaticResource Primary}" Click="OpenLooks" Margin="0,0,8,8"/>
