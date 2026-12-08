@@ -29,6 +29,13 @@ public partial class App : Application
         bool widgetQa = layoutQa || secondaryQa;
         bool isolated = smoke || widgetQa;
         int dataIndex = Array.IndexOf(e.Args, "--data-dir");
+        if (e.Args.Contains("--qa-effects-operator"))
+        {
+            if (smoke || widgetQa || e.Args.Length != 3 || e.Args[0] != "--qa-effects-operator" || dataIndex != 1 ||
+                !Path.IsPathFullyQualified(e.Args[2])) { Stop(2); return; }
+            StartEffectsOperatorQa(e.Args[2]);
+            return;
+        }
         bool loadProbe = e.Args.Contains("--qa-effects-secondary-load");
         if (loadProbe || e.Args.Contains("--qa-effects-secondary"))
         {

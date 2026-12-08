@@ -2,6 +2,30 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Operator witness requires observed active motion, sustained fullscreen pause and no auto-resume", _ =>
+    {
+        var good = new EffectsOperatorWitness();
+        for (int i = 0; i < 10; i++) good.Observe(false, false, true);
+        Check(good.Stage == EffectsOperatorStage.WaitingForMotion, "fullscreen passed without initial motion");
+        good.Observe(true, true, false);
+        for (int i = 0; i < 4; i++) good.Observe(false, false, true);
+        good.Observe(false, false, false);
+        for (int i = 0; i < 4; i++) good.Observe(false, false, true);
+        Check(good.Stage == EffectsOperatorStage.WaitingForFullscreen, "gaps counted as fullscreen");
+        good.Observe(false, false, true);
+        good.Observe(true, false, false);
+        Check(good.Stage == EffectsOperatorStage.Passed, "manual return without animation did not pass");
+
+        var bad = new EffectsOperatorWitness();
+        bad.Observe(true, true, false);
+        bad.Observe(false, true, true);
+        Check(bad.Stage == EffectsOperatorStage.Failed, "fullscreen with motion did not fail");
+        var resume = new EffectsOperatorWitness();
+        resume.Observe(true, true, false);
+        for (int i = 0; i < 5; i++) resume.Observe(false, false, true);
+        resume.Observe(true, true, false);
+        Check(resume.Stage == EffectsOperatorStage.Failed, "automatic resume did not fail");
+    }),
     ("Customizer links open only fixed documented Windows Settings routes", _ =>
     {
         var links = WindowsAppearanceLinks.All;
