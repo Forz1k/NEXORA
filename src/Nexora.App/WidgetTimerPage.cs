@@ -83,8 +83,12 @@ public partial class MainWindow
             throw new InvalidOperationException("Timer did not reset.");
 
         TimerCustomMinutes.Text = "42";
-        TimerApplyCustom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (TimerValue.Text != "42:00" || countdown.IsRunning)
+        var inputSource = PresentationSource.FromVisual(this) ??
+            throw new InvalidOperationException("The installed timer has no input source.");
+        var enter = new KeyEventArgs(Keyboard.PrimaryDevice, inputSource, Environment.TickCount, Key.Enter)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        TimerCustomMinutes.RaiseEvent(enter);
+        if (!enter.Handled || TimerValue.Text != "42:00" || countdown.IsRunning)
             throw new InvalidOperationException("Custom duration not armed without auto-start.");
         TimerCustomMinutes.Text = "121";
         TimerApplyCustom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
