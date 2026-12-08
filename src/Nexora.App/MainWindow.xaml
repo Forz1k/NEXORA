@@ -26,7 +26,8 @@
                     <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="5" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="RgbNav" Content="Подсветка" TabIndex="6" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="WorkshopNav" Content="Workshop" TabIndex="7" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="8" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="CustomizerNav" Content="Панель запуска" TabIndex="8" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="9" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -632,6 +633,34 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+                <StackPanel x:Name="CustomizerPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Отдельная панель запуска" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Открывай штатные приложения Windows через поиск или кнопки. Панель появляется на этом же экране и не заменяет панель задач."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                            <Button x:Name="DockToggle" Content="Открыть панель запуска" Style="{StaticResource Primary}" IsEnabled="False"
+                                    HorizontalAlignment="Left" Click="ToggleDock" PreviewKeyDown="DockToggleKeyDown"
+                                    AutomationProperties.HelpText="Стрелка вниз откроет панель и перенесёт фокус в поиск."/>
+                            <TextBlock x:Name="DockStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Параметры оформления Windows" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Кнопки открывают штатные разделы. NEXORA не меняет эти настройки за тебя."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                            <ContentControl x:Name="WindowsSettingsLinksHost"/>
+                            <TextBlock x:Name="WindowsSettingsStatus" AutomationProperties.LiveSetting="Polite"
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <TextBlock Text="Изменения Explorer, прозрачность, размытие, плавающая панель задач и замена меню «Пуск» в этой сборке недоступны."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                    </Border>
                 </StackPanel>
                 <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}">
