@@ -205,6 +205,10 @@ try {
             Copy-Item -LiteralPath (Join-Path $widgetFixture 'widget-layout.png') -Destination $logs
             Write-Host 'Installed widget layout editing and draft-note isolation passed.'
         }
+
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+            & (Join-Path $PSScriptRoot 'Test-NexoraPendingRecoveryInstall.ps1') -SetupPath $setup -UninstallPath $uninstall -InstalledExe $exe -LogDirectory $logs
+        }
     } finally {
         foreach ($name in @('smoke-window.png', 'nexora.log')) {
             $entry = Join-Path $smokeData $name
@@ -237,6 +241,19 @@ try {
         installerSha256 = $sha
         signed = $false
     } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $artifacts 'build-info.json')
+
+    & (Join-Path $PSScriptRoot 'Test-NexoraArtifactFixtures.ps1')
+    & (Join-Path $PSScriptRoot 'Test-NexoraEffectsClientEvidenceFixtures.ps1')
+    $expectedSource = $commit
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:GITHUB_SHA -cne $commit) {
+            throw 'Runner source SHA does not match the extracted Git commit.'
+        }
+        $expectedSource = $env:GITHUB_SHA
+    }
+    $evidence = & (Join-Path $PSScriptRoot 'Test-NexoraArtifact.ps1') -PackageDirectory $artifacts -ExpectedCommit $expectedSource -ExpectedVersion $version -CheckWindowsSignature
+    $evidence | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logs 'artifact-evidence.json')
+    Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {
     Pop-Location
     Stop-Transcript | Out-Null
