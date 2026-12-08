@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Nexora.Core;
 
 public sealed class WidgetCountdown
@@ -16,6 +18,15 @@ public sealed class WidgetCountdown
         if (minutes is < 1 or > 120) throw new ArgumentOutOfRangeException(nameof(minutes));
         Minutes = minutes;
         Reset();
+    }
+
+    public bool TrySetCustomMinutes(string input)
+    {
+        if (IsRunning || IsPaused || input.Length is < 1 or > 3 ||
+            !int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int minutes) ||
+            minutes is < 1 or > 120) return false;
+        SelectMinutes(minutes);
+        return true;
     }
 
     public void Reset()

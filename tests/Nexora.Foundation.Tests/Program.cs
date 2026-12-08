@@ -1229,6 +1229,34 @@ var tests = new (string Name, Action<string> Run)[]
             [new("--qa-effects-motion", "effects", QaExecutionScope.HostedIsolated),
              new("--qa-effects-motion", "other", QaExecutionScope.LocalSecondary)]));
     }),
+    ("Wallpaper preview navigation is limited to visible matches and wraps safely", _ =>
+    {
+        WallpaperEntry a = new("a.png", "Лес", 1), b = new("b.png", "Город", 1), c = new("c.png", "Снег", 1);
+        Check(WallpaperLibrary.StepPreview([], a, true) is null, "empty list returned an entry");
+        Check(WallpaperLibrary.StepPreview([b], b, true) is null, "one-item list repeated its selection");
+        Check(WallpaperLibrary.StepPreview([a, c], b, true) == a &&
+              WallpaperLibrary.StepPreview([a, c], b, false) == c, "filtered-out selection did not fall back");
+        Check(WallpaperLibrary.StepPreview([a, c], c, true) == a &&
+              WallpaperLibrary.StepPreview([a, c], a, false) == c, "preview did not wrap");
+        Check(WallpaperLibrary.StepPreview([a, b, c], a, true) == b &&
+              WallpaperLibrary.StepPreview([a, b, c], c, false) == b, "preview skipped a visible item");
+    }),
+    ("Custom timer duration rejects invalid input and protects active countdown", _ =>
+    {
+        var c = new WidgetCountdown();
+        foreach (string invalid in new[] { "", "0", "121", "1.5", "+5", " 5", "0050" })
+            Check(!c.TrySetCustomMinutes(invalid) && c.Minutes == 5, "invalid duration replaced preset");
+        Check(c.TrySetCustomMinutes("120") && c.SecondsRemaining(999) == 7200 && !c.IsRunning,
+            "custom maximum rejected or auto-started");
+        c.Toggle(1000);
+        Check(!c.TrySetCustomMinutes("10") && c.IsRunning && c.Minutes == 120,
+            "custom duration interrupted running timer");
+        c.Toggle(6000);
+        Check(c.IsPaused && c.SecondsRemaining(12000) == 7195 && !c.TrySetCustomMinutes("1"),
+            "custom duration interrupted paused timer");
+        c.Reset();
+        Check(c.TrySetCustomMinutes("1") && c.SecondsRemaining(13000) == 60, "custom minimum rejected");
+    }),
     ("Fresh settings use safe defaults", dir =>
     {
         var settings = new SettingsStore(dir).Load();
