@@ -20,7 +20,8 @@
                                Foreground="{DynamicResource Muted}" Margin="9,0,0,10"/>
                     <RadioButton x:Name="HomeNav" Content="Обзор" TabIndex="0" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                     <RadioButton x:Name="LooksNav" Content="Оформление" TabIndex="1" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
-                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="ModesNav" Content="Режимы" TabIndex="2" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
+                    <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" TabIndex="3" GroupName="Screens" Style="{StaticResource Nav}" Checked="Navigate"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="8,8,0,2">
                     <TextBlock Text="FOUNDATION" Foreground="{DynamicResource Positive}" FontSize="11" FontWeight="SemiBold"/>
@@ -91,6 +92,74 @@
                             <CheckBox x:Name="StartupCheck" Content="Запускать NEXORA в трее при входе в Windows" IsEnabled="False"
                                       Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="ModesPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Профили оформления" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбор показывает предпросмотр. Кнопка меняет только настройки NEXORA, не Windows."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
+                            <ComboBox x:Name="ModePresetSelect" SelectedIndex="0" HorizontalAlignment="Left" MinWidth="155"
+                                      Margin="0,0,0,10" SelectionChanged="ModesPreviewChanged" AutomationProperties.Name="Профиль оформления">
+                                <ComboBoxItem Tag="games" Content="Игра"/>
+                                <ComboBoxItem Tag="work" Content="Работа"/>
+                                <ComboBoxItem Tag="stream" Content="Стрим"/>
+                                <ComboBoxItem Tag="night" Content="Ночь"/>
+                                <ComboBoxItem Tag="music" Content="Музыка"/>
+                                <ComboBoxItem x:Name="ModeImportedOption" Tag="imported" Content="Из файла" Visibility="Collapsed"/>
+                            </ComboBox>
+                            <DockPanel>
+                                <Border x:Name="ModePreviewAccent" Width="18" Height="18" CornerRadius="5"
+                                        VerticalAlignment="Top" Margin="0,2,8,0" DockPanel.Dock="Left"/>
+                                <StackPanel>
+                                    <TextBlock x:Name="ModePreviewName" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ModePreviewDetails" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <WrapPanel Margin="0,10,0,4">
+                                <Button x:Name="ModeApply" Content="Применить профиль" Click="ApplySelectedMode" IsEnabled="False" Margin="0,0,8,5"/>
+                                <Button x:Name="ModeUndo" Content="Отменить последнее применение" Click="RestorePreviousMode" IsEnabled="False" Margin="0,0,0,5"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,4">
+                                <Button x:Name="ModeImport" Content="Открыть профиль…" Click="ImportModeProfile" IsEnabled="False" Margin="0,0,8,5"/>
+                                <Button x:Name="ModeExport" Content="Сохранить в файл…" Click="ExportModeProfile" IsEnabled="False" Margin="0,0,0,5"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="ModeWriteStatusText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Какое правило сработает?" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Это примеры условий, а не наблюдение за твоим компьютером."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,9"/>
+                            <CheckBox x:Name="ModeExampleFullscreen" Content="Полноэкранное приложение" Margin="0,0,0,5"
+                                      Checked="ModesPreviewChanged" Unchecked="ModesPreviewChanged"/>
+                            <CheckBox x:Name="ModeExampleBattery" Content="Работа от батареи" Margin="0,0,0,8"
+                                      Checked="ModesPreviewChanged" Unchecked="ModesPreviewChanged"/>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock x:Name="ModeExampleTime" DockPanel.Dock="Right" MinWidth="55" TextAlignment="Right"/>
+                                <TextBlock DockPanel.Dock="Left" Text="Пример времени" Margin="0,0,8,0"/>
+                                <Slider x:Name="ModeExampleHour" Minimum="0" Maximum="23" Value="14" TickFrequency="1"
+                                        IsSnapToTickEnabled="True" ValueChanged="ModesPreviewChanged"
+                                        AutomationProperties.Name="Условное местное время"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ModeExampleResult" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="ModeExampleReason" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Проверить текущие условия" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="По нажатию читаются время Windows и питание. Полноэкранный режим не проверяется. Профиль не применяется."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,9"/>
+                            <Button x:Name="ModeNowRefresh" Content="Сделать снимок условий" Click="ReadModeConditions"
+                                    HorizontalAlignment="Left" IsEnabled="False" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="ModeNowResult" Text="Снимок ещё не сделан." TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="ModeNowSuggestion" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

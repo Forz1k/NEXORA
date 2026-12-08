@@ -171,14 +171,17 @@ public partial class MainWindow : Window
         if (!ready) return;
         bool overview = ReferenceEquals(sender, HomeNav);
         bool looks = ReferenceEquals(sender, LooksNav);
+        bool modes = ReferenceEquals(sender, ModesNav);
         OverviewPage.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
         LooksPage.Visibility = looks ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = !overview && !looks ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : "Диагностика";
+        ModesPage.Visibility = modes ? Visibility.Visible : Visibility.Collapsed;
+        if (modes) RenderModesPreview();
+        DiagnosticsPage.Visibility = !overview && !looks && !modes ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.Text = overview ? "Рабочий стол" : looks ? "Оформление" : modes ? "Режимы" : "Диагностика";
         PageSubtitle.Text = overview ? "Экраны, локальные модули и быстрые действия." : looks ?
-            "Выбери тему и акцент NEXORA." : "Состояние и локальные данные приложения.";
-        var active = overview ? OverviewPage : looks ? LooksPage : DiagnosticsPage;
-        if (!overview && !looks) ReadDiagnostics();
+            "Выбери тему и акцент NEXORA." : modes ? "Офлайн-предпросмотр профилей и правил." : "Состояние и локальные данные приложения.";
+        var active = overview ? OverviewPage : looks ? LooksPage : modes ? ModesPage : DiagnosticsPage;
+        if (!overview && !looks && !modes) ReadDiagnostics();
         active.BeginAnimation(OpacityProperty, null);
         if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             active.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
@@ -226,6 +229,8 @@ public partial class MainWindow : Window
     private void Change(Preferences next)
     {
         if (next == prefs) return;
+        modeUndo = null;
+        ModeWriteStatusText.Text = string.Empty;
         prefs = next;
         SyncControls();
         ApplyTheme();
@@ -378,6 +383,9 @@ public partial class MainWindow : Window
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
+        ModesNav.IsChecked = true;
+        if (!ModesPage.IsVisible) throw new InvalidOperationException("The mode preview page did not open.");
+        VerifyModesPreviewSmoke();
         DiagnosticsNav.IsChecked = true;
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
             throw new InvalidOperationException("Diagnostics failed.");
