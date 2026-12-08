@@ -1,0 +1,71 @@
+name: Private 0.1 to 1.0 upgrade evidence
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rc-hosted-upgrade.yml'
+      - 'setup/Test-NexoraProfileRetention.ps1'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-upgrade:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Event-scoped GitHub token, no PAT. These are temporary artifacts for this draft proof only.
+      - name: Fetch exact private 0.1 build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: nexora-win-x64-47706669923-1
+          run-id: 47706669923
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nexora-upgrade-old
+
+      - name: Fetch exact private 1.0 build
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: nexora-win-x64-48034427798-1
+          run-id: 48034427798
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nexora-upgrade-new
+
+      - name: Verify the two packages without starting them
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'nexora-upgrade-old'
+          $new = Join-Path $env:RUNNER_TEMP 'nexora-upgrade-new'
+          $oldProof = ./setup/Test-NexoraArtifact.ps1 -PackageDirectory $old -ExpectedCommit 'b3c5d3fe54cc7b8214ad839b3f93a05562e35549' -ExpectedVersion '0.1.0' -CheckWindowsSignature
+          $newProof = ./setup/Test-NexoraArtifact.ps1 -PackageDirectory $new -ExpectedCommit '755fe62e4eb440dafe898e1f73115ddd3bf4c3a5' -ExpectedVersion '1.0.0' -CheckWindowsSignature
+          if ($oldProof.installerSha256 -cne '01aab87c8e1fd23d64ec26fba936f6ff41d7d2cc527ad51f8a1d22705f49e78c' -or
+              $newProof.installerSha256 -cne '6afd3702bada3d9e3bf162061c1e41830b336aedb7c09b6a21cfcdf299dff487' -or
+              $oldProof.windowsSignature -cne 'NotSigned' -or $newProof.windowsSignature -cne 'NotSigned') {
+              throw 'The verified packages differ from the independently pinned test artifacts.'
+          }
+          Write-Host 'Both private installers matched independently pinned hashes before execution.'
+
+      - name: Exercise upgrade, launch, rollback and cleanup with a synthetic profile
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'nexora-upgrade-logs'
+          New-Item -ItemType Directory -Path $log | Out-Null
+          $old = Join-Path $env:RUNNER_TEMP 'nexora-upgrade-old/NEXORA-0.1.0-win-x64-setup.exe'
+          $new = Join-Path $env:RUNNER_TEMP 'nexora-upgrade-new/NEXORA-1.0.0-win-x64-setup.exe'
+          ./setup/Test-NexoraProfileRetention.ps1 -PreviousSetupPath $old -SetupPath $new -LogDirectory $log
+
+      - name: Save upgrade test logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: private-upgrade-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexora-upgrade-logs/
+          if-no-files-found: warn
+          retention-days: 7
