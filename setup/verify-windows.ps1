@@ -191,7 +191,7 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
                     throw 'No installed studio layout and motion proof.'
                 }
-                foreach ($image in @('studio-dark.png','studio-light.png','studio-compact.png')) {
+                foreach ($image in @('studio-dark.png','studio-light.png','studio-compact.png','studio-transition.png')) {
                     $frame = Join-Path $localFixture $image
                     if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
                         throw "No installed Studio screenshot: $image."

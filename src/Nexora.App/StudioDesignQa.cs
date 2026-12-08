@@ -18,6 +18,7 @@ public partial class MainWindow
 
         var starting = prefs;
         double originalWidth = Width;
+        double originalHeight = Height;
         try
         {
             studioMotionQa = true;
@@ -35,14 +36,24 @@ public partial class MainWindow
             CaptureWindow(Path.Combine(directory, "studio-light.png"));
 
             Width = Math.Min(610, SystemParameters.WorkArea.Width);
+            Height = Math.Min(515, SystemParameters.WorkArea.Height);
             UpdateLayout();
             VerifyStudioFrame(wide: false);
             if (StudioHeroTitle.ActualHeight > 120 || PageScroll.ViewportWidth <= 0 ||
                 PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1)
                 throw new InvalidOperationException("The compact Studio clipped horizontally.");
             CaptureWindow(Path.Combine(directory, "studio-compact.png"));
+            StudioNavScroll.ScrollToEnd();
+            await Task.Delay(70);
+            UpdateLayout();
+            var diagnosticPosition = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (StudioNavScroll.ScrollableHeight <= 0 || diagnosticPosition.Y < 0 ||
+                diagnosticPosition.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 2)
+                throw new InvalidOperationException("The last navigation item cannot be reached in the compact viewport.");
+            StudioNavScroll.ScrollToTop();
 
             Width = originalWidth;
+            Height = originalHeight;
             UpdateLayout();
             Change(starting with { ReduceMotion = false });
             StudioEffectsShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -53,7 +64,9 @@ public partial class MainWindow
             HomeNav.IsChecked = true;
             if (!SystemParameters.HighContrast && studioMovingPage != OverviewPage)
                 throw new InvalidOperationException("Rapid navigation did not cancel the old animation.");
-            await Task.Delay(580);
+            await Task.Delay(65);
+            CaptureWindow(Path.Combine(directory, "studio-transition.png"));
+            await Task.Delay(520);
             if (studioMovingPage is not null || OverviewPage.Opacity != 1 || PageTitle.Opacity != 1)
                 throw new InvalidOperationException("Studio animations did not return to a stable state.");
 
@@ -67,6 +80,7 @@ public partial class MainWindow
             studioMotionQa = false;
             StopStudioMotion();
             Width = originalWidth;
+            Height = originalHeight;
             Change(starting);
             HomeNav.IsChecked = true;
         }

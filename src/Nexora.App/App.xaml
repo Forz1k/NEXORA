@@ -110,8 +110,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <TextBlock x:Name="ShellGlyph" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                            FontSize="14" FontFamily="Segoe MDL2 Assets" Width="18" Margin="0,0,6,0"
-                                           VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"
-                                           AutomationProperties.AccessibilityView="Raw"/>
+                                           VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
                                 <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Grid.Column="1"
                                            VerticalAlignment="Center" FontWeight="{TemplateBinding FontWeight}"
                                            Foreground="{TemplateBinding Foreground}"/>

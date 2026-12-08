@@ -27,7 +27,7 @@
                         <TextBlock x:Name="AppVersionLabel" ToolTip="Версия этой сборки" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
                     </StackPanel>
                 </Border>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <ScrollViewer x:Name="StudioNavScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                     <StackPanel>
                         <TextBlock Text="СТУДИЯ" Style="{StaticResource NavSection}"/>
                         <RadioButton x:Name="HomeNav" Content="Обзор" Tag="&#xE80F;" TabIndex="0" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate"/>
