@@ -15,6 +15,7 @@ public partial class MainWindow
 {
     private Forms.Screen? widgetQaScreen;
     private IntPtr widgetQaGuardForeground;
+    internal string WidgetSecondaryQaPhase { get; private set; } = "startup";
 
     [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
     private static extern IntPtr GetWidgetQaForegroundWindow();
@@ -43,17 +44,23 @@ public partial class MainWindow
     internal async Task RunSecondaryWidgetQa()
     {
         var handle = new WindowInteropHelper(this).Handle;
+        WidgetSecondaryQaPhase = "initial-window-guard";
         if (!OnSecondaryWithoutFocus(handle)) throw new InvalidOperationException("The secondary window moved or focus changed.");
+        WidgetSecondaryQaPhase = "navigation";
         WidgetsNav.IsChecked = true;
         if (WidgetsPage.Visibility != Visibility.Visible || WidgetClock.Text.Length != 5 || !WidgetNote.IsEnabled)
             throw new InvalidOperationException("Widget page or clock did not open.");
+        WidgetSecondaryQaPhase = "physical-memory-counter";
         if (WidgetMemory.Text.Length == 0 || !WidgetMemory.Text.EndsWith(" ГиБ", StringComparison.Ordinal))
             throw new InvalidOperationException("Windows did not return valid physical memory counters.");
+        WidgetSecondaryQaPhase = "system-volume-counter";
         if (!WidgetDisk.Text.EndsWith(" ГиБ", StringComparison.Ordinal) ||
             !WidgetDisk.Text.Contains(" / ", StringComparison.Ordinal))
             throw new InvalidOperationException("Windows did not return valid system volume space.");
+        WidgetSecondaryQaPhase = "localized-date";
         if (WidgetDate.Text != WidgetClockLabel.Format(DateTime.Now).Date)
             throw new InvalidOperationException("The clock date did not match the Russian label.");
+        WidgetSecondaryQaPhase = "system-cpu-counter";
         if (GetActiveProcessorGroupCount() == 1)
         {
             for (int i = 0; i < 30 && WidgetCpu.Text == CpuUnavailable; i++)
@@ -63,32 +70,47 @@ public partial class MainWindow
                 throw new InvalidOperationException("The system CPU reading did not update.");
         }
         // Use the actual layout event handlers without injecting input into the foreground app.
+        WidgetSecondaryQaPhase = "layout";
         RunWidgetLayoutQa();
+        WidgetSecondaryQaPhase = "templates";
         RunWidgetTemplateQa();
+        WidgetSecondaryQaPhase = "card-style";
         RunWidgetSurfaceQa();
         if (!OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("The layout check moved the window or changed foreground.");
+        WidgetSecondaryQaPhase = "note-save-or-window-guard";
         WidgetNote.Text = SecondaryNoteFixture;
         WidgetSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (WidgetStore.Load().Tiles.Single(tile => tile.Id == NoteTileId).Note != SecondaryNoteFixture ||
             !OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("The note did not round-trip or the test window interfered with focus.");
+        WidgetSecondaryQaPhase = "note-privacy";
         RunWidgetNotePrivacyQa();
+        WidgetSecondaryQaPhase = "floating-clock";
         RunFloatingClockQa(secondary: true);
+        WidgetSecondaryQaPhase = "timer";
         RunWidgetTimerQa();
         if (!OnSecondaryWithoutFocus(handle))
             throw new InvalidOperationException("Changing note visibility interfered with focus.");
+        WidgetSecondaryQaPhase = "write-evidence";
         File.WriteAllText(Path.Combine(store.DirectoryPath, "widget-secondary-result.txt"),
             SecondaryQaProof);
     }
 
     private bool OnSecondaryWithoutFocus(IntPtr handle)
     {
-        if (widgetQaScreen is null || handle == IntPtr.Zero || IsActive ||
-            GetWidgetQaForegroundWindow() != widgetQaGuardForeground || !GetWindowRect(handle, out var r)) return false;
+        if (widgetQaScreen is null || handle == IntPtr.Zero || !GetWindowRect(handle, out var r)) return Fail("window-unavailable");
+        if (IsActive || GetWidgetQaForegroundWindow() != widgetQaGuardForeground) return Fail("foreground-guard");
         var screen = Forms.Screen.FromHandle(handle);
+        if (screen.Primary || screen.DeviceName != widgetQaScreen.DeviceName) return Fail("display-guard");
         var area = widgetQaScreen.WorkingArea;
-        return !screen.Primary && screen.DeviceName == widgetQaScreen.DeviceName &&
-           r.Left >= area.Left && r.Top >= area.Top && r.Right <= area.Right && r.Bottom <= area.Bottom;
+        return (r.Left >= area.Left && r.Top >= area.Top && r.Right <= area.Right && r.Bottom <= area.Bottom)
+            || Fail("work-area-guard");
+
+        bool Fail(string code)
+        {
+            WidgetSecondaryQaPhase = code;
+            return false;
+        }
     }
 }

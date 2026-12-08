@@ -17,6 +17,7 @@ public partial class MainWindow
         hostedMotionProbe = hosted;
         try
         {
+            if (!hosted) EffectsSecondaryQaPhase = "initialize-scene";
             Change(prefs with { ReduceMotion = false });
             EffectsNav.IsChecked = true;
             EffectPreset.SelectedIndex = 3;
@@ -24,6 +25,7 @@ public partial class MainWindow
             EffectTrailToggle.IsChecked = false;
             EffectAudioToggle.IsChecked = false;
             int windowSeconds = longSample ? 25 : 10;
+            if (!hosted) EffectsSecondaryQaPhase = "preview-availability";
             if (EffectRunning || !CanAnimateEffects)
                 throw new InvalidOperationException("The selected environment does not permit a bounded preview.");
             using var process = Process.GetCurrentProcess();
@@ -43,7 +45,9 @@ public partial class MainWindow
             await Sample("economy", 0, animate: true);
             await Sample("balanced", 1, animate: true);
             await Sample("smooth", 2, animate: true);
+            if (!hosted) EffectsSecondaryQaPhase = "final-guard";
             if (!CanAnimateEffects) throw new InvalidOperationException("The benchmark environment changed.");
+            if (!hosted) EffectsSecondaryQaPhase = "write-evidence";
             using var output = new FileStream(Path.Combine(directory, "effects-performance.json"), FileMode.CreateNew);
             JsonSerializer.Serialize(output, new
             {
@@ -64,6 +68,7 @@ public partial class MainWindow
 
             async Task Sample(string mode, int selection, bool animate, int? secondsOverride = null)
             {
+                if (!hosted) EffectsSecondaryQaPhase = mode + "-prepare";
                 if (EffectRunning) EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 EffectQualitySelection.SelectedIndex = selection;
                 if (animate) EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -77,6 +82,7 @@ public partial class MainWindow
                 var clock = Stopwatch.StartNew();
                 previousUpdate = 0;
                 gaps = new List<double>();
+                if (!hosted) EffectsSecondaryQaPhase = mode + "-sample";
                 await Task.Delay(TimeSpan.FromSeconds(secondsOverride ?? windowSeconds));
                 clock.Stop();
                 var endCounters = EffectsProcessCounters.Read();
@@ -88,6 +94,7 @@ public partial class MainWindow
                 int count = updates - startUpdates;
                 double seconds = clock.Elapsed.TotalSeconds;
                 int limit = animate ? SceneQuality.UpdateLimit : 0;
+                if (!hosted) EffectsSecondaryQaPhase = mode + "-update-count";
                 if (count < 0 || (!animate && count != 0) || (animate && (count == 0 || count > Math.Ceiling(seconds * limit) + 1)))
                     throw new InvalidOperationException("Scene update counter did not match its cap or pause.");
                 ulong? rawTicks = EffectsProcessCounters.Delta(startCounters.TimeTicks, endCounters.TimeTicks);
