@@ -192,6 +192,22 @@ try {
                     Copy-Item -LiteralPath $localLog -Destination (Join-Path $logs 'local-features.log')
                 }
             }
+            foreach ($case in @('backup', 'future')) {
+                $fixture = Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-profile-recovery-' + [Guid]::NewGuid().ToString('N'))
+                try {
+                    Invoke-CheckedProcess $exe ('--qa-profile-recovery-hosted {0} --data-dir "{1}"' -f $case, $fixture) 25
+                    $evidence = Join-Path $fixture 'nexora.log'
+                    if (!(Select-String -Quiet -LiteralPath $evidence -Pattern (' profile_recovery_' + $case + '_verified$'))) {
+                        throw "No installed profile recovery proof: $case."
+                    }
+                } finally {
+                    $evidence = Join-Path $fixture 'nexora.log'
+                    if (Test-Path -LiteralPath $evidence -PathType Leaf) {
+                        Copy-Item -LiteralPath $evidence -Destination (Join-Path $logs ('profile-recovery-' + $case + '.log'))
+                    }
+                }
+            }
+            Write-Host 'Installed profile recovery verified: corrupt primary, retained backup, and newer schema protection.'
             $motion = Join-Path $OutputDirectory 'effects-motion-data'
             Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
             $motionLog = Join-Path $motion 'nexora.log'
