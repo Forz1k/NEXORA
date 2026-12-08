@@ -200,6 +200,10 @@ try {
             if (!(Test-Path -LiteralPath $ab -PathType Leaf)) { throw 'No Effects same-run comparison evidence.' }
             Write-Host ('Effects winter ABBA: ' + (Get-Content -LiteralPath $ab -Raw))
             Write-Host 'Installed Effects motion ran, switched palettes, stopped on reduced motion and page exit, and rendered six samples.'
+            $widgetFixture = Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-widget-qa-' + [Guid]::NewGuid().ToString('N'))
+            Invoke-CheckedProcess $exe "--qa-widget-layout --data-dir `"$widgetFixture`"" 45
+            Copy-Item -LiteralPath (Join-Path $widgetFixture 'widget-layout.png') -Destination $logs
+            Write-Host 'Installed widget layout editing and draft-note isolation passed.'
         }
     } finally {
         foreach ($name in @('smoke-window.png', 'nexora.log')) {
