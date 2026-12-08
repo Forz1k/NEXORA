@@ -211,6 +211,13 @@ try {
     } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $artifacts 'build-info.json')
 
     & (Join-Path $PSScriptRoot 'Test-NexoraArtifactFixtures.ps1')
+    & (Join-Path $PSScriptRoot 'Test-NexoraPrivateZipFixtures.ps1')
+    $localZip = Join-Path $OutputDirectory 'local-verification.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($artifacts, $localZip, [IO.Compression.CompressionLevel]::Fastest, $false)
+    $localZipSha = (Get-FileHash -LiteralPath $localZip -Algorithm SHA256).Hash
+    $zipProof = & (Join-Path $PSScriptRoot 'Test-NexoraPrivateZip.ps1') -ArchivePath $localZip -ExpectedArchiveSha256 $localZipSha -ExpectedInstallerSha256 $sha -ExpectedVersion $version
+    Write-Output ("Local CI ZIP evidence: " + ($zipProof | ConvertTo-Json -Compress))
+    [IO.File]::Delete($localZip)
     & (Join-Path $PSScriptRoot 'Test-NexoraEffectsClientEvidenceFixtures.ps1')
     & (Join-Path $PSScriptRoot 'Test-NexoraGpuEvidenceFixtures.ps1')
     & (Join-Path $PSScriptRoot 'Test-NexoraProcessBaselineFixtures.ps1')
