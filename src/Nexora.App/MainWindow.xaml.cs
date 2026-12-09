@@ -37,7 +37,9 @@ public partial class MainWindow : Window
         this.safeMode = safeMode;
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
+        studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         InitializeComponent();
+        InitializeStudioUi();
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
         MinHeight = 300;
@@ -51,6 +53,9 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, initialArea.Width);
         Height = Math.Min(Height, initialArea.Height);
         ContentRendered += CenterFirstRender;
+        ContentRendered += RevealStudioOnFirstRender;
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) StopStudioMotion(); };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) StopStudioMotion(); };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         InitializeGifPreview();
         InitializeVideoPreview();
@@ -87,10 +92,13 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        Sidebar.Width = ActualWidth >= 900 ? 218 : ActualWidth >= 600 ? 166 : 136;
-        Sidebar.Padding = new Thickness(ActualWidth >= 600 ? 18 : 10);
-        double gutter = ActualWidth >= 900 ? 28 : ActualWidth >= 600 ? 16 : 10;
-        MainContent.Margin = new Thickness(gutter, 25, gutter, 12);
+        Sidebar.Width = StudioIconsOnly ? 62 : ActualWidth >= 900 ? 220 : ActualWidth >= 630 ? 175 : 151;
+        Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
+            ActualWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
+        ArrangeStudioBento();
+        double gutter = ActualWidth >= 900 ? 28 : ActualWidth >= 630 ? 19 : 12;
+        MainContent.Margin = new Thickness(gutter, ActualWidth >= 630 ? 23 : 15, gutter, 12);
+        UpdateStudioLayout();
     }
 
     internal void Open()
@@ -112,6 +120,7 @@ public partial class MainWindow : Window
 
     private void WindowClosed(object? sender, EventArgs e)
     {
+        StopStudioMotion();
         wallpaperTopologyRetry?.Stop();
         dockRetry?.Stop();
         dock?.Close();
@@ -186,7 +195,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -201,13 +210,14 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
             ReferenceEquals(sender, CustomizerNav) ? "dock" :
+            ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
         if (routeId != "rgb") LeaveRgbPage();
 
         var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
         {
-            ("overview", OverviewPage, "Рабочий стол", "Экраны, локальные модули и быстрые действия."),
+            ("overview", OverviewPage, "Рабочий стол", "Твоя персонализация Windows в одном месте."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
             ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Локальные виджеты и отдельное окно часов."),
@@ -216,12 +226,14 @@ public partial class MainWindow : Window
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
             ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
+            ("settings", SettingsPage, "Настройки", "Язык, плавность интерфейса и запуск приложения."),
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
+        if (routeId == "overview") RefreshStudioFacts();
         if (routeId == "diagnostics") ReadDiagnostics();
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
@@ -245,11 +257,12 @@ public partial class MainWindow : Window
             ClearVideo();
         }
         RefreshEffects();
-        active.Page.BeginAnimation(OpacityProperty, null);
-        if (!prefs.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
-            active.Page.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop });
+        ApplyStudioLanguage();
+        PlayStudioTransition(active.Page);
+        if (sender is RadioButton navigation) AnimateStudioSelection(navigation);
     }
 
+    private void OpenStudioEffects(object sender, RoutedEventArgs e) => EffectsNav.IsChecked = true;
     private void OpenLooks(object sender, RoutedEventArgs e) => LooksNav.IsChecked = true;
     private void RefreshDisplays(object sender, RoutedEventArgs e) => RefreshMonitors();
     private void RefreshDiagnostics(object sender, RoutedEventArgs e) => ReadDiagnostics();
@@ -269,7 +282,12 @@ public partial class MainWindow : Window
     private void ThemeChanged(object sender, RoutedEventArgs e)
     {
         if (ready && !syncing && sender is RadioButton { Tag: string value })
+        {
+            if (studioOptions.Oled) UpdateStudioOptions(studioOptions with { Oled = false });
             Change(prefs with { Theme = value });
+            ApplyTheme();
+            PlayStudioThemeChange();
+        }
     }
     private void AccentChanged(object sender, RoutedEventArgs e)
     {
@@ -283,9 +301,11 @@ public partial class MainWindow : Window
     private void SyncControls()
     {
         syncing = true;
-        (prefs.Theme == "Light" ? LightTheme : prefs.Theme == "Dark" ? DarkTheme : SystemTheme).IsChecked = true;
+        (studioOptions.Oled && prefs.Theme == "Dark" ? OledTheme :
+            prefs.Theme == "Light" ? LightTheme : prefs.Theme == "Dark" ? DarkTheme : SystemTheme).IsChecked = true;
         ReduceMotionCheck.IsChecked = prefs.ReduceMotion;
-        AccentName.Text = "Текущий акцент: " + prefs.Accent;
+        AccentName.Text = TranslateStudio("Текущий акцент: ") + prefs.Accent;
+        if (!StudioAccentInput.IsKeyboardFocusWithin) StudioAccentInput.Text = prefs.Accent;
         syncing = false;
     }
 
@@ -312,11 +332,18 @@ public partial class MainWindow : Window
         bool light = prefs.Theme != "Dark" && (prefs.Theme == "Light" || WindowsIntegration.IsLight());
         var raw = (Color)ColorConverter.ConvertFromString(prefs.Accent);
         static Color Mix(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));
-        Color accent = light ? Mix(raw, 0.54) : raw;
+        bool oled = !light && studioOptions.Oled && prefs.Theme == "Dark";
+        Color ground = C(light ? "#F1F4FA" : oled ? "#000000" : "#090B12");
+        Color panel = C(light ? "#FFFFFF" : oled ? "#090B12" : "#141824");
+        Color accent = light ? Mix(raw, 0.57) : raw;
+        if (StudioContrast(accent, panel) < 4.5 || StudioContrast(accent, ground) < 4.5)
+            accent = C(light ? "#5140A9" : "#A99AFF");
+        Color accentInk = StudioContrast(accent, Colors.White) >= StudioContrast(accent, Colors.Black)
+            ? Colors.White : Colors.Black;
         Color[] colors = [
-            C(light ? "#F2F4FF" : "#0C1020"), C(light ? "#FFFFFF" : "#151A2D"), C(light ? "#E9EDFC" : "#1D2440"),
-            C(light ? "#C8D1EB" : "#303A58"), C(light ? "#171E34" : "#F3F5FF"), C(light ? "#4C5879" : "#A9B2CC"),
-            accent, C(light ? "#FFFFFF" : "#120D26"), C(light ? "#146B58" : "#73E3C5")
+            ground, panel, C(light ? "#E7ECF8" : oled ? "#141824" : "#1D2233"),
+            C(light ? "#BCC9E0" : "#36405A"), C(light ? "#152038" : "#F3F5FF"), C(light ? "#495A75" : "#9EA7BF"),
+            accent, accentInk, C(light ? "#126459" : "#7CEAD1")
         ];
         if (SystemParameters.HighContrast)
             colors = [SystemColors.WindowColor, SystemColors.WindowColor, SystemColors.ControlColor,
@@ -324,6 +351,9 @@ public partial class MainWindow : Window
                 SystemColors.HighlightColor, SystemColors.HighlightTextColor, SystemColors.WindowTextColor];
         for (int i = 0; i < BrushNames.Length; i++)
             Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
+        UpdateStudioLayout();
+        if (!StudioMotionAvailable) StopStudioMotion();
+        ApplyStudioLanguage();
         RefreshEffects();
     }
 
@@ -375,7 +405,7 @@ public partial class MainWindow : Window
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
         if (monitors.Length == 0)
         {
-            MonitorDetails.Text = "Windows не сообщила об активных экранах.";
+            MonitorDetails.Text = TranslateStudio("Windows не сообщила об активных экранах.");
             return;
         }
         if (!monitors.Any(s => s.DeviceName == selectedMonitor)) selectedMonitor = monitors[0].DeviceName;
@@ -388,7 +418,7 @@ public partial class MainWindow : Window
             int number = i + 1;
             var bounds = monitor.Bounds;
             bool selected = monitor.DeviceName == selectedMonitor;
-            string label = $"Экран {number}" + (monitor.Primary ? " • основной" : "");
+            string label = TranslateStudio("Экран") + $" {number}" + (monitor.Primary ? TranslateStudio(" • основной") : "");
             var card = new Button
             {
                 Content = label, Tag = monitor.DeviceName, Margin = new Thickness(0, 0, 8, 8),

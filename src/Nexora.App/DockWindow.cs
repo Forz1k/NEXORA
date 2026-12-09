@@ -6,6 +6,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -19,10 +21,13 @@ internal sealed partial class DockWindow : Window
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0) };
     private readonly Func<string, bool> available;
     private readonly Func<string, bool> launch;
+    private readonly Func<bool>? allowsStudioMotion;
+    private Border? dockSurface;
 
     internal DockWindow(Func<string, bool>? available = null, Func<string, bool>? launch = null,
-        DockOrderStore? orderStore = null)
+        DockOrderStore? orderStore = null, Func<bool>? allowsStudioMotion = null)
     {
+        this.allowsStudioMotion = allowsStudioMotion;
         this.available = available ?? IsBuiltInAvailable;
         this.launch = launch ?? StartLocalApplication;
         Title = "Панель запуска NEXORA";
@@ -34,9 +39,20 @@ internal sealed partial class DockWindow : Window
         ShowActivated = false;
         ShowInTaskbar = false;
         Topmost = false;
-        SetResourceReference(BackgroundProperty, "Panel");
+        SetResourceReference(BackgroundProperty, "Ground");
+        SetResourceReference(ForegroundProperty, "Ink");
 
-        var shell = new StackPanel { Margin = new Thickness(16, 10, 16, 10) };
+        var shell = new StackPanel { Margin = new Thickness(12, 9, 12, 9) };
+        var crest = new TextBlock
+        {
+            Text = "NEXORA · ПАНЕЛЬ ЗАПУСКА", FontWeight = FontWeights.SemiBold,
+            FontSize = 10, Margin = new Thickness(1, 0, 0, 3)
+        };
+        crest.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        shell.Children.Add(crest);
+        search.SetResourceReference(Control.ForegroundProperty, "Ink");
+        search.SetResourceReference(Control.BackgroundProperty, "Ground");
+        search.SetResourceReference(Control.BorderBrushProperty, "Divider");
         var label = new Label { Content = "Поиск приложений", Target = search, Padding = new Thickness(0, 0, 0, 4) };
         label.SetResourceReference(ForegroundProperty, "Ink");
         shell.Children.Add(label);
@@ -46,7 +62,20 @@ internal sealed partial class DockWindow : Window
         System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
         shell.Children.Add(status);
         if (orderStore is not null) shell.Children.Add(CreateOrderEditor(orderStore));
-        Content = new ScrollViewer { Content = shell, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var content = new ScrollViewer
+        {
+            Content = shell, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        dockSurface = new Border
+        {
+            Child = content, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1),
+            Margin = new Thickness(7)
+        };
+        dockSurface.SetResourceReference(Border.BackgroundProperty, "Panel");
+        dockSurface.SetResourceReference(Border.BorderBrushProperty, "Divider");
+        Content = dockSurface;
+        ContentRendered += WelcomeDock;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) ClearDockEntrance(); };
 
         results.PreviewKeyDown += NavigateResults;
         search.TextChanged += (_, _) => RenderResults();
@@ -73,6 +102,56 @@ internal sealed partial class DockWindow : Window
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         System.Windows.Automation.AutomationProperties.SetHelpText(search, "Стрелка вниз — к результатам. Влево и вправо — выбор приложения. Ctrl+F — вернуться к поиску.");
         RenderResults();
+    }
+
+    private void WelcomeDock(object? sender, EventArgs e)
+    {
+        ContentRendered -= WelcomeDock;
+        if (dockSurface is not { } surface || !CanPlayDockMotion()) return;
+        var offset = new TranslateTransform();
+        surface.RenderTransform = offset;
+        offset.BeginAnimation(TranslateTransform.YProperty, EaseDock(6, 0, 180));
+        surface.BeginAnimation(OpacityProperty, EaseDock(0.82, 1, 165));
+    }
+
+    private bool CanPlayDockMotion() =>
+        IsVisible && allowsStudioMotion?.Invoke() == true && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+
+    private void ClearDockEntrance()
+    {
+        if (dockSurface is not { } surface) return;
+        surface.BeginAnimation(OpacityProperty, null);
+        surface.RenderTransform = Transform.Identity;
+    }
+
+    private static DoubleAnimation EaseDock(double from, double to, int milliseconds) =>
+        new(from, to, new Duration(TimeSpan.FromMilliseconds(milliseconds)))
+        {
+            FillBehavior = FillBehavior.Stop,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+
+    private void AddResultMotion(Button button)
+    {
+        if (allowsStudioMotion is null) return;
+        var scale = new ScaleTransform();
+        button.RenderTransformOrigin = new Point(0.5, 0.5);
+        button.RenderTransform = scale;
+
+        void Move(double target)
+        {
+            double from = scale.ScaleX;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            if (!CanPlayDockMotion() || !button.IsEnabled) { scale.ScaleX = scale.ScaleY = 1; return; }
+            scale.ScaleX = scale.ScaleY = target;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, EaseDock(from, target, 125));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, EaseDock(from, target, 125));
+        }
+
+        button.MouseEnter += (_, _) => Move(1.025);
+        button.MouseLeave += (_, _) => Move(1);
+        button.IsEnabledChanged += (_, _) => Move(1);
     }
 
     internal event EventHandler? ClosedWithEscape;
@@ -157,6 +236,7 @@ internal sealed partial class DockWindow : Window
                 if (e.IsRepeat && e.Key is Key.Enter or Key.Space) e.Handled = true;
             };
             button.Click += (_, _) => Launch(item.Id);
+            AddResultMotion(button);
             results.Children.Add(button);
         }
         status.Text = results.Children.Count == 0 ? "Совпадений нет." : "Панель не заменяет панель задач Windows.";
@@ -249,3 +329,4 @@ internal sealed partial class DockWindow : Window
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 }
+

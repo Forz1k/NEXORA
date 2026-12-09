@@ -41,7 +41,8 @@ public partial class MainWindow
         var host = new WindowInteropHelper(this).Handle;
         if (host == IntPtr.Zero) return;
         var screen = Forms.Screen.FromHandle(host);
-        var panel = new DockWindow(orderStore: new DockOrderStore(Path.Combine(store.DirectoryPath, "dock")));
+        var panel = new DockWindow(orderStore: new DockOrderStore(Path.Combine(store.DirectoryPath, "dock")),
+            allowsStudioMotion: () => StudioMotionAvailable);
         dock = panel;
         dockDisplay = screen.DeviceName;
         dockRecovery.Reset();
@@ -192,3 +193,4 @@ public partial class MainWindow
         finally { panel.Close(); }
     }
 }
+

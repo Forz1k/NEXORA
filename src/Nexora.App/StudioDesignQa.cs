@@ -1,0 +1,224 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private void CaptureStudioClient(string file)
+    {
+        UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(StudioRoot);
+        var image = new RenderTargetBitmap(
+            (int)Math.Ceiling(StudioRoot.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(StudioRoot.ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        image.Render(StudioRoot);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var output = new FileStream(file, FileMode.CreateNew);
+        encoder.Save(output);
+    }
+
+    private void VerifyStudioEveryModule(string directory)
+    {
+        foreach (var route in new (RadioButton Nav, FrameworkElement Page, string Name)[]
+        {
+            (WallpaperNav, WallpaperPage, "wallpapers"), (WidgetsNav, WidgetsPage, "widgets"),
+            (EffectsNav, EffectsPage, "effects"), (LooksNav, LooksPage, "appearance"),
+            (ModesNav, ModesPage, "profiles"), (RgbNav, RgbPage, "rgb"),
+            (WorkshopNav, WorkshopPage, "workshop"), (CustomizerNav, CustomizerPage, "dock"),
+            (SettingsNav, SettingsPage, "settings"), (DiagnosticsNav, DiagnosticsPage, "diagnostics")
+        })
+        {
+            route.Nav.IsChecked = true;
+            UpdateLayout();
+            if (!route.Page.IsVisible || string.IsNullOrWhiteSpace(PageTitle.Text))
+                throw new InvalidOperationException($"Installed Studio route {route.Name} did not open.");
+            CaptureStudioClient(Path.Combine(directory, "studio-page-" + route.Name + ".png"));
+        }
+    }
+
+    private async Task RecordStudioMotionFramesAsync(string directory, Nexora.Core.Preferences starting)
+    {
+        if (SystemParameters.HighContrast) return;
+        var folder = Path.Combine(directory, "studio-motion-frames");
+        Directory.CreateDirectory(folder);
+        var timeline = new List<string>();
+        var timer = Stopwatch.StartNew();
+        int frame = 0;
+        var targets = new[] { HomeNav, EffectsNav, WallpaperNav, HomeNav };
+        try
+        {
+            Change(starting with { ReduceMotion = false });
+            foreach (var target in targets)
+            {
+                target.IsChecked = true;
+                for (int i = 0; i < 7; i++)
+                {
+                    await Task.Delay(i == 0 ? 22 : 35);
+                    string name = $"c-{frame++:D2}.png";
+                    var pixels = new RenderTargetBitmap(720,
+                        (int)Math.Ceiling(StudioRoot.ActualHeight * 720 / StudioRoot.ActualWidth),
+                        96 * 720 / StudioRoot.ActualWidth, 96 * 720 / StudioRoot.ActualWidth, PixelFormats.Pbgra32);
+                    pixels.Render(StudioRoot);
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(pixels));
+                    long elapsed = timer.ElapsedMilliseconds;
+                    using (var stream = new FileStream(Path.Combine(folder, name), FileMode.CreateNew)) encoder.Save(stream);
+                    timeline.Add(name + "\t" + elapsed.ToString(CultureInfo.InvariantCulture));
+                }
+                await Task.Delay(440);
+            }
+            File.WriteAllLines(Path.Combine(folder, "timing.tsv"), timeline);
+        }
+        finally { Change(starting); StopStudioMotion(); }
+    }
+
+    internal async Task VerifyStudioDesignAsync(string directory)
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+            Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows")
+            throw new InvalidOperationException("Studio UI QA is hosted only.");
+
+        var starting = prefs;
+        double originalWidth = Width;
+        double originalHeight = Height;
+        try
+        {
+            studioMotionQa = true;
+            HomeNav.IsChecked = true;
+            Width = Math.Min(1040, SystemParameters.WorkArea.Width);
+            UpdateLayout();
+            VerifyStudioFrame(wide: ActualWidth >= 790 && !SystemParameters.HighContrast);
+            var accent = ((SolidColorBrush)ResourceBrush("Accent")).Color;
+            var panel = ((SolidColorBrush)ResourceBrush("Panel")).Color;
+            if (!SystemParameters.HighContrast && StudioContrast(accent, panel) < 4.5)
+                throw new InvalidOperationException("The selected accent does not contrast with Studio panels.");
+            CaptureStudioClient(Path.Combine(directory, "studio-dark.png"));
+
+            Change(starting with { Theme = "Light", ReduceMotion = true });
+            CaptureStudioClient(Path.Combine(directory, "studio-light.png"));
+
+            // Match the editable Light compact board in client DIPs, excluding window chrome.
+            Width = 900 + ActualWidth - StudioRoot.ActualWidth;
+            Height = 690 + ActualHeight - StudioRoot.ActualHeight;
+            StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+            VerifyIconNavigation();
+            CaptureStudioClient(Path.Combine(directory, "studio-icons.png"));
+            CustomizerNav.IsChecked = true;
+            UpdateLayout();
+            if (!CustomizerPage.IsVisible || !StudioIconsOnly)
+                throw new InvalidOperationException("The compact Dock route did not open.");
+            HomeNav.IsChecked = true;
+
+            Width = Math.Min(610, SystemParameters.WorkArea.Width);
+            Height = Math.Min(515, SystemParameters.WorkArea.Height);
+            UpdateLayout();
+            VerifyIconNavigation();
+            StudioNavScroll.ScrollToEnd();
+            await Task.Delay(70);
+            UpdateLayout();
+            var lastIcon = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (lastIcon.Y < -1 || lastIcon.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 1)
+                throw new InvalidOperationException("Diagnostics is clipped in the short icon rail.");
+            CaptureStudioClient(Path.Combine(directory, "studio-icons-short.png"));
+            StudioNavScroll.ScrollToTop();
+            StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+            if (StudioIconsOnly || !StudioWordmark.IsVisible)
+                throw new InvalidOperationException("Expanded Studio navigation was not restored.");
+            VerifyStudioFrame(wide: false);
+            if (StudioHeroTitle.ActualHeight > 120 || PageScroll.ViewportWidth <= 0 ||
+                PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1)
+                throw new InvalidOperationException("The compact Studio clipped horizontally.");
+            CaptureStudioClient(Path.Combine(directory, "studio-compact.png"));
+            StudioNavScroll.ScrollToEnd();
+            await Task.Delay(70);
+            UpdateLayout();
+            var diagnosticPosition = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (StudioNavScroll.ScrollableHeight <= 0 || diagnosticPosition.Y < 0 ||
+                diagnosticPosition.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 2)
+                throw new InvalidOperationException("The last navigation item cannot be reached in the compact viewport.");
+            StudioNavScroll.ScrollToTop();
+
+            Width = originalWidth;
+            Height = originalHeight;
+            UpdateLayout();
+            Change(starting with { ReduceMotion = false });
+            StudioEffectsShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!EffectsPage.IsVisible || EffectRunning)
+                throw new InvalidOperationException("The Studio shortcut did not navigate, or started an effect.");
+            if (!SystemParameters.HighContrast && (studioMovingPage != EffectsPage || studioPageOffset is null))
+                throw new InvalidOperationException("The installed page transition did not run.");
+            HomeNav.IsChecked = true;
+            if (!SystemParameters.HighContrast && studioMovingPage != OverviewPage)
+                throw new InvalidOperationException("Rapid navigation did not cancel the old animation.");
+            await Task.Delay(65);
+            CaptureStudioClient(Path.Combine(directory, "studio-transition.png"));
+            await Task.Delay(520);
+            if (studioMovingPage is not null || OverviewPage.Opacity != 1 || PageTitle.Opacity != 1)
+                throw new InvalidOperationException("Studio animations did not return to a stable state.");
+
+            Change(starting with { ReduceMotion = true });
+            WallpaperShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!WallpaperPage.IsVisible || WallpaperPage.Opacity != 1 || studioMovingPage is not null)
+                throw new InvalidOperationException("Reduced motion did not take immediate effect.");
+            VerifyStudioEveryModule(directory);
+            await RecordStudioMotionFramesAsync(directory, starting);
+        }
+        finally
+        {
+            studioMotionQa = false;
+            StopStudioMotion();
+            Width = originalWidth;
+            Height = originalHeight;
+            Change(starting);
+            HomeNav.IsChecked = true;
+        }
+
+        void VerifyIconNavigation()
+        {
+            if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth - 62) > 1 || StudioWordmark.IsVisible)
+                throw new InvalidOperationException("Studio did not switch to the 62 DIP icon rail.");
+            foreach (var command in studioCommands)
+            {
+                var route = command.Route;
+                if (route.Template.FindName("ShellGlyph", route) is not TextBlock glyph ||
+                    !glyph.IsVisible || string.IsNullOrWhiteSpace(route.ToolTip?.ToString()) ||
+                    route.Template.FindName("ShellNavLabel", route) is not TextBlock label || label.IsVisible)
+                    throw new InvalidOperationException("Compact navigation lost its glyph or tooltip.");
+                var center = glyph.TranslatePoint(new Point(glyph.ActualWidth / 2, 0), route);
+                if (glyph.ActualWidth < 16 || Math.Abs(center.X - route.ActualWidth / 2) > 1)
+                    throw new InvalidOperationException($"Misaligned Studio icon for {command.Label}.");
+            }
+        }
+
+        void VerifyStudioFrame(bool wide)
+        {
+            if (!OverviewPage.IsVisible || !StudioHero.IsVisible ||
+                !(RuntimeCheckFrame(StudioEffectsShortcut) && RuntimeCheckFrame(WallpaperShortcut)) ||
+                (StudioArt.Visibility == Visibility.Visible) != wide)
+                throw new InvalidOperationException("The Studio hero, responsive artwork, or shortcuts were not laid out.");
+        }
+
+        bool RuntimeCheckFrame(FrameworkElement child)
+        {
+            if (child.ActualWidth <= 10 || child.ActualHeight <= 10) return false;
+            var point = child.TranslatePoint(new Point(), StudioHero);
+            return point.X >= 0 && point.Y >= 0 &&
+                point.X + child.ActualWidth <= StudioHero.ActualWidth + 1 &&
+                point.Y + child.ActualHeight <= StudioHero.ActualHeight + 1;
+        }
+    }
+}

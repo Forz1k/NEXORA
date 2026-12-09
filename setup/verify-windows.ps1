@@ -188,6 +188,34 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' rgb_hosted_readonly_verified$')) {
                     throw 'No installed read-only RGB loopback proof.'
                 }
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
+                    throw 'No installed studio layout and motion proof.'
+                }
+                foreach ($image in @('studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
+                    $frame = Join-Path $localFixture $image
+                    if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
+                        throw "No installed Studio screenshot: $image."
+                    }
+                    Copy-Item -LiteralPath $frame -Destination $logs
+                }
+                foreach ($name in @('wallpapers','widgets','effects','appearance','profiles','rgb','workshop','dock','settings','diagnostics')) {
+                    $frame = Join-Path $localFixture ('studio-page-' + $name + '.png')
+                    if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
+                        throw "No installed Studio module screenshot: $name."
+                    }
+                    Copy-Item -LiteralPath $frame -Destination $logs
+                }
+                $studioFrames = Join-Path $localFixture 'studio-motion-frames'
+                if (Test-Path -LiteralPath $studioFrames -PathType Container) {
+                    $frameCount = @(Get-ChildItem -LiteralPath $studioFrames -File -Filter 'c-*.png').Count
+                    if ($frameCount -ne 28 -or !(Test-Path -LiteralPath (Join-Path $studioFrames 'timing.tsv') -PathType Leaf)) {
+                        throw 'Installed Studio motion sequence incomplete.'
+                    }
+                    $savedFrames = Join-Path $logs 'studio-motion-frames'
+                    New-Item -ItemType Directory -Path $savedFrames | Out-Null
+                    Get-ChildItem -LiteralPath $studioFrames -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $savedFrames }
+                }
+                Write-Host 'Installed Studio design verified: dark, light, compact, navigation and reduced motion.'
                 Write-Host 'Installed local profile preview, apply, undo, conflict protection and offline Workshop passed.'
                 Write-Host 'Installed RGB inventory used only approved read commands, then cancelled its request when leaving.'
             } finally {

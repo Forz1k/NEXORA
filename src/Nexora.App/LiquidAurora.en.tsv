@@ -1,0 +1,423 @@
+РАБОЧЕЕ ПРОСТРАНСТВО	Workspace
+Обзор	Overview
+Оформление	Appearance
+Обои	Wallpapers
+Виджеты	Widgets
+Эффекты	Effects
+Режимы	Modes
+Подсветка	Lighting
+Панель запуска	Launch panel
+Диагностика	Diagnostics
+ЧАСТНЫЙ КАНДИДАТ	PRIVATE PREVIEW
+Версия этой сборки	Build version
+ПЕРСОНАЛИЗАЦИЯ WINDOWS	WINDOWS PERSONALIZATION
+Рабочий стол	Desktop
+Схема экранов	Display layout
+Текущее расположение экранов. Цвета на схеме показывают акцент NEXORA, а не содержимое рабочего стола.	Your current display arrangement. Diagram colors show the NEXORA accent, not your desktop contents.
+Быстрые действия	Quick actions
+Открой обои, виджеты, эффекты или настройки через боковое меню.	Open wallpapers, widgets, effects, or settings from the sidebar.
+Настроить оформление	Customize appearance
+Обновить экраны	Refresh displays
+Библиотека обоев	Wallpaper library
+Тема приложения	App theme
+Изменения видны сразу и действуют только на NEXORA.	Changes appear immediately and apply only to NEXORA.
+Как в Windows	Follow Windows
+Тёмная	Dark
+Светлая	Light
+Акцент	Accent
+Фиолетовый	Purple
+Мятный	Mint
+Голубой	Blue
+Персиковый	Peach
+Уменьшить движение	Reduce motion
+Поведение	Behavior
+Запускать NEXORA в трее при входе в Windows	Start NEXORA in the tray when signing in to Windows
+К обзору	Back to overview
+Добавить PNG	Add PNG
+Убрать копию	Remove copy
+Мои изображения	My images
+Поиск по названию	Search by name
+Очистить	Clear
+Очистить поиск обоев	Clear wallpaper search
+Поиск обоев по названию	Search wallpapers by name
+Локальные изображения PNG	Local PNG images
+Назад	Previous
+Предыдущее изображение в предпросмотре	Previous image in preview
+Дальше	Next
+Следующее изображение в предпросмотре	Next image in preview
+Предпросмотр	Preview
+Экран для предпросмотра	Preview display
+Способ размещения	Fit mode
+Вписать целиком	Fit entire image
+Заполнить с обрезкой	Fill and crop
+Предпросмотр выбранного изображения	Selected image preview
+Предпросмотр не меняет обои Windows. Копии изображений остаются на этом компьютере.	Previews do not change your Windows wallpaper. Image copies stay on this computer.
+План для экранов	Display plan
+Запомнить для экрана	Assign to display
+Убрать назначение	Remove assignment
+Очистить отключённые	Clear disconnected displays
+Применить план · эксперимент	Apply plan · experimental
+Вернуть обои экранов	Restore display wallpapers
+Вернуть снимок выбранного экрана	Restore selected display snapshot
+Когда показывать анимацию	When to play animation
+Ограничить время предпросмотра	Schedule preview playback
+Начало, часы и минуты	Start time, hours and minutes
+Конец, часы и минуты	End time, hours and minutes
+Сохранить часы	Save schedule
+Анимация на паузе, когда NEXORA не на переднем плане. Автозапуска нет.	Animation pauses when NEXORA is not in the foreground. It does not start automatically.
+Предпросмотр GIF	GIF preview
+Открой локальный GIF. Он не добавляется в библиотеку и не меняет обои.	Open a local GIF. It is not added to your library and does not change your wallpaper.
+Лимит кадров/с	Frame rate cap
+Лимит кадров в секунду для GIF	GIF frame rate cap
+Открыть GIF	Open GIF
+Воспроизвести	Play
+Пауза	Pause
+Предпросмотр MP4 · эксперимент	MP4 preview · experimental
+Локальный H.264 без звуковой дорожки: до 60 секунд, 1080p и 30 кадров/с.	Local H.264 with no audio: up to 60 seconds, 1080p, and 30 fps.
+Открыть MP4	Open MP4
+Предпросмотр MP4	MP4 preview
+Применение в Windows · эксперимент	Apply to Windows · experimental
+Применить изображение	Apply image
+Вернуть прежние обои	Restore previous wallpaper
+Восстановить снимок вручную	Restore snapshot manually
+Открыть часы отдельно	Open floating clock
+Угол экрана	Screen corner
+Угол экрана для отдельного окна часов	Screen corner for the floating clock
+Справа сверху	Top right
+Слева сверху	Top left
+Справа снизу	Bottom right
+Слева снизу	Bottom left
+Изменить раскладку	Edit layout
+Потяни за ручку перемещения или размера. С клавиатуры выбери ручку клавишей Tab и используй стрелки.	Drag a move or resize handle. With the keyboard, use Tab to select a handle and the arrow keys to adjust it.
+Исходная	Default
+В две колонки	Two columns
+Отменить шаблон	Undo template
+Оформление:	Card style:
+Обычное	Standard
+Контурное	Outlined
+Минимальное	Minimal
+Переместить	Move
+Часы — переместить	Clock — move
+Изменить размер	Resize
+Часы — изменить размер	Clock — resize
+Часы	Clock
+Память — переместить	Memory — move
+Память — изменить размер	Memory — resize
+Система	System
+Загрузка процессора	CPU usage
+Оперативная память	Memory
+Доступно на системном диске	Free space on system drive
+Питание	Power
+Таймер — переместить	Timer — move
+Таймер — изменить размер	Timer — resize
+Таймер	Timer
+Готов к запуску	Ready to start
+1 мин	1 min
+5 мин	5 min
+10 мин	10 min
+25 мин	25 min
+Старт	Start
+Сброс	Reset
+Без звука. Отсчёт сбрасывается при выходе из NEXORA.	Silent. The countdown resets when you exit NEXORA.
+Заметка — переместить	Note — move
+Заметка — изменить размер	Note — resize
+Локальная заметка	Local note
+Сохраняется только на этом компьютере. На рабочем столе не отображается.	Saved only on this computer. Not shown on the desktop.
+Показать текст	Show text
+Текст заметки скрыт.	Note text is hidden.
+Текст локальной заметки	Local note text
+Сохранить заметку	Save note
+Календарь — переместить	Calendar — move
+Календарь — изменить размер	Calendar — resize
+Календарь	Calendar
+Локальный календарь	Local calendar
+Сегодня	Today
+Перейти к сегодняшней дате	Go to today
+Атмосферные сцены	Ambient scenes
+Выбери цветовую сцену и включи движение, если хочешь.	Choose a color scene and turn on motion if you like.
+Образец градиента	Gradient sample
+Цветовая сцена	Color scene
+Сумерки	Twilight
+Лагуна	Lagoon
+Тёплый свет	Warm light
+Зимняя ночь	Winter night
+Новогодняя гирлянда	Holiday lights
+Дождь за стеклом	Rain on glass
+Запустить анимацию	Start animation
+Плавность	Smoothness
+Плавность анимации	Animation smoothness
+Экономия · 15 обновл./с	Economy · 15 updates/s
+Баланс · 20 обновл./с	Balanced · 20 updates/s
+Плавно · 30 обновл./с	Smooth · 30 updates/s
+Сцена по местному времени	Scene by local time
+Ночь: снег · Утро: лагуна · День: тёплый свет · Вечер: сумерки. Не запускает анимацию.	Night: snow · Morning: lagoon · Day: warm light · Evening: twilight. Does not start animation.
+Сцена меняется только внутри открытого предпросмотра; анимация запускается отдельно.	The scene changes only in the open preview. Start animation separately.
+Реакция на курсор внутри сцены	React to cursor within the scene
+Силуэты и лампочки остаются неподвижными; реагируют свет и частицы.	Shapes and bulbs stay still; light and particles follow the cursor.
+Светящийся шлейф курсора	Glowing cursor trail
+Только внутри запущенной сцены. Координаты не записываются.	Only in an active scene. Cursor coordinates are not recorded.
+Свечение в такт звуку	Audio-reactive glow
+Только уровень звука на основном выходе Windows. Без микрофона и записи.	Reads only the audio level from the default Windows output. No microphone or recording.
+Работает только в запущенной сцене. Если звук недоступен, свечение выключено.	Works only in an active scene. If audio is unavailable, the glow stays off.
+Профили оформления	Appearance profiles
+Выбор показывает предпросмотр. Кнопка меняет только настройки NEXORA, не Windows.	Select a profile to preview it. Applying it changes only NEXORA settings, not Windows.
+Профиль оформления	Appearance profile
+Игра	Gaming
+Работа	Work
+Стрим	Streaming
+Ночь	Night
+Музыка	Music
+Из файла	From file
+Применить профиль	Apply profile
+Отменить последнее применение	Undo last application
+Открыть профиль…	Open profile…
+Сохранить в файл…	Save to file…
+Какое правило сработает?	Which rule takes effect?
+Это примеры условий, а не наблюдение за твоим компьютером.	These are example conditions. NEXORA is not monitoring your computer.
+Полноэкранное приложение	Full-screen app
+Работа от батареи	On battery power
+Пример времени	Sample time
+Условное местное время	Simulated local time
+Предпросмотр палитры	Palette preview
+Условные зоны, не реальные устройства. Ничего не применяется.	Simulated zones, not real devices. No changes are applied.
+RGB-профиль	RGB profile
+Северное сияние	Aurora
+Мороз	Frost
+Закат	Sunset
+Тёплый фокус	Warm focus
+Без света	Lights off
+Условная группа RGB	Simulated RGB group
+Все зоны	All zones
+Периферия	Peripherals
+Корпус	PC case
+Яркость	Brightness
+Яркость предпросмотра	Preview brightness
+Клавиатура	Keyboard
+Мышь	Mouse
+Локальный OpenRGB	Local OpenRGB
+Проверка показывает количество и имена контроллеров. Цвета, режимы и профили не меняются.	Shows the number and names of controllers. Colors, modes, and profiles are not changed.
+Проверить локальный OpenRGB	Check local OpenRGB
+Не проверено. Подключение только по кнопке.	Not checked. Connect only when requested.
+RGB-контроллеры	RGB controllers
+Примеры Workshop	Workshop samples
+Локальная витрина. Здесь нет загрузок, установки или публикации.	Local showcase. No downloads, installs, or publishing.
+Поиск по названию или описанию	Search by name or description
+Поиск в примерах Workshop	Search Workshop samples
+Категория Workshop	Workshop category
+Все категории	All categories
+Для моей версии	For my version
+Отдельная панель запуска	Separate launch panel
+Открывай штатные приложения Windows через поиск или кнопки. Панель появляется на этом же экране и не заменяет панель задач.	Open built-in Windows apps from search or buttons. The panel appears on this display and does not replace the taskbar.
+Открыть панель запуска	Open launch panel
+Стрелка вниз откроет панель и перенесёт фокус в поиск.	Press Down to open the panel and focus the search field.
+Параметры оформления Windows	Windows appearance settings
+Кнопки открывают штатные разделы. NEXORA не меняет эти настройки за тебя.	These buttons open Windows Settings. NEXORA does not change those settings for you.
+Изменения Explorer, прозрачность, размытие, плавающая панель задач и замена меню «Пуск» в этой сборке недоступны.	Explorer changes, transparency, blur, a floating taskbar, and Start menu replacement are unavailable in this build.
+Ресурсы процесса	Process resources
+Снимок памяти процесса и накопленное время CPU. Это не измерение нагрузки в простое.	Snapshot of process memory and cumulative CPU time. This does not measure idle CPU usage.
+Обновить показания	Refresh readings
+Локальный журнал	Local log
+Журнал хранится только на этом компьютере. NEXORA не отправляет его в интернет.	The log stays on this computer. NEXORA does not send it over the internet.
+Открыть папку данных	Open data folder
+В безопасном режиме настройки не записываются, автозапуск не изменяется.	Safe mode does not save settings or change startup behavior.
+Безопасный режим. Изменения оформления действуют только до закрытия.	Safe mode. Appearance changes last only until you close the app.
+Использована последняя исправная копия настроек.	Restored settings from the last working backup.
+Настройки повреждены. Используются значения по умолчанию.	Settings are damaged. Defaults are being used.
+Сохранение недоступно. Исходные настройки не будут перезаписаны.	Saving is unavailable. Your original settings will not be overwritten.
+Экраны, локальные модули и быстрые действия.	Displays, local modules, and quick actions.
+Выбери тему и акцент NEXORA.	Choose your NEXORA theme and accent.
+Локальная библиотека и предпросмотр без смены рабочего стола.	A local library and preview that leave your desktop unchanged.
+Локальные виджеты и отдельное окно часов.	Local widgets and a floating clock.
+Локальный предпросмотр. Рабочий стол не меняется.	Local preview. Your desktop stays unchanged.
+Офлайн-предпросмотр профилей и правил.	Offline profile and rule previews.
+Предпросмотр палитр и проверка локальных контроллеров.	Preview palettes and check local controllers.
+Встроенные примеры без подключения к сети.	Built-in samples, available offline.
+Отдельный Dock без изменения панели задач Windows.	A separate dock that does not change the Windows taskbar.
+Состояние и локальные данные приложения.	App status and local data.
+Не удалось открыть папку данных.	Could not open the data folder.
+Текущий акцент: 	Current accent: 
+Не удалось сохранить настройки. Изменения действуют до закрытия приложения.	Could not save settings. Changes last only until you close the app.
+Другая установка уже зарегистрировала автозапуск. Её запись не будет изменена.	Another installation already registered for startup. Its entry will not be changed.
+NEXORA управляет только своей записью. Windows может отдельно отключить её в настройках автозагрузки.	NEXORA manages only its own startup entry. Windows can also disable it in Startup settings.
+Не удалось прочитать параметры автозагрузки Windows.	Could not read Windows startup settings.
+Запись автозагрузки не изменена.	The startup entry was not changed.
+Windows не сообщила об активных экранах.	Windows did not report any active displays.
+Экран {number}	Display {number}
+ • основной	 • primary
+{label} · {bounds.Width} × {bounds.Height} · позиция {bounds.X}, {bounds.Y}	{label} · {bounds.Width} × {bounds.Height} · position {bounds.X}, {bounds.Y}
+Рабочий набор: {process.WorkingSet64 / (1024d * 1024):F1} МБ · CPU с запуска: {process.TotalProcessorTime.TotalSeconds:F2} с	Working set: {process.WorkingSet64 / (1024d * 1024):F1} MB · CPU time since launch: {process.TotalProcessorTime.TotalSeconds:F2} s
+Недоступно в безопасном режиме	Unavailable in safe mode
+Локальная заметка недоступна в режиме без записи.	The local note is unavailable in read-only mode.
+Не удалось открыть заметку. Исходный файл не изменён.	Could not open the note. The original file was not changed.
+Заметка сохранена на этом компьютере.	Note saved on this computer.
+Файл изменился. Скопируй несохранённый текст и открой NEXORA заново.	The file changed. Copy your unsaved text, then reopen NEXORA.
+Не удалось записать изменения. Текст остался в поле ввода.	Could not save the changes. Your text is still in the editor.
+Шаблон применён. Текст заметки не изменён.	Template applied. Note text was not changed.
+Предыдущая раскладка возвращена.	Previous layout restored.
+Место занято или выходит за границы сетки.	That space is occupied or outside the grid.
+Сохранено. Столбец {tile.Column + 1}, строка {tile.Row + 1}, размер {tile.Width} × {tile.Height}.	Saved. Column {tile.Column + 1}, row {tile.Row + 1}, size {tile.Width} × {tile.Height}.
+Совпадений нет.	No matches.
+Найдено: {matches.Length} из {cachedWallpaperEntries.Length}.	Showing {matches.Length} of {cachedWallpaperEntries.Length}.
+Библиотека пока пуста.	Your library is empty.
+Изображений: {cachedWallpaperEntries.Length}	Images: {cachedWallpaperEntries.Length}
+Не удалось открыть локальную библиотеку.	Could not open the local library.
+Добавить изображения PNG	Add PNG images
+Изображения PNG (*.png)|*.png	PNG images (*.png)|*.png
+Выбери не больше {MaxPngsPerImport} PNG за один раз. Библиотека не изменена.	Select at most {MaxPngsPerImport} PNG files at a time. Your library was not changed.
+Проверка изображений…	Checking images…
+Не удалось добавить PNG. Проверь файлы и свободное место в библиотеке.	Could not add the PNG images. Check the files and available storage.
+Добавлено: {result.Added} · Уже в библиотеке: {result.Duplicates} · Не добавлено: {result.Rejected}.	Added: {result.Added} · Already in library: {result.Duplicates} · Not added: {result.Rejected}.
+Не удалось добавить PNG. Проверь файл и свободное место в библиотеке.	Could not add the PNG. Check the file and available storage.
+Эту копию не удалось прочитать. Можно убрать её из библиотеки.	Could not read this copy. You can remove it from the library.
+Убрать копию из NEXORA? Исходный файл останется на месте.	Remove this copy from NEXORA? The original file will stay in place.
+Не удалось убрать копию.	Could not remove the copy.
+Как в исходном PNG	Original PNG size
+Все экраны · {area.Right - area.Left} × {area.Bottom - area.Top} · макет	All displays · {area.Right - area.Left} × {area.Bottom - area.Top} · layout
+Размеры экранов Windows недоступны.	Windows display dimensions are unavailable.
+Windows обновляет список экранов. Пока доступен исходный предпросмотр.	Windows is updating the display list. You can still preview the original image.
+Не удалось получить размеры экранов. Исходный предпросмотр доступен.	Could not read display dimensions. You can still preview the original image.
+Сохранённое состояние не читается. Применение и удаление копий заблокированы.	The saved state could not be read. Applying wallpapers and removing copies are blocked.
+Сохранена копия для возврата. Сначала верни прежние обои.	A restore copy was saved. Restore the previous wallpaper first.
+Доступно только для одного локального экрана со статичными обоями. Способ размещения Windows не изменится.	Available only for one local display with a static wallpaper. The Windows fit mode will not change.
+Windows не предоставляет статичные обои, которые можно безопасно вернуть.	Windows did not provide a static wallpaper that can be restored safely.
+Установить «{entry.Title}» как обои Windows? Предыдущие обои будут сохранены для возврата.	Set “{entry.Title}” as your Windows wallpaper? The previous wallpaper will be saved for restore.
+Сменить обои Windows	Change Windows wallpaper
+Обои изменились. Прежние можно вернуть.	Wallpaper changed. You can restore the previous wallpaper.
+Эти обои уже установлены.	This wallpaper is already set.
+Обои или экран изменились. Ничего не применено.	The wallpaper or display changed. Nothing was applied.
+Этот режим Windows пока нельзя безопасно изменить.	This Windows mode cannot be changed safely yet.
+Windows не подтвердила смену. Проверь фон; копия для возврата сохранена.	Windows did not confirm the change. Check the background; the restore copy is still available.
+Не удалось подтвердить смену обоев. Если доступен возврат, сохранилась резервная копия.	Could not confirm the wallpaper change. The backup was retained if restore was available.
+Вернуть прежние обои Windows?	Restore the previous Windows wallpaper?
+Возврат обоев	Restore wallpaper
+Прежние обои возвращены.	Previous wallpaper restored.
+Фон изменили вне NEXORA; программа не будет его перезаписывать.	The background was changed outside NEXORA. It will not be overwritten.
+Экран или текущее состояние Windows не позволяет вернуть обои сейчас.	The display or current Windows state does not allow restoring the wallpaper right now.
+Windows не подтвердила возврат. Резервная копия сохранена.	Windows did not confirm the restore. The backup was retained.
+Не удалось вернуть обои. Если резервная копия осталась, она не изменялась.	Could not restore the wallpaper. Any remaining backup was not changed.
+Не удалось подтвердить текущий фон на том же экране.	Could not verify the current background on the same display.
+Windows показывает другой фон. Заменить его сохранённым снимком NEXORA?	Windows shows a different background. Replace it with the saved NEXORA snapshot?
+Явное восстановление обоев	Explicit wallpaper restore
+Снимок обоев восстановлен.	Wallpaper snapshot restored.
+Фон снова изменился; ничего не перезаписано.	The background changed again. Nothing was overwritten.
+Windows не подтвердила восстановление. Снимок остаётся доступен.	Windows did not confirm the restore. The snapshot is still available.
+Не удалось восстановить снимок. Файл отката не удалён.	Could not restore the snapshot. The rollback file was not deleted.
+несуществующее название	nonexistent name
+Найдено:	Found:
+Портретный экран для теста	Portrait test display
+Тестовый экран 2	Test display 2
+Тестовый макет	Test layout
+Остановить	Stop
+До {SceneQuality.UpdateLimit} обновлений/с. Движение только в этом окне.	Up to {SceneQuality.UpdateLimit} updates/s. Motion only in this window.
+Анимация недоступна в режиме без записи.	Animation is unavailable in read-only mode.
+Предпросмотр остановлен: окно неактивно.	Preview stopped: the window is inactive.
+Статичный вид: движение ограничено настройками Windows или NEXORA.	Static view: motion is restricted by Windows or NEXORA settings.
+Предпросмотр остановлен. Сам не запустится.	Preview stopped. It will not start automatically.
+Аквамарин · блики воды и лёгкая дымка	Aquamarine · reflections and a light mist
+Медь · тёплое свечение и искры	Copper · warm glow and sparks
+Лунный свет · тихий снег над елями	Moonlight · quiet snow above the firs
+Золото и зелень · гирлянда мягко светится	Gold and green · softly glowing string lights
+Ночной дождь · фонари и круги на воде	Night rain · streetlights and ripples
+Индиго · розовый отблеск и звёздная пыль	Indigo · pink reflections and stardust
+Проверка отключена в защищённом режиме.	The check is disabled in protected mode.
+Проверяю локальный OpenRGB…	Checking local OpenRGB…
+Локальный OpenRGB не ответил вовремя. Подсветку не меняли.	Local OpenRGB did not respond in time. Lighting was not changed.
+Локальный сервис ответил в неожиданном формате. Подсветку не меняли.	The local service sent an unexpected reply. Lighting was not changed.
+Проверка остановлена.	Check stopped.
+Локальный OpenRGB недоступен. Если он установлен, запусти его SDK-сервер вручную.	Local OpenRGB is unavailable. If it is installed, start its SDK server manually.
+Контроллеров в SDK: {result.ControllerCount}.	SDK controllers: {result.ControllerCount}.
+ Версия SDK не подтверждена; доступно только количество.	 SDK version not verified; only the count is available.
+ {count} Протокол SDK: {result.ServerProtocol}.	 {count} SDK protocol: {result.ServerProtocol}.
+ Список имён недоступен.	 Controller names are unavailable.
+ Показано: {result.Summaries.Count}.	 Shown: {result.Summaries.Count}.
+нет	no
+Нет активного правила	No active rule
+Полноэкранный режим · приоритет 90	Full-screen mode · priority 90
+Ночной интервал 22:00–06:00 · приоритет 50	Night interval 22:00–06:00 · priority 50
+Работа от батареи · приоритет 20	On battery power · priority 20
+Ни одно из выбранных условий не сработало.	None of the selected conditions matched.
+Профили NEXORA (*.json)|*.json	NEXORA profiles (*.json)|*.json
+Открыть профиль в предпросмотре	Open profile in preview
+Не удалось открыть профиль. Нужен локальный JSON NEXORA до 4 КБ.	Could not open the profile. Choose a local NEXORA JSON file of up to 4 KB.
+Профиль открыт в предпросмотре. Настройки не изменены.	Profile opened in preview. Your settings were not changed.
+Сохранить новый файл профиля	Save a new profile file
+Новый файл профиля сохранён.	New profile file saved.
+Файл не сохранён. Выбери новое имя в локальной папке.	File not saved. Choose a new name in a local folder.
+Предыдущие настройки NEXORA восстановлены.	Previous NEXORA settings restored.
+Профиль применён в NEXORA. Можно отменить это изменение.	Profile applied to NEXORA. You can undo this change.
+Этот профиль уже применён.	This profile is already applied.
+Настройки изменились. Ничего не перезаписано.	Settings changed. Nothing was overwritten.
+Не удалось сохранить настройки. Ничего не изменилось в окне.	Could not save the settings. Nothing changed in the window.
+Тест импорта	Import test
+Подходит для этой версии · пример	Compatible with this version · sample
+Требуется NEXORA {x.Sample.MinimumApp}	Requires NEXORA {x.Sample.MinimumApp}
+Ничего не найдено.	Nothing found.
+Найдено примеров: {entries.Count}	Samples found: {entries.Count}
+МОРОЗ	FROST
+СТУДИЯ	STUDIO
+ИНСТРУМЕНТЫ	TOOLS
+ПРЕДРЕЛИЗ	PREVIEW BUILD
+ТВОЯ СТУДИЯ	YOUR STUDIO
+Твой стиль на экране	Make your desktop yours
+Сделай рабочий стол своим	Make your desktop yours
+Обои, виджеты и эффекты. Всё можно сначала увидеть в предпросмотре.	Wallpapers, widgets, and effects. Preview everything before applying it.
+Открыть эффекты	Open effects
+Открыть библиотеку обоев	Open the wallpaper library
+Мои экраны	My displays
+Расположение мониторов в Windows. Схема не показывает содержимое рабочего стола.	Your Windows display arrangement. The diagram does not show your desktop contents.
+Твоя персонализация Windows в одном месте.	All your Windows personalization in one place.
+РАБОЧЕЕ ПОЛЕ	WORKSPACE
+Раскладка виджетов	Widget layout
+Редактируй расположение карточек здесь. Часы можно открыть отдельным окном.	Arrange your cards here. You can also open the clock in a separate window.
+Потяни ручку перемещения или размера. Клавиатура: Tab для выбора ручки, стрелки для изменения.	Drag a move or resize handle. Use Tab to select a handle and the arrow keys to adjust it.
+Шаблоны	Templates
+ВИД КАРТОЧЕК	CARD STYLE
+ВРЕМЯ	TIME
+НАГРУЗКА	PERFORMANCE
+ФОКУС	FOCUS
+ЛИЧНОЕ	PERSONAL
+РАСПИСАНИЕ	SCHEDULE
+Только на этом компьютере. Не выводится на рабочий стол.	Only on this computer. Not shown on the desktop.
+Без звука. Сбрасывается при выходе.	Silent. Resets on exit.
+да	yes
+
+NEXORA требует Windows 10 22H2 (сборка 19045) или новее.	NEXORA requires Windows 10 22H2 (build 19045) or later.
+NEXORA уже открыта. Найди её значок в области уведомлений.	NEXORA is already open. Look for its icon in the notification area.
+Не удалось запустить NEXORA. Повтори запуск с параметром --safe-mode.	Could not start NEXORA. Try launching it again with --safe-mode.
+Закрыть панель запуска	Close launch panel
+Не удалось разместить панель на выбранном экране.	Could not place the launch panel on the selected display.
+Экран панели недоступен. Открой панель заново на нужном экране.	The panel's display is unavailable. Reopen it on the display you want.
+Часы NEXORA	NEXORA clock
+Не удалось разместить часы на текущем экране.	Could not place the clock on the current display.
+Закрыть отдельные часы	Close floating clock
+Отдельные часы не открылись.	Could not open the floating clock.
+Настройка показа недоступна. Текст скрыт.	The visibility preference is unavailable. The text is hidden.
+Текст скрыт. Сохранённая заметка не изменилась.	Text hidden. The saved note was not changed.
+Текст заметки показан.	Note text is visible.
+Текст скрыт до закрытия NEXORA. Не удалось сохранить настройку.	Text is hidden until you close NEXORA. Could not save the preference.
+Не удалось изменить настройку. Текст остаётся скрытым.	Could not change the preference. The text remains hidden.
+Скрыть текст	Hide text
+Нет данных	No data
+Продолжить	Resume
+Идёт отсчёт	Counting down
+Время вышло	Time is up
+На паузе	Paused
+Оформление сохранено. Пока используется высокая контрастность Windows.	Appearance saved. Windows High Contrast is currently active.
+Оформление сохранено.	Appearance saved.
+Не удалось изменить оформление. Исходный файл не изменён.	Could not change the appearance. The original file was not changed.
+Назначений на подключённых экранах пока нет.	No assignments for connected displays yet.
+Это сохранённый план. Он не меняет обои Windows.	This is a saved plan. It does not change Windows wallpapers.
+Назначений на отключённых экранах: {detached}. Они останутся в плане до явного удаления.	Assignments for disconnected displays: {detached}. They stay in the plan until you remove them.
+Не удалось прочитать назначения. План и изображения не изменены.	Could not read assignments. The plan and images were not changed.
+копия недоступна	copy unavailable
+Удалить из плана назначения для отключённых экранов? Копии изображений останутся.	Remove assignments for disconnected displays from the plan? Image copies will be kept.
+План обоев	Wallpaper plan
+Не удалось сохранить назначение. Прежний план не изменён.	Could not save the assignment. The previous plan was not changed.
+Открыть GIF для предпросмотра	Open a GIF to preview
+Анимированные изображения GIF (*.gif)|*.gif	Animated GIF images (*.gif)|*.gif
+Проверка GIF…	Checking GIF…
+Кадров: {clip.Frames.Length} · готово к предпросмотру	Frames: {clip.Frames.Length} · ready to preview
+GIF содержит один кадр.	The GIF contains one frame.
+Этот GIF не удалось открыть. Возможно, файл повреждён или слишком велик для предпросмотра.	Could not open this GIF. It may be damaged or too large to preview.
+Открой локальный GIF. После выхода из раздела предпросмотр сбрасывается.	Open a local GIF. The preview resets when you leave this section.
+вне группы	outside group

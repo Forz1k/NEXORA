@@ -1,4 +1,15 @@
-# NEXORA Design System · Chromatic Atlas
+# NEXORA Studio — Liquid Aurora
+
+Current design uses a quiet darker studio for Windows 10: ground `#090B12`, panels `#141824`, elevation `#1D2233`, violet `#9D87FF`, mint `#65DFD2`, ink `#F3F5FF`, secondary text `#9EA7BF`. Semantic WPF resources in `src/Nexora.App/Themes/LiquidAurora.xaml`; runtime chooses contrast-safe text on each accent. Light and OLED variants and OS High Contrast maintain hierarchy without transparency.
+
+- Segoe UI Variable, Windows Segoe UI fallback; vector/MDL2 geometry, not emoji. Layout uses explicit content and a responsive two-column overview with the live display diagram as the focal workspace card.
+- Persistent compact navigation, text search/commands (`Ctrl+K`), focus cues, Studio Settings and Diagnostics. Preserve standard Windows non-client frame and Snap.
+- Shell motion: Off, Minimal, Balanced, Cinematic. Page 145/245 ms Cubic Ease Out; pointer 125/100 ms; theme 160/300 ms; overview art 440/540 ms once. No idle animation, splash delay, permanent blur or system effects by default. Reduced/system motion, High Contrast, Safe Mode and protected data override motion.
+- Locale catalog covers major controls in Russian/English without system locale writes. Personal Studio UI settings are stored separately from app profile data for older-version compatibility.
+- Artwork, library previews and actual effects never render the contents of the user's desktop; the monitor map is real geometry, RGB workspace art is simulated, Workshop remains offline.
+
+## Foundation historical reference
+
 
 This is a Foundation design specification, not a feature or acceptance claim.
 The local [dashboard study](docs/design/dashboard.svg) is an original design reference, not a screenshot or a live implementation.
