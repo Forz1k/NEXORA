@@ -2,6 +2,8 @@
 
 ## Liquid Aurora / private WPF draft
 
+- 2026-12-09: baseline dee52ba (Windows Server run 48069062608) captured a 594 × 476 narrow window with expanded labels. The editable Light compact board calls for a 900 × 690 workspace with a 62-unit icon rail. Added an installed check in setup/verify-windows.ps1 for that layout, a shorter scrolled rail, all route glyphs and tooltips, Dock navigation and expansion. See PR #29 for the exact run and captured images. Native Figma import, client DPI and physical accessibility testing remain open.
+
 - Implemented shell, responsive bento workspace, main UI motion policy, command palette, compact mode, theme settings and existing module views.
 - Installed Windows Server QA captures the real WPF dashboard in dark/light/compact and all ten module screens; checks rapid navigation, reduced motion and module routing. Do not equate hosted QA with Windows 10 mixed-DPI/hardware acceptance.
 - Physical session deferred by the owner; do not attach or claim a release. Editable source and exact release gates remain tracked in the draft.

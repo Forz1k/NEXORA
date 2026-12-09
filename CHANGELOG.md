@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — NEXORA Studio / Liquid Aurora
+- Center compact navigation icons across both grid columns, including when a vertical scrollbar takes space.
 - A responsive motion shell, live display map and workspace summaries, command palette, compact navigation and local appearance preferences.
 - Visual studios for Wallpapers, Widgets, Effects, Profiles, RGB and Workshop, plus refined Dock, Settings and Diagnostics; existing offline/experimental boundaries remain.
 - Shared WPF resources, short optional animation presets, OLED overlay, English navigation and translated UI catalog.

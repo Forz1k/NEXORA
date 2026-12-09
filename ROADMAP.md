@@ -20,7 +20,8 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 
 - [x] Shell, live dashboard, design tokens and tone-aware light/dark/OLED treatments.
 - [x] Implement the existing modules as an integrated responsive WPF Studio; preserve all actions and synthetic/experimental boundaries.
-- [ ] Attach the editable design source and compare actual Windows snapshots against the WPF design.
+- [x] Include the [editable import source](docs/design/liquid-aurora-figma/README.md) and check the compact sidebar against its 62 DIP design in installed WPF QA.
+- [ ] Review the remaining screens against a native Figma import and actual Windows 10 snapshots.
 - [ ] Client Windows 10 mixed DPI, accessibility and performance on the physical machine remain separate. Windows 11 deferred.
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.

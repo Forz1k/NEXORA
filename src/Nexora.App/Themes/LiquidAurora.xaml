@@ -135,6 +135,9 @@
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding StudioIconsOnly, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True">
                                 <Setter TargetName="ShellNavLabel" Property="Visibility" Value="Collapsed"/>
+                                <Setter Property="Padding" Value="2,7"/>
+                                <Setter TargetName="ShellGlyph" Property="Grid.ColumnSpan" Value="2"/>
+                                <Setter TargetName="ShellGlyph" Property="TextAlignment" Value="Center"/>
                                 <Setter TargetName="ShellGlyph" Property="Margin" Value="0"/>
                                 <Setter TargetName="ShellGlyph" Property="HorizontalAlignment" Value="Center"/>
                             </DataTrigger>

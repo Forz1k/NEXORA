@@ -109,9 +109,35 @@ public partial class MainWindow
             Change(starting with { Theme = "Light", ReduceMotion = true });
             CaptureStudioClient(Path.Combine(directory, "studio-light.png"));
 
+            // Match the editable Light compact board in client DIPs, excluding window chrome.
+            Width = 900 + ActualWidth - StudioRoot.ActualWidth;
+            Height = 690 + ActualHeight - StudioRoot.ActualHeight;
+            StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+            VerifyIconNavigation();
+            CaptureStudioClient(Path.Combine(directory, "studio-icons.png"));
+            CustomizerNav.IsChecked = true;
+            UpdateLayout();
+            if (!CustomizerPage.IsVisible || !StudioIconsOnly)
+                throw new InvalidOperationException("The compact Dock route did not open.");
+            HomeNav.IsChecked = true;
+
             Width = Math.Min(610, SystemParameters.WorkArea.Width);
             Height = Math.Min(515, SystemParameters.WorkArea.Height);
             UpdateLayout();
+            VerifyIconNavigation();
+            StudioNavScroll.ScrollToEnd();
+            await Task.Delay(70);
+            UpdateLayout();
+            var lastIcon = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (lastIcon.Y < -1 || lastIcon.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 1)
+                throw new InvalidOperationException("Diagnostics is clipped in the short icon rail.");
+            CaptureStudioClient(Path.Combine(directory, "studio-icons-short.png"));
+            StudioNavScroll.ScrollToTop();
+            StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            UpdateLayout();
+            if (StudioIconsOnly || !StudioWordmark.IsVisible)
+                throw new InvalidOperationException("Expanded Studio navigation was not restored.");
             VerifyStudioFrame(wide: false);
             if (StudioHeroTitle.ActualHeight > 120 || PageScroll.ViewportWidth <= 0 ||
                 PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1)
@@ -159,6 +185,23 @@ public partial class MainWindow
             Height = originalHeight;
             Change(starting);
             HomeNav.IsChecked = true;
+        }
+
+        void VerifyIconNavigation()
+        {
+            if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth - 62) > 1 || StudioWordmark.IsVisible)
+                throw new InvalidOperationException("Studio did not switch to the 62 DIP icon rail.");
+            foreach (var command in studioCommands)
+            {
+                var route = command.Route;
+                if (route.Template.FindName("ShellGlyph", route) is not TextBlock glyph ||
+                    !glyph.IsVisible || string.IsNullOrWhiteSpace(route.ToolTip?.ToString()) ||
+                    route.Template.FindName("ShellNavLabel", route) is not TextBlock label || label.IsVisible)
+                    throw new InvalidOperationException("Compact navigation lost its glyph or tooltip.");
+                var center = glyph.TranslatePoint(new Point(glyph.ActualWidth / 2, 0), route);
+                if (glyph.ActualWidth < 16 || Math.Abs(center.X - route.ActualWidth / 2) > 1)
+                    throw new InvalidOperationException($"Misaligned Studio icon for {command.Label}.");
+            }
         }
 
         void VerifyStudioFrame(bool wide)
