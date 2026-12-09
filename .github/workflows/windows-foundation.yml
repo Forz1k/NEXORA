@@ -2,6 +2,7 @@ name: Windows Foundation
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, edited]
   push:
     branches: [main]
   workflow_dispatch:
@@ -52,6 +53,7 @@ jobs:
 
       - name: Upload diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexora-verification-${{ github.run_id }}-${{ github.run_attempt }}
@@ -60,7 +62,7 @@ jobs:
           retention-days: ${{ job.status == 'success' && 1 || 7 }}
 
       - name: Upload verified private installer
-        if: success() && github.event.repository.private
+        if: success() && github.event.repository.private && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:installer') || startsWith(github.event.pull_request.title, '[installer]'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexora-win-x64-${{ github.run_id }}-${{ github.run_attempt }}
