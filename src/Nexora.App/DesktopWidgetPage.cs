@@ -1,0 +1,155 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Forms = System.Windows.Forms;
+
+namespace Nexora.App;
+
+internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y);
+
+public partial class MainWindow
+{
+    private DesktopWidgetHost? desktopWidgets;
+    private byte[]? desktopWidgetSnapshot;
+    private bool desktopWidgetsReady;
+    private const int LayoutLimit = 4096;
+    private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, "desktop-widgets-v1.json");
+
+    private void InitializeDesktopWidgetPage(bool isolatedQa)
+    {
+        if (safeMode || readOnly || isolatedQa ||
+            Environment.OSVersion.Version is not { Major: 10, Build: 19045 })
+        {
+            DesktopWidgetControls.IsEnabled = false;
+            DesktopWidgetStatus.Text = "Этот режим доступен только в обычном сеансе Windows 10 22H2.";
+            return;
+        }
+
+        try
+        {
+            desktopWidgetSnapshot = ReadDesktopWidgetFile();
+            DesktopWidgetPlacement[] saved = desktopWidgetSnapshot is null
+                ? []
+                : JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(desktopWidgetSnapshot)
+                    ?? throw new InvalidDataException("Empty desktop layout.");
+            if (!ValidDesktopWidgetLayout(saved)) throw new InvalidDataException("Invalid desktop layout.");
+            PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
+            PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
+            desktopWidgetsReady = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            DesktopWidgetControls.IsEnabled = false;
+            DesktopWidgetStatus.Text = "Раскладка недоступна или повреждена. Исходный файл не изменён.";
+        }
+    }
+
+    private static void PopulateDesktopWidgetRow(string kind, CheckBox enabled, ComboBox monitor, Slider x, Slider y,
+        DesktopWidgetPlacement[] saved)
+    {
+        var row = saved.SingleOrDefault(p => p.Kind == kind);
+        var all = Forms.Screen.AllScreens;
+        monitor.ItemsSource = all.Select(s => s.DeviceName).ToArray();
+        monitor.SelectedItem = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
+        enabled.IsChecked = row is not null;
+        x.Value = row?.X ?? 90;
+        y.Value = row?.Y ?? (kind == "clock" ? 9 : 32);
+    }
+
+    private byte[]? ReadDesktopWidgetFile()
+    {
+        try
+        {
+            using var stream = File.OpenRead(DesktopWidgetFile);
+            if (stream.Length is <= 0 or > LayoutLimit) throw new InvalidDataException("Invalid layout length.");
+            byte[] data = new byte[(int)stream.Length];
+            stream.ReadExactly(data);
+            if (stream.ReadByte() != -1) throw new InvalidDataException("Layout changed during read.");
+            return data;
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
+        items.Length <= 2 &&
+        items.All(p => p is not null && p.Kind is ("clock" or "calendar") &&
+            p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
+        items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
+
+    private void ApplyDesktopWidgetLayout(object sender, RoutedEventArgs e)
+    {
+        if (!desktopWidgetsReady) return;
+        DesktopWidgetPlacement? Read(string kind, CheckBox enabled, ComboBox screen, Slider x, Slider y) =>
+            enabled.IsChecked != true ? null :
+                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value);
+        var next = new[]
+        {
+            Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
+            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY)
+        }.OfType<DesktopWidgetPlacement>().ToArray();
+        if (!ValidDesktopWidgetLayout(next))
+        {
+            DesktopWidgetStatus.Text = "Выбери подключённый монитор для каждого включённого виджета.";
+            return;
+        }
+
+        try
+        {
+            desktopWidgets?.Dispose();
+            desktopWidgets = null;
+            if (next.Length > 0)
+                desktopWidgets = new(next, () =>
+                {
+                    desktopWidgets = null;
+                    DesktopWidgetStatus.Text = "Рабочий стол или экран изменился. Виджеты скрыты; раскладка сохранена.";
+                });
+            SaveDesktopWidgetLayout(next);
+            DesktopWidgetStatus.Text = next.Length == 0 ? "Виджеты убраны с рабочего стола."
+                : $"На рабочем столе: {next.Length}. Раскладка сохранена.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or ArgumentException or InvalidDataException)
+        {
+            desktopWidgets?.Dispose();
+            desktopWidgets = null;
+            DesktopWidgetStatus.Text = "Не удалось применить раскладку. Виджеты скрыты, предыдущие настройки не изменены.";
+        }
+    }
+
+    private void SaveDesktopWidgetLayout(DesktopWidgetPlacement[] next)
+    {
+        Directory.CreateDirectory(store.DirectoryPath);
+        var current = ReadDesktopWidgetFile();
+        if ((current is null) != (desktopWidgetSnapshot is null) ||
+            (current is not null && !current.SequenceEqual(desktopWidgetSnapshot!)))
+            throw new IOException("Desktop layout changed externally.");
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(next);
+        var temporary = DesktopWidgetFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(data);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, DesktopWidgetFile, overwrite: current is not null);
+            desktopWidgetSnapshot = data;
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private void HideDesktopWidgets(object sender, RoutedEventArgs e)
+    {
+        desktopWidgets?.Dispose();
+        desktopWidgets = null;
+        DesktopWidgetStatus.Text = "Виджеты скрыты. Раскладка сохранена.";
+    }
+}
