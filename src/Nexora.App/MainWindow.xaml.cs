@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         InitializeVideoPreview();
         InitializePlaybackGuard();
         InitializeWidgets();
+        InitializeDesktopWidgetPage(isolatedQa);
         InitializeEffects();
         SyncControls();
         ApplyTheme();
@@ -121,6 +122,7 @@ public partial class MainWindow : Window
     private void WindowClosed(object? sender, EventArgs e)
     {
         StopStudioMotion();
+        desktopWidgets?.Dispose();
         wallpaperTopologyRetry?.Stop();
         dockRetry?.Stop();
         dock?.Close();
@@ -220,7 +222,7 @@ public partial class MainWindow : Window
             ("overview", OverviewPage, "Рабочий стол", "Твоя персонализация Windows в одном месте."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
             ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
-            ("widgets", WidgetsPage, "Виджеты", "Локальные виджеты и отдельное окно часов."),
+            ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
