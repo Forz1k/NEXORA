@@ -6,3 +6,8 @@
 - All system setting changes must be reversible and explicitly enabled. Privacy-sensitive inputs and network services are opt-in.
 - No public distribution, external Cloudflare deployment, services with charges, or paid APIs without the owner's approval.
 - Review upstream licenses before using external code or artwork; retain required notices. No code or product assets from TeachApp.
+
+## CI artifact budget
+- Every normal PR must still pass the full Windows build/test/install/launch/uninstall gate. A successful normal PR no longer publishes a large installer automatically.
+- When a downloadable candidate is required, use the `ci:installer` PR label or prefix its title with `[installer]`; remove the opt-in when no longer needed. Installer artifacts from PRs and main pushes expire after one day; a manual workflow run retains its installer for seven days.
+- Download and verify any artifact used for a later exact-package/upgrade test before it expires; do not silently substitute a different build or delete a pinned baseline. Keep private artifacts private. Failed-run diagnostics are retained for seven days; successful-run diagnostics for one day. Diagnostic upload failure must not mask a failed verification step.
