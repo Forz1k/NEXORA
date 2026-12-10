@@ -73,6 +73,9 @@ public partial class App
                     }
                     if (hosted)
                     {
+                        phase = "desktop-widget-layout";
+                        window.VerifyDesktopWidgetLayoutFiles();
+                        proof.Write("desktop_widget_layout_verified");
                         phase = "studio-design";
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");
@@ -98,6 +101,47 @@ public partial class App
 
 public partial class MainWindow
 {
+    internal void VerifyDesktopWidgetLayoutFiles()
+    {
+        if (File.Exists(DesktopWidgetFile)) throw new IOException("Fixture layout already exists.");
+        const string clock = """{"Kind":"clock","Display":"test-display","X":0,"Y":100}""";
+        try
+        {
+            var empty = LoadDesktopWidgetLayout();
+            if (empty.Length != 0) throw new InvalidOperationException("Unexpected initial layout.");
+            DesktopWidgetPlacement[] original = [new("clock", "test-display", 0, 100)];
+            SaveDesktopWidgetLayout(original);
+            var valid = LoadDesktopWidgetLayout();
+            if (valid.Length != 1 || valid[0] != original[0])
+                throw new InvalidOperationException("Widget placement did not round-trip.");
+
+            foreach (var invalid in new[] {
+                clock.Replace("\"X\":0,", ""), clock.Replace(",\"Y\":100", ""),
+                clock.Replace("\"X\":0", "\"X\":70,\"X\":0"),
+                clock.Replace("\"X\":0", "\"X\":0,\"Z\":3")
+            })
+            {
+                string external = "[" + invalid + "]";
+                File.WriteAllText(DesktopWidgetFile, external);
+                try
+                {
+                    LoadDesktopWidgetLayout();
+                    throw new InvalidOperationException("Invalid widget layout accepted.");
+                }
+                catch (System.Text.Json.JsonException) { }
+                try
+                {
+                    SaveDesktopWidgetLayout(original);
+                    throw new InvalidOperationException("External layout was overwritten.");
+                }
+                catch (IOException) { }
+                if (File.ReadAllText(DesktopWidgetFile) != external)
+                    throw new InvalidOperationException("External widget data changed.");
+            }
+        }
+        finally { File.Delete(DesktopWidgetFile); }
+    }
+
     internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)
     {
         void Require(bool condition)
