@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Desktop widgets
+
+- Reject incomplete or ambiguous saved placements and preserve the original layout file.
+
 ## Unreleased — NEXORA Studio / Liquid Aurora
 - Center compact navigation icons across both grid columns, including when a vertical scrollbar takes space.
 - A responsive motion shell, live display map and workspace summaries, command palette, compact navigation and local appearance preferences.

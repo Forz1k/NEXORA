@@ -16,6 +16,12 @@ public partial class MainWindow
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
     private const int LayoutLimit = 4096;
+    private static readonly JsonSerializerOptions DesktopLayoutJson = new()
+    {
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
     private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, "desktop-widgets-v1.json");
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
@@ -30,12 +36,7 @@ public partial class MainWindow
 
         try
         {
-            desktopWidgetSnapshot = ReadDesktopWidgetFile();
-            DesktopWidgetPlacement[] saved = desktopWidgetSnapshot is null
-                ? []
-                : JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(desktopWidgetSnapshot)
-                    ?? throw new InvalidDataException("Empty desktop layout.");
-            if (!ValidDesktopWidgetLayout(saved)) throw new InvalidDataException("Invalid desktop layout.");
+            var saved = LoadDesktopWidgetLayout();
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
             desktopWidgetsReady = true;
@@ -57,6 +58,17 @@ public partial class MainWindow
         enabled.IsChecked = row is not null;
         x.Value = row?.X ?? 90;
         y.Value = row?.Y ?? (kind == "clock" ? 9 : 32);
+    }
+
+    private DesktopWidgetPlacement[] LoadDesktopWidgetLayout()
+    {
+        var bytes = ReadDesktopWidgetFile();
+        DesktopWidgetPlacement[] saved = bytes is null ? [] :
+            JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, DesktopLayoutJson)
+                ?? throw new InvalidDataException("Empty desktop layout.");
+        if (!ValidDesktopWidgetLayout(saved)) throw new InvalidDataException("Invalid desktop layout.");
+        desktopWidgetSnapshot = bytes;
+        return saved;
     }
 
     private byte[]? ReadDesktopWidgetFile()

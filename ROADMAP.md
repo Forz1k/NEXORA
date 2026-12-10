@@ -16,6 +16,8 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 | 1.0 Public RC | Installer, docs, screenshots, official site and video | Signed distributable, update/rollback, artifact digest and owner approval before any public release |
 | 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
 
+Desktop widget persistence requires explicit coordinates, including zero, and preservation of externally changed v1 layouts. Client desktop and mixed-DPI acceptance remain open.
+
 ## Studio redesign — Liquid Aurora (private workstream)
 
 - [x] Shell, live dashboard, design tokens and tone-aware light/dark/OLED treatments.

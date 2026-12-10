@@ -188,6 +188,9 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' rgb_hosted_readonly_verified$')) {
                     throw 'No installed read-only RGB loopback proof.'
                 }
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' desktop_widget_layout_verified$')) {
+                    throw 'Installed desktop widget layout validation did not complete.'
+                }
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
                     throw 'No installed studio layout and motion proof.'
                 }
