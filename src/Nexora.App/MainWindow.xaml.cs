@@ -405,6 +405,12 @@ public partial class MainWindow : Window
         DisplayMap.Children.Clear();
         MonitorList.Children.Clear();
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
+        if (desktopWidgetsReady)
+        {
+            var displays = monitors.Select(screen => screen.DeviceName).ToArray();
+            RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);
+        }
         if (monitors.Length == 0)
         {
             MonitorDetails.Text = TranslateStudio("Windows не сообщила об активных экранах.");

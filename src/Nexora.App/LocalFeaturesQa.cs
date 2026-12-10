@@ -73,6 +73,9 @@ public partial class App
                     }
                     if (hosted)
                     {
+                        phase = "desktop-widget-displays";
+                        window.VerifyDesktopWidgetDisplayChanges();
+                        proof.Write("desktop_widget_display_choices_verified");
                         phase = "desktop-widget-layout";
                         window.VerifyDesktopWidgetLayoutFiles();
                         proof.Write("desktop_widget_layout_verified");
@@ -101,6 +104,34 @@ public partial class App
 
 public partial class MainWindow
 {
+    internal void VerifyDesktopWidgetDisplayChanges()
+    {
+        string[] initial = ["screen-A", "screen-B"];
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, initial);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, initial);
+        DesktopClockMonitor.SelectedItem = "screen-B";
+        DesktopCalendarMonitor.SelectedItem = "screen-A";
+        string[] remaining = ["screen-A"];
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, remaining);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, remaining);
+        if (DesktopClockMonitor.SelectedItem is not null || !Equals(DesktopCalendarMonitor.SelectedItem, "screen-A"))
+            throw new InvalidOperationException("Widget display selection moved on disconnect.");
+
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, []);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, []);
+        string[] reconnected = ["screen-B", "screen-C", "screen-A"];
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, reconnected);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, reconnected);
+        if (!Equals(DesktopClockMonitor.SelectedItem, "screen-B") || !Equals(DesktopCalendarMonitor.SelectedItem, "screen-A"))
+            throw new InvalidOperationException("Widget display preferences were lost after reconnect.");
+        DesktopClockMonitor.SelectedItem = "screen-C";
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, ["screen-A", "screen-C"]);
+        if (!Equals(DesktopClockMonitor.SelectedItem, "screen-C") || desktopWidgets is not null)
+            throw new InvalidOperationException("New widget display choice was lost or a desktop window opened.");
+        DesktopClockMonitor.ItemsSource = DesktopCalendarMonitor.ItemsSource = null;
+        DesktopClockMonitor.Tag = DesktopCalendarMonitor.Tag = null;
+    }
+
     internal void VerifyDesktopWidgetLayoutFiles()
     {
         if (File.Exists(DesktopWidgetFile)) throw new IOException("Fixture layout already exists.");

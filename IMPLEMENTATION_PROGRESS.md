@@ -1,5 +1,7 @@
 # Implementation progress
 
+The installed widget QA exercises two WPF monitor selectors across synthetic disconnect, empty inventory, reordered reconnect and explicit reassignment. Production refresh uses the existing display-change handler. See the draft PR for the tested commit and result.
+
 The desktop widget v1 reader now checks for missing, repeated and unknown fields. The installed hosted QA exercises the production read/save paths with explicit edge coordinates and externally changed synthetic layouts. Native desktop placement on Windows 10 19045 remains pending.
 
 ## Liquid Aurora / private WPF draft
