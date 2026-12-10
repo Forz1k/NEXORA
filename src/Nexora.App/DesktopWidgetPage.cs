@@ -53,11 +53,21 @@ public partial class MainWindow
     {
         var row = saved.SingleOrDefault(p => p.Kind == kind);
         var all = Forms.Screen.AllScreens;
-        monitor.ItemsSource = all.Select(s => s.DeviceName).ToArray();
-        monitor.SelectedItem = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
+        monitor.Tag = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
+        RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
         enabled.IsChecked = row is not null;
         x.Value = row?.X ?? 90;
         y.Value = row?.Y ?? (kind == "clock" ? 9 : 32);
+    }
+
+    private static void RefreshDesktopWidgetMonitor(ComboBox monitor, string[] displays)
+    {
+        if (monitor.ItemsSource is string[] current && current.SequenceEqual(displays)) return;
+        // Remember the unsaved choice while its display is disconnected.
+        string? preferred = monitor.SelectedItem as string ?? monitor.Tag as string;
+        monitor.Tag = preferred;
+        monitor.ItemsSource = displays;
+        monitor.SelectedItem = preferred;
     }
 
     private DesktopWidgetPlacement[] LoadDesktopWidgetLayout()
