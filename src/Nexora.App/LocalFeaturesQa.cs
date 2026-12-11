@@ -79,6 +79,9 @@ public partial class App
                         phase = "desktop-widget-layout";
                         window.VerifyDesktopWidgetLayoutFiles();
                         proof.Write("desktop_widget_layout_verified");
+                        phase = "desktop-widget-commit";
+                        window.VerifyDesktopWidgetCommit();
+                        proof.Write("desktop_widget_commit_verified");
                         phase = "studio-design";
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");
@@ -130,6 +133,49 @@ public partial class MainWindow
             throw new InvalidOperationException("New widget display choice was lost or a desktop window opened.");
         DesktopClockMonitor.ItemsSource = DesktopCalendarMonitor.ItemsSource = null;
         DesktopClockMonitor.Tag = DesktopCalendarMonitor.Tag = null;
+    }
+
+    internal void VerifyDesktopWidgetCommit()
+    {
+        if (desktopWidgets is not null || File.Exists(DesktopWidgetFile))
+            throw new InvalidOperationException("Widget commit fixture needs a clean workspace.");
+
+        // Stand in for disposable desktop windows without attaching to Explorer.
+        using var active = new MemoryStream();
+        using var rejected = new MemoryStream();
+        using var replacement = new MemoryStream();
+        DesktopWidgetPlacement[] original = [new("clock", "screen-A", 15, 20)];
+        DesktopWidgetPlacement[] next = [new("calendar", "screen-B", 50, 80)];
+        try
+        {
+            LoadDesktopWidgetLayout();
+            CommitDesktopWidgetLayout(original, active);
+            File.WriteAllText(DesktopWidgetFile, "[]");
+            try
+            {
+                CommitDesktopWidgetLayout(next, rejected);
+                throw new InvalidOperationException("A stale layout replaced an external edit.");
+            }
+            catch (IOException) { }
+            if (!ReferenceEquals(desktopWidgets, active) || !active.CanWrite || rejected.CanWrite ||
+                File.ReadAllText(DesktopWidgetFile) != "[]")
+                throw new InvalidOperationException("Failed replacement lost the active widgets or external data.");
+
+            LoadDesktopWidgetLayout();
+            CommitDesktopWidgetLayout(next, replacement);
+            if (active.CanWrite || !replacement.CanWrite || !ReferenceEquals(desktopWidgets, replacement) ||
+                !LoadDesktopWidgetLayout().SequenceEqual(next))
+                throw new InvalidOperationException("Successful replacement did not switch widget ownership.");
+
+            CommitDesktopWidgetLayout([], null);
+            if (replacement.CanWrite || desktopWidgets is not null || LoadDesktopWidgetLayout().Length != 0)
+                throw new InvalidOperationException("Clearing the layout left active widgets.");
+        }
+        finally
+        {
+            desktopWidgets = null;
+            File.Delete(DesktopWidgetFile);
+        }
     }
 
     internal void VerifyDesktopWidgetLayoutFiles()
