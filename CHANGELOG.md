@@ -2,6 +2,8 @@
 
 ## Unreleased — Desktop widgets
 
+- Keep active desktop widgets when a replacement fails to start or its layout cannot be saved.
+
 - Refresh both monitor selectors after a display change and remember each pending choice through disconnect and reconnect.
 
 - Reject incomplete or ambiguous saved placements and preserve the original layout file.

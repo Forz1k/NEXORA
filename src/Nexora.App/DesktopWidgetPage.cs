@@ -12,7 +12,7 @@ internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X
 
 public partial class MainWindow
 {
-    private DesktopWidgetHost? desktopWidgets;
+    private IDisposable? desktopWidgets;
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
     private const int LayoutLimit = 4096;
@@ -121,25 +121,37 @@ public partial class MainWindow
 
         try
         {
-            desktopWidgets?.Dispose();
-            desktopWidgets = null;
-            if (next.Length > 0)
-                desktopWidgets = new(next, () =>
-                {
-                    desktopWidgets = null;
-                    DesktopWidgetStatus.Text = "Рабочий стол или экран изменился. Виджеты скрыты; раскладка сохранена.";
-                });
-            SaveDesktopWidgetLayout(next);
+            DesktopWidgetHost? candidate = next.Length == 0 ? null : new DesktopWidgetHost(next, () =>
+            {
+                desktopWidgets = null;
+                DesktopWidgetStatus.Text = "Рабочий стол или экран изменился. Виджеты скрыты; раскладка сохранена.";
+            });
+            CommitDesktopWidgetLayout(next, candidate);
             DesktopWidgetStatus.Text = next.Length == 0 ? "Виджеты убраны с рабочего стола."
                 : $"На рабочем столе: {next.Length}. Раскладка сохранена.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
             or System.ComponentModel.Win32Exception or ArgumentException or InvalidDataException)
         {
-            desktopWidgets?.Dispose();
-            desktopWidgets = null;
-            DesktopWidgetStatus.Text = "Не удалось применить раскладку. Виджеты скрыты, предыдущие настройки не изменены.";
+            DesktopWidgetStatus.Text = "Не удалось применить раскладку. Проверь подключение экранов и доступ к файлу настроек.";
         }
+    }
+
+    private void CommitDesktopWidgetLayout(DesktopWidgetPlacement[] next, IDisposable? candidate)
+    {
+        try
+        {
+            SaveDesktopWidgetLayout(next);
+        }
+        catch
+        {
+            candidate?.Dispose();
+            throw;
+        }
+
+        var previous = desktopWidgets;
+        desktopWidgets = candidate;
+        previous?.Dispose();
     }
 
     private void SaveDesktopWidgetLayout(DesktopWidgetPlacement[] next)
