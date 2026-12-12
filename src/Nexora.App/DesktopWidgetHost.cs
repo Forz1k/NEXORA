@@ -26,16 +26,19 @@ internal sealed class DesktopWidgetHost : IDisposable
     private readonly DesktopWidgetPlacement[] placements;
     private readonly Rectangle[] rectangles;
     private readonly Action retired;
+    private readonly Func<IntPtr, HostVisibility> observeHost;
     private bool disposed;
 
     internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired)
-        : this(FindDesktopView(), placements, retired) { }
+        : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView) { }
 
-    private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired)
+    private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired,
+        Func<IntPtr, HostVisibility> observeHost)
     {
         this.parent = parent;
         this.placements = placements;
         this.retired = retired;
+        this.observeHost = observeHost;
         if (parent == IntPtr.Zero || !TryBounds(parent, placements, out var initial))
             throw new InvalidOperationException("Desktop icon view or selected display unavailable.");
         rectangles = initial;
@@ -85,7 +88,9 @@ internal sealed class DesktopWidgetHost : IDisposable
         var display = Forms.Screen.FromHandle(owner).DeviceName;
         DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100)];
         IntPtr[] handles;
-        using (var widgets = new DesktopWidgetHost(owner, layout, () => { }))
+        var hostState = HostVisibility.Visible;
+        int retirements = 0;
+        using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState))
         {
             handles = widgets.sources.Select(source => source.Handle).ToArray();
             if (handles.Length != 2 || handles[0] == handles[1])
@@ -104,6 +109,35 @@ internal sealed class DesktopWidgetHost : IDisposable
                     widgets.labels[i].Value.Text.Length == 0)
                     throw new InvalidOperationException("Visible child placement or label differs from the layout.");
             }
+
+            // Only hide our own test parent. Windows handles inherited visibility;
+            // the app must neither destroy nor re-show either child during that interval.
+            try
+            {
+                if (!SetWindowPos(owner, IntPtr.Zero, 0, 0, 0, 0, 0x0097))
+                    throw new InvalidOperationException("Widget QA could not hide its own parent.");
+                hostState = DecideHostVisibility(owner, IntPtr.Zero, true, false);
+                widgets.CheckAndRefresh(null, EventArgs.Empty);
+                if (hostState != HostVisibility.Hidden || handles.Any(h => !IsWindow(h) || IsWindowVisible(h)) || retirements != 0)
+                    throw new InvalidOperationException("Temporarily hidden widgets were retired or became visible.");
+            }
+            finally
+            {
+                if (!SetWindowPos(owner, IntPtr.Zero, 0, 0, 0, 0, 0x0057))
+                    throw new InvalidOperationException("Widget QA could not restore its own parent.");
+            }
+            hostState = DecideHostVisibility(owner, owner, true, false);
+            widgets.CheckAndRefresh(null, EventArgs.Empty);
+            if (hostState != HostVisibility.Visible || handles.Any(h => !IsWindowVisible(h)) || retirements != 0)
+                throw new InvalidOperationException("Widget children did not follow their original visible parent.");
+            if (DecideHostVisibility(owner, IntPtr.Zero, true, true) != HostVisibility.Invalid ||
+                DecideHostVisibility(owner, owner, false, false) != HostVisibility.Invalid)
+                throw new InvalidOperationException("Ambiguous or missing desktop hosts did not fail closed.");
+
+            hostState = DecideHostVisibility(owner, handles[0], true, false);
+            widgets.CheckAndRefresh(null, EventArgs.Empty);
+            if (hostState != HostVisibility.Invalid || retirements != 1)
+                throw new InvalidOperationException("A replaced desktop host did not retire the widgets.");
         }
         if (handles.Any(IsWindow) || !IsWindow(owner))
             throw new InvalidOperationException("Widget cleanup changed the parent or left live children.");
@@ -158,10 +192,13 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         try
         {
-            if (FindDesktopView() != parent || !TryBounds(parent, placements, out var current) ||
-                !rectangles.SequenceEqual(current))
-                throw new InvalidOperationException("Desktop host or geometry changed.");
+            var state = observeHost(parent);
+            if (state == HostVisibility.Invalid)
+                throw new InvalidOperationException("Desktop host changed.");
             foreach (var source in sources) VerifyChild(source);
+            if (state == HostVisibility.Hidden) return; // Windows hides children with their parent.
+            if (!TryBounds(parent, placements, out var current) || !rectangles.SequenceEqual(current))
+                throw new InvalidOperationException("Desktop geometry changed.");
             RefreshLabels();
         }
         catch (InvalidOperationException)
@@ -196,19 +233,32 @@ internal sealed class DesktopWidgetHost : IDisposable
         return true;
     }
 
-    private static IntPtr FindDesktopView()
+    private enum HostVisibility { Invalid, Hidden, Visible }
+
+    private static HostVisibility ObserveDesktopView(IntPtr parent)
+    {
+        var (visible, expectedFound, ambiguous) = FindDesktopView(parent);
+        return DecideHostVisibility(parent, visible, expectedFound, ambiguous);
+    }
+
+    private static HostVisibility DecideHostVisibility(IntPtr parent, IntPtr visible, bool expectedFound, bool ambiguous) =>
+        !expectedFound || ambiguous ? HostVisibility.Invalid :
+        visible == parent ? HostVisibility.Visible :
+        visible == IntPtr.Zero ? HostVisibility.Hidden : HostVisibility.Invalid;
+
+    private static (IntPtr Visible, bool ExpectedFound, bool Ambiguous) FindDesktopView(IntPtr expected)
     {
         var shell = GetShellWindow();
         if (shell == IntPtr.Zero || Environment.OSVersion.Version is not { Major: 10, Build: 19045 })
-            return IntPtr.Zero;
+            return default;
         _ = GetWindowThreadProcessId(shell, out uint shellProcess);
-        if (shellProcess == 0) return IntPtr.Zero;
+        if (shellProcess == 0) return default;
         var result = IntPtr.Zero;
-        bool ambiguous = false;
-        EnumWindows((root, data) =>
+        bool ambiguous = false, expectedFound = false;
+        bool enumerated = EnumWindows((root, data) =>
         {
             _ = GetWindowThreadProcessId(root, out uint process);
-            if (process != shellProcess || !IsWindowVisible(root)) return true;
+            if (process != shellProcess) return true;
             if (root != shell)
             {
                 var buffer = new System.Text.StringBuilder(48);
@@ -216,14 +266,16 @@ internal sealed class DesktopWidgetHost : IDisposable
                     return true;
             }
             var view = FindWindowEx(root, IntPtr.Zero, "SHELLDLL_DefView", null);
-            if (view == IntPtr.Zero || !IsWindowVisible(view) ||
-                FindWindowEx(view, IntPtr.Zero, "SysListView32", "FolderView") == IntPtr.Zero)
+            if (view == IntPtr.Zero || FindWindowEx(view, IntPtr.Zero, "SysListView32", "FolderView") == IntPtr.Zero ||
+                GetWindowThreadProcessId(view, out uint viewProcess) == 0 || viewProcess != shellProcess)
                 return true;
+            if (view == expected) expectedFound = true;
+            if (!IsWindowVisible(view)) return true;
             if (result != IntPtr.Zero) { ambiguous = true; return false; }
             result = view;
             return true;
         }, IntPtr.Zero);
-        return ambiguous ? IntPtr.Zero : result;
+        return !enumerated || ambiguous ? (IntPtr.Zero, false, true) : (result, expectedFound, false);
     }
 
     public void Dispose()
