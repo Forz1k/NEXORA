@@ -2,6 +2,8 @@
 
 ## Unreleased — Desktop widgets
 
+- Keep desktop widgets attached while the same Explorer host temporarily hides; retire them when its identity or visible geometry changes.
+
 - Exercise real clock and calendar child windows during installed Windows QA.
 
 - Keep active desktop widgets when a replacement fails to start or its layout cannot be saved.
