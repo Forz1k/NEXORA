@@ -1,5 +1,7 @@
 # Implementation progress
 
+The installed widget QA now constructs both native cards under its own window, checks style, visibility, geometry and text, then checks both handles are destroyed while the parent survives. The production entry point still selects the Windows 10 desktop. See the draft PR for the tested commit and result.
+
 The installed widget commit check uses real profile files and disposable stand-ins for desktop windows. It covers external edits, failed replacement cleanup, switching after a successful save and clearing both widgets. Native Explorer behaviour remains pending.
 
 The installed widget QA exercises two WPF monitor selectors across synthetic disconnect, empty inventory, reordered reconnect and explicit reassignment. Production refresh uses the existing display-change handler. See the draft PR for the tested commit and result.

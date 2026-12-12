@@ -29,10 +29,13 @@ internal sealed class DesktopWidgetHost : IDisposable
     private bool disposed;
 
     internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired)
+        : this(FindDesktopView(), placements, retired) { }
+
+    private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired)
     {
+        this.parent = parent;
         this.placements = placements;
         this.retired = retired;
-        parent = FindDesktopView();
         if (parent == IntPtr.Zero || !TryBounds(parent, placements, out var initial))
             throw new InvalidOperationException("Desktop icon view or selected display unavailable.");
         rectangles = initial;
@@ -71,6 +74,39 @@ internal sealed class DesktopWidgetHost : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    internal static void VerifyHostedChildWindows(Window testWindow)
+    {
+        var owner = new WindowInteropHelper(testWindow).Handle;
+        if (owner == IntPtr.Zero || GetWindowThreadProcessId(owner, out uint pid) == 0 ||
+            pid != (uint)Environment.ProcessId)
+            throw new InvalidOperationException("Widget QA requires its own live parent window.");
+        var display = Forms.Screen.FromHandle(owner).DeviceName;
+        DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100)];
+        IntPtr[] handles;
+        using (var widgets = new DesktopWidgetHost(owner, layout, () => { }))
+        {
+            handles = widgets.sources.Select(source => source.Handle).ToArray();
+            if (handles.Length != 2 || handles[0] == handles[1])
+                throw new InvalidOperationException("Expected two distinct child windows.");
+            var origin = new Point32();
+            if (!ClientToScreen(owner, ref origin)) throw new InvalidOperationException("Parent origin unavailable.");
+            for (int i = 0; i < handles.Length; i++)
+            {
+                widgets.VerifyChild(widgets.sources[i]);
+                var childOrigin = new Point32();
+                var expected = widgets.rectangles[i];
+                if (!IsWindowVisible(handles[i]) || !ClientToScreen(handles[i], ref childOrigin) ||
+                    !GetClientRect(handles[i], out var area) ||
+                    childOrigin.X - origin.X != expected.X || childOrigin.Y - origin.Y != expected.Y ||
+                    area.Right != expected.Width || area.Bottom != expected.Height ||
+                    widgets.labels[i].Value.Text.Length == 0)
+                    throw new InvalidOperationException("Visible child placement or label differs from the layout.");
+            }
+        }
+        if (handles.Any(IsWindow) || !IsWindow(owner))
+            throw new InvalidOperationException("Widget cleanup changed the parent or left live children.");
     }
 
     private void VerifyChild(HwndSource source)
@@ -206,6 +242,7 @@ internal sealed class DesktopWidgetHost : IDisposable
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr data);
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int capacity);
