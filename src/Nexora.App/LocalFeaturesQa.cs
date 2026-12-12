@@ -82,6 +82,9 @@ public partial class App
                         phase = "desktop-widget-commit";
                         window.VerifyDesktopWidgetCommit();
                         proof.Write("desktop_widget_commit_verified");
+                        phase = "desktop-widget-child-windows";
+                        DesktopWidgetHost.VerifyHostedChildWindows(window);
+                        proof.Write("desktop_widget_child_windows_verified");
                         phase = "studio-design";
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");

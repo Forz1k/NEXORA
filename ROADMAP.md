@@ -16,6 +16,8 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 | 1.0 Public RC | Installer, docs, screenshots, official site and video | Signed distributable, update/rollback, artifact digest and owner approval before any public release |
 | 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
 
+Desktop widget acceptance includes native child creation, layout and disposal against an application-owned test parent. Verify desktop z-order and interaction separately on Windows 10 19045.
+
 Widget replacement retains the active host until the new layout is saved. Verify visible continuity during a failed save on Windows 10 19045.
 
 Desktop widget display lists follow topology changes while preserving each pending monitor choice. Physical disconnect and mixed-DPI acceptance on Windows 10 remain open.
