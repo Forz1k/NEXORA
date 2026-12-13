@@ -20,6 +20,8 @@ Desktop widget acceptance includes native child creation, layout and disposal ag
 
 Widget replacement retains the active host until the new layout is saved. Verify visible continuity during a failed save on Windows 10 19045.
 
+Desktop widget X/Y controls use one-point arrow steps and ten-point page steps. Verify physical keyboard focus and screen-reader operation on Windows 10 19045.
+
 Desktop widget display lists follow topology changes while preserving each pending monitor choice. Physical disconnect and mixed-DPI acceptance on Windows 10 remain open.
 
 Desktop widget persistence requires explicit coordinates, including zero, and preservation of externally changed v1 layouts. Client desktop and mixed-DPI acceptance remain open.

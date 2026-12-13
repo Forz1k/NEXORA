@@ -73,6 +73,9 @@ public partial class App
                     }
                     if (hosted)
                     {
+                        phase = "desktop-widget-position-keys";
+                        window.VerifyDesktopWidgetPositionCommands();
+                        proof.Write("desktop_widget_position_commands_verified");
                         phase = "desktop-widget-displays";
                         window.VerifyDesktopWidgetDisplayChanges();
                         proof.Write("desktop_widget_display_choices_verified");
@@ -110,6 +113,56 @@ public partial class App
 
 public partial class MainWindow
 {
+    internal void VerifyDesktopWidgetPositionCommands()
+    {
+        if (desktopWidgetsReady || desktopWidgets is not null || File.Exists(DesktopWidgetFile))
+            throw new InvalidOperationException("Widget keyboard QA requires an isolated, inactive layout.");
+        var axes = new[] { DesktopClockX, DesktopClockY, DesktopCalendarX, DesktopCalendarY };
+        var originalValues = axes.Select(axis => axis.Value).ToArray();
+        bool wasEnabled = DesktopWidgetControls.IsEnabled;
+        var previousPage = studioCommands.Single(command => command.Route.IsChecked == true).Route;
+        try
+        {
+            WidgetsNav.IsChecked = true;
+            DesktopWidgetControls.IsEnabled = true;
+            UpdateLayout();
+            foreach (var axis in axes)
+            {
+                if (!axis.Focusable || !axis.IsTabStop || string.IsNullOrWhiteSpace(
+                    System.Windows.Automation.AutomationProperties.GetName(axis)))
+                    throw new InvalidOperationException("Widget axis is missing keyboard or accessibility metadata.");
+                var before = axes.Select(other => other.Value).ToArray();
+                axis.Value = 50;
+                Check(System.Windows.Controls.Slider.IncreaseSmall, 51);
+                Check(System.Windows.Controls.Slider.DecreaseSmall, 50);
+                Check(System.Windows.Controls.Slider.IncreaseLarge, 60);
+                Check(System.Windows.Controls.Slider.DecreaseLarge, 50);
+                Check(System.Windows.Controls.Slider.MaximizeValue, 100);
+                Check(System.Windows.Controls.Slider.IncreaseLarge, 100);
+                Check(System.Windows.Controls.Slider.MinimizeValue, 0);
+                Check(System.Windows.Controls.Slider.DecreaseSmall, 0);
+                for (int i = 0; i < axes.Length; ++i)
+                    if (axes[i] != axis && axes[i].Value != before[i])
+                        throw new InvalidOperationException("Position command changed a different axis.");
+
+                void Check(System.Windows.Input.RoutedCommand command, double expected)
+                {
+                    command.Execute(null, axis);
+                    if (axis.Value != expected)
+                        throw new InvalidOperationException($"Unexpected widget position after {command.Name} on {axis.Name}.");
+                }
+            }
+            if (desktopWidgets is not null || File.Exists(DesktopWidgetFile))
+                throw new InvalidOperationException("Editing a widget position applied the layout.");
+        }
+        finally
+        {
+            for (int i = 0; i < axes.Length; ++i) axes[i].Value = originalValues[i];
+            DesktopWidgetControls.IsEnabled = wasEnabled;
+            previousPage.IsChecked = true;
+        }
+    }
+
     internal void VerifyDesktopWidgetDisplayChanges()
     {
         string[] initial = ["screen-A", "screen-B"];

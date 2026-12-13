@@ -502,11 +502,11 @@
                                 <WrapPanel Margin="0,0,0,6">
                                     <ComboBox x:Name="DesktopClockMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для часов"/>
                                     <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Slider x:Name="DesktopClockX" Minimum="0" Maximum="100" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    <Slider x:Name="DesktopClockX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Горизонтальная позиция часов" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopClockX}" VerticalAlignment="Center" Width="30"/>
                                     <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Slider x:Name="DesktopClockY" Minimum="0" Maximum="100" Value="9" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    <Slider x:Name="DesktopClockY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="9" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Вертикальная позиция часов" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopClockY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
@@ -514,11 +514,11 @@
                                 <WrapPanel Margin="0,0,0,6">
                                     <ComboBox x:Name="DesktopCalendarMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для календаря"/>
                                     <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Slider x:Name="DesktopCalendarX" Minimum="0" Maximum="100" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    <Slider x:Name="DesktopCalendarX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Горизонтальная позиция календаря" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopCalendarX}" VerticalAlignment="Center" Width="30"/>
                                     <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Slider x:Name="DesktopCalendarY" Minimum="0" Maximum="100" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    <Slider x:Name="DesktopCalendarY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Вертикальная позиция календаря" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopCalendarY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
