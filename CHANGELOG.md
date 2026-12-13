@@ -2,6 +2,8 @@
 
 ## Unreleased — Desktop widgets
 
+- Set precise and coarse keyboard steps for both widget positions.
+
 - Keep desktop widgets attached while the same Explorer host temporarily hides; retire them when its identity or visible geometry changes.
 
 - Exercise real clock and calendar child windows during installed Windows QA.
