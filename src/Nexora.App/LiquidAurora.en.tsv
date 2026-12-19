@@ -503,3 +503,17 @@ NEXORA один раз попросит Explorer подготовить слой
 Проверяем слой рабочего стола Windows…	Checking the Windows desktop layer…
 Windows не предоставила свободный слой. Доступен предпросмотр.	Windows did not provide an available desktop layer. Preview is still available.
 Нет слоя за ярлыками. Попробуй «Подготовить слой Windows».	No layer behind the icons. Try Prepare Windows desktop layer.
+Локальные профили внешнего вида.	Local appearance profiles.
+Управление нагрузкой NEXORA во время игры.	Manage NEXORA resource use during games.
+Запуск вместе с игрой	Start with a game
+Выбери EXE игры, не лаунчер. NEXORA проверяет только этот путь и возвращает обычный режим после выхода.	Choose the game's EXE, not its launcher. NEXORA checks only that path and restores normal mode after exit.
+Игра не выбрана.	No game selected.
+Выбрать EXE	Choose EXE
+Убрать игру	Forget game
+Включать игровой режим автоматически	Enable gaming mode automatically
+Ожидаем запуск выбранной игры.	Waiting for the selected game to start.
+Автоматический режим выключен.	Automatic mode is off.
+Выбрать исполняемый файл игры	Choose the game executable
+Выбери существующий EXE на локальном диске.	Choose an existing EXE on a local drive.
+Выбранная игра запущена.	The selected game is running.
+Windows не подтвердила состояние игры.	Windows could not verify game status.

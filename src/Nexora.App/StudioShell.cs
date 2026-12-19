@@ -19,7 +19,8 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private sealed record StudioOptions(bool Compact = false, int Motion = 2,
-        bool Oled = false, bool English = false, bool SkipIntro = false);
+        bool Oled = false, bool English = false, bool SkipIntro = false,
+        string? GameExecutable = null, bool GameAuto = false);
     private sealed record StudioCommand(string Label, string Keywords, RadioButton Route);
     private sealed record TranslationEntry(string Original, string Translated);
     private sealed class StudioTranslations
@@ -42,7 +43,7 @@ public partial class MainWindow
         {
             string path = Path.Combine(directory, "studio-ui.json");
             var file = new FileInfo(path);
-            if (!file.Exists || file.Length is < 2 or > 2048 || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (!file.Exists || file.Length is < 2 or > 4096 || (file.Attributes & FileAttributes.ReparsePoint) != 0)
                 return new();
             var value = JsonSerializer.Deserialize<StudioOptions>(File.ReadAllBytes(path));
             return value?.Motion is >= 0 and <= 3 ? value : new();
@@ -87,7 +88,8 @@ public partial class MainWindow
             new("Обои", "wallpaper gallery png gif mp4 картинка видео фон", WallpaperNav),
             new("Виджеты", "widgets timer note clock часы заметка таймер", WidgetsNav),
             new("Эффекты", "effects aurora snow rain дождь снег анимация звук", EffectsNav),
-            new("Режимы", "profile modes gaming work night профиль", ModesNav),
+            new("Режимы", "profile modes work night профиль", ModesNav),
+            new("Gaming Boost", "game performance игры игровой режим производительность", GamingNav),
             new("Подсветка", "RGB lighting палитра", RgbNav),
             new("Workshop", "workshop catalog каталог", WorkshopNav),
             new("Панель запуска", "dock launcher программа", CustomizerNav),

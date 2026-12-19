@@ -1,5 +1,11 @@
 # Product evolution integration
 
+## Gaming Boost: opt-in trigger for one game
+
+Gaming Boost now has its own Studio page. Choose a local game EXE (not its launcher) and enable automatic activation. The chosen path and opt-in are stored in the user's Studio profile. Only while enabled, NEXORA checks processes with that filename in its own session and matches the full executable path. The probe never requests extra privileges or logs the path. Unavailable identity does not count as a game exit. Two consecutive negative observations return to normal mode, and only if the automatic trigger started the session. A manual stop prevents automatic re-entry until the game has exited.
+
+The module controls only NEXORA's own playback, import, preview and desktop widgets. It does not launch games, terminate other processes, touch services, change operating-system settings, discover Steam/Epic/GOG libraries, or claim a frame-rate boost. Publisher, driver, GPU and in-game performance acceptance are not implied by the process detection test.
+
 ## Preparing the Windows desktop layer from Studio
 
 On local Windows 10 19045, select the target monitor in the inspector. Use **Prepare Windows desktop layer** only if ordinary Apply reports no layer. If an eligible layer already exists, there is no shell request. Otherwise the command asks for explicit confirmation and sends one bounded request to a verified same-session Explorer Progman. It neither restarts Explorer nor starts playback. The regular Apply path still validates the actual empty layer, topology and restorable static image independently; failures keep the preview available. Safe Mode, isolated startup smoke, remote sessions and unverified shell configurations never send this request.

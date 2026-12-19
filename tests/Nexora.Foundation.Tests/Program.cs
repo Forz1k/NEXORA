@@ -626,6 +626,45 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Set("display-A", null));
         Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
     }),
+    ("Game Boost enters only on a verified running game and exits on two misses", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        Check(boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, false) == GameBoostAction.Nothing,
+            "Unverified activity started gaming mode.");
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
+            boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing, "Activation was not one-shot.");
+        Check(boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Exit,
+            "Uncertain identity was mistaken for a confirmed exit.");
+    }),
+    ("Game Boost does not undo a manual session or early user stop", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        boost.OnManualToggle(false);
+        Check(boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing,
+            "An automatic observer took over a user-started session.");
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Verified game was ignored.");
+        boost.OnManualToggle(true);
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing, "Automatic mode fought a manual stop.");
+        boost.Observe(GamePresence.NotRunning, false);
+        boost.Observe(GamePresence.NotRunning, false);
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Next game launch was not detected.");
+    }),
+    ("Disarming Game Boost stops only an auto-started session", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        Check(boost.Disarm(true) == GameBoostAction.Nothing, "Disarm stopped a manual session.");
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
+            boost.Disarm(true) == GameBoostAction.Exit && boost.Disarm(true) == GameBoostAction.Nothing,
+            "Disarm did not release its own session exactly once.");
+    }),
     ("Live wallpaper refresh accepts only an unchanged local static backdrop", dir =>
     {
         string path = Path.Combine(dir, "current.png");

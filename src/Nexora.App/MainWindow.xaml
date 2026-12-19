@@ -41,13 +41,14 @@
                         <RadioButton x:Name="EffectsNav" Content="Эффекты" Tag="&#xE9F9;" TabIndex="4" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="ModesNav" Content="Режимы" Tag="&#xE713;" TabIndex="5" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <TextBlock Text="ИНСТРУМЕНТЫ" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="RgbNav" Content="Подсветка" Tag="&#xE706;" TabIndex="6" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="WorkshopNav" Content="Workshop" Tag="&#xE74C;" TabIndex="7" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="CustomizerNav" Content="Панель запуска" Tag="&#xECAA;" TabIndex="8" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="GamingNav" Content="Gaming Boost" Tag="&#xE7FC;" TabIndex="6" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="RgbNav" Content="Подсветка" Tag="&#xE706;" TabIndex="7" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="WorkshopNav" Content="Workshop" Tag="&#xE74C;" TabIndex="8" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="CustomizerNav" Content="Панель запуска" Tag="&#xECAA;" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <TextBlock Text="СИСТЕМА" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="SystemCareNav" Content="System Care" Tag="&#xE74D;" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="&#xE713;" TabIndex="10" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" Tag="&#xE9D9;" TabIndex="11" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SystemCareNav" Content="System Care" Tag="&#xE74D;" TabIndex="10" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="&#xE713;" TabIndex="11" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" Tag="&#xE9D9;" TabIndex="12" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -1205,7 +1206,7 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <StackPanel x:Name="ModesPage" Visibility="Collapsed">
+                <StackPanel x:Name="GamingPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="Gaming Boost" FontSize="20" FontWeight="SemiBold"/>
@@ -1214,6 +1215,23 @@
                             <TextBlock x:Name="GamingStatus" Text="Обычный режим" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Accent}"/>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource Card}" Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="Запуск вместе с игрой" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+                            <TextBlock Text="Выбери EXE игры, не лаунчер. NEXORA проверяет только этот путь и возвращает обычный режим после выхода." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,12"/>
+                            <TextBlock x:Name="GameSelection" Text="Игра не выбрана." FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="GameChoose" Content="Выбрать EXE" IsEnabled="False" Click="ChooseGameExecutable" Margin="0,0,8,7"/>
+                                <Button x:Name="GameForget" Content="Убрать игру" IsEnabled="False" Click="ForgetGameExecutable" Margin="0,0,0,7"/>
+                            </WrapPanel>
+                            <CheckBox x:Name="GameAuto" IsEnabled="False" Checked="ChangeGameAuto" Unchecked="ChangeGameAuto" Margin="0,4,0,0">
+                                <TextBlock Text="Включать игровой режим автоматически" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <TextBlock x:Name="GameDetectionStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="ModesPage" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="ЛОКАЛЬНЫЕ ПРОФИЛИ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>

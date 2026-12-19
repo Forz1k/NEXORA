@@ -69,7 +69,14 @@ public partial class MainWindow
     private void ToggleGaming(object sender, RoutedEventArgs e)
     {
         if (!GamingButton.IsEnabled) return;
-        gaming = !gaming;
+        gameBoost.OnManualToggle(gaming);
+        SetGamingMode(!gaming);
+    }
+
+    private void SetGamingMode(bool enable)
+    {
+        if (!GamingButton.IsEnabled || gaming == enable) return;
+        gaming = enable;
         if (gaming) importCancellation?.Cancel();
         if (gaming && background != null) SetBackgroundPause(true);
         ImportProjects.IsEnabled = !gaming && importCancellation == null;
@@ -117,7 +124,7 @@ public partial class MainWindow
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
-        gameMeter.Tick += (_, _) => { if (ModesPage.IsVisible && IsVisible) ReportGaming(); };
+        gameMeter.Tick += (_, _) => { if (GamingPage.IsVisible && IsVisible) ReportGaming(); };
         Closed += (_, _) => gameMeter.Stop();
         GamingButton.IsEnabled = desktopAllowed;
         if (safeMode || readOnly || isolatedQa ||

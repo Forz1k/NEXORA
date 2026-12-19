@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         InitializePlaybackGuard();
         InitializeWidgets();
         InitializeDesktopWidgetPage(isolatedQa);
+        InitializeGamingBoost();
         InitializeEffects();
         SyncControls();
         ApplyTheme();
@@ -204,7 +205,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("gaming", "gaming", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -216,6 +217,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, WidgetsNav) ? "widgets" :
             ReferenceEquals(sender, EffectsNav) ? "effects" :
             ReferenceEquals(sender, ModesNav) ? "modes" :
+            ReferenceEquals(sender, GamingNav) ? "gaming" :
             ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
             ReferenceEquals(sender, CustomizerNav) ? "dock" :
@@ -232,7 +234,8 @@ public partial class MainWindow : Window
             ("wallpaper", WallpaperPage, "Wallpaper Studio", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
-            ("modes", ModesPage, "Режимы", "Игровой режим и локальные профили."),
+            ("modes", ModesPage, "Режимы", "Локальные профили внешнего вида."),
+            ("gaming", GamingPage, "Gaming Boost", "Управление нагрузкой NEXORA во время игры."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
             ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
@@ -252,6 +255,7 @@ public partial class MainWindow : Window
         if (routeId == "diagnostics") ReadDiagnostics();
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
+        if (routeId == "gaming") SyncGameBoost();
         if (routeId == "rgb") RenderRgbPalette();
         if (routeId == "widgets") OpenWidgets();
         UpdateClockTimer();
@@ -514,7 +518,8 @@ public partial class MainWindow : Window
         SmokeWallpaper(store.DirectoryPath);
         VerifyWallpaperGifQa();
         var fixture = VerifiedWallpaperVideoFixture();
-        if (StartDesktopVideo.IsEnabled || PrepareWindowsLayer.IsEnabled || ImportProjects.IsEnabled || GamingButton.IsEnabled || desktopAllowed)
+        if (StartDesktopVideo.IsEnabled || PrepareWindowsLayer.IsEnabled || ImportProjects.IsEnabled ||
+            GamingButton.IsEnabled || GameAuto.IsEnabled || GameChoose.IsEnabled || desktopAllowed)
             throw new InvalidOperationException("Safe mode allowed desktop changes.");
         var project = Directory.CreateDirectory(Path.Combine(store.DirectoryPath, "qa-project-" + Guid.NewGuid().ToString("N")));
         File.WriteAllBytes(Path.Combine(project.FullName, "sample.mp4"), fixture.Bytes);
