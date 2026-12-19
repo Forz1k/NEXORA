@@ -372,7 +372,7 @@
                                         </Grid>
                                         <TextBlock x:Name="MediaTitle" FontSize="19" FontWeight="SemiBold" Margin="0,10,0,3" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                                         <TextBlock x:Name="MediaInfo" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,11"/>
-                                        <Button x:Name="ApplyMedia" Style="{StaticResource Primary}" Content="Установить обои" Click="ApplyGallery" IsEnabled="False"/>
+                                        <Button x:Name="ApplyMedia" Style="{StaticResource Primary}" Content="Установить обои" Click="ApplyGallery" IsEnabled="False" ToolTip="После остановки NEXORA обновит ту же картинку Windows, если фон не менялся."/>
                                         <WrapPanel Margin="0,7,0,8">
                                             <Button x:Name="MarkFavorite" Content="☆" Click="FavoriteGallery" ToolTip="Избранное" Padding="10,3" Margin="0,0,6,0"/>
                                             <Button x:Name="AnimateMedia" Content="Просмотр" Click="AnimateGallery" Padding="9,3" Margin="0,0,6,0"/>
@@ -627,7 +627,7 @@
                             <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 256 МиБ." Foreground="{DynamicResource Muted}"/>
                             <ComboBox x:Name="ProjectVideos" AutomationProperties.Name="Локальные видеопроекты" Margin="0,6" SelectionChanged="SelectVideo"/>
                             <WrapPanel>
-                                <Button x:Name="StartDesktopVideo" Content="На выбранный экран · эксперимент" Click="StartBackground" IsEnabled="False" Margin="0,0,8,6"/>
+                                <Button x:Name="StartDesktopVideo" Content="На выбранный экран · эксперимент" Click="StartBackground" IsEnabled="False" Margin="0,0,8,6" ToolTip="После остановки NEXORA обновит ту же картинку Windows, если фон не менялся."/>
                             </WrapPanel>
                             <TextBlock x:Name="VideoStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
                                        Text="Локальный H.264 без звуковой дорожки: до 180 секунд, 4K и 60 кадров/с."/>

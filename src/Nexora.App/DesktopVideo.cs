@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows;
@@ -15,6 +16,10 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private bool desktopAllowed;
+    private readonly WallpaperTargetReader liveBackdropReader = new(allowMultiple: true);
+    private WallpaperTargetReader.LiveBackdrop? liveBackdrop;
+    private IntPtr backdropShell;
+    private bool layerWasVisible;
     private HwndSource? background;
     private MediaElement? movie;
     private FileStream? heldVideo;
@@ -67,6 +72,7 @@ public partial class MainWindow
                 return;
             }
 
+            if (!CaptureLiveBackdrop(display)) return;
             heldVideo = WallpaperProjects.OpenLocalVideo(video.Path);
             var host = CreateLayer(layer);
             var media = movie = new MediaElement
@@ -89,6 +95,7 @@ public partial class MainWindow
                     EndBackground("Не удалось показать видео за значками.");
                     return;
                 }
+                layerWasVisible = true;
                 opened = true;
                 PauseDesktop.IsEnabled = true;
                 playingKey = Path.GetFileName(Path.GetDirectoryName(video.Path));
@@ -133,6 +140,17 @@ public partial class MainWindow
         return false;
     }
 
+    private bool CaptureLiveBackdrop(string display)
+    {
+        var screen = Forms.Screen.AllScreens.SingleOrDefault(x => x.DeviceName == display);
+        backdropShell = GetShellWindow();
+        liveBackdrop = screen is null || backdropShell == IntPtr.Zero
+            ? null : liveBackdropReader.CaptureLiveBackdrop(screen.Bounds);
+        if (liveBackdrop is not null && GetShellWindow() == backdropShell) return true;
+        EndBackground(TranslateStudio("Живые обои не запущены: текущий фон нельзя безопасно восстановить."));
+        return false;
+    }
+
     private DispatcherTimer? animationClock;
     private readonly System.Diagnostics.Stopwatch animationTime = new();
 
@@ -171,6 +189,7 @@ public partial class MainWindow
                 EndBackground("Нет доступного слоя за значками или выбор изменился.");
                 return;
             }
+            if (!CaptureLiveBackdrop(display)) return;
             var host = CreateLayer(layer);
             var surface = new Image { Source = picture ?? clip!.Frames[0], Stretch = MediaStretch };
             host.RootVisual = new Grid { Background = Brushes.Black, Children = { surface } };
@@ -178,6 +197,7 @@ public partial class MainWindow
                 !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                 throw new InvalidOperationException();
             paused = false;
+            layerWasVisible = true;
             if (clip != null && clip.Frames.Length > 1)
             {
                 int fps = GifFps;
@@ -260,6 +280,11 @@ public partial class MainWindow
         playingKey = null;
         watch?.Stop();
         watch = null;
+        var snapshot = layerWasVisible ? liveBackdrop : null;
+        var shell = backdropShell;
+        liveBackdrop = null;
+        backdropShell = IntPtr.Zero;
+        layerWasVisible = false;
         var host = background;
         background = null;
         movie?.Close();
@@ -267,6 +292,19 @@ public partial class MainWindow
         host?.Dispose();
         heldVideo?.Dispose();
         heldVideo = null;
+        if (snapshot != null)
+        {
+            try
+            {
+                if (!liveBackdropReader.RefreshLiveBackdrop(snapshot, () => shell != IntPtr.Zero && shell == GetShellWindow()))
+                    message = TranslateStudio("Обои остановлены. Фон или экран изменился, Windows не перенастроена.");
+            }
+            catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
+            {
+                message = TranslateStudio("Обои остановлены, но Windows не обновила фон.");
+                log.Write("live_wallpaper_refresh_failed");
+            }
+        }
         BackgroundStatus.Text = message;
         StopDesktopVideo.IsEnabled = false;
         if (IsLoaded && WallpaperPage.IsVisible && !Dispatcher.HasShutdownStarted) FilterGallery();

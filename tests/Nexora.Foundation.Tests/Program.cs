@@ -626,6 +626,43 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Set("display-A", null));
         Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
     }),
+    ("Live wallpaper refresh accepts only an unchanged local static backdrop", dir =>
+    {
+        string path = Path.Combine(dir, "current.png");
+        File.WriteAllBytes(path, MakePng(red: 51));
+        var state = new DesktopWallpaperState("display-A", path, true);
+        var backdrop = StaticBackdropRefresh.Capture(state, 4, 1)!;
+        Check(backdrop is not null && backdrop.Matches(state, 4, 1) &&
+            backdrop.DisplayId == state.DisplayId && backdrop.Path == path, "Valid static wallpaper was not accepted.");
+        Check(StaticBackdropRefresh.Capture(state, 5, 1) is null && StaticBackdropRefresh.Capture(state, 4, 0) is null &&
+            StaticBackdropRefresh.Capture(state, 4, 3) is null && StaticBackdropRefresh.Capture(state, 4, 5) is null &&
+            StaticBackdropRefresh.Capture(state with { IsRestorable = false }, 4, 1) is null,
+            "Span, hidden, slideshow, disabled or unsupported background was eligible.");
+    }),
+    ("Live wallpaper refresh does not overwrite new assignments or modes", dir =>
+    {
+        string path = Path.Combine(dir, "before.png"), other = Path.Combine(dir, "after.png");
+        File.WriteAllBytes(path, MakePng(red: 51));
+        File.WriteAllBytes(other, MakePng(red: 82));
+        var state = new DesktopWallpaperState("display-A", path, true);
+        var backdrop = StaticBackdropRefresh.Capture(state, 4, 1)!;
+        Check(!backdrop.Matches(state with { Path = other }, 4, 1) &&
+            !backdrop.Matches(state with { DisplayId = "display-B" }, 4, 1) &&
+            !backdrop.Matches(state, 2, 1) && !backdrop.Matches(state, 4, 3) &&
+            !backdrop.Matches(null, 4, 1), "An external reassignment, display or mode change was accepted.");
+    }),
+    ("Live wallpaper refresh declines missing and replaced originals", dir =>
+    {
+        string path = Path.Combine(dir, "current.png");
+        var state = new DesktopWallpaperState("display-A", path, true);
+        Check(StaticBackdropRefresh.Capture(state, 4, 1) is null, "A missing pre-test wallpaper was accepted.");
+        File.WriteAllBytes(path, MakePng(red: 51));
+        var backdrop = StaticBackdropRefresh.Capture(state, 4, 1)!;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        Check(!backdrop.Matches(state, 4, 1), "An in-place edited wallpaper was accepted.");
+        File.Delete(path);
+        Check(!backdrop.Matches(state, 4, 1), "A removed original was accepted.");
+    }),
     ("Multi-screen wallpaper saves every changed baseline before the first write", dir =>
     {
         var (native, store, targets) = BatchFixture(dir);

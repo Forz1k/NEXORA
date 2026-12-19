@@ -1,5 +1,13 @@
 # Product evolution integration
 
+## Live wallpaper stop: refresh the original static image
+
+Physical Windows 10 19045 acceptance found that Explorer could retain the last rendered frame after the owned child window and decoder were gone. Invalidating the layer and notification alone did not clear it. Reapplying the same existing static image to only the secondary screen cleared the test pattern while both assigned image paths were preserved.
+
+For this candidate, live rendering requires a restorable local static wallpaper before showing any frame. On normal stop, the child and decoder are disposed first. The existing per-monitor Windows service then reapplies the same image only if the shell, active display topology, image assignment, position, mode and file fingerprint are still unchanged. No refresh is attempted if nothing became visible. It does not work around slideshows, span, blank backgrounds, disconnects, Explorer replacement or later external changes. Forced process termination is not covered.
+
+The combined normal-stop path is not yet physically accepted. Requires a separate short test validating the actual visible screen after Stop, without forcing a wallpaper change or capturing unrelated content. Do not treat available decoder, a destroyed child HWND, or an API readback alone as proof that the screen was repainted.
+
 ## System Care navigation
 
 System Care is now its own Studio page and is searchable in the command palette. Its read-only MP4 cache estimate is separate from irreversible cleanup and may include legacy copies that are never eligible for deletion. Cleanup still uses the existing verified-file policy, requires consent per run and clears pending consent on navigation. No new folders or file categories are cleaned.

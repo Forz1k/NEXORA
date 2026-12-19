@@ -489,3 +489,7 @@ System Care · анализ кэша MP4	System Care · inspect MP4 cache
 Проверены первые 512 файлов.	The first 512 files were checked.
 Файлов, допустимых к удалению, может быть меньше.	Fewer files may be eligible for deletion.
 Кэш недоступен.	The cache is unavailable.
+После остановки NEXORA обновит ту же картинку Windows, если фон не менялся.	On stop, NEXORA refreshes the same Windows image only if the background is unchanged.
+Живые обои не запущены: текущий фон нельзя безопасно восстановить.	Live wallpaper did not start: the current Windows background cannot be restored safely.
+Обои остановлены. Фон или экран изменился, Windows не перенастроена.	Wallpaper stopped. The background or display changed; Windows settings were left alone.
+Обои остановлены, но Windows не обновила фон.	Wallpaper stopped, but Windows did not refresh the background.
