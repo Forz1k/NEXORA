@@ -14,7 +14,7 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private const int WallpaperStudioThumbnailSide = 224;
+    private const int WallpaperStudioThumbnailSide = 320;
     private const int WallpaperStudioCacheEntries = 24;
     private readonly HashSet<Image> wallpaperStudioImages = new();
     private readonly Dictionary<WallpaperEntry, BitmapSource?> wallpaperStudioCache = new();
@@ -62,11 +62,24 @@ public partial class MainWindow
         // itself holds only small frozen thumbnails and reuses them when scrolling back.
         var viewport = WallpaperPage.IsVisible && !safeMode && WallpaperListViewToggle.IsChecked != true
             ? FindWallpaperStudioViewport(WallpaperList) : null;
+        var mediaViewport = MediaGrid.IsVisible && !safeMode ? FindWallpaperStudioViewport(MediaGrid) : null;
         WallpaperEntry? pending = null;
         foreach (var image in wallpaperStudioImages.ToArray())
         {
-            if (viewport is null || image.DataContext is not WallpaperEntry entry ||
-                !WallpaperStudioTileInView(image, viewport))
+            var card = image.DataContext as GalleryCard;
+            var target = card == null ? viewport : mediaViewport;
+            var entry = card?.Item.Picture ?? image.DataContext as WallpaperEntry;
+            if (card != null && entry == null)
+            {
+                if (target != null && image.Parent is FrameworkElement tile && WallpaperStudioTileInView(tile, target))
+                {
+                    if (card.Item.Animation != null) await LoadGifTile(image, card);
+                    else if (card.Item.Video != null) _ = LoadVideoPoster(image, card);
+                }
+                else image.Source = null;
+                continue;
+            }
+            if (target is null || entry == null || !WallpaperStudioTileInView(card != null && image.Parent is FrameworkElement container ? container : image, target))
             {
                 if (image.Source is not null) image.Source = null;
                 if (image.Tag is not null) image.Tag = null;
@@ -145,7 +158,7 @@ public partial class MainWindow
         return null;
     }
 
-    private static bool WallpaperStudioTileInView(Image image, FrameworkElement viewport)
+    private static bool WallpaperStudioTileInView(FrameworkElement image, FrameworkElement viewport)
     {
         if (!image.IsLoaded || !image.IsVisible || image.ActualWidth <= 0 || image.ActualHeight <= 0 ||
             viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return false;

@@ -1,5 +1,11 @@
 # Implementation progress
 
+## Wallpaper Studio V2
+The PR #38 follow-up builds on 40bf9e3. Synthetic checks cover content identity, per-monitor preferences, 180-second MP4 boundaries and cleanup exclusions. Isolated WPF captures exercise the actual gallery, outside the installed user profile. Windows client signoff, upgrade tests and simultaneous monitor rendering are outstanding.
+
+## Evolution candidate
+Based on PR #37, independent of the installed copy. Release build and portable checks plus WPF smoke are distinct from client desktop validation. See [scope, acceptance and limits](docs/evolution.md).
+
 The installed widget QA exercises WPF positioning commands on all four clock/calendar sliders. It checks bounds, independent axes and the absence of a saved or active layout before Apply. Physical input, assistive technology and client desktop acceptance remain open.
 
 Desktop widget lifetime checks now separate temporary host visibility from Explorer replacement. Installed QA covers hiding and showing its own parent without recreating either widget, and retirement on a replaced or ambiguous host. This does not substitute for Win+D and Explorer testing on Windows 10 19045.

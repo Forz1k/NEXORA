@@ -21,6 +21,11 @@ public partial class MainWindow
         if (!force && now < nextDiskUpdate) return;
         nextDiskUpdate = now + 30_000;
 
+        WidgetDisk.Text = ReadSystemDiskLabel();
+    }
+
+    internal static string ReadSystemDiskLabel()
+    {
         string label = WidgetDiskLabel.Unavailable;
         try
         {
@@ -38,6 +43,6 @@ public partial class MainWindow
             // A missing/unavailable volume is not zero free space.
         }
 
-        WidgetDisk.Text = label;
+        return label;
     }
 }

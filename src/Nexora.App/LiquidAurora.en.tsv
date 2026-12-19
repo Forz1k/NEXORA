@@ -73,7 +73,7 @@
 Воспроизвести	Play
 Пауза	Pause
 Предпросмотр MP4 · эксперимент	MP4 preview · experimental
-Локальный H.264 без звуковой дорожки: до 60 секунд, 1080p и 30 кадров/с.	Local H.264 with no audio: up to 60 seconds, 1080p, and 30 fps.
+Локальный H.264 без звуковой дорожки: до 180 секунд, 1080p и 30 кадров/с.	Local H.264 with no audio: up to 180 seconds, 1080p, and 30 fps.
 Открыть MP4	Open MP4
 Предпросмотр MP4	MP4 preview
 Применение в Windows · эксперимент	Apply to Windows · experimental
@@ -421,3 +421,50 @@ GIF содержит один кадр.	The GIF contains one frame.
 Этот GIF не удалось открыть. Возможно, файл повреждён или слишком велик для предпросмотра.	Could not open this GIF. It may be damaged or too large to preview.
 Открой локальный GIF. После выхода из раздела предпросмотр сбрасывается.	Open a local GIF. The preview resets when you leave this section.
 вне группы	outside group
+Библиотека	Library
+★  Избранное	★  Favorites
+Импорт	Import
+Параметры	Inspector
+＋  Добавить обои	＋  Add wallpapers
+Поиск обоев	Search wallpapers
+Все типы	All types
+По названию	Name
+По размеру	Size
+По типу	Type
+ПРЕДПРОСМОТР	PREVIEW
+Выбери обои	Select a wallpaper
+Избранное	Favorites
+Установить обои	Set wallpaper
+Просмотр	Preview
+Скрыть	Hide
+Монитор	Display
+Масштаб	Scaling
+Заполнить	Fill
+Вписать	Fit
+Растянуть	Stretch
+Скорость видео	Video speed
+Убрать обои	Stop wallpaper
+Дополнительные инструменты и расписание	More tools and schedule
+Импорт обоев	Import wallpapers
+Импортировать обои Wallpaper Engine	Import Wallpaper Engine projects
+Вернуть скрытые	Restore hidden
+Рабочий стол Windows без изменений	Windows desktop unchanged
+PNG, JPEG, GIF и MP4. Перетащи файлы в галерею или выбери их на диске.	PNG, JPEG, GIF and MP4. Drop files into the gallery or choose them on disk.
+Перетащи сюда обои или добавь файлы с диска	Drop wallpapers here or add files from disk
+Нет подходящих обоев	No matching wallpapers
+Добавлено	Added
+Остановлено	Stopped
+Дубликаты	Duplicates
+Ошибки	Errors
+Файл повреждён или недоступен	File damaged or unavailable
+Системный диск	System drive
+Игровой режим	Gaming mode
+Включить игровой режим	Enable gaming mode
+Вернуть обычный режим	Exit gaming mode
+System Care · анализ кэша MP4	System Care · inspect MP4 cache
+Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ.	Select a project or the 431960 folder. Studio copies compatible MP4 files, up to 48 clips of 64 MiB each.
+Быстрая очистка	Quick clean
+Удалять проверенные копии MP4 старше 7 дней	Remove verified MP4 cache copies older than seven days
+Игровой режим и локальные профили.	Gaming mode and local profiles.
+Экспериментальный слой за значками Windows	Experimental layer behind desktop icons
+Доступно в обычном сеансе Windows 10 22H2	Available in a standard Windows 10 22H2 session

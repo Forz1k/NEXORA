@@ -1,0 +1,28 @@
+# Product evolution integration
+
+## V2 update (supersedes the baseline below)
+- Common gallery and inspector for PNG, normalized JPEG, GIF, MP4 and local video projects. Scaling preferences per display and video speed. Hide is reversible. Original files stay outside gallery cleanup. Local copies remain capped at 48 per store, PNG 12 MiB each / 120 MiB total, GIF 8 MiB and 120 frames, silent AVC 64 MiB / 1080p / 30 fps / 180 seconds. Project selection still uses direct folders. No Web, Scene or universal Workshop support.
+- A single verified desktop layer can be targeted to a chosen screen for an image, GIF or clip. No independent simultaneous layers or playlist scheduler. Require a real Win10 desktop for all three types, including DPI, disconnect, Win+D, task switching, fullscreen and Explorer restart. No renderer isolation or GPU claim.
+- System disk widget refreshes every 30 seconds. Gaming Boost measures current Studio working set and session duration, excluding any claim about game acceleration. No external service changes.
+- Opt in per session to clean new, hash-named preview copies older than seven days. The read-only estimate includes old-format entries that are never eligible for deletion. Inspect identity, size, last write, final path, link count, content and MP4 structure on an exclusive Windows handle. Test only with disposable data. A verified deletion is irreversible. No other category enabled.
+- Client acceptance: use an isolated profile, try duplicate drag and drop, favorites and re-open, search and hide/restore. Select another display and verify fit and speed survive restart. Confirm stopping or hiding a clip never modifies the source. Check 100/125/150 percent DPI and keyboard access. Release gates unchanged.
+
+
+Base aff1a213b23c126970f7c87a0c4777f6be9429f3. Main cf6f688 contained README only.
+151 remote branches excluding HEAD, 37 PR heads. PRs 1, 12, 16–18 and 21–37 are ancestors. PRs 2–11, 13–15 and 19–20 are not. Some features were selectively ported (see rc-wallpaper-port.md). No blanket merge or assumption of feature parity. Keep the existing installer, signing, release and physical evidence gates.
+
+## Scope
+- IMPLEMENTED: select one local project or a library such as steamapps/workshop/content/431960. Up to 128 direct children, 256 KiB JSON, 48 library directories. Read type, file, title, author and description. Only adjacent silent AVC MP4 meeting the existing probe (64 MiB, 1080p, 30 fps, 60 seconds). Content duplicates retain first metadata. No thumbnails, external references, Steam access, Web execution or PKG decoding. Cancellation between items preserves completed imports. Interrupted staging directories may occupy quota. No automatic pruning of imported media.
+- CLIENT QA REQUIRED: Windows 10 build 19045 only, manually select imported clip and start primary-screen playback. Existing visible shell-owned WorkerW behind icons must be empty. No creation request, floating fallback, Explorer modification or desktop wallpaper API. Layer loss stops playback. Start manually after topology changes. In-process WPF decoding, no resource isolation or hardware decoding guarantee. Only use trusted local media in this draft.
+- CLIENT QA REQUIRED: active widget host retries every two seconds for 30 seconds after retirement, and on display changes. Hide cancels recovery. A changed layout file blocks reapplication. No restoration from a prior process.
+- IMPLEMENTED: Modes / Gaming Boost stops previews, cancels remaining imports, pauses the live clip and retires desktop cards. Return restores owned resources subject to layout and fullscreen checks. No service, process, network or power changes. No persistent recovery journal, game detection or performance claim.
+- IMPLEMENTED: read-only System Care analysis of named NEXORA MP4 cache entries older than seven days. Logical bytes only. No deletion, quarantine, broad temp scan or claim of reclaimed space. Existing preview lifecycle cleanup is separate.
+
+## Isolated acceptance on Windows 10 19045
+1. Use a disposable standard-user session. Record build, DPI, available monitors and baseline idle CPU, working set, GPU, VRAM and disk. Import a known-good short silent H.264 project, a duplicate, a Web and a Scene project. Verify report, original hashes, repeated library listing and preview.
+2. Start the clip, minimize Studio to tray, verify two loops behind icons, icon clicks, Win+D twice and no taskbar overlay. If unavailable, verify an explicit refusal and record the missing layer. Test fullscreen pause/resume, Stop, exit and unchanged Windows background.
+3. Apply clock/calendar to different monitors. Disconnect and reconnect, restart Explorer in the disposable session, and verify one instance each. Repeat after Hide and after changing the layout externally. Expect no resurrection. Verify across 100/150% DPI.
+4. Toggle Gaming Boost twice, also while fullscreen, hide widgets during pause, and compare owned activity before/during/after. Do not infer game FPS from these counters. Verify no service changes. Repeat cache analysis on synthetic data and verify byte-for-byte preservation.
+5. Collect client screenshots, idle and playing resource traces and installer lifecycle evidence before signoff. No public release.
+
+References: [Workshop folders](https://help.wallpaperengine.io/en/steam/backup.html), [Web properties](https://docs.wallpaperengine.io/en/web/customization/properties.html), [Windows cleanup](https://learn.microsoft.com/windows-server/administration/windows-commands/cleanmgr).

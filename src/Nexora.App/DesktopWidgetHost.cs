@@ -155,8 +155,9 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     private FrameworkElement RenderCard(string kind)
     {
-        var title = new TextBlock { Text = kind == "clock" ? "ЧАСЫ" : "КАЛЕНДАРЬ", FontSize = 11 };
+        var title = new TextBlock { Text = kind == "clock" ? "ЧАСЫ" : kind == "disk" ? "СИСТЕМНЫЙ ДИСК" : "КАЛЕНДАРЬ", FontSize = 11 };
         var value = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold };
+        if (kind == "disk") value.FontSize = 17;
         var detail = new TextBlock { FontSize = 12 };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         value.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
@@ -176,12 +177,24 @@ internal sealed class DesktopWidgetHost : IDisposable
         return card;
     }
 
+    private long nextDiskSample;
+
     private void RefreshLabels()
     {
         var now = DateTime.Now;
         var (time, date) = WidgetClockLabel.Format(now);
         foreach (var (value, detail, kind) in labels)
         {
+            if (kind == "disk")
+            {
+                if (Environment.TickCount64 >= nextDiskSample)
+                {
+                    value.Text = MainWindow.ReadSystemDiskLabel();
+                    detail.Text = "Свободно / всего";
+                    nextDiskSample = Environment.TickCount64 + 30000;
+                }
+                continue;
+            }
             var next = kind == "clock" ? time : now.ToString("dd.MM.yyyy");
             if (value.Text != next) value.Text = next;
             if (detail.Text != date) detail.Text = date;
@@ -278,6 +291,31 @@ internal sealed class DesktopWidgetHost : IDisposable
         return !enumerated || ambiguous ? (IntPtr.Zero, false, true) : (result, expectedFound, false);
     }
 
+    internal static IntPtr IconRoot() => GetParent(FindDesktopView(IntPtr.Zero).Visible);
+
+    // A pre-existing shell-owned layer below the icon root only. Never ask Explorer
+    // to create one or take over another renderer's child window.
+    internal static (IntPtr Parent, Rectangle Bounds) WallpaperLayer(IntPtr owned, string? display = null)
+    {
+        var view = FindDesktopView(IntPtr.Zero).Visible;
+        var screen = display == null ? Forms.Screen.PrimaryScreen :
+            Forms.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == display);
+        if (view == IntPtr.Zero || screen == null) return default;
+        var root = GetParent(view);
+        if (root == IntPtr.Zero || GetWindowThreadProcessId(view, out uint shell) == 0) return default;
+        var layer = FindWindowEx(IntPtr.Zero, root, "WorkerW", null);
+        if (layer == IntPtr.Zero || !IsWindowVisible(layer) ||
+            GetWindowThreadProcessId(layer, out uint pid) == 0 || pid != shell ||
+            FindWindowEx(layer, IntPtr.Zero, null, null) != owned ||
+            (owned != IntPtr.Zero && (GetParent(owned) != layer || FindWindowEx(layer, owned, null, null) != IntPtr.Zero)))
+            return default;
+        Point32 origin = default;
+        if (!ClientToScreen(layer, ref origin) || !GetClientRect(layer, out var area)) return default;
+        var bounds = screen.Bounds;
+        bounds.Offset(-origin.X, -origin.Y);
+        return new Rectangle(0, 0, area.Right, area.Bottom).Contains(bounds) ? (layer, bounds) : default;
+    }
+
     public void Dispose()
     {
         if (disposed) return;
@@ -296,7 +334,7 @@ internal sealed class DesktopWidgetHost : IDisposable
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int capacity);
     [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd, int index);

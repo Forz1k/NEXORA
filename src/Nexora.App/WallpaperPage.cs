@@ -151,6 +151,7 @@ public partial class MainWindow
         finally
         {
             importInProgress = false;
+            LoadGallery();
             WallpaperImport.IsEnabled = !safeMode;
             UpdateWallpaperActionButtons();
         }
@@ -458,7 +459,7 @@ public partial class MainWindow
         WallpaperSystemStatus.Text = message;
     }
 
-    private static BitmapImage DecodeWallpaper(WallpaperPng png)
+    private static BitmapImage DecodeWallpaper(WallpaperPng png, bool original = false)
     {
         using var buffer = new MemoryStream(png.Bytes, writable: false);
         var preview = new BitmapImage();
@@ -466,8 +467,11 @@ public partial class MainWindow
         preview.StreamSource = buffer;
         preview.CacheOption = BitmapCacheOption.OnLoad;
         preview.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-        if (png.Width >= png.Height) preview.DecodePixelWidth = Math.Min(1280, png.Width);
-        else preview.DecodePixelHeight = Math.Min(1280, png.Height);
+        if (!original)
+        {
+            if (png.Width >= png.Height) preview.DecodePixelWidth = Math.Min(1280, png.Width);
+            else preview.DecodePixelHeight = Math.Min(1280, png.Height);
+        }
         preview.EndInit();
         if (preview.PixelWidth < 1 || preview.PixelHeight < 1)
             throw new InvalidDataException("A PNG preview could not be decoded.");
