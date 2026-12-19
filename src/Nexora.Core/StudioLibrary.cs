@@ -49,9 +49,10 @@ public sealed class StudioLibrary(string profile)
         return source;
     }
 
-    public bool AddGif(string path)
+    public bool AddGif(string path, Action<GifPreviewSource>? validate = null)
     {
         var source = GifPreviewProbe.Read(path);
+        validate?.Invoke(source);
         string suffix = "--" + Convert.ToHexString(SHA256.HashData(source.Bytes)) + ".gif";
         WallpaperLibrary.RequireLocal(GifRoot, false);
         Directory.CreateDirectory(GifRoot);

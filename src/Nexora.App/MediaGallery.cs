@@ -254,7 +254,7 @@ public partial class MainWindow
             }
             finally { previewGate.Release(); }
         }
-        catch (Exception ex) when (IsWallpaperError(ex))
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
         {
             if (version == mediaVersion) MediaDetails.Text = TranslateStudio("Файл повреждён или недоступен");
         }

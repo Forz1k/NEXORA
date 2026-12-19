@@ -147,6 +147,8 @@ public partial class MainWindow
         using var bytes = new MemoryStream(source.Bytes, writable: false);
         using var decoder = Drawing.Image.FromStream(bytes, useEmbeddedColorManagement: false, validateImageData: true);
         int frameCount = decoder.GetFrameCount(Gdi.FrameDimension.Time);
+        if (frameCount == 1 && source.FrameMilliseconds.Length > 1)
+            return DecodeCompleteGifFrames(source, cancellation);
         if (frameCount != source.FrameMilliseconds.Length || decoder.Width != source.Width || decoder.Height != source.Height)
             throw new InvalidDataException("GIF metadata and decoder disagree.");
         var size = WallpaperPreviewLayout.FitFrame(source.Width, source.Height, 720, 480);
@@ -166,6 +168,34 @@ public partial class MainWindow
             frames[i] = CopyGifRaster(raster);
         }
         cancellation.ThrowIfCancellationRequested();
+        return new(frames, new GifTimeline(source.FrameMilliseconds));
+    }
+
+    // Some GIF encoders omit the loop extension. GDI+ may then expose only
+    // the first frame. WIC may safely substitute only independent opaque frames.
+    private static GifClip DecodeCompleteGifFrames(GifPreviewSource source, CancellationToken token)
+    {
+        using var stream = new MemoryStream(source.Bytes, writable: false);
+        var decoder = new GifBitmapDecoder(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+        if (decoder.Frames.Count != source.FrameMilliseconds.Length)
+            throw new InvalidDataException("Inconsistent GIF frame count.");
+        var frames = new BitmapSource[decoder.Frames.Count];
+        for (int i = 0; i < frames.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var frame = decoder.Frames[i];
+            if (frame.PixelWidth != source.Width || frame.PixelHeight != source.Height)
+                throw new InvalidDataException("GIF requires delta composition.");
+            var pixels = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+            var buffer = new byte[checked(source.Width * source.Height * 4)];
+            pixels.CopyPixels(buffer, source.Width * 4, 0);
+            for (int a = 3; a < buffer.Length; a += 4)
+                if (buffer[a] != 255) throw new InvalidDataException("GIF requires alpha composition.");
+            var copy = BitmapSource.Create(source.Width, source.Height, 96, 96, PixelFormats.Bgra32,
+                null, buffer, source.Width * 4);
+            copy.Freeze();
+            frames[i] = copy;
+        }
         return new(frames, new GifTimeline(source.FrameMilliseconds));
     }
 
@@ -199,6 +229,20 @@ public partial class MainWindow
 
     private void SmokeGif()
     {
+        var independent = new GifBitmapEncoder();
+        foreach (byte value in new byte[] { 20, 200 })
+        {
+            byte[] data = new byte[16 * 16 * 3];
+            Array.Fill(data, value);
+            independent.Frames.Add(BitmapFrame.Create(BitmapSource.Create(16, 16, 96, 96,
+                PixelFormats.Bgr24, null, data, 48)));
+        }
+        using var encoded = new MemoryStream();
+        independent.Save(encoded);
+        var decoded = DecodeGif(GifPreviewProbe.Parse(encoded.ToArray()));
+        if (decoded.Frames.Length != 2 || !decoded.Frames[1].IsFrozen)
+            throw new InvalidOperationException("Independent GIF frames were lost.");
+
         BitmapSource copied;
         using (var raster = new Drawing.Bitmap(2, 2, Gdi.PixelFormat.Format32bppPArgb))
         {

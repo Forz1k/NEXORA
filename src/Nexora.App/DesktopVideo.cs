@@ -109,7 +109,7 @@ public partial class MainWindow
             media.Source = new Uri(video.Path);
             media.Play();
         }
-        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
         {
             if (revision == backgroundRevision) EndBackground("Не удалось открыть локальное видео на рабочем столе.");
         }
@@ -189,7 +189,7 @@ public partial class MainWindow
             };
             watch.Start();
         }
-        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
         {
             if (revision == backgroundRevision) EndBackground("Не удалось применить обои.");
         }

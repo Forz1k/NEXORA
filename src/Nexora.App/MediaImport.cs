@@ -56,7 +56,7 @@ public partial class MainWindow
                                 var status = videos.ImportVideo(path, cancel.Token);
                                 if (status == "библиотека заполнена") throw new InvalidDataException();
                                 return status != "дубликат";
-                            case ".gif": return gifs.AddGif(path);
+                            case ".gif": return gifs.AddGif(path, source => DecodeGif(source, cancel.Token));
                             case ".jpg": case ".jpeg":
                                 return library.Import(path, ConvertJpeg(path)).Added;
                             case ".png":
@@ -68,7 +68,7 @@ public partial class MainWindow
                     });
                     if (ok) added++; else duplicates++;
                 }
-                catch (Exception ex) when (IsWallpaperError(ex)) { failed++; }
+                catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException) { failed++; }
             }
         }
         catch (OperationCanceledException) { }

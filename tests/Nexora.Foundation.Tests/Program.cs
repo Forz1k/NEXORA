@@ -412,6 +412,8 @@ var tests = new (string Name, Action<string> Run)[]
         var catalog = new StudioLibrary(dir);
         string path = Path.Combine(dir, "cloud.gif");
         File.WriteAllBytes(path, MakeGif(2));
+        Throws<InvalidDataException>(() => catalog.AddGif(path, _ => throw new InvalidDataException()));
+        Check(catalog.List([], []).Length == 0, "rejected GIF published");
         Check(catalog.AddGif(path) && !catalog.AddGif(path), "GIF duplicate");
         var entry = catalog.List([], []).Single();
         Check(entry.Matches("CLOUD") && entry.Matches("gif") && entry.Animation != path, "GIF catalog entry");

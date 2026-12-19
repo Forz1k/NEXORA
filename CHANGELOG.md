@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased — Wallpaper Studio
+
+- Verify GIF decoder compatibility before publishing a copy. Accept complete opaque frames via WIC when GDI+ exposes only the first frame.
 - Unified gallery for local PNG, decoded JPEG copies, GIF and silent H.264. Filtering, favorites, inspector, drag and drop, per-display settings and reversible hiding.
 - Bounded streaming MP4 inspection and copy, up to 180 seconds. Opt-in single-display PNG, GIF or video layer on eligible Windows 10 desktops.
 - Add a system disk desktop card, Gaming Boost session timing and a restricted cleaner for verified preview copies.
