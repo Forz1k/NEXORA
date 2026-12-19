@@ -295,7 +295,7 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     // A pre-existing shell-owned layer below the icon root only. Never ask Explorer
     // to create one or take over another renderer's child window.
-    internal static (IntPtr Parent, Rectangle Bounds) WallpaperLayer(IntPtr owned, string? display = null)
+    internal static (IntPtr Parent, Rectangle Bounds) WallpaperLayer(IntPtr owned, string? display = null, IReadOnlySet<IntPtr>? registered = null)
     {
         var view = FindDesktopView(IntPtr.Zero).Visible;
         var screen = display == null ? Forms.Screen.PrimaryScreen :
@@ -305,10 +305,28 @@ internal sealed class DesktopWidgetHost : IDisposable
         if (root == IntPtr.Zero || GetWindowThreadProcessId(view, out uint shell) == 0) return default;
         var layer = FindWindowEx(IntPtr.Zero, root, "WorkerW", null);
         if (layer == IntPtr.Zero || !IsWindowVisible(layer) ||
-            GetWindowThreadProcessId(layer, out uint pid) == 0 || pid != shell ||
-            FindWindowEx(layer, IntPtr.Zero, null, null) != owned ||
-            (owned != IntPtr.Zero && (GetParent(owned) != layer || FindWindowEx(layer, owned, null, null) != IntPtr.Zero)))
+            GetWindowThreadProcessId(layer, out uint pid) == 0 || pid != shell)
             return default;
+        if (registered is null)
+        {
+            if (FindWindowEx(layer, IntPtr.Zero, null, null) != owned ||
+                (owned != IntPtr.Zero && (GetParent(owned) != layer || FindWindowEx(layer, owned, null, null) != IntPtr.Zero)))
+                return default;
+        }
+        else
+        {
+            var children = new List<(IntPtr Handle, Rectangle Bounds)>();
+            var currentProcess = (uint)Environment.ProcessId;
+            for (var child = FindWindowEx(layer, IntPtr.Zero, null, null); child != IntPtr.Zero;
+                child = FindWindowEx(layer, child, null, null))
+            {
+                if (children.Count >= WallpaperSessions<object>.Limit || !registered.Contains(child) ||
+                    GetParent(child) != layer || GetWindowThreadProcessId(child, out uint owner) == 0 ||
+                    owner != currentProcess || !GetWindowRect(child, out var rect)) return default;
+                children.Add((child, Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom)));
+            }
+            if (!WallpaperLayerOccupancy.Allows(owned, screen.Bounds, registered, children)) return default;
+        }
         Point32 origin = default;
         if (!ClientToScreen(layer, ref origin) || !GetClientRect(layer, out var area)) return default;
         var bounds = screen.Bounds;
@@ -338,6 +356,7 @@ internal sealed class DesktopWidgetHost : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int capacity);
     [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect32 rect);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out Rect32 rect);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hwnd, ref Point32 point);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);

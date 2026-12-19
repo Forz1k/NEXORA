@@ -60,7 +60,7 @@ public partial class MainWindow
         if (galleryLoading) return;
         StartDesktopVideo.IsEnabled = false;
         if (ProjectVideos.SelectedItem is not ImportedVideo item || safeMode || gaming || videoOpening) return;
-        StartDesktopVideo.IsEnabled = desktopAllowed && !StopDesktopVideo.IsEnabled;
+        StartDesktopVideo.IsEnabled = CanStartWallpaper;
         ProjectReport.Text = item.Info.Description;
         await LoadVideo(item.Path);
     }

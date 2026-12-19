@@ -32,7 +32,6 @@ public partial class MainWindow
     private int mediaVersion;
     private bool narrowGallery, narrowInspectorOpen, wideInspectorHidden;
     private double wideInspectorWidth = 276;
-    private string? playingKey;
     private StudioItem? SelectedMedia => (MediaGrid.SelectedItem as GalleryCard)?.Item;
     private StudioChoice Choice(string key) => choices.GetValueOrDefault(key) ?? new();
     private string ScreenName => (GalleryScreen.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
@@ -230,8 +229,10 @@ public partial class MainWindow
             GalleryScreen.Items.Add(row);
             if (s.DeviceName == selected || (selected.Length == 0 && s.Primary)) GalleryScreen.SelectedItem = row;
         }
+        if (GalleryScreen.SelectedIndex < 0 && GalleryScreen.Items.Count > 0) GalleryScreen.SelectedIndex = 0;
         editingMedia = false;
-        UpdateMediaControls();
+        if (selected != ScreenName) ChangeScreen(this, new RoutedEventArgs());
+        else UpdateMediaControls();
     }
 
     private void MediaFilter(object sender, RoutedEventArgs e)
@@ -256,7 +257,8 @@ public partial class MainWindow
             2 => visible.OrderBy(x => x.Kind).ThenBy(x => x.Title),
             _ => visible.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase)
         };
-        var cards = sorted.Select(x => new GalleryCard(x, (x.Key == playingKey ? "● " : "") + (Choice(x.Key).Favorite ? "★" : ""))).ToArray();
+        var activeKeys = wallpaperSessions.Snapshot().Select(pair => pair.Value.Key).OfType<string>().ToHashSet();
+        var cards = sorted.Select(x => new GalleryCard(x, (activeKeys.Contains(x.Key) ? "● " : "") + (Choice(x.Key).Favorite ? "★" : ""))).ToArray();
         galleryLoading = true;
         MediaGrid.ItemsSource ??= galleryRows;
         var keys = cards.Select(c => c.Item.Key).ToHashSet();
@@ -354,7 +356,7 @@ public partial class MainWindow
 
     private void UpdateMediaControls()
     {
-        if (MediaSpeed == null) return;
+        if (MediaSpeed == null || StopDesktopVideo == null || PauseDesktop == null || GalleryScreen == null) return;
         var item = SelectedMedia;
         editingMedia = true;
         var choice = item == null ? new StudioChoice() : Choice(FitKey(item));
@@ -364,8 +366,10 @@ public partial class MainWindow
         MarkFavorite.IsEnabled = HideMedia.IsEnabled = item != null && !readOnly && !safeMode && !preferencesLocked;
         SpeedPanel.Visibility = item?.Video != null ? Visibility.Visible : Visibility.Collapsed;
         AnimateMedia.Visibility = item?.Video != null || item?.Animation != null ? Visibility.Visible : Visibility.Collapsed;
-        PrepareWindowsLayer.IsEnabled = desktopAllowed && !gaming && shellPreparation is null && !StopDesktopVideo.IsEnabled;
-        ApplyMedia.IsEnabled = PrepareWindowsLayer.IsEnabled && item != null && ScreenName.Length > 0 &&
+        RefreshWallpaperSessionControls();
+        PrepareWindowsLayer.IsEnabled = desktopAllowed && !gaming && shellPreparation is null &&
+            ScreenName.Length > 0 && wallpaperSessions.Snapshot().Length == 0;
+        ApplyMedia.IsEnabled = CanStartWallpaper && item != null &&
             (item.Video == null || (!videoOpening && videoPreview != null));
         ApplyMedia.ToolTip = desktopAllowed ? TranslateStudio("После остановки NEXORA обновит ту же картинку Windows, если фон не менялся.") :
             TranslateStudio("Доступно в обычном сеансе Windows 10 22H2");
@@ -380,7 +384,12 @@ public partial class MainWindow
         if (videoPreview != null) { videoPreview.Stretch = MediaStretch; videoPreview.SpeedRatio = MediaSpeed.Value; }
     }
 
-    private void ChangeScreen(object sender, RoutedEventArgs e) { if (!editingMedia) UpdateMediaControls(); }
+    private void ChangeScreen(object sender, RoutedEventArgs e)
+    {
+        if (editingMedia || BackgroundStatus == null) return;
+        BackgroundStatus.Text = SelectedWallpaperSession?.Status ?? TranslateStudio("На выбранном мониторе обои NEXORA не запущены.");
+        UpdateMediaControls();
+    }
 
     private void EditMedia(object sender, RoutedEventArgs e)
     {

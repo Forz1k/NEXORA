@@ -64,7 +64,7 @@ public partial class MainWindow : Window
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
         PrepareWindowsLayer.IsEnabled = desktopAllowed;
         Closed += (_, _) => shellPreparation?.Cancel();
-        Closed += (_, _) => EndBackground("Видео остановлено.");
+        Closed += (_, _) => EndAllBackgrounds();
         InitializePlaybackGuard();
         InitializeWidgets();
         InitializeDesktopWidgetPage(isolatedQa);
@@ -576,6 +576,7 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Workshop did not occupy the registered integration route.");
         VerifyWorkshopOfflineSmoke();
         RunDockControlSmoke();
+        VerifyWallpaperSessionsSmoke();
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");

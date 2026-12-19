@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -17,39 +18,71 @@ public partial class MainWindow
 {
     private bool desktopAllowed;
     private readonly WallpaperTargetReader liveBackdropReader = new(allowMultiple: true);
-    private WallpaperTargetReader.LiveBackdrop? liveBackdrop;
-    private IntPtr backdropShell;
-    private bool layerWasVisible;
-    private HwndSource? background;
-    private MediaElement? movie;
-    private FileStream? heldVideo;
-    private DispatcherTimer? watch;
-    private bool paused;
-    private bool userPaused;
+    private readonly WallpaperSessions<WallpaperSession> wallpaperSessions = new();
+
+    private sealed class WallpaperSession
+    {
+        public WallpaperTargetReader.LiveBackdrop? Backdrop;
+        public IntPtr Shell;
+        public bool Visible, Paused, UserPaused;
+        public HwndSource? Host;
+        public MediaElement? Movie;
+        public FileStream? VideoFile;
+        public DispatcherTimer? Watch, Animation;
+        public readonly System.Diagnostics.Stopwatch AnimationTime = new();
+        public string? Key;
+        public string Status = "Подготовка обоев…";
+    }
+
+    private WallpaperSession? SelectedWallpaperSession => wallpaperSessions.Get(ScreenName);
+
+    private bool CanStartWallpaper => desktopAllowed && !gaming && shellPreparation is null &&
+        ScreenName.Length > 0 && SelectedWallpaperSession is null && wallpaperSessions.HasCapacity;
 
     private void ToggleDesktopPause(object sender, RoutedEventArgs e)
     {
-        if (movie == null && animationClock == null) return;
-        userPaused = !userPaused;
-        PauseDesktop.Content = TranslateStudio(userPaused ? "Продолжить" : "Пауза");
-        SetBackgroundPause(gaming || FullScreenForeground());
+        var session = SelectedWallpaperSession;
+        if (session is null || !session.Visible || (session.Movie is null && session.Animation is null)) return;
+        session.UserPaused = !session.UserPaused;
+        SetBackgroundPause(ScreenName, session, gaming || FullScreenForeground(ScreenName));
+        RefreshWallpaperSessionControls();
     }
-    private int backgroundRevision;
+
+    private (IntPtr Parent, System.Drawing.Rectangle Bounds) FindWallpaperLayer(string display, IntPtr owned = default) =>
+        DesktopWidgetHost.WallpaperLayer(owned, display, wallpaperSessions.Snapshot()
+            .Select(pair => pair.Value.Host is { IsDisposed: false } host ? host.Handle : IntPtr.Zero)
+            .Where(handle => handle != IntPtr.Zero).ToHashSet());
+
+    private void RefreshWallpaperSessionControls()
+    {
+        var session = SelectedWallpaperSession;
+        StopDesktopVideo.IsEnabled = session != null;
+        PauseDesktop.IsEnabled = session is { Visible: true } && (session.Movie != null || session.Animation != null);
+        PauseDesktop.Content = TranslateStudio(session?.UserPaused == true ? "Продолжить" : "Пауза");
+        StopDesktopVideo.ToolTip = "Остановить обои на выбранном мониторе";
+        StartDesktopVideo.IsEnabled = CanStartWallpaper && !videoOpening && ProjectVideos.SelectedItem != null;
+    }
+
+    private void SetWallpaperStatus(string display, WallpaperSession session, string status)
+    {
+        session.Status = status;
+        if (ScreenName == display) BackgroundStatus.Text = status;
+    }
 
     private async void StartBackground(object sender, RoutedEventArgs e)
     {
-        if (!desktopAllowed || gaming || shellPreparation != null || StopDesktopVideo.IsEnabled || videoOpening ||
+        if (!CanStartWallpaper || videoOpening ||
             ProjectVideos.SelectedItem is not ImportedVideo video) return;
         string display = ScreenName;
-        if (display.Length == 0 || !CheckWallpaperLayerBeforeDecode(display)) return;
+        var expectedLayer = FindWallpaperLayer(display);
+        if (!CheckWallpaperLayerBeforeDecode(expectedLayer.Parent)) return;
         var fit = MediaStretch;
         double speed = MediaSpeed.Value;
-        int revision = ++backgroundRevision;
-        ApplyMedia.IsEnabled = false;
-        StartDesktopVideo.IsEnabled = false;
-        StopDesktopVideo.IsEnabled = true;
+        var session = new WallpaperSession();
+        if (!wallpaperSessions.TryAdd(display, session)) return;
+        UpdateMediaControls();
         PauseVideo();
-        BackgroundStatus.Text = "Проверяем видео и рабочий стол…";
+        SetWallpaperStatus(display, session, "Проверяем видео и рабочий стол…");
         try
         {
             using var guard = WallpaperProjects.OpenLocalVideo(video.Path);
@@ -58,123 +91,121 @@ public partial class MainWindow
                 Mp4PreviewProbe.Inspect(guard);
                 return Convert.ToHexString(SHA256.HashData(guard));
             });
-            if (revision != backgroundRevision) return;
-            if (gaming || display != ScreenName || !Equals(video, ProjectVideos.SelectedItem) ||
+            if (!wallpaperSessions.IsCurrent(display, session)) return;
+            if (gaming ||
                 hash != Path.GetFileName(Path.GetDirectoryName(video.Path)))
             {
-                EndBackground("Выбор или файл изменился. Запусти видео заново.");
+                EndBackground(display, session, "Выбор или файл изменился. Запусти видео заново.");
                 return;
             }
-            var layer = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display);
-            if (layer.Parent == IntPtr.Zero)
+            var layer = FindWallpaperLayer(display);
+            if (layer != expectedLayer)
             {
-                EndBackground("Нет свободного слоя за значками. Рабочий стол не изменён.");
+                EndBackground(display, session, "Нет свободного слоя за значками. Рабочий стол не изменён.");
                 return;
             }
 
-            if (!CaptureLiveBackdrop(display)) return;
-            heldVideo = WallpaperProjects.OpenLocalVideo(video.Path);
-            var host = CreateLayer(layer);
-            var media = movie = new MediaElement
+            if (!CaptureLiveBackdrop(display, session)) return;
+            session.VideoFile = WallpaperProjects.OpenLocalVideo(video.Path);
+            var host = CreateLayer(session, layer);
+            var media = session.Movie = new MediaElement
             {
                 LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
                 IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
             };
-            paused = false;
             host.RootVisual = media;
             bool opened = false;
             media.MediaOpened += (_, _) =>
             {
-                if (host != background) return;
+                if (!wallpaperSessions.IsCurrent(display, session)) return;
                 if (media.NaturalVideoWidth <= 0 || media.NaturalVideoHeight <= 0 ||
                     (long)media.NaturalVideoWidth * media.NaturalVideoHeight > 8294400 ||
                     !media.NaturalDuration.HasTimeSpan || media.NaturalDuration.TimeSpan.TotalSeconds > 180.2 ||
-                    host.IsDisposed || DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer ||
+                    host.IsDisposed || GetShellWindow() != session.Shell || FindWallpaperLayer(display, host.Handle) != layer ||
                     !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                 {
-                    EndBackground("Не удалось показать видео за значками.");
+                    EndBackground(display, session, "Не удалось показать видео за значками.");
                     return;
                 }
-                layerWasVisible = true;
+                session.Visible = true;
                 opened = true;
-                PauseDesktop.IsEnabled = true;
-                playingKey = Path.GetFileName(Path.GetDirectoryName(video.Path));
+                session.Key = Path.GetFileName(Path.GetDirectoryName(video.Path));
+                SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
+                SetWallpaperStatus(display, session, session.Paused ? "Видео на паузе." : "Видео на рабочем столе · без звука.");
                 FilterGallery();
-                BackgroundStatus.Text = paused ? "Видео на паузе." : "Видео на рабочем столе · без звука.";
             };
-            media.MediaFailed += (_, _) => { if (host == background) EndBackground("Ошибка декодирования Windows."); };
+            media.MediaFailed += (_, _) => { if (wallpaperSessions.IsCurrent(display, session)) EndBackground(display, session, "Ошибка декодирования Windows."); };
             media.MediaEnded += (_, _) =>
             {
-                if (host != background) return;
+                if (!wallpaperSessions.IsCurrent(display, session)) return;
                 media.Position = TimeSpan.Zero;
-                if (!paused) media.Play();
+                if (!session.Paused) media.Play();
             };
             var deadline = Environment.TickCount64 + 15000;
-            watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-            watch.Tick += (_, _) =>
+            session.Watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            session.Watch.Tick += (_, _) =>
             {
-                if (host != background) return;
+                if (!wallpaperSessions.IsCurrent(display, session)) return;
                 if (host.IsDisposed || (!opened && Environment.TickCount64 > deadline) ||
-                    DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer)
+                    GetShellWindow() != session.Shell || FindWallpaperLayer(display, host.Handle) != layer)
                 {
-                    EndBackground("Видео остановлено. Проверь экран, Explorer и декодер.");
+                    EndBackground(display, session, "Видео остановлено. Проверь экран, Explorer и декодер.");
                     return;
                 }
-                SetBackgroundPause(gaming || FullScreenForeground());
+                SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
             };
-            watch.Start();
+            session.Watch.Start();
             media.Source = new Uri(video.Path);
             media.Play();
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
         {
-            if (revision == backgroundRevision) EndBackground("Не удалось открыть локальное видео на рабочем столе.");
+            EndBackground(display, session, "Не удалось открыть локальное видео на рабочем столе.");
         }
     }
 
     // Snapshot only: callers must still validate the shell layer after asynchronous media I/O.
-    private bool CheckWallpaperLayerBeforeDecode(string display)
+    private bool CheckWallpaperLayerBeforeDecode(IntPtr parent)
     {
-        if (DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display).Parent != IntPtr.Zero) return true;
+        if (parent != IntPtr.Zero) return true;
         BackgroundStatus.Text = TranslateStudio("Нет слоя за ярлыками. Попробуй «Подготовить слой Windows».");
         return false;
     }
 
-    private bool CaptureLiveBackdrop(string display)
+    private bool CaptureLiveBackdrop(string display, WallpaperSession session)
     {
         var screen = Forms.Screen.AllScreens.SingleOrDefault(x => x.DeviceName == display);
-        backdropShell = GetShellWindow();
-        liveBackdrop = screen is null || backdropShell == IntPtr.Zero
+        session.Shell = GetShellWindow();
+        session.Backdrop = screen is null || session.Shell == IntPtr.Zero
             ? null : liveBackdropReader.CaptureLiveBackdrop(screen.Bounds);
-        if (liveBackdrop is not null && GetShellWindow() == backdropShell) return true;
-        EndBackground(TranslateStudio("Живые обои не запущены: текущий фон нельзя безопасно восстановить."));
+        if (session.Backdrop is not null && GetShellWindow() == session.Shell) return true;
+        EndBackground(display, session, TranslateStudio("Обои не запущены: текущий фон нельзя безопасно восстановить."));
         return false;
     }
 
-    private DispatcherTimer? animationClock;
-    private readonly System.Diagnostics.Stopwatch animationTime = new();
-
-    private HwndSource CreateLayer((IntPtr Parent, System.Drawing.Rectangle Bounds) layer)
+    private static HwndSource CreateLayer(WallpaperSession session, (IntPtr Parent, System.Drawing.Rectangle Bounds) layer)
     {
         var rect = layer.Bounds;
-        background = new HwndSource(new HwndSourceParameters("NEXORA Video", rect.Width, rect.Height)
+        return session.Host = new HwndSource(new HwndSourceParameters("NEXORA Video", rect.Width, rect.Height)
         {
             ParentWindow = layer.Parent, PositionX = rect.Left, PositionY = rect.Top,
             WindowStyle = 0x40000000, ExtendedWindowStyle = 0x08000020,
             AcquireHwndFocusInMenuMode = false
         });
-        return background;
     }
 
     private async void StartPicture()
     {
-        if (!desktopAllowed || gaming || shellPreparation != null || StopDesktopVideo.IsEnabled || SelectedMedia is not { } item ||
-            ScreenName.Length == 0 || item.Video != null) return;
+        if (!CanStartWallpaper || SelectedMedia is not { } item || item.Video != null) return;
         string display = ScreenName;
-        if (!CheckWallpaperLayerBeforeDecode(display)) return;
-        int revision = ++backgroundRevision;
-        ApplyMedia.IsEnabled = false;
-        StopDesktopVideo.IsEnabled = true;
+        var expectedLayer = FindWallpaperLayer(display);
+        if (!CheckWallpaperLayerBeforeDecode(expectedLayer.Parent)) return;
+        var fit = MediaStretch;
+        int fps = GifFps;
+        var session = new WallpaperSession();
+        if (!wallpaperSessions.TryAdd(display, session)) return;
+        UpdateMediaControls();
+        SetWallpaperStatus(display, session, "Подготовка обоев…");
         try
         {
             var library = WallLibrary;
@@ -182,60 +213,58 @@ public partial class MainWindow
                 DecodeGif(StudioLibrary.ReadAnimation(item.Animation)) : null);
             var picture = item.Picture == null ? null : await Task.Run(() =>
                 DecodeWallpaper(library.Read(item.Picture), true));
-            if (revision != backgroundRevision) return;
-            var layer = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display);
-            if (gaming || item != SelectedMedia || ScreenName != display || layer.Parent == IntPtr.Zero)
+            if (!wallpaperSessions.IsCurrent(display, session)) return;
+            var layer = FindWallpaperLayer(display);
+            if (gaming || layer != expectedLayer)
             {
-                EndBackground("Нет доступного слоя за значками или выбор изменился.");
+                EndBackground(display, session, "Нет доступного слоя за значками или выбор изменился.");
                 return;
             }
-            if (!CaptureLiveBackdrop(display)) return;
-            var host = CreateLayer(layer);
-            var surface = new Image { Source = picture ?? clip!.Frames[0], Stretch = MediaStretch };
+            if (!CaptureLiveBackdrop(display, session)) return;
+            var host = CreateLayer(session, layer);
+            var surface = new Image { Source = picture ?? clip!.Frames[0], Stretch = fit };
             host.RootVisual = new Grid { Background = Brushes.Black, Children = { surface } };
-            if (DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer ||
+            if (GetShellWindow() != session.Shell || FindWallpaperLayer(display, host.Handle) != layer ||
                 !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                 throw new InvalidOperationException();
-            paused = false;
-            layerWasVisible = true;
+            session.Visible = true;
             if (clip != null && clip.Frames.Length > 1)
             {
-                int fps = GifFps;
-                var clock = animationClock = new DispatcherTimer(DispatcherPriority.Background);
+                var clock = session.Animation = new DispatcherTimer(DispatcherPriority.Background);
                 clock.Tick += (_, _) =>
                 {
-                    if (host != background || paused) return;
-                    var sample = clip.Timeline.Sample(animationTime.ElapsedMilliseconds, fps);
+                    if (!wallpaperSessions.IsCurrent(display, session) || session.Paused) return;
+                    var sample = clip.Timeline.Sample(session.AnimationTime.ElapsedMilliseconds, fps);
                     surface.Source = clip.Frames[sample.Frame];
                     clock.Interval = TimeSpan.FromMilliseconds(sample.WaitMilliseconds);
                 };
-                PauseDesktop.IsEnabled = true;
-                animationTime.Restart();
+                session.AnimationTime.Restart();
                 clock.Start();
+                SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
             }
-            playingKey = item.Key;
-            BackgroundStatus.Text = $"{item.Title}   ·   {display}";
+            session.Key = item.Key;
+            SetWallpaperStatus(display, session, session.Paused ? "GIF на паузе." : $"{item.Title}   ·   {display}");
             FilterGallery();
-            watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-            watch.Tick += (_, _) =>
+            session.Watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            session.Watch.Tick += (_, _) =>
             {
-                if (host != background) return;
-                if (host.IsDisposed || DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer)
+                if (!wallpaperSessions.IsCurrent(display, session)) return;
+                if (host.IsDisposed || GetShellWindow() != session.Shell || FindWallpaperLayer(display, host.Handle) != layer)
                 {
-                    EndBackground("Экран или рабочий стол изменился.");
+                    EndBackground(display, session, "Экран или рабочий стол изменился.");
                     return;
                 }
-                if (clip != null) SetBackgroundPause(gaming || FullScreenForeground());
+                if (clip != null) SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
             };
-            watch.Start();
+            session.Watch.Start();
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
         {
-            if (revision == backgroundRevision) EndBackground("Не удалось применить обои.");
+            EndBackground(display, session, "Не удалось применить обои.");
         }
     }
 
-    private static bool FullScreenForeground()
+    private static bool FullScreenForeground(string display)
     {
         var handle = GetPlaybackForegroundWindow();
         if (handle == IntPtr.Zero) return true;
@@ -244,59 +273,99 @@ public partial class MainWindow
         GetWindowThreadProcessId(GetShellWindow(), out var shell);
         GetWindowThreadProcessId(handle, out var pid);
         if (pid == shell && Forms.Screen.PrimaryScreen != null && handle == DesktopWidgetHost.IconRoot()) return false;
-        var bounds = Forms.Screen.FromHandle(handle).Bounds;
+        var screen = Forms.Screen.AllScreens.SingleOrDefault(x => x.DeviceName == display);
+        if (screen is null) return true;
+        var bounds = screen.Bounds;
         return PlaybackGuard.CoversMonitor(new(window.Left, window.Top, window.Right, window.Bottom),
             new(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
     }
 
-    private void SetBackgroundPause(bool hold)
+    private void SetBackgroundPause(string display, WallpaperSession session, bool hold)
     {
-        hold |= userPaused;
-        if (animationClock != null)
+        hold |= session.UserPaused;
+        if (session.Paused == hold) return;
+        if (session.Animation is { } clock)
         {
-            if (paused == hold) return;
-            paused = hold;
-            if (hold) { animationClock.Stop(); animationTime.Stop(); }
-            else { animationClock.Start(); animationTime.Start(); }
-            BackgroundStatus.Text = hold ? "GIF на паузе." : "GIF на рабочем столе.";
-            return;
+            session.Paused = hold;
+            if (hold) { clock.Stop(); session.AnimationTime.Stop(); }
+            else { clock.Start(); session.AnimationTime.Start(); }
+            SetWallpaperStatus(display, session, hold ? "GIF на паузе." : "GIF на рабочем столе.");
         }
-        if (movie == null || paused == hold) return;
-        paused = hold;
-        if (hold) movie.Pause(); else movie.Play();
-        BackgroundStatus.Text = hold ? "Видео на паузе." : "Видео на рабочем столе · без звука.";
+        else if (session.Movie is { } media)
+        {
+            session.Paused = hold;
+            if (hold) media.Pause(); else media.Play();
+            if (session.Visible)
+                SetWallpaperStatus(display, session, hold ? "Видео на паузе." : "Видео на рабочем столе · без звука.");
+        }
     }
 
-    private void StopBackground(object sender, RoutedEventArgs e) => EndBackground("Видео остановлено.");
-
-    private void EndBackground(string message)
+    private void StopBackground(object sender, RoutedEventArgs e)
     {
-        ++backgroundRevision;
-        PauseDesktop.IsEnabled = userPaused = false;
-        PauseDesktop.Content = TranslateStudio("Пауза");
-        animationClock?.Stop();
-        animationClock = null;
-        animationTime.Reset();
-        playingKey = null;
-        watch?.Stop();
-        watch = null;
-        var snapshot = layerWasVisible ? liveBackdrop : null;
-        var shell = backdropShell;
-        liveBackdrop = null;
-        backdropShell = IntPtr.Zero;
-        layerWasVisible = false;
-        var host = background;
-        background = null;
-        movie?.Close();
-        movie = null;
-        host?.Dispose();
-        heldVideo?.Dispose();
-        heldVideo = null;
-        if (snapshot != null)
+        string display = ScreenName;
+        if (wallpaperSessions.Get(display) is { } session) EndBackground(display, session, "Обои на выбранном мониторе остановлены.");
+    }
+
+    // Exercise the real Studio buttons against reservations only; never open a desktop layer in smoke.
+    private void VerifyWallpaperSessionsSmoke()
+    {
+        if (desktopAllowed || wallpaperSessions.Snapshot().Length != 0)
+            throw new InvalidOperationException("Wallpaper session smoke requires isolated mode.");
+        var previous = GalleryScreen.SelectedItem;
+        var left = new ComboBoxItem { Tag = "SmokeLeft" };
+        var right = new ComboBoxItem { Tag = "SmokeRight" };
+        var a = new WallpaperSession { Status = "left-session" };
+        var b = new WallpaperSession { Status = "right-session" };
+        try
+        {
+            GalleryScreen.Items.Add(left);
+            GalleryScreen.Items.Add(right);
+            if (!wallpaperSessions.TryAdd("SmokeLeft", a) || !wallpaperSessions.TryAdd("SmokeRight", b))
+                throw new InvalidOperationException("Independent wallpaper reservations are unavailable.");
+            GalleryScreen.SelectedItem = left;
+            if (!StopDesktopVideo.IsEnabled || PauseDesktop.IsEnabled || BackgroundStatus.Text != "left-session")
+                throw new InvalidOperationException("Wallpaper selection did not bind to left session.");
+            StopDesktopVideo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            if (wallpaperSessions.Get("SmokeLeft") != null || !wallpaperSessions.IsCurrent("SmokeRight", b) ||
+                StopDesktopVideo.IsEnabled)
+                throw new InvalidOperationException("Wallpaper Stop was not scoped to the selected display.");
+            GalleryScreen.SelectedItem = right;
+            if (!StopDesktopVideo.IsEnabled || BackgroundStatus.Text != "right-session")
+                throw new InvalidOperationException("Other display did not retain its wallpaper status.");
+            StopDesktopVideo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            if (wallpaperSessions.Snapshot().Length != 0 || StopDesktopVideo.IsEnabled)
+                throw new InvalidOperationException("Wallpaper reservations leaked after Stop.");
+        }
+        finally
+        {
+            EndAllBackgrounds();
+            GalleryScreen.Items.Remove(left);
+            GalleryScreen.Items.Remove(right);
+            GalleryScreen.SelectedItem = previous;
+        }
+    }
+
+    private void EndAllBackgrounds()
+    {
+        foreach (var (display, session) in wallpaperSessions.Snapshot())
+            EndBackground(display, session, "", closing: true);
+    }
+
+    private void EndBackground(string display, WallpaperSession session, string message, bool closing = false)
+    {
+        if (!wallpaperSessions.Remove(display, session)) return;
+        session.Animation?.Stop();
+        session.AnimationTime.Reset();
+        session.Watch?.Stop();
+        try { session.Movie?.Close(); }
+        catch (InvalidOperationException) { log.Write("live_wallpaper_media_close_failed"); }
+        try { session.Host?.Dispose(); }
+        finally { session.VideoFile?.Dispose(); }
+        if (session is { Visible: true, Backdrop: { } snapshot })
         {
             try
             {
-                if (!liveBackdropReader.RefreshLiveBackdrop(snapshot, () => shell != IntPtr.Zero && shell == GetShellWindow()))
+                if (!liveBackdropReader.RefreshLiveBackdrop(snapshot, () => session.Shell != IntPtr.Zero && session.Shell == GetShellWindow()))
                     message = TranslateStudio("Обои остановлены. Фон или экран изменился, Windows не перенастроена.");
             }
             catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)
@@ -305,10 +374,9 @@ public partial class MainWindow
                 log.Write("live_wallpaper_refresh_failed");
             }
         }
-        BackgroundStatus.Text = message;
-        StopDesktopVideo.IsEnabled = false;
-        if (IsLoaded && WallpaperPage.IsVisible && !Dispatcher.HasShutdownStarted) FilterGallery();
-        StartDesktopVideo.IsEnabled = desktopAllowed && !gaming && ProjectVideos.SelectedItem != null;
+        if (closing || Dispatcher.HasShutdownStarted) return;
+        if (display == ScreenName) BackgroundStatus.Text = message;
+        if (IsLoaded && WallpaperPage.IsVisible) FilterGallery(); else UpdateMediaControls();
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowPos")]

@@ -2,6 +2,39 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Wallpaper sessions keep display B running when A stops and discard stale callbacks", _ =>
+    {
+        var active = new WallpaperSessions<object>();
+        object a = new(), b = new(), newA = new();
+        Check(active.TryAdd("DISPLAY1", a) && active.TryAdd("DISPLAY2", b), "two independent reservations failed");
+        Check(!active.TryAdd("DISPLAY1", newA) && !active.TryAdd("", newA), "invalid or occupied target accepted");
+        Check(active.Remove("DISPLAY1", a) && active.IsCurrent("DISPLAY2", b), "stopping A removed B");
+        Check(active.TryAdd("DISPLAY1", newA) && !active.Remove("DISPLAY1", a) && active.IsCurrent("DISPLAY1", newA),
+            "old callback removed a replacement");
+        var snapshot = active.Snapshot();
+        foreach (var (display, value) in snapshot) Check(active.Remove(display, value), "shutdown skipped a display");
+        Check(active.Snapshot().Length == 0, "shutdown left reservations");
+    }),
+    ("Wallpaper sessions limit concurrent decodes before allocating resources", _ =>
+    {
+        var active = new WallpaperSessions<object>();
+        for (int i = 0; i < WallpaperSessions<object>.Limit; i++) Check(active.TryAdd(i.ToString(), new object()), "premature cap");
+        Check(!active.HasCapacity && !active.TryAdd("overflow", new object()), "capacity can be exceeded");
+    }),
+    ("Wallpaper layer accepts only non-overlapping registered siblings", _ =>
+    {
+        System.Drawing.Rectangle left = new(-1920, 0, 1920, 1080), right = new(0, 0, 2560, 1440),
+            overlap = new(-5, 0, 200, 200), moved = new(1, 0, 2560, 1440);
+        HashSet<nint> known = [1, 2];
+        Check(WallpaperLayerOccupancy.Allows(0, right, known, [(1, left)]), "adjacent display was rejected");
+        Check(WallpaperLayerOccupancy.Allows(2, right, known, [(1, left), (2, right)]), "registered layers rejected");
+        Check(!WallpaperLayerOccupancy.Allows(2, right, known, [(1, left)]), "lost child accepted");
+        Check(!WallpaperLayerOccupancy.Allows(2, right, known, [(1, left), (2, moved)]), "stale geometry accepted");
+        Check(!WallpaperLayerOccupancy.Allows(0, right, known, [(1, overlap)]), "overlap accepted");
+        Check(!WallpaperLayerOccupancy.Allows(0, right, known, [(3, left)]), "foreign child accepted");
+        Check(!WallpaperLayerOccupancy.Allows(0, right, known, [(1, left), (1, left)]), "duplicate child accepted");
+        Check(WallpaperLayerOccupancy.Allows(2, right, known, [(2, right)]), "removed sibling invalidated another display");
+    }),
     ("Wallpaper preview navigation is limited to visible matches and wraps safely", _ =>
     {
         WallpaperEntry a = new("a.png", "Лес", 1), b = new("b.png", "Город", 1), c = new("c.png", "Снег", 1);
