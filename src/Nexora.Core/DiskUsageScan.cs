@@ -34,7 +34,7 @@ public static class DiskUsageScan
         while (pending.TryPeek(out var dir))
         {
             token.ThrowIfCancellationRequested();
-            if (visited >= entryLimit || Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(15))
+            if (Stopwatch.GetElapsedTime(start) > TimeSpan.FromSeconds(15))
             {
                 limited = true;
                 break;
@@ -52,6 +52,7 @@ public static class DiskUsageScan
                 continue;
             }
 
+            if (visited >= entryLimit) { limited = true; break; }
             visited++;
             try
             {

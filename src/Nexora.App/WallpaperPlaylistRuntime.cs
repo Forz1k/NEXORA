@@ -41,19 +41,22 @@ public partial class MainWindow
                 continue;
             }
             if (run.Clock.Advance(Environment.TickCount64, PlaylistHeld(display, run)))
-                _ = AdvancePlaylist(display, run);
+                _ = AdvancePlaylist(display, run, automatic: true);
         }
     }
 
-    private async Task AdvancePlaylist(string display, WallpaperPlaylistRun run, bool first = false)
+    private async Task AdvancePlaylist(string display, WallpaperPlaylistRun run, bool first = false, bool automatic = false)
     {
         if (!IsPlaylistCurrent(display, run) || run.Busy) return;
         if (gaming || desktopSessionLocked || run.Paused || (!first && PlaylistHeld(display, run)))
         {
-            run.Clock.Reset(Environment.TickCount64, true);
+            if (automatic) run.Clock.Reset(Environment.TickCount64, true);
+            if (!automatic && display == PlaylistDisplayId)
+                PlaylistStatus.Text = "Переключение приостановлено. Сними паузу или выйди из полноэкранного режима.";
             return;
         }
         run.Busy = true;
+        string? priorKey = wallpaperSessions.Get(display)?.Playlist == run ? run.Cursor : null;
         RenderPlaylistControls();
         try
         {
@@ -72,6 +75,21 @@ public partial class MainWindow
                     continue;
                 }
 
+                // Validate the next source before removing a healthy running wallpaper.
+                if (!await CanPreparePlaylistSource(item, display))
+                {
+                    if (!IsPlaylistCurrent(display, run)) return;
+                    run.Rejected.Add(key);
+                    continue;
+                }
+                if (!IsPlaylistCurrent(display, run)) return;
+                if (gaming || desktopSessionLocked || (!first && PlaylistHeld(display, run)))
+                {
+                    if (wallpaperSessions.Get(display)?.Playlist == run)
+                        run.Clock.Reset(Environment.TickCount64, true);
+                    else StopPlaylistRun(display, run, "Плейлист остановлен во время подготовки.");
+                    return;
+                }
                 if (wallpaperSessions.Get(display) is { } previous)
                 {
                     if (previous.Playlist != run)
@@ -81,11 +99,7 @@ public partial class MainWindow
                     }
                     EndBackground(display, previous, "Переключаем обои плейлиста…");
                 }
-                var choice = Choice(item.Key + "|" + display);
-                var fit = choice.Fit switch { 1 => Stretch.Uniform, 2 => Stretch.Fill, _ => Stretch.UniformToFill };
-                var started = item.Video is { } video
-                    ? await StartWallpaperVideo(video, item, display, fit, choice.Speed, run)
-                    : await StartWallpaperPicture(item, display, fit, run);
+                var started = await StartPlaylistSource(item, display, run);
                 if (!IsPlaylistCurrent(display, run)) return;
                 if (started == WallpaperStart.Interrupted)
                 {
@@ -104,6 +118,15 @@ public partial class MainWindow
                 return;
             }
 
+            if (wallpaperSessions.Get(display) == null && priorKey != null &&
+                catalogItems.FirstOrDefault(x => x.Key == priorKey && !Choice(x.Key).Hidden) is { } prior &&
+                !PlaylistHeld(display, run))
+            {
+                // A codec can still reject a structurally valid stream. Try the
+                // previous item once, without retrying the bad item or taking other monitors.
+                await StartPlaylistSource(prior, display, run);
+                if (!IsPlaylistCurrent(display, run)) return;
+            }
             if (wallpaperSessions.Get(display)?.Playlist == run)
             {
                 run.Status = "Других доступных обоев нет. Текущие оставлены.";
@@ -122,6 +145,35 @@ public partial class MainWindow
             RenderPlaylistControls();
             RefreshWallpaperSessionControls();
         }
+    }
+
+    private Task<bool> CanPreparePlaylistSource(StudioItem item, string display)
+    {
+        var limits = SelectedWallpaperLimits(item, display);
+        var library = WallLibrary;
+        return Task.Run(() =>
+        {
+            try
+            {
+                if (item.Video is { } video)
+                {
+                    using var file = WallpaperProjects.OpenLocalVideo(video.Path);
+                    return limits.AllowsVideo(Mp4PreviewProbe.Inspect(file));
+                }
+                if (item.Animation != null) { _ = StudioLibrary.ReadAnimation(item.Animation); return true; }
+                if (item.Picture != null) { _ = library.Read(item.Picture); return true; }
+                return false;
+            }
+            catch (Exception ex) when (IsWallpaperError(ex)) { return false; }
+        });
+    }
+
+    private Task<WallpaperStart> StartPlaylistSource(StudioItem item, string display, WallpaperPlaylistRun run)
+    {
+        var choice = Choice(item.Key + "|" + display);
+        var fit = choice.Fit switch { 1 => Stretch.Uniform, 2 => Stretch.Fill, _ => Stretch.UniformToFill };
+        return item.Video is { } video ? StartWallpaperVideo(video, item, display, fit, choice.Speed, run) :
+            StartWallpaperPicture(item, display, fit, run);
     }
 
     private void StopPlaylistRun(string display, WallpaperPlaylistRun run, string message, bool closing = false)

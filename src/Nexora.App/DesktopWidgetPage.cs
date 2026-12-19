@@ -107,6 +107,7 @@ public partial class MainWindow
             DesktopWidgetStatus.Text = "Обычный режим. Предпросмотр запускается вручную.";
             gameMeter.Stop();
             gameTime.Stop();
+            FinishGameHistory();
             GamingStatus.Text += $"   ·   {gameTime.Elapsed:hh\\:mm\\:ss}";
             log.Write("gaming_owned_resume_requested");
             attempts = 0;

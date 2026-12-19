@@ -524,7 +524,7 @@ public partial class MainWindow : Window
         VerifyWallpaperGifQa();
         var fixture = VerifiedWallpaperVideoFixture();
         if (StartDesktopVideo.IsEnabled || PrepareWindowsLayer.IsEnabled || ImportProjects.IsEnabled ||
-            GamingButton.IsEnabled || GameAuto.IsEnabled || GameChoose.IsEnabled || desktopAllowed)
+            GamingButton.IsEnabled || GameAuto.IsEnabled || GameChoose.IsEnabled || LauncherScan.IsEnabled || LauncherUse.IsEnabled || desktopAllowed)
             throw new InvalidOperationException("Safe mode allowed desktop changes.");
         var project = Directory.CreateDirectory(Path.Combine(store.DirectoryPath, "qa-project-" + Guid.NewGuid().ToString("N")));
         File.WriteAllBytes(Path.Combine(project.FullName, "sample.mp4"), fixture.Bytes);

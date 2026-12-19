@@ -84,7 +84,12 @@ public partial class MainWindow
     {
         if (editingPlaylist || PlaylistStatus == null || PlaylistName == null) return;
         if (sender == PlaylistPicker) LoadPlaylistEditor(SelectedPlaylist?.Id);
-        else RenderPlaylistControls();
+        else
+        {
+            if (sender == PlaylistDisplay && !playlistReadOnly && !playlistRuns.ContainsKey(PlaylistDisplayId))
+                PlaylistStatus.Text = "На этом мониторе плейлист не запущен.";
+            RenderPlaylistControls();
+        }
     }
 
     private bool PlaylistDraftIsSaved(WallpaperPlaylist saved) =>

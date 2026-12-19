@@ -1294,17 +1294,37 @@
                     </Border>
                     <Border Style="{StaticResource Card}" Padding="18">
                         <StackPanel>
-                            <TextBlock Text="Запуск вместе с игрой" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
-                            <TextBlock Text="Выбери EXE игры, не лаунчер. NEXORA проверяет только этот путь и возвращает обычный режим после выхода." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,12"/>
+                            <TextBlock Text="Игровая библиотека" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+                            <TextBlock Text="Добавь EXE игр, не лаунчеров. Авто-режим включается только по сохранённому пути. NEXORA не запускает и не закрывает игры." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,12"/>
+                            <ComboBox x:Name="GamePicker" DisplayMemberPath="Name" SelectionChanged="ChangeSelectedGame" AutomationProperties.Name="Добавленные игры" Margin="0,0,0,6"/>
                             <TextBlock x:Name="GameSelection" Text="Игра не выбрана." FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,0,0,8"/>
                             <WrapPanel>
-                                <Button x:Name="GameChoose" Content="Выбрать EXE" IsEnabled="False" Click="ChooseGameExecutable" Margin="0,0,8,7"/>
+                                <Button x:Name="GameChoose" Content="Добавить EXE" IsEnabled="False" Click="ChooseGameExecutable" Margin="0,0,8,7"/>
                                 <Button x:Name="GameForget" Content="Убрать игру" IsEnabled="False" Click="ForgetGameExecutable" Margin="0,0,0,7"/>
                             </WrapPanel>
+                            <WrapPanel>
+                                <TextBox x:Name="GameProfileName" MaxLength="120" MinWidth="155" Margin="0,0,6,6" AutomationProperties.Name="Название игры"/>
+                                <Button x:Name="GameRename" Content="Сохранить название" Click="RenameGame" Margin="0,0,6,6"/>
+                            </WrapPanel>
                             <CheckBox x:Name="GameAuto" IsEnabled="False" Checked="ChangeGameAuto" Unchecked="ChangeGameAuto" Margin="0,4,0,0">
-                                <TextBlock Text="Включать игровой режим автоматически" TextWrapping="Wrap"/>
+                                <TextBlock Text="Включать игровой режим для этой игры" TextWrapping="Wrap"/>
                             </CheckBox>
                             <TextBlock x:Name="GameDetectionStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                            <Expander Header="Подсказки Steam, Epic и GOG" Margin="0,10,0,4">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <ComboBox x:Name="LauncherSource" SelectedIndex="0" Margin="0,0,6,6" AutomationProperties.Name="Источник манифестов">
+                                            <ComboBoxItem Content="Steam"/><ComboBoxItem Content="Epic"/><ComboBoxItem Content="GOG"/>
+                                        </ComboBox>
+                                        <Button x:Name="LauncherScan" Content="Найти в папке манифестов" Click="ScanLauncherGames" IsEnabled="False" Margin="0,0,6,6"/>
+                                    </WrapPanel>
+                                    <ComboBox x:Name="LauncherHints" DisplayMemberPath="Name" AutomationProperties.Name="Найденные игры" Margin="0,0,0,6"/>
+                                    <Button x:Name="LauncherUse" Content="Подтвердить EXE" Click="UseLauncherGame" IsEnabled="False" HorizontalAlignment="Left"/>
+                                    <TextBlock x:Name="LauncherImportStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Expander>
+                            <TextBlock Text="Последние автоматические сессии" FontWeight="SemiBold" Margin="0,12,0,4"/>
+                            <ItemsControl x:Name="GameHistory" AutomationProperties.Name="История автоматических сессий Gaming Boost"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

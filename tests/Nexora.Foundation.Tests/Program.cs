@@ -462,6 +462,9 @@ var tests = new (string Name, Action<string> Run)[]
             "largest results are not ranked or expose an absolute path");
         Check(OperatingSystem.IsWindows() || result.Skipped == 2, "link exclusion not counted");
         Check(DiskUsageScan.Scan(selected, default, entryLimit: 1).Limited, "entry bound was not reported");
+        string one = Directory.CreateDirectory(Path.Combine(dir, "one-entry")).FullName;
+        File.WriteAllBytes(Path.Combine(one, "single.bin"), new byte[1]);
+        Check(!DiskUsageScan.Scan(one, default, entryLimit: 1).Limited, "exact entry limit was reported as partial");
         Throws<OperationCanceledException>(() => DiskUsageScan.Scan(selected, new CancellationToken(true)));
         Check(File.ReadAllBytes(a).Length == 381 && File.ReadAllBytes(b).Length == 24 &&
               File.ReadAllBytes(Path.Combine(other, "untouched.bin")).Length == 1200, "analysis changed a file");
@@ -511,6 +514,74 @@ var tests = new (string Name, Action<string> Run)[]
         Check(data["id"].Favorite && data["id|display"].Fit == 2 && data["id|display"].Speed == 1.75, "choices");
         File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"x":{"Speed":7}}""");
         Throws<InvalidDataException>(() => catalog.ReadChoices());
+    }),
+    ("Launcher manifest hints stay advisory, bounded and reject traversal", dir =>
+    {
+        string steam = Directory.CreateDirectory(Path.Combine(dir, "steamapps")).FullName;
+        string epic = Directory.CreateDirectory(Path.Combine(dir, "epic")).FullName;
+        string gog = Directory.CreateDirectory(Path.Combine(dir, "gog")).FullName;
+        File.WriteAllText(Path.Combine(steam, "appmanifest_100.acf"), """
+            "AppState"
+            {
+                "name" "Steam example"
+                "installdir" "SteamExample"
+            }
+            """);
+        File.WriteAllText(Path.Combine(steam, "appmanifest_200.acf"), """
+            "AppState"
+            {
+                "name" "Do not follow"
+                "installdir" "..\Other"
+            }
+            """);
+        var steamHint = LauncherGameHints.Scan(steam, GameLauncher.Steam).Single();
+        Check(steamHint.Name == "Steam example" && steamHint.Folder == Path.Combine(steam, "common", "SteamExample") &&
+              steamHint.Executable == null, "an ambiguous Steam executable was guessed");
+        File.WriteAllText(Path.Combine(epic, "game.item"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            DisplayName = "Epic example", InstallLocation = Path.Combine(dir, "installed"), LaunchExecutable = @"bin\game.exe"
+        }));
+        File.WriteAllText(Path.Combine(epic, "corrupt.item"), "{invalid");
+        var epicHint = LauncherGameHints.Scan(epic, GameLauncher.Epic).Single();
+        Check(epicHint.Executable == Path.Combine(dir, "installed", "bin", "game.exe"), "Epic relative manifest path mismatch");
+        File.WriteAllText(Path.Combine(gog, "goggame-1.info"), """
+            {"name":"GOG example","playTasks":[{"type":"File","isPrimary":true,"path":"game.exe"}]}
+            """);
+        File.WriteAllText(Path.Combine(gog, "goggame-2.info"), """
+            {"name":"Unsafe","playTasks":[{"type":"File","isPrimary":true,"path":"../other.exe"}]}
+            """);
+        var gogHints = LauncherGameHints.Scan(gog, GameLauncher.Gog);
+        Check(gogHints.Single(x => x.Name == "GOG example").Executable == Path.Combine(gog, "game.exe") &&
+              gogHints.Single(x => x.Name == "Unsafe").Executable == null, "GOG hint escaped its manifest directory");
+    }),
+    ("Gaming library keeps separate opt-in flags and bounded private history", dir =>
+    {
+        var store = new GameLibraryStore(dir);
+        Check(store.Load() == null, "an absent library blocked migration");
+        var first = new GameProfile("First", @"D:\Games\One\same.exe", true);
+        var second = new GameProfile("Second", @"D:\Games\Two\same.exe");
+        var data = new GameLibraryData([], []).Put(first).Put(second);
+        data = data.Put(first with { Name = "Renamed", Executable = first.Executable.ToUpperInvariant() });
+        Check(data.Games.Length == 2 && data.Games[0].Auto && !data.Games[1].Auto &&
+              data.Games[1].Executable == second.Executable, "individual path settings were confused");
+        var date = DateTimeOffset.UtcNow;
+        for (int i = 0; i < 50; i++) data = data.Record(new("Renamed", date, i));
+        store.Save(data);
+        var read = store.Load()!;
+        Check(read.History.Length == GameLibraryData.HistoryLimit && read.History[0].Seconds == 49 &&
+              read.Remove(second.Executable).Games.Single().Name == "Renamed", "history, deletion or label mismatch");
+        Throws<InvalidDataException>(() => store.Save(read with { Games = [first, first] }));
+        Check(store.Load()!.Games.Length == 2, "invalid save overwrote game library");
+    }),
+    ("Multiple opted-in games preserve automatic boost during overlap and uncertain identity", _ =>
+    {
+        var automation = new GameBoostAutomation();
+        Check(automation.Observe(GameLibraryData.MergePresence([GamePresence.Running, GamePresence.NotRunning]), false) == GameBoostAction.Enter &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Running]), true) == GameBoostAction.Nothing &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Unknown]), true) == GameBoostAction.Nothing &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Nothing &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Exit,
+              "boost stopped while an approved game was running or state was uncertain");
     }),
     ("Wallpaper playlists persist independently per monitor and reject stale identities", dir =>
     {
