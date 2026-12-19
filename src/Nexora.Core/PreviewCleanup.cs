@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,7 +9,9 @@ namespace Nexora.Core;
 // Only our v2 cache names are eligible. Older copies lack a content receipt.
 public sealed class PreviewCleanup(string profile)
 {
-    internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume);
+    internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume, DirectoryIdentity Root);
+    internal readonly record struct DirectoryIdentity(uint Volume, ulong Id);
+    public sealed record PreviewItem(string Id, long LogicalBytes);
     public sealed record Result(int Removed, int Skipped, long LogicalBytes, bool Cancelled = false);
 
     // Contains exactly the file identities seen before confirmation. It has no public
@@ -18,6 +21,7 @@ public sealed class PreviewCleanup(string profile)
         private readonly PreviewCleanup owner;
         private Candidate[]? items;
         public int Count { get; }
+        public IReadOnlyList<PreviewItem> Files { get; }
         public long LogicalBytes { get; }
         public int Scanned { get; }
         public bool Truncated { get; }
@@ -27,16 +31,18 @@ public sealed class PreviewCleanup(string profile)
             this.owner = owner;
             this.items = items;
             Count = items.Length;
+            Files = Array.AsReadOnly(items.Select(item => new PreviewItem(item.Name, item.Size)).ToArray());
             LogicalBytes = items.Sum(item => item.Size);
             Scanned = scanned;
             Truncated = truncated;
         }
 
-        public Result Apply(CancellationToken token)
+        public Result Apply(CancellationToken token, IReadOnlySet<string>? excludedNames = null)
         {
             var approved = Interlocked.Exchange(ref items, null) ??
                 throw new InvalidOperationException("The cleanup plan has already been used.");
-            return owner.Execute(approved, token, reportCancellation: true);
+            var selected = excludedNames is null ? approved : approved.Where(item => !excludedNames.Contains(item.Name)).ToArray();
+            return owner.Execute(selected, token, reportCancellation: true);
         }
     }
     private readonly string root = Path.Combine(Path.GetFullPath(profile), "mp4-preview-cache");
@@ -62,6 +68,7 @@ public sealed class PreviewCleanup(string profile)
         if (!OperatingSystem.IsWindows()) return ([], 0, false);
         WallpaperLibrary.RequireLocal(root, false);
         if (!Directory.Exists(root)) return ([], 0, false);
+        using var scope = PinDirectories();
         var candidates = new List<Candidate>();
         int scanned = 0;
         foreach (var path in Directory.EnumerateFiles(root))
@@ -74,7 +81,7 @@ public sealed class PreviewCleanup(string profile)
             try
             {
                 using var handle = Open(name, false);
-                if (Inspect(handle, name) is { } item) candidates.Add(item);
+                if (Inspect(handle, name, scope.Identity) is { } item) candidates.Add(item);
             }
             catch (Exception ex) when (Unavailable(ex)) { }
         }
@@ -95,22 +102,62 @@ public sealed class PreviewCleanup(string profile)
         return h;
     }
 
-    private Candidate? Inspect(SafeFileHandle h, string name)
+    // Hold each directory without FILE_SHARE_DELETE, root to leaf, until the
+    // exclusive file handle is closed. Refuse aliases/reparse points rather than
+    // trying to normalize them into an approved deletion scope.
+    private DirectoryScope PinDirectories()
     {
-        var path = Path.Combine(root, name);
+        string drive = Path.GetPathRoot(root) ?? "";
+        if (drive.Length != 3 || new DriveInfo(drive).DriveType != DriveType.Fixed)
+            throw new InvalidDataException("A fixed local drive is required.");
+        var chain = new Stack<string>();
+        for (string? part = root; part is not null && part != drive; part = Path.GetDirectoryName(part))
+            chain.Push(part);
+        var scope = new DirectoryScope();
+        try
+        {
+            foreach (var path in chain)
+            {
+                var h = CreateFileW(path, 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                scope.Handles.Add(h);
+                if (h.IsInvalid || !MatchesPath(h, path) || !GetFileInformationByHandle(h, out var item) ||
+                    (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline)) != FileAttributes.Directory)
+                    throw new InvalidDataException("Cleanup directory changed or is not accessible.");
+                scope.Identity = new(item.Volume, (ulong)item.IdHigh << 32 | item.IdLow);
+            }
+            return scope;
+        }
+        catch { scope.Dispose(); throw; }
+    }
+
+    private sealed class DirectoryScope : IDisposable
+    {
+        internal readonly List<SafeFileHandle> Handles = [];
+        internal DirectoryIdentity Identity;
+        public void Dispose()
+        {
+            for (int i = Handles.Count - 1; i >= 0; i--) Handles[i].Dispose();
+        }
+    }
+
+    private static bool MatchesPath(SafeFileHandle h, string path)
+    {
         var actual = new StringBuilder(32768);
         uint length = GetFinalPathNameByHandleW(h, actual, (uint)actual.Capacity, 0);
-        if (length == 0 || length >= actual.Capacity ||
-            !string.Equals(actual.ToString(), @"\\?\" + path, StringComparison.OrdinalIgnoreCase) ||
-            !GetFileInformationByHandle(h, out var info) || info.Links != 1 ||
+        return length > 0 && length < actual.Capacity &&
+            string.Equals(actual.ToString(), @"\\?\" + path, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory)
+    {
+        if (!MatchesPath(h, Path.Combine(root, name)) ||
+            !GetFileInformationByHandle(h, out var info) || info.Links != 1 || info.Volume != directory.Volume ||
             (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
             info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes) return null;
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
         if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(-7).ToFileTimeUtc()) return null;
-        return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume);
+        return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
     }
-
-    public Result Run(CancellationToken token) => Execute(Plan(token), token);
 
     internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token, bool reportCancellation = false)
     {
@@ -122,22 +169,43 @@ public sealed class PreviewCleanup(string profile)
             token.ThrowIfCancellationRequested();
             try
             {
+                using var scope = PinDirectories();
+                if (scope.Identity != item.Root) { skipped++; continue; }
                 using var handle = Open(item.Name, true);
-                if (Inspect(handle, item.Name) != item) { skipped++; continue; }
+                if (Inspect(handle, item.Name, scope.Identity) != item) { skipped++; continue; }
                 using var input = new FileStream(handle, FileAccess.Read);
                 Mp4PreviewProbe.Inspect(input);
-                var digest = Convert.ToHexString(SHA256.HashData(input));
+                var digest = Digest(input, token);
                 if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
-                if (digest != item.Name[41..105] || Inspect(handle, item.Name) != item ||
+                if (digest != item.Name[41..105] || Inspect(handle, item.Name, scope.Identity) != item ||
                     !SetFileInformationByHandle(handle, 4, ref delete, sizeof(int))) { skipped++; continue; }
                 removed++;
                 bytes += item.Size;
             }
+            catch (OperationCanceledException) when (reportCancellation && token.IsCancellationRequested)
+            { return new(removed, skipped, bytes, true); }
             catch (Exception ex) when (Unavailable(ex)) { skipped++; }
         }
         return new(removed, skipped, bytes);
+    }
+
+    private static string Digest(Stream input, CancellationToken token)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                int read = input.Read(chunk, 0, 65536);
+                if (read == 0) return Convert.ToHexString(hash.GetHashAndReset());
+                hash.AppendData(chunk.AsSpan(0, read));
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(chunk, clearArray: true); }
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -58,6 +58,8 @@ public partial class MainWindow
         DiskScanStart.IsEnabled = !safeMode && !gaming && !cacheCareBusy && diskScan == null;
         DiskScanCancel.IsEnabled = diskScan is { IsCancellationRequested: false };
         CacheAnalysis.IsEnabled = !cacheCareBusy && !safeMode && !gaming && diskScan == null;
+        if (DeepAudit != null && GameAudit != null)
+            DeepAudit.IsEnabled = GameAudit.IsEnabled = CacheAnalysis.IsEnabled;
         if (diskScan != null)
         {
             PermitCache.IsChecked = false;

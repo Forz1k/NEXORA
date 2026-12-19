@@ -526,3 +526,10 @@ Windows не подтвердила состояние игры.	Windows could n
 Рабочий набор: {0:F1} МиБ · частная память: {1:F1} МиБ	Working set: {0:F1} MiB · private memory: {1:F1} MiB
 CPU с запуска: {0:F2} с	CPU time since launch: {0:F2} s
 Недоступно	Unavailable
+
+Smart Clean · кэш предпросмотра MP4	Smart Clean · MP4 preview cache
+Файлы в плане	Files in this plan
+Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analysis
+Показываем объём временной папки или кэшей шейдеров. Эти файлы не удаляются.	Inspect the size of the temp folder or shader caches. These files are not deleted.
+Проверить временную папку	Inspect the temp folder
+Проверить кэши шейдеров	Inspect shader caches

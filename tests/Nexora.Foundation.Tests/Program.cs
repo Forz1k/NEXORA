@@ -2,6 +2,7 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
     ("Performance Center normalizes own-process CPU by available logical processors", _ =>
     {
         var before = TimeSpan.FromSeconds(10);
@@ -529,6 +530,66 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidOperationException>(() => plan.Apply(default));
         var cancel = cleanup.Prepare(default).Apply(new CancellationToken(true));
         Check(cancel.Cancelled && cancel.Removed == 0 && File.Exists(late), "cancelled cleanup changed a file");
+    }),
+    ("Cleanup audit isolates report modes and leaves synthetic files unchanged", dir =>
+    {
+        foreach (var (leaf, size) in new[] { ("Temp", 93), ("D3DSCache", 293), ("NVIDIA/DXCache", 593), ("Downloads", 999) })
+        {
+            string path = Directory.CreateDirectory(Path.Combine(dir, leaf)).FullName;
+            File.WriteAllBytes(Path.Combine(path, "fixture.bin"), new byte[size]);
+        }
+        var deep = CleanupAudit.Scan(dir, CleanupAuditMode.Deep, default);
+        var gaming = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
+        Check(deep.Select(x => x.LogicalBytes).SequenceEqual([93L]) &&
+              gaming.Select(x => x.LogicalBytes).SequenceEqual([293L, 593L]), "wrong category or included downloads");
+        Check(CleanupAudit.RuleIds.Distinct().Count() == 3, "duplicate rule ID");
+        Check(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count() == 4, "audit changed files");
+        Throws<OperationCanceledException>(() => CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, new CancellationToken(true)));
+        Throws<InvalidDataException>(() => CleanupAudit.Scan("relative", CleanupAuditMode.Deep, default));
+    }),
+    ("Cleanup audit skips missing and linked category roots", dir =>
+    {
+        var empty = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
+        Check(empty.All(x => x.State == CleanupAuditState.Missing), "missing location falsely reported");
+        if (OperatingSystem.IsWindows()) return; // Local Windows may not grant symlink creation to CI users.
+        string outside = Directory.CreateDirectory(Path.Combine(dir, "outside")).FullName;
+        File.WriteAllBytes(Path.Combine(outside, "unrelated.bin"), new byte[123]);
+        Directory.CreateSymbolicLink(Path.Combine(dir, "D3DSCache"), outside);
+        var report = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
+        Check(report[0].State == CleanupAuditState.Unavailable && report[0].LogicalBytes == 0, "followed linked profile cache");
+    }),
+    ("Prepared cleanup rejects a replaced parent even if the original file identity is retained", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-9));
+        string cache = Path.GetDirectoryName(path)!, displaced = cache + "-old";
+        var cleaner = new PreviewCleanup(dir);
+        var plan = cleaner.Prepare(default);
+        Check(plan.Count == 1, "missing initial fixture");
+        Directory.Move(cache, displaced);
+        Directory.CreateDirectory(cache);
+        File.Move(Path.Combine(displaced, Path.GetFileName(path)), path);
+        var result = plan.Apply(default);
+        Check(result.Removed == 0 && result.Skipped == 1 && File.Exists(path), "replacement directory was trusted");
+        var excluded = cleaner.Prepare(default);
+        var skip = excluded.Apply(default, new HashSet<string>(StringComparer.Ordinal) { excluded.Files.Single().Id });
+        Check(skip.Removed == 0 && skip.LogicalBytes == 0 && File.Exists(path), "user exclusion was deleted");
+    }),
+    ("Native cleanup never removes hard-linked preview names", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-9));
+        string sibling = Path.Combine(dir, "outside-preview-cache.mp4");
+        var cleaner = new PreviewCleanup(dir);
+        var plan = cleaner.Prepare(default);
+        Check(plan.Count == 1, "fixture did not register before creating another link");
+        Check(CleanupFixtureNative.CreateHardLinkW(sibling, path, IntPtr.Zero), "could not create fixture hard link");
+        Check(cleaner.Prepare(default).Count == 0, "hard-linked file was planned");
+        var result = plan.Apply(default);
+        Check(result.Removed == 0 && result.Skipped == 1 && result.LogicalBytes == 0 &&
+            File.Exists(path) && File.Exists(sibling), "linked content was changed or counted");
     }),
     ("Unified library preserves GIF copies and rejects replacement", dir =>
     {
@@ -1869,6 +1930,8 @@ var tests = new (string Name, Action<string> Run)[]
 };
 
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
+tests = [.. tests, .. NetworkDiagnosticsCases.All];
+
 var failures = 0;
 try
 {
@@ -2056,4 +2119,11 @@ sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : I
         State = new(displayId, localPath, true);
         if (FailAfterWrite) throw new InvalidOperationException("Simulated failure after mutation.");
     }
+}
+
+internal static class CleanupFixtureNative
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        ExactSpelling = true, SetLastError = true)]
+    internal static extern bool CreateHardLinkW(string newName, string existingName, IntPtr security);
 }

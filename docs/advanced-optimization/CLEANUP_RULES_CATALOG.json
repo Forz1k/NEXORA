@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "executablePolicy": "Informational catalog, not an interpreter. Only compiled code may act.",
+  "rules": [
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "nexora-preview-mp4-v2",
+      "application": "NEXORA",
+      "supportedVersions": [
+        "MP4 preview cache format v2"
+      ],
+      "detection": [
+        "Known internal root",
+        "Generated-name contract",
+        "Exclusive handle"
+      ],
+      "paths": [
+        "{NEXORA_PROFILE}/mp4-preview-cache"
+      ],
+      "masks": [
+        "preview-{guidN}-{sha256}.mp4"
+      ],
+      "exclusions": [
+        "<= 7 days old",
+        "link count != 1",
+        "reparse/offline/unsupported attributes",
+        "locked file",
+        "invalid MP4",
+        "changed scope or identity",
+        "user exclusions"
+      ],
+      "category": "regenerable NEXORA preview",
+      "risk": "low, irreversible",
+      "limits": "512 entries, 256 MiB per file, interactive plan, no background execution",
+      "activityCheck": "No process termination; exclusive file open and full revalidation before disposition",
+      "sources": [
+        "src/Nexora.Core/Mp4PreviewCache.cs",
+        "https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle"
+      ],
+      "execution": "verified handle disposition from confirmed one-shot plan",
+      "automatedTestStatus": "core test registration; Windows-native cases require CI"
+    },
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "windows-user-temp",
+      "application": "Windows",
+      "supportedVersions": [
+        "not certified per app version; read-only if location exists"
+      ],
+      "detection": [
+        "fixed profile-relative directory exists"
+      ],
+      "paths": [
+        "{LOCALAPPDATA}/Temp"
+      ],
+      "masks": [
+        "metadata only"
+      ],
+      "exclusions": [
+        "reparse",
+        "offline",
+        "outside target",
+        "unreadable"
+      ],
+      "category": "private temporary and installer data",
+      "risk": "report only; deletion not approved",
+      "limits": "4096 entries, 15 seconds per target, bounded traversal",
+      "activityCheck": "none; cannot delete or stop processes",
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/configuration/storage/storage-sense"
+      ],
+      "execution": "bounded read-only metadata inventory",
+      "automatedTestStatus": "synthetic fixture; observed Windows application paths not certified"
+    },
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "directx-user-shader-cache",
+      "application": "Windows DirectX",
+      "supportedVersions": [
+        "not certified per app version; read-only if location exists"
+      ],
+      "detection": [
+        "fixed profile-relative directory exists"
+      ],
+      "paths": [
+        "{LOCALAPPDATA}/D3DSCache"
+      ],
+      "masks": [
+        "metadata only"
+      ],
+      "exclusions": [
+        "reparse",
+        "offline",
+        "outside target",
+        "unreadable"
+      ],
+      "category": "candidate shader cache",
+      "risk": "report only; deletion not approved",
+      "limits": "4096 entries, 15 seconds per target, bounded traversal",
+      "activityCheck": "none; cannot delete or stop processes",
+      "sources": [
+        "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L20559-L20564"
+      ],
+      "execution": "bounded read-only metadata inventory",
+      "automatedTestStatus": "synthetic fixture; observed Windows application paths not certified"
+    },
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "nvidia-user-dx-cache",
+      "application": "NVIDIA graphics driver",
+      "supportedVersions": [
+        "not certified per app version; read-only if location exists"
+      ],
+      "detection": [
+        "fixed profile-relative directory exists"
+      ],
+      "paths": [
+        "{LOCALAPPDATA}/NVIDIA/DXCache"
+      ],
+      "masks": [
+        "metadata only"
+      ],
+      "exclusions": [
+        "reparse",
+        "offline",
+        "outside target",
+        "unreadable"
+      ],
+      "category": "candidate shader cache",
+      "risk": "report only; deletion not approved",
+      "limits": "4096 entries, 15 seconds per target, bounded traversal",
+      "activityCheck": "none; cannot delete or stop processes",
+      "sources": [
+        "https://github.com/MoscaDotTo/Winapp2"
+      ],
+      "execution": "bounded read-only metadata inventory",
+      "automatedTestStatus": "synthetic fixture; observed Windows application paths not certified"
+    },
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "protected-user-state",
+      "application": "Applications and games",
+      "supportedVersions": [
+        "all"
+      ],
+      "detection": [],
+      "paths": [],
+      "masks": [],
+      "exclusions": [
+        "entire category"
+      ],
+      "category": "profiles, authorizations, documents, saves",
+      "risk": "prohibited",
+      "limits": "no action",
+      "activityCheck": "not applicable",
+      "sources": [
+        "https://docs.bleachbit.org/cml/cleanerml/"
+      ],
+      "execution": "none",
+      "automatedTestStatus": "no executable rules for this category"
+    },
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "protected-installer",
+      "application": "Windows Installer",
+      "supportedVersions": [
+        "all"
+      ],
+      "detection": [],
+      "paths": [],
+      "masks": [],
+      "exclusions": [
+        "entire category"
+      ],
+      "category": "installer cache",
+      "risk": "prohibited",
+      "limits": "no action",
+      "activityCheck": "not applicable",
+      "sources": [
+        "https://learn.microsoft.com/en-us/troubleshoot/windows-client/application-management/missing-windows-installer-cache"
+      ],
+      "execution": "none",
+      "automatedTestStatus": "no executable rules for this category"
+    },
+    {
+      "lastReviewed": "2026-12-20",
+      "privileges": "standard-user",
+      "windows": [
+        "10 22H2 x64 (target)",
+        "11 x64 (target)"
+      ],
+      "id": "protected-servicing",
+      "application": "Windows",
+      "supportedVersions": [
+        "all"
+      ],
+      "detection": [],
+      "paths": [],
+      "masks": [],
+      "exclusions": [
+        "entire category"
+      ],
+      "category": "component store and servicing",
+      "risk": "prohibited",
+      "limits": "no action",
+      "activityCheck": "not applicable",
+      "sources": [
+        "https://learn.microsoft.com/ru-ru/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder"
+      ],
+      "execution": "none",
+      "automatedTestStatus": "no executable rules for this category"
+    }
+  ]
+}

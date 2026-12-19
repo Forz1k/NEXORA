@@ -50,3 +50,9 @@ Release remains blocked for any missing mandatory test. Linux cross-build and ho
 Independent display sessions now have automated checks for isolation and Studio Stop. Verify actual concurrent playback, mixed DPI and display disconnect on Windows 10. Large libraries now use a virtualizing grid with automated checks up to 5,000 metadata entries. Physical scrolling/DPI acceptance, cold starts with real media and sustained playback measurements remain open. System Care now requires a one-shot preview plan for verified local MP4 cache copies; disk analysis and additional categories remain open.
 
 Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
+
+## Advanced Cleanup & Adaptive Game Mode
+
+- [Cleanup evidence and compatibility](docs/advanced-optimization/CLEANUP_RESEARCH.md): immutable scoped plans and read-only third-party categories. More deletion rules require independent evidence, a Windows safety gate, and explicit consent.
+- [Benchmark method](PERFORMANCE_BENCHMARK_REPORT.md): repeated paired PresentMon analysis. Runtime performance, independent game measurement, real network quality and restore across supported OS are distinct gates.
+- [Physical Windows acceptance](docs/advanced-optimization/PC_ACCEPTANCE.md): no live thresholds or third-party state changes from repository CI.

@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "policy": "diagnostic_reference_only",
+  "sourceScope": "Windows IoT Enterprise; не переносится на настольную Windows",
+  "assessedAt": "2026-12-19",
+  "automaticStopAllowed": false,
+  "automaticStartupTypeChangeAllowed": false,
+  "notes": "Отсутствие в базе также не разрешает остановку. Функции сведены для диагностики, не копия рекомендуемых состояний служб.",
+  "entries": [
+    {
+      "id": "WinDefend",
+      "category": "endpoint_protection",
+      "risk": "protected",
+      "reason": "Безопасность конечной точки",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "mpssvc",
+      "category": "firewall",
+      "risk": "protected",
+      "reason": "Сетевая защита и фильтрация",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "BFE",
+      "category": "network_security",
+      "risk": "protected",
+      "reason": "Базовая инфраструктура сетевой фильтрации",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "RpcSs",
+      "category": "core_windows",
+      "risk": "protected",
+      "reason": "RPC и зависимости",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "EventLog",
+      "category": "recovery_and_diagnostics",
+      "risk": "protected",
+      "reason": "Журнал событий Windows",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "CryptSvc",
+      "category": "trust_and_installation",
+      "risk": "protected",
+      "reason": "Проверка доверия, подписей и обновлений",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "Dhcp",
+      "category": "network",
+      "risk": "protected",
+      "reason": "Подключение и адресация",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "Dnscache",
+      "category": "network",
+      "risk": "protected",
+      "reason": "Разрешение имён",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "WlanSvc",
+      "category": "network",
+      "risk": "protected",
+      "reason": "Риск отключения Wi-Fi",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "Audiosrv",
+      "category": "audio",
+      "risk": "protected",
+      "reason": "Риск потери звука",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "wuauserv",
+      "category": "updates",
+      "risk": "diagnostic",
+      "reason": "Возраст и статус фонового обновления; установка может быть активна",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "DoSvc",
+      "category": "updates",
+      "risk": "diagnostic",
+      "reason": "Атрибуция фоновых загрузок; никаких остановок ради снижения RTT",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "BITS",
+      "category": "transfer",
+      "risk": "diagnostic",
+      "reason": "Фоновые передачи могут принадлежать обновлению или программе пользователя",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "WSearch",
+      "category": "search",
+      "risk": "diagnostic",
+      "reason": "Измерять I/O; значение зависит от индексируемой нагрузки",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "SysMain",
+      "category": "cache",
+      "risk": "diagnostic",
+      "reason": "Оценка только после одинакового прогрева кэшей",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "Spooler",
+      "category": "devices",
+      "risk": "protected",
+      "reason": "Функция печати; устойчивая связь с FPS не доказана",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "BthServ",
+      "category": "devices",
+      "risk": "protected",
+      "reason": "Проверять устройства ввода/звука; не останавливать",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "XblAuthManager",
+      "category": "game_dependencies",
+      "risk": "protected",
+      "reason": "Может требоваться для входа в игры",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/ru-ru/windows/iot/iot-enterprise/optimize/services"
+    },
+    {
+      "id": "GamingServices",
+      "category": "game_dependencies",
+      "risk": "protected",
+      "reason": "Может требоваться для запуска/обновления игры",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://support.xbox.com/help/games-apps/troubleshooting/gaming-services-repair-tool"
+    },
+    {
+      "id": "GamingServicesNet",
+      "category": "game_dependencies",
+      "risk": "protected",
+      "reason": "Сетевой компонент игровых служб",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://support.xbox.com/help/games-apps/troubleshooting/gaming-services-repair-tool"
+    },
+    {
+      "id": "anticheat-family",
+      "category": "game_protection",
+      "risk": "protected",
+      "reason": "Сторонние античиты защищены независимо от имён служб; family marker, не Windows service ID",
+      "automatedAction": "none",
+      "windowsRange": "10 22H2 / 11 x64 diagnostic policy; installed state unknown",
+      "testStatus": "source_review_only",
+      "source": "https://learn.microsoft.com/en-us/windows/win32/services/stopping-a-service"
+    }
+  ]
+}

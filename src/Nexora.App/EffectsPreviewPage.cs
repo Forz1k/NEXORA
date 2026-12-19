@@ -25,7 +25,7 @@ public partial class MainWindow
     private EffectsOffset pointerOffset;
     private readonly EffectsCursorTrail cursorTrail = new();
 
-    private bool CanAnimateEffects => EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
+    private bool CanAnimateEffects => !gaming && EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
         (effectsNonactivatingGuard is not null ? effectsNonactivatingGuard() : IsActive || hostedMotionProbe),
         WindowState == WindowState.Minimized, prefs.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);

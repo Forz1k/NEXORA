@@ -10,7 +10,7 @@ public partial class MainWindow
     private DispatcherTimer? effectsScheduleTimer;
     private Func<DateTime>? effectsTestClock;
 
-    private bool CanScheduleEffects => !safeMode && !readOnly && IsVisible && EffectsPage.IsVisible &&
+    private bool CanScheduleEffects => !gaming && !safeMode && !readOnly && IsVisible && EffectsPage.IsVisible &&
         WindowState != WindowState.Minimized && (IsActive || hostedMotionProbe) && !SystemParameters.HighContrast;
 
     private void EffectScheduleChanged(object sender, RoutedEventArgs e)

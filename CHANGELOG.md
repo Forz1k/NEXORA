@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Advanced Cleanup & Adaptive Game Mode
+
+- Pin cleanup directories, revalidate the confirmed cache file, allow exclusions and interrupt bounded checksum reads.
+- Add read-only Deep/Gaming size reports; no system, driver or third-party deletion.
+- Add offline PresentMon paired run analysis without distributing capture tools.
+
 ## Unreleased — Wallpaper Studio
 
 - Verify GIF decoder compatibility before publishing a copy. Accept complete opaque frames via WIC when GDI+ exposes only the first frame.
