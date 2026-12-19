@@ -25,6 +25,33 @@ var tests = new (string Name, Action<string> Run)[]
         Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(2), 0) is null,
             "invalid processor count was accepted");
     }),
+    ("System CPU removes idle contained in kernel ticks and rejects invalid intervals", _ =>
+    {
+        var start = new SystemCpuCounters(100, 200, 300);
+        Check(SystemCpuRate.FromSamples(start, new(175, 300, 350), TimeSpan.FromSeconds(2)) == 50, "wrong CPU accounting");
+        Check(SystemCpuRate.FromSamples(start, new(200, 300, 300), TimeSpan.FromSeconds(2)) == 0, "valid idle interval rejected");
+        Check(SystemCpuRate.FromSamples(start, new(201, 300, 300), TimeSpan.FromSeconds(2)) is null, "impossible idle accepted");
+        Check(SystemCpuRate.FromSamples(start, new(99, 300, 350), TimeSpan.FromSeconds(2)) is null, "rollback accepted");
+        Check(SystemCpuRate.FromSamples(start, new(175, 300, 350), TimeSpan.FromSeconds(12)) is null, "stale wake interval accepted");
+    }),
+    ("Resource pressure requires consecutive observations and recovers without flickering", _ =>
+    {
+        var cpu = new ResourcePressure();
+        var every = TimeSpan.FromSeconds(2);
+        Check(cpu.Observe(95, false, every) == PressureStatus.Unknown &&
+            cpu.Observe(96, false, every) == PressureStatus.Unknown &&
+            cpu.Observe(90, false, every) == PressureStatus.Sustained, "premature or absent pressure");
+        Check(cpu.Observe(85, false, every) == PressureStatus.Sustained &&
+            cpu.Observe(80, false, every) == PressureStatus.Sustained &&
+            cpu.Observe(80, false, every) == PressureStatus.Sustained &&
+            cpu.Observe(78, false, every) == PressureStatus.WithinThreshold, "hysteresis broken");
+        var memory = new ResourcePressure();
+        Check(memory.Observe(25, true, every) == PressureStatus.WithinThreshold &&
+            memory.Observe(8, true, every) == PressureStatus.WithinThreshold &&
+            memory.Observe(8, true, every) == PressureStatus.WithinThreshold &&
+            memory.Observe(7, true, every) == PressureStatus.Sustained &&
+            memory.Observe(15, true, TimeSpan.FromSeconds(9)) == PressureStatus.Unknown, "memory direction or missing-sample policy broken");
+    }),
     ("Wallpaper sessions keep display B running when A stops and discard stale callbacks", _ =>
     {
         var active = new WallpaperSessions<object>();

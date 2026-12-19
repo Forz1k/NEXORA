@@ -13,6 +13,9 @@ public partial class MainWindow
 {
     private DispatcherTimer? performanceTimer;
     private (long Time, TimeSpan Cpu)? lastPerformanceSample;
+    private (long Time, SystemCpuCounters Cpu)? lastSystemSample;
+    private long? lastHardwareTick;
+    private readonly ResourcePressure cpuPressure = new(), memoryPressure = new();
 
     private void InitializePerformanceCenter()
     {
@@ -20,7 +23,7 @@ public partial class MainWindow
         {
             Interval = TimeSpan.FromSeconds(2)
         };
-        timer.Tick += (_, _) => ReadPerformanceProcess();
+        timer.Tick += (_, _) => { ReadPerformanceProcess(); ReadHardwareCounters(); };
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdatePerformanceSampling();
         StateChanged += (_, _) => UpdatePerformanceSampling();
         Closed += (_, _) => timer.Stop();
@@ -33,17 +36,59 @@ public partial class MainWindow
         {
             performanceTimer.Stop();
             lastPerformanceSample = null;
+            ResetHardwareCounters();
             return;
         }
 
         RefreshPerformanceCounters();
         if (!safeMode && !readOnly && !gaming) performanceTimer.Start();
-        else performanceTimer.Stop();
+        else { performanceTimer.Stop(); ResetHardwareCounters(); }
+    }
+
+    private void ResetHardwareCounters()
+    {
+        lastSystemSample = null;
+        lastHardwareTick = null;
+        cpuPressure.Observe(null, false, default);
+        memoryPressure.Observe(null, true, default);
+        DiagnosticsHardware.Text = "Системные показатели измеряются только на открытой вкладке, вне игрового и безопасного режимов.";
+    }
+
+    private void ReadHardwareCounters()
+    {
+        // This visible report never changes scheduling, power, device or application state.
+        if (safeMode || readOnly || gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+        { ResetHardwareCounters(); return; }
+        long now = Stopwatch.GetTimestamp();
+        TimeSpan elapsed = lastHardwareTick is long previousTick ? Stopwatch.GetElapsedTime(previousTick, now) : default;
+        // A manual refresh cannot manufacture additional consecutive samples.
+        if (lastHardwareTick is not null && elapsed < TimeSpan.FromMilliseconds(500)) return;
+        lastHardwareTick = now;
+        var counters = ReadOnlySystemCounters.Cpu();
+        double? cpu = counters is { } current && lastSystemSample is { } previous ?
+            SystemCpuRate.FromSamples(previous.Cpu, current, Stopwatch.GetElapsedTime(previous.Time, now)) : null;
+        lastSystemSample = counters is { } value ? (now, value) : null;
+        var memory = ReadOnlySystemCounters.Memory();
+        double? available = memory is { } m ? 100d * m.Available / m.Total : null;
+        static string Status(PressureStatus status) => status switch
+        {
+            PressureStatus.Sustained => " · держится выше порога нагрузки",
+            PressureStatus.Unknown => "",
+            _ => ""
+        };
+        var cpuStatus = cpuPressure.Observe(cpu, false, elapsed);
+        var ramStatus = memoryPressure.Observe(available, true, elapsed);
+        string cpuText = cpu is double load ? $"{load:F1}%{Status(cpuStatus)}" : "нет пары замеров";
+        string ramText = memory is { } memoryValue && available is double percent ?
+            $"доступно {memoryValue.Available / 1073741824d:F2} ГиБ из {memoryValue.Total / 1073741824d:F2} ({percent:F1}%)" +
+            (ramStatus == PressureStatus.Sustained ? " · мало доступной памяти несколько замеров подряд" : "") : "нет данных";
+        DiagnosticsHardware.Text = $"Загрузка CPU группы Windows: {cpuText}.\nОперативная память Windows: {ramText}.";
     }
 
     private void RefreshPerformanceCounters()
     {
         ReadPerformanceProcess();
+        ReadHardwareCounters();
         // This is volume capacity, not a recursive scan or NEXORA's disk I/O.
         var unavailable = TranslateStudio("Недоступно");
         try

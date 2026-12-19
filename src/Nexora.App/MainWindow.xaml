@@ -1863,6 +1863,8 @@
                             <TextBlock x:Name="DiagnosticsDisk" Margin="0,4,0,4"/>
                             <TextBlock Text="Показан весь том, не размер файлов NEXORA. Диск обновляется при открытии или по кнопке."
                                        Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Показатели Windows" FontWeight="SemiBold" Margin="0,6,0,4"/>
+                            <TextBlock x:Name="DiagnosticsHardware" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,10"/>
                             <Button Content="Обновить показания" HorizontalAlignment="Left" Click="RefreshDiagnostics"/>
                         </StackPanel>
                     </Border>
