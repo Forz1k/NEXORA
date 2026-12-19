@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -20,6 +21,24 @@ public partial class MainWindow
         CancelCacheCare.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelCacheCare.IsEnabled = cacheCareOperation?.IsCancellationRequested == false;
         SetDiskScanControls();
+    }
+
+    private void RefreshCleanupHistory()
+    {
+        if (safeMode) { CleanupHistory.ItemsSource = null; return; }
+        CleanupHistory.ItemsSource = log.ReadCleanupHistory().Select(entry =>
+        {
+            string outcome = entry.Outcome switch
+            {
+                "cancelled" => "отменена",
+                "failed" => "не удалось",
+                _ => "завершена"
+            };
+            string row = $"{entry.Timestamp.ToLocalTime():dd.MM HH:mm} · {outcome}";
+            if (entry.Removed is int removed && entry.Skipped is int skipped && entry.LogicalBytes is long bytes)
+                row += $" · удалено: {removed} · пропущено: {skipped} · {bytes:N0} байт";
+            return row;
+        }).ToArray();
     }
 
     private void DiscardCacheCarePlan()
@@ -67,7 +86,7 @@ public partial class MainWindow
             CareReport.Text = TranslateStudio("Не удалось проверить кэш.");
             log.Write("preview_cache_clean_failed");
         }
-        finally { cacheCareOperation = null; SetCacheCareBusy(false); }
+        finally { cacheCareOperation = null; SetCacheCareBusy(false); if (SystemCarePage.IsVisible) RefreshCleanupHistory(); }
     }
 
     private async void AnalyzeCache(object sender, RoutedEventArgs e)

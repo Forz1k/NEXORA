@@ -2,6 +2,28 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Performance Center normalizes own-process CPU by available logical processors", _ =>
+    {
+        var before = TimeSpan.FromSeconds(10);
+        Check(ProcessCpuRate.FromSamples(before, before + TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), 8) == 12.5,
+            "one busy logical processor must be one eighth of an eight-processor capacity");
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(2), 8) == 0,
+            "no CPU time accrued must report zero");
+        Check(ProcessCpuRate.FromSamples(before, before + TimeSpan.FromSeconds(2.01), TimeSpan.FromSeconds(2), 1) == 100,
+            "counter granularity must not report over capacity");
+    }),
+    ("Performance Center rejects stale, short, reset, and invalid CPU samples", _ =>
+    {
+        var before = TimeSpan.FromSeconds(10);
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromMilliseconds(249), 8) is null,
+            "insufficient sampling interval was accepted");
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(9), 8) is null,
+            "stale sampling interval was accepted");
+        Check(ProcessCpuRate.FromSamples(before, TimeSpan.Zero, TimeSpan.FromSeconds(2), 8) is null,
+            "reset counter was accepted");
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(2), 0) is null,
+            "invalid processor count was accepted");
+    }),
     ("Wallpaper sessions keep display B running when A stops and discard stale callbacks", _ =>
     {
         var active = new WallpaperSessions<object>();
@@ -439,6 +461,23 @@ var tests = new (string Name, Action<string> Run)[]
         var result = cleanup.Execute(plan,default);
         Check(result.Removed == 1 && result.Skipped == 3 && !File.Exists(good) &&
             File.Exists(personal) && File.Exists(changed) && File.Exists(locked) && File.Exists(replaced), "unexpected cleanup");
+    }),
+    ("Cleanup history reads only bounded aggregate events from the current and rotated logs", dir =>
+    {
+        var log = new LocalLog(dir);
+        string previous = Path.Combine(dir, "nexora.log.1");
+        File.WriteAllText(previous, $"{DateTimeOffset.UtcNow:O} preview_cache_clean_completed_2_1_100\n");
+        log.Write("preview_cache_clean_cancelled_1_3_77");
+        log.Write("preview_cache_clean_completed_513_0_80");
+        log.Write("unrelated_diagnostic_that_should_not_appear");
+        log.Write("preview_cache_clean_completed_0_0_900");
+        log.Write("preview_cache_clean_failed");
+        var history = log.ReadCleanupHistory();
+        Check(history.Length == 3 && history[0].Outcome == "failed" &&
+              history[1].Outcome == "cancelled" && history[1].Removed == 1 && history[1].LogicalBytes == 77 &&
+              history[2].Removed == 2 && history[2].Skipped == 1, "history included private/invalid rows or lost rotation");
+        for (int i = 0; i < 22; i++) log.Write("preview_cache_clean_completed_1_0_1");
+        Check(log.ReadCleanupHistory().Length == 20, "history exceeded bound");
     }),
     ("Disk analyzer reports logical sizes without reading contents or crossing file links", dir =>
     {

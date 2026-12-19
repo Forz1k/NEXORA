@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
-        ReadDiagnostics();
+        InitializePerformanceCenter();
         if (safeMode)
         {
             StartupHelp.Text = "В безопасном режиме настройки не записываются, автозапуск не изменяется.";
@@ -249,7 +249,7 @@ public partial class MainWindow : Window
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
-        if (routeId == "system-care") SetCacheCareBusy(cacheCareBusy);
+        if (routeId == "system-care") { SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.FontSize = routeId == "wallpaper" ? 27 : 36;
@@ -257,7 +257,6 @@ public partial class MainWindow : Window
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
         if (routeId == "overview") RefreshStudioFacts();
-        if (routeId == "diagnostics") ReadDiagnostics();
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
         if (routeId == "gaming") SyncGameBoost();
@@ -291,7 +290,7 @@ public partial class MainWindow : Window
     private void OpenStudioEffects(object sender, RoutedEventArgs e) => EffectsNav.IsChecked = true;
     private void OpenLooks(object sender, RoutedEventArgs e) => LooksNav.IsChecked = true;
     private void RefreshDisplays(object sender, RoutedEventArgs e) => RefreshMonitors();
-    private void RefreshDiagnostics(object sender, RoutedEventArgs e) => ReadDiagnostics();
+    private void RefreshDiagnostics(object sender, RoutedEventArgs e) => RefreshPerformanceCounters();
     private void OpenDataFolder(object sender, RoutedEventArgs e)
     {
         try
@@ -484,12 +483,6 @@ public partial class MainWindow : Window
         MonitorList.Children.OfType<Button>().FirstOrDefault(button => (string?)button.Tag == selected)?.Focus();
     }
 
-    private void ReadDiagnostics()
-    {
-        using var process = Process.GetCurrentProcess();
-        DiagnosticsValue.Text = $"Рабочий набор: {process.WorkingSet64 / (1024d * 1024):F1} МБ · CPU с запуска: {process.TotalProcessorTime.TotalSeconds:F2} с";
-    }
-
     private void CaptureWindow(string path)
     {
         UpdateLayout();
@@ -591,7 +584,9 @@ public partial class MainWindow : Window
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");
-        if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
+        if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text) ||
+            string.IsNullOrEmpty(DiagnosticsCpu.Text) || string.IsNullOrEmpty(DiagnosticsDisk.Text) ||
+            performanceTimer is not { IsEnabled: false })
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");

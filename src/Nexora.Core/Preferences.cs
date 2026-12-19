@@ -101,9 +101,63 @@ public sealed class SettingsStore(string directory)
          existing.Status == SettingsStatus.Default && backup.Status == SettingsStatus.Default && expected == new Preferences());
 }
 
+public sealed record CleanupHistoryEntry(DateTimeOffset Timestamp, string Outcome, int? Removed, int? Skipped, long? LogicalBytes);
+
 public sealed class LocalLog(string directory)
 {
     private readonly object gate = new();
+
+    // Read only the aggregate cleanup records already written to the rotating
+    // local log. Do not expose general diagnostics, even if a line is malformed.
+    public CleanupHistoryEntry[] ReadCleanupHistory()
+    {
+        lock (gate)
+        {
+            var entries = new Queue<CleanupHistoryEntry>();
+            foreach (string file in new[] { "nexora.log.1", "nexora.log" })
+            {
+                string path = Path.Combine(directory, file);
+                try
+                {
+                    WallpaperLibrary.RequireLocal(path, false);
+                    if (!File.Exists(path)) continue;
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    if (stream.Length is <= 0 or > 256 * 1024) continue;
+                    var bytes = new byte[(int)stream.Length];
+                    stream.ReadExactly(bytes);
+                    foreach (string line in System.Text.Encoding.UTF8.GetString(bytes).Split('\n'))
+                    {
+                        if (ParseCleanupLine(line.TrimEnd('\r')) is not { } entry) continue;
+                        if (entries.Count == 20) entries.Dequeue();
+                        entries.Enqueue(entry);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+            }
+            return entries.Reverse().ToArray();
+        }
+    }
+
+    private static CleanupHistoryEntry? ParseCleanupLine(string line)
+    {
+        const string prefix = "preview_cache_clean_";
+        int separator = line.IndexOf(' ');
+        if (separator <= 0 || !DateTimeOffset.TryParseExact(line.AsSpan(0, separator), "O",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var time)) return null;
+        ReadOnlySpan<char> message = line.AsSpan(separator + 1);
+        if (!message.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        string[] fields = message[prefix.Length..].ToString().Split('_');
+        if (fields.Length == 1 && fields[0] is "failed" or "completed") return new(time, fields[0], null, null, null);
+        const System.Globalization.NumberStyles numeric = System.Globalization.NumberStyles.None;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        if (fields.Length != 4 || fields[0] is not ("completed" or "cancelled") ||
+            !int.TryParse(fields[1], numeric, culture, out int removed) || removed > 512 ||
+            !int.TryParse(fields[2], numeric, culture, out int skipped) || skipped > 512 || removed + skipped > 512 ||
+            !long.TryParse(fields[3], numeric, culture, out long bytes) || bytes > (long)removed * Mp4PreviewProbe.MaxBytes)
+            return null;
+        return new(time, fields[0], removed, skipped, bytes);
+    }
+
     public void Write(string eventName)
     {
         lock (gate)

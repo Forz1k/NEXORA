@@ -517,3 +517,12 @@ Windows не предоставила свободный слой. Доступ�
 Выбери существующий EXE на локальном диске.	Choose an existing EXE on a local drive.
 Выбранная игра запущена.	The selected game is running.
 Windows не подтвердила состояние игры.	Windows could not verify game status.
+Только процесс NEXORA. Нагрузка CPU — доля доступных ему логических процессоров.	NEXORA process only. CPU load is its share of the logical processors available to it.
+Память NEXORA	NEXORA memory
+Свободно на диске профиля	Free space on the profile drive
+Показан весь том, не размер файлов NEXORA. Диск обновляется при открытии или по кнопке.	This is volume capacity, not NEXORA file size. Drive data refreshes on open or on demand.
+{0:F1} из {1:F1} ГиБ доступны	{0:F1} of {1:F1} GiB available
+Ожидает второго замера	Waiting for the next sample
+Рабочий набор: {0:F1} МиБ · частная память: {1:F1} МиБ	Working set: {0:F1} MiB · private memory: {1:F1} MiB
+CPU с запуска: {0:F2} с	CPU time since launch: {0:F2} s
+Недоступно	Unavailable
