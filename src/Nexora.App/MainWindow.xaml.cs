@@ -65,6 +65,7 @@ public partial class MainWindow : Window
         PrepareWindowsLayer.IsEnabled = desktopAllowed;
         Closed += (_, _) => shellPreparation?.Cancel();
         Closed += (_, _) => EndAllBackgrounds();
+        Closed += (_, _) => DiscardCacheCarePlan();
         InitializePlaybackGuard();
         InitializeWidgets();
         InitializeDesktopWidgetPage(isolatedQa);
@@ -245,7 +246,7 @@ public partial class MainWindow : Window
         };
         var active = entries.Single(x => x.Id == routeId);
         if (routeId == "system-care") SetCacheCareBusy(cacheCareBusy);
-        else PermitCache.IsChecked = false;
+        else if (SystemCarePage.Visibility == Visibility.Visible) DiscardCacheCarePlan();
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.FontSize = routeId == "wallpaper" ? 27 : 36;
         PageSubtitle.Visibility = routeId == "wallpaper" ? Visibility.Collapsed : Visibility.Visible;

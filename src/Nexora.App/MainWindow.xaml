@@ -222,12 +222,13 @@
                         <StackPanel>
                             <TextBlock Text="Кэш предпросмотра MP4" FontSize="19" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
                             <TextBlock Text="Оригиналы видео, библиотека обоев и другие файлы не затрагиваются." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,13"/>
-                            <Button x:Name="CacheAnalysis" Content="Оценить без удаления" Click="AnalyzeCache" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                            <Button x:Name="CacheAnalysis" Content="Подготовить план без удаления" Click="AnalyzeCache" HorizontalAlignment="Left" Margin="0,0,0,10"/>
                             <TextBlock x:Name="CareReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,12"/>
                             <CheckBox x:Name="PermitCache" Margin="0,0,0,8">
-                                <TextBlock Text="Разрешаю удалить проверенные копии кэша старше 7 дней" TextWrapping="Wrap"/>
+                                <TextBlock Text="Разрешаю удалить только проверенные копии из этого плана" TextWrapping="Wrap"/>
                             </CheckBox>
-                            <Button x:Name="QuickClean" Content="Очистить кэш" Click="QuickCleanClick" IsEnabled="{Binding ElementName=PermitCache, Path=IsChecked}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                            <Button x:Name="QuickClean" Content="Выполнить план" Click="QuickCleanClick" IsEnabled="{Binding ElementName=PermitCache, Path=IsChecked}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                            <Button x:Name="CancelCacheCare" Content="Отменить" Click="CancelCacheCareClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,0,0,8"/>
                             <TextBlock Text="Очистка необратима. Каждый файл проходит отдельную проверку безопасности." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>

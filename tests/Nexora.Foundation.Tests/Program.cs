@@ -440,6 +440,28 @@ var tests = new (string Name, Action<string> Run)[]
         Check(result.Removed == 1 && result.Skipped == 3 && !File.Exists(good) &&
             File.Exists(personal) && File.Exists(changed) && File.Exists(locked) && File.Exists(replaced), "unexpected cleanup");
     }),
+    ("Prepared cleanup skips new copies and cannot be applied twice", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string Add()
+        {
+            var path = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-9));
+            return path;
+        }
+        var original = Add();
+        var cleanup = new PreviewCleanup(dir);
+        var plan = cleanup.Prepare(default);
+        Check(plan.Count == 1 && plan.Scanned == 1 && plan.LogicalBytes == new FileInfo(original).Length &&
+              File.Exists(original), "plan changed data or showed wrong totals");
+        var late = Add();
+        var result = plan.Apply(default);
+        Check(result.Removed == 1 && !result.Cancelled && File.Exists(late) && !File.Exists(original),
+            "apply swept newly appeared files or missed the approved file");
+        Throws<InvalidOperationException>(() => plan.Apply(default));
+        var cancel = cleanup.Prepare(default).Apply(new CancellationToken(true));
+        Check(cancel.Cancelled && cancel.Removed == 0 && File.Exists(late), "cancelled cleanup changed a file");
+    }),
     ("Unified library preserves GIF copies and rejects replacement", dir =>
     {
         var catalog = new StudioLibrary(dir);

@@ -9,7 +9,36 @@ namespace Nexora.Core;
 public sealed class PreviewCleanup(string profile)
 {
     internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume);
-    public sealed record Result(int Removed, int Skipped, long LogicalBytes);
+    public sealed record Result(int Removed, int Skipped, long LogicalBytes, bool Cancelled = false);
+
+    // Contains exactly the file identities seen before confirmation. It has no public
+    // path-taking apply API, cannot be edited or replayed, and never sweeps fresh files.
+    public sealed class PreparedPlan
+    {
+        private readonly PreviewCleanup owner;
+        private Candidate[]? items;
+        public int Count { get; }
+        public long LogicalBytes { get; }
+        public int Scanned { get; }
+        public bool Truncated { get; }
+
+        internal PreparedPlan(PreviewCleanup owner, Candidate[] items, int scanned, bool truncated)
+        {
+            this.owner = owner;
+            this.items = items;
+            Count = items.Length;
+            LogicalBytes = items.Sum(item => item.Size);
+            Scanned = scanned;
+            Truncated = truncated;
+        }
+
+        public Result Apply(CancellationToken token)
+        {
+            var approved = Interlocked.Exchange(ref items, null) ??
+                throw new InvalidOperationException("The cleanup plan has already been used.");
+            return owner.Execute(approved, token, reportCancellation: true);
+        }
+    }
     private readonly string root = Path.Combine(Path.GetFullPath(profile), "mp4-preview-cache");
 
     private static bool ValidName(string name) =>
@@ -19,15 +48,27 @@ public sealed class PreviewCleanup(string profile)
 
     internal static bool IsManaged(string name) => ValidName(name);
 
-    internal Candidate[] Plan(CancellationToken token)
+    public PreparedPlan Prepare(CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows()) return [];
+        var (items, scanned, truncated) = Scan(token);
+        return new PreparedPlan(this, items, scanned, truncated);
+    }
+
+    internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;
+
+    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows()) return ([], 0, false);
         WallpaperLibrary.RequireLocal(root, false);
-        if (!Directory.Exists(root)) return [];
+        if (!Directory.Exists(root)) return ([], 0, false);
         var candidates = new List<Candidate>();
-        foreach (var path in Directory.EnumerateFiles(root).Take(512))
+        int scanned = 0;
+        foreach (var path in Directory.EnumerateFiles(root))
         {
             token.ThrowIfCancellationRequested();
+            if (scanned == 512) return (candidates.ToArray(), scanned, true);
+            scanned++;
             string name = Path.GetFileName(path);
             if (!ValidName(name)) continue;
             try
@@ -37,7 +78,7 @@ public sealed class PreviewCleanup(string profile)
             }
             catch (Exception ex) when (Unavailable(ex)) { }
         }
-        return candidates.ToArray();
+        return (candidates.ToArray(), scanned, false);
     }
 
     private static bool Unavailable(Exception ex) =>
@@ -71,12 +112,13 @@ public sealed class PreviewCleanup(string profile)
 
     public Result Run(CancellationToken token) => Execute(Plan(token), token);
 
-    internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token)
+    internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token, bool reportCancellation = false)
     {
         int removed = 0, skipped = 0;
         long bytes = 0;
         foreach (var item in plan)
         {
+            if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
             token.ThrowIfCancellationRequested();
             try
             {
@@ -85,6 +127,7 @@ public sealed class PreviewCleanup(string profile)
                 using var input = new FileStream(handle, FileAccess.Read);
                 Mp4PreviewProbe.Inspect(input);
                 var digest = Convert.ToHexString(SHA256.HashData(input));
+                if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
                 if (digest != item.Name[41..105] || Inspect(handle, item.Name) != item ||

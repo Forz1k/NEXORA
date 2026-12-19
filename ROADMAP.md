@@ -47,4 +47,4 @@ Desktop widget persistence requires explicit coordinates, including zero, and pr
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
 
 ### Studio V3 follow-up
-Verify sustained playback on Windows 10, implement independent display sessions and virtualized large libraries before raising remaining collection limits.
+Independent display sessions now have automated checks for isolation and Studio Stop. Verify actual concurrent playback, mixed DPI and display disconnect on Windows 10. Large-library virtualization and sustained playback measurements remain open. System Care now requires a one-shot preview plan for verified local MP4 cache copies; disk analysis and additional categories remain open.

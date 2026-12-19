@@ -67,7 +67,7 @@ public partial class MainWindow
 
     private void InitializeVideoPreview()
     {
-        PermitCache.IsEnabled = !safeMode && !readOnly;
+        SetCacheCareBusy(false);
         CacheAnalysis.IsEnabled = !safeMode;
         ImportProjects.IsEnabled = !safeMode && !readOnly;
         if (ImportProjects.IsEnabled) RefreshVideos();

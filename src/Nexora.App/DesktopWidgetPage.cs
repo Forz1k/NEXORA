@@ -77,7 +77,8 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
-        if (gaming) importCancellation?.Cancel();
+        if (gaming) { importCancellation?.Cancel(); DiscardCacheCarePlan(); }
+        SetCacheCareBusy(cacheCareBusy);
         foreach (var (display, session) in wallpaperSessions.Snapshot())
             SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
         ImportProjects.IsEnabled = !gaming && importCancellation == null;

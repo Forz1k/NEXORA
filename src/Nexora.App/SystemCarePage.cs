@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Nexora.Core;
@@ -8,52 +9,91 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private bool cacheCareBusy;
+    private PreviewCleanup.PreparedPlan? cachePlan;
+    private CancellationTokenSource? cacheCareOperation;
 
     private void SetCacheCareBusy(bool busy)
     {
         cacheCareBusy = busy;
-        PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming;
-        CacheAnalysis.IsEnabled = !busy && !safeMode;
+        PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
+        CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
+        CancelCacheCare.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        CancelCacheCare.IsEnabled = cacheCareOperation?.IsCancellationRequested == false;
+    }
+
+    private void DiscardCacheCarePlan()
+    {
+        cacheCareOperation?.Cancel();
+        PermitCache.IsChecked = false;
+        if (cachePlan is not null)
+        {
+            cachePlan = null;
+            CareReport.Text = TranslateStudio("План сброшен. Для очистки подготовь новый.");
+        }
+        SetCacheCareBusy(cacheCareBusy);
+    }
+
+    private void CancelCacheCareClick(object sender, RoutedEventArgs e)
+    {
+        cacheCareOperation?.Cancel();
+        CancelCacheCare.IsEnabled = false;
     }
 
     private async void QuickCleanClick(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || safeMode || readOnly || gaming || PermitCache.IsChecked != true || !PermitCache.IsEnabled)
+        if (cacheCareBusy || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
+            !PermitCache.IsEnabled || cachePlan is not { Count: > 0 } plan)
             return;
-        PermitCache.IsChecked = false; // Permission applies to this run only.
+        PermitCache.IsChecked = false;
+        cachePlan = null; // A confirmed list cannot be retried or silently refreshed.
+        using var cancel = new CancellationTokenSource();
+        cacheCareOperation = cancel;
         SetCacheCareBusy(true);
-        CareReport.Text = TranslateStudio("Проверяем кэш перед очисткой…");
+        CareReport.Text = TranslateStudio("Проверяем и удаляем копии только из плана…");
         try
         {
-            string profile = store.DirectoryPath;
-            var report = await Task.Run(() => new PreviewCleanup(profile).Run(default));
-            CareReport.Text = string.Format(TranslateStudio("Удалено копий: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт."),
+            var report = await Task.Run(() => plan.Apply(cancel.Token));
+            var summary = string.Format(TranslateStudio("Удалено копий: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт."),
                 report.Removed, report.Skipped, report.LogicalBytes);
-            log.Write("preview_cache_clean_completed");
+            CareReport.Text = report.Cancelled
+                ? $"{TranslateStudio("Очистка отменена.")} {summary} Не обработано: {plan.Count - report.Removed - report.Skipped}."
+                : summary;
+            // Keep aggregate diagnostics only: never record filenames or profile paths.
+            log.Write($"preview_cache_clean_{(report.Cancelled ? "cancelled" : "completed")}_{report.Removed}_{report.Skipped}_{report.LogicalBytes}");
         }
         catch (Exception ex) when (IsWallpaperError(ex))
         {
             CareReport.Text = TranslateStudio("Не удалось проверить кэш.");
             log.Write("preview_cache_clean_failed");
         }
-        finally { SetCacheCareBusy(false); }
+        finally { cacheCareOperation = null; SetCacheCareBusy(false); }
     }
 
     private async void AnalyzeCache(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || safeMode) return;
+        if (cacheCareBusy || safeMode || gaming) return;
+        PermitCache.IsChecked = false;
+        cachePlan = null;
+        using var cancel = new CancellationTokenSource();
+        cacheCareOperation = cancel;
         SetCacheCareBusy(true);
-        CareReport.Text = TranslateStudio("Оцениваем размер кэша…");
+        CareReport.Text = TranslateStudio("Собираем план. Файлы не изменяются…");
         try
         {
-            string profile = store.DirectoryPath;
-            var result = await Task.Run(() => SystemCare.AnalyzePreviewCache(profile, default));
-            CareReport.Text = string.Format(TranslateStudio("Старые копии: {0}, {1:N0} байт. Пропущено: {2}. Ничего не удалено."),
-                result.Candidates, result.LogicalBytes, result.Skipped) +
-                (result.Truncated ? " " + TranslateStudio("Проверены первые 512 файлов.") : "") + " " +
-                TranslateStudio("Файлов, допустимых к удалению, может быть меньше.");
+            var cleaner = new PreviewCleanup(store.DirectoryPath);
+            var result = await Task.Run(() => cleaner.Prepare(cancel.Token));
+            cancel.Token.ThrowIfCancellationRequested();
+            cachePlan = result;
+            CareReport.Text = string.Format(TranslateStudio("В плане: {0} копий, до {1:N0} байт. Вне плана: {2}. Ничего не удалено."),
+                result.Count, result.LogicalBytes, result.Scanned - result.Count) +
+                (result.Truncated ? " " + TranslateStudio("Проверены первые 512 файлов.") : "") +
+                (result.Count > 0 ? " " + TranslateStudio("Перед удалением сверим содержимое и пропустим всё, что изменилось.") : "");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            CareReport.Text = TranslateStudio("Подготовка отменена. Ничего не удалено.");
         }
         catch (Exception ex) when (IsWallpaperError(ex)) { CareReport.Text = TranslateStudio("Кэш недоступен."); }
-        finally { SetCacheCareBusy(false); }
+        finally { cacheCareOperation = null; SetCacheCareBusy(false); }
     }
 }
