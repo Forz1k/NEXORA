@@ -400,13 +400,14 @@ public partial class MainWindow
         SpeedPanel.Visibility = item?.Video != null ? Visibility.Visible : Visibility.Collapsed;
         AnimateMedia.Visibility = item?.Video != null || item?.Animation != null ? Visibility.Visible : Visibility.Collapsed;
         RefreshWallpaperSessionControls();
-        PrepareWindowsLayer.IsEnabled = desktopAllowed && !gaming && shellPreparation is null &&
+        PrepareWindowsLayer.IsEnabled = desktopAllowed && !gaming && !desktopSessionLocked && shellPreparation is null &&
             ScreenName.Length > 0 && wallpaperSessions.Snapshot().Length == 0;
         ApplyMedia.IsEnabled = CanStartWallpaper && item != null &&
             (item.Video == null || (!videoOpening && videoPreview != null));
         ApplyMedia.ToolTip = desktopAllowed ? TranslateStudio("После остановки NEXORA обновит ту же картинку Windows, если фон не менялся.") :
             TranslateStudio("Доступно в обычном сеансе Windows 10 22H2");
         MediaFit.IsEnabled = MediaSpeed.IsEnabled = MarkFavorite.IsEnabled && ScreenName.Length > 0;
+        RefreshQualityControls(item, choice);
         editingMedia = false;
         PreviewFit();
     }
@@ -427,7 +428,7 @@ public partial class MainWindow
     private void EditMedia(object sender, RoutedEventArgs e)
     {
         if (editingMedia || MediaGrid == null || MediaSpeed == null || SelectedMedia is not { } item) return;
-        SaveChoice(FitKey(item), new StudioChoice(Fit: MediaFit.SelectedIndex, Speed: MediaSpeed.Value));
+        SaveChoice(FitKey(item), Choice(FitKey(item)) with { Fit = MediaFit.SelectedIndex, Speed = MediaSpeed.Value });
         PreviewFit();
     }
 

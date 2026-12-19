@@ -36,7 +36,7 @@ public partial class MainWindow
 
     private WallpaperSession? SelectedWallpaperSession => wallpaperSessions.Get(ScreenName);
 
-    private bool CanStartWallpaper => desktopAllowed && !gaming && shellPreparation is null &&
+    private bool CanStartWallpaper => desktopAllowed && !gaming && !desktopSessionLocked && shellPreparation is null &&
         ScreenName.Length > 0 && SelectedWallpaperSession is null && wallpaperSessions.HasCapacity;
 
     private void ToggleDesktopPause(object sender, RoutedEventArgs e)
@@ -44,7 +44,7 @@ public partial class MainWindow
         var session = SelectedWallpaperSession;
         if (session is null || !session.Visible || (session.Movie is null && session.Animation is null)) return;
         session.UserPaused = !session.UserPaused;
-        SetBackgroundPause(ScreenName, session, gaming || FullScreenForeground(ScreenName));
+        SetBackgroundPause(ScreenName, session, DesktopWallpaperHold(ScreenName, session));
         RefreshWallpaperSessionControls();
     }
 
@@ -78,6 +78,8 @@ public partial class MainWindow
         if (!CheckWallpaperLayerBeforeDecode(expectedLayer.Parent)) return;
         var fit = MediaStretch;
         double speed = MediaSpeed.Value;
+        var chosen = SelectedMedia is { } item && Equals(item.Video, video) ? item : catalogItems.FirstOrDefault(x => Equals(x.Video, video));
+        var limits = SelectedWallpaperLimits(chosen, display);
         var session = new WallpaperSession();
         if (!wallpaperSessions.TryAdd(display, session)) return;
         UpdateMediaControls();
@@ -86,13 +88,18 @@ public partial class MainWindow
         try
         {
             using var guard = WallpaperProjects.OpenLocalVideo(video.Path);
-            string hash = await Task.Run(() =>
+            string? hash = await Task.Run(() =>
             {
-                Mp4PreviewProbe.Inspect(guard);
+                if (!limits.AllowsVideo(Mp4PreviewProbe.Inspect(guard))) return null;
                 return Convert.ToHexString(SHA256.HashData(guard));
             });
             if (!wallpaperSessions.IsCurrent(display, session)) return;
-            if (gaming ||
+            if (hash == null)
+            {
+                EndBackground(display, session, $"MP4 превышает предел профиля: {WallpaperVideoLimitText(limits)}. Выбери другой файл или профиль.");
+                return;
+            }
+            if (gaming || desktopSessionLocked ||
                 hash != Path.GetFileName(Path.GetDirectoryName(video.Path)))
             {
                 EndBackground(display, session, "Выбор или файл изменился. Запусти видео заново.");
@@ -118,8 +125,7 @@ public partial class MainWindow
             media.MediaOpened += (_, _) =>
             {
                 if (!wallpaperSessions.IsCurrent(display, session)) return;
-                if (media.NaturalVideoWidth <= 0 || media.NaturalVideoHeight <= 0 ||
-                    (long)media.NaturalVideoWidth * media.NaturalVideoHeight > 8294400 ||
+                if (desktopSessionLocked || !limits.AllowsGeometry(media.NaturalVideoWidth, media.NaturalVideoHeight) ||
                     !media.NaturalDuration.HasTimeSpan || media.NaturalDuration.TimeSpan.TotalSeconds > 180.2 ||
                     host.IsDisposed || GetShellWindow() != session.Shell || FindWallpaperLayer(display, host.Handle) != layer ||
                     !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
@@ -130,7 +136,7 @@ public partial class MainWindow
                 session.Visible = true;
                 opened = true;
                 session.Key = Path.GetFileName(Path.GetDirectoryName(video.Path));
-                SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
+                SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
                 SetWallpaperStatus(display, session, session.Paused ? "Видео на паузе." : "Видео на рабочем столе · без звука.");
                 FilterGallery();
             };
@@ -152,7 +158,7 @@ public partial class MainWindow
                     EndBackground(display, session, "Видео остановлено. Проверь экран, Explorer и декодер.");
                     return;
                 }
-                SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
+                SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
             };
             session.Watch.Start();
             media.Source = new Uri(video.Path);
@@ -201,7 +207,7 @@ public partial class MainWindow
         var expectedLayer = FindWallpaperLayer(display);
         if (!CheckWallpaperLayerBeforeDecode(expectedLayer.Parent)) return;
         var fit = MediaStretch;
-        int fps = GifFps;
+        int fps = Math.Min(GifFps, SelectedWallpaperLimits(item, display).GifFps);
         var session = new WallpaperSession();
         if (!wallpaperSessions.TryAdd(display, session)) return;
         UpdateMediaControls();
@@ -215,7 +221,7 @@ public partial class MainWindow
                 DecodeWallpaper(library.Read(item.Picture), true));
             if (!wallpaperSessions.IsCurrent(display, session)) return;
             var layer = FindWallpaperLayer(display);
-            if (gaming || layer != expectedLayer)
+            if (gaming || desktopSessionLocked || layer != expectedLayer)
             {
                 EndBackground(display, session, "Нет доступного слоя за значками или выбор изменился.");
                 return;
@@ -240,7 +246,7 @@ public partial class MainWindow
                 };
                 session.AnimationTime.Restart();
                 clock.Start();
-                SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
+                SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
             }
             session.Key = item.Key;
             SetWallpaperStatus(display, session, session.Paused ? "GIF на паузе." : $"{item.Title}   ·   {display}");
@@ -254,7 +260,7 @@ public partial class MainWindow
                     EndBackground(display, session, "Экран или рабочий стол изменился.");
                     return;
                 }
-                if (clip != null) SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
+                if (clip != null) SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
             };
             session.Watch.Start();
         }

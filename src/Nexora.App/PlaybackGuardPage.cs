@@ -73,6 +73,7 @@ public partial class MainWindow
 
     private bool CanStartMotion()
     {
+        if (desktopSessionLocked) return false;
         if (gaming) { MotionPolicyStatus.Text = "Игровой режим приостановил анимацию."; return false; }
         if (motionRuleUnavailable)
         {
@@ -102,7 +103,7 @@ public partial class MainWindow
 
     private PlaybackHold CurrentPlaybackHold()
     {
-        bool shown = !safeMode && IsVisible && WindowState != WindowState.Minimized &&
+        bool shown = !safeMode && !desktopSessionLocked && IsVisible && WindowState != WindowState.Minimized &&
             WallpaperPage.Visibility == Visibility.Visible;
         if (!shown) return PlaybackHold.Hidden;
         bool foreground = IsActive;

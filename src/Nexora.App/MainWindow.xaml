@@ -397,6 +397,25 @@
                                             <Slider x:Name="MediaSpeed" Minimum="0.5" Maximum="2" Value="1" TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="EditMedia"/>
                                             <TextBlock Text="{Binding ElementName=MediaSpeed,Path=Value,StringFormat={}{0:0.##}×}"/>
                                         </StackPanel>
+                                        <StackPanel x:Name="QualityPanel" Margin="0,8,0,0">
+                                            <TextBlock Text="Профиль живых обоев" Foreground="{DynamicResource Muted}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="MediaQuality" SelectionChanged="EditMediaQuality" AutomationProperties.Name="Профиль живых обоев">
+                                                <ComboBoxItem Content="Eco"/><ComboBoxItem Content="Balanced"/><ComboBoxItem Content="Quality"/>
+                                                <ComboBoxItem Content="Ultra"/><ComboBoxItem Content="Custom"/>
+                                            </ComboBox>
+                                            <StackPanel x:Name="MediaCustomQuality" Visibility="Collapsed">
+                                                <TextBlock Text="Ограничение разрешения MP4" Margin="0,6,0,3"/>
+                                                <ComboBox x:Name="MediaMaxSize" SelectionChanged="EditMediaQuality" AutomationProperties.Name="Ограничение разрешения MP4">
+                                                    <ComboBoxItem Content="720p"/><ComboBoxItem Content="1080p"/>
+                                                    <ComboBoxItem Content="1440p"/><ComboBoxItem Content="2160p"/>
+                                                </ComboBox>
+                                                <TextBlock Text="Предельная частота кадров" Margin="0,6,0,3"/>
+                                                <ComboBox x:Name="MediaMaxRate" SelectionChanged="EditMediaQuality" AutomationProperties.Name="Предельная частота кадров">
+                                                    <ComboBoxItem Content="15"/><ComboBoxItem Content="24"/><ComboBoxItem Content="30"/><ComboBoxItem Content="60"/>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <TextBlock x:Name="MediaQualityInfo" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                        </StackPanel>
                                         <Button Content="Сбросить параметры" Click="ResetGallerySettings" IsEnabled="{Binding ElementName=MediaFit,Path=IsEnabled}" Margin="0,12,0,4" Padding="8,4"/>
                                         <TextBlock x:Name="MediaDetails" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,9,0,0" MaxHeight="90"/>
                                     </StackPanel>

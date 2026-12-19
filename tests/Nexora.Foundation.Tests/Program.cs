@@ -486,6 +486,57 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"x":{"Speed":7}}""");
         Throws<InvalidDataException>(() => catalog.ReadChoices());
     }),
+    ("Wallpaper profiles enforce geometry and peak source cadence without reducing Ultra compatibility", _ =>
+    {
+        var eco = WallpaperPlaybackLimits.For(WallpaperQuality.Eco);
+        var balanced = WallpaperPlaybackLimits.For(WallpaperQuality.Balanced);
+        var quality = WallpaperPlaybackLimits.For(WallpaperQuality.Quality);
+        var ultra = WallpaperPlaybackLimits.For(WallpaperQuality.Ultra);
+        var custom = WallpaperPlaybackLimits.For(WallpaperQuality.Custom, 1080, 24);
+        Check(eco.AllowsVideo(new(720, 1280, 1, 30, 30)) && eco.GifFps == 15 &&
+              !eco.AllowsVideo(new(1280, 720, 1, 29, 60)) && !eco.AllowsGeometry(1920, 1080),
+            "Eco accepted a fast cadence or oversized source and rejected valid portrait");
+        Check(balanced.AllowsVideo(new(1920, 1080, 1, 29.97, 30)) && !balanced.AllowsGeometry(2560, 1440),
+            "Balanced cap did not hold");
+        Check(quality.AllowsVideo(new(2560, 1440, 1, 59.94, 60)) && quality.GifFps == 30 &&
+              !quality.AllowsGeometry(3840, 2160), "Quality cap did not hold");
+        Check(ultra.AllowsGeometry(3840, 2160) && ultra.AllowsGeometry(2880, 2880) &&
+              !ultra.AllowsGeometry(3840, 2161), "Ultra changed the established pixel budget");
+        Check(custom.AllowsVideo(new(1080, 1920, 1, 20, 24)) && custom.GifFps == 24 &&
+              !custom.AllowsVideo(new(1920, 1080, 1, 30, 30)) && !custom.AllowsVideo(new(1920, 1080, 1, 1, double.NaN)),
+            "Custom rate did not hold");
+        Throws<ArgumentOutOfRangeException>(() => WallpaperPlaybackLimits.For(WallpaperQuality.Custom, 1600, 120));
+        using var sample = new MemoryStream(MakeMp4Structure());
+        var metadata = Mp4PreviewProbe.Inspect(sample);
+        Check(metadata.PeakFps == 30 && metadata.AverageFps == 30 && sample.Position == 0,
+            "streaming probe failed to report source cadence");
+        using var variable = new MemoryStream(MakeMp4Structure(mixedCadence: true));
+        var mixed = Mp4PreviewProbe.Inspect(variable);
+        Check(mixed.AverageFps == 30 && mixed.PeakFps == 60 &&
+              !balanced.AllowsVideo(mixed) && ultra.AllowsVideo(mixed),
+            "average rate hid faster samples from the profile");
+    }),
+    ("Wallpaper profiles preserve old preferences and are scoped by wallpaper and monitor", dir =>
+    {
+        var library = new StudioLibrary(dir);
+        File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"wall|one":{"Fit":2,"Speed":1.5}}""");
+        var choices = library.ReadChoices();
+        Check(choices["wall|one"] == new StudioChoice(Fit:2, Speed:1.5), "legacy preferences changed");
+        choices["wall|one"] = choices["wall|one"] with { Quality = WallpaperQuality.Eco };
+        choices["wall|two"] = new(Quality: WallpaperQuality.Custom, CustomSize: 1440, CustomRate: 24);
+        library.SaveChoices(choices);
+        var read = library.ReadChoices();
+        Check(read["wall|one"].Quality == WallpaperQuality.Eco && read["wall|one"].Speed == 1.5 &&
+              read["wall|two"] == choices["wall|two"], "settings were overwritten across monitors");
+        Throws<InvalidDataException>(() => library.SaveChoices(new() { ["invalid"] = new(CustomRate: 120) }));
+        Check(library.ReadChoices()["wall|two"] == choices["wall|two"], "invalid save overwrote stored preferences");
+    }),
+    ("Wallpaper lock, fullscreen and Gaming Boost never override manual pause", _ =>
+    {
+        for (int mask = 0; mask < 16; mask++)
+            Check(WallpaperPlaybackLimits.ShouldPause((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0) ==
+                  (mask != 0), "pause reasons did not compose");
+    }),
     ("Streaming UHD bounds reject excessive resolution and input size", dir =>
     {
         var data = MakeMp4Structure();
@@ -1718,7 +1769,7 @@ static byte[] MakeGif(int frames)
 }
 
 // Structural fixture, deliberately not a decodable H.264 video.
-static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false, uint seconds = 1)
+static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false, uint seconds = 1, bool mixedCadence = false)
 {
     byte[] ftyp = Box("ftyp", "isom"u8.ToArray(), Word(0), "isom"u8.ToArray());
     byte[] mdat = Box("mdat", new byte[60 * seconds]);
@@ -1729,7 +1780,9 @@ static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wr
     System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(description.AsSpan(26), 360);
     byte[] video = Box("avc1", description, Box("avcC", [1, 100, 0, 31, 255, 225, 0]));
     byte[] reference = external ? Box("url ", Word(0), "https://invalid.example/"u8.ToArray()) : Box("url ", Word(1));
-    byte[] timing = Box("stts", Word(0), Word(1), Word(30 * seconds), Word(delta));
+    byte[] timing = mixedCadence
+        ? Box("stts", Word(0), Word(2), Word(15 * seconds), Word(500), Word(15 * seconds), Word(1500))
+        : Box("stts", Word(0), Word(1), Word(30 * seconds), Word(delta));
     byte[] samples = Box("stbl", Box("stsd", Word(0), Word(1), video), timing,
         Box("stsz", Word(0), Word(2), Word(30 * seconds)), Box("stco", Word(0), Word(1), Word(offset)),
         Box("stsc", Word(0), Word(1), Word(1), Word(30 * seconds), Word(1)));

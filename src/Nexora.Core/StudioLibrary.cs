@@ -12,7 +12,8 @@ public sealed record StudioItem(string Key, string Title, string Kind, long Byte
         $"{Title} {Author} {Description} {Kind}".Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
 }
 
-public sealed record StudioChoice(bool Favorite = false, int Fit = 0, double Speed = 1, bool Hidden = false);
+public sealed record StudioChoice(bool Favorite = false, int Fit = 0, double Speed = 1, bool Hidden = false,
+    WallpaperQuality Quality = WallpaperQuality.Ultra, int CustomSize = 1080, int CustomRate = 30);
 
 public sealed class StudioLibrary(string profile)
 {
@@ -75,13 +76,21 @@ public sealed class StudioLibrary(string profile)
         if (file.Length is <= 0 or > 262144) throw new InvalidDataException();
         var choices = JsonSerializer.Deserialize<Dictionary<string, StudioChoice>>(file,
             new JsonSerializerOptions { AllowDuplicateProperties = false }) ?? throw new InvalidDataException();
-        if (choices.Any(x => x.Value == null || x.Key.Length > 300 || x.Value.Fit is < 0 or > 2 ||
-            x.Value.Speed is < 0.5 or > 2)) throw new InvalidDataException();
+        ValidateChoices(choices);
         return choices;
+    }
+
+    private static void ValidateChoices(Dictionary<string, StudioChoice> choices)
+    {
+        if (choices.Any(x => x.Value == null || x.Key.Length > 300 || x.Value.Fit is < 0 or > 2 ||
+            !double.IsFinite(x.Value.Speed) || x.Value.Speed is < 0.5 or > 2 ||
+            !Enum.IsDefined(x.Value.Quality) || !WallpaperPlaybackLimits.IsCustomSize(x.Value.CustomSize) ||
+            !WallpaperPlaybackLimits.IsCustomRate(x.Value.CustomRate))) throw new InvalidDataException();
     }
 
     public void SaveChoices(Dictionary<string, StudioChoice> choices)
     {
+        ValidateChoices(choices);
         WallpaperLibrary.RequireLocal(Choices, false);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(choices);
         if (bytes.Length > 262144) throw new InvalidDataException();

@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => ResizeLayout();
         ResizeLayout();
         SystemEvents.DisplaySettingsChanged += SystemDisplaysChanged;
+        RegisterWallpaperSessionNotifications();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
     }
 
@@ -137,6 +138,7 @@ public partial class MainWindow : Window
         dock?.Close();
         LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
+        if (desktopAllowed) SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
     }
@@ -579,6 +581,7 @@ public partial class MainWindow : Window
         RunDockControlSmoke();
         VerifyWallpaperSessionsSmoke();
         VerifyGalleryVirtualizationSmoke();
+        VerifyWallpaperQualitySmoke();
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");

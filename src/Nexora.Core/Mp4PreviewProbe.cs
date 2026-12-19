@@ -48,7 +48,7 @@ public static class Mp4PreviewProbe
         catch { file.Dispose(); throw; }
     }
 
-    public sealed record Metadata(int Width, int Height, double Seconds, double AverageFps);
+    public sealed record Metadata(int Width, int Height, double Seconds, double AverageFps, double PeakFps);
 
     public static Metadata Inspect(Stream stream)
     {
@@ -163,17 +163,19 @@ public static class Mp4PreviewProbe
             if (rows is < 1 or > 10800 || timing.Length != 8 + 8L * rows)
                 throw Invalid("MP4 frame timing exceeds the preview limit.");
             long ticks = 0, frames = 0;
+            uint shortestFrame = uint.MaxValue;
             for (int offset = timing.Body + 8; offset < timing.End; offset += 8)
             {
                 uint count = U32(offset), delta = U32(offset + 4);
                 if (count is 0 or > 10800 || delta == 0 || 60L * delta < mediaClock.Scale)
                     throw Invalid("MP4 frame rate exceeds 60 FPS or has invalid timing.");
+                shortestFrame = Math.Min(shortestFrame, delta);
                 frames += count;
                 ticks += (long)count * delta;
                 if (frames > 10800 || ticks > 180L * mediaClock.Scale) throw Invalid("MP4 frame budget exceeded.");
             }
             VerifyChunkRanges(table, mediaData, (int)frames);
-            return new(width, height, duration, (double)frames * mediaClock.Scale / ticks);
+            return new(width, height, duration, (double)frames * mediaClock.Scale / ticks, (double)mediaClock.Scale / shortestFrame);
         }
 
         private void VerifyEdits(Atom edit)

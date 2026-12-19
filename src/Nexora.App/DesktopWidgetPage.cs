@@ -80,7 +80,7 @@ public partial class MainWindow
         if (gaming) { importCancellation?.Cancel(); DiscardCacheCarePlan(); }
         SetCacheCareBusy(cacheCareBusy);
         foreach (var (display, session) in wallpaperSessions.Snapshot())
-            SetBackgroundPause(display, session, gaming || FullScreenForeground(display));
+            SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
         ImportProjects.IsEnabled = !gaming && importCancellation == null;
         ProjectVideos.IsEnabled = !gaming && !videoOpening;
         GalleryAdd.IsEnabled = !gaming && importCancellation == null;

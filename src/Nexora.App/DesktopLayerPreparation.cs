@@ -82,7 +82,7 @@ public partial class MainWindow
 
     private async void PrepareDesktopWindowsLayer(object sender, RoutedEventArgs e)
     {
-        if (!desktopAllowed || gaming || wallpaperSessions.Snapshot().Length > 0 || shellPreparation != null) return;
+        if (!desktopAllowed || gaming || desktopSessionLocked || wallpaperSessions.Snapshot().Length > 0 || shellPreparation != null) return;
         var display = ScreenName;
         var screen = Forms.Screen.AllScreens.SingleOrDefault(x => x.DeviceName == display);
         if (screen is null)
@@ -125,7 +125,7 @@ public partial class MainWindow
         if (MessageBox.Show(this, TranslateStudio("NEXORA один раз попросит Explorer подготовить слой за ярлыками. Windows может перестроить слои рабочего стола. Explorer не будет перезапущен, видео не запустится само. Продолжить?"),
                 "NEXORA", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
-        if (!IsVisible || gaming || wallpaperSessions.Snapshot().Length > 0 ||
+        if (!IsVisible || gaming || desktopSessionLocked || wallpaperSessions.Snapshot().Length > 0 ||
             display != ScreenName || Forms.Screen.AllScreens.SingleOrDefault(x => x.DeviceName == display)?.Bounds != screen.Bounds)
             return;
 
