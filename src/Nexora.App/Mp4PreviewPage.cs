@@ -15,8 +15,74 @@ public partial class MainWindow
     private int videoGeneration;
     private bool videoOpening;
 
+    private System.Threading.CancellationTokenSource? importCancellation;
+    private WallpaperProjects Projects => new(store.DirectoryPath);
+
+    private async void AnalyzeCache(object sender, RoutedEventArgs e)
+    {
+        CacheAnalysis.IsEnabled = false;
+        try
+        {
+            string profile = store.DirectoryPath;
+            var result = await Task.Run(() => SystemCare.AnalyzePreviewCache(profile, default));
+            ProjectReport.Text = $"Копии старше 7 дней: {result.Candidates}, {result.LogicalBytes:N0} байт. " +
+                $"Пропущено: {result.Skipped}. Ничего не удалено." + (result.Truncated ? " Проверены первые 512 файлов." : "");
+        }
+        catch (Exception ex) when (IsWallpaperError(ex)) { ProjectReport.Text = "Кэш недоступен."; }
+        finally { CacheAnalysis.IsEnabled = true; }
+    }
+
+    private void RefreshVideos()
+    {
+        try { ProjectVideos.ItemsSource = Projects.List(); }
+        catch (Exception ex) when (IsWallpaperError(ex)) { ProjectReport.Text = "Библиотека недоступна."; }
+    }
+
+    private void CancelVideos(object sender, RoutedEventArgs e) => importCancellation?.Cancel();
+
+    private async void ImportVideos(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || readOnly || gaming || importCancellation != null) return;
+        var dialog = new OpenFolderDialog { Title = "Папка локальных проектов Wallpaper Engine", DereferenceLinks = false };
+        if (dialog.ShowDialog(this) != true) return;
+        using var cancel = new System.Threading.CancellationTokenSource();
+        importCancellation = cancel;
+        ImportProjects.IsEnabled = false;
+        CancelProjects.IsEnabled = true;
+        ProjectReport.Text = "Проверяем проекты…";
+        try
+        {
+            string folder = dialog.FolderName;
+            var library = Projects;
+            var report = await Task.Run(() => library.Import(folder, cancel.Token));
+            ProjectReport.Text = report.Length == 0 ? "Проекты не найдены." : string.Join(Environment.NewLine, report);
+        }
+        catch (OperationCanceledException) { ProjectReport.Text = "Импорт остановлен. Уже добавленные ролики сохранены."; }
+        catch (Exception ex) when (IsWallpaperError(ex)) { ProjectReport.Text = "Не удалось открыть выбранную папку."; }
+        finally
+        {
+            importCancellation = null;
+            CancelProjects.IsEnabled = false;
+            ImportProjects.IsEnabled = !gaming;
+            RefreshVideos();
+        }
+    }
+
+    private async void SelectVideo(object sender, SelectionChangedEventArgs e)
+    {
+        StartDesktopVideo.IsEnabled = false;
+        if (ProjectVideos.SelectedItem is not ImportedVideo item || safeMode || gaming || videoOpening) return;
+        StartDesktopVideo.IsEnabled = desktopAllowed && !StopDesktopVideo.IsEnabled;
+        ProjectReport.Text = item.Info.Description;
+        await LoadVideo(item.Path);
+    }
+
     private void InitializeVideoPreview()
     {
+        CacheAnalysis.IsEnabled = !safeMode;
+        ImportProjects.IsEnabled = !safeMode && !readOnly;
+        if (ImportProjects.IsEnabled) RefreshVideos();
+        Closed += (_, _) => importCancellation?.Cancel();
         VideoChoose.IsEnabled = !safeMode;
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) ClearVideo(); };
         IsVisibleChanged += (_, _) => { if (!IsVisible) ClearVideo(); };
@@ -25,7 +91,7 @@ public partial class MainWindow
 
     private async void OpenVideo(object sender, RoutedEventArgs e)
     {
-        if (safeMode || videoOpening) return;
+        if (safeMode || gaming || videoOpening) return;
         PauseVideo();
         var dialog = new OpenFileDialog
         {
@@ -36,15 +102,21 @@ public partial class MainWindow
             DereferenceLinks = false
         };
         if (dialog.ShowDialog(this) != true) return;
+        ProjectVideos.SelectedIndex = -1;
+        await LoadVideo(dialog.FileName);
+    }
+
+    private async Task LoadVideo(string path)
+    {
+        ProjectVideos.IsEnabled = false;
+        videoOpening = true;
         ClearVideo();
         int revision = videoGeneration;
-        videoOpening = true;
         VideoChoose.IsEnabled = false;
         VideoStatus.Text = "Проверка MP4…";
         string? temp = null;
         try
         {
-            string path = dialog.FileName;
             string directory = store.DirectoryPath;
             temp = await Task.Run(() =>
             {
@@ -68,7 +140,9 @@ public partial class MainWindow
         {
             if (temp is not null) RemoveVideoCopy(temp);
             videoOpening = false;
-            VideoChoose.IsEnabled = !safeMode;
+            if (videoPreview == null && !StopDesktopVideo.IsEnabled) ProjectVideos.SelectedIndex = -1;
+            ProjectVideos.IsEnabled = !gaming;
+            VideoChoose.IsEnabled = !safeMode && !gaming;
         }
     }
 
@@ -142,6 +216,7 @@ public partial class MainWindow
     private void ClearVideo()
     {
         ++videoGeneration;
+        if (ProjectVideos != null && !videoOpening) ProjectVideos.SelectedIndex = -1;
         var old = videoPreview;
         videoPreview = null;
         if (old is not null)

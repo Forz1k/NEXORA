@@ -13,6 +13,77 @@ internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X
 public partial class MainWindow
 {
     private IDisposable? desktopWidgets;
+    private DesktopWidgetPlacement[] activeLayout = [];
+    private readonly System.Windows.Threading.DispatcherTimer recoveryTimer = new()
+        { Interval = TimeSpan.FromSeconds(2) };
+    private int attempts;
+    private bool gaming;
+
+    private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout) =>
+        new(layout, () =>
+        {
+            desktopWidgets = null;
+            DesktopWidgetStatus.Text = "Ожидаем рабочий стол и выбранные экраны…";
+            ScheduleRecovery();
+        });
+
+    private void ScheduleRecovery()
+    {
+        if (gaming || activeLayout.Length == 0 || desktopWidgets != null) return;
+        attempts = 0;
+        recoveryTimer.Start();
+    }
+
+    private void RecoverDesktop()
+    {
+        recoveryTimer.Stop();
+        if (gaming || activeLayout.Length == 0 || desktopWidgets != null) return;
+        try
+        {
+            if (ReadDesktopWidgetFile() is not { } current || desktopWidgetSnapshot is null ||
+                !current.SequenceEqual(desktopWidgetSnapshot))
+            {
+                activeLayout = [];
+                DesktopWidgetStatus.Text = "Раскладка изменилась вне Studio. Автовосстановление отменено.";
+                return;
+            }
+            desktopWidgets = CreateDesktopHost(activeLayout);
+            DesktopWidgetStatus.Text = "Виджеты восстановлены на выбранных экранах.";
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
+        {
+            if (++attempts < 15) recoveryTimer.Start();
+            else DesktopWidgetStatus.Text = "Экран недоступен. Подключи его или примени раскладку заново.";
+        }
+    }
+
+    private void ToggleGaming(object sender, RoutedEventArgs e)
+    {
+        if (!GamingButton.IsEnabled) return;
+        gaming = !gaming;
+        if (gaming) importCancellation?.Cancel();
+        if (gaming && background != null) SetBackgroundPause(true);
+        ImportProjects.IsEnabled = !gaming && importCancellation == null;
+        ProjectVideos.IsEnabled = !gaming && !videoOpening;
+        VideoChoose.IsEnabled = !gaming && !videoOpening;
+        GamingStatus.Text = gaming ? "Игровой режим включён" : "Обычный режим. Предпросмотр и импорт запускаются вручную.";
+        GamingButton.Content = gaming ? "Вернуть обычный режим" : "Включить игровой режим";
+        if (gaming)
+        {
+            recoveryTimer.Stop();
+            desktopWidgets?.Dispose();
+            desktopWidgets = null;
+            PauseGif();
+            ClearVideo();
+            DesktopWidgetStatus.Text = "Игровой режим. Виджеты и предпросмотр приостановлены. Программы и службы не изменены.";
+        }
+        else
+        {
+            DesktopWidgetStatus.Text = "Обычный режим. Предпросмотр запускается вручную.";
+            attempts = 0;
+            RecoverDesktop();
+        }
+    }
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
     private const int LayoutLimit = 4096;
@@ -26,6 +97,7 @@ public partial class MainWindow
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
+        GamingButton.IsEnabled = desktopAllowed;
         if (safeMode || readOnly || isolatedQa ||
             Environment.OSVersion.Version is not { Major: 10, Build: 19045 })
         {
@@ -39,6 +111,7 @@ public partial class MainWindow
             var saved = LoadDesktopWidgetLayout();
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
+            recoveryTimer.Tick += (_, _) => RecoverDesktop();
             desktopWidgetsReady = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -121,11 +194,12 @@ public partial class MainWindow
 
         try
         {
-            DesktopWidgetHost? candidate = next.Length == 0 ? null : new DesktopWidgetHost(next, () =>
+            if (gaming)
             {
-                desktopWidgets = null;
-                DesktopWidgetStatus.Text = "Рабочий стол или экран изменился. Виджеты скрыты; раскладка сохранена.";
-            });
+                DesktopWidgetStatus.Text = "Перед применением верни обычный режим.";
+                return;
+            }
+            DesktopWidgetHost? candidate = next.Length == 0 ? null : CreateDesktopHost(next);
             CommitDesktopWidgetLayout(next, candidate);
             DesktopWidgetStatus.Text = next.Length == 0 ? "Виджеты убраны с рабочего стола."
                 : $"На рабочем столе: {next.Length}. Раскладка сохранена.";
@@ -150,6 +224,8 @@ public partial class MainWindow
         }
 
         var previous = desktopWidgets;
+        recoveryTimer.Stop();
+        activeLayout = next;
         desktopWidgets = candidate;
         previous?.Dispose();
     }
@@ -182,6 +258,8 @@ public partial class MainWindow
 
     private void HideDesktopWidgets(object sender, RoutedEventArgs e)
     {
+        activeLayout = [];
+        recoveryTimer.Stop();
         desktopWidgets?.Dispose();
         desktopWidgets = null;
         DesktopWidgetStatus.Text = "Виджеты скрыты. Раскладка сохранена.";

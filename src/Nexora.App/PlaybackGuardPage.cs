@@ -73,6 +73,7 @@ public partial class MainWindow
 
     private bool CanStartMotion()
     {
+        if (gaming) { MotionPolicyStatus.Text = "Игровой режим приостановил анимацию."; return false; }
         if (motionRuleUnavailable)
         {
             MotionPolicyStatus.Text = "Расписание не читается. Предпросмотр анимации заблокирован.";

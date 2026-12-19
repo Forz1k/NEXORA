@@ -59,6 +59,8 @@ public partial class MainWindow : Window
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         InitializeGifPreview();
         InitializeVideoPreview();
+        desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
+        Closed += (_, _) => EndBackground("Видео остановлено.");
         InitializePlaybackGuard();
         InitializeWidgets();
         InitializeDesktopWidgetPage(isolatedQa);
@@ -122,6 +124,7 @@ public partial class MainWindow : Window
     private void WindowClosed(object? sender, EventArgs e)
     {
         StopStudioMotion();
+        recoveryTimer.Stop();
         desktopWidgets?.Dispose();
         wallpaperTopologyRetry?.Stop();
         dockRetry?.Stop();
@@ -224,7 +227,7 @@ public partial class MainWindow : Window
             ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
-            ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
+            ("modes", ModesPage, "Режимы", "Игровой режим и локальные профили."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
             ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
@@ -407,6 +410,7 @@ public partial class MainWindow : Window
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
         if (desktopWidgetsReady)
         {
+            if (!recoveryTimer.IsEnabled) ScheduleRecovery();
             var displays = monitors.Select(screen => screen.DeviceName).ToArray();
             RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);
@@ -495,7 +499,24 @@ public partial class MainWindow : Window
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
         SmokeWallpaper(store.DirectoryPath);
         VerifyWallpaperGifQa();
-        _ = VerifiedWallpaperVideoFixture();
+        var fixture = VerifiedWallpaperVideoFixture();
+        if (StartDesktopVideo.IsEnabled || ImportProjects.IsEnabled || GamingButton.IsEnabled || desktopAllowed)
+            throw new InvalidOperationException("Safe mode allowed desktop changes.");
+        var project = Directory.CreateDirectory(Path.Combine(store.DirectoryPath, "qa-project-" + Guid.NewGuid().ToString("N")));
+        File.WriteAllBytes(Path.Combine(project.FullName, "sample.mp4"), fixture.Bytes);
+        File.WriteAllText(Path.Combine(project.FullName, "project.json"),
+            """{"type":"video","title":"Тестовый клип","file":"sample.mp4"}""");
+        var qaLibrary = new WallpaperProjects(project.FullName);
+        ProjectReport.Text = qaLibrary.Import(project.FullName, default).Single();
+        ProjectVideos.ItemsSource = qaLibrary.List();
+        if (ProjectVideos.Items.Count != 1) throw new InvalidOperationException("Test project missing.");
+        ProjectVideos.SelectedIndex = 0;
+        UpdateLayout();
+        PageScroll.ScrollToBottom();
+        UpdateLayout();
+        CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-video.png"));
+        ProjectVideos.ItemsSource = null;
+        ProjectReport.Text = "";
         WidgetsNav.IsChecked = true;
         if (!widgetClockTimer.IsEnabled) throw new InvalidOperationException("Widget sampling did not start upon navigation.");
         if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||

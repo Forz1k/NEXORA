@@ -278,6 +278,29 @@ internal sealed class DesktopWidgetHost : IDisposable
         return !enumerated || ambiguous ? (IntPtr.Zero, false, true) : (result, expectedFound, false);
     }
 
+    internal static IntPtr IconRoot() => GetParent(FindDesktopView(IntPtr.Zero).Visible);
+
+    // A pre-existing shell-owned layer below the icon root only. Never ask Explorer
+    // to create one or take over another renderer's child window.
+    internal static (IntPtr Parent, Rectangle Bounds) WallpaperLayer(IntPtr owned)
+    {
+        var view = FindDesktopView(IntPtr.Zero).Visible;
+        if (view == IntPtr.Zero || Forms.Screen.PrimaryScreen is not { } screen) return default;
+        var root = GetParent(view);
+        if (root == IntPtr.Zero || GetWindowThreadProcessId(view, out uint shell) == 0) return default;
+        var layer = FindWindowEx(IntPtr.Zero, root, "WorkerW", null);
+        if (layer == IntPtr.Zero || !IsWindowVisible(layer) ||
+            GetWindowThreadProcessId(layer, out uint pid) == 0 || pid != shell ||
+            FindWindowEx(layer, IntPtr.Zero, null, null) != owned ||
+            (owned != IntPtr.Zero && (GetParent(owned) != layer || FindWindowEx(layer, owned, null, null) != IntPtr.Zero)))
+            return default;
+        Point32 origin = default;
+        if (!ClientToScreen(layer, ref origin) || !GetClientRect(layer, out var area)) return default;
+        var bounds = screen.Bounds;
+        bounds.Offset(-origin.X, -origin.Y);
+        return new Rectangle(0, 0, area.Right, area.Bottom).Contains(bounds) ? (layer, bounds) : default;
+    }
+
     public void Dispose()
     {
         if (disposed) return;
@@ -296,7 +319,7 @@ internal sealed class DesktopWidgetHost : IDisposable
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int capacity);
     [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd, int index);

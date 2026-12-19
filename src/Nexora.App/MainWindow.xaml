@@ -454,6 +454,21 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Видео · MP4" FontSize="18" FontWeight="SemiBold"/>
+                            <WrapPanel>
+                                <Button x:Name="ImportProjects" Content="Импортировать обои Wallpaper Engine" Click="ImportVideos" Margin="0,6,8,6"/>
+                                <Button x:Name="CacheAnalysis" Content="System Care · анализ кэша MP4" Click="AnalyzeCache" Margin="0,6,8,6"/>
+                                <Button x:Name="CancelProjects" Content="Остановить" Click="CancelVideos" IsEnabled="False" Margin="0,6,8,6"/>
+                            </WrapPanel>
+                            <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ." Foreground="{DynamicResource Muted}"/>
+                            <ComboBox x:Name="ProjectVideos" AutomationProperties.Name="Локальные видеопроекты" Margin="0,6" SelectionChanged="SelectVideo"/>
+                            <WrapPanel>
+                                <Button x:Name="StartDesktopVideo" Content="На основной экран · эксперимент" Click="StartBackground" IsEnabled="False" Margin="0,0,8,6"/>
+                                <Button x:Name="StopDesktopVideo" Content="Убрать видео" Click="StopBackground" IsEnabled="False" Margin="0,0,8,6"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="BackgroundStatus" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Text="Только Windows 10 22H2 с доступным слоем за значками. Без автозапуска."/>
+                            <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
+                                <TextBlock x:Name="ProjectReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            </ScrollViewer>
                             <TextBlock x:Name="VideoStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
                                        Text="Локальный H.264 без звуковой дорожки: до 60 секунд, 1080p и 30 кадров/с."/>
                             <WrapPanel>
@@ -1017,6 +1032,14 @@
                     </Border>
                 </StackPanel>
                 <StackPanel x:Name="ModesPage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Gaming Boost" FontSize="20" FontWeight="SemiBold"/>
+                            <TextBlock Text="Приостанавливает видеообои и настольные виджеты, останавливает импорт и предпросмотр. Службы и другие приложения продолжают работать." Foreground="{DynamicResource Muted}" Margin="0,4,0,10"/>
+                            <Button x:Name="GamingButton" IsEnabled="False" Content="Включить игровой режим" Click="ToggleGaming" HorizontalAlignment="Left"/>
+                            <TextBlock x:Name="GamingStatus" Text="Обычный режим" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Accent}"/>
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="ЛОКАЛЬНЫЕ ПРОФИЛИ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>

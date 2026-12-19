@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — product evolution
+- Import local silent MP4 projects and try primary-screen playback on an available Windows 10 desktop layer.
+- Retry active widget layouts after host changes. Add manual gaming controls and read-only MP4 cache analysis.
+
 ## Unreleased — Desktop widgets
 
 - Set precise and coarse keyboard steps for both widget positions.

@@ -376,6 +376,54 @@ var tests = new (string Name, Action<string> Run)[]
         Check(GifPreviewProbe.Parse(MakeGif(120)).FrameMilliseconds.Length == 120, "Valid boundary was rejected.");
         Throws<InvalidDataException>(() => GifPreviewProbe.Parse(MakeGif(121)));
     }),
+    ("Local project import persists metadata, deduplicates content and preserves sources", dir =>
+    {
+        string source = Directory.CreateDirectory(Path.Combine(dir, "431960", "123")).FullName;
+        var library = new WallpaperProjects(dir);
+        string video = Path.Combine(source, "clip.mp4");
+        var data = MakeMp4Structure();
+        File.WriteAllBytes(video, data);
+        File.WriteAllText(Path.Combine(source, "project.json"),
+            """{"type":"Video","file":"clip.mp4","title":"Forest","author":"A","description":"D"}""");
+        library.Import(Path.Combine(dir, "431960"), default);
+        Check(library.Import(source, default).Single().Contains("дубликат"), "duplicate accepted");
+        var item = new WallpaperProjects(dir).List().Single();
+        Check(item.Info == new ProjectInfo("Forest", "A", "D") && item.Path != video &&
+            File.ReadAllBytes(item.Path).SequenceEqual(data) && File.ReadAllBytes(video).SequenceEqual(data), "copy mismatch");
+    }),
+    ("Unsupported content, traversal, missing and duplicate keys never create media", dir =>
+    {
+        string source = Directory.CreateDirectory(Path.Combine(dir, "project")).FullName;
+        File.WriteAllBytes(Path.Combine(dir, "outside.mp4"), MakeMp4Structure());
+        var library = new WallpaperProjects(dir);
+        foreach (var json in new[] {
+            """{"type":"video","file":"../outside.mp4"}""", """{"type":"web","file":"index.html"}""",
+            """{"type":"scene","file":"scene.pkg"}""", """{"type":"video","file":"clip.exe"}""",
+            """{"type":"video"}""", """{"type":"video","type":"web"}""", "{" })
+        {
+            File.WriteAllText(Path.Combine(source, "project.json"), json);
+            Check(library.Import(source, default).Length == 1 && library.List().Length == 0, "unsafe import");
+        }
+        Throws<OperationCanceledException>(() => library.Import(source, new CancellationToken(true)));
+    }),
+    ("System Care dry run excludes locked, recent and unknown files and preserves bytes", dir =>
+    {
+        string root = Directory.CreateDirectory(Path.Combine(dir, "mp4-preview-cache")).FullName;
+        string Add(bool old)
+        {
+            string path = Path.Combine(root, $"preview-{Guid.NewGuid():N}.mp4");
+            File.WriteAllBytes(path, new byte[123]);
+            if (old) File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-10));
+            return path;
+        }
+        string eligible = Add(true);
+        Add(false);
+        File.WriteAllText(Path.Combine(root, "personal.txt"), "keep");
+        using var locked = File.Open(Add(true), FileMode.Open, FileAccess.Read, FileShare.None);
+        Check(SystemCare.AnalyzePreviewCache(dir, default) == new CacheEstimate(1, 123, 3, false), "dry run mismatch");
+        Check(File.ReadAllBytes(eligible).Length == 123 && Directory.GetFiles(root).Length == 4, "dry run mutated data");
+        Throws<OperationCanceledException>(() => SystemCare.AnalyzePreviewCache(dir, new CancellationToken(true)));
+    }),
     ("MP4 preflight recognizes bounded local AVC structure and makes a separate preview copy", dir =>
     {
         string source = Path.Combine(dir, "test.mp4");
