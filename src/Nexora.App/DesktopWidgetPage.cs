@@ -77,7 +77,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
-        if (gaming) { importCancellation?.Cancel(); DiscardCacheCarePlan(); }
+        if (gaming) { importCancellation?.Cancel(); DiscardCacheCarePlan(); CancelDiskScan(); }
         SetCacheCareBusy(cacheCareBusy);
         foreach (var (display, session) in wallpaperSessions.Snapshot())
             SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));

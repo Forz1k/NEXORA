@@ -19,6 +19,7 @@ public partial class MainWindow
         CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
         CancelCacheCare.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         CancelCacheCare.IsEnabled = cacheCareOperation?.IsCancellationRequested == false;
+        SetDiskScanControls();
     }
 
     private void DiscardCacheCarePlan()
@@ -41,7 +42,7 @@ public partial class MainWindow
 
     private async void QuickCleanClick(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
+        if (cacheCareBusy || diskScan != null || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
             !PermitCache.IsEnabled || cachePlan is not { Count: > 0 } plan)
             return;
         PermitCache.IsChecked = false;
@@ -71,7 +72,7 @@ public partial class MainWindow
 
     private async void AnalyzeCache(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || safeMode || gaming) return;
+        if (cacheCareBusy || diskScan != null || safeMode || gaming) return;
         PermitCache.IsChecked = false;
         cachePlan = null;
         using var cancel = new CancellationTokenSource();

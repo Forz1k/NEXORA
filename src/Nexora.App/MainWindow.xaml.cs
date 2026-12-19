@@ -67,7 +67,7 @@ public partial class MainWindow : Window
         playlistTimer.Tick += PollWallpaperPlaylists;
         Closed += (_, _) => StopAllPlaylists();
         Closed += (_, _) => EndAllBackgrounds();
-        Closed += (_, _) => DiscardCacheCarePlan();
+        Closed += (_, _) => { DiscardCacheCarePlan(); CancelDiskScan(); };
         InitializePlaybackGuard();
         InitializeWidgets();
         InitializeDesktopWidgetPage(isolatedQa);
@@ -250,7 +250,7 @@ public partial class MainWindow : Window
         };
         var active = entries.Single(x => x.Id == routeId);
         if (routeId == "system-care") SetCacheCareBusy(cacheCareBusy);
-        else if (SystemCarePage.Visibility == Visibility.Visible) DiscardCacheCarePlan();
+        else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.FontSize = routeId == "wallpaper" ? 27 : 36;
         PageSubtitle.Visibility = routeId == "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
@@ -585,6 +585,9 @@ public partial class MainWindow : Window
         VerifyGalleryVirtualizationSmoke();
         VerifyWallpaperQualitySmoke();
         VerifyPlaylistEditorSmoke();
+        SystemCareNav.IsChecked = true;
+        if (!SystemCarePage.IsVisible || DiskScanStart.IsEnabled || DiskScanCancel.IsEnabled)
+            throw new InvalidOperationException("System Care analyzer exposed background operations in safe mode.");
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");

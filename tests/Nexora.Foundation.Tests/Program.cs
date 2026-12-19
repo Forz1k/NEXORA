@@ -440,6 +440,32 @@ var tests = new (string Name, Action<string> Run)[]
         Check(result.Removed == 1 && result.Skipped == 3 && !File.Exists(good) &&
             File.Exists(personal) && File.Exists(changed) && File.Exists(locked) && File.Exists(replaced), "unexpected cleanup");
     }),
+    ("Disk analyzer reports logical sizes without reading contents or crossing file links", dir =>
+    {
+        string selected = Directory.CreateDirectory(Path.Combine(dir, "scan")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(selected, "Videos")).FullName;
+        string other = Directory.CreateDirectory(Path.Combine(dir, "outside")).FullName;
+        string a = Path.Combine(folder, "a.bin"), b = Path.Combine(selected, "b.bin");
+        File.WriteAllBytes(a, new byte[381]);
+        File.WriteAllBytes(b, new byte[24]);
+        File.WriteAllBytes(Path.Combine(other, "untouched.bin"), new byte[1200]);
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(Path.Combine(selected, "shortcut"), other);
+            File.CreateSymbolicLink(Path.Combine(selected, "linked.bin"), Path.Combine(other, "untouched.bin"));
+        }
+        var result = DiskUsageScan.Scan(selected, default);
+        Check(result.Files == 2 && result.Folders == 1 && result.Bytes == 405 && !result.Limited,
+            "scan sizes or scope wrong");
+        Check(result.LargestFolders[0] == new DiskUsageEntry("Videos", 381) &&
+              result.LargestFiles[0] == new DiskUsageEntry(Path.Combine("Videos", "a.bin"), 381),
+            "largest results are not ranked or expose an absolute path");
+        Check(OperatingSystem.IsWindows() || result.Skipped == 2, "link exclusion not counted");
+        Check(DiskUsageScan.Scan(selected, default, entryLimit: 1).Limited, "entry bound was not reported");
+        Throws<OperationCanceledException>(() => DiskUsageScan.Scan(selected, new CancellationToken(true)));
+        Check(File.ReadAllBytes(a).Length == 381 && File.ReadAllBytes(b).Length == 24 &&
+              File.ReadAllBytes(Path.Combine(other, "untouched.bin")).Length == 1200, "analysis changed a file");
+    }),
     ("Prepared cleanup skips new copies and cannot be applied twice", dir =>
     {
         if (!OperatingSystem.IsWindows()) return;
