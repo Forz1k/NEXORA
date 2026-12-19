@@ -486,6 +486,57 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"x":{"Speed":7}}""");
         Throws<InvalidDataException>(() => catalog.ReadChoices());
     }),
+    ("Wallpaper playlists persist independently per monitor and reject stale identities", dir =>
+    {
+        var store = new WallpaperPlaylistStore(dir);
+        var data = store.Load();
+        Check(data.Lists.Length == 0 && data.Displays.Count == 0, "missing profile not empty");
+        var first = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Первый", 10, true, ["b", "a"]);
+        var second = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Второй", 86400, false, ["c"]);
+        var example = new WallpaperPlaylistData([first, second], new()
+        {
+            ["display-one"] = new(first.Id, "b"),
+            ["display-two"] = new(second.Id, "c")
+        });
+        store.Save(example);
+        var restored = store.Load();
+        Check(restored.Displays["display-one"].LastKey == "b" && restored.Displays["display-two"].PlaylistId == second.Id &&
+              restored.Lists[0].Shuffle && restored.Lists[0].Seconds == 10 && restored.Lists[0].Keys.SequenceEqual(["b", "a"]),
+            "scope, cursor or order lost");
+        var path = Path.Combine(dir, "wallpaper-playlists-v1.json");
+        var before = File.ReadAllBytes(path);
+        Throws<InvalidDataException>(() => store.Save(example with { Lists = [first with { Keys = ["a", "a"] }, second] }));
+        Throws<InvalidDataException>(() => store.Save(example with { Lists = [first] }));
+        Throws<InvalidDataException>(() => store.Save(example with { Lists = [first with { Seconds = 1 }, second] }));
+        Check(File.ReadAllBytes(path).SequenceEqual(before), "invalid change overwrote last saved lists");
+    }),
+    ("Wallpaper playlists skip rejected entries, resume cursor and shuffle without immediate repetition", _ =>
+    {
+        var rejected = new HashSet<string> { "b" };
+        var order = new WallpaperPlaylistOrder(["a", "b", "c"], false);
+        Check(order.Next("a", rejected, false).SequenceEqual(["c"]) &&
+              order.Next("c", rejected, true).SequenceEqual(["c", "a"]) &&
+              !order.Next("a", new HashSet<string> { "b", "c" }, false).Any(), "ordered traversal ignored skips or cursor");
+        var shuffled = new WallpaperPlaylistOrder(["a", "b", "c", "d"], true, new Random(11));
+        string initial = "a", last = initial;
+        var bag = new HashSet<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            string key = shuffled.Next(last, new HashSet<string>(), false).First();
+            Check(key != last && bag.Add(key), "item repeated before consuming its round");
+            last = key;
+        }
+        Check(!bag.Contains(initial) && shuffled.Next(last, new HashSet<string>(), false).First() != last, "shuffle repeated the current item");
+    }),
+    ("Wallpaper playlist intervals pause without catch-up after lock or fullscreen", _ =>
+    {
+        var clock = new WallpaperPlaylistClock(10);
+        clock.Reset(1000, false);
+        Check(!clock.Advance(4000, false) && !clock.Advance(5000, true), "interval elapsed too soon");
+        Check(!clock.Advance(50_000, true) && !clock.Advance(60_000, false), "suspended time advanced playlist");
+        Check(!clock.Advance(66_999, false) && clock.Advance(67_000, false) && !clock.Advance(80_000, false),
+            "clock did not retain remaining time or fired twice");
+    }),
     ("Wallpaper profiles enforce geometry and peak source cadence without reducing Ultra compatibility", _ =>
     {
         var eco = WallpaperPlaybackLimits.For(WallpaperQuality.Eco);
