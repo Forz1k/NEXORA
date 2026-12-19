@@ -226,7 +226,7 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Рабочий стол", "Твоя персонализация Windows в одном месте."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
-            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
+            ("wallpaper", WallpaperPage, "Wallpaper Studio", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Режимы", "Игровой режим и локальные профили."),

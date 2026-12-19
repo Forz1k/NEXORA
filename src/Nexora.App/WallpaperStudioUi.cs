@@ -15,7 +15,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private const int WallpaperStudioThumbnailSide = 320;
-    private const int WallpaperStudioCacheEntries = 24;
+    private const int WallpaperStudioCacheEntries = 64;
     private readonly HashSet<Image> wallpaperStudioImages = new();
     private readonly Dictionary<WallpaperEntry, BitmapSource?> wallpaperStudioCache = new();
     private readonly Queue<WallpaperEntry> wallpaperStudioCacheOrder = new();
@@ -81,6 +81,7 @@ public partial class MainWindow
             }
             if (target is null || entry == null || !WallpaperStudioTileInView(card != null && image.Parent is FrameworkElement container ? container : image, target))
             {
+                if (card != null && target != null && image.Tag is WallpaperEntry retained && retained == entry && wallpaperStudioCache.ContainsKey(retained)) continue;
                 if (image.Source is not null) image.Source = null;
                 if (image.Tag is not null) image.Tag = null;
                 continue;
@@ -166,7 +167,7 @@ public partial class MainWindow
         {
             Rect bounds = image.TransformToAncestor(viewport).TransformBounds(
                 new Rect(0, 0, image.ActualWidth, image.ActualHeight));
-            return bounds.IntersectsWith(new Rect(0, 0, viewport.ActualWidth, viewport.ActualHeight));
+            return bounds.IntersectsWith(new Rect(0, -180, viewport.ActualWidth, viewport.ActualHeight + 360));
         }
         catch (InvalidOperationException)
         {

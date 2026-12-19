@@ -431,6 +431,27 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"x":{"Speed":7}}""");
         Throws<InvalidDataException>(() => catalog.ReadChoices());
     }),
+    ("Streaming UHD bounds reject excessive resolution and input size", dir =>
+    {
+        var data = MakeMp4Structure();
+        int offset = data.AsSpan().IndexOf("avc1"u8) + 28;
+        void Geometry(ushort width, ushort height)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(offset), width);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(offset+2), height);
+        }
+        foreach (var width in new ushort[]{2560,3840})
+        {
+            Geometry(width,(ushort)(width*9/16));
+            using var input = new MemoryStream(data);
+            Check(Mp4PreviewProbe.Inspect(input).Width == width && input.Position == 0, "resolution");
+        }
+        Geometry(3840,2161);
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(data));
+        using var huge = File.Create(Path.Combine(dir,"too-large.mp4"));
+        huge.SetLength(Mp4PreviewProbe.MaxBytes+1L);
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Inspect(huge));
+    }),
     ("MP4 extended duration boundary and standalone import", dir =>
     {
         var media = MakeMp4Structure(seconds: 180);
@@ -507,7 +528,7 @@ var tests = new (string Name, Action<string> Run)[]
     {
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(external: true)));
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(wrongOffset: true)));
-        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 500)));
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 499)));
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure()[..^1]));
     }),
     ("Playback window handles midnight, exact boundaries and invalid times", unusedDirectory =>

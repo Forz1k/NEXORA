@@ -247,10 +247,29 @@
                 </StackPanel>
                 <StackPanel x:Name="WallpaperPage" Visibility="Collapsed">
                     <Grid x:Name="GalleryWorkspace" SizeChanged="ResizeGallery" AllowDrop="True" Drop="DropGallery">
+                        <Grid.Resources>
+                            <Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/>
+                            <Style TargetType="Slider">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Slider">
+                                            <Grid Height="24" Background="Transparent">
+                                                <Border Height="4" Background="{DynamicResource Divider}" CornerRadius="2"/>
+                                                <Track x:Name="PART_Track">
+                                                    <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Height="4" Background="{DynamicResource Accent}" CornerRadius="2"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+                                                    <Track.Thumb><Thumb Width="14"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Height="14" Fill="{DynamicResource Accent}" Stroke="{DynamicResource Panel}" StrokeThickness="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                                                    <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+                                                </Track>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </Grid.Resources>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <WrapPanel Margin="0,0,0,12">
+                        <WrapPanel Margin="0,0,0,10">
                             <Button Content="Библиотека" x:Name="AllMedia" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="★  Избранное" x:Name="StarMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="Импорт" x:Name="AddMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
@@ -289,7 +308,7 @@
                                             <Setter Property="Width" Value="{Binding RelativeSource={RelativeSource AncestorType=ListBox}, Path=Tag.Width}"/><Setter Property="Tag" Value="{Binding RelativeSource={RelativeSource AncestorType=ListBox},Path=Tag.Height}"/>
                                             <Setter Property="Template">
                                                 <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                                                    <Border x:Name="Tile" CornerRadius="11" BorderThickness="2" Padding="3" Margin="0,0,7,9" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Panel}">
+                                                    <Border x:Name="Tile" CornerRadius="11" BorderThickness="2" Padding="1" Margin="0,0,8,10" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Panel}">
                                                         <ContentPresenter/>
                                                     </Border>
                                                     <ControlTemplate.Triggers>
@@ -325,12 +344,12 @@
                                     <TextBlock x:Name="MediaCount" Foreground="{DynamicResource Muted}"/>
                                 </DockPanel>
                             </Grid>
-                            <GridSplitter Grid.Column="1" Width="5" Background="Transparent" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext"/>
+                            <GridSplitter Grid.Column="1" Width="3" Background="{DynamicResource Divider}" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext"/>
                             <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" x:Name="Inspector">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
                                         <TextBlock Text="ПРЕДПРОСМОТР" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="10" Margin="0,0,0,11"/>
-                                        <Grid Height="144" Background="{DynamicResource Elevated}" ClipToBounds="True">
+                                        <Grid Height="154" SizeChanged="RoundTile" Background="{DynamicResource Elevated}" ClipToBounds="True">
                                             <Image x:Name="MediaStill" Stretch="UniformToFill"/>
                                             <Image x:Name="GifSurface" Stretch="UniformToFill"/>
                                             <ContentControl x:Name="VideoSurface" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
@@ -354,6 +373,7 @@
                                             <Slider x:Name="MediaSpeed" Minimum="0.5" Maximum="2" Value="1" TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="EditMedia"/>
                                             <TextBlock Text="{Binding ElementName=MediaSpeed,Path=Value,StringFormat={}{0:0.##}×}"/>
                                         </StackPanel>
+                                        <Button Content="Сбросить параметры" Click="ResetGallerySettings" IsEnabled="{Binding ElementName=MediaFit,Path=IsEnabled}" Margin="0,12,0,4" Padding="8,4"/>
                                         <TextBlock x:Name="MediaDetails" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,9,0,0" MaxHeight="90"/>
                                     </StackPanel>
                                 </ScrollViewer>
@@ -368,7 +388,7 @@
                                     <Button x:Name="CancelProjects" Content="Остановить" Click="CancelVideos" IsEnabled="False" Margin="0,0,8,6"/>
                                     <Button x:Name="ShowHidden" Content="Вернуть скрытые" Click="RestoreGallery" Margin="0,0,8,6"/>
                                 </WrapPanel>
-                                <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ." Foreground="{DynamicResource Muted}"/>
+                                <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 256 МиБ." Foreground="{DynamicResource Muted}"/>
                                 <TextBlock x:Name="ProjectReport" Margin="0,12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 <Separator Margin="0,14"/>
                                 <TextBlock Text="System Care" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8"/>
@@ -379,6 +399,7 @@
                         </Border>
                         <DockPanel Grid.Row="2" Margin="0,12,0,0">
                             <Button x:Name="StopDesktopVideo" DockPanel.Dock="Right" Content="Убрать обои" Click="StopBackground" IsEnabled="False" Padding="10,4"/>
+                            <Button x:Name="PauseDesktop" DockPanel.Dock="Right" Content="Пауза" Click="ToggleDesktopPause" IsEnabled="False" Padding="10,4" Margin="0,0,6,0"/>
                             <TextBlock x:Name="BackgroundStatus" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="Рабочий стол Windows без изменений" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                         </DockPanel>
                     </Grid>
@@ -591,13 +612,13 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Видео · MP4" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ." Foreground="{DynamicResource Muted}"/>
+                            <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 256 МиБ." Foreground="{DynamicResource Muted}"/>
                             <ComboBox x:Name="ProjectVideos" AutomationProperties.Name="Локальные видеопроекты" Margin="0,6" SelectionChanged="SelectVideo"/>
                             <WrapPanel>
                                 <Button x:Name="StartDesktopVideo" Content="На выбранный экран · эксперимент" Click="StartBackground" IsEnabled="False" Margin="0,0,8,6"/>
                             </WrapPanel>
                             <TextBlock x:Name="VideoStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
-                                       Text="Локальный H.264 без звуковой дорожки: до 180 секунд, 1080p и 30 кадров/с."/>
+                                       Text="Локальный H.264 без звуковой дорожки: до 180 секунд, 4K и 60 кадров/с."/>
                             <WrapPanel>
                                 <Button x:Name="VideoChoose" Content="Открыть MP4" Click="OpenVideo" Margin="0,0,8,8"/>
                                 <Button x:Name="VideoPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayVideo" Margin="0,0,8,8"/>

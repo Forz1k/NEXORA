@@ -63,7 +63,7 @@ public sealed class PreviewCleanup(string profile)
             !string.Equals(actual.ToString(), @"\\?\" + path, StringComparison.OrdinalIgnoreCase) ||
             !GetFileInformationByHandle(h, out var info) || info.Links != 1 ||
             (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
-            info.SizeHigh != 0 || info.SizeLow is < 64 or > 67108864) return null;
+            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes) return null;
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
         if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(-7).ToFileTimeUtc()) return null;
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume);

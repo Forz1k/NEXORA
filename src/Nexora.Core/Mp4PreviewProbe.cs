@@ -8,7 +8,7 @@ public sealed record Mp4PreviewSource(byte[] Bytes, int Width, int Height, doubl
 /// <summary>Conservative preflight for a local, self-contained, silent AVC MP4 preview.</summary>
 public static class Mp4PreviewProbe
 {
-    private const int MaxBytes = 64 * 1024 * 1024;
+    public const int MaxBytes = 256 * 1024 * 1024;
 
     public static Mp4PreviewSource Read(string path)
     {
@@ -17,7 +17,7 @@ public static class Mp4PreviewProbe
         WallpaperLibrary.RequireLocal(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         long length = stream.Length;
-        if (length is < 64 or > MaxBytes) throw new InvalidDataException("MP4 size is outside the preview limit.");
+        if (length is < 64 or > 64 * 1024 * 1024) throw new InvalidDataException("MP4 size is outside the preview limit.");
         var bytes = new byte[(int)length];
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new InvalidDataException("MP4 changed while it was read.");
@@ -29,6 +29,13 @@ public static class Mp4PreviewProbe
         using var stream = new MemoryStream(bytes, writable: false);
         var info = Inspect(stream);
         return new(bytes, info.Width, info.Height, info.Seconds, info.AverageFps);
+    }
+
+    internal static void RequireSpace(string directory, long size)
+    {
+        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(directory))!);
+        if (drive.AvailableFreeSpace < size + 64L * 1024 * 1024)
+            throw new IOException("Insufficient disk space for video copy.");
     }
 
     public static FileStream OpenVerified(string path)
@@ -142,9 +149,9 @@ public static class Mp4PreviewProbe
                 throw Invalid("An AVC/H.264 MP4 sample entry is required.");
             var codec = samples[0];
             int width = U16(codec.Body + 24), height = U16(codec.Body + 26);
-            if (U16(codec.Body + 6) != 1 || width is < 1 or > 1920 || height is < 1 or > 1920 ||
-                (long)width * height > 2_073_600)
-                throw Invalid("MP4 exceeds the 1080p preview budget or uses another data reference.");
+            if (U16(codec.Body + 6) != 1 || width is < 1 or > 3840 || height is < 1 or > 3840 ||
+                (long)width * height > 8_294_400)
+                throw Invalid("MP4 exceeds the 4K preview budget or uses another data reference.");
             var settings = Atoms(codec.Body + 78, codec.End);
             if (settings.Any(a => a.Type is not ("avcC" or "pasp" or "colr" or "clap" or "btrt" or "fiel")) || One(settings, "avcC").Length < 7)
                 throw Invalid("Unsupported AVC decoder configuration.");
@@ -153,17 +160,17 @@ public static class Mp4PreviewProbe
             if (timing.Length < 16 || U32(timing.Body) != 0)
                 throw Invalid("MP4 frame timing is missing.");
             uint rows = U32(timing.Body + 4);
-            if (rows is < 1 or > 5400 || timing.Length != 8 + 8L * rows)
+            if (rows is < 1 or > 10800 || timing.Length != 8 + 8L * rows)
                 throw Invalid("MP4 frame timing exceeds the preview limit.");
             long ticks = 0, frames = 0;
             for (int offset = timing.Body + 8; offset < timing.End; offset += 8)
             {
                 uint count = U32(offset), delta = U32(offset + 4);
-                if (count is 0 or > 5400 || delta == 0 || 30L * delta < mediaClock.Scale)
-                    throw Invalid("MP4 frame rate exceeds 30 FPS or has invalid timing.");
+                if (count is 0 or > 10800 || delta == 0 || 60L * delta < mediaClock.Scale)
+                    throw Invalid("MP4 frame rate exceeds 60 FPS or has invalid timing.");
                 frames += count;
                 ticks += (long)count * delta;
-                if (frames > 5400 || ticks > 180L * mediaClock.Scale) throw Invalid("MP4 frame budget exceeded.");
+                if (frames > 10800 || ticks > 180L * mediaClock.Scale) throw Invalid("MP4 frame budget exceeded.");
             }
             VerifyChunkRanges(table, mediaData, (int)frames);
             return new(width, height, duration, (double)frames * mediaClock.Scale / ticks);

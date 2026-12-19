@@ -24,6 +24,7 @@ public static class Mp4PreviewCache
         WallpaperLibrary.RequireLocal(directory);
         if (Directory.EnumerateFiles(directory, "preview-*.mp4").Take(8).Count() >= 8)
             throw new InvalidDataException("Temporary MP4 storage is full.");
+        Mp4PreviewProbe.RequireSpace(directory, input.Length);
         string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
         input.Position = 0;
         string target = Path.Combine(directory, $"preview-{Guid.NewGuid():N}-{digest}.mp4");

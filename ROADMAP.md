@@ -45,3 +45,6 @@ Desktop widget persistence requires explicit coordinates, including zero, and pr
 - [ ] Client Windows 10 mixed DPI, accessibility and performance on the physical machine remain separate. Windows 11 deferred.
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
+
+### Studio V3 follow-up
+Verify sustained playback on Windows 10, implement independent display sessions and virtualized large libraries before raising remaining collection limits.

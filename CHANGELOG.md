@@ -39,3 +39,6 @@
 - Added validated versioned preferences, atomic write and a last-known-good backup.
 - Prepared an Inno Setup per-user package and private Windows CI with build, test, install, launch and uninstall gates.
 - Nothing has been tagged, merged or released. Native Windows acceptance remains required.
+
+## Wallpaper Studio V3 preview
+Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PNG entries and streamed silent AVC up to 256 MiB / UHD60 (decoder dependent).

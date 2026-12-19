@@ -30,7 +30,7 @@ public static class SystemCare
             {
                 WallpaperLibrary.RequireLocal(path);
                 var file = new FileInfo(path);
-                if (file.LastWriteTimeUtc >= cutoff || file.Length is <= 0 or > 67108864 ||
+                if (file.LastWriteTimeUtc >= cutoff || file.Length is <= 0 or > Mp4PreviewProbe.MaxBytes ||
                     (file.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0)
                 {
                     skipped++;

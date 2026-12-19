@@ -20,6 +20,15 @@ public partial class MainWindow
     private FileStream? heldVideo;
     private DispatcherTimer? watch;
     private bool paused;
+    private bool userPaused;
+
+    private void ToggleDesktopPause(object sender, RoutedEventArgs e)
+    {
+        if (movie == null && animationClock == null) return;
+        userPaused = !userPaused;
+        PauseDesktop.Content = TranslateStudio(userPaused ? "Продолжить" : "Пауза");
+        SetBackgroundPause(gaming || FullScreenForeground());
+    }
     private int backgroundRevision;
 
     private async void StartBackground(object sender, RoutedEventArgs e)
@@ -72,7 +81,7 @@ public partial class MainWindow
             {
                 if (host != background) return;
                 if (media.NaturalVideoWidth <= 0 || media.NaturalVideoHeight <= 0 ||
-                    (long)media.NaturalVideoWidth * media.NaturalVideoHeight > 2073600 ||
+                    (long)media.NaturalVideoWidth * media.NaturalVideoHeight > 8294400 ||
                     !media.NaturalDuration.HasTimeSpan || media.NaturalDuration.TimeSpan.TotalSeconds > 180.2 ||
                     host.IsDisposed || DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer ||
                     !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
@@ -81,6 +90,7 @@ public partial class MainWindow
                     return;
                 }
                 opened = true;
+                PauseDesktop.IsEnabled = true;
                 playingKey = Path.GetFileName(Path.GetDirectoryName(video.Path));
                 FilterGallery();
                 BackgroundStatus.Text = paused ? "Видео на паузе." : "Видео на рабочем столе · без звука.";
@@ -170,6 +180,7 @@ public partial class MainWindow
                     surface.Source = clip.Frames[sample.Frame];
                     clock.Interval = TimeSpan.FromMilliseconds(sample.WaitMilliseconds);
                 };
+                PauseDesktop.IsEnabled = true;
                 animationTime.Restart();
                 clock.Start();
             }
@@ -211,6 +222,7 @@ public partial class MainWindow
 
     private void SetBackgroundPause(bool hold)
     {
+        hold |= userPaused;
         if (animationClock != null)
         {
             if (paused == hold) return;
@@ -231,6 +243,8 @@ public partial class MainWindow
     private void EndBackground(string message)
     {
         ++backgroundRevision;
+        PauseDesktop.IsEnabled = userPaused = false;
+        PauseDesktop.Content = TranslateStudio("Пауза");
         animationClock?.Stop();
         animationClock = null;
         animationTime.Reset();

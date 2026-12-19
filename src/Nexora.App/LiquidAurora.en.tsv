@@ -73,7 +73,7 @@
 Воспроизвести	Play
 Пауза	Pause
 Предпросмотр MP4 · эксперимент	MP4 preview · experimental
-Локальный H.264 без звуковой дорожки: до 180 секунд, 1080p и 30 кадров/с.	Local H.264 with no audio: up to 180 seconds, 1080p, and 30 fps.
+Локальный H.264 без звуковой дорожки: до 180 секунд, 4K и 60 кадров/с.	Local H.264 with no audio: up to 180 seconds, 4K, and 60 fps.
 Открыть MP4	Open MP4
 Предпросмотр MP4	MP4 preview
 Применение в Windows · эксперимент	Apply to Windows · experimental
@@ -462,9 +462,11 @@ PNG, JPEG, GIF и MP4. Перетащи файлы в галерею или вы
 Включить игровой режим	Enable gaming mode
 Вернуть обычный режим	Exit gaming mode
 System Care · анализ кэша MP4	System Care · inspect MP4 cache
-Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ.	Select a project or the 431960 folder. Studio copies compatible MP4 files, up to 48 clips of 64 MiB each.
+Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 256 МиБ.	Select a project or the 431960 folder. Studio copies compatible MP4 files, up to 48 clips of 256 MiB each.
 Быстрая очистка	Quick clean
 Удалять проверенные копии MP4 старше 7 дней	Remove verified MP4 cache copies older than seven days
 Игровой режим и локальные профили.	Gaming mode and local profiles.
 Экспериментальный слой за значками Windows	Experimental layer behind desktop icons
 Доступно в обычном сеансе Windows 10 22H2	Available in a standard Windows 10 22H2 session
+Сбросить параметры	Reset settings
+Продолжить	Resume

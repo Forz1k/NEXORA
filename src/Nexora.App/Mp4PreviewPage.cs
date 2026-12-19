@@ -155,7 +155,7 @@ public partial class MainWindow
         catch (Exception ex) when (IsWallpaperError(ex))
         {
             if (revision == videoGeneration)
-                VideoStatus.Text = "MP4 не подходит. Нужен локальный H.264 без звуковой дорожки, до 180 секунд, 1080p и 30 кадров/с.";
+                VideoStatus.Text = "MP4 не подходит. Нужен локальный H.264 без звуковой дорожки, до 180 секунд, 4K и 60 кадров/с.";
             log.Write("mp4_preview_rejected");
         }
         finally
@@ -185,7 +185,7 @@ public partial class MainWindow
         {
             if (!ReferenceEquals(videoPreview, element)) return;
             if (element.NaturalVideoWidth <= 0 || element.NaturalVideoHeight <= 0 ||
-                (long)element.NaturalVideoWidth * element.NaturalVideoHeight > 2_073_600 ||
+                (long)element.NaturalVideoWidth * element.NaturalVideoHeight > 8_294_400 ||
                 !element.NaturalDuration.HasTimeSpan || element.NaturalDuration.TimeSpan.TotalSeconds > 180.2)
             {
                 ClearVideo();

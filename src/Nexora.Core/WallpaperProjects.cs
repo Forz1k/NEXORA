@@ -133,6 +133,7 @@ public sealed class WallpaperProjects(string profile)
         if (Directory.Exists(target)) return "дубликат";
         if (Directory.EnumerateDirectories(root).Take(Capacity).Count() >= Capacity) return "библиотека заполнена";
         token.ThrowIfCancellationRequested();
+        Mp4PreviewProbe.RequireSpace(root, clip.Length);
         string stage = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         WallpaperLibrary.RequireLocal(stage);

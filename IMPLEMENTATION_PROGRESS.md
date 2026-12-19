@@ -39,3 +39,6 @@ The desktop widget v1 reader now checks for missing, repeated and unknown fields
 | 0.2 | Gated on 0.1 acceptance. |
 
 Record verification with commit, runner/OS, command, and result. Keep visual design concepts separate from native screenshots. Performance goals are not measurements.
+
+### Studio V3 preview
+Release build and smoke passed, 107/107 checks. Overscan and a bounded thumbnail cache reduce reloads. Independent monitor playback and physical GPU measurements remain open.

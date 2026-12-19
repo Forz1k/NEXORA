@@ -38,7 +38,7 @@ public partial class MainWindow
     private void FitGallery()
     {
         if (GalleryWorkspace == null) return;
-        GalleryWorkspace.Height = Math.Max(375, ActualHeight - 188);
+        GalleryWorkspace.Height = Math.Max(350, ActualHeight - 209);
         ResizeGallery(null!, null!);
     }
 
@@ -84,6 +84,13 @@ public partial class MainWindow
         ResizeGallery(null!, null!);
     }
 
+    private void ResetGallerySettings(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is not { } item || ScreenName.Length == 0) return;
+        SaveChoice(FitKey(item), new());
+        UpdateMediaControls();
+    }
+
     private void ToggleInspector(object sender, RoutedEventArgs e)
     {
         if (ImportPanel.IsVisible) GalleryTab(AllMedia, e);
@@ -95,7 +102,7 @@ public partial class MainWindow
     {
         if (ThumbSize == null || MediaGrid == null) return;
         double space = Math.Max(115, GalleryLeft.ActualWidth - 21);
-        double width = Math.Floor(space / Math.Max(1, Math.Round(space / ThumbSize.Value)));
+        double width = Math.Floor(space / Math.Clamp(Math.Round(space / ThumbSize.Value), 1, 7));
         MediaGrid.Tag = new Size(width, Math.Max(66, (width - 17) * 0.62));
         QueueWallpaperStudioThumbnails();
     }
@@ -164,6 +171,8 @@ public partial class MainWindow
         FilterGallery();
     }
 
+    private readonly System.Collections.ObjectModel.ObservableCollection<GalleryCard> galleryRows = [];
+
     private void FilterGallery()
     {
         string? key = SelectedMedia?.Key;
@@ -180,8 +189,23 @@ public partial class MainWindow
         };
         var cards = sorted.Select(x => new GalleryCard(x, (x.Key == playingKey ? "● " : "") + (Choice(x.Key).Favorite ? "★" : ""))).ToArray();
         galleryLoading = true;
-        MediaGrid.ItemsSource = cards;
-        MediaGrid.SelectedItem = cards.FirstOrDefault(c => c.Item.Key == key) ?? cards.FirstOrDefault();
+        MediaGrid.ItemsSource ??= galleryRows;
+        var keys = cards.Select(c => c.Item.Key).ToHashSet();
+        for (int i = galleryRows.Count - 1; i >= 0; i--)
+            if (!keys.Contains(galleryRows[i].Item.Key)) galleryRows.RemoveAt(i);
+        for (int i = 0; i < cards.Length; i++)
+        {
+            if (i == galleryRows.Count) { galleryRows.Add(cards[i]); continue; }
+            if (galleryRows[i].Item.Key != cards[i].Item.Key)
+            {
+                int found = i + 1;
+                while (found < galleryRows.Count && galleryRows[found].Item.Key != cards[i].Item.Key) found++;
+                if (found < galleryRows.Count) galleryRows.Move(found, i);
+                else galleryRows.Insert(i, cards[i]);
+            }
+            if (galleryRows[i] != cards[i]) galleryRows[i] = cards[i];
+        }
+        MediaGrid.SelectedItem = galleryRows.FirstOrDefault(c => c.Item.Key == key) ?? galleryRows.FirstOrDefault();
         galleryLoading = false;
         EmptyMedia.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyMedia.Text = TranslateStudio(catalogItems.Length == 0 ? "Перетащи сюда обои или добавь файлы с диска" : "Нет подходящих обоев");
@@ -370,7 +394,7 @@ public partial class MainWindow
             player.MediaFailed += (_, _) => opened.TrySetResult(false);
             player.Open(new Uri(video.Path));
             if (!await opened.Task.WaitAsync(TimeSpan.FromSeconds(4)) || player.NaturalVideoWidth < 1 ||
-                player.NaturalVideoHeight < 1 || (long)player.NaturalVideoWidth * player.NaturalVideoHeight > 2073600) return;
+                player.NaturalVideoHeight < 1 || (long)player.NaturalVideoWidth * player.NaturalVideoHeight > 8294400) return;
             player.Pause();
             player.Position = TimeSpan.FromMilliseconds(100);
             await Task.Delay(180);
