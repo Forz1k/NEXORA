@@ -2,10 +2,10 @@
 
 | Function | Windows 10 22H2 x64 | Windows 11 x64 | Other platforms |
 |---|---|---|---|
-| Smart Clean, System Care UI | Target; physical acceptance pending | Hosted CI checks intended; physical acceptance pending | Portable build/tests only; no native deletion |
+| Smart Clean, System Care UI | Target; physical acceptance pending | The hosted runner is Windows Server; client acceptance is pending | Portable build/tests only; no native deletion |
 | Deep/Gaming Clean | Fixed local directory reports only | Same | Internal fixture tests only |
 | Disk Analyzer | Read-only, explicit folder | Same | Portable fixture tests |
-| Gaming Boost | Existing own-process/rendering opt-in; no third-party control | Same | Pure automation tests |
+| Gaming Boost | Existing own-process/rendering opt-in; no third-party control | Current app gate requires Windows 10 build 19045; not enabled on Windows 11 | Pure automation tests |
 | Recovery journal | Synthetic adapter only; no OS administrator changes | Same | Pure tests only |
 | RTT/loss/loaded latency | Diagnostics, not an optimization claim | Same | Synthetic tests only until physical check |
 | PresentMon A/B | Requires controlled game on real hardware | Same, test separately | Offline fixture parsing only |
