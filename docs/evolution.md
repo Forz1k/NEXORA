@@ -1,5 +1,11 @@
 # Product evolution integration
 
+## Wallpaper Studio inspector
+
+- In the compact layout, changing the selected wallpaper no longer opens the inspector or interrupts list navigation. Enter opens the selected item; Escape or the named return button brings back the gallery and its selection.
+- In the wide layout, the splitter width is retained for the session across inspector toggles, tab changes and temporary narrow sizes. Constrained sizes clamp the visible pane without overwriting the preferred width.
+- Hiding the inspector pauses Studio preview only, without modifying an active desktop wallpaper.
+
 ## Desktop-layer preflight
 
 - PNG, GIF and MP4 now check the selected screen for a usable, unoccupied Explorer layer before decoding or hashing. If none is available, Studio reports the refusal and leaves preview available. No shell window is created or repositioned by the preflight.

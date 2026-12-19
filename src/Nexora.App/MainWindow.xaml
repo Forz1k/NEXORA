@@ -273,7 +273,7 @@
                             <Button Content="Библиотека" x:Name="AllMedia" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="★  Избранное" x:Name="StarMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="Импорт" x:Name="AddMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
-                            <Button Content="Параметры" Click="ToggleInspector" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button x:Name="InspectorToggle" Content="Параметры" Click="ToggleInspector" KeyDown="InspectorEscape" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="＋  Добавить обои" x:Name="GalleryAdd" Style="{StaticResource Primary}" Padding="14,5" Click="AddGalleryFiles" Margin="0,0,0,4"/>
                         </WrapPanel>
                         <Grid Grid.Row="1" x:Name="GalleryBody">
@@ -292,7 +292,7 @@
                                         <ComboBoxItem Content="По названию"/><ComboBoxItem Content="По размеру"/><ComboBoxItem Content="По типу"/>
                                     </ComboBox>
                                 </WrapPanel>
-                                <ListBox Grid.Row="1" x:Name="MediaGrid" PreviewMouseLeftButtonUp="InspectNarrowTile" PreviewMouseRightButtonDown="PickContextTile" SelectionChanged="SelectMedia" Background="Transparent" BorderThickness="0" Padding="0"
+                                <ListBox Grid.Row="1" x:Name="MediaGrid" PreviewKeyDown="InspectSelectedMediaKey" PreviewMouseLeftButtonUp="InspectNarrowTile" PreviewMouseRightButtonDown="PickContextTile" SelectionChanged="SelectMedia" Background="Transparent" BorderThickness="0" Padding="0"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False"
                                          ScrollViewer.ScrollChanged="WallpaperStudioGalleryScrolled" AutomationProperties.Name="Библиотека обоев">
                                     <ListBox.ContextMenu>
@@ -344,8 +344,8 @@
                                     <TextBlock x:Name="MediaCount" Foreground="{DynamicResource Muted}"/>
                                 </DockPanel>
                             </Grid>
-                            <GridSplitter Grid.Column="1" Width="3" Background="{DynamicResource Divider}" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext"/>
-                            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" x:Name="Inspector">
+                            <GridSplitter x:Name="InspectorSplitter" Grid.Column="1" Width="3" Background="{DynamicResource Divider}" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext" ShowsPreview="True" DragCompleted="SaveInspectorDrag" KeyUp="SaveInspectorKey" AutomationProperties.Name="Ширина панели параметров"/>
+                            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" x:Name="Inspector" KeyDown="InspectorEscape">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
                                         <TextBlock Text="ПРЕДПРОСМОТР" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="10" Margin="0,0,0,11"/>

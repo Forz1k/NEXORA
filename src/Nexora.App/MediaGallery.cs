@@ -6,6 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -25,9 +28,10 @@ public partial class MainWindow
     private StudioLibrary Catalog => new(store.DirectoryPath);
     private Dictionary<string, StudioChoice> choices = [];
     private StudioItem[] catalogItems = [];
-    private bool starsOnly, galleryLoading, editingMedia, inspectorHidden, preferencesLocked;
+    private bool starsOnly, galleryLoading, editingMedia, preferencesLocked;
     private int mediaVersion;
-    private bool narrowGallery;
+    private bool narrowGallery, narrowInspectorOpen, wideInspectorHidden;
+    private double wideInspectorWidth = 276;
     private string? playingKey;
     private StudioItem? SelectedMedia => (MediaGrid.SelectedItem as GalleryCard)?.Item;
     private StudioChoice Choice(string key) => choices.GetValueOrDefault(key) ?? new();
@@ -47,26 +51,33 @@ public partial class MainWindow
         if (GalleryBody == null || GalleryWorkspace.ActualWidth == 0) return;
         double width = GalleryWorkspace.ActualWidth;
         bool narrow = width < 660;
-        if (narrow != narrowGallery)
-        {
-            narrowGallery = narrow;
-            inspectorHidden = narrow;
-        }
-        bool hide = inspectorHidden;
+        if (narrow != narrowGallery) narrowInspectorOpen = false;
+        narrowGallery = narrow;
+        bool hide = narrow ? !narrowInspectorOpen : wideInspectorHidden;
+        bool wasVisible = Inspector.Visibility == Visibility.Visible;
         GalleryLeft.Visibility = narrow && !hide ? Visibility.Collapsed : Visibility.Visible;
         var col = GalleryBody.ColumnDefinitions[2];
-        col.MinWidth = hide ? 0 : 225;
-        col.MaxWidth = hide ? 0 : narrow ? 900 : Math.Min(440, width - 305);
+        col.MinWidth = hide || narrow ? 0 : 225;
+        col.MaxWidth = hide ? 0 : narrow ? double.PositiveInfinity : Math.Min(440, width - 305);
         col.Width = hide ? new GridLength(0) : narrow ? new GridLength(1, GridUnitType.Star) :
-            new GridLength(Math.Clamp(col.Width.IsStar || col.Width.Value == 0 ? 276 : col.Width.Value, 225, col.MaxWidth));
+            new GridLength(Math.Clamp(wideInspectorWidth, 225, col.MaxWidth));
         GalleryBody.ColumnDefinitions[0].Width = new GridLength(narrow && !hide ? 0 : 1, GridUnitType.Star);
         GalleryBody.ColumnDefinitions[1].Width = new GridLength(hide || narrow ? 0 : 14);
+        InspectorSplitter.Visibility = hide || narrow ? Visibility.Collapsed : Visibility.Visible;
         Inspector.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        InspectorToggle.Content = TranslateStudio(narrow && !hide ? "Назад к обоям" :
+            hide ? "Показать параметры" : "Скрыть параметры");
+        if (hide && wasVisible && AnimateMedia != null)
+        {
+            PauseGif();
+            PauseVideo();
+            AnimateMedia.Content = TranslateStudio("Просмотр");
+        }
     }
 
     private void InspectNarrowTile(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (narrowGallery && inspectorHidden && e.OriginalSource is DependencyObject node &&
+        if (narrowGallery && !narrowInspectorOpen && e.OriginalSource is DependencyObject node &&
             ItemsControl.ContainerFromElement(MediaGrid, node) is ListBoxItem { IsSelected: true })
             OpenInspector(sender, e);
     }
@@ -80,8 +91,10 @@ public partial class MainWindow
 
     private void OpenInspector(object sender, RoutedEventArgs e)
     {
-        inspectorHidden = false;
+        if (narrowGallery) narrowInspectorOpen = true;
+        else wideInspectorHidden = false;
         ResizeGallery(null!, null!);
+        if (narrowGallery) InspectorToggle.Focus();
     }
 
     private void ResetGallerySettings(object sender, RoutedEventArgs e)
@@ -93,9 +106,66 @@ public partial class MainWindow
 
     private void ToggleInspector(object sender, RoutedEventArgs e)
     {
-        if (ImportPanel.IsVisible) GalleryTab(AllMedia, e);
-        inspectorHidden = !inspectorHidden;
+        if (ImportPanel.IsVisible)
+        {
+            GalleryTab(AllMedia, e);
+            OpenInspector(sender, e);
+        }
+        else if (narrowGallery && narrowInspectorOpen) ReturnToGallery();
+        else if (narrowGallery || wideInspectorHidden) OpenInspector(sender, e);
+        else
+        {
+            wideInspectorHidden = true;
+            ResizeGallery(null!, null!);
+        }
+    }
+
+    private void InspectSelectedMediaKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !narrowGallery || narrowInspectorOpen || SelectedMedia == null) return;
+        e.Handled = true;
+        OpenInspector(sender, e);
+    }
+
+    private void InspectorEscape(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !narrowGallery || !narrowInspectorOpen) return;
+        e.Handled = true;
+        ReturnToGallery();
+    }
+
+    private void ReturnToGallery()
+    {
+        narrowInspectorOpen = false;
         ResizeGallery(null!, null!);
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!MediaGrid.IsVisible || narrowInspectorOpen) return;
+            if (MediaGrid.SelectedItem is { } selected)
+            {
+                MediaGrid.ScrollIntoView(selected);
+                MediaGrid.UpdateLayout();
+                if (MediaGrid.ItemContainerGenerator.ContainerFromItem(selected) is ListBoxItem row && row.Focus()) return;
+            }
+            MediaGrid.Focus();
+        }), DispatcherPriority.Loaded);
+    }
+
+    private void SaveInspectorDrag(object sender, DragCompletedEventArgs e)
+    {
+        if (!e.Canceled) SaveInspectorWidth();
+    }
+
+    private void SaveInspectorKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Left or Key.Right) SaveInspectorWidth();
+    }
+
+    private void SaveInspectorWidth()
+    {
+        if (narrowGallery || wideInspectorHidden || !Inspector.IsVisible) return;
+        var width = GalleryBody.ColumnDefinitions[2].Width;
+        if (width.IsAbsolute && width.Value is >= 225 and <= 440) wideInspectorWidth = width.Value;
     }
 
     private void ResizeTiles(object sender, RoutedEventArgs e)
@@ -124,7 +194,7 @@ public partial class MainWindow
         }
         if (importing) { PauseGif(); PauseVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }
         starsOnly = sender == StarMedia;
-        if (GalleryWorkspace.ActualWidth < 660) { inspectorHidden = true; ResizeGallery(null!, null!); }
+        if (narrowGallery) { narrowInspectorOpen = false; ResizeGallery(null!, null!); }
         FilterGallery();
     }
 
@@ -144,7 +214,6 @@ public partial class MainWindow
             preferencesLocked = true;
             BackgroundStatus.Text = "Не удалось прочитать библиотеку. Настройки защищены от записи.";
         }
-        inspectorHidden = ActualWidth - Sidebar.Width < 705;
         ResizeGallery(null!, null!);
         FilterGallery();
     }
@@ -219,7 +288,6 @@ public partial class MainWindow
     private void SelectMedia(object sender, SelectionChangedEventArgs e)
     {
         if (galleryLoading) return;
-        if (narrowGallery && SelectedMedia != null && MediaGrid.IsKeyboardFocusWithin) OpenInspector(sender, e);
         ShowGallerySelection();
     }
 
