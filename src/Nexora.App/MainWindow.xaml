@@ -45,8 +45,9 @@
                         <RadioButton x:Name="WorkshopNav" Content="Workshop" Tag="&#xE74C;" TabIndex="7" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="CustomizerNav" Content="Панель запуска" Tag="&#xECAA;" TabIndex="8" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <TextBlock Text="СИСТЕМА" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="&#xE713;" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" Tag="&#xE9D9;" TabIndex="10" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SystemCareNav" Content="System Care" Tag="&#xE74D;" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="&#xE713;" TabIndex="10" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="DiagnosticsNav" Content="Диагностика" Tag="&#xE9D9;" TabIndex="11" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -212,6 +213,21 @@
                                 <Button Content="Применить цвет" Click="ApplyStudioAccent" Margin="0,0,0,5"/>
                             </WrapPanel>
                             <TextBlock x:Name="StudioAccentStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="SystemCarePage" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="Кэш предпросмотра MP4" FontSize="19" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+                            <TextBlock Text="Оригиналы видео, библиотека обоев и другие файлы не затрагиваются." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,13"/>
+                            <Button x:Name="CacheAnalysis" Content="Оценить без удаления" Click="AnalyzeCache" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                            <TextBlock x:Name="CareReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,12"/>
+                            <CheckBox x:Name="PermitCache" Margin="0,0,0,8">
+                                <TextBlock Text="Разрешаю удалить проверенные копии кэша старше 7 дней" TextWrapping="Wrap"/>
+                            </CheckBox>
+                            <Button x:Name="QuickClean" Content="Очистить кэш" Click="QuickCleanClick" IsEnabled="{Binding ElementName=PermitCache, Path=IsChecked}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                            <TextBlock Text="Очистка необратима. Каждый файл проходит отдельную проверку безопасности." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -390,11 +406,7 @@
                                 </WrapPanel>
                                 <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 256 МиБ." Foreground="{DynamicResource Muted}"/>
                                 <TextBlock x:Name="ProjectReport" Margin="0,12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                                <Separator Margin="0,14"/>
-                                <TextBlock Text="System Care" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8"/>
-                                <CheckBox x:Name="PermitCache" Content="Удалять проверенные копии MP4 старше 7 дней" Margin="0,0,0,8"/>
-                                <Button x:Name="QuickClean" Content="Быстрая очистка" Click="QuickCleanClick" IsEnabled="{Binding ElementName=PermitCache, Path=IsChecked}" HorizontalAlignment="Left" Margin="0,0,0,6"/>
-                                <Button x:Name="CacheAnalysis" Content="System Care · анализ кэша MP4" Click="AnalyzeCache" HorizontalAlignment="Left"/>
+
                             </StackPanel></ScrollViewer>
                         </Border>
                         <DockPanel Grid.Row="2" Margin="0,12,0,0">

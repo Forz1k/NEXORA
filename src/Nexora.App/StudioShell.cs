@@ -91,6 +91,7 @@ public partial class MainWindow
             new("Подсветка", "RGB lighting палитра", RgbNav),
             new("Workshop", "workshop catalog каталог", WorkshopNav),
             new("Панель запуска", "dock launcher программа", CustomizerNav),
+            new("System Care", "cleanup cache storage disk очистка кэш хранилище место диск", SystemCareNav),
             new("Настройки", "settings language motion язык движение", SettingsNav),
             new("Диагностика", "diagnostics cpu ram память ресурсы", DiagnosticsNav)
         ];

@@ -36,6 +36,7 @@ public partial class MainWindow
             (EffectsNav, EffectsPage, "effects"), (LooksNav, LooksPage, "appearance"),
             (ModesNav, ModesPage, "profiles"), (RgbNav, RgbPage, "rgb"),
             (WorkshopNav, WorkshopPage, "workshop"), (CustomizerNav, CustomizerPage, "dock"),
+            (SystemCareNav, SystemCarePage, "system-care"),
             (SettingsNav, SettingsPage, "settings"), (DiagnosticsNav, DiagnosticsPage, "diagnostics")
         })
         {

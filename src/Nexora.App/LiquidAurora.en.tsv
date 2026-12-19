@@ -474,3 +474,18 @@ System Care · анализ кэша MP4	System Care · inspect MP4 cache
 Доступно в обычном сеансе Windows 10 22H2	Available in a standard Windows 10 22H2 session
 Сбросить параметры	Reset settings
 Продолжить	Resume
+Хранилище NEXORA: анализ и безопасная очистка.	NEXORA storage: analysis and safe cleanup.
+Кэш предпросмотра MP4	MP4 preview cache
+Оригиналы видео, библиотека обоев и другие файлы не затрагиваются.	Original videos, the wallpaper library, and other files are not changed.
+Оценить без удаления	Estimate without deleting
+Разрешаю удалить проверенные копии кэша старше 7 дней	Allow removal of verified cache copies older than seven days
+Очистить кэш	Clean cache
+Очистка необратима. Каждый файл проходит отдельную проверку безопасности.	Cleanup cannot be undone. Each file is checked individually.
+Проверяем кэш перед очисткой…	Checking the cache before cleanup…
+Удалено копий: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт.	Copies deleted: {0}. Skipped: {1}. File sizes: {2:N0} bytes.
+Не удалось проверить кэш.	Could not check the cache.
+Оцениваем размер кэша…	Estimating cache size…
+Старые копии: {0}, {1:N0} байт. Пропущено: {2}. Ничего не удалено.	Old copies: {0}, {1:N0} bytes. Skipped: {2}. Nothing deleted.
+Проверены первые 512 файлов.	The first 512 files were checked.
+Файлов, допустимых к удалению, может быть меньше.	Fewer files may be eligible for deletion.
+Кэш недоступен.	The cache is unavailable.

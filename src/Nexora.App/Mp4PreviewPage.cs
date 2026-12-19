@@ -18,40 +18,6 @@ public partial class MainWindow
     private System.Threading.CancellationTokenSource? importCancellation;
     private WallpaperProjects Projects => new(store.DirectoryPath);
 
-    private async void QuickCleanClick(object sender, RoutedEventArgs e)
-    {
-        if (safeMode || readOnly || gaming || PermitCache.IsChecked != true || !PermitCache.IsEnabled) return;
-        PermitCache.IsEnabled = false;
-        QuickClean.IsHitTestVisible = false;
-        try
-        {
-            string profile = store.DirectoryPath;
-            var report = await Task.Run(() => new PreviewCleanup(profile).Run(default));
-            ProjectReport.Text = $"Удалено копий: {report.Removed}. Пропущено после проверки: {report.Skipped}. Размер файлов: {report.LogicalBytes:N0} байт.";
-            log.Write("preview_cache_clean_completed");
-        }
-        catch (Exception ex) when (IsWallpaperError(ex))
-        {
-            ProjectReport.Text = "Не удалось проверить кэш.";
-            log.Write("preview_cache_clean_failed");
-        }
-        finally { PermitCache.IsEnabled = QuickClean.IsHitTestVisible = true; }
-    }
-
-    private async void AnalyzeCache(object sender, RoutedEventArgs e)
-    {
-        CacheAnalysis.IsEnabled = false;
-        try
-        {
-            string profile = store.DirectoryPath;
-            var result = await Task.Run(() => SystemCare.AnalyzePreviewCache(profile, default));
-            ProjectReport.Text = $"Копии старше 7 дней: {result.Candidates}, {result.LogicalBytes:N0} байт. " +
-                $"Пропущено: {result.Skipped}. Ничего не удалено." + (result.Truncated ? " Проверены первые 512 файлов." : "");
-        }
-        catch (Exception ex) when (IsWallpaperError(ex)) { ProjectReport.Text = "Кэш недоступен."; }
-        finally { CacheAnalysis.IsEnabled = true; }
-    }
-
     private void RefreshVideos()
     {
         try { ProjectVideos.ItemsSource = Projects.List(); }

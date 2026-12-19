@@ -1,5 +1,9 @@
 # Product evolution integration
 
+## System Care navigation
+
+System Care is now its own Studio page and is searchable in the command palette. Its read-only MP4 cache estimate is separate from irreversible cleanup and may include legacy copies that are never eligible for deletion. Cleanup still uses the existing verified-file policy, requires consent per run and clears pending consent on navigation. No new folders or file categories are cleaned.
+
 ## Wallpaper Studio inspector
 
 - In the compact layout, changing the selected wallpaper no longer opens the inspector or interrupts list navigation. Enter opens the selected item; Escape or the named return button brings back the gallery and its selection.
