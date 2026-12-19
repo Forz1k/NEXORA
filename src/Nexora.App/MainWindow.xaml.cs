@@ -578,6 +578,7 @@ public partial class MainWindow : Window
         VerifyWorkshopOfflineSmoke();
         RunDockControlSmoke();
         VerifyWallpaperSessionsSmoke();
+        VerifyGalleryVirtualizationSmoke();
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");

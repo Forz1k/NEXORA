@@ -42,8 +42,15 @@ public partial class MainWindow
         image.Tag = null;
     }
 
-    private void WallpaperStudioThumbnailContextChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+    private void WallpaperStudioThumbnailContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is Image image && e.Property == DataContextProperty)
+        {
+            image.Source = null;
+            image.Tag = null;
+        }
         QueueWallpaperStudioThumbnails();
+    }
 
     private void WallpaperStudioGalleryScrolled(object sender, ScrollChangedEventArgs e) =>
         QueueWallpaperStudioThumbnails();

@@ -121,6 +121,18 @@ public partial class MainWindow
 
     private void InspectSelectedMediaKey(object sender, KeyEventArgs e)
     {
+        if ((e.Key is Key.Up or Key.Down) && Keyboard.Modifiers == ModifierKeys.None &&
+            FindGalleryGrid(MediaGrid) is { } grid && MediaGrid.Items.Count > 0)
+        {
+            int index = MediaGrid.SelectedIndex;
+            int destination = index < 0 ? 0 : Math.Clamp(index + (e.Key == Key.Up ? -grid.Columns : grid.Columns), 0, MediaGrid.Items.Count - 1);
+            MediaGrid.SelectedIndex = destination;
+            MediaGrid.ScrollIntoView(MediaGrid.Items[destination]);
+            if (MediaGrid.IsKeyboardFocusWithin &&
+                MediaGrid.ItemContainerGenerator.ContainerFromIndex(destination) is ListBoxItem next) next.Focus();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Enter || !narrowGallery || narrowInspectorOpen || SelectedMedia == null) return;
         e.Handled = true;
         OpenInspector(sender, e);
@@ -167,12 +179,16 @@ public partial class MainWindow
         if (width.IsAbsolute && width.Value is >= 225 and <= 440) wideInspectorWidth = width.Value;
     }
 
+    public sealed record GalleryTileSize(double Width, double Height, double RowHeight);
+
     private void ResizeTiles(object sender, RoutedEventArgs e)
     {
         if (ThumbSize == null || MediaGrid == null) return;
         double space = Math.Max(115, GalleryLeft.ActualWidth - 21);
         double width = Math.Floor(space / Math.Clamp(Math.Round(space / ThumbSize.Value), 1, 7));
-        MediaGrid.Tag = new Size(width, Math.Max(66, (width - 17) * 0.62));
+        var height = Math.Max(66, (width - 17) * 0.62);
+        var dimensions = new GalleryTileSize(width, height, height + 44);
+        if (!Equals(MediaGrid.Tag, dimensions)) MediaGrid.Tag = dimensions;
         QueueWallpaperStudioThumbnails();
     }
 
@@ -241,7 +257,7 @@ public partial class MainWindow
         FilterGallery();
     }
 
-    private readonly System.Collections.ObjectModel.ObservableCollection<GalleryCard> galleryRows = [];
+    private System.Collections.ObjectModel.ObservableCollection<GalleryCard> galleryRows = [];
 
     private void FilterGallery()
     {
@@ -261,6 +277,32 @@ public partial class MainWindow
         var cards = sorted.Select(x => new GalleryCard(x, (activeKeys.Contains(x.Key) ? "● " : "") + (Choice(x.Key).Favorite ? "★" : ""))).ToArray();
         galleryLoading = true;
         MediaGrid.ItemsSource ??= galleryRows;
+        // A large reordering uses one reset instead of thousands of observable Move events.
+        bool bulk = Math.Max(cards.Length, galleryRows.Count) > 128 &&
+            (cards.Length != galleryRows.Count || cards.Where((card, i) => card.Item.Key != galleryRows[i].Item.Key).Take(9).Count() > 8);
+        var previousTile = MediaGrid.SelectedItem is { } selected ? MediaGrid.ItemContainerGenerator.ContainerFromItem(selected) as ListBoxItem : null;
+        bool reveal = bulk && previousTile != null && FindWallpaperStudioViewport(MediaGrid) is { } viewport &&
+            WallpaperStudioTileInView(previousTile, viewport);
+        if (bulk)
+        {
+            galleryRows = new System.Collections.ObjectModel.ObservableCollection<GalleryCard>(cards);
+            MediaGrid.ItemsSource = galleryRows;
+        }
+        else ReconcileGalleryRows(cards);
+        MediaGrid.SelectedItem = galleryRows.FirstOrDefault(c => c.Item.Key == key) ?? galleryRows.FirstOrDefault();
+        if (reveal && MediaGrid.SelectedItem is GalleryCard restored && restored.Item.Key == key) MediaGrid.ScrollIntoView(restored);
+        galleryLoading = false;
+        EmptyMedia.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyMedia.Text = TranslateStudio(catalogItems.Length == 0 ? "Перетащи сюда обои или добавь файлы с диска" : "Нет подходящих обоев");
+        MediaCount.Text = $"{TranslateStudio("Обои")}   {cards.Length} / {catalogItems.Length}";
+        ResizeTiles(null!, null!);
+        if (key != SelectedMedia?.Key || key == null || (SelectedMedia?.Video != null && videoPreview == null && !videoOpening) || (SelectedMedia?.Animation != null && gifClip == null)) ShowGallerySelection();
+        else UpdateMediaControls();
+        QueueWallpaperStudioThumbnails();
+    }
+
+    private void ReconcileGalleryRows(GalleryCard[] cards)
+    {
         var keys = cards.Select(c => c.Item.Key).ToHashSet();
         for (int i = galleryRows.Count - 1; i >= 0; i--)
             if (!keys.Contains(galleryRows[i].Item.Key)) galleryRows.RemoveAt(i);
@@ -276,15 +318,6 @@ public partial class MainWindow
             }
             if (galleryRows[i] != cards[i]) galleryRows[i] = cards[i];
         }
-        MediaGrid.SelectedItem = galleryRows.FirstOrDefault(c => c.Item.Key == key) ?? galleryRows.FirstOrDefault();
-        galleryLoading = false;
-        EmptyMedia.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyMedia.Text = TranslateStudio(catalogItems.Length == 0 ? "Перетащи сюда обои или добавь файлы с диска" : "Нет подходящих обоев");
-        MediaCount.Text = $"{TranslateStudio("Обои")}   {cards.Length} / {catalogItems.Length}";
-        ResizeTiles(null!, null!);
-        if (key != SelectedMedia?.Key || key == null || (SelectedMedia?.Video != null && videoPreview == null && !videoOpening) || (SelectedMedia?.Animation != null && gifClip == null)) ShowGallerySelection();
-        else UpdateMediaControls();
-        QueueWallpaperStudioThumbnails();
     }
 
     private void SelectMedia(object sender, SelectionChangedEventArgs e)
