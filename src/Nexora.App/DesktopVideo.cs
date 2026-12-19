@@ -36,7 +36,7 @@ public partial class MainWindow
         if (!desktopAllowed || gaming || StopDesktopVideo.IsEnabled || videoOpening ||
             ProjectVideos.SelectedItem is not ImportedVideo video) return;
         string display = ScreenName;
-        if (display.Length == 0) return;
+        if (display.Length == 0 || !CheckWallpaperLayerBeforeDecode(display)) return;
         var fit = MediaStretch;
         double speed = MediaSpeed.Value;
         int revision = ++backgroundRevision;
@@ -125,6 +125,14 @@ public partial class MainWindow
         }
     }
 
+    // Snapshot only: callers must still validate the shell layer after asynchronous media I/O.
+    private bool CheckWallpaperLayerBeforeDecode(string display)
+    {
+        if (DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display).Parent != IntPtr.Zero) return true;
+        BackgroundStatus.Text = "Нет свободного слоя за значками. Предпросмотр по-прежнему доступен.";
+        return false;
+    }
+
     private DispatcherTimer? animationClock;
     private readonly System.Diagnostics.Stopwatch animationTime = new();
 
@@ -145,6 +153,7 @@ public partial class MainWindow
         if (!desktopAllowed || gaming || StopDesktopVideo.IsEnabled || SelectedMedia is not { } item ||
             ScreenName.Length == 0 || item.Video != null) return;
         string display = ScreenName;
+        if (!CheckWallpaperLayerBeforeDecode(display)) return;
         int revision = ++backgroundRevision;
         ApplyMedia.IsEnabled = false;
         StopDesktopVideo.IsEnabled = true;

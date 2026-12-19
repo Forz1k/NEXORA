@@ -1,5 +1,11 @@
 # Product evolution integration
 
+## Desktop-layer preflight
+
+- PNG, GIF and MP4 now check the selected screen for a usable, unoccupied Explorer layer before decoding or hashing. If none is available, Studio reports the refusal and leaves preview available. No shell window is created or repositioned by the preflight.
+- A successful preflight is only a snapshot. The existing pre-attach and runtime checks still handle topology or shell changes. This does not resolve a missing layer and is not evidence of physical playback.
+- Physical Windows 10 19045 diagnostic: when Explorer hosts the visible icon view under Progman and has no visible free WorkerW behind it, the current host must refuse. Verify this refusal separately from a successful run on a desktop with a suitable layer. No floating-window fallback.
+
 ## V2 update (supersedes the baseline below)
 - Common gallery and inspector for PNG, normalized JPEG, GIF, MP4 and local video projects. Scaling preferences per display and video speed. Hide is reversible. Original files stay outside gallery cleanup. Local copies remain capped at 48 per store, PNG 12 MiB each / 120 MiB total, GIF 8 MiB and 120 frames, silent AVC 64 MiB / 1080p / 30 fps / 180 seconds. Project selection still uses direct folders. No Web, Scene or universal Workshop support.
 - A single verified desktop layer can be targeted to a chosen screen for an image, GIF or clip. No independent simultaneous layers or playlist scheduler. Require a real Win10 desktop for all three types, including DPI, disconnect, Win+D, task switching, fullscreen and Explorer restart. No renderer isolation or GPU claim.
