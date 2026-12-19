@@ -57,7 +57,7 @@ public partial class MainWindow
     }
 
     private bool DesktopWallpaperHold(string display, WallpaperSession session) =>
-        WallpaperPlaybackLimits.ShouldPause(session.UserPaused, gaming, desktopSessionLocked, FullScreenForeground(display));
+        WallpaperPlaybackLimits.ShouldPause(session.UserPaused || session.Playlist?.Paused == true, gaming, desktopSessionLocked, FullScreenForeground(display));
 
     private void RegisterWallpaperSessionNotifications()
     {

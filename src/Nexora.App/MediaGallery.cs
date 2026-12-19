@@ -200,14 +200,17 @@ public partial class MainWindow
     private void GalleryTab(object sender, RoutedEventArgs e)
     {
         bool importing = sender == AddMedia;
+        bool viewingPlaylists = sender == PlaylistTab;
         ImportPanel.Visibility = importing ? Visibility.Visible : Visibility.Collapsed;
-        GalleryBody.Visibility = importing ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var button in new[] { AllMedia, StarMedia, AddMedia })
+        PlaylistPanel.Visibility = viewingPlaylists ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperSessionBar.Visibility = viewingPlaylists ? Visibility.Collapsed : Visibility.Visible;
+        GalleryBody.Visibility = importing || viewingPlaylists ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var button in new[] { AllMedia, StarMedia, AddMedia, PlaylistTab })
         {
             button.SetResourceReference(ForegroundProperty, sender == button ? "Accent" : "Muted");
             button.FontWeight = sender == button ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        if (importing) { PauseGif(); PauseVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }
+        if (importing || viewingPlaylists) { PauseGif(); PauseVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }
         starsOnly = sender == StarMedia;
         if (narrowGallery) { narrowInspectorOpen = false; ResizeGallery(null!, null!); }
         FilterGallery();
@@ -408,6 +411,7 @@ public partial class MainWindow
             TranslateStudio("Доступно в обычном сеансе Windows 10 22H2");
         MediaFit.IsEnabled = MediaSpeed.IsEnabled = MarkFavorite.IsEnabled && ScreenName.Length > 0;
         RefreshQualityControls(item, choice);
+        RenderPlaylistControls();
         editingMedia = false;
         PreviewFit();
     }

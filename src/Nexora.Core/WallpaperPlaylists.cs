@@ -59,7 +59,7 @@ public sealed class WallpaperPlaylistStore(string directory)
         {
             if (list == null || !Guid.TryParseExact(list.Id, "N", out _) ||
                 !ValidString(list.Name, 60) || list.Seconds is < MinSeconds or > MaxSeconds ||
-                list.Keys == null || list.Keys.Length > MaxEntries || list.Keys.Any(key => !ValidString(key, 128)) ||
+                list.Keys == null || list.Keys.Length > MaxEntries || list.Keys.Any(key => !ValidString(key, 300)) ||
                 list.Keys.Distinct(StringComparer.Ordinal).Count() != list.Keys.Length || !lists.TryAdd(list.Id, list))
                 throw new InvalidDataException("Invalid playlist.");
         }

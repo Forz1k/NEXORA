@@ -290,6 +290,7 @@
                         <WrapPanel Margin="0,0,0,10">
                             <Button Content="Библиотека" x:Name="AllMedia" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="★  Избранное" x:Name="StarMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="Плейлисты" x:Name="PlaylistTab" Click="OpenPlaylistPanel" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="Импорт" x:Name="AddMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button x:Name="InspectorToggle" Content="Параметры" Click="ToggleInspector" KeyDown="InspectorEscape" Padding="12,5" Margin="0,0,5,4"/>
                             <Button Content="＋  Добавить обои" x:Name="GalleryAdd" Style="{StaticResource Primary}" Padding="14,5" Click="AddGalleryFiles" Margin="0,0,0,4"/>
@@ -422,6 +423,42 @@
                                 </ScrollViewer>
                             </Border>
                         </Grid>
+                        <Border Grid.Row="1" x:Name="PlaylistPanel" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel>
+                                    <TextBlock Text="Плейлисты обоев" FontSize="21" FontWeight="SemiBold"/>
+                                    <TextBlock Text="После перезапуска плейлист сам не запускается." Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
+                                    <WrapPanel>
+                                        <ComboBox x:Name="PlaylistDisplay" DisplayMemberPath="Title" MinWidth="165" Margin="0,0,6,6" SelectionChanged="PlaylistSelectionChanged" AutomationProperties.Name="Монитор плейлиста"/>
+                                        <ComboBox x:Name="PlaylistPicker" DisplayMemberPath="Name" MinWidth="165" MaxWidth="260" Margin="0,0,6,6" SelectionChanged="PlaylistSelectionChanged" AutomationProperties.Name="Сохранённые плейлисты"/>
+                                        <Button x:Name="PlaylistNew" Content="Новый" Click="NewPlaylist" Margin="0,0,6,6"/>
+                                    </WrapPanel>
+                                    <WrapPanel>
+                                        <TextBox x:Name="PlaylistName" MinWidth="164" MaxLength="60" Margin="0,0,7,6" TextChanged="PlaylistDraftChanged" AutomationProperties.Name="Название плейлиста"/>
+                                        <TextBlock Text="Интервал, сек" VerticalAlignment="Center" Margin="0,0,5,6"/>
+                                        <TextBox x:Name="PlaylistSeconds" Width="65" MaxLength="5" Margin="0,0,8,6" TextChanged="PlaylistDraftChanged" AutomationProperties.Name="Интервал смены обоев в секундах"/>
+                                        <CheckBox x:Name="PlaylistShuffle" Content="Перемешать" VerticalAlignment="Center" Checked="PlaylistDraftChanged" Unchecked="PlaylistDraftChanged" Margin="0,0,0,6"/>
+                                    </WrapPanel>
+                                    <ListBox x:Name="PlaylistItems" DisplayMemberPath="Title" Height="128" Margin="0,2,0,6" AutomationProperties.Name="Порядок обоев"/>
+                                    <WrapPanel>
+                                        <ComboBox x:Name="PlaylistMedia" DisplayMemberPath="Title" IsTextSearchEnabled="True" MinWidth="162" MaxWidth="255" Margin="0,0,6,6" AutomationProperties.Name="Обои из библиотеки"/>
+                                        <Button x:Name="PlaylistAdd" Content="Добавить" Click="EditPlaylistItems" Margin="0,0,5,6"/>
+                                        <Button x:Name="PlaylistUp" Content="↑" AutomationProperties.Name="Поднять вверх" Click="EditPlaylistItems" Margin="0,0,5,6"/>
+                                        <Button x:Name="PlaylistDown" Content="↓" AutomationProperties.Name="Опустить вниз" Click="EditPlaylistItems" Margin="0,0,5,6"/>
+                                        <Button x:Name="PlaylistRemove" Content="Убрать из списка" Click="EditPlaylistItems" Margin="0,0,5,6"/>
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,2,0,4">
+                                        <Button x:Name="PlaylistSave" Content="Сохранить список" Click="SavePlaylist" Margin="0,0,6,6"/>
+                                        <Button x:Name="PlaylistPersistedDelete" Content="Удалить список" Click="DeletePlaylist" Margin="0,0,6,6" ToolTip="Файлы обоев останутся в библиотеке."/>
+                                        <Button x:Name="PlaylistStart" Content="Запустить" Style="{StaticResource Primary}" Click="StartPlaylist" Margin="0,0,6,6"/>
+                                        <Button x:Name="PlaylistNext" Content="Следующие обои" Click="NextPlaylist" Margin="0,0,6,6"/>
+                                        <Button x:Name="PlaylistPause" Content="Пауза" Click="TogglePlaylistPause" Margin="0,0,6,6"/>
+                                        <Button x:Name="PlaylistStop" Content="Остановить" Click="StopPlaylist" Margin="0,0,6,6"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="PlaylistStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
                         <Border Grid.Row="1" x:Name="ImportPanel" Style="{StaticResource Card}" Visibility="Collapsed">
                             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
                                 <TextBlock Text="Импорт обоев" FontSize="21" FontWeight="SemiBold"/>
@@ -436,7 +473,7 @@
 
                             </StackPanel></ScrollViewer>
                         </Border>
-                        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                        <DockPanel x:Name="WallpaperSessionBar" Grid.Row="2" Margin="0,12,0,0">
                             <Button x:Name="StopDesktopVideo" DockPanel.Dock="Right" Content="Убрать обои" Click="StopBackground" IsEnabled="False" Padding="10,4"/>
                             <Button x:Name="PauseDesktop" DockPanel.Dock="Right" Content="Пауза" Click="ToggleDesktopPause" IsEnabled="False" Padding="10,4" Margin="0,0,6,0"/>
                             <TextBlock x:Name="BackgroundStatus" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="Рабочий стол Windows без изменений" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>

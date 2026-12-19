@@ -64,6 +64,8 @@ public partial class MainWindow : Window
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
         PrepareWindowsLayer.IsEnabled = desktopAllowed;
         Closed += (_, _) => shellPreparation?.Cancel();
+        playlistTimer.Tick += PollWallpaperPlaylists;
+        Closed += (_, _) => StopAllPlaylists();
         Closed += (_, _) => EndAllBackgrounds();
         Closed += (_, _) => DiscardCacheCarePlan();
         InitializePlaybackGuard();
@@ -427,7 +429,7 @@ public partial class MainWindow : Window
         DisplayMap.Children.Clear();
         MonitorList.Children.Clear();
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
-        if (WallpaperPage.IsVisible && !safeMode) RefreshGalleryScreens();
+        if (WallpaperPage.IsVisible && !safeMode) { RefreshGalleryScreens(); RefreshPlaylistDisplays(); }
         if (desktopWidgetsReady)
         {
             if (!recoveryTimer.IsEnabled) ScheduleRecovery();
@@ -582,6 +584,7 @@ public partial class MainWindow : Window
         VerifyWallpaperSessionsSmoke();
         VerifyGalleryVirtualizationSmoke();
         VerifyWallpaperQualitySmoke();
+        VerifyPlaylistEditorSmoke();
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");

@@ -491,7 +491,8 @@ var tests = new (string Name, Action<string> Run)[]
         var store = new WallpaperPlaylistStore(dir);
         var data = store.Load();
         Check(data.Lists.Length == 0 && data.Displays.Count == 0, "missing profile not empty");
-        var first = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Первый", 10, true, ["b", "a"]);
+        string longKey = new('x', 130);
+        var first = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Первый", 10, true, ["b", "a", longKey]);
         var second = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Второй", 86400, false, ["c"]);
         var example = new WallpaperPlaylistData([first, second], new()
         {
@@ -501,7 +502,7 @@ var tests = new (string Name, Action<string> Run)[]
         store.Save(example);
         var restored = store.Load();
         Check(restored.Displays["display-one"].LastKey == "b" && restored.Displays["display-two"].PlaylistId == second.Id &&
-              restored.Lists[0].Shuffle && restored.Lists[0].Seconds == 10 && restored.Lists[0].Keys.SequenceEqual(["b", "a"]),
+              restored.Lists[0].Shuffle && restored.Lists[0].Seconds == 10 && restored.Lists[0].Keys.SequenceEqual(["b", "a", longKey]),
             "scope, cursor or order lost");
         var path = Path.Combine(dir, "wallpaper-playlists-v1.json");
         var before = File.ReadAllBytes(path);
