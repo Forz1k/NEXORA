@@ -19,9 +19,9 @@ public static class SystemCare
             token.ThrowIfCancellationRequested();
             if (count + skipped >= 512) return new(count, bytes, skipped, true);
             string name = Path.GetFileName(path);
-            if (name.Length != 44 || !name.StartsWith("preview-", StringComparison.Ordinal) ||
+            if (!PreviewCleanup.IsManaged(name) && (name.Length != 44 || !name.StartsWith("preview-", StringComparison.Ordinal) ||
                 !name.EndsWith(".mp4", StringComparison.Ordinal) ||
-                !Guid.TryParseExact(name.AsSpan(8, 32), "N", out _))
+                !Guid.TryParseExact(name.AsSpan(8, 32), "N", out _)))
             {
                 skipped++;
                 continue;

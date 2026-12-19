@@ -246,6 +246,144 @@
                     </Border>
                 </StackPanel>
                 <StackPanel x:Name="WallpaperPage" Visibility="Collapsed">
+                    <Grid x:Name="GalleryWorkspace" SizeChanged="ResizeGallery" AllowDrop="True" Drop="DropGallery">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <WrapPanel Margin="0,0,0,12">
+                            <Button Content="Библиотека" x:Name="AllMedia" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="★  Избранное" x:Name="StarMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="Импорт" x:Name="AddMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="Параметры" Click="ToggleInspector" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="＋  Добавить обои" x:Name="GalleryAdd" Style="{StaticResource Primary}" Padding="14,5" Click="AddGalleryFiles" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <Grid Grid.Row="1" x:Name="GalleryBody">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="276" MaxWidth="440"/></Grid.ColumnDefinitions>
+                            <Grid x:Name="GalleryLeft" SizeChanged="ResizeTiles">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <Grid Margin="0,0,7,5">
+                                        <TextBox x:Name="MediaQuery" Width="177" Padding="10,6" MaxLength="100" AutomationProperties.Name="Поиск обоев" TextChanged="MediaFilter"/>
+                                        <TextBlock x:Name="MediaHint" IsHitTestVisible="False" Margin="11,0" VerticalAlignment="Center" Text="Поиск обоев" Foreground="{DynamicResource Muted}"/>
+                                    </Grid>
+                                    <ComboBox x:Name="MediaType" Width="102" SelectedIndex="0" Margin="0,0,7,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Тип файла">
+                                        <ComboBoxItem Content="Все типы"/><ComboBoxItem Content="PNG"/><ComboBoxItem Content="GIF"/><ComboBoxItem Content="MP4"/>
+                                    </ComboBox>
+                                    <ComboBox x:Name="MediaSort" Width="136" SelectedIndex="0" Margin="0,0,0,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Сортировка">
+                                        <ComboBoxItem Content="По названию"/><ComboBoxItem Content="По размеру"/><ComboBoxItem Content="По типу"/>
+                                    </ComboBox>
+                                </WrapPanel>
+                                <ListBox Grid.Row="1" x:Name="MediaGrid" PreviewMouseLeftButtonUp="InspectNarrowTile" PreviewMouseRightButtonDown="PickContextTile" SelectionChanged="SelectMedia" Background="Transparent" BorderThickness="0" Padding="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False"
+                                         ScrollViewer.ScrollChanged="WallpaperStudioGalleryScrolled" AutomationProperties.Name="Библиотека обоев">
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="★  Избранное" Click="FavoriteGallery"/>
+                                            <MenuItem Header="Скрыть" Click="HideGallery"/>
+                                            <MenuItem Header="Параметры" Click="OpenInspector"/>
+                                        </ContextMenu>
+                                    </ListBox.ContextMenu>
+                                    <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Width" Value="{Binding RelativeSource={RelativeSource AncestorType=ListBox}, Path=Tag.Width}"/><Setter Property="Tag" Value="{Binding RelativeSource={RelativeSource AncestorType=ListBox},Path=Tag.Height}"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Tile" CornerRadius="11" BorderThickness="2" Padding="3" Margin="0,0,7,9" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Panel}">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Muted}"/></Trigger>
+                                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate></Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel>
+                                                <Grid SizeChanged="RoundTile" Height="{Binding Path=Tag,RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
+                                                    <Border CornerRadius="7" Background="{DynamicResource Elevated}"/>
+                                                    <TextBlock Text="{Binding Kind}" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <Image x:Name="Thumb" Loaded="WallpaperStudioThumbnailLoaded" Stretch="UniformToFill"/>
+                                                    <Border Background="#B5131522" CornerRadius="4" Margin="6" Padding="6,2" VerticalAlignment="Top" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding Kind}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                                                    </Border>
+                                                </Grid>
+                                                <DockPanel Margin="5,6,3,3">
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Mark}" Foreground="{DynamicResource Accent}"/>
+                                                    <TextBlock Text="{Binding Title}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" FontSize="13"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock x:Name="EmptyMedia" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="16"/>
+                                <DockPanel Grid.Row="2" Margin="0,6,5,2">
+                                    <Slider x:Name="ThumbSize" DockPanel.Dock="Right" Width="100" Minimum="132" Maximum="258" Value="165" ValueChanged="ResizeTiles" AutomationProperties.Name="Размер миниатюр"/>
+                                    <TextBlock x:Name="MediaCount" Foreground="{DynamicResource Muted}"/>
+                                </DockPanel>
+                            </Grid>
+                            <GridSplitter Grid.Column="1" Width="5" Background="Transparent" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext"/>
+                            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" x:Name="Inspector">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <TextBlock Text="ПРЕДПРОСМОТР" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="10" Margin="0,0,0,11"/>
+                                        <Grid Height="144" Background="{DynamicResource Elevated}" ClipToBounds="True">
+                                            <Image x:Name="MediaStill" Stretch="UniformToFill"/>
+                                            <Image x:Name="GifSurface" Stretch="UniformToFill"/>
+                                            <ContentControl x:Name="VideoSurface" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                                        </Grid>
+                                        <TextBlock x:Name="MediaTitle" FontSize="19" FontWeight="SemiBold" Margin="0,10,0,3" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                                        <TextBlock x:Name="MediaInfo" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,11"/>
+                                        <Button x:Name="ApplyMedia" Style="{StaticResource Primary}" Content="Установить обои" Click="ApplyGallery" IsEnabled="False"/>
+                                        <WrapPanel Margin="0,7,0,8">
+                                            <Button x:Name="MarkFavorite" Content="☆" Click="FavoriteGallery" ToolTip="Избранное" Padding="10,3" Margin="0,0,6,0"/>
+                                            <Button x:Name="AnimateMedia" Content="Просмотр" Click="AnimateGallery" Padding="9,3" Margin="0,0,6,0"/>
+                                            <Button Content="Скрыть" Click="HideGallery" Padding="9,3" x:Name="HideMedia"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="Монитор" Foreground="{DynamicResource Muted}" Margin="0,4"/>
+                                        <ComboBox x:Name="GalleryScreen" SelectionChanged="ChangeScreen" AutomationProperties.Name="Монитор"/>
+                                        <TextBlock Text="Масштаб" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                                        <ComboBox x:Name="MediaFit" SelectionChanged="EditMedia" AutomationProperties.Name="Масштаб">
+                                            <ComboBoxItem Content="Заполнить"/><ComboBoxItem Content="Вписать"/><ComboBoxItem Content="Растянуть"/>
+                                        </ComboBox>
+                                        <StackPanel x:Name="SpeedPanel">
+                                            <TextBlock Text="Скорость видео" Margin="0,8,0,3"/>
+                                            <Slider x:Name="MediaSpeed" Minimum="0.5" Maximum="2" Value="1" TickFrequency="0.25" IsSnapToTickEnabled="True" ValueChanged="EditMedia"/>
+                                            <TextBlock Text="{Binding ElementName=MediaSpeed,Path=Value,StringFormat={}{0:0.##}×}"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="MediaDetails" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,9,0,0" MaxHeight="90"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </Grid>
+                        <Border Grid.Row="1" x:Name="ImportPanel" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                                <TextBlock Text="Импорт обоев" FontSize="21" FontWeight="SemiBold"/>
+                                <TextBlock Text="PNG, JPEG, GIF и MP4. Перетащи файлы в галерею или выбери их на диске." Margin="0,9,0,12"/>
+                                <WrapPanel>
+                                    <Button x:Name="ImportProjects" Content="Импортировать обои Wallpaper Engine" Click="ImportVideos" Margin="0,0,8,6"/>
+                                    <Button x:Name="CancelProjects" Content="Остановить" Click="CancelVideos" IsEnabled="False" Margin="0,0,8,6"/>
+                                    <Button x:Name="ShowHidden" Content="Вернуть скрытые" Click="RestoreGallery" Margin="0,0,8,6"/>
+                                </WrapPanel>
+                                <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ." Foreground="{DynamicResource Muted}"/>
+                                <TextBlock x:Name="ProjectReport" Margin="0,12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <Separator Margin="0,14"/>
+                                <TextBlock Text="System Care" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8"/>
+                                <CheckBox x:Name="PermitCache" Content="Удалять проверенные копии MP4 старше 7 дней" Margin="0,0,0,8"/>
+                                <Button x:Name="QuickClean" Content="Быстрая очистка" Click="QuickCleanClick" IsEnabled="{Binding ElementName=PermitCache, Path=IsChecked}" HorizontalAlignment="Left" Margin="0,0,0,6"/>
+                                <Button x:Name="CacheAnalysis" Content="System Care · анализ кэша MP4" Click="AnalyzeCache" HorizontalAlignment="Left"/>
+                            </StackPanel></ScrollViewer>
+                        </Border>
+                        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                            <Button x:Name="StopDesktopVideo" DockPanel.Dock="Right" Content="Убрать обои" Click="StopBackground" IsEnabled="False" Padding="10,4"/>
+                            <TextBlock x:Name="BackgroundStatus" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="Рабочий стол Windows без изменений" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                        </DockPanel>
+                    </Grid>
+                    <Expander x:Name="LegacyMedia" Header="Дополнительные инструменты и расписание" Margin="0,10,0,0" Foreground="{DynamicResource Muted}">
+                    <StackPanel>
                     <Border Style="{StaticResource Card}" Padding="16,13" CornerRadius="12" Background="{DynamicResource Elevated}">
                         <StackPanel>
                             <TextBlock Text="Мастерская обоев" FontSize="16" FontWeight="SemiBold"/>
@@ -448,36 +586,23 @@
                                 <Button x:Name="GifPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayGif" Margin="0,0,8,8"/>
                                 <Button x:Name="GifPause" Content="Пауза" IsEnabled="False" Click="PauseGifClick" Margin="0,0,8,8"/>
                             </WrapPanel>
-                            <Image x:Name="GifSurface" MaxHeight="240" Stretch="Uniform" AutomationProperties.Name="Предпросмотр GIF"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Видео · MP4" FontSize="18" FontWeight="SemiBold"/>
-                            <WrapPanel>
-                                <Button x:Name="ImportProjects" Content="Импортировать обои Wallpaper Engine" Click="ImportVideos" Margin="0,6,8,6"/>
-                                <Button x:Name="CacheAnalysis" Content="System Care · анализ кэша MP4" Click="AnalyzeCache" Margin="0,6,8,6"/>
-                                <Button x:Name="CancelProjects" Content="Остановить" Click="CancelVideos" IsEnabled="False" Margin="0,6,8,6"/>
-                            </WrapPanel>
                             <TextBlock Text="Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 64 МиБ." Foreground="{DynamicResource Muted}"/>
                             <ComboBox x:Name="ProjectVideos" AutomationProperties.Name="Локальные видеопроекты" Margin="0,6" SelectionChanged="SelectVideo"/>
                             <WrapPanel>
-                                <Button x:Name="StartDesktopVideo" Content="На основной экран · эксперимент" Click="StartBackground" IsEnabled="False" Margin="0,0,8,6"/>
-                                <Button x:Name="StopDesktopVideo" Content="Убрать видео" Click="StopBackground" IsEnabled="False" Margin="0,0,8,6"/>
+                                <Button x:Name="StartDesktopVideo" Content="На выбранный экран · эксперимент" Click="StartBackground" IsEnabled="False" Margin="0,0,8,6"/>
                             </WrapPanel>
-                            <TextBlock x:Name="BackgroundStatus" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Text="Только Windows 10 22H2 с доступным слоем за значками. Без автозапуска."/>
-                            <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
-                                <TextBlock x:Name="ProjectReport" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                            </ScrollViewer>
                             <TextBlock x:Name="VideoStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"
-                                       Text="Локальный H.264 без звуковой дорожки: до 60 секунд, 1080p и 30 кадров/с."/>
+                                       Text="Локальный H.264 без звуковой дорожки: до 180 секунд, 1080p и 30 кадров/с."/>
                             <WrapPanel>
                                 <Button x:Name="VideoChoose" Content="Открыть MP4" Click="OpenVideo" Margin="0,0,8,8"/>
                                 <Button x:Name="VideoPlay" Content="Воспроизвести" IsEnabled="False" Click="PlayVideo" Margin="0,0,8,8"/>
                                 <Button x:Name="VideoPause" Content="Пауза" IsEnabled="False" Click="PauseVideoClick" Margin="0,0,8,8"/>
                             </WrapPanel>
-                            <ContentControl x:Name="VideoSurface" Focusable="False" HorizontalContentAlignment="Stretch"
-                                            AutomationProperties.Name="Предпросмотр MP4"/>
                         </StackPanel>
                     </Border>
                     <Border x:Name="WallpaperSystemPanel" Style="{StaticResource Card}" Visibility="Collapsed">
@@ -493,6 +618,8 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
+                    </StackPanel>
+                    </Expander>
                 </StackPanel>
                 <StackPanel x:Name="WidgetsPage" Visibility="Collapsed">
                     <StackPanel.Resources>
@@ -510,7 +637,7 @@
                     <Border Style="{StaticResource Card}" Padding="15,12" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Рабочий стол Windows" FontSize="21" FontWeight="SemiBold"/>
-                            <TextBlock Text="Экспериментально: часы и календарь на рабочем столе. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
+                            <TextBlock Text="Экспериментально: часы, календарь и место на диске на рабочем столе. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
                                        Foreground="{DynamicResource Muted}" Margin="0,3,0,9"/>
                             <StackPanel x:Name="DesktopWidgetControls">
                                 <CheckBox x:Name="DesktopClockCheck" Content="Часы" Margin="0,3,0,4"/>
@@ -536,6 +663,18 @@
                                     <Slider x:Name="DesktopCalendarY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Вертикальная позиция календаря" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopCalendarY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <CheckBox x:Name="DesktopDiskCheck" Content="Системный диск" Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopDiskMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для диска"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopDiskX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция диска" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopDiskX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopDiskY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="55" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция диска" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopDiskY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
                                 <WrapPanel>
                                     <Button Content="Применить к рабочему столу" Click="ApplyDesktopWidgetLayout" Margin="0,0,6,5"/>
@@ -1318,7 +1457,6 @@
                                         SmallChange="5" LargeChange="10" AutomationProperties.Name="Яркость предпросмотра"
                                         ValueChanged="RgbPaletteChanged" VerticalAlignment="Center"/>
                             </DockPanel>
-                            
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

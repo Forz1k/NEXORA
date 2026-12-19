@@ -1,5 +1,8 @@
 # NEXORA architecture
 
+## Studio library and ownership
+StudioLibrary joins existing PNG entries, content-addressed video projects and verified GIF copies. Preferences are stored atomically in gallery-v1.json. A per-display key separates fit and speed from global favorites and hiding. JPEG is normalized to validated PNG. The MP4 metadata reader uses a 32 KiB seek window and streams copies and hashes. The UI limits poster decoding to a single player. The DesktopWidgetHost layer selector takes an explicit display ID, still requiring an empty existing shell layer. PreviewCleanup only marks an exclusively held, checked file handle for deletion. See docs/evolution.md for the current gate.
+
 ## Desktop evolution
 Core reads bounded local project metadata and validates media. Studio publishes a directory per content hash, separate from ephemeral preview files. A user action creates a passive WPF child on an existing Explorer layer. No shell reconfiguration or static wallpaper writes. The in-process renderer shares Studio lifetime, including tray operation. Renderer isolation remains open. Gaming state controls owned resources only. System Care currently supplies estimates with no deletion capability. See [runtime boundaries](docs/evolution.md).
 

@@ -46,6 +46,11 @@ public partial class MainWindow
             DereferenceLinks = false
         };
         if (dialog.ShowDialog(this) != true) return;
+        await LoadGalleryGif(dialog.FileName);
+    }
+
+    private async Task LoadGalleryGif(string path)
+    {
         using var request = new CancellationTokenSource();
         gifRequest = request;
         GifChoose.IsEnabled = false;
@@ -55,7 +60,6 @@ public partial class MainWindow
         GifStatus.Text = "Проверка GIF…";
         try
         {
-            string path = dialog.FileName;
             var clip = await Task.Run(() =>
             {
                 request.Token.ThrowIfCancellationRequested();

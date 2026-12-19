@@ -155,8 +155,9 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     private FrameworkElement RenderCard(string kind)
     {
-        var title = new TextBlock { Text = kind == "clock" ? "ЧАСЫ" : "КАЛЕНДАРЬ", FontSize = 11 };
+        var title = new TextBlock { Text = kind == "clock" ? "ЧАСЫ" : kind == "disk" ? "СИСТЕМНЫЙ ДИСК" : "КАЛЕНДАРЬ", FontSize = 11 };
         var value = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold };
+        if (kind == "disk") value.FontSize = 17;
         var detail = new TextBlock { FontSize = 12 };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         value.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
@@ -176,12 +177,24 @@ internal sealed class DesktopWidgetHost : IDisposable
         return card;
     }
 
+    private long nextDiskSample;
+
     private void RefreshLabels()
     {
         var now = DateTime.Now;
         var (time, date) = WidgetClockLabel.Format(now);
         foreach (var (value, detail, kind) in labels)
         {
+            if (kind == "disk")
+            {
+                if (Environment.TickCount64 >= nextDiskSample)
+                {
+                    value.Text = MainWindow.ReadSystemDiskLabel();
+                    detail.Text = "Свободно / всего";
+                    nextDiskSample = Environment.TickCount64 + 30000;
+                }
+                continue;
+            }
             var next = kind == "clock" ? time : now.ToString("dd.MM.yyyy");
             if (value.Text != next) value.Text = next;
             if (detail.Text != date) detail.Text = date;
@@ -282,10 +295,12 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     // A pre-existing shell-owned layer below the icon root only. Never ask Explorer
     // to create one or take over another renderer's child window.
-    internal static (IntPtr Parent, Rectangle Bounds) WallpaperLayer(IntPtr owned)
+    internal static (IntPtr Parent, Rectangle Bounds) WallpaperLayer(IntPtr owned, string? display = null)
     {
         var view = FindDesktopView(IntPtr.Zero).Visible;
-        if (view == IntPtr.Zero || Forms.Screen.PrimaryScreen is not { } screen) return default;
+        var screen = display == null ? Forms.Screen.PrimaryScreen :
+            Forms.Screen.AllScreens.FirstOrDefault(x => x.DeviceName == display);
+        if (view == IntPtr.Zero || screen == null) return default;
         var root = GetParent(view);
         if (root == IntPtr.Zero || GetWindowThreadProcessId(view, out uint shell) == 0) return default;
         var layer = FindWindowEx(IntPtr.Zero, root, "WorkerW", null);

@@ -18,6 +18,26 @@ public partial class MainWindow
     private System.Threading.CancellationTokenSource? importCancellation;
     private WallpaperProjects Projects => new(store.DirectoryPath);
 
+    private async void QuickCleanClick(object sender, RoutedEventArgs e)
+    {
+        if (safeMode || readOnly || gaming || PermitCache.IsChecked != true || !PermitCache.IsEnabled) return;
+        PermitCache.IsEnabled = false;
+        QuickClean.IsHitTestVisible = false;
+        try
+        {
+            string profile = store.DirectoryPath;
+            var report = await Task.Run(() => new PreviewCleanup(profile).Run(default));
+            ProjectReport.Text = $"Удалено копий: {report.Removed}. Пропущено после проверки: {report.Skipped}. Размер файлов: {report.LogicalBytes:N0} байт.";
+            log.Write("preview_cache_clean_completed");
+        }
+        catch (Exception ex) when (IsWallpaperError(ex))
+        {
+            ProjectReport.Text = "Не удалось проверить кэш.";
+            log.Write("preview_cache_clean_failed");
+        }
+        finally { PermitCache.IsEnabled = QuickClean.IsHitTestVisible = true; }
+    }
+
     private async void AnalyzeCache(object sender, RoutedEventArgs e)
     {
         CacheAnalysis.IsEnabled = false;
@@ -47,7 +67,7 @@ public partial class MainWindow
         if (dialog.ShowDialog(this) != true) return;
         using var cancel = new System.Threading.CancellationTokenSource();
         importCancellation = cancel;
-        ImportProjects.IsEnabled = false;
+        GalleryAdd.IsEnabled = ImportProjects.IsEnabled = false;
         CancelProjects.IsEnabled = true;
         ProjectReport.Text = "Проверяем проекты…";
         try
@@ -63,13 +83,15 @@ public partial class MainWindow
         {
             importCancellation = null;
             CancelProjects.IsEnabled = false;
-            ImportProjects.IsEnabled = !gaming;
+            GalleryAdd.IsEnabled = ImportProjects.IsEnabled = !gaming;
             RefreshVideos();
+            LoadGallery();
         }
     }
 
     private async void SelectVideo(object sender, SelectionChangedEventArgs e)
     {
+        if (galleryLoading) return;
         StartDesktopVideo.IsEnabled = false;
         if (ProjectVideos.SelectedItem is not ImportedVideo item || safeMode || gaming || videoOpening) return;
         StartDesktopVideo.IsEnabled = desktopAllowed && !StopDesktopVideo.IsEnabled;
@@ -79,6 +101,7 @@ public partial class MainWindow
 
     private void InitializeVideoPreview()
     {
+        PermitCache.IsEnabled = !safeMode && !readOnly;
         CacheAnalysis.IsEnabled = !safeMode;
         ImportProjects.IsEnabled = !safeMode && !readOnly;
         if (ImportProjects.IsEnabled) RefreshVideos();
@@ -120,8 +143,7 @@ public partial class MainWindow
             string directory = store.DirectoryPath;
             temp = await Task.Run(() =>
             {
-                var clip = Mp4PreviewProbe.Read(path);
-                return Mp4PreviewCache.Create(directory, clip);
+                return Mp4PreviewCache.Create(directory, path);
             });
             if (revision != videoGeneration || !IsVisible || WindowState == WindowState.Minimized ||
                 WallpaperPage.Visibility != Visibility.Visible) return;
@@ -133,7 +155,7 @@ public partial class MainWindow
         catch (Exception ex) when (IsWallpaperError(ex))
         {
             if (revision == videoGeneration)
-                VideoStatus.Text = "MP4 не подходит. Нужен локальный H.264 без звуковой дорожки, до 60 секунд, 1080p и 30 кадров/с.";
+                VideoStatus.Text = "MP4 не подходит. Нужен локальный H.264 без звуковой дорожки, до 180 секунд, 1080p и 30 кадров/с.";
             log.Write("mp4_preview_rejected");
         }
         finally
@@ -152,6 +174,7 @@ public partial class MainWindow
         {
             LoadedBehavior = MediaState.Manual,
             UnloadedBehavior = MediaState.Close,
+            ScrubbingEnabled = true,
             IsMuted = true,
             Volume = 0,
             MaxHeight = 250,
@@ -163,7 +186,7 @@ public partial class MainWindow
             if (!ReferenceEquals(videoPreview, element)) return;
             if (element.NaturalVideoWidth <= 0 || element.NaturalVideoHeight <= 0 ||
                 (long)element.NaturalVideoWidth * element.NaturalVideoHeight > 2_073_600 ||
-                !element.NaturalDuration.HasTimeSpan || element.NaturalDuration.TimeSpan.TotalSeconds > 60.2)
+                !element.NaturalDuration.HasTimeSpan || element.NaturalDuration.TimeSpan.TotalSeconds > 180.2)
             {
                 ClearVideo();
                 VideoStatus.Text = "Windows сообщила неподдерживаемые параметры видео.";
@@ -182,12 +205,14 @@ public partial class MainWindow
         {
             if (!ReferenceEquals(videoPreview, element)) return;
             element.Stop();
+            AnimateMedia.Content = TranslateStudio("Просмотр");
             VideoPlay.IsEnabled = true;
             VideoPause.IsEnabled = false;
             VideoStatus.Text = "Предпросмотр завершён.";
         };
         videoPreview = element;
         VideoSurface.Content = element;
+        element.Pause();
         VideoPlay.IsEnabled = true;
     }
 
@@ -209,6 +234,7 @@ public partial class MainWindow
     {
         if (videoPreview is not { } element || !VideoPause.IsEnabled) return;
         element.Pause();
+        AnimateMedia.Content = TranslateStudio("Просмотр");
         VideoPlay.IsEnabled = true;
         VideoPause.IsEnabled = false;
     }
@@ -216,7 +242,7 @@ public partial class MainWindow
     private void ClearVideo()
     {
         ++videoGeneration;
-        if (ProjectVideos != null && !videoOpening) ProjectVideos.SelectedIndex = -1;
+        if (ProjectVideos != null && !videoOpening && !galleryLoading) ProjectVideos.SelectedIndex = -1;
         var old = videoPreview;
         videoPreview = null;
         if (old is not null)

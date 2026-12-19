@@ -59,6 +59,8 @@ public partial class MainWindow : Window
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         InitializeGifPreview();
         InitializeVideoPreview();
+        SizeChanged += (_, _) => FitGallery();
+        GalleryAdd.IsEnabled = ShowHidden.IsEnabled = !safeMode && !readOnly;
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
         Closed += (_, _) => EndBackground("Видео остановлено.");
         InitializePlaybackGuard();
@@ -236,6 +238,8 @@ public partial class MainWindow : Window
         };
         var active = entries.Single(x => x.Id == routeId);
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.FontSize = routeId == "wallpaper" ? 27 : 36;
+        PageSubtitle.Visibility = routeId == "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
         if (routeId == "overview") RefreshStudioFacts();
@@ -254,10 +258,12 @@ public partial class MainWindow : Window
         if (routeId == "wallpaper")
         {
             ReloadWallpapers();
+            LoadGallery();
             RefreshWallpaperTargets();
         }
         else
         {
+            ++mediaVersion;
             ClearGif();
             ClearVideo();
         }
@@ -408,12 +414,14 @@ public partial class MainWindow : Window
         DisplayMap.Children.Clear();
         MonitorList.Children.Clear();
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
+        if (WallpaperPage.IsVisible && !safeMode) RefreshGalleryScreens();
         if (desktopWidgetsReady)
         {
             if (!recoveryTimer.IsEnabled) ScheduleRecovery();
             var displays = monitors.Select(screen => screen.DeviceName).ToArray();
             RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopDiskMonitor, displays);
         }
         if (monitors.Length == 0)
         {
@@ -509,10 +517,12 @@ public partial class MainWindow : Window
         var qaLibrary = new WallpaperProjects(project.FullName);
         ProjectReport.Text = qaLibrary.Import(project.FullName, default).Single();
         ProjectVideos.ItemsSource = qaLibrary.List();
+        if (GalleryAdd.IsEnabled || MediaGrid.Items.Count != 0)
+            throw new InvalidOperationException("Safe mode exposed gallery writes or local media.");
         if (ProjectVideos.Items.Count != 1) throw new InvalidOperationException("Test project missing.");
         ProjectVideos.SelectedIndex = 0;
         UpdateLayout();
-        PageScroll.ScrollToBottom();
+        PageScroll.ScrollToTop();
         UpdateLayout();
         CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-video.png"));
         ProjectVideos.ItemsSource = null;

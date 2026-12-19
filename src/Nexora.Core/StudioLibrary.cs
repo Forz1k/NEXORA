@@ -1,0 +1,92 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Nexora.Core;
+
+public sealed record StudioItem(string Key, string Title, string Kind, long Bytes,
+    WallpaperEntry? Picture = null, ImportedVideo? Video = null, string? Animation = null)
+{
+    public string Author => Video?.Info.Author ?? "";
+    public string Description => Video?.Info.Description ?? "";
+    public bool Matches(string query) =>
+        $"{Title} {Author} {Description} {Kind}".Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+}
+
+public sealed record StudioChoice(bool Favorite = false, int Fit = 0, double Speed = 1, bool Hidden = false);
+
+public sealed class StudioLibrary(string profile)
+{
+    private string GifRoot => Path.Combine(profile, "gif-library-v1");
+    private string Choices => Path.Combine(profile, "gallery-v1.json");
+
+    public StudioItem[] List(IEnumerable<WallpaperEntry> pictures, IEnumerable<ImportedVideo> videos)
+    {
+        var items = pictures.Select(p => new StudioItem(p.FileName, p.Title, "PNG", p.Length, Picture: p)).ToList();
+        foreach (var video in videos)
+        {
+            var file = new FileInfo(video.Path);
+            if (file.Exists) items.Add(new(file.Directory!.Name, video.Info.Title, "MP4", file.Length, Video: video));
+        }
+        WallpaperLibrary.RequireLocal(GifRoot, false);
+        if (Directory.Exists(GifRoot))
+        {
+            foreach (string path in Directory.EnumerateFiles(GifRoot, "gif-*.gif").Take(48))
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists || file.Length is <= 0 or > 8388608 || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    file.Name.Length is < 75 or > 130 || file.Name[^70..^68] != "--" || !file.Name[^68..^4].All(char.IsAsciiHexDigit)) continue;
+                items.Add(new(file.Name, file.Name[4..^70], "GIF", file.Length, Animation: path));
+            }
+        }
+        return items.ToArray();
+    }
+
+    public static GifPreviewSource ReadAnimation(string path)
+    {
+        var source = GifPreviewProbe.Read(path);
+        if (!Path.GetFileName(path).EndsWith("--" + Convert.ToHexString(SHA256.HashData(source.Bytes)) + ".gif", StringComparison.Ordinal))
+            throw new InvalidDataException("Animation changed.");
+        return source;
+    }
+
+    public bool AddGif(string path)
+    {
+        var source = GifPreviewProbe.Read(path);
+        string suffix = "--" + Convert.ToHexString(SHA256.HashData(source.Bytes)) + ".gif";
+        WallpaperLibrary.RequireLocal(GifRoot, false);
+        Directory.CreateDirectory(GifRoot);
+        WallpaperLibrary.RequireLocal(GifRoot);
+        var existing = Directory.EnumerateFiles(GifRoot).Take(49).ToArray();
+        if (existing.Any(x => x.EndsWith(suffix, StringComparison.Ordinal))) return false;
+        if (existing.Length >= 48) throw new InvalidDataException("GIF limit.");
+        string name = new(Path.GetFileNameWithoutExtension(path).Where(c => char.IsLetterOrDigit(c) || c == ' ').Take(56).ToArray());
+        var temp = Path.Combine(GifRoot, Guid.NewGuid().ToString("N"));
+        using (var stream = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.Write(source.Bytes);
+        File.Move(temp, Path.Combine(GifRoot, "gif-" + (name.Length == 0 ? "GIF" : name) + suffix));
+        return true;
+    }
+
+    public Dictionary<string, StudioChoice> ReadChoices()
+    {
+        WallpaperLibrary.RequireLocal(Choices, false);
+        if (!File.Exists(Choices)) return [];
+        using var file = File.OpenRead(Choices);
+        if (file.Length is <= 0 or > 262144) throw new InvalidDataException();
+        var choices = JsonSerializer.Deserialize<Dictionary<string, StudioChoice>>(file,
+            new JsonSerializerOptions { AllowDuplicateProperties = false }) ?? throw new InvalidDataException();
+        if (choices.Any(x => x.Value == null || x.Key.Length > 300 || x.Value.Fit is < 0 or > 2 ||
+            x.Value.Speed is < 0.5 or > 2)) throw new InvalidDataException();
+        return choices;
+    }
+
+    public void SaveChoices(Dictionary<string, StudioChoice> choices)
+    {
+        WallpaperLibrary.RequireLocal(Choices, false);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(choices);
+        if (bytes.Length > 262144) throw new InvalidDataException();
+        Directory.CreateDirectory(profile);
+        string temp = Choices + Guid.NewGuid().ToString("N");
+        using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) file.Write(bytes);
+        File.Move(temp, Choices, true);
+    }
+}

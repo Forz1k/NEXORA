@@ -376,6 +376,70 @@ var tests = new (string Name, Action<string> Run)[]
         Check(GifPreviewProbe.Parse(MakeGif(120)).FrameMilliseconds.Length == 120, "Valid boundary was rejected.");
         Throws<InvalidDataException>(() => GifPreviewProbe.Parse(MakeGif(121)));
     }),
+    ("Quick clean checks identity, locks, digest and scope on synthetic data", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var cleanup = new PreviewCleanup(dir);
+        string MakeOld()
+        {
+            string file = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-9));
+            return file;
+        }
+        var good = MakeOld();
+        var changed = MakeOld();
+        var locked = MakeOld();
+        var replaced = MakeOld();
+        var personal = Path.Combine(Path.GetDirectoryName(good)!, "family.mp4");
+        File.Copy(good, personal);
+        var plan = cleanup.Plan(default);
+        Check(plan.Length == 4 && File.Exists(good), "dry run");
+        Throws<OperationCanceledException>(() => cleanup.Execute(plan, new CancellationToken(true)));
+        var timestamp = File.GetLastWriteTimeUtc(changed);
+        byte[] bytes = File.ReadAllBytes(changed);
+        bytes[38] ^= 1;
+        File.WriteAllBytes(changed,bytes);
+        File.SetLastWriteTimeUtc(changed,timestamp);
+        File.Move(replaced,replaced+".saved");
+        File.Copy(replaced+".saved",replaced);
+        using var guard = File.Open(locked,FileMode.Open,FileAccess.Read,FileShare.None);
+        var result = cleanup.Execute(plan,default);
+        Check(result.Removed == 1 && result.Skipped == 3 && !File.Exists(good) &&
+            File.Exists(personal) && File.Exists(changed) && File.Exists(locked) && File.Exists(replaced), "unexpected cleanup");
+    }),
+    ("Unified library preserves GIF copies and rejects replacement", dir =>
+    {
+        var catalog = new StudioLibrary(dir);
+        string path = Path.Combine(dir, "cloud.gif");
+        File.WriteAllBytes(path, MakeGif(2));
+        Check(catalog.AddGif(path) && !catalog.AddGif(path), "GIF duplicate");
+        var entry = catalog.List([], []).Single();
+        Check(entry.Matches("CLOUD") && entry.Matches("gif") && entry.Animation != path, "GIF catalog entry");
+        Check(StudioLibrary.ReadAnimation(entry.Animation!).FrameMilliseconds.Length == 2, "GIF read");
+        File.WriteAllBytes(entry.Animation!, MakeGif(3));
+        Throws<InvalidDataException>(() => StudioLibrary.ReadAnimation(entry.Animation!));
+        Check(File.ReadAllBytes(path).SequenceEqual(MakeGif(2)), "source modified");
+    }),
+    ("Studio choices persist separately per screen and reject invalid settings", dir =>
+    {
+        var catalog = new StudioLibrary(dir);
+        catalog.SaveChoices(new() { ["id"] = new(Favorite:true), ["id|display"] = new(Fit:2, Speed:1.75) });
+        var data = new StudioLibrary(dir).ReadChoices();
+        Check(data["id"].Favorite && data["id|display"].Fit == 2 && data["id|display"].Speed == 1.75, "choices");
+        File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"x":{"Speed":7}}""");
+        Throws<InvalidDataException>(() => catalog.ReadChoices());
+    }),
+    ("MP4 extended duration boundary and standalone import", dir =>
+    {
+        var media = MakeMp4Structure(seconds: 180);
+        Check(Mp4PreviewProbe.Parse(media).Seconds == 180, "180 seconds rejected");
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(seconds:181)));
+        var path = Path.Combine(dir, "standalone.mp4");
+        File.WriteAllBytes(path,media);
+        var library = new WallpaperProjects(dir);
+        library.ImportVideo(path, default);
+        Check(library.List().Single().Info.Title == "standalone", "missing video");
+    }),
     ("Local project import persists metadata, deduplicates content and preserves sources", dir =>
     {
         string source = Directory.CreateDirectory(Path.Combine(dir, "431960", "123")).FullName;
@@ -1500,10 +1564,10 @@ static byte[] MakeGif(int frames)
 }
 
 // Structural fixture, deliberately not a decodable H.264 video.
-static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false)
+static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false, uint seconds = 1)
 {
     byte[] ftyp = Box("ftyp", "isom"u8.ToArray(), Word(0), "isom"u8.ToArray());
-    byte[] mdat = Box("mdat", new byte[60]);
+    byte[] mdat = Box("mdat", new byte[60 * seconds]);
     uint offset = wrongOffset ? 3u : (uint)ftyp.Length + 8;
     var description = new byte[78];
     description[7] = 1;
@@ -1511,14 +1575,14 @@ static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wr
     System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(description.AsSpan(26), 360);
     byte[] video = Box("avc1", description, Box("avcC", [1, 100, 0, 31, 255, 225, 0]));
     byte[] reference = external ? Box("url ", Word(0), "https://invalid.example/"u8.ToArray()) : Box("url ", Word(1));
-    byte[] timing = Box("stts", Word(0), Word(1), Word(30), Word(delta));
+    byte[] timing = Box("stts", Word(0), Word(1), Word(30 * seconds), Word(delta));
     byte[] samples = Box("stbl", Box("stsd", Word(0), Word(1), video), timing,
-        Box("stsz", Word(0), Word(2), Word(30)), Box("stco", Word(0), Word(1), Word(offset)),
-        Box("stsc", Word(0), Word(1), Word(1), Word(30), Word(1)));
+        Box("stsz", Word(0), Word(2), Word(30 * seconds)), Box("stco", Word(0), Word(1), Word(offset)),
+        Box("stsc", Word(0), Word(1), Word(1), Word(30 * seconds), Word(1)));
     byte[] minf = Box("minf", Box("dinf", Box("dref", Word(0), Word(1), reference)), samples);
-    byte[] mdia = Box("mdia", Box("mdhd", new byte[12], Word(30000), Word(30000)),
+    byte[] mdia = Box("mdia", Box("mdhd", new byte[12], Word(30000), Word(30000 * seconds)),
         Box("hdlr", new byte[8], "vide"u8.ToArray()), minf);
-    byte[] moov = Box("moov", Box("mvhd", new byte[12], Word(30000), Word(30000)), Box("trak", mdia));
+    byte[] moov = Box("moov", Box("mvhd", new byte[12], Word(30000), Word(30000 * seconds)), Box("trak", mdia));
     return [.. ftyp, .. mdat, .. moov];
 
     static byte[] Box(string type, params byte[][] pieces) => [

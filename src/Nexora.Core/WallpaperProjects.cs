@@ -101,6 +101,13 @@ public sealed class WallpaperProjects(string profile)
         return report.ToArray();
     }
 
+    public string ImportVideo(string path, CancellationToken token)
+    {
+        if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException();
+        using var file = Mp4PreviewProbe.OpenVerified(path);
+        return Publish(file, new ProjectInfo(Path.GetFileNameWithoutExtension(path), "", ""), token);
+    }
+
     private string CopyVideo(string dir, JsonElement obj, ProjectInfo info, CancellationToken token)
     {
         string file = obj.TryGetProperty("file", out var media) ? media.GetString() ?? "" : "";
@@ -111,8 +118,14 @@ public sealed class WallpaperProjects(string profile)
         if (stem is "CON" or "NUL" or "AUX" or "PRN" or "CONIN$" or "CONOUT$" ||
             (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))))
             return "системное имя заблокировано";
-        var clip = Mp4PreviewProbe.Read(Path.Combine(dir, file));
-        string id = Convert.ToHexString(SHA256.HashData(clip.Bytes));
+        using var clip = Mp4PreviewProbe.OpenVerified(Path.Combine(dir, file));
+        return Publish(clip, info, token);
+    }
+
+    private string Publish(FileStream clip, ProjectInfo info, CancellationToken token)
+    {
+        string id = Convert.ToHexString(SHA256.HashData(clip));
+        clip.Position = 0;
         WallpaperLibrary.RequireLocal(root, false);
         Directory.CreateDirectory(root);
         WallpaperLibrary.RequireLocal(root);
@@ -124,7 +137,7 @@ public sealed class WallpaperProjects(string profile)
         Directory.CreateDirectory(stage);
         WallpaperLibrary.RequireLocal(stage);
         using (var output = File.Open(Path.Combine(stage, "video.mp4"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            output.Write(clip.Bytes);
+            clip.CopyTo(output, 65536);
         using (var meta = File.Open(Path.Combine(stage, "info.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
             JsonSerializer.Serialize(meta, info, JsonSerializerOptions.Web);
         Directory.Move(stage, target);

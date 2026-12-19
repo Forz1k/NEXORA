@@ -1,5 +1,13 @@
 # Product evolution integration
 
+## V2 update (supersedes the baseline below)
+- Common gallery and inspector for PNG, normalized JPEG, GIF, MP4 and local video projects. Scaling preferences per display and video speed. Hide is reversible. Original files stay outside gallery cleanup. Local copies remain capped at 48 per store, PNG 12 MiB each / 120 MiB total, GIF 8 MiB and 120 frames, silent AVC 64 MiB / 1080p / 30 fps / 180 seconds. Project selection still uses direct folders. No Web, Scene or universal Workshop support.
+- A single verified desktop layer can be targeted to a chosen screen for an image, GIF or clip. No independent simultaneous layers or playlist scheduler. Require a real Win10 desktop for all three types, including DPI, disconnect, Win+D, task switching, fullscreen and Explorer restart. No renderer isolation or GPU claim.
+- System disk widget refreshes every 30 seconds. Gaming Boost measures current Studio working set and session duration, excluding any claim about game acceleration. No external service changes.
+- Opt in per session to clean new, hash-named preview copies older than seven days. The read-only estimate includes old-format entries that are never eligible for deletion. Inspect identity, size, last write, final path, link count, content and MP4 structure on an exclusive Windows handle. Test only with disposable data. A verified deletion is irreversible. No other category enabled.
+- Client acceptance: use an isolated profile, try duplicate drag and drop, favorites and re-open, search and hide/restore. Select another display and verify fit and speed survive restart. Confirm stopping or hiding a clip never modifies the source. Check 100/125/150 percent DPI and keyboard access. Release gates unchanged.
+
+
 Base aff1a213b23c126970f7c87a0c4777f6be9429f3. Main cf6f688 contained README only.
 151 remote branches excluding HEAD, 37 PR heads. PRs 1, 12, 16–18 and 21–37 are ancestors. PRs 2–11, 13–15 and 19–20 are not. Some features were selectively ported (see rc-wallpaper-port.md). No blanket merge or assumption of feature parity. Keep the existing installer, signing, release and physical evidence gates.
 

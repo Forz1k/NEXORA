@@ -26,7 +26,12 @@ public partial class MainWindow
     {
         if (!desktopAllowed || gaming || StopDesktopVideo.IsEnabled || videoOpening ||
             ProjectVideos.SelectedItem is not ImportedVideo video) return;
+        string display = ScreenName;
+        if (display.Length == 0) return;
+        var fit = MediaStretch;
+        double speed = MediaSpeed.Value;
         int revision = ++backgroundRevision;
+        ApplyMedia.IsEnabled = false;
         StartDesktopVideo.IsEnabled = false;
         StopDesktopVideo.IsEnabled = true;
         PauseVideo();
@@ -36,20 +41,17 @@ public partial class MainWindow
             using var guard = WallpaperProjects.OpenLocalVideo(video.Path);
             string hash = await Task.Run(() =>
             {
-                if (guard.Length is < 64 or > 67108864) throw new InvalidDataException();
-                byte[] bytes = new byte[guard.Length];
-                guard.ReadExactly(bytes);
-                Mp4PreviewProbe.Parse(bytes);
-                return Convert.ToHexString(SHA256.HashData(bytes));
+                Mp4PreviewProbe.Inspect(guard);
+                return Convert.ToHexString(SHA256.HashData(guard));
             });
             if (revision != backgroundRevision) return;
-            if (gaming || !Equals(video, ProjectVideos.SelectedItem) ||
+            if (gaming || display != ScreenName || !Equals(video, ProjectVideos.SelectedItem) ||
                 hash != Path.GetFileName(Path.GetDirectoryName(video.Path)))
             {
                 EndBackground("Выбор или файл изменился. Запусти видео заново.");
                 return;
             }
-            var layer = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero);
+            var layer = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display);
             if (layer.Parent == IntPtr.Zero)
             {
                 EndBackground("Нет свободного слоя за значками. Рабочий стол не изменён.");
@@ -57,18 +59,11 @@ public partial class MainWindow
             }
 
             heldVideo = WallpaperProjects.OpenLocalVideo(video.Path);
-            var rect = layer.Bounds;
-            background = new HwndSource(new HwndSourceParameters("NEXORA Video", rect.Width, rect.Height)
-            {
-                ParentWindow = layer.Parent, PositionX = rect.Left, PositionY = rect.Top,
-                WindowStyle = 0x40000000, ExtendedWindowStyle = 0x08000020,
-                AcquireHwndFocusInMenuMode = false
-            });
-            var host = background;
+            var host = CreateLayer(layer);
             var media = movie = new MediaElement
             {
                 LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
-                IsMuted = true, Volume = 0, Stretch = Stretch.UniformToFill
+                IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
             };
             paused = false;
             host.RootVisual = media;
@@ -78,15 +73,17 @@ public partial class MainWindow
                 if (host != background) return;
                 if (media.NaturalVideoWidth <= 0 || media.NaturalVideoHeight <= 0 ||
                     (long)media.NaturalVideoWidth * media.NaturalVideoHeight > 2073600 ||
-                    !media.NaturalDuration.HasTimeSpan || media.NaturalDuration.TimeSpan.TotalSeconds > 60.2 ||
-                    host.IsDisposed || DesktopWidgetHost.WallpaperLayer(host.Handle) != layer ||
+                    !media.NaturalDuration.HasTimeSpan || media.NaturalDuration.TimeSpan.TotalSeconds > 180.2 ||
+                    host.IsDisposed || DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer ||
                     !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                 {
                     EndBackground("Не удалось показать видео за значками.");
                     return;
                 }
                 opened = true;
-                BackgroundStatus.Text = paused ? "Видео на паузе." : "Видео на основном экране · без звука.";
+                playingKey = Path.GetFileName(Path.GetDirectoryName(video.Path));
+                FilterGallery();
+                BackgroundStatus.Text = paused ? "Видео на паузе." : "Видео на рабочем столе · без звука.";
             };
             media.MediaFailed += (_, _) => { if (host == background) EndBackground("Ошибка декодирования Windows."); };
             media.MediaEnded += (_, _) =>
@@ -101,7 +98,7 @@ public partial class MainWindow
             {
                 if (host != background) return;
                 if (host.IsDisposed || (!opened && Environment.TickCount64 > deadline) ||
-                    DesktopWidgetHost.WallpaperLayer(host.Handle) != layer)
+                    DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer)
                 {
                     EndBackground("Видео остановлено. Проверь экран, Explorer и декодер.");
                     return;
@@ -115,6 +112,86 @@ public partial class MainWindow
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
         {
             if (revision == backgroundRevision) EndBackground("Не удалось открыть локальное видео на рабочем столе.");
+        }
+    }
+
+    private DispatcherTimer? animationClock;
+    private readonly System.Diagnostics.Stopwatch animationTime = new();
+
+    private HwndSource CreateLayer((IntPtr Parent, System.Drawing.Rectangle Bounds) layer)
+    {
+        var rect = layer.Bounds;
+        background = new HwndSource(new HwndSourceParameters("NEXORA Video", rect.Width, rect.Height)
+        {
+            ParentWindow = layer.Parent, PositionX = rect.Left, PositionY = rect.Top,
+            WindowStyle = 0x40000000, ExtendedWindowStyle = 0x08000020,
+            AcquireHwndFocusInMenuMode = false
+        });
+        return background;
+    }
+
+    private async void StartPicture()
+    {
+        if (!desktopAllowed || gaming || StopDesktopVideo.IsEnabled || SelectedMedia is not { } item ||
+            ScreenName.Length == 0 || item.Video != null) return;
+        string display = ScreenName;
+        int revision = ++backgroundRevision;
+        ApplyMedia.IsEnabled = false;
+        StopDesktopVideo.IsEnabled = true;
+        try
+        {
+            var library = WallLibrary;
+            var clip = await Task.Run(() => item.Animation != null ?
+                DecodeGif(StudioLibrary.ReadAnimation(item.Animation)) : null);
+            var picture = item.Picture == null ? null : await Task.Run(() =>
+                DecodeWallpaper(library.Read(item.Picture), true));
+            if (revision != backgroundRevision) return;
+            var layer = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display);
+            if (gaming || item != SelectedMedia || ScreenName != display || layer.Parent == IntPtr.Zero)
+            {
+                EndBackground("Нет доступного слоя за значками или выбор изменился.");
+                return;
+            }
+            var host = CreateLayer(layer);
+            var surface = new Image { Source = picture ?? clip!.Frames[0], Stretch = MediaStretch };
+            host.RootVisual = new Grid { Background = Brushes.Black, Children = { surface } };
+            if (DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer ||
+                !ShowVideoLayer(host.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
+                throw new InvalidOperationException();
+            paused = false;
+            if (clip != null && clip.Frames.Length > 1)
+            {
+                int fps = GifFps;
+                var clock = animationClock = new DispatcherTimer(DispatcherPriority.Background);
+                clock.Tick += (_, _) =>
+                {
+                    if (host != background || paused) return;
+                    var sample = clip.Timeline.Sample(animationTime.ElapsedMilliseconds, fps);
+                    surface.Source = clip.Frames[sample.Frame];
+                    clock.Interval = TimeSpan.FromMilliseconds(sample.WaitMilliseconds);
+                };
+                animationTime.Restart();
+                clock.Start();
+            }
+            playingKey = item.Key;
+            BackgroundStatus.Text = $"{item.Title}   ·   {display}";
+            FilterGallery();
+            watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+            watch.Tick += (_, _) =>
+            {
+                if (host != background) return;
+                if (host.IsDisposed || DesktopWidgetHost.WallpaperLayer(host.Handle, display) != layer)
+                {
+                    EndBackground("Экран или рабочий стол изменился.");
+                    return;
+                }
+                if (clip != null) SetBackgroundPause(gaming || FullScreenForeground());
+            };
+            watch.Start();
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
+        {
+            if (revision == backgroundRevision) EndBackground("Не удалось применить обои.");
         }
     }
 
@@ -134,10 +211,19 @@ public partial class MainWindow
 
     private void SetBackgroundPause(bool hold)
     {
+        if (animationClock != null)
+        {
+            if (paused == hold) return;
+            paused = hold;
+            if (hold) { animationClock.Stop(); animationTime.Stop(); }
+            else { animationClock.Start(); animationTime.Start(); }
+            BackgroundStatus.Text = hold ? "GIF на паузе." : "GIF на рабочем столе.";
+            return;
+        }
         if (movie == null || paused == hold) return;
         paused = hold;
         if (hold) movie.Pause(); else movie.Play();
-        BackgroundStatus.Text = hold ? "Видео на паузе." : "Видео на основном экране · без звука.";
+        BackgroundStatus.Text = hold ? "Видео на паузе." : "Видео на рабочем столе · без звука.";
     }
 
     private void StopBackground(object sender, RoutedEventArgs e) => EndBackground("Видео остановлено.");
@@ -145,6 +231,10 @@ public partial class MainWindow
     private void EndBackground(string message)
     {
         ++backgroundRevision;
+        animationClock?.Stop();
+        animationClock = null;
+        animationTime.Reset();
+        playingKey = null;
         watch?.Stop();
         watch = null;
         var host = background;
@@ -156,6 +246,7 @@ public partial class MainWindow
         heldVideo = null;
         BackgroundStatus.Text = message;
         StopDesktopVideo.IsEnabled = false;
+        if (IsLoaded && WallpaperPage.IsVisible && !Dispatcher.HasShutdownStarted) FilterGallery();
         StartDesktopVideo.IsEnabled = desktopAllowed && !gaming && ProjectVideos.SelectedItem != null;
     }
 

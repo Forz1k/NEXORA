@@ -18,6 +18,15 @@ public partial class MainWindow
         { Interval = TimeSpan.FromSeconds(2) };
     private int attempts;
     private bool gaming;
+    private readonly System.Diagnostics.Stopwatch gameTime = new();
+    private readonly System.Windows.Threading.DispatcherTimer gameMeter = new()
+        { Interval = TimeSpan.FromSeconds(2) };
+
+    private void ReportGaming()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        GamingStatus.Text = $"{TranslateStudio("Игровой режим")}   ·   {gameTime.Elapsed:hh\\:mm\\:ss}   ·   Studio {process.WorkingSet64 / 1048576d:0} MiB";
+    }
 
     private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout) =>
         new(layout, () =>
@@ -65,11 +74,18 @@ public partial class MainWindow
         if (gaming && background != null) SetBackgroundPause(true);
         ImportProjects.IsEnabled = !gaming && importCancellation == null;
         ProjectVideos.IsEnabled = !gaming && !videoOpening;
+        GalleryAdd.IsEnabled = !gaming && importCancellation == null;
+        UpdateMediaControls();
+        if (!gaming && WallpaperPage.IsVisible) ShowGallerySelection();
         VideoChoose.IsEnabled = !gaming && !videoOpening;
         GamingStatus.Text = gaming ? "Игровой режим включён" : "Обычный режим. Предпросмотр и импорт запускаются вручную.";
         GamingButton.Content = gaming ? "Вернуть обычный режим" : "Включить игровой режим";
         if (gaming)
         {
+            gameTime.Restart();
+            gameMeter.Start();
+            ReportGaming();
+            log.Write("gaming_owned_pause");
             recoveryTimer.Stop();
             desktopWidgets?.Dispose();
             desktopWidgets = null;
@@ -80,6 +96,10 @@ public partial class MainWindow
         else
         {
             DesktopWidgetStatus.Text = "Обычный режим. Предпросмотр запускается вручную.";
+            gameMeter.Stop();
+            gameTime.Stop();
+            GamingStatus.Text += $"   ·   {gameTime.Elapsed:hh\\:mm\\:ss}";
+            log.Write("gaming_owned_resume_requested");
             attempts = 0;
             RecoverDesktop();
         }
@@ -97,6 +117,8 @@ public partial class MainWindow
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
+        gameMeter.Tick += (_, _) => { if (ModesPage.IsVisible && IsVisible) ReportGaming(); };
+        Closed += (_, _) => gameMeter.Stop();
         GamingButton.IsEnabled = desktopAllowed;
         if (safeMode || readOnly || isolatedQa ||
             Environment.OSVersion.Version is not { Major: 10, Build: 19045 })
@@ -111,6 +133,7 @@ public partial class MainWindow
             var saved = LoadDesktopWidgetLayout();
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
+            PopulateDesktopWidgetRow("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY, saved);
             recoveryTimer.Tick += (_, _) => RecoverDesktop();
             desktopWidgetsReady = true;
         }
@@ -130,7 +153,7 @@ public partial class MainWindow
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
         enabled.IsChecked = row is not null;
         x.Value = row?.X ?? 90;
-        y.Value = row?.Y ?? (kind == "clock" ? 9 : 32);
+        y.Value = row?.Y ?? (kind == "clock" ? 9 : kind == "disk" ? 55 : 32);
     }
 
     private static void RefreshDesktopWidgetMonitor(ComboBox monitor, string[] displays)
@@ -170,8 +193,8 @@ public partial class MainWindow
     }
 
     private static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
-        items.Length <= 2 &&
-        items.All(p => p is not null && p.Kind is ("clock" or "calendar") &&
+        items.Length <= 3 &&
+        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk") &&
             p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
         items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
 
@@ -184,7 +207,8 @@ public partial class MainWindow
         var next = new[]
         {
             Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
-            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY)
+            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY),
+            Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY)
         }.OfType<DesktopWidgetPlacement>().ToArray();
         if (!ValidDesktopWidgetLayout(next))
         {

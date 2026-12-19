@@ -1,5 +1,8 @@
 # NEXORA roadmap
 
+## Wallpaper Studio V2
+P0: validate the new gallery and chosen-display playback on physical Windows 10, including focus and shell loss. P1: independent simultaneous display hosts, project selection before import, widget generalization, reversible Gaming Boost and tightly scoped System Care. P2: playlists, isolated Web and performance measurements. P3: native scenes and authoring. P4: Workshop. RGB remains frozen.
+
 ## Product evolution (supersedes the ordering below)
 - P0: integrate on the reviewed Studio chain, stabilize Desktop Runtime, wallpaper playback, local project compatibility and desktop widgets. Require Win10 client proof before enabling a default.
 - P1: reversible Gaming Boost, System Care and measured Performance Center. No external actions without an explicit allowlist, prior-state journal, conflict-aware recovery and failure tests.
