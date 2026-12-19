@@ -373,6 +373,8 @@
                                         <TextBlock x:Name="MediaTitle" FontSize="19" FontWeight="SemiBold" Margin="0,10,0,3" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                                         <TextBlock x:Name="MediaInfo" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,11"/>
                                         <Button x:Name="ApplyMedia" Style="{StaticResource Primary}" Content="Установить обои" Click="ApplyGallery" IsEnabled="False" ToolTip="После остановки NEXORA обновит ту же картинку Windows, если фон не менялся."/>
+                                        <Button x:Name="PrepareWindowsLayer" Content="Подготовить слой Windows" Click="PrepareDesktopWindowsLayer"
+                                                IsEnabled="False" Margin="0,6,0,0" ToolTip="Нужно только если Explorer не предоставил слой за ярлыками."/>
                                         <WrapPanel Margin="0,7,0,8">
                                             <Button x:Name="MarkFavorite" Content="☆" Click="FavoriteGallery" ToolTip="Избранное" Padding="10,3" Margin="0,0,6,0"/>
                                             <Button x:Name="AnimateMedia" Content="Просмотр" Click="AnimateGallery" Padding="9,3" Margin="0,0,6,0"/>

@@ -364,9 +364,10 @@ public partial class MainWindow
         MarkFavorite.IsEnabled = HideMedia.IsEnabled = item != null && !readOnly && !safeMode && !preferencesLocked;
         SpeedPanel.Visibility = item?.Video != null ? Visibility.Visible : Visibility.Collapsed;
         AnimateMedia.Visibility = item?.Video != null || item?.Animation != null ? Visibility.Visible : Visibility.Collapsed;
-        ApplyMedia.IsEnabled = desktopAllowed && !gaming && item != null && ScreenName.Length > 0 &&
-            !StopDesktopVideo.IsEnabled && (item.Video == null || (!videoOpening && videoPreview != null));
-        ApplyMedia.ToolTip = desktopAllowed ? TranslateStudio("Экспериментальный слой за значками Windows") :
+        PrepareWindowsLayer.IsEnabled = desktopAllowed && !gaming && shellPreparation is null && !StopDesktopVideo.IsEnabled;
+        ApplyMedia.IsEnabled = PrepareWindowsLayer.IsEnabled && item != null && ScreenName.Length > 0 &&
+            (item.Video == null || (!videoOpening && videoPreview != null));
+        ApplyMedia.ToolTip = desktopAllowed ? TranslateStudio("После остановки NEXORA обновит ту же картинку Windows, если фон не менялся.") :
             TranslateStudio("Доступно в обычном сеансе Windows 10 22H2");
         MediaFit.IsEnabled = MediaSpeed.IsEnabled = MarkFavorite.IsEnabled && ScreenName.Length > 0;
         editingMedia = false;
@@ -446,27 +447,40 @@ public partial class MainWindow
     private bool posterBusy;
     private readonly Dictionary<string, BitmapSource?> posters = [];
 
+    private bool WantsVideoPoster(Image image, GalleryCard card) =>
+        !gaming && IsVisible && WindowState != WindowState.Minimized && !VideoPause.IsEnabled &&
+        MediaGrid.IsVisible && ReferenceEquals(image.DataContext, card) &&
+        image.Parent is FrameworkElement tile && FindWallpaperStudioViewport(MediaGrid) is { } viewport &&
+        WallpaperStudioTileInView(tile, viewport);
+
     private async Task LoadVideoPoster(Image image, GalleryCard card)
     {
-        if (gaming || !IsVisible || WindowState == WindowState.Minimized || card.Item.Video is not { } video) return;
+        if (card.Item.Video is not { } video || !WantsVideoPoster(image, card)) return;
         if (posters.TryGetValue(card.Item.Key, out var cached)) { image.Source = cached; return; }
-        if (posterBusy || VideoPause.IsEnabled) return;
+        if (posterBusy) return;
         posterBusy = true;
+        bool permanentFailure = false;
         var player = new MediaPlayer { IsMuted = true, Volume = 0, ScrubbingEnabled = true };
         try
         {
             using var guard = await Task.Run(() => Mp4PreviewProbe.OpenVerified(video.Path));
-            if (gaming || !image.IsVisible || !ReferenceEquals(image.DataContext, card)) return;
+            if (!WantsVideoPoster(image, card)) return;
             var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             player.MediaOpened += (_, _) => opened.TrySetResult(true);
             player.MediaFailed += (_, _) => opened.TrySetResult(false);
             player.Open(new Uri(video.Path));
-            if (!await opened.Task.WaitAsync(TimeSpan.FromSeconds(4)) || player.NaturalVideoWidth < 1 ||
-                player.NaturalVideoHeight < 1 || (long)player.NaturalVideoWidth * player.NaturalVideoHeight > 8294400) return;
+            bool loaded = await opened.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            if (!WantsVideoPoster(image, card)) return;
+            if (!loaded || player.NaturalVideoWidth < 1 || player.NaturalVideoHeight < 1 ||
+                (long)player.NaturalVideoWidth * player.NaturalVideoHeight > 8294400)
+            {
+                permanentFailure = true;
+                return;
+            }
             player.Pause();
             player.Position = TimeSpan.FromMilliseconds(100);
             await Task.Delay(180);
-            if (gaming || !image.IsVisible) return;
+            if (!WantsVideoPoster(image, card)) return;
             double scale = 256d / Math.Max(player.NaturalVideoWidth, player.NaturalVideoHeight);
             var frame = new RenderTargetBitmap(Math.Max(1, (int)(player.NaturalVideoWidth * scale)),
                 Math.Max(1, (int)(player.NaturalVideoHeight * scale)), 96, 96, PixelFormats.Pbgra32);
@@ -476,13 +490,17 @@ public partial class MainWindow
             frame.Render(visual);
             frame.Freeze();
             posters[card.Item.Key] = frame;
-            if (ReferenceEquals(image.DataContext, card)) image.Source = frame;
+            image.Source = frame;
         }
-        catch (Exception ex) when (IsWallpaperError(ex) || ex is TimeoutException) { }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is TimeoutException)
+        {
+            // A scrolled-away/recycled item, navigation or active playback is not a decoder failure.
+            permanentFailure = WantsVideoPoster(image, card);
+        }
         finally
         {
             player.Close();
-            posters.TryAdd(card.Item.Key, null);
+            if (permanentFailure) posters.TryAdd(card.Item.Key, null);
             posterBusy = false;
             QueueWallpaperStudioThumbnails();
         }

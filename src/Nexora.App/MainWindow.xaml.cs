@@ -62,6 +62,8 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => FitGallery();
         GalleryAdd.IsEnabled = ShowHidden.IsEnabled = !safeMode && !readOnly;
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
+        PrepareWindowsLayer.IsEnabled = desktopAllowed;
+        Closed += (_, _) => shellPreparation?.Cancel();
         Closed += (_, _) => EndBackground("Видео остановлено.");
         InitializePlaybackGuard();
         InitializeWidgets();
@@ -512,7 +514,7 @@ public partial class MainWindow : Window
         SmokeWallpaper(store.DirectoryPath);
         VerifyWallpaperGifQa();
         var fixture = VerifiedWallpaperVideoFixture();
-        if (StartDesktopVideo.IsEnabled || ImportProjects.IsEnabled || GamingButton.IsEnabled || desktopAllowed)
+        if (StartDesktopVideo.IsEnabled || PrepareWindowsLayer.IsEnabled || ImportProjects.IsEnabled || GamingButton.IsEnabled || desktopAllowed)
             throw new InvalidOperationException("Safe mode allowed desktop changes.");
         var project = Directory.CreateDirectory(Path.Combine(store.DirectoryPath, "qa-project-" + Guid.NewGuid().ToString("N")));
         File.WriteAllBytes(Path.Combine(project.FullName, "sample.mp4"), fixture.Bytes);

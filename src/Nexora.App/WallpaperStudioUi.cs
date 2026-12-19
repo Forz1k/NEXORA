@@ -71,6 +71,11 @@ public partial class MainWindow
             var entry = card?.Item.Picture ?? image.DataContext as WallpaperEntry;
             if (card != null && entry == null)
             {
+                if (!Equals(image.Tag, card.Item.Key))
+                {
+                    image.Source = null;
+                    image.Tag = card.Item.Key;
+                }
                 if (target != null && image.Parent is FrameworkElement tile && WallpaperStudioTileInView(tile, target))
                 {
                     if (card.Item.Animation != null) await LoadGifTile(image, card);
@@ -87,7 +92,7 @@ public partial class MainWindow
                 continue;
             }
 
-            if (image.Tag is WallpaperEntry rendered && rendered != entry)
+            if (image.Tag is string || image.Tag is WallpaperEntry rendered && rendered != entry)
             {
                 image.Source = null;
                 image.Tag = null;

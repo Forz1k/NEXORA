@@ -38,7 +38,7 @@ public partial class MainWindow
 
     private async void StartBackground(object sender, RoutedEventArgs e)
     {
-        if (!desktopAllowed || gaming || StopDesktopVideo.IsEnabled || videoOpening ||
+        if (!desktopAllowed || gaming || shellPreparation != null || StopDesktopVideo.IsEnabled || videoOpening ||
             ProjectVideos.SelectedItem is not ImportedVideo video) return;
         string display = ScreenName;
         if (display.Length == 0 || !CheckWallpaperLayerBeforeDecode(display)) return;
@@ -136,7 +136,7 @@ public partial class MainWindow
     private bool CheckWallpaperLayerBeforeDecode(string display)
     {
         if (DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display).Parent != IntPtr.Zero) return true;
-        BackgroundStatus.Text = "Нет свободного слоя за значками. Предпросмотр по-прежнему доступен.";
+        BackgroundStatus.Text = TranslateStudio("Нет слоя за ярлыками. Попробуй «Подготовить слой Windows».");
         return false;
     }
 
@@ -168,7 +168,7 @@ public partial class MainWindow
 
     private async void StartPicture()
     {
-        if (!desktopAllowed || gaming || StopDesktopVideo.IsEnabled || SelectedMedia is not { } item ||
+        if (!desktopAllowed || gaming || shellPreparation != null || StopDesktopVideo.IsEnabled || SelectedMedia is not { } item ||
             ScreenName.Length == 0 || item.Video != null) return;
         string display = ScreenName;
         if (!CheckWallpaperLayerBeforeDecode(display)) return;

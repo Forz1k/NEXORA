@@ -1,12 +1,18 @@
 # Product evolution integration
 
+## Preparing the Windows desktop layer from Studio
+
+On local Windows 10 19045, select the target monitor in the inspector. Use **Prepare Windows desktop layer** only if ordinary Apply reports no layer. If an eligible layer already exists, there is no shell request. Otherwise the command asks for explicit confirmation and sends one bounded request to a verified same-session Explorer Progman. It neither restarts Explorer nor starts playback. The regular Apply path still validates the actual empty layer, topology and restorable static image independently; failures keep the preview available. Safe Mode, isolated startup smoke, remote sessions and unverified shell configurations never send this request.
+
+The native request remains undocumented. The standalone physical probe previously confirmed that it exposed an eligible layer. The Studio confirmation path must still be verified starting with a fresh unsupported Explorer layout; the build/smoke must not recreate that layout on an active user desktop.
+
 ## Live wallpaper stop: refresh the original static image
 
 Physical Windows 10 19045 acceptance found that Explorer could retain the last rendered frame after the owned child window and decoder were gone. Invalidating the layer and notification alone did not clear it. Reapplying the same existing static image to only the secondary screen cleared the test pattern while both assigned image paths were preserved.
 
 For this candidate, live rendering requires a restorable local static wallpaper before showing any frame. On normal stop, the child and decoder are disposed first. The existing per-monitor Windows service then reapplies the same image only if the shell, active display topology, image assignment, position, mode and file fingerprint are still unchanged. No refresh is attempted if nothing became visible. It does not work around slideshows, span, blank backgrounds, disconnects, Explorer replacement or later external changes. Forced process termination is not covered.
 
-The combined normal-stop path is not yet physically accepted. Requires a separate short test validating the actual visible screen after Stop, without forcing a wallpaper change or capturing unrelated content. Do not treat available decoder, a destroyed child HWND, or an API readback alone as proof that the screen was repainted.
+Windows 10 19045 physical follow-up on 9fee018: moving test bars were visible behind the second monitor desktop, normal Stop disposed the owned surface, the bars disappeared, and all six colour samples matched their pre-test values. No fallback restore was needed. Forced termination, icon interactions, Win+D, multi-monitor lifecycle and longer runs are not part of this acceptance.
 
 ## System Care navigation
 
@@ -17,6 +23,7 @@ System Care is now its own Studio page and is searchable in the command palette.
 - In the compact layout, changing the selected wallpaper no longer opens the inspector or interrupts list navigation. Enter opens the selected item; Escape or the named return button brings back the gallery and its selection.
 - In the wide layout, the splitter width is retained for the session across inspector toggles, tab changes and temporary narrow sizes. Constrained sizes clamp the visible pane without overwriting the preferred width.
 - Hiding the inspector pauses Studio preview only, without modifying an active desktop wallpaper.
+- Scrolling away, switching tabs or recycling a gallery tile during MP4 thumbnail generation no longer stores a permanent missing-thumbnail result. A reused media tile also clears the previous item's image before requesting the new one.
 
 ## Desktop-layer preflight
 

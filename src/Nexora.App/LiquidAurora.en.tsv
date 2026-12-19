@@ -493,3 +493,13 @@ System Care · анализ кэша MP4	System Care · inspect MP4 cache
 Живые обои не запущены: текущий фон нельзя безопасно восстановить.	Live wallpaper did not start: the current Windows background cannot be restored safely.
 Обои остановлены. Фон или экран изменился, Windows не перенастроена.	Wallpaper stopped. The background or display changed; Windows settings were left alone.
 Обои остановлены, но Windows не обновила фон.	Wallpaper stopped, but Windows did not refresh the background.
+Подготовить слой Windows	Prepare Windows desktop layer
+Нужно только если Explorer не предоставил слой за ярлыками.	Only needed if Explorer did not provide a layer behind the icons.
+Сначала выбери монитор.	Select a monitor first.
+Слой Windows готов. Теперь можно установить обои.	The Windows desktop layer is ready. You can apply the wallpaper.
+Запрос к Windows уже выполнялся. Автоматического повтора нет.	Windows was already asked once. There is no automatic retry.
+Не удалось подтвердить подходящий рабочий стол Explorer. Доступен предпросмотр.	Could not verify a suitable Explorer desktop. Preview is still available.
+NEXORA один раз попросит Explorer подготовить слой за ярлыками. Windows может перестроить слои рабочего стола. Explorer не будет перезапущен, видео не запустится само. Продолжить?	NEXORA will ask Explorer once for a layer behind the icons. Windows may rearrange its desktop layers. Explorer will not restart, and video will not start automatically. Continue?
+Проверяем слой рабочего стола Windows…	Checking the Windows desktop layer…
+Windows не предоставила свободный слой. Доступен предпросмотр.	Windows did not provide an available desktop layer. Preview is still available.
+Нет слоя за ярлыками. Попробуй «Подготовить слой Windows».	No layer behind the icons. Try Prepare Windows desktop layer.
