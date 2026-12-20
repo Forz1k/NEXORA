@@ -9,6 +9,19 @@ internal static class PriorityLeaseChecks
         { try { action(); } catch (T) { return; } throw new Exception("Expected "+typeof(T).Name); }
         static PriorityTicket Prepare(PriorityLeaseLedger ledger,int pid,long born,string app)
         { using var lease=ledger.Acquire(pid,born,app); return lease.Ticket; }
+        using (var commands=new StringReader("apply\r\nstop\n"))
+        {
+            Check(PriorityLeaseControl.ReadBoundedLine(commands)=="apply","CRLF command not supported");
+            Check(PriorityLeaseControl.ReadBoundedLine(commands)=="stop","LF command not supported");
+            Check(PriorityLeaseControl.ReadBoundedLine(commands) is null,"Control pipe EOF not recognized");
+        }
+        foreach (var invalid in new[]{"apply","apply\rbroken\n","\u0000apply\n","применить\n",new string('x',97)+"\n"})
+        {
+            using var refused=new StringReader(invalid);
+            Check(PriorityLeaseControl.ReadBoundedLine(refused) is null,"Malformed control line accepted");
+        }
+        using (var bounded=new StringReader(new string('x',96)+"\n"))
+            Check(PriorityLeaseControl.ReadBoundedLine(bounded)?.Length==96,"Exact control limit was not permitted");
         var independent=new PriorityRestoreEvidence();
         Check(independent.Sample(258,16384) && !independent.Sample(258,32) &&
             !independent.Sample(258,16384) && independent.Outcome==5,"Observed ABA authorized a restore");

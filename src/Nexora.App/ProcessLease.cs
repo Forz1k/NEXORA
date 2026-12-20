@@ -16,7 +16,7 @@ namespace Nexora.App;
 
 // A separate unprivileged process holds a duplicate of the selected kernel object.
 // No PID-based reopen or unconditional recovery after an independent edit.
-internal static class ProcessLease
+internal static partial class ProcessLease
 {
     internal sealed record Choice(int Id, long Born, string Image)
     {
@@ -86,14 +86,23 @@ internal static class ProcessLease
         _ => null
     };
 
+    internal static bool SupportedInstallation(string path)
+    {
+        string? expected=ExpectedImage(Path.GetFileNameWithoutExtension(path).ToLowerInvariant());
+        if (expected==null) return false;
+        bool Match(Environment.SpecialFolder folder)
+        {
+            string root=Environment.GetFolderPath(folder);
+            return Path.IsPathFullyQualified(root) &&
+                string.Equals(Path.Combine(root,expected),path,StringComparison.OrdinalIgnoreCase);
+        }
+        return Match(Environment.SpecialFolder.ProgramFiles) || Match(Environment.SpecialFolder.ProgramFilesX86);
+    }
+
     private static bool TrustedImage(string path)
     {
+        if (!SupportedInstallation(path)) return false;
         string name=Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-        string? expected=ExpectedImage(name);
-        if (expected==null) return false;
-        bool Match(Environment.SpecialFolder folder) =>
-            string.Equals(Path.Combine(Environment.GetFolderPath(folder),expected),path,StringComparison.OrdinalIgnoreCase);
-        if (!Match(Environment.SpecialFolder.ProgramFiles) && !Match(Environment.SpecialFolder.ProgramFilesX86)) return false;
         WallpaperLibrary.RequireLocal(path); // refuse redirected or placeholder product installations
         using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
         var file=new FileTrust { Size=(uint)Marshal.SizeOf<FileTrust>(),Path=path,Handle=stream.SafeFileHandle.DangerousGetHandle() };
@@ -230,51 +239,63 @@ internal static class ProcessLease
     {
         try
         {
-            var line = Task.Run(Console.ReadLine).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult()?.Split(' ');
+            var line = Task.Run(ReadControlLine).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult()?.Split(' ');
             if (line is not [var raw,var pid,var created,var gate] || !long.TryParse(raw,out long value) || value<=0 ||
                 !int.TryParse(pid,out int id) || !long.TryParse(created,out long born) ||
-                !long.TryParse(gate,out long gateValue) || gateValue<=0) return 2;
+                !long.TryParse(gate,out long gateValue) || gateValue<=0 || gateValue==value) return 2;
             using var liveGate=new SafeFileHandle(new IntPtr(gateValue),true);
-            using var handle=new SafeProcessHandle(new IntPtr(value),false);
+            using var handle=new SafeProcessHandle(new IntPtr(value),true);
             var choice=Read(handle);
             if (choice==null || choice.Id!=id || !SameUser(handle) || choice.Born!=born ||
-                !Allowed(Path.GetFileNameWithoutExtension(choice.Image))) return 2;
-            if (!TrustedImage(choice.Image) || !Background(choice) || GetPriorityClass(handle)!=Normal) return 2;
-            // A game may have ended while Windows was validating the signed image. Do not apply a queued
-            // request after the UI has already stopped or after this particular consent was cancelled.
-            Console.WriteLine("ready"); Console.Out.Flush();
-            if (Task.Run(Console.ReadLine).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult()!="apply" ||
-                WaitForSingleObject(handle,0)!=258 || !Background(choice) || GetPriorityClass(handle)!=Normal ||
-                !SetPriorityClass(handle,Lower)) return 2;
-            var seen=new PriorityRestoreEvidence();
-            bool ObserveHeldClass()
-            {
-                var live=WaitForSingleObject(handle,0);
-                return seen.Sample(live,live==258 ? GetPriorityClass(handle) : 0);
-            }
-            int result=4;
-            try
-            {
-                if (ObserveHeldClass())
-                {
-                    Console.WriteLine("active"); Console.Out.Flush();
-                    var stop=Task.Run(Console.ReadLine);
-                    var clock=Stopwatch.StartNew();
-                    while (clock.Elapsed<TimeSpan.FromMinutes(30) && !stop.Wait(500))
-                        if (!ObserveHeldClass() || !Background(choice)) break;
-                }
-            }
-            finally
-            {
-                // A failed read is not an external edit or permission to write. A prior
-                // observed independent edit remains terminal even if the class later matches again.
-                if (!ObserveHeldClass()) result=seen.Outcome;
-                else if (SetPriorityClass(handle,Normal) && GetPriorityClass(handle)==Normal) result=0;
-            }
-            return result;
+                !Allowed(Path.GetFileNameWithoutExtension(choice.Image)) || !TrustedImage(choice.Image)) return 2;
+            return AdjustAndRestore(handle,()=>Background(choice),TimeSpan.FromMinutes(30));
         }
         catch { return 4; }
     }
+
+    private static string? ReadControlLine() => PriorityLeaseControl.ReadBoundedLine(Console.In);
+
+    private static void Emit(string value) { Console.WriteLine(value); Console.Out.Flush(); }
+
+    // Mutation only through a held kernel handle after the caller has verified its policy.
+    // The test entry point below can only supply the fixture's *own* current-process handle.
+    private static int AdjustAndRestore(SafeProcessHandle handle, Func<bool> eligible, TimeSpan maximum)
+    {
+        if (!eligible() || GetPriorityClass(handle)!=Normal) return 2;
+        Emit("ready");
+        // A game may have ended while Windows was validating the signed image. Do not apply a queued
+        // request after the UI has already stopped or after this particular consent was cancelled.
+        if (Task.Run(ReadControlLine).WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult()!="apply" ||
+            WaitForSingleObject(handle,0)!=258 || !eligible() || GetPriorityClass(handle)!=Normal) return 2;
+        var seen=new PriorityRestoreEvidence();
+        bool ObserveHeldClass()
+        {
+            var live=WaitForSingleObject(handle,0);
+            return seen.Sample(live,live==258 ? GetPriorityClass(handle) : 0);
+        }
+        int result=4;
+        if (!SetPriorityClass(handle,Lower)) return 2;
+        try
+        {
+            if (ObserveHeldClass())
+            {
+                Emit("active");
+                var stop=Task.Run(ReadControlLine);
+                var clock=Stopwatch.StartNew();
+                while (clock.Elapsed<maximum && !stop.Wait(500))
+                    if (!ObserveHeldClass() || !eligible()) break;
+            }
+        }
+        finally
+        {
+            // A failed read is not an external edit or permission to write. A prior
+            // observed independent edit remains terminal even if the class later matches again.
+            if (!ObserveHeldClass()) result=seen.Outcome;
+            else if (SetPriorityClass(handle,Normal) && GetPriorityClass(handle)==Normal) result=0;
+        }
+        return result;
+    }
+
 }
 
 public partial class MainWindow
@@ -283,9 +304,10 @@ public partial class MainWindow
     private readonly Button leaseButton = new() { Content="Снизить приоритет выбранного", IsEnabled=false };
     private readonly TextBlock leaseStatus = new() { TextWrapping=TextWrapping.Wrap, Margin=new(0,5,0,6) };
     private readonly StackPanel leaseRows = new();
-    private sealed class RunningPriority(PriorityTicket ticket)
+    private sealed class RunningPriority(PriorityTicket ticket, string image)
     {
         internal readonly PriorityTicket Ticket = ticket;
+        internal readonly string Image = image;
         internal Process? Guard;
         internal bool Ending;
     }
@@ -301,7 +323,7 @@ public partial class MainWindow
     {
         var card = new StackPanel();
         card.Children.Add(new TextBlock { Text="Фоновые приложения",FontSize=17,FontWeight=FontWeights.SemiBold });
-        card.Children.Add(new TextBlock { Text="В игровом режиме можно по одному выбрать до четырёх фоновых процессов. Будет снижен только выбранный PID: обычный → ниже обычного. Не выбирай приложение во время звонка, воспроизведения или важной загрузки.",TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,8) });
+        card.Children.Add(new TextBlock { Text="В игровом режиме можно по одному выбрать до четырёх фоновых процессов из поддерживаемых установок Program Files. Только выбранный PID: обычный → ниже обычного. Не выбирай приложение во время звонка, воспроизведения или важной загрузки.",TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,8) });
         var row=new WrapPanel();
         var find=new Button { Content="Найти процессы", Margin=new(6,0,6,0), IsEnabled=!safeMode&&!readOnly };
         row.Children.Add(backgroundChoice);row.Children.Add(find);row.Children.Add(leaseButton);
@@ -316,7 +338,9 @@ public partial class MainWindow
                 using (p)
                 try
                 {
-                    if (backgroundChoice.Items.Count<256 && ProcessLease.Allowed(p.ProcessName) && ProcessLease.Inspect(p.Id) is {} choice)
+                    if (backgroundChoice.Items.Count<256 && ProcessLease.Allowed(p.ProcessName) &&
+                        ProcessLease.Inspect(p.Id) is {} choice && ProcessLease.SupportedInstallation(choice.Image) &&
+                        !gameLibrary.ContainsExecutable(choice.Image))
                         backgroundChoice.Items.Add(choice);
                 }
                 catch (Exception ex) when (LeaseError(ex)) { }
@@ -351,7 +375,7 @@ public partial class MainWindow
             // Commit intent before starting a guard that can mutate Windows. Fail closed if storage is unavailable.
             intent=LeaseLedger.Acquire(choice.Id,choice.Born,Path.GetFileNameWithoutExtension(choice.Image).ToLowerInvariant());
             var ticket=intent.Ticket;
-            item=new(ticket); priorityGuards.Add(ticket.Operation,item);
+            item=new(ticket,choice.Image); priorityGuards.Add(ticket.Operation,item);
             using var guard=ProcessLease.Start(choice,intent.Gate.SafeFileHandle);
             item.Guard=guard; RenderLeaseRows(); SyncLease();
             try
@@ -438,6 +462,13 @@ public partial class MainWindow
     private void SyncLease()
     {
         UpdateAlternateGameControls();
+        bool updated=false;
+        foreach (var item in priorityGuards.Values)
+        {
+            if (item.Ending || !gameLibrary.ContainsExecutable(item.Image)) continue;
+            RequestEnd(item); updated=true;
+        }
+        if (updated) RenderLeaseRows();
         backgroundChoice.IsEnabled=!safeMode&&!readOnly;
         leaseButton.IsEnabled=backgroundChoice.SelectedItem is ProcessLease.Choice choice && MayStart(choice);
     }

@@ -341,6 +341,7 @@ public partial class MainWindow
         bool saved = SaveGameLibrary(next);
         if (saved && gameHistoryOutbox.NeedsFlush) FlushCompletedGameHistory();
         SyncGameBoost(select);
+        if (saved) SyncLease(); // An executable added to a game profile must never keep a background lease.
         if (!saved) GameDetectionStatus.Text = "Не удалось сохранить игровые профили.";
         if (ArmedGames.Length != 0) ProbeSelectedGame();
     }

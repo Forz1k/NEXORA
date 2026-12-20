@@ -23,6 +23,9 @@ public partial class App : Application
         base.OnStartup(e);
         if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
         if (e.Args is ["--priority-guard"]) { Stop(ProcessLease.Guard()); return; }
+        if (e.Args is ["--qa-priority-owned"]) { Stop(ProcessLease.CheckOwnedPriorityLifecycle()); return; }
+        if (e.Args is ["--qa-priority-fixture"] or ["--qa-priority-fixture-expiry"])
+        { Stop(ProcessLease.RunPriorityFixture(e.Args[0]=="--qa-priority-fixture-expiry")); return; }
         bool smoke = e.Args.Contains("--smoke-test");
         bool initialSecondaryQa = e.Args.Contains("--qa-widgets-secondary");
         bool restartQa = e.Args.Contains("--qa-widgets-secondary-reopen");

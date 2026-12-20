@@ -331,6 +331,20 @@ try {
         }
 
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+            $priorityLog = Join-Path $logs 'process-priority-v15-owned.txt'
+            $owned = Start-Process -FilePath $exe -ArgumentList '--qa-priority-owned' -PassThru -RedirectStandardOutput $priorityLog
+            try {
+                if (!$owned.WaitForExit(80000)) { $owned.Kill($true); throw 'Owned priority fixture timed out.' }
+                $priorityProof = Get-Content -LiteralPath $priorityLog
+                foreach ($case in @('explicit_stop','controller_eof','expiry','external_edit','cancel_before_apply','invalid_command')) {
+                    if ($owned.ExitCode -ne 0 -or "gaming_priority_owned_${case}_pass" -cnotin $priorityProof) {
+                        throw "Owned Windows priority fixture did not verify ${case}; see the exact-build diagnostic."
+                    }
+                }
+                if ('gaming_priority_owned_fixture_verified' -cnotin $priorityProof) {
+                    throw 'Owned Windows priority fixture has no completion receipt.'
+                }
+            } finally { $owned.Dispose() }
             $sign = Start-Process -FilePath $exe -ArgumentList '--qa-game-signatures' -PassThru -RedirectStandardOutput (Join-Path $logs 'process-signatures-v9-apps.txt')
             try {
                 if (!$sign.WaitForExit(20000)) { $sign.Kill($true); throw 'Read-only signer probe timed out.' }
