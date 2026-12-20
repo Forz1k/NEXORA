@@ -72,6 +72,30 @@ internal static class NamedRuntimePilot
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DetachedStartup
+    {
+        public uint Size;
+        public IntPtr Reserved, Desktop, Title;
+        public uint X, Y, XSize, YSize, XCount, YCount, Fill, Flags;
+        public ushort Show, ReservedCount;
+        public IntPtr ReservedBytes, StandardInput, StandardOutput, StandardError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DetachedProcess
+    {
+        public IntPtr Process, Thread;
+        public uint ProcessId, ThreadId;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateProcessW(string application, StringBuilder command, IntPtr processSecurity,
+        IntPtr threadSecurity, [MarshalAs(UnmanagedType.Bool)] bool inheritHandles, uint flags, IntPtr environment,
+        string directory, ref DetachedStartup startup, out DetachedProcess result);
+
     private sealed class VerifiedHost : IDisposable
     {
         private readonly Stack<SafeFileHandle> dirs = new();
@@ -132,13 +156,29 @@ internal static class NamedRuntimePilot
             foreach (var dir in dirs) dir.Dispose();
         }
 
-        internal Process Start(string ticket) => Process.Start(new ProcessStartInfo {
-            FileName = PathName, UseShellExecute = false, CreateNoWindow = true,
-            // A detached read-only pipe Host must not retain the launching WPF process's
-            // stdout/stderr handles. Give it its own standard pipes; named mode has no stdio protocol.
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(PathName)!, ArgumentList = { "--local-runtime-v13", ticket }
-        }) ?? throw new InvalidOperationException("The exact packaged Host could not start.");
+        internal Process Start(string ticket)
+        {
+            if (!ValidTicket(ticket)) throw new ArgumentException("Unsupported Runtime channel key.");
+            // x64-only IsPackaged, exact Win32 layouts. Starting a detached read-only
+            // named Host must not copy any redirected handles owned by the exiting WPF
+            // process. Unlike .NET 10 Process.Start, this launch forbids handle inheritance.
+            if (Marshal.SizeOf<DetachedStartup>() != 104 || Marshal.SizeOf<DetachedProcess>() != 24)
+                throw new InvalidDataException("Unexpected named Runtime launch layout.");
+            var startup = new DetachedStartup { Size = 104u };
+            var command = new StringBuilder($"\"{PathName}\" --local-runtime-v13 {ticket}");
+            if (!CreateProcessW(PathName, command, IntPtr.Zero, IntPtr.Zero, false,
+                    0x08000000, IntPtr.Zero, Path.GetDirectoryName(PathName)!, ref startup, out var created))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+
+            using var original = new SafeProcessHandle(created.Process, ownsHandle: true);
+            using var initialThread = new SafeFileHandle(created.Thread, ownsHandle: true);
+            // Keeping the original process object pinned prevents reuse of its numeric PID
+            // as the managed handle to the same object is acquired.
+            var child = Process.GetProcessById(checked((int)created.ProcessId));
+            try { _ = child.SafeHandle; return child; }
+            catch { child.Dispose(); throw; }
+        }
+
     }
 
     private static bool ValidTicket(string ticket) => ticket.Length == 32 &&
