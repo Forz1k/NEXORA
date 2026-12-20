@@ -43,8 +43,68 @@ internal static class ProcessLease
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
 
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    private struct FileTrust
+    {
+        public uint Size;
+        public string Path;
+        public IntPtr Handle, Subject;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TrustData
+    {
+        public uint Size;
+        public IntPtr Policy, Client;
+        public uint Ui, Revocation, Union;
+        public IntPtr File;
+        public uint Action;
+        public IntPtr State, Url;
+        public uint Flags, Context;
+        public IntPtr Settings;
+    }
+    [DllImport("wintrust.dll", ExactSpelling=true)]
+    private static extern int WinVerifyTrust(IntPtr window, in Guid action, ref TrustData data);
+
+    private static bool TrustedImage(string path)
+    {
+        // Only machine-wide installations, offline Authenticode validation, no user-writable apphosts.
+        var expected = Path.GetFileName(path).ToLowerInvariant() switch
+        {
+            "chrome.exe" => @"Google\Chrome\Application\chrome.exe",
+            "msedge.exe" => @"Microsoft\Edge\Application\msedge.exe",
+            "firefox.exe" => @"Mozilla Firefox\firefox.exe",
+            "brave.exe" => @"BraveSoftware\Brave-Browser\Application\brave.exe",
+            "code.exe" => @"Microsoft VS Code\Code.exe",
+            "onedrive.exe" => @"Microsoft OneDrive\OneDrive.exe",
+            _ => null
+        };
+        if (expected==null) return false;
+        bool Match(Environment.SpecialFolder folder) =>
+            string.Equals(Path.Combine(Environment.GetFolderPath(folder),expected),path,StringComparison.OrdinalIgnoreCase);
+        if (!Match(Environment.SpecialFolder.ProgramFiles) && !Match(Environment.SpecialFolder.ProgramFilesX86)) return false;
+        using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        var file=new FileTrust { Size=(uint)Marshal.SizeOf<FileTrust>(),Path=path,Handle=stream.SafeFileHandle.DangerousGetHandle() };
+        var ptr=Marshal.AllocHGlobal((int)file.Size);
+        try
+        {
+            Marshal.StructureToPtr(file,ptr,false);
+            var data=new TrustData { Size=(uint)Marshal.SizeOf<TrustData>(),Ui=2,Union=1,File=ptr,Flags=0x1000 };
+            return WinVerifyTrust(new IntPtr(-1),new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE"),ref data)==0;
+        }
+        finally { Marshal.DestroyStructure<FileTrust>(ptr); Marshal.FreeHGlobal(ptr); }
+    }
+
+    internal static bool ForegroundUnavailable() => GetForegroundWindow()==IntPtr.Zero;
+
+    private static bool Background(int id)
+    {
+        var hwnd=GetForegroundWindow();
+        return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out uint pid)!=0 &&
+            pid!=0 && pid!=id && GetForegroundWindow()==hwnd;
+    }
+
     internal static bool Allowed(string name) => name.ToLowerInvariant() is
-        "code" or "spotify" or "onedrive" or "dropbox" or "chrome" or "msedge" or "firefox" or "opera" or "brave";
+        "code" or "onedrive" or "chrome" or "msedge" or "firefox" or "brave";
 
     internal static Choice? Inspect(int id)
     {
@@ -65,7 +125,7 @@ internal static class ProcessLease
     internal static Process Start(Choice choice)
     {
         using var handle = OpenProcess(0x101200,false,choice.Id);
-        if (Read(handle)!=choice || !SameUser(handle) || GetPriorityClass(handle)!=Normal ||
+        if (!Background(choice.Id) || !TrustedImage(choice.Image) || Read(handle)!=choice || !SameUser(handle) || GetPriorityClass(handle)!=Normal ||
             !Allowed(Path.GetFileNameWithoutExtension(choice.Image))) throw new InvalidOperationException();
         using var target = Process.GetProcessById(choice.Id);
         using var self = Process.GetCurrentProcess();
@@ -97,8 +157,7 @@ internal static class ProcessLease
             var choice=Read(handle);
             if (choice==null || choice.Id!=id || !SameUser(handle) || choice.Born!=born ||
                 !Allowed(Path.GetFileNameWithoutExtension(choice.Image))) return 2;
-            GetWindowThreadProcessId(GetForegroundWindow(),out var foreground);
-            if (foreground==id || GetPriorityClass(handle)!=Normal || !SetPriorityClass(handle,Lower)) return 2;
+            if (!TrustedImage(choice.Image) || !Background(id) || GetPriorityClass(handle)!=Normal || !SetPriorityClass(handle,Lower)) return 2;
             int result=4;
             try
             {
@@ -110,8 +169,7 @@ internal static class ProcessLease
                     var clock=Stopwatch.StartNew();
                     while (clock.Elapsed<TimeSpan.FromMinutes(30) && !stop.Wait(500))
                     {
-                        GetWindowThreadProcessId(GetForegroundWindow(),out foreground);
-                        if (foreground==id || WaitForSingleObject(handle,0)!=258 || GetPriorityClass(handle)!=Lower) break;
+                        if (!Background(id) || WaitForSingleObject(handle,0)!=258 || GetPriorityClass(handle)!=Lower) break;
                     }
                 }
             }
@@ -167,6 +225,11 @@ public partial class MainWindow
         };
         leaseButton.Click+=async (_,_)=>{
             if (priorityGuard!=null) { EndLease(); return; }
+            if (ProcessLease.ForegroundUnavailable())
+            {
+                leaseStatus.Text="Не удалось проверить активное окно. Приоритет не изменён.";
+                return;
+            }
             if (!gaming||safeMode||readOnly||backgroundChoice.SelectedItem is not ProcessLease.Choice choice ||
                 System.Linq.Enumerable.Any(gameLibrary.Games,g=>string.Equals(g.Executable,choice.Image,StringComparison.OrdinalIgnoreCase))) return;
             try
@@ -192,7 +255,7 @@ public partial class MainWindow
                 log.Write("gaming_priority_end_"+guard.ExitCode);
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or TimeoutException or ArgumentException or System.Security.SecurityException or UnauthorizedAccessException)
-            { leaseStatus.Text="Нет подтверждения. Проверь приоритет вручную."; log.Write("gaming_priority_unknown"); }
+            { leaseStatus.Text="Проверь системную установку, подпись, фокус и приоритет приложения."; log.Write("gaming_priority_unknown"); }
             finally { priorityGuard=null; SyncLease(); }
         };
         Closed+=(_,_)=>EndLease();

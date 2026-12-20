@@ -26,6 +26,22 @@ internal sealed partial class FrameReader : IDisposable
         }
     }
 
+    private static readonly System.Threading.Timer idleTrim = new(_ => TrimIdleDevices());
+    internal static void ScheduleTrim()
+    {
+        lock (Gate) if (!closing) idleTrim.Change(3000, System.Threading.Timeout.Infinite);
+    }
+
+    private static void TrimIdleDevices()
+    {
+        lock (Gate)
+        {
+            if (active != 0) return;
+            Release(ref commonContext); Release(ref commonDevice);
+            Release(ref commonLegacy); Release(ref commonApi);
+        }
+    }
+
     internal static void Shutdown()
     {
         lock (Gate) { closing = true; ShutdownIfIdle(); }
@@ -118,6 +134,7 @@ internal sealed partial class FrameReader : IDisposable
             {
                 if (closing) throw new OperationCanceledException();
                 if (!initialized) { Check(MFStartup(0x20070, 1)); initialized = true; }
+                idleTrim.Change(System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
                 active++;
                 registered = true;
             }
