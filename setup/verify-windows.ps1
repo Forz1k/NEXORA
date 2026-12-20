@@ -43,26 +43,13 @@ Start-Transcript -LiteralPath (Join-Path $logs 'verify.log') | Out-Null
 Push-Location $root
 try {
     $project = 'src/Nexora.App/Nexora.App.csproj'
-    $checkedOutCommit = (git rev-parse HEAD | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $checkedOutCommit -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the tested commit.' }
-    $checkedOutTree = (git rev-parse 'HEAD^{tree}' | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $checkedOutTree -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the tested tree.' }
-    $sourceHead = $checkedOutCommit
-    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
-        $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
-        $sourceHead = $event.pull_request.head.sha
-        if ($sourceHead -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the source commit from the PR event.' }
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        & (Join-Path $PSScriptRoot 'Test-NexoraSourceIdentity.ps1')
     }
-    [ordered]@{
-        schemaVersion = 1
-        sourceCommit = $sourceHead
-        testedCommit = $checkedOutCommit
-        testedTree = $checkedOutTree
-        # The shallow PR merge checkout need not contain the source tree. QA compares against the exact source SHA separately.
-        sourceTreeVerifiedByCheckout = ($sourceHead -ceq $checkedOutCommit)
-        environment = if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { 'github-hosted-windows' } else { 'local-windows' }
-        physicalAcceptance = $false
-    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logs 'source-identity.json') -Encoding utf8
+    $sourceIdentity = & (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root
+    $checkedOutCommit = $sourceIdentity.testedCommit
+    $sourceHead = $sourceIdentity.sourceCommit
+    $sourceIdentity | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $logs 'source-identity.json') -Encoding utf8
     $testProject = 'tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj'
     $version = (dotnet msbuild $project -nologo -getProperty:Version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') {

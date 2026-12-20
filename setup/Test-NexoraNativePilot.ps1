@@ -27,14 +27,13 @@ function Run([string]$Command, [string[]]$Arguments) {
         if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE" }
     } finally { $ErrorActionPreference = $old }
 }
-# GitHub can test a temporary PR merge. Embed the proposed head only if its tree
-# is the exact tree compiled by this job. Never stamp divergent source as equivalent.
-if ($PackageCommit -cne $SourceCommit) {
-    Run 'git' @('fetch','--no-tags','--depth=1','origin',$PackageCommit)
-    $checkedTree = (git rev-parse "${SourceCommit}^{tree}").Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Unable to identify tested tree.' }
-    $sourceTree = (git rev-parse "${PackageCommit}^{tree}").Trim()
-    if ($LASTEXITCODE -ne 0 -or $sourceTree -cne $checkedTree) { throw 'Cannot package a different source tree.' }
+# Artifact identity is derived from the exact checkout before compiling; never
+# embed the proposed PR head identifier in binaries built from a different tree.
+$identityPath = Join-Path $LogDirectory 'source-identity.json'
+$identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
+if ($identity.sourceCommit -cne $PackageCommit -or $identity.testedCommit -cne $SourceCommit -or
+    $identity.sourceTreeVerifiedByCheckout -ne $true -or $identity.treesEquivalent -ne $true) {
+    throw 'Cannot package a different or unverified source tree.'
 }
 Run 'rustup' @('toolchain','install',$version,'--profile','minimal','--component','rustfmt','--component','clippy')
 Run 'rustc' @("+$version",'-vV')
@@ -44,20 +43,23 @@ Run 'cargo' @("+$version",'test','--manifest-path',"$nativeSource/Cargo.toml",'-
 Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--workspace','--target',$triple)
 $bin = Join-Path $env:CARGO_TARGET_DIR "$triple/release"
 # The portable benchmark requires no separately installed Visual C++ redistributable.
-# Compile only that executable with static CRT; the managed pilot DLL keeps its tested workspace profile.
+# Compile the standalone benchmark and owned-child tool with static CRT. The WPF DLL keeps its tested workspace profile.
 $workspaceTarget = $env:CARGO_TARGET_DIR
 $portable = Join-Path $target 'portable-cargo'
 $env:CARGO_TARGET_DIR = $portable
 $priorRustFlags = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
 try {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
-    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--target',$triple)
+    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--target',$triple)
 } finally {
     $env:CARGO_TARGET_DIR = $workspaceTarget
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorRustFlags
 }
 $portableBench = Join-Path $portable "$triple/release/nexora-bench.exe"
-if (!(Test-Path -LiteralPath $portableBench -PathType Leaf)) { throw 'No standalone Rust bench executable.' }
+$portableHost = Join-Path $portable "$triple/release/nexora-host.exe"
+foreach ($path in @($portableBench, $portableHost)) {
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing portable executable: $path" }
+}
 $dll = Join-Path $bin 'nexora_native_ffi.dll'
 $sum = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
 $app = (Resolve-Path (Join-Path $PSScriptRoot '../src/Nexora.App/Nexora.App.csproj')).Path
@@ -90,11 +92,8 @@ if ($benchReport.outcome -ne 'PASS') { throw 'The verified release validator com
 
 $transfer = Join-Path $LogDirectory 'native-pilot-binaries'
 New-Item -ItemType Directory -Force -Path $transfer | Out-Null
-foreach ($file in @('nexora_native_ffi.dll','nexora-host.exe')) {
-    $item = Join-Path $bin $file
-    if (Test-Path -LiteralPath $item -PathType Leaf) { Copy-Item -LiteralPath $item -Destination $transfer }
-}
-Copy-Item -LiteralPath $portableBench -Destination $transfer
+Copy-Item -LiteralPath @($dll, $portableBench, $portableHost) -Destination $transfer
+Copy-Item -LiteralPath $pilot -Destination (Join-Path $transfer 'managed-wpf-probe') -Recurse
 foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$managedRunner; name='managed-runner'})) {
     $out = Join-Path $transfer $bundle.name
     New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -104,4 +103,39 @@ foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$ma
 [ordered]@{
     schemaVersion = 1; testedCommit = $SourceCommit; compiledCommit = $PackageCommit; rust = $version; target = $triple; abi = '0x00010000'
     test = 'success'; nativeSha256 = $sum; benchCRT = 'static'; ownerHardware = $false
+    hostSha256 = (Get-FileHash -LiteralPath $portableHost -Algorithm SHA256).Hash.ToLowerInvariant()
+    studioSha256 = (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-proof.json') -Encoding utf8
+
+function Get-ProvenanceSha([string]$Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+$builtFiles = @(
+    Get-ChildItem -LiteralPath $transfer -Recurse -File |
+        Sort-Object FullName | ForEach-Object {
+            [ordered]@{
+                path = [IO.Path]::GetRelativePath($transfer, $_.FullName).Replace('\', '/')
+                bytes = $_.Length
+                sha256 = Get-ProvenanceSha $_.FullName
+            }
+        }
+)
+$benchCorpus = Join-Path $nativeSource 'crates/nexora-cleanup/fixtures/diagnostic-parity.tsv'
+[ordered]@{
+    schemaVersion = 1
+    source = $identity
+    dotnetSdk = (& dotnet --version | Out-String).Trim()
+    rustToolchain = $version
+    rustTarget = $triple
+    cargoLockSha256 = Get-ProvenanceSha (Join-Path $nativeSource 'Cargo.lock')
+    rustToolchainTomlSha256 = Get-ProvenanceSha (Join-Path $nativeSource 'rust-toolchain.toml')
+    corpusSha256 = Get-ProvenanceSha $benchCorpus
+    buildConfig = [ordered]@{
+        cargo = 'Release; offline; locked'
+        standalone = 'nexora-bench.exe, nexora-host.exe: +crt-static'
+        wpf = 'Windows x64; Release; framework-dependent; optional build-pinned Rust DLL'
+        managedRunner = 'Release; framework-dependent'
+    }
+    files = $builtFiles
+    physicalAcceptance = $false
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'BUILD_PROVENANCE.json') -Encoding utf8
