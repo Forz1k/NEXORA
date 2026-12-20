@@ -52,3 +52,4 @@ Independent display sessions now have automated checks for isolation and Studio 
 Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
 
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.

@@ -28,7 +28,7 @@ public partial class MainWindow
         public IntPtr Shell;
         public bool Visible, Paused, UserPaused;
         public HwndSource? Host;
-        public MediaElement? Movie;
+        public SilentVideo? Movie;
         public FileStream? VideoFile;
         public DispatcherTimer? Watch, Animation;
         public readonly System.Diagnostics.Stopwatch AnimationTime = new();
@@ -126,10 +126,9 @@ public partial class MainWindow
             if (!CaptureLiveBackdrop(display, session)) return WallpaperStart.Interrupted;
             session.VideoFile = WallpaperProjects.OpenLocalVideo(video.Path);
             var host = CreateLayer(session, layer);
-            var media = session.Movie = new MediaElement
+            var media = session.Movie = new SilentVideo
             {
-                LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
-                Focusable = false, IsHitTestVisible = false, IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
+                Focusable = false, IsHitTestVisible = false, Stretch = fit, SpeedRatio = speed
             };
             host.RootVisual = media;
             bool opened = false;
@@ -160,7 +159,7 @@ public partial class MainWindow
             media.MediaEnded += (_, _) =>
             {
                 if (!wallpaperSessions.IsCurrent(display, session)) return;
-                media.Position = TimeSpan.Zero;
+                media.Stop();
                 if (!session.Paused) media.Play();
             };
             var deadline = Environment.TickCount64 + 15000;
@@ -177,7 +176,7 @@ public partial class MainWindow
                 SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
             };
             session.Watch.Start();
-            media.Source = new Uri(video.Path);
+            media.Open(video.Path);
             media.Play();
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException)

@@ -44,3 +44,4 @@
 Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PNG entries and streamed silent AVC up to 256 MiB / UHD60 (decoder dependent).
 
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.

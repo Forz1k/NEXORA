@@ -24,6 +24,9 @@ public partial class MainWindow
 
     private void OpenPlaylistPanel(object sender, RoutedEventArgs e)
     {
+        PlaylistItems.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Ground");
+        PlaylistItems.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Ink");
+        PlaylistItems.SetResourceReference(System.Windows.Controls.Control.BorderBrushProperty, "Divider");
         if (!playlistLoaded && !safeMode)
         {
             playlistLoaded = true;
