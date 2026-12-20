@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseAppHost>false</UseAppHost>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>Nexora.VideoQa.V2</AssemblyName>
+    <Version>2.0.0</Version>
+    <Nullable>enable</Nullable>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="VideoQa*.cs" />
+    <ProjectReference Include="$(NexoraAppProject)" Condition="'$(NexoraAppProject)' != ''" />
+  </ItemGroup>
+  <Target Name="RequireNexoraProject" BeforeTargets="PrepareForBuild" Condition="'$(NexoraAppProject)' == ''">
+    <Error Text="Set NexoraAppProject to the exact Nexora.App.csproj containing the V7 SilentVideo instrumentation." />
+  </Target>
+</Project>
