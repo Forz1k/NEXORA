@@ -274,7 +274,7 @@ impl StudioPackage {
         })
     }
 
-    pub(super) fn open_studio(&self) -> io::Result<Child> {
+    pub(super) fn open_studio(&self, persistent: bool) -> io::Result<Child> {
         let mut command = Command::new(&self.exe);
         command
             .current_dir(&self.folder)
@@ -294,6 +294,10 @@ impl StudioPackage {
             {
                 command.env_remove(name);
             }
+        }
+        if persistent {
+            // Fixed launch reason, never arguments supplied by the named protocol.
+            command.arg("--runtime-v15-reopened");
         }
         command.spawn()
     }

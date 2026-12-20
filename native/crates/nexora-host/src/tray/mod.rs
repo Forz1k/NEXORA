@@ -9,6 +9,7 @@ use std::mem::size_of;
 use std::process::Child;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -17,6 +18,8 @@ const NOTIFY: u32 = 0x8000 + 37;
 const CLOSE: u32 = 16;
 const OPEN_STUDIO: u32 = 1;
 const EXIT_RUNTIME: u32 = 2;
+const RESTORE_TIMER: usize = 0x4e53;
+const READD_RETRIES_MS: [u32; 3] = [250, 750, 2000];
 
 #[repr(C)]
 struct Class {
@@ -107,6 +110,10 @@ unsafe extern "system" {
     fn SetForegroundWindow(w: Raw) -> i32;
     fn TrackPopupMenuEx(menu: Raw, flags: u32, x: i32, y: i32, w: Raw, params: Raw) -> u32;
     fn LoadIconW(module: Raw, name: *const u16) -> Raw;
+    fn RegisterSuspendResumeNotification(window: Raw, flags: u32) -> Raw;
+    fn UnregisterSuspendResumeNotification(notify: Raw) -> i32;
+    fn SetTimer(window: Raw, id: usize, millis: u32, callback: Raw) -> usize;
+    fn KillTimer(window: Raw, id: usize) -> i32;
 }
 #[link(name = "shell32")]
 unsafe extern "system" {
@@ -115,9 +122,9 @@ unsafe extern "system" {
 
 struct Signal(usize);
 impl Signal {
-    fn new() -> io::Result<Self> {
-        // SAFETY: private manual-reset non-inheritable event, with no supplied ACL path.
-        let handle = unsafe { CreateEventW(null_mut(), 1, 0, null()) };
+    fn new(manual_reset: bool) -> io::Result<Self> {
+        // SAFETY: private non-inheritable event, with no externally supplied name/handle.
+        let handle = unsafe { CreateEventW(null_mut(), i32::from(manual_reset), 0, null()) };
         if handle.is_null() {
             Err(io::Error::last_os_error())
         } else {
@@ -136,13 +143,76 @@ impl Drop for Signal {
     }
 }
 struct Context {
-    stop: Arc<Signal>,
+    signals: Arc<Signals>,
     package: package::StudioPackage,
     child: RefCell<Option<Child>>,
     last_open: Cell<Option<Instant>>,
     explorer: u32,
+    restore_attempt: Cell<usize>,
+    last_resume: Cell<Option<Instant>>,
+    suspended: Cell<bool>,
+    persistent: bool,
+}
+struct Signals {
+    stop: Signal,
+    refresh: Signal,
+    icon_ready: AtomicBool,
+}
+struct PowerRegistration(Raw);
+impl Drop for PowerRegistration {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the successful window-bound registration is owned only by this UI thread.
+            unsafe { UnregisterSuspendResumeNotification(self.0) };
+        }
+    }
 }
 impl Context {
+    fn cancel_restore(&self, window: Raw) {
+        // SAFETY: a private timer of the owned window, safe if it did not exist.
+        unsafe { KillTimer(window, RESTORE_TIMER) };
+    }
+    fn check_icon(&self, window: Raw) {
+        self.cancel_restore(window);
+        if self.suspended.get() {
+            return;
+        }
+        let ready = icon(window, 1) || icon(window, 0);
+        self.signals.icon_ready.store(ready, Ordering::Release);
+        if !ready {
+            let attempt = self.restore_attempt.get();
+            if let Some(&delay) = READD_RETRIES_MS.get(attempt) {
+                self.restore_attempt.set(attempt + 1);
+                // SAFETY: fixed finite UI retry; handlers kill it before acting, and it has no callback.
+                unsafe { SetTimer(window, RESTORE_TIMER, delay, null_mut()) };
+            }
+        }
+    }
+    fn restore(&self, window: Raw) {
+        self.restore_attempt.set(0);
+        self.check_icon(window);
+    }
+    fn suspend(&self, window: Raw) {
+        self.cancel_restore(window);
+        self.last_resume.set(None);
+        self.suspended.set(true);
+        self.signals.icon_ready.store(false, Ordering::Release);
+        self.signals.refresh.set();
+    }
+    fn resume(&self, window: Raw) {
+        let now = Instant::now();
+        if self
+            .last_resume
+            .get()
+            .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(250))
+        {
+            return; // Windows may issue both automatic and user-attended resume notifications.
+        }
+        self.last_resume.set(Some(now));
+        self.suspended.set(false);
+        self.signals.refresh.set();
+        self.restore(window);
+    }
     fn launch(&self) {
         if self
             .last_open
@@ -161,7 +231,7 @@ impl Context {
             }
         }
         self.last_open.set(Some(Instant::now()));
-        if let Ok(child) = self.package.open_studio() {
+        if let Ok(child) = self.package.open_studio(self.persistent) {
             *self.child.borrow_mut() = Some(child);
         }
     }
@@ -188,7 +258,7 @@ fn icon(window: Raw, op: u32) -> bool {
         guid: [0; 16],
         balloon_icon: null_mut(),
     };
-    if op == 0 {
+    if op == 0 || op == 1 {
         // SAFETY: null module and MAKEINTRESOURCE(IDI_APPLICATION) obtain the system-owned icon; not destroyed.
         data.image = unsafe { LoadIconW(null_mut(), 32512usize as *const u16) };
         let label = wide("NEXORA Runtime (Rust, эксперимент)");
@@ -258,21 +328,49 @@ unsafe extern "system" fn window_proc(
                 }
                 Some(0)
             }
+            0x0011 => Some(1), // WM_QUERYENDSESSION: never block Windows logoff/close.
+            0x0016 if left != 0 => {
+                // WM_ENDSESSION, session ending not cancelled.
+                context.signals.stop.set();
+                context.signals.icon_ready.store(false, Ordering::Release);
+                context.cancel_restore(window);
+                icon(window, 2);
+                // SAFETY: only the owned hidden window is destroyed.
+                unsafe { DestroyWindow(window) };
+                Some(0)
+            }
+            0x0218 if left == 4 => {
+                // WM_POWERBROADCAST/PBT_APMSUSPEND.
+                context.suspend(window);
+                Some(1)
+            }
+            0x0218 if matches!(left, 7 | 18) => {
+                // PBT_APMRESUMESUSPEND or PBT_APMRESUMEAUTOMATIC.
+                context.resume(window);
+                Some(1)
+            }
+            0x0113 if left == RESTORE_TIMER => {
+                context.check_icon(window);
+                Some(0)
+            }
             CLOSE => {
-                context.stop.set();
+                context.signals.stop.set();
+                context.signals.icon_ready.store(false, Ordering::Release);
+                context.cancel_restore(window);
                 icon(window, 2);
                 // SAFETY: HWND belongs to this UI thread, not to Explorer or other application.
                 unsafe { DestroyWindow(window) };
                 Some(0)
             }
             2 => {
-                context.stop.set();
+                context.signals.stop.set();
+                context.signals.icon_ready.store(false, Ordering::Release);
                 // SAFETY: exits only this private tray's message loop.
                 unsafe { PostQuitMessage(0) };
                 Some(0)
             }
             m if m == context.explorer && m != 0 => {
-                icon(window, 0);
+                context.restore(window);
                 Some(0)
             }
             _ => None,
@@ -287,23 +385,27 @@ unsafe extern "system" fn window_proc(
 
 pub(crate) struct Control {
     window: usize,
-    signal: Arc<Signal>,
+    signals: Arc<Signals>,
     done: Receiver<()>,
 }
 impl Control {
-    pub(crate) fn launch(pid: u32, identity: &str) -> io::Result<Self> {
+    pub(crate) fn launch(pid: u32, identity: &str, persistent: bool) -> io::Result<Self> {
         let studio = package::StudioPackage::from_parent(pid, identity)?;
         if size_of::<Icon>() != 976 || size_of::<Class>() != 72 || size_of::<Msg>() != 48 {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        let signal = Arc::new(Signal::new()?);
-        let worker = signal.clone();
+        let signals = Arc::new(Signals {
+            stop: Signal::new(true)?,
+            refresh: Signal::new(false)?,
+            icon_ready: AtomicBool::new(false),
+        });
+        let worker = signals.clone();
         let (ready, channel) = mpsc::sync_channel(1);
         let (finished, done) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("nexora-native-tray".into())
             .spawn(move || {
-                run(studio, worker, ready);
+                run(studio, worker, ready, persistent);
                 let _ = finished.send(());
             })?;
         let window = channel
@@ -311,17 +413,20 @@ impl Control {
             .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?;
         Ok(Self {
             window,
-            signal,
+            signals,
             done,
         })
     }
-    pub(crate) fn stop_event(&self) -> usize {
-        self.signal.0
+    pub(crate) fn events(&self) -> (usize, usize) {
+        (self.signals.stop.0, self.signals.refresh.0)
+    }
+    pub(crate) fn icon_ready(&self) -> bool {
+        self.signals.icon_ready.load(Ordering::Acquire)
     }
 }
 impl Drop for Control {
     fn drop(&mut self) {
-        self.signal.set();
+        self.signals.stop.set();
         if self.done.try_recv().is_ok() {
             return;
         }
@@ -338,7 +443,12 @@ impl Drop for Control {
     }
 }
 
-fn run(package: package::StudioPackage, stop: Arc<Signal>, ready: mpsc::SyncSender<usize>) {
+fn run(
+    package: package::StudioPackage,
+    signals: Arc<Signals>,
+    ready: mpsc::SyncSender<usize>,
+    persistent: bool,
+) {
     let name = wide("NEXORA.NativeTray.V14");
     let restart = wide("TaskbarCreated");
     // SAFETY: asking for this module and registering a fixed nul-terminated shell broadcast name.
@@ -384,16 +494,28 @@ fn run(package: package::StudioPackage, stop: Arc<Signal>, ready: mpsc::SyncSend
     if window.is_null() {
         return;
     }
+    // SAFETY: register notifications for this actual top-level HWND. Null is
+    // tolerated because normal WM_POWERBROADCAST can still arrive.
+    let _power = PowerRegistration(unsafe { RegisterSuspendResumeNotification(window, 0) });
     let state = Box::new(Context {
-        stop,
+        signals,
         package,
         child: RefCell::new(None),
         last_open: Cell::new(None),
         explorer,
+        restore_attempt: Cell::new(0),
+        last_resume: Cell::new(None),
+        suspended: Cell::new(false),
+        persistent,
     });
     // SAFETY: keep this Box at stable address until HWND is fully destroyed.
     unsafe { SetWindowLongPtrW(window, -21, (&*state as *const Context).addr() as isize) };
-    if !icon(window, 0) || ready.send(window.addr()).is_err() {
+    let registered = icon(window, 0);
+    state
+        .signals
+        .icon_ready
+        .store(registered, Ordering::Release);
+    if !registered || ready.send(window.addr()).is_err() {
         icon(window, 2);
         // SAFETY: this is the owned window and state is still live.
         unsafe { DestroyWindow(window) };
@@ -421,7 +543,7 @@ fn run(package: package::StudioPackage, stop: Arc<Signal>, ready: mpsc::SyncSend
             DestroyWindow(window);
         }
     }
-    state.stop.set();
+    state.signals.stop.set();
 }
 
 #[cfg(test)]

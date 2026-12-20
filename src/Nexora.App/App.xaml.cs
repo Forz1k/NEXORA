@@ -38,6 +38,11 @@ public partial class App : Application
             _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaV14HeadlessPhase(e.Args));
             return;
         }
+        if (e.Args is ["--qa-native-v15-session-tray"])
+        {
+            _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV15SessionTray);
+            return;
+        }
         if (e.Args is ["--qa-native-v14-tray"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV14NativeTray);
@@ -45,6 +50,9 @@ public partial class App : Application
         }
         if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
         if (e.Args is ["--priority-guard"]) { Stop(ProcessLease.Guard()); return; }
+        if (e.Args is ["--qa-priority-owned"]) { Stop(ProcessLease.CheckOwnedPriorityLifecycle()); return; }
+        if (e.Args is ["--qa-priority-fixture"] or ["--qa-priority-fixture-expiry"])
+        { Stop(ProcessLease.RunPriorityFixture(e.Args[0]=="--qa-priority-fixture-expiry")); return; }
         bool smoke = e.Args.Contains("--smoke-test");
         bool initialSecondaryQa = e.Args.Contains("--qa-widgets-secondary");
         bool restartQa = e.Args.Contains("--qa-widgets-secondary-reopen");
@@ -232,6 +240,8 @@ public partial class App : Application
                 catch (Exception ex) { log.Write("tray_unavailable_" + ex.GetType().Name); }
                 window.TrayAvailable = tray is not null;
             }
+            if (e.Args is ["--runtime-v15-reopened"])
+                _ = window.AdoptExistingTrayAfterExplicitReopen();
             if (smoke || !e.Args.Contains("--tray") || tray is null) window.Show();
         }
         catch (Exception ex)

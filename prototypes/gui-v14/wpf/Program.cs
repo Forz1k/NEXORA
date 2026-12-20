@@ -53,7 +53,18 @@ public static class Program
             nav.Items.Add(tab);
         }
         window.Content = nav;
-        if (args.Length != 0)
+        if (args.Length == 0)
+        {
+            bool reported = false;
+            window.ContentRendered += (_, _) =>
+            {
+                if (reported || nav.Items.Count != expected.Length || !nav.IsVisible) return;
+                reported = true;
+                Console.WriteLine("NEXORA_GUI_READY v15 wpf");
+                Console.Out.Flush();
+            };
+        }
+        else
         {
             window.ContentRendered += (_, _) =>
             {

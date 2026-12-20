@@ -95,3 +95,34 @@ managed routines in a .NET Release build, not guessed identities or a new format
 These functions do not open files, make deletion or trust decisions, replace any managed
 application paths, or change the V10 FFI validator IDs. The full MP4 gate is currently managed;
 a superficial signature probe would not be a faithful port.
+
+## V15 Windows fixture executor
+
+Restricted to the Windows unit-test harness, independent of the product DLL,
+Runtime, scanner observations, and managed removal path. The unit test creates
+a new directory below a checked fixed NTFS temporary directory, pins the
+ancestors, and creates three fixed synthetic files with Win32 CREATE_NEW. Each
+new leaf handle must match its exact canonical path and the pinned NTFS volume
+before any writing or teardown disposition is armed. If unverified, close it
+without writing or requesting disposition. All deletion-capable handles belong
+to those original generated files. Neither the unit test nor a fixture plan
+accepts a path argument, external handle, IPC request, or scanner result. The
+enclosing disposable stand may collect the test directory; the executor has no
+directory-deletion operation.
+
+An approved, consumed plan carries its fixture's identity, the chosen modes,
+file identities, timestamps, and exact bounded snapshots. It rejects a
+different fixture, refuses altered contents, non-ordinary files, multiple
+links/streams, unsafe paths and unverified metadata. Cancellation is checked
+before each item and immediately before submitting its operation. Windows
+FILE_DISPOSITION_INFO is set on the original owned handle, then its actual
+close and absence are checked before counting the bytes. A disposition alone
+does not count as a verified result or space recovered. An unexpected error
+cannot redirect the operation to another path. Teardown can close or remove
+only the originally created test-file handles; preserved items are asserted
+unchanged before teardown.
+
+Windows CI can run the exact constrained test filter
+windows::fixture_executor::tests:: with --test-threads=1. MSVC compilation from
+Linux is not execution evidence. Managed cleaning is unchanged and no Rust
+wallpaper preview, browser/user data, or system cleanup is authorized.

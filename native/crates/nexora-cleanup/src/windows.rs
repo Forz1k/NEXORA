@@ -7,6 +7,8 @@ use std::path::Path;
 use std::ptr;
 
 mod cursor;
+#[cfg(test)]
+mod fixture_executor;
 pub(super) use cursor::Cursor;
 
 const MAX_DOS_UNITS: usize = 4096;

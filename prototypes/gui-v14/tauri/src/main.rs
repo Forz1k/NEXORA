@@ -13,6 +13,15 @@ fn snapshot(state: tauri::State<'_, Proof>) -> Result<serde_json::Value, String>
 }
 
 #[tauri::command]
+fn report_gui_ready(window: tauri::WebviewWindow, state: tauri::State<'_, Proof>) -> Result<(), &'static str> {
+    if state.mode || window.label() != "main" || state.finished.swap(true, Ordering::SeqCst) {
+        return Err("unexpected research readiness");
+    }
+    println!("NEXORA_GUI_READY v15 tauri");
+    Ok(())
+}
+
+#[tauri::command]
 fn complete_research(
     app: tauri::AppHandle, window: tauri::WebviewWindow, state: tauri::State<'_, Proof>,
     visited: Vec<String>,
@@ -51,7 +60,7 @@ fn main() {
     let Some(directory) = unique_data_directory() else { std::process::exit(2) };
     tauri::Builder::default()
         .manage(Proof{mode:qa,finished:AtomicBool::new(false)})
-        .invoke_handler(tauri::generate_handler![snapshot, complete_research])
+        .invoke_handler(tauri::generate_handler![snapshot, complete_research, report_gui_ready])
         .setup(move |app| {
             let _window = WebviewWindowBuilder::new(app,"main",WebviewUrl::App("index.html".into()))
                 .title("NEXORA GUI Research • Tauri v2")

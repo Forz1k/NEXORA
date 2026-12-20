@@ -35,6 +35,9 @@ $inboxPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/po
 Run $inboxPowerShell @('-NoLogo','-NoProfile','-NonInteractive','-File',
     (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-Integrity.ps1'),
     '-ScratchParent',$target)
+Run $inboxPowerShell @('-NoLogo','-NoProfile','-NonInteractive','-File',
+    (Join-Path $PSScriptRoot 'physical-v15/tests/Package-Integrity.ps1'),
+    '-ScratchParent',$target)
 $physicalTokens = $null
 $physicalErrors = $null
 [System.Management.Automation.Language.Parser]::ParseFile(
@@ -98,6 +101,18 @@ try {
     Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--package','nexora-native-ffi','--target',$triple)
     Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked',
         '--package','nexora-telemetry','--example','snapshot_series','--example','gpu_snapshot','--target',$triple)
+    # Cargo identifies the exact stand-alone test executable; no wildcard picks
+    # a stale build. The production cdylib never includes the executor.
+    $cargoEvents = @(& cargo "+$version" test --manifest-path "$nativeSource/Cargo.toml" --no-run --release --offline --locked --package nexora-cleanup --lib --target $triple --message-format json)
+    if ($LASTEXITCODE -ne 0) { throw 'Portable owned cleanup fixture did not build.' }
+    $ownedTestBins = @($cargoEvents | ConvertFrom-Json | Where-Object {
+        $_.reason -ceq 'compiler-artifact' -and $_.target.name -ceq 'nexora_cleanup' -and $_.profile.test -eq $true -and $_.executable
+    } | ForEach-Object executable)
+    if ($ownedTestBins.Count -ne 1 -or !(Test-Path -LiteralPath $ownedTestBins[0] -PathType Leaf)) {
+        throw 'Expected exactly one verified portable cleanup QA binary.'
+    }
+    $portableCleanup = Join-Path $target 'nexora-cleanup-owned-qa.exe'
+    Copy-Item -LiteralPath $ownedTestBins[0] -Destination $portableCleanup
 } finally {
     $env:CARGO_TARGET_DIR = $workspaceTarget
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorRustFlags
@@ -111,6 +126,16 @@ foreach ($path in @($portableBench, $portableHost, $portableSeries, $portableGpu
 }
 # Execute the exact static executable copies that a standalone Runner will ship.
 . (Join-Path $PSScriptRoot 'native-pilot-bench/Invoke-NexoraQaChild.ps1')
+$clean = Invoke-NexoraQaChild -File $portableCleanup -Arguments @('windows::fixture_executor::tests::','--test-threads=1') -TimeoutMilliseconds 20000
+$clean.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-cleanup-owned-v15.log') -Encoding utf8
+$clean.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-cleanup-owned-v15.stderr.txt') -Encoding utf8
+if ($clean.status -cne 'EXITED' -or $clean.exitCode -ne 0 -or $clean.stderr.Trim() -or
+    $clean.stdout -cnotmatch 'test result: ok\. 4 passed; 0 failed' -or
+    $clean.stdout -cnotmatch 'only_approved_owned_entry_removed_and_others_byte_exact \.\.\. ok' -or
+    $clean.stdout -cnotmatch 'changed_owned_payload_is_preserved_and_other_selection_proceeds \.\.\. ok') {
+    throw 'The packaged Windows cleanup fixture did not prove real isolated execution.'
+}
+
 . (Join-Path $PSScriptRoot 'interactive-video-qa-v2/Test-NexoraQaHost.ps1')
 $hostRead = Invoke-NexoraQaHost -File $portableHost
 if ($hostRead.workingSetBytes -le 0 -or $hostRead.privateBytes -le 0) {
@@ -158,11 +183,26 @@ Run 'dotnet' @('publish',$app,'-c','Release','--self-contained','false','-r','wi
 $installedDll = Join-Path $pilot 'native-pilot/nexora_native_ffi.dll'
 if ((Get-FileHash -LiteralPath $installedDll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sum) { throw 'The optional managed pilot did not embed the tested Rust DLL.' }
 $exe = Join-Path $pilot 'Nexora.exe'
-$child = Start-Process -FilePath $exe -ArgumentList '--qa-native-v10' -PassThru -RedirectStandardOutput (Join-Path $LogDirectory 'native-pilot-stdout.log') -RedirectStandardError (Join-Path $LogDirectory 'native-pilot-stderr.log')
+$priorScanBench = $env:NEXORA_V15_SCAN_BENCH
 try {
-    if (!$child.WaitForExit(30000)) { $child.Kill($true); throw 'Native pilot exceeded its bounded smoke window.' }
+    $env:NEXORA_V15_SCAN_BENCH = 'hosted'
+    $child = Start-Process -FilePath $exe -ArgumentList '--qa-native-v10' -PassThru -RedirectStandardOutput (Join-Path $LogDirectory 'native-pilot-stdout.log') -RedirectStandardError (Join-Path $LogDirectory 'native-pilot-stderr.log')
+} finally { $env:NEXORA_V15_SCAN_BENCH = $priorScanBench }
+try {
+    if (!$child.WaitForExit(60000)) { $child.Kill($true); throw 'Native pilot exceeded its bounded smoke window.' }
     if ($child.ExitCode -ne 0) { throw "Managed-to-native Windows probe failed: $($child.ExitCode)" }
 } finally { $child.Dispose() }
+$scanMarker = 'NEXORA_V15_SCAN_BENCH '
+$scanLine = @(Get-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-stdout.log') |
+    Where-Object { $_.StartsWith($scanMarker,[StringComparison]::Ordinal) })
+if ($scanLine.Count -ne 1) { throw 'Real product scanner plans did not emit unique evidence.' }
+$record = $scanLine[0].Substring($scanMarker.Length) | ConvertFrom-Json
+if ($record.schema -cne 'nexora.scanner-product-path.v15' -or $record.outcome -cne 'PASS' -or
+    $record.physicalAcceptance -ne $false -or $record.evidence.Count -ne 24) { throw 'Incomplete product scan benchmark.' }
+$record | Add-Member -NotePropertyName source -NotePropertyValue $PackageCommit
+$record | Add-Member -NotePropertyName buildSha256 -NotePropertyValue $sum
+$record | Add-Member -NotePropertyName studioSha256 -NotePropertyValue (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+$record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'product-scanner-v15-hosted.json') -Encoding utf8
 
 $installedHost = Join-Path $pilot 'native-runtime/nexora-host.exe'
 if ((Get-FileHash -LiteralPath $installedHost -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hostHash) {
@@ -212,6 +252,24 @@ if (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId 
     }
 }
 $tray | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-tray.json') -Encoding utf8
+$sessionTray = [ordered]@{
+    status='NOT_RUN'; reason='No Explorer in the hosted test session'; source=$PackageCommit
+    scope='persistent session OS tray registration, same Host reconnect and owned shutdown; not menu clicks, sleep or Explorer restart'
+}
+if (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $sessionId) {
+    $observed = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v15-session-tray') -TimeoutMilliseconds 30000
+    $observed.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v15-session-tray.stdout.txt') -Encoding utf8
+    $observed.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v15-session-tray.stderr.txt') -Encoding utf8
+    $sessionTray.status = 'FAILED'
+    $sessionTray.reason = "Hosted explorer was present; fixture result $($observed.status), exit $($observed.exitCode)."
+    if ($observed.status -ceq 'EXITED' -and $observed.exitCode -eq 0 -and !$observed.stderr.Trim() -and
+        $observed.stdout.Trim() -ceq 'NEXORA V15 proof: owned native session tray registered; same Host reconnect and clean stop.') {
+        $sessionTray.status = 'PASS'
+        $sessionTray.reason = $null
+    }
+}
+$sessionTray | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v15-session-tray.json') -Encoding utf8
+if ($sessionTray.status -ceq 'FAILED') { throw $sessionTray.reason }
 & (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-V7-Fixtures.ps1') |
     Tee-Object -FilePath (Join-Path $LogDirectory 'runner-v7-contract-fixtures.log')
 & (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-V8-Transcript.ps1') |
@@ -232,16 +290,44 @@ if ($managedCore -cne $runnerCore) { throw 'Bench and portable Runner did not sh
 $benchReport = Get-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-benchmark-windows-hosted.json') -Raw | ConvertFrom-Json
 if ($benchReport.outcome -ne 'PASS') { throw 'The verified release validator comparison did not pass.' }
 $v11BenchRoot = Join-Path $PSScriptRoot 'native-pilot-bench/v11'
+$optimizedManaged = Join-Path $target 'managed-benchmark-stack'
+Run 'dotnet' @('build',$benchProject,'-c','Release','-m:1','--disable-build-servers',
+    "-p:SourceRevisionId=$PackageCommit",'-p:NexoraBenchmarkStackBuffers=true','-o',$optimizedManaged,'-warnaserror')
+$optimizedCore = (Get-FileHash -LiteralPath (Join-Path $optimizedManaged 'Nexora.Core.dll') -Algorithm SHA256).Hash
+if ($managedCore -ceq $optimizedCore -or
+    (Get-FileHash -LiteralPath (Join-Path $managedBench 'Nexora.Core.dll') -Algorithm SHA256).Hash -cne $managedCore) {
+    throw 'Baseline and optimized Core binaries must remain distinct and unchanged.'
+}
+$ltoBench = @{}
+$priorTarget = $env:CARGO_TARGET_DIR
+$priorLto = $env:CARGO_PROFILE_RELEASE_LTO
+$priorFlags = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
+try {
+    $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+    foreach ($flavor in @('thin','fat')) {
+        $env:CARGO_TARGET_DIR = Join-Path $target "bench-$flavor-lto"
+        $env:CARGO_PROFILE_RELEASE_LTO = $flavor
+        Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",
+            '--release','--offline','--locked','--package','nexora-bench','--target',$triple)
+        $ltoBench[$flavor] = Join-Path $env:CARGO_TARGET_DIR "$triple/release/nexora-bench.exe"
+    }
+} finally {
+    $env:CARGO_TARGET_DIR = $priorTarget
+    $env:CARGO_PROFILE_RELEASE_LTO = $priorLto
+    $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorFlags
+}
 $generatedCorpus = Join-Path $target 'validators-v11'
 Run 'python' @('-B',(Join-Path $v11BenchRoot 'corpus.py'),$generatedCorpus)
 Run 'python' @('-B',(Join-Path $v11BenchRoot 'compare.py'),'--dotnet',(Get-Command dotnet).Source,
     '--managed',(Join-Path $managedBench 'Nexora.NativePilotBench.dll'),'--rust',$portableBench,
-    '--corpus',$generatedCorpus,'--ffi-library',$dll,'--output',(Join-Path $LogDirectory 'native-validators-v14-windows-hosted.json'),
+    '--corpus',$generatedCorpus,'--ffi-library',$dll,'--output',(Join-Path $LogDirectory 'native-validators-v15-windows-hosted.json'),
+    '--optimized-managed',(Join-Path $optimizedManaged 'Nexora.NativePilotBench.dll'),
+    '--rust-thin',$ltoBench['thin'],'--rust-fat',$ltoBench['fat'],
     '--commit',$PackageCommit,'--environment','windows-hosted','--groups','mixed','--trials','20')
 
 $transfer = Join-Path $LogDirectory 'native-pilot-binaries'
 New-Item -ItemType Directory -Force -Path $transfer | Out-Null
-Copy-Item -LiteralPath @($dll, $portableBench, $portableHost, $portableSeries, $portableGpu) -Destination $transfer
+Copy-Item -LiteralPath @($dll, $portableBench, $portableHost, $portableSeries, $portableGpu, $portableCleanup) -Destination $transfer
 Copy-Item -LiteralPath $pilot -Destination (Join-Path $transfer 'managed-wpf-probe') -Recurse
 foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$managedRunner; name='managed-runner'})) {
     $out = Join-Path $transfer $bundle.name

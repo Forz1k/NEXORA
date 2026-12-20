@@ -341,6 +341,10 @@ internal sealed partial class NativePilot : IDisposable
             directory = Directory.CreateTempSubdirectory("NEXORA-native-fixture-").FullName;
             if (!bridge.CompareUnicodeCareFixture(directory)) return 1;
             if (!bridge.ComparePreviewPlanFixture(directory)) return 1;
+            if (Environment.GetEnvironmentVariable("NEXORA_V15_SCAN_BENCH") == "hosted" &&
+                Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+                Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted" &&
+                !bridge.MeasurePreviewPlanFixture(directory)) return 1;
             probe = Path.Combine(directory, "metadata.txt");
             using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { written = true; stream.Write("NEXORA V10 fixture"u8); }

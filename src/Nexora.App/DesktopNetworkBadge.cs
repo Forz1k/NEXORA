@@ -22,13 +22,7 @@ internal static class DesktopNetworkBadge
     private static readonly byte[] IPv4Destination = Destination("192.0.2.1");
     private static readonly byte[] IPv6Destination = Destination("2001:db8::1");
 
-    internal static async Task<DesktopNetworkReading?> RequestSample()
-    {
-        var adapter = await Routes.Read().ConfigureAwait(false);
-        if (adapter is null) return null;
-        var reading = await NetworkPassiveSampler.Request(adapter).ConfigureAwait(false);
-        return reading is null ? null : ReadBadge(adapter, reading);
-    }
+    internal static Task<NetworkInterface?> RequestRoute() => Routes.Read();
 
     private static NetworkInterface? ReadRoute()
     {
@@ -60,7 +54,7 @@ internal static class DesktopNetworkBadge
         { return null; }
     }
 
-    private static DesktopNetworkReading ReadBadge(NetworkInterface adapter, PassiveNetworkReading reading)
+    internal static DesktopNetworkReading ReadBadge(NetworkInterface adapter, PassiveNetworkReading reading)
     {
         string name = new(adapter.Name.Where(c => !char.IsControl(c) &&
             char.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(64).ToArray());

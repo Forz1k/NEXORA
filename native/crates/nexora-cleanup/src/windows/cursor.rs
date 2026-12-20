@@ -340,7 +340,7 @@ fn file_id(info: &FileInfo) -> u64 {
     u64::from(info.index[0]) << 32 | u64::from(info.index[1])
 }
 
-fn single_stream(handle: &Handle, size: u64) -> bool {
+pub(super) fn single_stream(handle: &Handle, size: u64) -> bool {
     const FILE_STREAM_INFO: i32 = 7;
     #[repr(align(8))]
     struct Buffer([u8; 128]);
@@ -355,10 +355,28 @@ fn single_stream(handle: &Handle, size: u64) -> bool {
             128,
         )
     };
-    let data = &result.0;
-    ok != 0
-        && data[..4] == [0; 4]
+    ok != 0 && is_single_unnamed_stream(&result.0, size)
+}
+
+fn is_single_unnamed_stream(data: &[u8; 128], size: u64) -> bool {
+    data[..4] == [0; 4]
         && u64::from_le_bytes(data[8..16].try_into().unwrap()) == size
         && (data[4..8] == [0; 4]
             || (data[4..8] == [14, 0, 0, 0] && data[24..38] == *b":\0:\0$\0D\0A\0T\0A\0"))
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_metadata_with_additional_or_named_streams() {
+    let mut entry = [0; 128];
+    entry[4..8].copy_from_slice(&14u32.to_le_bytes());
+    entry[8..16].copy_from_slice(&16u64.to_le_bytes());
+    entry[24..38].copy_from_slice(b":\0:\0$\0D\0A\0T\0A\0");
+    assert!(is_single_unnamed_stream(&entry, 16));
+    assert!(!is_single_unnamed_stream(&entry, 17));
+    entry[..4].copy_from_slice(&40u32.to_le_bytes());
+    assert!(!is_single_unnamed_stream(&entry, 16));
+    entry[..4].fill(0);
+    entry[26] = b'A';
+    assert!(!is_single_unnamed_stream(&entry, 16));
 }

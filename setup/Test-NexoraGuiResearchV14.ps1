@@ -13,9 +13,14 @@ $target = Join-Path (Split-Path -Parent $LogDirectory) 'gui-research-v14'
 $null = New-Item -ItemType Directory -Path $target
 $oldTarget = $env:CARGO_TARGET_DIR
 $env:CARGO_TARGET_DIR = $target
-$proofPath = Join-Path $LogDirectory 'gui-research-v14.json'
+$proofPath = Join-Path $LogDirectory 'gui-research-v15.json'
+$identity = Get-Content -LiteralPath (Join-Path $LogDirectory 'source-identity.json') -Raw | ConvertFrom-Json
+if ($identity.sourceCommit -cne $Commit -or $identity.treesEquivalent -ne $true -or
+    $identity.sourceTreeVerifiedByCheckout -ne $true -or $identity.testedTree -cne $identity.sourceTree) {
+    throw 'GUI research source tree is not the verified exact candidate.'
+}
 $report = [ordered]@{
-  schema='nexora.gui-hosted-comparison.v14'; source=$Commit; physicalAcceptance=$false
+  schema='nexora.gui-hosted-comparison.v15'; source=$Commit; testedSource=$identity.testedCommit; tree=$identity.testedTree; physicalAcceptance=$false
   fixtureSha256=Get-NexoraQaSha256 -LiteralPath $fixture
   scope='three research shells with identical synthetic UI input; existing Studio is tested separately by installed WPF QA'
   modes=[ordered]@{}; timingsScope='no FPS, visual fidelity or hardware latency conclusion'
@@ -61,8 +66,9 @@ using System.Runtime.InteropServices;
 public static class NexoraV14OwnedWindow {
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+  [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
   [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool SetForegroundWindow(IntPtr hwnd);
-  [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool PrintWindow(IntPtr hwnd,IntPtr hdc,uint flags);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
   [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
 }
@@ -72,12 +78,27 @@ public static class NexoraV14OwnedWindow {
         foreach ($attempt in 1,2) {
             $p=$null
             try {
+                $readyLog=Join-Path $LogDirectory ("gui-v15-$Kind-$attempt-ready.txt")
+                $guiError=Join-Path $LogDirectory ("gui-v15-$Kind-$attempt-stderr.txt")
+                $marker="NEXORA_GUI_READY v15 $Kind"
                 $clock=[Diagnostics.Stopwatch]::StartNew()
-                $p=Start-Process -FilePath $Executable -PassThru
-                do { Start-Sleep -Milliseconds 40; $p.Refresh(); $wnd=$p.MainWindowHandle }
-                while (!$p.HasExited -and $wnd -eq [IntPtr]::Zero -and $clock.ElapsedMilliseconds -lt 10000)
-                if ($p.HasExited -or $wnd -eq [IntPtr]::Zero) { continue }
-                $windowTime=$clock.ElapsedMilliseconds
+                $p=Start-Process -FilePath $Executable -PassThru -RedirectStandardOutput $readyLog -RedirectStandardError $guiError
+                $windowTime=$null
+                $readyTime=$null
+                do {
+                    Start-Sleep -Milliseconds 40
+                    $p.Refresh()
+                    $wnd=$p.MainWindowHandle
+                    if ($null -eq $windowTime -and $wnd -ne [IntPtr]::Zero) { $windowTime=$clock.ElapsedMilliseconds }
+                    if ($null -eq $readyTime -and [IO.File]::Exists($readyLog) -and
+                        (Get-Content -LiteralPath $readyLog -Raw -ErrorAction SilentlyContinue) -cmatch ("(?m)^"+[regex]::Escape($marker)+"\r?$")) {
+                        $readyTime=$clock.ElapsedMilliseconds
+                    }
+                } while (!$p.HasExited -and ($null -eq $readyTime -or $wnd -eq [IntPtr]::Zero) -and $clock.ElapsedMilliseconds -lt 14000)
+                if ($p.HasExited -or $wnd -eq [IntPtr]::Zero -or $null -eq $readyTime) {
+                    $record.launchObservations+= [ordered]@{run=$attempt; startToMainWindowMilliseconds=$windowTime; startToFirstViewReadyMilliseconds=$readyTime; status='NOT_RUN'}
+                    continue
+                }
                 $ids=[Collections.Generic.HashSet[int]]::new()
                 $frontier=@($p.Id)
                 $null=$ids.Add($p.Id)
@@ -96,7 +117,8 @@ public static class NexoraV14OwnedWindow {
                 $owned=@(Get-Process -Id @($ids) -ErrorAction SilentlyContinue)
                 $record.launchObservations+= [ordered]@{
                     run=$attempt; startToMainWindowMilliseconds=$windowTime
-                    scope='main HWND detection, not a fully painted readiness marker; bounded owned process tree snapshot'
+                    startToFirstViewReadyMilliseconds=$readyTime; status='MEASURED'
+                    scope='app-side first view readiness after callbacks; not proof of compositor or product readiness; bounded observed process tree'
                     processCount=$owned.Count; missingProcessCount=$ids.Count-$owned.Count
                     workingSetBytes=($owned | Measure-Object WorkingSet64 -Sum).Sum
                     privateBytes=($owned | Measure-Object PrivateMemorySize64 -Sum).Sum
@@ -106,8 +128,16 @@ public static class NexoraV14OwnedWindow {
                 if ($attempt -eq 1 -and $owner -eq $p.Id) {
                     # Timing above is before painting; the independent hosted crop waits
                     # for the owned research window without manipulating any other window.
+                    # Resize/reposition only this owned research HWND to fit the
+                    # hosted primary display; never photograph another app.
+                    $screenWidth = [NexoraV14OwnedWindow]::GetSystemMetrics(0)
+                    $screenHeight = [NexoraV14OwnedWindow]::GetSystemMetrics(1)
+                    if ($screenWidth -ge 400 -and $screenHeight -ge 420) {
+                        $null = [NexoraV14OwnedWindow]::SetWindowPos($wnd,[IntPtr]::Zero,8,8,
+                            [Math]::Min(1024,$screenWidth-16),[Math]::Min(720,$screenHeight-48),0x0044)
+                    }
                     $null = [NexoraV14OwnedWindow]::SetForegroundWindow($wnd)
-                    Start-Sleep -Milliseconds 1000
+                    Start-Sleep -Milliseconds 1400
                     $rect=[NexoraV14OwnedWindow+Rect]::new()
                     if ([NexoraV14OwnedWindow]::GetWindowRect($wnd,[ref]$rect)) {
                         $width=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
@@ -115,18 +145,18 @@ public static class NexoraV14OwnedWindow {
                             $image=[Drawing.Bitmap]::new($width,$height)
                             $gfx=[Drawing.Graphics]::FromImage($image)
                             try {
-                                if ([NexoraV14OwnedWindow]::GetForegroundWindow() -eq $wnd) {
+                                $ownerNow=[uint32]0
+                                $null=[NexoraV14OwnedWindow]::GetWindowThreadProcessId($wnd,[ref]$ownerNow)
+                                $capture='NOT_RUN'
+                                if (!$p.HasExited -and $ownerNow -eq $p.Id -and
+                                    [NexoraV14OwnedWindow]::GetForegroundWindow() -eq $wnd -and
+                                    $rect.Left -ge 0 -and $rect.Top -ge 0 -and $rect.Right -le $screenWidth -and $rect.Bottom -le $screenHeight) {
                                     $gfx.CopyFromScreen($rect.Left,$rect.Top,0,0,$image.Size)
-                                    $capture='OWNED_WINDOW_CROP'
-                                } else {
-                                    $hdc=$gfx.GetHdc()
-                                    try { $painted=[NexoraV14OwnedWindow]::PrintWindow($wnd,$hdc,2) }
-                                    finally { $gfx.ReleaseHdc($hdc) }
-                                    $capture=if($painted){'OWNED_PRINTWINDOW'}else{'NOT_RUN'}
+                                    if ([NexoraV14OwnedWindow]::GetForegroundWindow() -eq $wnd) { $capture='OWNED_WINDOW_CROP' }
                                 }
                                 $colors=[Collections.Generic.HashSet[int]]::new()
-                                for($x=20; $x -lt $width-20; $x+=19) {
-                                    for($y=55; $y -lt $height-20; $y+=17) {
+                                for($x=44; $x -lt $width-44; $x+=11) {
+                                    for($y=132; $y -lt $height-55; $y+=11) {
                                         $null=$colors.Add($image.GetPixel($x,$y).ToArgb())
                                     }
                                 }
@@ -145,6 +175,17 @@ public static class NexoraV14OwnedWindow {
                 }
             }
         }
+        $transfer = Join-Path $LogDirectory ("gui-candidate-binaries/" + $Kind)
+        New-Item -ItemType Directory -Force -Path $transfer | Out-Null
+        $candidateFiles = if ($Kind -eq 'wpf') {
+            @(Get-ChildItem -LiteralPath (Split-Path -Parent $Executable) -File | Where-Object Extension -in @('.exe','.dll','.json'))
+        } else { @(Get-Item -LiteralPath $Executable) }
+        $record.transfer = @(
+            foreach ($binary in $candidateFiles) {
+                Copy-Item -LiteralPath $binary.FullName -Destination $transfer
+                [ordered]@{ name=$binary.Name; bytes=$binary.Length; sha256=Get-NexoraQaSha256 -LiteralPath $binary.FullName }
+            }
+        )
     } catch {
         if ($record.status -eq 'WINDOWS_VM_QA_PASSED') { $record.screenshot='BLOCKED'; $record.presentationReason=$_.Exception.Message }
         else { $record.reason=$_.Exception.Message }

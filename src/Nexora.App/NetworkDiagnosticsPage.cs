@@ -122,12 +122,25 @@ public partial class MainWindow
         var clock = TimeProvider.System;
         try
         {
-            while (true)
+            using var subscription = NetworkSubscriptions.Shared.TrySubscribe(id);
+            if (subscription is null)
             {
-                var reading = await NetworkPassiveSampler.Request(id).WaitAsync(session.Token);
+                monitorReport.Text = "Не удалось открыть подписку на выбранный адаптер. Замеров нет.";
+                return;
+            }
+            long previousSequence = 0;
+            await foreach (var update in subscription.ReadAllAsync(session.Token))
+            {
                 session.Token.ThrowIfCancellationRequested();
-                var sample = reading?.Counters;
-                var point = history.Observe(sample, reading?.MeasuredTimestamp ?? clock.GetTimestamp(), clock);
+                long now = clock.GetTimestamp();
+                var measurement = update.Reading is { } current && current.MeasuredTimestamp <= now &&
+                    clock.GetElapsedTime(current.MeasuredTimestamp, now) <= TimeSpan.FromSeconds(10) ? current : null;
+                var sample = measurement?.Counters;
+                long timestamp = measurement?.MeasuredTimestamp ?? now;
+                if (previousSequence > 0 && !update.IsAdjacentTo(previousSequence))
+                    history.Observe(null, timestamp, clock);
+                previousSequence = update.Sequence;
+                var point = history.Observe(sample, timestamp, clock);
                 monitorHasMeasuredInterval = point is not null;
                 DrawTraffic(history.Points);
                 if (point is null)
@@ -144,8 +157,10 @@ public partial class MainWindow
                             $"\nЗа {aggregate.Observed.TotalSeconds:F0} с: среднее ↓ {aggregate.AverageRxMbps:F2} / ↑ {aggregate.AverageTxMbps:F2}, пик ↓ {aggregate.PeakRxMbps:F2} / ↑ {aggregate.PeakTxMbps:F2}." : "") +
                         " Это весь адаптер, не трафик отдельной программы.";
                 }
-                await Task.Delay(TimeSpan.FromSeconds(2), session.Token);
             }
+            monitorHasMeasuredInterval = false;
+            trafficChart.Children.Clear();
+            monitorReport.Text = "Подписка завершилась: новых замеров нет.";
         }
         catch (OperationCanceledException) when (session.IsCancellationRequested)
         { trafficChart.Children.Clear(); monitorReport.Text = "Мониторинг остановлен. Новых измерений нет."; }

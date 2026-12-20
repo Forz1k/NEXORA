@@ -24,7 +24,7 @@ impl Fixture {
     }
 }
 
-struct Research { fixture: Fixture, selection: usize, qa: bool, rendered: usize, graphics: serde_json::Value }
+struct Research { fixture: Fixture, selection: usize, qa: bool, rendered: usize, readiness: u8, graphics: serde_json::Value }
 
 impl eframe::App for Research {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -60,12 +60,21 @@ impl eframe::App for Research {
                 }
             });
         });
+        if !self.qa && self.readiness < 2 {
+            self.readiness += 1;
+            if self.readiness == 2 {
+                println!("NEXORA_GUI_READY v15 egui");
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
         if self.qa {
             self.rendered += 1;
             if self.rendered > self.fixture.pages.len() {
                 println!("{}", serde_json::json!({"schema":"nexora.egui.ui.v14",
                     "outcome":"PASS", "pages":IDS, "graphics":self.graphics, "scope":"render callbacks on native eframe only; no physical/display performance claim"}));
                 self.qa=false;
+                self.readiness=2;
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             } else {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
@@ -107,7 +116,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }).unwrap_or(serde_json::Value::Null);
             #[cfg(not(windows))]
             let graphics = serde_json::json!({"backend": "OpenGL"});
-            Ok(Box::new(Research {fixture,selection:0,qa,rendered:0,graphics}))
+            Ok(Box::new(Research {fixture,selection:0,qa,rendered:0,readiness:0,graphics}))
         }))?;
     Ok(())
 }

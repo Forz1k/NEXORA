@@ -43,6 +43,13 @@ async function start() {
       visited.push(button.dataset.page);
     }
     await invoke("complete_research", {visited});
+  } else {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (nav.children.length !== 6 || title.textContent !== fixture.pages[0].title ||
+        items.children.length !== fixture.pages[0].items.length || section.getAttribute("aria-busy") !== "false") {
+      throw new Error("Initial research page is not ready.");
+    }
+    await invoke("report_gui_ready");
   }
 }
 start().catch(error => { status.textContent = String(error); section.setAttribute("aria-busy","false"); });

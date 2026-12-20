@@ -15,6 +15,8 @@ internal static class NetworkDiagnosticsCases
                 Assert(NetworkBackgroundDownloads.Parse(bad,0).State=="unavailable","unexpected status");
             Assert(NetworkBackgroundDownloads.Parse("OBS 0 0 0 0",1).State=="unavailable","process failure reported as zero");
         }),
+        ("Network V15 shares live subscriptions, reports unavailable, and cancels last demand", _ => NetworkSubscriptionChecks.Lifecycle()),
+        ("Network V15 subscriptions cap adapters and consumers without allocating unbounded queues", _ => NetworkSubscriptionChecks.Bounds()),
         ("Passive network consumers share a bounded single flight per exact adapter", _directory =>
         {
             var clock = new TrafficClock();

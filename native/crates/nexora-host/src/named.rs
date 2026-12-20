@@ -1,6 +1,6 @@
 //! Experimental Windows-only local transport. First instance, logon ACL and
 //! peer-token check. No command execution, persistent configuration or service.
-use crate::runtime;
+use crate::{lease::Lease, runtime};
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
 use std::ptr::{null, null_mut};
@@ -180,8 +180,8 @@ fn sid(token: &Handle, logon: bool) -> io::Result<String> {
 
 struct Pipe {
     handle: Handle,
-    deadline: Instant,
-    stop: Option<usize>,
+    deadline: Option<Instant>,
+    tray_events: Option<(usize, usize)>,
 }
 impl Pipe {
     fn invoke(
@@ -189,14 +189,17 @@ impl Pipe {
         connect: bool,
         action: impl FnOnce(*mut Overlapped) -> i32,
     ) -> io::Result<u32> {
-        // SAFETY: if configured the tray control retains this event across every invocation.
-        if self
-            .stop
-            .is_some_and(|stop| unsafe { WaitForSingleObject(stop as Raw, 0) } == 0)
-        {
-            return Err(io::ErrorKind::ConnectionAborted.into());
+        if let Some((stop, refresh)) = self.tray_events {
+            // SAFETY: tray Control owns both kernel events until active I/O has drained.
+            if unsafe { WaitForSingleObject(stop as Raw, 0) } == 0 {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            // SAFETY: this auto-reset signal only retires the current Host pipe link.
+            if unsafe { WaitForSingleObject(refresh as Raw, 0) } == 0 {
+                return Err(io::ErrorKind::ConnectionReset.into());
+            }
         }
-        if Instant::now() >= self.deadline {
+        if self.deadline.is_some_and(|end| Instant::now() >= end) {
             return Err(io::ErrorKind::TimedOut.into());
         }
         // SAFETY: CreateEventW with null arguments creates a private unnamed non-inherited event.
@@ -218,18 +221,29 @@ impl Pipe {
         }
         let mut processed = 0;
         if immediate == 0 {
-            let left = self.deadline.saturating_duration_since(Instant::now());
-            let millis = left.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32;
-            // SAFETY: this operation owns the overlapped event; an optional tray
-            // stop event is held by Control until every outstanding call is drained.
-            let wait = unsafe {
-                if let Some(stop) = self.stop {
-                    WaitForMultipleObjects(2, [event.0, stop as Raw].as_ptr(), 0, millis)
+            let millis = self.deadline.map_or(u32::MAX, |end| {
+                end.saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .clamp(1, u128::from(u32::MAX - 1)) as u32
+            });
+            // SAFETY: OVERLAPPED and optional stop/refresh handles are all retained until completion.
+            // Stop and refresh are ordered first, so a queued power transition outranks a stale frame.
+            let (wait, target) = unsafe {
+                if let Some((stop, refresh)) = self.tray_events {
+                    (
+                        WaitForMultipleObjects(
+                            3,
+                            [stop as Raw, refresh as Raw, event.0].as_ptr(),
+                            0,
+                            millis,
+                        ),
+                        2,
+                    )
                 } else {
-                    WaitForSingleObject(event.0, millis)
+                    (WaitForSingleObject(event.0, millis), 0)
                 }
             };
-            if wait != 0 {
+            if wait != target {
                 // SAFETY: OVERLAPPED storage and caller buffer are kept pinned until the
                 // kernel signals its event, including while cancellation is pending.
                 unsafe {
@@ -242,12 +256,13 @@ impl Pipe {
                 if unsafe { WaitForSingleObject(event.0, 750) } != 0 {
                     std::process::exit(74); // no Rust stack unwinding; Windows owns pending I/O teardown
                 }
-                return Err(if wait == 1 {
-                    io::ErrorKind::ConnectionAborted
-                } else {
-                    io::ErrorKind::TimedOut
-                }
-                .into());
+                let outcome = match (self.tray_events.is_some(), wait) {
+                    (true, 0) => io::ErrorKind::ConnectionAborted,
+                    (true, 1) => io::ErrorKind::ConnectionReset,
+                    (_, 258) => io::ErrorKind::TimedOut,
+                    _ => io::ErrorKind::Other,
+                };
+                return Err(outcome.into());
             }
         }
         // SAFETY: OVERLAPPED storage remains valid and completion was synchronous or event-signaled.
@@ -316,12 +331,11 @@ impl Write for Pipe {
 }
 impl runtime::LocalConnection for Pipe {
     fn deadline(&mut self, end: Instant) {
-        self.deadline = end;
+        self.deadline = Some(end);
     }
 }
 
 const LIFETIME: Duration = Duration::from_secs(3600);
-const BETWEEN_CLIENTS: Duration = Duration::from_secs(120);
 const HEADLESS_V14_BUDGET: Duration = Duration::from_secs(4_200);
 /// Hold a non-owned mutex object handle for the native tray lifetime. Unlike an
 /// endpoint name, this guard is deliberately stable across Studio package hashes.
@@ -366,8 +380,7 @@ fn tray_session_guard(identity: &str, logon: &str) -> io::Result<Handle> {
 
 fn transport(
     ticket: &str,
-    budget: Duration,
-    max_clients: u32,
+    timed: Option<(Duration, u32)>,
     tray: Option<(u32, &str)>,
 ) -> io::Result<u8> {
     if ticket.len() != 32
@@ -427,39 +440,41 @@ fn transport(
         )
     })?;
     let control = tray
-        .map(|(owner, identity)| crate::tray::Control::launch(owner, identity))
+        .map(|(owner, identity)| crate::tray::Control::launch(owner, identity, timed.is_none()))
         .transpose()?;
-    let end = Instant::now() + budget;
-    // The transport deadline initiates cooperative tray/icon cleanup first.
-    // The later hard watchdog still limits a stuck teardown.
-    let watchdog = budget
-        + if control.is_some() {
-            Duration::from_secs(4)
-        } else {
-            Duration::ZERO
-        };
-    std::thread::spawn(move || {
-        std::thread::sleep(watchdog);
-        std::process::exit(3);
-    });
+    let mut lease = Lease::new(Instant::now(), timed);
+    let end = lease.deadline();
+    // Only the compatibility/QA modes have an absolute process watchdog.
+    // In the user's desktop session an idle listener waits on kernel events,
+    // with finite limits on each connected client and pending overlapped cancel.
+    if let Some((budget, _)) = timed {
+        let watchdog = budget
+            + if control.is_some() {
+                Duration::from_secs(4)
+            } else {
+                Duration::ZERO
+            };
+        std::thread::spawn(move || {
+            std::thread::sleep(watchdog);
+            std::process::exit(3);
+        });
+    }
     let mut pipe = Pipe {
         handle,
         deadline: end,
-        stop: control.as_ref().map(crate::tray::Control::stop_event),
+        tray_events: control.as_ref().map(crate::tray::Control::events),
     };
-    for _ in 0..max_clients {
-        pipe.deadline = if control.is_some() {
-            end
-        } else {
-            (Instant::now() + BETWEEN_CLIENTS).min(end)
-        };
+    while lease.next(Instant::now()) {
+        pipe.deadline = lease.wait_for_client(Instant::now(), control.is_some());
         let connected = pipe.invoke(true, |op| {
             // SAFETY: the owned instance and operation are live until completed or drained.
             unsafe { ConnectNamedPipe(pipe.handle.0, op) }
         });
         if let Err(error) = connected {
             // Client can vanish before ConnectNamedPipe claims it. Drain that one and retry.
-            if matches!(error.raw_os_error(), Some(232 | 233)) {
+            if matches!(error.raw_os_error(), Some(232 | 233))
+                || error.kind() == io::ErrorKind::ConnectionReset
+            {
                 // SAFETY: operation just returned/drained and cannot touch this instance.
                 unsafe { DisconnectNamedPipe(pipe.handle.0) };
                 continue;
@@ -474,7 +489,15 @@ fn transport(
             };
         }
         if pipe.authenticate_client(&identity, session).is_ok()
-            && runtime::serve_local(&mut pipe, end, control.is_some())
+            && runtime::serve_local(&mut pipe, end, || {
+                control.as_ref().map_or(0, |tray| {
+                    8 | if timed.is_none() {
+                        16 | if tray.icon_ready() { 32 } else { 0 }
+                    } else {
+                        0
+                    }
+                })
+            })
         {
             return Ok(0);
         }
@@ -486,7 +509,7 @@ fn transport(
 
 pub(crate) fn run(ticket: &str) -> u8 {
     if cfg!(target_pointer_width = "64") {
-        transport(ticket, LIFETIME, 256, None).unwrap_or(2)
+        transport(ticket, Some((LIFETIME, 256)), None).unwrap_or(2)
     } else {
         2
     }
@@ -495,7 +518,7 @@ pub(crate) fn run(ticket: &str) -> u8 {
 /// Explicit headless lifecycle fixture only. No shell, no profile, no default runtime.
 pub(crate) fn run_headless_v14(ticket: &str) -> u8 {
     if cfg!(target_pointer_width = "64") {
-        transport(ticket, HEADLESS_V14_BUDGET, 4096, None).unwrap_or(2)
+        transport(ticket, Some((HEADLESS_V14_BUDGET, 4096)), None).unwrap_or(2)
     } else {
         2
     }
@@ -503,15 +526,10 @@ pub(crate) fn run_headless_v14(ticket: &str) -> u8 {
 
 /// User-selected native tray. A local UI action authorizes only the fixed verified
 /// Studio binary; existing IPC commands and access checks stay unchanged.
-pub(crate) fn run_tray_v14(ticket: &str, owner: u32, identity: &str) -> u8 {
+pub(crate) fn run_tray(ticket: &str, owner: u32, identity: &str, persistent: bool) -> u8 {
     if cfg!(target_pointer_width = "64") {
-        transport(
-            ticket,
-            Duration::from_secs(8 * 3600),
-            16_384,
-            Some((owner, identity)),
-        )
-        .unwrap_or(2)
+        let timed = (!persistent).then_some((Duration::from_secs(8 * 3600), 16_384));
+        transport(ticket, timed, Some((owner, identity))).unwrap_or(2)
     } else {
         2
     }

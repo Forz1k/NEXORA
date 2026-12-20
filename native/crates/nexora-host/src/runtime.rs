@@ -321,26 +321,42 @@ pub(crate) trait LocalConnection: Read + Write {
 }
 
 #[cfg(windows)]
-pub(crate) fn serve_local(io: &mut impl LocalConnection, end: Instant, native_tray: bool) -> bool {
+pub(crate) fn serve_local(
+    io: &mut impl LocalConnection,
+    end: Option<Instant>,
+    tray_caps: impl Fn() -> u32,
+) -> bool {
     let mut session = Session::default();
     for _ in 0..MAX_REQUESTS {
-        io.deadline((Instant::now() + ACTIVE_IDLE).min(end));
+        io.deadline(crate::lease::frame_deadline(
+            Instant::now(),
+            ACTIVE_IDLE,
+            end,
+        ));
         let Ok(Some(req)) = request(io) else {
             return false;
         };
         let Some((mut bytes, length)) = session.respond(req) else {
             return false;
         };
-        if native_tray && req.op == Operation::Hello {
-            bytes[..4].copy_from_slice(&(CAPABILITIES | 8).to_le_bytes());
+        if req.op == Operation::Hello {
+            bytes[..4].copy_from_slice(&(CAPABILITIES | tray_caps()).to_le_bytes());
         }
-        io.deadline((Instant::now() + OUTPUT_TIMEOUT).min(end));
+        io.deadline(crate::lease::frame_deadline(
+            Instant::now(),
+            OUTPUT_TIMEOUT,
+            end,
+        ));
         if reply(io, req, &bytes[..length]).is_err() {
             return false;
         }
         if req.op == Operation::Shutdown {
             // Give the peer a bounded opportunity to drain the acknowledgment.
-            io.deadline((Instant::now() + Duration::from_secs(1)).min(end));
+            io.deadline(crate::lease::frame_deadline(
+                Instant::now(),
+                Duration::from_secs(1),
+                end,
+            ));
             let _ = io.read(&mut [0u8; 1]);
             return true;
         }

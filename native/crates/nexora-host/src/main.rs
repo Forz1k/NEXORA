@@ -1,6 +1,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 //! One owned child with inherited stdin/stdout only. No listener or autostart.
 
+#[cfg(any(windows, test))]
+mod lease;
 #[cfg(windows)]
 mod named;
 mod runtime;
@@ -137,12 +139,13 @@ fn main() -> ExitCode {
     }
     #[cfg(windows)]
     if let [flag, ticket, owner, identity] = &argv[..]
-        && flag == "--local-runtime-v14-tray"
+        && (flag == "--local-runtime-v14-tray" || flag == "--local-runtime-v15-session")
         && let (Some(ticket), Some(owner), Some(identity)) =
             (ticket.to_str(), owner.to_str(), identity.to_str())
         && let Ok(owner) = owner.parse::<u32>()
     {
-        return ExitCode::from(named::run_tray_v14(ticket, owner, identity));
+        let persistent = flag == "--local-runtime-v15-session";
+        return ExitCode::from(named::run_tray(ticket, owner, identity, persistent));
     }
     let mut arguments = argv.into_iter();
     match (arguments.next(), arguments.next()) {
