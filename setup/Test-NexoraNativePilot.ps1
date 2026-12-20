@@ -49,14 +49,14 @@ Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/hosted_scan
     '--commit',$PackageCommit,'--output',(Join-Path $LogDirectory 'native-scanner-v11-windows-hosted.json'))
 
 # The portable benchmark requires no separately installed Visual C++ redistributable.
-# Compile the standalone benchmark and owned-child tool with static CRT. The WPF DLL keeps its tested workspace profile.
+# Compile every portable native binary with static CRT. No allocator-owned buffer crosses the DLL ABI.
 $workspaceTarget = $env:CARGO_TARGET_DIR
 $portable = Join-Path $target 'portable-cargo'
 $env:CARGO_TARGET_DIR = $portable
 $priorRustFlags = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
 try {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
-    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--target',$triple)
+    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--package','nexora-native-ffi','--target',$triple)
 } finally {
     $env:CARGO_TARGET_DIR = $workspaceTarget
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorRustFlags
@@ -66,7 +66,21 @@ $portableHost = Join-Path $portable "$triple/release/nexora-host.exe"
 foreach ($path in @($portableBench, $portableHost)) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing portable executable: $path" }
 }
-$dll = Join-Path $bin 'nexora_native_ffi.dll'
+# Execute the exact static executable copies that a standalone Runner will ship.
+. (Join-Path $PSScriptRoot 'native-pilot-bench/Invoke-NexoraQaChild.ps1')
+. (Join-Path $PSScriptRoot 'interactive-video-qa-v2/Test-NexoraQaHost.ps1')
+$hostRead = Invoke-NexoraQaHost -File $portableHost
+if ($hostRead.workingSetBytes -le 0 -or $hostRead.privateBytes -le 0) {
+    throw 'The Windows-owned Host did not supply measured memory counters.'
+}
+[ordered]@{
+    sourceCommit = $PackageCommit; scope = 'private owned child; not persistent'
+    positive = $hostRead; negative = Invoke-NexoraQaHost -File $portableHost -Negative
+    physicalAcceptance = $false
+} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-owned-host-v11.json') -Encoding utf8
+$dll = Join-Path $portable "$triple/release/nexora_native_ffi.dll"
+Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/pe_imports.py'),$portableBench,$portableHost,$dll,
+    '--output',(Join-Path $LogDirectory 'native-portable-pe-imports-v11.json'))
 $sum = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
 $app = (Resolve-Path (Join-Path $PSScriptRoot '../src/Nexora.App/Nexora.App.csproj')).Path
 $pilot = Join-Path $target 'studio'
@@ -95,6 +109,13 @@ if ($managedCore -cne $runnerCore) { throw 'Bench and portable Runner did not sh
 & (Join-Path $PSScriptRoot 'native-pilot-bench/Run-Native-Pilot.ps1') -DotNet (Get-Command dotnet).Source -Managed (Join-Path $managedBench 'Nexora.NativePilotBench.dll') -Rust $portableBench -Corpus (Join-Path $nativeSource 'crates/nexora-cleanup/fixtures/diagnostic-parity.tsv') -Commit $PackageCommit -Output (Join-Path $LogDirectory 'native-pilot-benchmark-windows-hosted.json') -Operations 4096
 $benchReport = Get-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-benchmark-windows-hosted.json') -Raw | ConvertFrom-Json
 if ($benchReport.outcome -ne 'PASS') { throw 'The verified release validator comparison did not pass.' }
+$v11BenchRoot = Join-Path $PSScriptRoot 'native-pilot-bench/v11'
+$generatedCorpus = Join-Path $target 'validators-v11'
+Run 'python' @('-B',(Join-Path $v11BenchRoot 'corpus.py'),$generatedCorpus)
+Run 'python' @('-B',(Join-Path $v11BenchRoot 'compare.py'),'--dotnet',(Get-Command dotnet).Source,
+    '--managed',(Join-Path $managedBench 'Nexora.NativePilotBench.dll'),'--rust',$portableBench,
+    '--corpus',$generatedCorpus,'--output',(Join-Path $LogDirectory 'native-validators-v11-windows-hosted.json'),
+    '--commit',$PackageCommit,'--environment','windows-hosted','--groups','mixed','--trials','20')
 
 $transfer = Join-Path $LogDirectory 'native-pilot-binaries'
 New-Item -ItemType Directory -Force -Path $transfer | Out-Null
@@ -138,7 +159,7 @@ $benchCorpus = Join-Path $nativeSource 'crates/nexora-cleanup/fixtures/diagnosti
     corpusSha256 = Get-ProvenanceSha $benchCorpus
     buildConfig = [ordered]@{
         cargo = 'Release; offline; locked'
-        standalone = 'nexora-bench.exe, nexora-host.exe: +crt-static'
+        standalone = 'nexora-bench.exe, nexora-host.exe, nexora_native_ffi.dll: +crt-static'
         wpf = 'Windows x64; Release; framework-dependent; optional build-pinned Rust DLL'
         managedRunner = 'Release; framework-dependent'
     }

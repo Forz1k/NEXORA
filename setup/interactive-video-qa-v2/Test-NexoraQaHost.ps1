@@ -51,6 +51,12 @@ function Invoke-NexoraQaHost {
             throw 'The separately owned Host did not exit cleanly on disconnected stdin.'
         }
         $state.eofExitMs = $eof.elapsedMilliseconds
+        $idle = Invoke-NexoraQaChild -File $File -BinaryOutput -KeepStdinOpen -TimeoutMilliseconds 6500 -MaximumCharacters 1024
+        if ($idle.status -ne 'EXITED' -or $idle.exitCode -ne 0 -or $idle.stdoutBytes.Length -ne 0 -or
+            $idle.elapsedMilliseconds -lt 2000) {
+            throw 'The separately owned Host did not enforce its idle budget with open stdin.'
+        }
+        $state.openInputIdleExitMs = $idle.elapsedMilliseconds
         return $state
     }
     $cases = @(

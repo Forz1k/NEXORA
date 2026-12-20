@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — V11 Native System Care
+
+- Optional System Care inventory and comparison use a bounded, resumable NTFS metadata cursor. C# is still the default and sole deletion engine; a failed explicit Rust inventory does not expose a deletion plan.
+- Add native format-parity implementations for MSI logs, Minidump and wallpaper PNG; V11 ships these as internal checks, not as replacements for current production predicates.
+- Coalesce native read-only Host and desktop widget sampling; select the widget interface using passive Windows routing data.
+- Preserve overlapping game history on recoverable writes while Studio remains open, and separate verified process generations. Do not change power or process policy.
+- Deliver an opt-in Runner V5 with exact-source evidence, discrete failure/skip states, supported timeouts and a sequential isolated suite.
+- Scope benchmark evidence by platform and workload. No Rust deletion, persistent Host, release merge, or general performance claim.
+
 - V4 QA: Report cleanup plan totals, add Windows Storage and native socket diagnostics, classify measured bottleneck signals, and preserve verified capture tool identity.
 
 ## Unreleased — Advanced Cleanup & Adaptive Game Mode

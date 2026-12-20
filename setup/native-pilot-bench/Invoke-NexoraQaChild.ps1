@@ -21,7 +21,8 @@ function Invoke-NexoraQaChild {
         [ValidateRange(1,900000)][int]$TimeoutMilliseconds = 15000,
         [ValidateRange(1024,262144)][int]$MaximumCharacters = 65536,
         [AllowEmptyCollection()][byte[]]$BinaryInput = @(),
-        [switch]$BinaryOutput
+        [switch]$BinaryOutput,
+        [switch]$KeepStdinOpen
     )
     if (![IO.Path]::IsPathRooted($File) -or ![IO.File]::Exists($File)) {
         throw 'A local, fully-qualified QA executable is required.'
@@ -53,7 +54,7 @@ function Invoke-NexoraQaChild {
             $process.StandardInput.BaseStream.Write($BinaryInput,0,$BinaryInput.Length)
             $process.StandardInput.BaseStream.Flush()
         }
-        $process.StandardInput.Close()
+        if (!$KeepStdinOpen) { $process.StandardInput.Close() }
         $readers = @($process.StandardOutput, $process.StandardError)
         $buffers = @([char[]]::new(2048), [char[]]::new(2048))
         $capture = @($stdout, $stderr)
