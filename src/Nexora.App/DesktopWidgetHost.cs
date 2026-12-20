@@ -24,22 +24,28 @@ internal sealed class DesktopWidgetHost : IDisposable
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly IntPtr parent;
     private readonly DesktopWidgetPlacement[] placements;
-    private readonly Rectangle[] rectangles;
+    private Rectangle[] rectangles;
     private readonly Action retired;
     private readonly Func<IntPtr, HostVisibility> observeHost;
+    private readonly Func<IntPtr, DesktopWidgetPlacement[], Rectangle[]?> readBounds;
+    private readonly uint parentThread, parentProcess;
     private bool disposed;
 
     internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired)
         : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView) { }
 
     private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired,
-        Func<IntPtr, HostVisibility> observeHost)
+        Func<IntPtr, HostVisibility> observeHost,
+        Func<IntPtr, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null)
     {
         this.parent = parent;
         this.placements = placements;
         this.retired = retired;
         this.observeHost = observeHost;
-        if (parent == IntPtr.Zero || !TryBounds(parent, placements, out var initial))
+        readBounds = boundsProvider ?? ReadBounds;
+        if (parent == IntPtr.Zero ||
+            (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
+            observeHost(parent) != HostVisibility.Visible || readBounds(parent, placements) is not { } initial || initial.Length != placements.Length)
             throw new InvalidOperationException("Desktop icon view or selected display unavailable.");
         rectangles = initial;
         try
@@ -68,6 +74,7 @@ internal sealed class DesktopWidgetHost : IDisposable
             RefreshLabels();
             foreach (var source in sources)
             {
+                RequireSameParent();
                 VerifyChild(source);
                 if (!SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                     throw new InvalidOperationException("Desktop widget could not be shown.");
@@ -93,7 +100,15 @@ internal sealed class DesktopWidgetHost : IDisposable
         IntPtr[] handles;
         var hostState = HostVisibility.Visible;
         int retirements = 0;
-        using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState))
+        bool geometryAdjusted = false;
+        Rectangle[]? TestBounds(IntPtr parent, DesktopWidgetPlacement[] placements)
+        {
+            var bounds = ReadBounds(parent, placements);
+            if (geometryAdjusted && bounds is { Length: > 0 })
+                bounds[0].Offset(1, 0); // Assigned to a fixed-size owned window, not the desktop.
+            return bounds;
+        }
+        using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState, TestBounds))
         {
             handles = widgets.sources.Select(source => source.Handle).ToArray();
             if (handles.Length != layout.Length || handles.Distinct().Count() != layout.Length)
@@ -137,6 +152,15 @@ internal sealed class DesktopWidgetHost : IDisposable
             widgets.CheckAndRefresh(null, EventArgs.Empty);
             if (hostState != HostVisibility.Visible || handles.Any(h => !IsWindowVisible(h)) || retirements != 0)
                 throw new InvalidOperationException("Widget children did not follow their original visible parent.");
+            geometryAdjusted = true;
+            int shiftedFrom = widgets.rectangles[0].X;
+            widgets.CheckAndRefresh(null, EventArgs.Empty);
+            var shifted = new Point32();
+            if (retirements != 0 || !handles.SequenceEqual(widgets.sources.Select(source => source.Handle)) ||
+                !ClientToScreen(handles[0], ref shifted) || shifted.X - origin.X != shiftedFrom + 1 ||
+                widgets.rectangles[0].X != shiftedFrom + 1 || handles.Any(h => !IsWindowVisible(h)))
+                throw new InvalidOperationException("A verified widget geometry change replaced its window or did not move it.");
+
             if (DecideHostVisibility(owner, IntPtr.Zero, true, true) != HostVisibility.Invalid ||
                 DecideHostVisibility(owner, owner, false, false) != HostVisibility.Invalid)
                 throw new InvalidOperationException("Ambiguous or missing desktop hosts did not fail closed.");
@@ -145,16 +169,26 @@ internal sealed class DesktopWidgetHost : IDisposable
             widgets.CheckAndRefresh(null, EventArgs.Empty);
             if (hostState != HostVisibility.Invalid || retirements != 1)
                 throw new InvalidOperationException("A replaced desktop host did not retire the widgets.");
+            widgets.CheckAndRefresh(null, EventArgs.Empty); // A queued dispatcher tick from the old host.
+            if (retirements != 1)
+                throw new InvalidOperationException("A stale tick re-retired the widget host.");
         }
         if (handles.Any(IsWindow) || !IsWindow(owner))
             throw new InvalidOperationException("Widget cleanup changed the parent or left live children.");
     }
 
+    private void RequireSameParent()
+    {
+        if (GetWindowThreadProcessId(parent, out uint process) != parentThread || process != parentProcess)
+            throw new InvalidOperationException("Desktop host identity changed.");
+    }
+
     private void VerifyChild(HwndSource source)
     {
-        var handle = source.Handle;
+        var handle = source.IsDisposed ? IntPtr.Zero : source.Handle;
         const int required = Transparent | Layered | NoActivate;
-        if (handle == IntPtr.Zero || GetParent(handle) != parent ||
+        if (handle == IntPtr.Zero || GetWindowThreadProcessId(handle, out uint process) == 0 ||
+            process != (uint)Environment.ProcessId || GetParent(handle) != parent ||
             (GetWindowLong(handle, -16) & Child) == 0 ||
             (GetWindowLong(handle, -20) & (required | 8)) != required)
             throw new InvalidOperationException("Desktop widget child or click-through style not available.");
@@ -273,8 +307,10 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     private void CheckAndRefresh(object? sender, EventArgs e)
     {
+        if (disposed) return;
         try
         {
+            RequireSameParent();
             var state = observeHost(parent);
             if (state == HostVisibility.Invalid)
                 throw new InvalidOperationException("Desktop host changed.");
@@ -294,8 +330,23 @@ internal sealed class DesktopWidgetHost : IDisposable
                 return;
             }
             networkHidden = false;
-            if (!TryBounds(parent, placements, out var current) || !rectangles.SequenceEqual(current))
-                throw new InvalidOperationException("Desktop geometry changed.");
+            if (readBounds(parent, placements) is not { } current || current.Length != sources.Count)
+                throw new InvalidOperationException("Desktop geometry is unavailable.");
+            if (!rectangles.SequenceEqual(current))
+            {
+                // Move only verified windows owned by NEXORA. Never mutate the parent or activate a child.
+                for (int i = 0; i < current.Length; i++)
+                {
+                    if (current[i] == rectangles[i]) continue;
+                    RequireSameParent();
+                    VerifyChild(sources[i]);
+                    var rect = current[i];
+                    if (!SetWindowPos(sources[i].Handle, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x0214))
+                        throw new InvalidOperationException("Owned widget geometry update failed.");
+                    VerifyChild(sources[i]);
+                }
+                rectangles = current;
+            }
             RefreshLabels();
         }
         catch (InvalidOperationException)
@@ -304,6 +355,9 @@ internal sealed class DesktopWidgetHost : IDisposable
             retired();
         }
     }
+
+    private static Rectangle[]? ReadBounds(IntPtr host, DesktopWidgetPlacement[] placements) =>
+        TryBounds(host, placements, out var result) ? result : null;
 
     private static bool TryBounds(IntPtr host, DesktopWidgetPlacement[] placements, out Rectangle[] result)
     {
@@ -424,6 +478,7 @@ internal sealed class DesktopWidgetHost : IDisposable
         if (disposed) return;
         disposed = true;
         timer.Stop();
+        timer.Tick -= CheckAndRefresh;
         foreach (var source in sources) source.Dispose();
         sources.Clear();
         labels.Clear();

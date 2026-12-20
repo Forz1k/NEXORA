@@ -23,6 +23,7 @@ public partial class MainWindow
 
     private readonly Dictionary<string, WallpaperPlaylistRun> playlistRuns = new(StringComparer.Ordinal);
     private readonly DispatcherTimer playlistTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
+    private long ownedPlaylistGameEpoch;
 
     private bool IsPlaylistCurrent(string display, WallpaperPlaylistRun run) =>
         ReferenceEquals(playlistRuns.GetValueOrDefault(display), run);
@@ -30,8 +31,39 @@ public partial class MainWindow
     private bool PlaylistHeld(string display, WallpaperPlaylistRun run) =>
         run.Paused || gaming || desktopSessionLocked || wallpaperSessions.Get(display)?.UserPaused == true || FullScreenForeground(display);
 
+    private void SyncOwnedPlaylistPolling()
+    {
+        if (gaming || playlistRuns.Count == 0) playlistTimer.Stop();
+        else playlistTimer.Start();
+    }
+
+    private bool WallpaperStartCrossedGameBoundary(long startEpoch) => gaming || startEpoch != ownedPlaylistGameEpoch;
+
+    private void ApplyGameOwnedPlaylistHold()
+    {
+        // Any in-flight source check that crossed this boundary must discard its old result.
+        ownedPlaylistGameEpoch++;
+        long now = Environment.TickCount64;
+        foreach (var (display,run) in playlistRuns)
+            run.Clock.RebaseSuspension(now,PlaylistHeld(display,run));
+        SyncOwnedPlaylistPolling();
+    }
+
+    private void ParkPlaylistPreparation(string display,WallpaperPlaylistRun run)
+    {
+        if (wallpaperSessions.Get(display) is { Visible:true } current && current.Playlist == run)
+        {
+            // Keep the existing desktop surface and cursor. A later fresh tick may reconsider
+            // the next source, but nothing is installed or auto-restarted here.
+            run.Clock.ParkTransition(Environment.TickCount64,PlaylistHeld(display,run));
+        }
+        else StopPlaylistRun(display,run,"Плейлист остановлен во время подготовки.");
+    }
+
     private void PollWallpaperPlaylists(object? sender, EventArgs e)
     {
+        // A dispatcher callback enqueued immediately before Stop must not advance content.
+        if (gaming) return;
         foreach (var (display, run) in playlistRuns.ToArray())
         {
             if (run.Busy) continue;
@@ -56,6 +88,7 @@ public partial class MainWindow
             return;
         }
         run.Busy = true;
+        long gameEpoch = ownedPlaylistGameEpoch;
         string? priorKey = wallpaperSessions.Get(display)?.Playlist == run ? run.Cursor : null;
         RenderPlaylistControls();
         try
@@ -65,7 +98,7 @@ public partial class MainWindow
                 if (!IsPlaylistCurrent(display, run)) return;
                 if (gaming || desktopSessionLocked)
                 {
-                    StopPlaylistRun(display, run, "Плейлист остановлен во время подготовки.");
+                    ParkPlaylistPreparation(display,run);
                     return;
                 }
                 var item = catalogItems.FirstOrDefault(x => x.Key == key && !Choice(x.Key).Hidden);
@@ -76,19 +109,17 @@ public partial class MainWindow
                 }
 
                 // Validate the next source before removing a healthy running wallpaper.
-                if (!await CanPreparePlaylistSource(item, display))
+                bool sourceReady = await CanPreparePlaylistSource(item, display);
+                if (!IsPlaylistCurrent(display, run)) return;
+                if (WallpaperStartCrossedGameBoundary(gameEpoch) || desktopSessionLocked || (!first && PlaylistHeld(display, run)))
                 {
-                    if (!IsPlaylistCurrent(display, run)) return;
+                    ParkPlaylistPreparation(display,run);
+                    return;
+                }
+                if (!sourceReady)
+                {
                     run.Rejected.Add(key);
                     continue;
-                }
-                if (!IsPlaylistCurrent(display, run)) return;
-                if (gaming || desktopSessionLocked || (!first && PlaylistHeld(display, run)))
-                {
-                    if (wallpaperSessions.Get(display)?.Playlist == run)
-                        run.Clock.Reset(Environment.TickCount64, true);
-                    else StopPlaylistRun(display, run, "Плейлист остановлен во время подготовки.");
-                    return;
                 }
                 if (wallpaperSessions.Get(display) is { } previous)
                 {
@@ -180,12 +211,53 @@ public partial class MainWindow
     {
         if (!IsPlaylistCurrent(display, run)) return;
         playlistRuns.Remove(display);
-        if (playlistRuns.Count == 0) playlistTimer.Stop();
+        SyncOwnedPlaylistPolling();
         if (wallpaperSessions.Get(display) is { } session && session.Playlist == run)
             EndBackground(display, session, message, closing);
         RememberPlaylistPosition(display, run);
         if (!closing) { RenderPlaylistControls(); RefreshWallpaperSessionControls(); }
         if (!closing && display == PlaylistDisplayId) PlaylistStatus.Text = message;
+    }
+
+    // Hosted isolated Studio verification; it touches no media, Explorer or Windows settings.
+    private void VerifyGameOwnedPlaylistPollingSmoke()
+    {
+        if (desktopAllowed || gaming || playlistRuns.Count != 0 || playlistTimer.IsEnabled)
+            throw new InvalidOperationException("The scheduler fixture requires an isolated, idle Studio.");
+        const string display = "qa-owned-playlist";
+        var run = new WallpaperPlaylistRun(new("qa","QA",10,false,["fixture"]),null) { Paused=true };
+        try
+        {
+            playlistRuns.Add(display,run);
+            SyncOwnedPlaylistPolling();
+            if (!playlistTimer.IsEnabled) throw new InvalidOperationException("Owned playlist polling did not start.");
+            long previousStart = ownedPlaylistGameEpoch;
+            if (WallpaperStartCrossedGameBoundary(previousStart))
+                throw new InvalidOperationException("The scheduler fixture started with stale wallpaper authority.");
+            gaming = true;
+            ApplyGameOwnedPlaylistHold();
+            // The interval is parked and even a queued tick must not remove this synthetic run.
+            PollWallpaperPlaylists(null,EventArgs.Empty);
+            if (playlistTimer.IsEnabled || !IsPlaylistCurrent(display,run))
+                throw new InvalidOperationException("Gaming did not park owned playlist polling.");
+            gaming = false;
+            ApplyGameOwnedPlaylistHold();
+            if (!playlistTimer.IsEnabled || !run.Paused)
+                throw new InvalidOperationException("Resuming the scheduler lost the manual hold.");
+            if (!WallpaperStartCrossedGameBoundary(previousStart) ||
+                WallpaperStartCrossedGameBoundary(ownedPlaylistGameEpoch))
+                throw new InvalidOperationException("A media request crossed a complete game round trip unnoticed.");
+            playlistRuns.Remove(display);
+            ApplyGameOwnedPlaylistHold();
+            if (playlistTimer.IsEnabled) throw new InvalidOperationException("An empty scheduler reactivated.");
+            log.Write("gaming_owned_playlist_polling_smoke_pass");
+        }
+        finally
+        {
+            gaming = false;
+            playlistRuns.Remove(display);
+            playlistTimer.Stop();
+        }
     }
 
     private void StopAllPlaylists()

@@ -8,10 +8,11 @@ function Write-NexoraQaSuiteResult {
 function Invoke-NexoraQaSuite {
     [CmdletBinding()]
     param(
-        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','all-safe')][string]$Scenario,
+        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','native-runtime-v14-smoke','native-runtime-soak','all-safe')][string]$Scenario,
         [Parameter(Mandatory)][string]$PackageDirectory,
         [Parameter(Mandatory)][Collections.Generic.HashSet[string]]$Files,
-        [bool]$NativeValidatorReady
+        [bool]$NativeValidatorReady,
+        [switch]$ConfirmRuntimeSoak
     )
     $p = $PackageDirectory
     $source = (Get-Content -LiteralPath (Join-Path $p 'BUILD_SOURCE.txt') -Raw).Trim()
@@ -22,7 +23,7 @@ function Invoke-NexoraQaSuite {
     $edition = 5
     if ($Files.Contains('RUNNER_EDITION.txt')) {
         $declaredEdition = (Get-Content -LiteralPath (Join-Path $p 'RUNNER_EDITION.txt') -Raw).Trim()
-        if ($declaredEdition -cnotin @('6','7')) { throw 'Unknown verified package edition.' }
+        if ($declaredEdition -cnotin @('6','7','8')) { throw 'Unknown verified package edition.' }
         $edition = [int]$declaredEdition
     }
     $dotnet = Join-Path $p 'dotnet.exe'
@@ -32,7 +33,8 @@ function Invoke-NexoraQaSuite {
     $null = [IO.Directory]::CreateDirectory($dir)
     $registered = @('fixtures','native-pilot','native-scanner','native-host','ipc-negative')
     if ($edition -ge 6) { $registered += 'native-runtime' }
-    if ($edition -eq 7) { $registered += @('native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle') }
+    if ($edition -ge 7) { $registered += @('native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle') }
+    if ($edition -eq 8) { $registered += 'native-runtime-v14-smoke' }
     $run = if ($Scenario -eq 'all-safe') { $registered } else { @($Scenario) }
     $stopOn = @('FAIL','TIMEOUT','OUTPUT_LIMIT')
     $results = [Collections.Generic.List[object]]::new()
@@ -82,8 +84,11 @@ function Invoke-NexoraQaSuite {
                     if ($child.exitCode -ne 0 -or $child.stdout -notmatch 'NEXORA streaming scanner proof: recursive small batches, managed cancellation, and repeat after close\.') {
                         throw "Portable NTFS scanner proof missing or failed (exit $($child.exitCode)): $($child.stderr)"
                     }
-                    if ($edition -eq 7 -and $child.stdout -cnotmatch 'NEXORA Care V13 Unicode and parity contract proof') {
+                    if ($edition -ge 7 -and $child.stdout -cnotmatch 'NEXORA Care V13 Unicode and parity contract proof') {
                         $entry.status = 'NOT_RUN'; $entry.reason = 'Read-only scanner V11 smoke ran, but the V13 parity proof was not emitted.'; break
+                    }
+                    if ($edition -eq 8 -and $child.stdout -cnotmatch 'NEXORA Care V14 normalized preview plan proof') {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Previous scanner fixture ran, but the V14 normalized plan proof was not emitted.'; break
                     }
                     $entry.status = 'PASS'
                 }
@@ -96,7 +101,7 @@ function Invoke-NexoraQaSuite {
                     $entry.status = 'PASS'
                 }
                 { $_ -in @('native-telemetry','native-runtime-series','native-gpu') } {
-                    if ($edition -ne 7 -or !$Files.Contains('Test-NexoraV7Fixtures.ps1')) {
+                    if ($edition -lt 7 -or !$Files.Contains('Test-NexoraV7Fixtures.ps1')) {
                         $entry.status = 'NOT_RUN'; $entry.reason = 'Verified V7 fixture helper missing.'; break
                     }
                     if ($name -eq 'native-telemetry') {
@@ -122,11 +127,53 @@ function Invoke-NexoraQaSuite {
                     }
                     $entry.status = $fixture.status; $entry.reason = $fixture.reason; $entry.evidence = $fixture.evidence
                 }
+                { $_ -in @('native-runtime-v14-smoke','native-runtime-soak') } {
+                    $needed = @('native-smoke/Nexora.dll','native-smoke/Nexora.Core.dll','native-smoke/Nexora.deps.json',
+                        'native-smoke/Nexora.runtimeconfig.json','native-smoke/native-runtime/nexora-host.exe',
+                        'Test-NexoraRuntimeV14Soak.ps1','Read-NexoraRuntimeV14Transcript.ps1','NATIVE_SMOKE_PROOF.json')
+                    if ($edition -ne 8 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Verified V14 headless Runtime fixture not packaged.'; break
+                    }
+                    $short = $name -ceq 'native-runtime-v14-smoke'
+                    if (!$short -and !$ConfirmRuntimeSoak) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Over-hour run requires explicit -ConfirmRuntimeSoak.'; break
+                    }
+                    $receipt = Get-Content -LiteralPath (Join-Path $p 'NATIVE_SMOKE_PROOF.json') -Raw | ConvertFrom-Json
+                    if ($receipt.namedRuntimeHeadlessV14 -isnot [bool] -or !$receipt.namedRuntimeHeadlessV14) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Exact hosted V14 headless contract proof missing.'; break
+                    }
+                    if ($receipt.compiledCommit -cne $source) { throw 'V14 headless fixture source mismatch.' }
+                    $resultName = if ($short) { 'native-runtime-v14-short.jsonl' } else { 'native-runtime-v14-soak.jsonl' }
+                    $evidencePath = Join-Path $dir $resultName
+                    $entry.evidence = $resultName
+                    $soakArgs = @{
+                        DotNet=$dotnet; Application=(Join-Path $p 'native-smoke/Nexora.dll')
+                        ExpectedStudioSha256=$receipt.studioSha256; ExpectedHostSha256=$receipt.hostSha256
+                        SourceCommit=$source; SourceTree=$tree; PackageManifestSha256=$packageHash; Output=$evidencePath
+                        ContractSmoke=$short; ConfirmedLongRun=(!$short -and $ConfirmRuntimeSoak)
+                    }
+                    Write-Host "Live evidence: $evidencePath"
+                    & (Join-Path $p 'Test-NexoraRuntimeV14Soak.ps1') @soakArgs
+                    $head = Get-Content -LiteralPath $evidencePath -TotalCount 1 | ConvertFrom-Json
+                    $tail = Get-Content -LiteralPath $evidencePath -Tail 1 | ConvertFrom-Json
+                    if ($head.schema -cne 'nexora.runtime-v14-headless-soak.v1' -or $head.source_commit -cne $source -or
+                        $head.source_tree -cne $tree -or $head.package_manifest_sha256 -cne $packageHash -or
+                        $tail.event -cne 'outcome' -or $tail.status -cne 'PASS' -or $tail.contract_smoke -ne $short -or
+                        $tail.hour_completed -eq $short -or !$tail.owned_host_stopped) {
+                        throw 'V14 headless fixture outcome/provenance mismatch.'
+                    }
+                    $recheck = @{InputPath=$evidencePath; ExpectedSourceCommit=$source; ExpectedSourceTree=$tree
+                        ExpectedManifestSha256=$packageHash; ExpectShortContract=$short}
+                    $independent = & (Join-Path $p 'Read-NexoraRuntimeV14Transcript.ps1') @recheck
+                    if ($independent.status -cne 'PASS') { throw 'Independent V14 headless transcript verification failed.' }
+                    $entry.evidence = [ordered]@{raw=$resultName; independent_verification=$independent}
+                    $entry.status = 'PASS'
+                }
                 'native-wpf-lifecycle' {
                     $needed = @('native-smoke/Nexora.dll','native-smoke/Nexora.Core.dll','native-smoke/Nexora.deps.json',
                         'native-smoke/Nexora.runtimeconfig.json','native-smoke/native-runtime/nexora-host.exe',
                         'Test-NexoraNamedRuntimeLifecycle.ps1','NATIVE_SMOKE_PROOF.json')
-                    if ($edition -ne 7 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
+                    if ($edition -lt 7 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
                         $entry.status = 'NOT_RUN'; $entry.reason = 'Verified two-process WPF lifecycle fixture not packaged.'; break
                     }
                     $receipt = Get-Content -LiteralPath (Join-Path $p 'NATIVE_SMOKE_PROOF.json') -Raw | ConvertFrom-Json
@@ -152,7 +199,7 @@ function Invoke-NexoraQaSuite {
                 'native-named-ipc' {
                     $needed = @('native-smoke/Nexora.dll','native-smoke/Nexora.Core.dll','native-smoke/Nexora.deps.json',
                         'native-smoke/Nexora.runtimeconfig.json','native-smoke/native-runtime/nexora-host.exe','NATIVE_SMOKE_PROOF.json')
-                    if ($edition -ne 7 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
+                    if ($edition -lt 7 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
                         $entry.status = 'NOT_RUN'; $entry.reason = 'Verified V7 named Runtime fixture missing.'; break
                     }
                     $receipt = Get-Content -LiteralPath (Join-Path $p 'NATIVE_SMOKE_PROOF.json') -Raw | ConvertFrom-Json
@@ -194,7 +241,7 @@ function Invoke-NexoraQaSuite {
         @{scenario='whole-system-game-vram'; status='NOT_RUN'; reason='An optional adapter reading is not whole-system or game GPU usage.'},
         @{scenario='native-executor'; status='NOT_RUN'; reason='No verified disposable executor fixture is shipped; no deletion permitted.'},
         @{scenario='native-processlease'; status='NOT_RUN'; reason='Ordinary suite does not mutate process priorities or OS settings.'},
-        @{scenario='resource-leak-60min'; status='NOT_RUN'; reason='Short telemetry fixture is not the complete supervised runtime soak.'},
+        @{scenario='whole-app-resource-leaks'; status='NOT_RUN'; reason='Even a completed owned headless soak cannot establish whole-app leak behavior.'},
         @{scenario='browser-profile-fixtures'; status='NOT_RUN'; reason='Requires installed browsers, separate disposable profiles and isolated lab scripts.'},
         @{scenario='desktop-visual'; status='NOT_RUN'; reason='Visual/physical placement cannot be inferred from isolated library fixtures.'},
         @{scenario='video-presentmon-network'; status='NOT_RUN'; reason='Retained as separate V3 interactive scenarios.'},

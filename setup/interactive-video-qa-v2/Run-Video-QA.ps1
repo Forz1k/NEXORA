@@ -1,9 +1,10 @@
 [CmdletBinding()]
 param(
     [switch]$Preflight,
-    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot','native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','all-safe','integrity')][string]$Scenario = 'menu',
+    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot','native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','native-runtime-v14-smoke','native-runtime-soak','all-safe','integrity')][string]$Scenario = 'menu',
     [ValidateSet('single','secondary')][string]$Display = 'single',
-    [ValidateRange(1,6)][int]$Repeats = 5
+    [ValidateRange(1,6)][int]$Repeats = 5,
+    [switch]$ConfirmRuntimeSoak
 )
 $ErrorActionPreference = 'Stop'
 # Bootstrap code must verify every shipped helper before it can load any of them.
@@ -20,6 +21,7 @@ function Get-NexoraQaSha256 {
 }
 try {
     if ($env:OS -cne 'Windows_NT' -and ($Scenario -ne 'integrity' -or $Preflight)) { throw 'Windows x64 is required.' }
+    if ($ConfirmRuntimeSoak -and ($Scenario -ne 'native-runtime-soak' -or $Preflight)) { throw 'Long-run confirmation applies only to native-runtime-soak.' }
     if ($Scenario -eq 'integrity' -and $Preflight) { throw 'Choose either integrity or preflight, not both.' }
     $p = $PSScriptRoot
     $manifest = Join-Path $p 'SHA256SUMS.txt'
@@ -69,7 +71,7 @@ try {
     $runtimeReady = $seen.Contains('RUNNER_EDITION.txt') -and $seen.Contains('Test-NexoraRuntimeV12.ps1') -and
         $seen.Contains('nexora-host.exe') -and $seen.Contains('NATIVE_SMOKE_PROOF.json')
     $v7Ready = $seen.Contains('Test-NexoraV7Fixtures.ps1') -and $seen.Contains('RUNNER_EDITION.txt') -and
-        (Get-Content -LiteralPath (Join-Path $p 'RUNNER_EDITION.txt') -Raw).Trim() -ceq '7'
+        (Get-Content -LiteralPath (Join-Path $p 'RUNNER_EDITION.txt') -Raw).Trim() -cin @('7','8')
     if ($Scenario -eq 'menu' -and !$Preflight) {
         Write-Host "1. Video matrix  2. Passive Network QA  3. PresentMon synthetic capture (standard user)  4. All six isolated product fixtures"
         if ($nativeReady) { Write-Host "5. Offline C#/Rust native pilot QA (no elevation)" }
@@ -77,6 +79,7 @@ try {
         if ($v5Ready -and $runtimeReady) { Write-Host '10. Owned Native Runtime QA (temporary child only)' }
         if ($v7Ready) { Write-Host '11. Telemetry smoke  12. Short owned Host series  13. GPU adapter/probe memory  14. Named IPC/reconnect fixture (where verified)' }
         if ($v7Ready -and $seen.Contains('Test-NexoraNamedRuntimeLifecycle.ps1')) { Write-Host '15. Two distinct WPF processes / same Host lifecycle' }
+        if ($v7Ready -and $seen.Contains('Test-NexoraRuntimeV14Soak.ps1')) { Write-Host '16. Short V14 owned headless contract (hour-long run is explicit CLI only)' }
         $Scenario = switch (Read-Host "Select a listed action, or Enter to cancel") {
             '1' {'video'} '2' {'network'} '3' {'presentmon'} '4' {'fixtures'}
             '5' { if ($nativeReady) { 'native-pilot' } else { exit 2 } }
@@ -87,6 +90,7 @@ try {
             '13' { if ($v7Ready) { 'native-gpu' } else { exit 2 } }
             '14' { if ($v7Ready) { 'native-named-ipc' } else { exit 2 } }
             '15' { if ($v7Ready -and $seen.Contains('Test-NexoraNamedRuntimeLifecycle.ps1')) { 'native-wpf-lifecycle' } else { exit 2 } }
+            '16' { if ($v7Ready -and $seen.Contains('Test-NexoraRuntimeV14Soak.ps1')) { 'native-runtime-v14-smoke' } else { exit 2 } }
             default {exit 2}
         }
     }
@@ -106,14 +110,14 @@ try {
             -ManifestSha (Get-NexoraQaSha256 -LiteralPath $manifest) -Output $result
         exit 0
     }
-    elseif ($Scenario -in @('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','all-safe')) {
+    elseif ($Scenario -in @('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','native-runtime-v14-smoke','native-runtime-soak','all-safe')) {
         if (!$v5Ready) { Write-Host 'NOT_RUN: V5 dependencies are not in this verified package.'; exit 2 }
         . (Join-Path $p 'Invoke-NexoraQaChild.ps1')
         . (Join-Path $p 'Run-NexoraQaSuite.ps1')
         . (Join-Path $p 'Test-NexoraQaHost.ps1')
         if ($runtimeReady) { . (Join-Path $p 'Test-NexoraRuntimeV12.ps1') }
         if ($v7Ready) { . (Join-Path $p 'Test-NexoraV7Fixtures.ps1') }
-        $suiteExit = Invoke-NexoraQaSuite -Scenario $Scenario -PackageDirectory $p -Files $seen -NativeValidatorReady $nativeReady
+        $suiteExit = Invoke-NexoraQaSuite -Scenario $Scenario -PackageDirectory $p -Files $seen -NativeValidatorReady $nativeReady -ConfirmRuntimeSoak:$ConfirmRuntimeSoak
         exit $suiteExit
     }
     else {

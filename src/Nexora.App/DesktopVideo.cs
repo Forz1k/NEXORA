@@ -95,6 +95,7 @@ public partial class MainWindow
         var expectedLayer = FindWallpaperLayer(display);
         if (!CheckWallpaperLayerBeforeDecode(display, expectedLayer.Parent)) return WallpaperStart.Interrupted;
         var limits = SelectedWallpaperLimits(item, display);
+        long gameEpoch = ownedPlaylistGameEpoch;
         var session = new WallpaperSession { Playlist = playlist };
         if (!wallpaperSessions.TryAdd(display, session)) return WallpaperStart.Interrupted;
         UpdateMediaControls();
@@ -109,15 +110,19 @@ public partial class MainWindow
                 return Convert.ToHexString(SHA256.HashData(guard));
             });
             if (!wallpaperSessions.IsCurrent(display, session)) return WallpaperStart.Interrupted;
+            if (WallpaperStartCrossedGameBoundary(gameEpoch))
+            {
+                EndBackground(display, session, "Запуск видео прерван при смене игрового режима.");
+                return WallpaperStart.Interrupted;
+            }
             if (hash == null)
             {
                 EndBackground(display, session, $"MP4 превышает предел профиля: {WallpaperVideoLimitText(limits)}. Выбери другой файл или профиль.", mediaRejected: true);
                 return WallpaperStart.MediaRejected;
             }
-            if (gaming || desktopSessionLocked ||
-                hash != Path.GetFileName(Path.GetDirectoryName(video.Path)))
+            if (desktopSessionLocked || hash != Path.GetFileName(Path.GetDirectoryName(video.Path)))
             {
-                EndBackground(display, session, "Выбор или файл изменился. Запусти видео заново.", mediaRejected: !gaming && !desktopSessionLocked);
+                EndBackground(display, session, "Выбор или файл изменился. Запусти видео заново.", mediaRejected: !desktopSessionLocked);
                 return await session.Startup.Task;
             }
             var layer = FindWallpaperLayer(display);
@@ -141,6 +146,12 @@ public partial class MainWindow
             media.MediaOpened += (_, _) =>
             {
                 if (!wallpaperSessions.IsCurrent(display, session)) return;
+                // Resume of previously visible, owned wallpaper retains its existing recovery path.
+                if (!opened && WallpaperStartCrossedGameBoundary(gameEpoch))
+                {
+                    EndBackground(display, session, "Первое открытие видео прервано при смене игрового режима.");
+                    return;
+                }
                 if (!limits.AllowsGeometry(media.NaturalVideoWidth, media.NaturalVideoHeight) ||
                     !media.NaturalDuration.HasTimeSpan || media.NaturalDuration.TimeSpan.TotalSeconds > 180.2)
                 {
@@ -236,6 +247,7 @@ public partial class MainWindow
         var expectedLayer = FindWallpaperLayer(display);
         if (!CheckWallpaperLayerBeforeDecode(display, expectedLayer.Parent)) return WallpaperStart.Interrupted;
         int fps = Math.Min(GifFps, SelectedWallpaperLimits(item, display).GifFps);
+        long gameEpoch = ownedPlaylistGameEpoch;
         var session = new WallpaperSession { Playlist = playlist };
         if (!wallpaperSessions.TryAdd(display, session)) return WallpaperStart.Interrupted;
         UpdateMediaControls();
@@ -245,11 +257,17 @@ public partial class MainWindow
             var library = WallLibrary;
             var clip = await Task.Run(() => item.Animation != null ?
                 DecodeGif(StudioLibrary.ReadAnimation(item.Animation)) : null);
+            if (!wallpaperSessions.IsCurrent(display, session)) return WallpaperStart.Interrupted;
+            if (WallpaperStartCrossedGameBoundary(gameEpoch))
+            {
+                EndBackground(display, session, "Подготовка обоев прервана при смене игрового режима.");
+                return WallpaperStart.Interrupted;
+            }
             var picture = item.Picture == null ? null : await Task.Run(() =>
                 DecodeWallpaper(library.Read(item.Picture), true));
             if (!wallpaperSessions.IsCurrent(display, session)) return WallpaperStart.Interrupted;
             var layer = FindWallpaperLayer(display);
-            if (gaming || desktopSessionLocked || layer != expectedLayer)
+            if (WallpaperStartCrossedGameBoundary(gameEpoch) || desktopSessionLocked || layer != expectedLayer)
             {
                 EndBackground(display, session, "Нет доступного слоя за значками или выбор изменился.");
                 return WallpaperStart.Interrupted;
@@ -349,6 +367,7 @@ public partial class MainWindow
     // Exercise the real Studio buttons against reservations only; never open a desktop layer in smoke.
     private void VerifyWallpaperSessionsSmoke()
     {
+        VerifyGameOwnedPlaylistPollingSmoke();
         if (desktopAllowed || wallpaperSessions.Snapshot().Length != 0)
             throw new InvalidOperationException("Wallpaper session smoke requires isolated mode.");
         var previous = GalleryScreen.SelectedItem;

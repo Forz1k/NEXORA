@@ -190,9 +190,26 @@ public sealed class PreviewCleanup
         return new PreparedPlan(this, items, scanned, truncated);
     }
 
+    private sealed class PreviewAudit(long cutoff)
+    {
+        internal readonly long Cutoff = cutoff;
+        internal long Blocked, Excluded;
+    }
+
+    internal PreviewPlanView ObservePreviewPlan(long cutoff, CancellationToken token)
+    {
+        if (kind != Kind.Video || cutoff <= 0) throw new InvalidOperationException("Preview metadata scope only.");
+        token.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows() || !Directory.Exists(root)) return new([], false, 1, 0);
+        var audit = new PreviewAudit(cutoff);
+        var (items, _, truncated) = Scan(token, audit: audit);
+        return new(items.Select(x => new PreviewPlanFact(x.Name, x.Volume, x.Id, x.Modified, x.Size)).ToArray(),
+            !truncated, audit.Blocked, audit.Excluded);
+    }
+
     internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;
 
-    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token, CareFormatComparison? comparison = null)
+    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token, CareFormatComparison? comparison = null, PreviewAudit? audit = null)
     {
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) return ([], 0, false);
@@ -211,13 +228,17 @@ public sealed class PreviewCleanup
             bool eligible = Eligible(name);
             bool observeOnly = !eligible && comparison is not null && kind == Kind.Dump &&
                 CareFormatComparison.IsObservationOnlyDumpLeaf(name);
-            if (!eligible && !observeOnly) continue;
+            if (!eligible && !observeOnly)
+            {
+                if (audit is not null) audit.Excluded++;
+                continue;
+            }
             bool beganFormat = false;
             try
             {
                 using var guard = RequireInactive();
                 using var handle = Open(name, false, observeOnly);
-                if (Inspect(handle, name, scope.Identity) is not { } item)
+                if (Inspect(handle, name, scope.Identity, audit) is not { } item)
                 {
                     comparison?.NoteInaccessible(kind, observeOnly, precheck: true);
                     continue;
@@ -244,6 +265,7 @@ public sealed class PreviewCleanup
             catch (Exception ex) when (Unavailable(ex))
             {
                 if (!beganFormat) comparison?.NoteInaccessible(kind, observeOnly);
+                if (audit is not null) audit.Blocked++;
             }
         }
         return (candidates.ToArray(), scanned, false);
@@ -316,15 +338,33 @@ public sealed class PreviewCleanup
             string.Equals(actual.ToString(), NativePath(path), StringComparison.OrdinalIgnoreCase);
     }
 
-    private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory)
+    private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory, PreviewAudit? audit = null)
     {
-        if (!MatchesPath(h, Path.Combine(root, name)) ||
-            !GetFileInformationByHandle(h, out var info) || info.Links != 1 || info.Volume != directory.Volume ||
-            (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
-            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes ||
-            ((kind is Kind.Msi or Kind.Dump || CareFormatsV9.IsNew(kind)) && !HasOnlyUnnamedStream(h, info.SizeLow))) return null;
+        if (!MatchesPath(h, Path.Combine(root, name)) || !GetFileInformationByHandle(h, out var info) ||
+            info.Volume != directory.Volume)
+        {
+            if (audit is not null) audit.Blocked++;
+            return null;
+        }
+        if (info.Links != 1 || (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
+            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes)
+        {
+            if (audit is not null) audit.Excluded++;
+            return null;
+        }
+        if ((audit is not null || kind is Kind.Msi or Kind.Dump || CareFormatsV9.IsNew(kind)) &&
+            !HasOnlyUnnamedStream(h, info.SizeLow))
+        {
+            if (audit is not null) audit.Blocked++;
+            return null;
+        }
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
-        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc()) return null;
+        long cutoff = audit?.Cutoff ?? DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc();
+        if (modified <= 0 || modified >= cutoff)
+        {
+            if (audit is not null) audit.Excluded++;
+            return null;
+        }
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
     }
 

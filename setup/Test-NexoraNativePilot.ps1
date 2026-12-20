@@ -182,8 +182,40 @@ $wpfLifecycleArgs = @{
     Output=(Join-Path $LogDirectory 'native-wpf-lifecycle-v13.json')
 }
 & (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraNamedRuntimeLifecycle.ps1') @wpfLifecycleArgs
+$headlessArgs = @{
+    DotNet=(Get-Command dotnet).Source; Application=(Join-Path $pilot 'Nexora.dll')
+    ExpectedStudioSha256=$wpfLifecycleArgs.ExpectedStudioSha256
+    ExpectedHostSha256=$hostHash; SourceCommit=$PackageCommit
+    SourceTree=(git rev-parse "$PackageCommit^{tree}").Trim()
+    Output=(Join-Path $LogDirectory 'native-runtime-v14-short-hosted.jsonl')
+    ContractSmoke=$true
+}
+if ($LASTEXITCODE -ne 0 -or $headlessArgs.SourceTree -cnotmatch '^[a-f0-9]{40}$') { throw 'Verified V14 source tree unavailable.' }
+& (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraRuntimeV14Soak.ps1') @headlessArgs
+$headlessProof = & (Join-Path $PSScriptRoot 'native-pilot-bench/Read-NexoraRuntimeV14Transcript.ps1') -InputPath $headlessArgs.Output -ExpectedSourceCommit $PackageCommit -ExpectedSourceTree $headlessArgs.SourceTree -ExpectShortContract
+if ($headlessProof.status -cne 'PASS' -or $headlessProof.hour_completed) { throw 'Independent V14 short transcript verification failed.' }
+$headlessProof | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-short-verified.json') -Encoding utf8
+# Only an actual hosted interactive shell can accept a real Shell_NotifyIcon fixture.
+# The portably packaged headless lifecycle has its own independent proof above.
+$tray = [ordered]@{status='NOT_RUN'; reason='No Explorer in the hosted test session'; source=$PackageCommit; scope='created shell icon and exact owned shutdown, not menu/reopen'}
+$sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId
+if (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq $sessionId) {
+    $observed = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v14-tray') -TimeoutMilliseconds 26000
+    $observed.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-tray.stdout.txt') -Encoding utf8
+    $observed.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-tray.stderr.txt') -Encoding utf8
+    $tray.status = 'FAILED'
+    $tray.reason = "Hosted explorer was present; fixture result $($observed.status), exit $($observed.exitCode)."
+    if ($observed.status -ceq 'EXITED' -and $observed.exitCode -eq 0 -and
+        $observed.stdout.Trim() -ceq 'NEXORA V14 proof: registered a real local native tray and stopped the exact owned Runtime.') {
+        $tray.status = 'PASS'
+        $tray.reason = $null
+    }
+}
+$tray | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-tray.json') -Encoding utf8
 & (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-V7-Fixtures.ps1') |
     Tee-Object -FilePath (Join-Path $LogDirectory 'runner-v7-contract-fixtures.log')
+& (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-V8-Transcript.ps1') |
+    Tee-Object -FilePath (Join-Path $LogDirectory 'runner-v8-transcript-fixtures.log')
 
 $benchProject = (Resolve-Path (Join-Path $PSScriptRoot 'native-pilot-bench/Nexora.NativePilotBench.csproj')).Path
 $runnerProject = (Resolve-Path (Join-Path $PSScriptRoot 'interactive-video-qa-v2/VideoQaV2.csproj')).Path
@@ -204,7 +236,7 @@ $generatedCorpus = Join-Path $target 'validators-v11'
 Run 'python' @('-B',(Join-Path $v11BenchRoot 'corpus.py'),$generatedCorpus)
 Run 'python' @('-B',(Join-Path $v11BenchRoot 'compare.py'),'--dotnet',(Get-Command dotnet).Source,
     '--managed',(Join-Path $managedBench 'Nexora.NativePilotBench.dll'),'--rust',$portableBench,
-    '--corpus',$generatedCorpus,'--output',(Join-Path $LogDirectory 'native-validators-v11-windows-hosted.json'),
+    '--corpus',$generatedCorpus,'--ffi-library',$dll,'--output',(Join-Path $LogDirectory 'native-validators-v14-windows-hosted.json'),
     '--commit',$PackageCommit,'--environment','windows-hosted','--groups','mixed','--trials','20')
 
 $transfer = Join-Path $LogDirectory 'native-pilot-binaries'
@@ -224,6 +256,7 @@ foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$ma
     gpuSha256 = (Get-FileHash -LiteralPath $portableGpu -Algorithm SHA256).Hash.ToLowerInvariant()
     namedRuntimeV13 = $true
     namedRuntimeLifecycleV13 = $true
+    namedRuntimeHeadlessV14 = $true
     seriesSha256 = (Get-FileHash -LiteralPath $portableSeries -Algorithm SHA256).Hash.ToLowerInvariant()
     studioSha256 = (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-proof.json') -Encoding utf8

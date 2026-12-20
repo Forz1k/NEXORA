@@ -33,6 +33,16 @@ public partial class App : Application
             _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaLifecycle(e.Args));
             return;
         }
+        if (e.Args.FirstOrDefault() == "--qa-native-v14-runtime-phase")
+        {
+            _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaV14HeadlessPhase(e.Args));
+            return;
+        }
+        if (e.Args is ["--qa-native-v14-tray"])
+        {
+            _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV14NativeTray);
+            return;
+        }
         if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
         if (e.Args is ["--priority-guard"]) { Stop(ProcessLease.Guard()); return; }
         bool smoke = e.Args.Contains("--smoke-test");

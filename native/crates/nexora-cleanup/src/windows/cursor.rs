@@ -2,7 +2,9 @@ use super::{
     ARCHIVE, DIRECTORY, FILE_READ_ATTRIBUTES, FIXED_DRIVE, FileInfo, GetDriveTypeW, Handle,
     MAX_DOS_UNITS, NORMAL, REPARSE_OR_OFFLINE, RawHandle, canonical_dos, extended, valid_component,
 };
-use crate::{ScanBatch, ScanCursorOptions, ScanError, ScanProgress, ScanState, directory_record};
+use crate::{
+    PreviewMeta, ScanBatch, ScanCursorOptions, ScanError, ScanProgress, ScanState, directory_record,
+};
 use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
@@ -154,6 +156,16 @@ impl Cursor {
         budget: u32,
         cancelled: &AtomicBool,
     ) -> Result<ScanBatch, ScanError> {
+        self.next_with(budget, cancelled, false, |_, _| {})
+    }
+
+    pub(crate) fn next_with(
+        &mut self,
+        budget: u32,
+        cancelled: &AtomicBool,
+        require_unnamed: bool,
+        mut observed: impl FnMut(&[u16], PreviewMeta),
+    ) -> Result<ScanBatch, ScanError> {
         if self.state != ScanState::More {
             return Ok(self.snapshot());
         }
@@ -179,15 +191,17 @@ impl Cursor {
                 return Ok(self.snapshot());
             }
             self.stats.visited += 1;
-            let outcome = self.classify(&entry);
+            let outcome = self.classify(&entry, require_unnamed);
             match outcome {
-                EntryOutcome::File(bytes) => {
-                    let Some(total) = self.stats.logical_bytes.checked_add(bytes) else {
+                EntryOutcome::File(meta) => {
+                    let Some(total) = self.stats.logical_bytes.checked_add(meta.logical_bytes)
+                    else {
                         self.finish(ScanState::Cancelled);
                         return Err(ScanError::Inaccessible);
                     };
                     self.stats.logical_bytes = total;
                     self.stats.eligible_files += 1;
+                    observed(&entry.name[..entry.units], meta);
                 }
                 EntryOutcome::Directory => self.stats.directories_visited += 1,
                 EntryOutcome::Excluded => self.stats.skipped_by_policy += 1,
@@ -213,7 +227,11 @@ impl Cursor {
         None
     }
 
-    fn classify(&mut self, entry: &directory_record::Record) -> EntryOutcome {
+    fn classify(
+        &mut self,
+        entry: &directory_record::Record,
+        require_unnamed: bool,
+    ) -> EntryOutcome {
         let name = &entry.name[..entry.units];
         let dir = entry.attrs & DIRECTORY != 0;
         // The DOS component count is bound at root and additionally by recursion depth and
@@ -237,7 +255,14 @@ impl Cursor {
         } else {
             FILE_READ_ATTRIBUTES
         };
-        let Ok(handle) = Handle::open(&path, access) else {
+        let handle = if require_unnamed && !dir {
+            // Same exclusive read permissions as the managed diagnostic receipt
+            // precheck, without writing or reading the payload.
+            Handle::open_shared(&path, 0x8000_0000, 0)
+        } else {
+            Handle::open(&path, access)
+        };
+        let Ok(handle) = handle else {
             return EntryOutcome::Unavailable;
         };
         let Ok(info) = handle.info() else {
@@ -262,7 +287,17 @@ impl Cursor {
         if !matches!(info.attributes, ARCHIVE | NORMAL) || info.links != 1 {
             return EntryOutcome::Excluded;
         }
-        EntryOutcome::File(u64::from(info.size_high) << 32 | u64::from(info.size_low))
+        let logical_bytes = u64::from(info.size_high) << 32 | u64::from(info.size_low);
+        if require_unnamed && !single_stream(&handle, logical_bytes) {
+            // An unrecognized/unsupported stream query cannot be called a known policy match.
+            return EntryOutcome::Unavailable;
+        }
+        EntryOutcome::File(PreviewMeta {
+            volume: info.volume,
+            file_id: file_id(&info),
+            modified_100ns: u64::from(info.times[5]) << 32 | u64::from(info.times[4]),
+            logical_bytes,
+        })
     }
 
     fn snapshot(&self) -> ScanBatch {
@@ -283,7 +318,7 @@ impl Cursor {
 
 enum EntryOutcome {
     Directory,
-    File(u64),
+    File(PreviewMeta),
     Excluded,
     Unavailable,
 }
@@ -294,4 +329,27 @@ fn check_directory(info: &FileInfo) -> bool {
 
 fn file_id(info: &FileInfo) -> u64 {
     u64::from(info.index[0]) << 32 | u64::from(info.index[1])
+}
+
+fn single_stream(handle: &Handle, size: u64) -> bool {
+    const FILE_STREAM_INFO: i32 = 7;
+    #[repr(align(8))]
+    struct Buffer([u8; 128]);
+    let mut result = Buffer([0; 128]);
+    // SAFETY: this live fixed-NTFS file handle and aligned writable buffer outlive
+    // the synchronous call. The output is never used for file I/O or a path.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            handle.0.as_raw_handle(),
+            FILE_STREAM_INFO,
+            result.0.as_mut_ptr().cast(),
+            128,
+        )
+    };
+    let data = &result.0;
+    ok != 0
+        && data[..4] == [0; 4]
+        && u64::from_le_bytes(data[8..16].try_into().unwrap()) == size
+        && (data[4..8] == [0; 4]
+            || (data[4..8] == [14, 0, 0, 0] && data[24..38] == *b":\0:\0$\0D\0A\0T\0A\0"))
 }

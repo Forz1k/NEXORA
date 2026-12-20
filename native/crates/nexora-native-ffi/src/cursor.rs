@@ -1,5 +1,5 @@
 use crate::{INVALID, OK, UNAVAILABLE, UNSUPPORTED, boundary, disjoint, region};
-use nexora_cleanup::{ScanCursor, ScanCursorOptions, ScanError, ScanState};
+use nexora_cleanup::{PREVIEW_PLAN_BATCH, ScanCursor, ScanCursorOptions, ScanError, ScanState};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::slice;
@@ -15,6 +15,7 @@ struct Session {
     scanner: Mutex<Option<ScanCursor>>,
     cancel: AtomicBool,
     opened: Instant,
+    preview_cutoff: Option<u64>,
 }
 
 #[derive(Default)]
@@ -92,6 +93,37 @@ pub unsafe extern "C" fn nexora_scan_open_v2(
     depth: u32,
     id_out: *mut u64,
 ) -> i32 {
+    // SAFETY: this wrapper forwards its existing pointer contract unchanged.
+    unsafe { open_session(path, path_units, max_total_entries, depth, id_out, None) }
+}
+
+/// Opens an immediate-child read-only cursor limited to the owned preview-cache rule.
+///
+/// # Safety
+/// Caller provides immutable, live UTF-16 storage and a disjoint, writable u64.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nexora_preview_plan_open_v1(
+    path: *const u16,
+    path_units: u32,
+    max_total_entries: u64,
+    cutoff: u64,
+    id_out: *mut u64,
+) -> i32 {
+    if max_total_entries > 4096 || cutoff == 0 || cutoff > i64::MAX as u64 {
+        return INVALID;
+    }
+    // SAFETY: this wrapper forwards its existing pointer contract unchanged.
+    unsafe { open_session(path, path_units, max_total_entries, 0, id_out, Some(cutoff)) }
+}
+
+unsafe fn open_session(
+    path: *const u16,
+    path_units: u32,
+    max_total_entries: u64,
+    depth: u32,
+    id_out: *mut u64,
+    preview_cutoff: Option<u64>,
+) -> i32 {
     boundary(|| {
         let n = path_units as usize;
         if n > 32_767 || !(1..=1_000_000).contains(&max_total_entries) || depth > 32 {
@@ -111,13 +143,22 @@ pub unsafe extern "C" fn nexora_scan_open_v2(
         let Ok(text) = String::from_utf16(units) else {
             return INVALID;
         };
+        let root = Path::new(&text);
+        if preview_cutoff.is_some()
+            && !root
+                .file_name()
+                .and_then(|leaf| leaf.to_str())
+                .is_some_and(|leaf| leaf.eq_ignore_ascii_case("mp4-preview-cache"))
+        {
+            return INVALID;
+        }
         let _slot = match OpeningSlot::reserve() {
             Ok(slot) => slot,
             Err(status) => return status,
         };
         // Do not block cancellation on an unrelated directory open.
         let scanner = match ScanCursor::open(
-            Path::new(&text),
+            root,
             ScanCursorOptions {
                 max_entries: max_total_entries,
                 max_depth: depth,
@@ -139,6 +180,7 @@ pub unsafe extern "C" fn nexora_scan_open_v2(
                 scanner: Mutex::new(Some(scanner)),
                 cancel: AtomicBool::new(false),
                 opened: Instant::now(),
+                preview_cutoff,
             }),
         );
         // SAFETY: exclusive live output is caller-owned and disjoint from the path.
@@ -170,6 +212,9 @@ pub unsafe extern "C" fn nexora_scan_next_v2(
             Ok(session) => session,
             Err(status) => return status,
         };
+        if session.preview_cutoff.is_some() {
+            return INVALID;
+        }
         let Ok(mut scanner) = session.scanner.try_lock() else {
             return BUSY;
         };
@@ -214,6 +259,127 @@ pub unsafe extern "C" fn nexora_scan_next_v2(
     })
 }
 
+#[repr(C)]
+pub struct PreviewPlanRowV1 {
+    pub file_id: u64,
+    pub logical_bytes: u64,
+    pub modified_100ns: u64,
+    pub volume: u32,
+    pub reserved: u32,
+    pub name: [u8; 112],
+}
+
+#[repr(C)]
+pub struct PreviewPlanProgressV1 {
+    pub summary: ScanProgressV2,
+    pub rows_written: u32,
+    pub reserved: u32,
+}
+
+/// Read one plan-audit batch; no output data can authorize deletion.
+///
+/// # Safety
+/// Outputs are live, exclusive, writable, and disjoint. The rows region is
+/// writable for capacity rows; only rows_written rows are initialized.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nexora_preview_plan_next_v1(
+    id: u64,
+    max_entries: u32,
+    rows: *mut PreviewPlanRowV1,
+    capacity: u32,
+    output: *mut PreviewPlanProgressV1,
+    output_size: u32,
+) -> i32 {
+    boundary(|| {
+        if !(1..=PREVIEW_PLAN_BATCH).contains(&max_entries)
+            || capacity < max_entries
+            || capacity > PREVIEW_PLAN_BATCH
+            || output_size as usize != size_of::<PreviewPlanProgressV1>()
+        {
+            return INVALID;
+        }
+        let (Some(a), Some(b)) = (region(rows, capacity as usize), region(output, 1)) else {
+            return INVALID;
+        };
+        if !disjoint(a, b) {
+            return INVALID;
+        }
+        let session = match lookup(id) {
+            Ok(session) => session,
+            Err(status) => return status,
+        };
+        let Some(cutoff) = session.preview_cutoff else {
+            return INVALID;
+        };
+        let Ok(mut scanner) = session.scanner.try_lock() else {
+            return BUSY;
+        };
+        let Some(open) = scanner.as_mut() else {
+            return INVALID;
+        };
+        if session.opened.elapsed() >= LIFETIME {
+            session.cancel.store(true, Ordering::Relaxed);
+        }
+        let (batch, plan) = match open.next_preview_plan_batch(max_entries, cutoff, &session.cancel)
+        {
+            Ok(value) => value,
+            Err(e) => {
+                *scanner = None;
+                return error(e);
+            }
+        };
+        let state = match batch.state {
+            ScanState::More => 0,
+            ScanState::Complete => 1,
+            ScanState::LimitReached => 2,
+            ScanState::Cancelled => 3,
+        };
+        if state != 0 {
+            *scanner = None;
+        }
+        if plan.len() > capacity as usize {
+            return UNAVAILABLE;
+        }
+        let count = plan.len() as u32;
+        for (i, entry) in plan.into_iter().enumerate() {
+            let mut name = [0; 112];
+            name[..entry.name.len()].copy_from_slice(&entry.name);
+            // SAFETY: i is below the number of writable row slots; row and
+            // output regions were checked to be disjoint.
+            unsafe {
+                rows.add(i).write(PreviewPlanRowV1 {
+                    file_id: entry.meta.file_id,
+                    logical_bytes: entry.meta.logical_bytes,
+                    modified_100ns: entry.meta.modified_100ns,
+                    volume: entry.meta.volume,
+                    reserved: 0,
+                    name,
+                })
+            };
+        }
+        let stats = batch.stats;
+        // SAFETY: output is the separate caller-owned writable result.
+        unsafe {
+            output.write(PreviewPlanProgressV1 {
+                summary: ScanProgressV2 {
+                    size: size_of::<ScanProgressV2>() as u32,
+                    state,
+                    visited: stats.visited,
+                    eligible_files: stats.eligible_files,
+                    logical_bytes: stats.logical_bytes,
+                    skipped_by_policy: stats.skipped_by_policy,
+                    inaccessible: stats.inaccessible,
+                    directories_visited: stats.directories_visited,
+                    enumeration_errors: stats.enumeration_errors,
+                },
+                rows_written: count,
+                reserved: 0,
+            })
+        };
+        OK
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn nexora_scan_cancel_v2(id: u64) -> i32 {
     boundary(|| match lookup(id) {
@@ -249,6 +415,9 @@ mod tests {
         assert_eq!(size_of::<ScanProgressV2>(), 64);
         assert_eq!(offset_of!(ScanProgressV2, visited), 8);
         assert_eq!(offset_of!(ScanProgressV2, directories_visited), 48);
+        assert_eq!(size_of::<PreviewPlanRowV1>(), 144);
+        assert_eq!(offset_of!(PreviewPlanRowV1, name), 32);
+        assert_eq!(size_of::<PreviewPlanProgressV1>(), 72);
     }
 
     #[test]

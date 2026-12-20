@@ -58,6 +58,22 @@ int32_t nexora_scan_open_v2(const uint16_t *, uint32_t, uint64_t, uint32_t, uint
 int32_t nexora_scan_next_v2(uint64_t, uint32_t, nexora_scan_progress_v2 *, uint32_t);
 int32_t nexora_scan_cancel_v2(uint64_t);
 int32_t nexora_scan_close_v2(uint64_t);
+/* V14 preview metadata observations only. No path except on open,
+ * no read authority, no deletion or mutation capability in results.
+ * Row: 144 bytes. Progress: 72 bytes. Only rows_written are initialized. */
+typedef struct nexora_preview_plan_row_v1 {
+    uint64_t file_id, logical_bytes, modified_100ns;
+    uint32_t volume, reserved;
+    uint8_t name[112];
+} nexora_preview_plan_row_v1;
+typedef struct nexora_preview_plan_progress_v1 {
+    nexora_scan_progress_v2 summary;
+    uint32_t rows_written, reserved;
+} nexora_preview_plan_progress_v1;
+int32_t nexora_preview_plan_open_v1(const uint16_t *, uint32_t, uint64_t, uint64_t, uint64_t *);
+int32_t nexora_preview_plan_next_v1(uint64_t, uint32_t, nexora_preview_plan_row_v1 *, uint32_t,
+    nexora_preview_plan_progress_v1 *, uint32_t);
+
 #ifdef __cplusplus
 }
 #endif

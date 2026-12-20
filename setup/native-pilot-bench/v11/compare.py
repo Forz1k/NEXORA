@@ -76,17 +76,26 @@ def run(args, evidence):
         paths["rust_thin"] = args.rust_thin
     if args.native_aot:
         paths["native_aot"] = args.native_aot
+    if args.rust_fat:
+        paths["rust_fat"] = args.rust_fat
+    if args.ffi_library:
+        paths["ffi_library"] = args.ffi_library.resolve(strict=True)
     commands = {
         "csharp": ([os.fspath(args.dotnet), os.fspath(args.managed)], "csharp"),
         "rust": ([os.fspath(args.rust)], "rust"),
     }
     for key, path, engine in [("csharp_optimized", args.optimized_managed, "csharp"),
                               ("csharp_native_aot", args.native_aot, "csharp"),
-                              ("rust_thin", args.rust_thin, "rust")]:
+                              ("rust_thin", args.rust_thin, "rust"), ("rust_fat", args.rust_fat, "rust")]:
         if path:
             prefix = [os.fspath(args.dotnet)] if key == "csharp_optimized" else []
             commands[key] = ([*prefix, os.fspath(path)], engine)
     evidence["binary_sha256"] = {key: digest(path) for key, path in paths.items()}
+    if args.ffi_library:
+        commands["rust_ffi_from_csharp"] = (
+            [os.fspath(args.dotnet), os.fspath(args.managed), "--ffi",
+             os.fspath(paths["ffi_library"]), evidence["binary_sha256"]["ffi_library"]],
+            "rust_ffi_from_csharp")
     manifest = json.loads((args.corpus / "manifest.json").read_text(encoding="utf-8"))
     groups = manifest["groups"]
     if manifest["schema"] != "nexora.synthetic-parity.v11" or set(groups) != set(fixture_groups()):
@@ -137,7 +146,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("dotnet", "managed", "rust", "corpus", "output"):
         cli.add_argument("--" + name, type=Path, required=True)
-    for name in ("optimized-managed", "native-aot", "rust-thin"):
+    for name in ("optimized-managed", "native-aot", "rust-thin", "rust-fat", "ffi-library"):
         cli.add_argument("--" + name, type=Path)
     cli.add_argument("--commit", required=True, help="exact source commit embedded in each binary")
     cli.add_argument("--environment", required=True, choices=["linux-cloud", "windows-hosted", "windows-physical"])
@@ -155,7 +164,8 @@ def main():
     record = {"schema": "nexora.native-validator-benchmark.v11", "source_commit": args.commit,
               "environment_declared_by_operator": args.environment, "platform": platform.platform(),
               "processor_description": platform.processor(),
-              "scope": "in-memory validators; no scanner, no IPC/FFI and no whole-app performance conclusion",
+              "scope": ("in-memory validators plus an isolated actual FFI validation leg; no scanner, IPC or whole-app conclusion"
+                        if args.ffi_library else "in-memory validators; no scanner, no IPC/FFI and no whole-app performance conclusion"),
               "timer": "one timed batch per fresh process; ns per case is averaged, not per-request latency",
               "quantiles": "ordinary median; p95/p99 nearest rank only at n>=20 / n>=100 respectively",
               "trials": args.trials, "repeats_per_trial": args.repeats, "outcome": "FAILED"}
@@ -163,7 +173,7 @@ def main():
         try:
             commands = run(args, record)
             record["variants"] = {k: "MEASURED" if k in commands else "NOT_RUN" for k in
-                                  ("csharp", "rust", "csharp_optimized", "csharp_native_aot", "rust_thin")}
+                                  ("csharp", "rust", "csharp_optimized", "csharp_native_aot", "rust_thin", "rust_fat", "rust_ffi_from_csharp")}
             record["outcome"] = "PASS"
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
             record["error"] = str(e)

@@ -321,16 +321,19 @@ pub(crate) trait LocalConnection: Read + Write {
 }
 
 #[cfg(windows)]
-pub(crate) fn serve_local(io: &mut impl LocalConnection, end: Instant) -> bool {
+pub(crate) fn serve_local(io: &mut impl LocalConnection, end: Instant, native_tray: bool) -> bool {
     let mut session = Session::default();
     for _ in 0..MAX_REQUESTS {
         io.deadline((Instant::now() + ACTIVE_IDLE).min(end));
         let Ok(Some(req)) = request(io) else {
             return false;
         };
-        let Some((bytes, length)) = session.respond(req) else {
+        let Some((mut bytes, length)) = session.respond(req) else {
             return false;
         };
+        if native_tray && req.op == Operation::Hello {
+            bytes[..4].copy_from_slice(&(CAPABILITIES | 8).to_le_bytes());
+        }
         io.deadline((Instant::now() + OUTPUT_TIMEOUT).min(end));
         if reply(io, req, &bytes[..length]).is_err() {
             return false;

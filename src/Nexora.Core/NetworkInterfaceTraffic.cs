@@ -64,11 +64,10 @@ public static class NetworkInterfaceTraffic
 
     private static Counters? ReadCounters(string adapterId)
     {
-        var adapter = NetworkInterface.GetAllNetworkInterfaces()
-            .FirstOrDefault(x => x.Id == adapterId && x.OperationalStatus == OperationalStatus.Up);
-        if (adapter is null) return null;
-        var stats = adapter.GetIPStatistics();
-        return new(adapter.Id, stats.BytesReceived, stats.BytesSent);
+        // Explicit diagnostics bracket their exact interval; use the same OS counter
+        // reader, but bypass the passive display cache to avoid borrowing a prior tick.
+        var sample = NetworkPassiveSampler.ReadNow(adapterId);
+        return sample is null ? null : new(sample.AdapterId, sample.Received, sample.Sent);
     }
 
     private static bool IsUnavailable(Exception ex) =>

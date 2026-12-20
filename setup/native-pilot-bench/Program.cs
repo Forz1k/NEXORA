@@ -3,13 +3,18 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Nexora.Core;
 
 const int maxCorpus = 10 * 1024 * 1024;
 
 try
 {
-    if (args is not [var file, var rawRepeats, var rawSamples] ||
+    bool ffiMode = args is ["--ffi", _, _, _, _, _];
+    using var ffi = ffiMode ? new NativeBenchBridge(args[1], args[2]) : null;
+    string[] command = ffiMode ? args[3..] : args;
+    if (command is not [var file, var rawRepeats, var rawSamples] ||
         !int.TryParse(rawRepeats, NumberStyles.None, CultureInfo.InvariantCulture, out int repeats) || repeats is < 1 or > 16_384 ||
         !int.TryParse(rawSamples, NumberStyles.None, CultureInfo.InvariantCulture, out int samples) || samples is < 1 or > 32)
         throw new InvalidDataException("usage: Nexora.NativePilotBench.dll <shared-diagnostic-parity.tsv> <repeats> <samples>");
@@ -40,14 +45,18 @@ try
         };
         if (c[4].Any(v => v is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
             throw new InvalidDataException("invalid fixture payload");
-        cases.Add(new(c[0], mode, c[3], new MemoryStream(Convert.FromHexString(c[4]), writable: false), expected));
+        byte[] raw = Convert.FromHexString(c[4]);
+        cases.Add(new(c[0], mode, c[3], new MemoryStream(raw, writable: false), raw, expected));
     }
     if (cases.Count < 4 || !cases.Any(c => c.Expected) || !cases.Any(c => !c.Expected))
         throw new InvalidDataException("fixture must include successes and rejections");
+    bool Validate(Fixture c) => ffi is null
+        ? CareFormatsV9.Identifies(c.Mode, c.File, c.Data)
+        : ffi.Identifies(c.Mode, c.File, c.Bytes);
     int accepted = 0;
     foreach (var c in cases)
     {
-        bool actual = CareFormatsV9.Identifies(c.Mode, c.File, c.Data);
+        bool actual = Validate(c);
         if (actual != c.Expected) throw new InvalidDataException($"C# parity mismatch at {c.Id}");
         if (actual) accepted++;
     }
@@ -57,7 +66,7 @@ try
         int hits = 0;
         for (int r = 0; r < count; r++)
             foreach (var c in cases)
-                if (CareFormatsV9.Identifies(c.Mode, c.File, c.Data)) hits++;
+                if (Validate(c)) hits++;
         return hits;
     }
     long warmup = Stopwatch.GetTimestamp();
@@ -77,11 +86,25 @@ try
     }
     string? revision = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(x => x.Key == "NexoraSourceCommit").Value;
-    Console.WriteLine(JsonSerializer.Serialize(new
+    using (Stream output = Console.OpenStandardOutput())
     {
-        schema = "nexora.native-pilot.leg.v1", engine = "csharp",
-        source = revision, cases = cases.Count, accepted, repeats, elapsed_ns = nanos
-    }));
+        using (var writer = new Utf8JsonWriter(output))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("schema", "nexora.native-pilot.leg.v1");
+            writer.WriteString("engine", ffiMode ? "rust_ffi_from_csharp" : "csharp");
+            writer.WriteString("source", revision);
+            writer.WriteNumber("cases", cases.Count);
+            writer.WriteNumber("accepted", accepted);
+            writer.WriteNumber("repeats", repeats);
+            writer.WriteStartArray("elapsed_ns");
+            foreach (long value in nanos) writer.WriteNumberValue(value);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+        output.WriteByte((byte)'\n');
+    }
     return 0;
 }
 catch (Exception e) when (e is IOException or ArgumentException or FormatException or UnauthorizedAccessException or InvalidDataException)
@@ -103,4 +126,44 @@ static byte[] ReadCorpus(Stream input)
     return buff.ToArray();
 }
 
-sealed record Fixture(string Id, CareRegistry.Kind Mode, string File, MemoryStream Data, bool Expected);
+sealed record Fixture(string Id, CareRegistry.Kind Mode, string File, MemoryStream Data, byte[] Bytes, bool Expected);
+
+
+sealed class NativeBenchBridge : IDisposable
+{
+    private readonly nint module;
+    private readonly Compare compare;
+    [StructLayout(LayoutKind.Sequential)]
+    struct Evidence { public uint Size, Accepted, Width, Height; }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    delegate int Compare(uint kind, [MarshalAs(UnmanagedType.LPWStr)] string name, uint units,
+        [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex=4)] byte[] input, uint length,
+        out Evidence output, uint outputSize);
+
+    internal NativeBenchBridge(string path, string expectedHash)
+    {
+        if (!Path.IsPathFullyQualified(path) || expectedHash.Length != 64 || !expectedHash.All(char.IsAsciiHexDigit) ||
+            Path.GetFileName(path) is not ("libnexora_native_ffi.so" or "nexora_native_ffi.dll"))
+            throw new InvalidDataException("benchmark requires an exact local native fixture library and SHA-256");
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file), Convert.FromHexString(expectedHash)))
+            throw new InvalidDataException("fixture DLL did not match the caller-pinned artifact");
+        var loaded = NativeLibrary.Load(path);
+        try { compare = Marshal.GetDelegateForFunctionPointer<Compare>(NativeLibrary.GetExport(loaded, "nexora_validate_asset_utf16_v2")); }
+        catch { NativeLibrary.Free(loaded); throw; }
+        module=loaded;
+    }
+
+    internal bool Identifies(CareRegistry.Kind kind, string file, byte[] bytes)
+    {
+        uint format = kind == CareRegistry.Kind.MsbuildFailure ? 5u : 6u;
+        uint size = (uint)Marshal.SizeOf<Evidence>();
+        if (compare(format,file,(uint)file.Length,bytes,(uint)bytes.Length,out var result,size)!=0 ||
+            result.Size!=size || result.Accepted>1 || result.Width!=0 || result.Height!=0)
+            throw new InvalidDataException("native fixture failed the bounded format contract");
+        return result.Accepted==1;
+    }
+
+    public void Dispose() => NativeLibrary.Free(module);
+}

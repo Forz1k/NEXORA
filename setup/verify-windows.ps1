@@ -398,6 +398,8 @@ try {
 
     if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
         & (Join-Path $PSScriptRoot 'Test-NexoraNativePilot.ps1') -LogDirectory $logs -SourceCommit $checkedOutCommit -PackageCommit $sourceHead
+        # The GUI labs record their own per-backend acceptance independently.
+        & (Join-Path $PSScriptRoot 'Test-NexoraGuiResearchV14.ps1') -LogDirectory $logs -Commit $sourceHead
     }
     Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {

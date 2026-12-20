@@ -14,17 +14,23 @@ internal readonly record struct DesktopNetworkReading(string DisplayName, Widget
 
 internal static class DesktopNetworkBadge
 {
-    private static readonly WidgetSampleBroker<DesktopNetworkReading?> Samples =
-        new(Read, () => Environment.TickCount64, intervalMilliseconds: 2000);
+    private static readonly WidgetSampleBroker<NetworkInterface?> Routes =
+        new(ReadRoute, () => Environment.TickCount64, intervalMilliseconds: 2000);
 
     // Reserved documentation addresses. These sockaddr records are used only for a local
     // route-table lookup: no sockets are connected, and nothing is sent to these addresses.
     private static readonly byte[] IPv4Destination = Destination("192.0.2.1");
     private static readonly byte[] IPv6Destination = Destination("2001:db8::1");
 
-    internal static Task<DesktopNetworkReading?> RequestSample() => Samples.Read();
+    internal static async Task<DesktopNetworkReading?> RequestSample()
+    {
+        var adapter = await Routes.Read().ConfigureAwait(false);
+        if (adapter is null) return null;
+        var reading = await NetworkPassiveSampler.Request(adapter).ConfigureAwait(false);
+        return reading is null ? null : ReadBadge(adapter, reading);
+    }
 
-    private static DesktopNetworkReading? Read()
+    private static NetworkInterface? ReadRoute()
     {
         try
         {
@@ -40,29 +46,26 @@ internal static class DesktopNetworkBadge
                     var properties = adapter.GetIPProperties();
                     if (route.IPv4Index > 0 && adapter.Supports(NetworkInterfaceComponent.IPv4) &&
                         route.MatchesIPv4(properties.GetIPv4Properties()?.Index))
-                        return ReadCounters(adapter);
+                        return adapter;
                     if (route.IPv6Index > 0 && adapter.Supports(NetworkInterfaceComponent.IPv6) &&
                         route.MatchesIPv6(properties.GetIPv6Properties()?.Index))
                         ipv6 = adapter;
                 }
                 catch (NetworkInformationException) { /* Interface disappeared during enumeration. */ }
             }
-            return ipv6 is null ? null : ReadCounters(ipv6);
+            return ipv6;
         }
         catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException or
             UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
         { return null; }
     }
 
-    private static DesktopNetworkReading? ReadCounters(NetworkInterface adapter)
+    private static DesktopNetworkReading ReadBadge(NetworkInterface adapter, PassiveNetworkReading reading)
     {
-        var counters = adapter.GetIPStatistics();
-        long received = counters.BytesReceived, sent = counters.BytesSent;
-        if (received < 0 || sent < 0 || string.IsNullOrEmpty(adapter.Id)) return null;
         string name = new(adapter.Name.Where(c => !char.IsControl(c) &&
             char.GetUnicodeCategory(c) != UnicodeCategory.Format).Take(64).ToArray());
         if (string.IsNullOrWhiteSpace(name)) name = adapter.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : "Сетевой адаптер";
-        return new(name, new(adapter.Id, received, sent, Environment.TickCount64));
+        return new(name, new(reading.Counters.AdapterId, reading.Counters.Received, reading.Counters.Sent, reading.MeasuredMilliseconds));
     }
 
     private static byte[] Destination(string address)

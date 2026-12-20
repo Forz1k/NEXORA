@@ -1,4 +1,4 @@
-//! Read-only Windows scan pilot. This crate never creates a cleanup plan or authorizes deletion.
+//! Read-only Windows scan pilot. This crate never creates an executable cleanup plan or authorizes deletion.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
@@ -6,6 +6,7 @@ mod asset_format;
 #[cfg(any(windows, test))]
 mod directory_record;
 mod format;
+mod preview_plan;
 #[cfg(windows)]
 mod windows;
 
@@ -14,6 +15,7 @@ pub use asset_format::{
     validate_completed_msi_log, validate_firefox_thumbnail_png,
 };
 pub use format::{Format, validate_format};
+pub use preview_plan::{PREVIEW_NAME_LEN, PREVIEW_PLAN_BATCH, PreviewMeta, PreviewRow};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 pub const MAX_ENTRIES: u32 = 4096;
@@ -158,6 +160,39 @@ impl ScanCursor {
         #[cfg(windows)]
         {
             self.inner.next_batch(max_entries, cancelled)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = cancelled;
+            Err(ScanError::Unsupported)
+        }
+    }
+
+    /// Same bounded cursor mechanics, now including only matching owned-preview rows.
+    /// The caller still has to separately compare these metadata observations.
+    pub fn next_preview_plan_batch(
+        &mut self,
+        max_entries: u32,
+        cutoff: u64,
+        cancelled: &AtomicBool,
+    ) -> Result<(ScanBatch, Vec<PreviewRow>), ScanError> {
+        if !(1..=PREVIEW_PLAN_BATCH).contains(&max_entries)
+            || cutoff == 0
+            || cutoff > i64::MAX as u64
+        {
+            return Err(ScanError::InvalidOptions);
+        }
+        #[cfg(windows)]
+        {
+            let mut rows = Vec::new();
+            let batch = self
+                .inner
+                .next_with(max_entries, cancelled, true, |name, meta| {
+                    if let Some(row) = preview_plan::normalized(name, meta, cutoff) {
+                        rows.push(row);
+                    }
+                })?;
+            Ok((batch, rows))
         }
         #[cfg(not(windows))]
         {

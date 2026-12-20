@@ -69,3 +69,18 @@ separately. An omitted or unsupported expected probe results in INCOMPLETE, not 
 Visual desktop scenarios, real games, user profiles, system settings, destructive executors and the long
 physical soak are never started by all-safe. PresentMon, passive network and video remain separately available
 through their unchanged interactive workflows. Timing reports cannot be compared to unrelated system workloads.
+
+### V8: explicit long-running headless Runtime QA
+
+V8 retains earlier report schemas and scenarios, and marks edition 8. The default all-safe list adds
+native-runtime-v14-smoke: this is a short Windows contract, not one-hour acceptance. The hour-long
+scenario is never started by all-safe or from a menu; blocking work and real games should be absent
+on the selected physical PC and the owner must explicitly permit the run.
+
+Run the exact verified ZIP's script with -Scenario native-runtime-soak -ConfirmRuntimeSoak.
+It reports its live JSONL path and flushes identity, observed process samples, fresh WPF reconnects,
+and final outcome to disk. The script confirms only the owned V14 named headless process generation,
+real WPF QA startup/exit (no normal Studio profile), and bounded Host shutdown. It intentionally
+does not exercise the desktop, games, native tray, production module workloads, GPU or widgets.
+Missing/failed evidence, an absent final event, or incomplete time coverage does not pass.
+A PASS is not a leak verdict or any claim for full-application resource consumption.

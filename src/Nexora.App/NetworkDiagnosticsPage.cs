@@ -124,9 +124,10 @@ public partial class MainWindow
         {
             while (true)
             {
-                var sample = await Task.Run(() => NetworkMonitorHistory.Read(id), session.Token);
+                var reading = await NetworkPassiveSampler.Request(id).WaitAsync(session.Token);
                 session.Token.ThrowIfCancellationRequested();
-                var point = history.Observe(sample, clock.GetTimestamp(), clock);
+                var sample = reading?.Counters;
+                var point = history.Observe(sample, reading?.MeasuredTimestamp ?? clock.GetTimestamp(), clock);
                 monitorHasMeasuredInterval = point is not null;
                 DrawTraffic(history.Points);
                 if (point is null)
@@ -139,7 +140,9 @@ public partial class MainWindow
                         $"\nОшибки приёма / передачи за интервал: {Errors(point.ReceiveErrors)} / {Errors(point.SendErrors)}." +
                         $"\nИстория ↓/↑ Мбит/с (последние {Math.Min(8, points.Count)}): " +
                         string.Join(" · ", points.TakeLast(8).Select(x => $"{x.RxMbps:F1}/{x.TxMbps:F1}")) +
-                        $"\nПик по {points.Count} интервалам: ↓ {points.Max(x => x.RxMbps):F2} / ↑ {points.Max(x => x.TxMbps):F2}. Это весь адаптер, не трафик отдельной программы.";
+                        (history.Aggregate() is { } aggregate ?
+                            $"\nЗа {aggregate.Observed.TotalSeconds:F0} с: среднее ↓ {aggregate.AverageRxMbps:F2} / ↑ {aggregate.AverageTxMbps:F2}, пик ↓ {aggregate.PeakRxMbps:F2} / ↑ {aggregate.PeakTxMbps:F2}." : "") +
+                        " Это весь адаптер, не трафик отдельной программы.";
                 }
                 await Task.Delay(TimeSpan.FromSeconds(2), session.Token);
             }

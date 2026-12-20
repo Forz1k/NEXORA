@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build portable V3 through V7 QA using pinned redistributables and exact-source binaries."""
+"""Build portable V3 through V8 QA using pinned redistributables and exact-source binaries."""
 
 from argparse import ArgumentParser
 import hashlib
@@ -117,7 +117,7 @@ def add_v5(payload, src, args):
             raise ValueError("The WPF/FFI binary does not match hosted proof.")
         if sha(core) != sha(payload["Nexora.Core.dll"]):
             raise ValueError("The WPF smoke and portable Runner do not share the exact C# Core.")
-    if args.runner_v7 and proof.get("namedRuntimeV13") is True:
+    if (args.runner_v7 or args.runner_v8) and proof.get("namedRuntimeV13") is True:
         if not (args.native_host and args.native_smoke_studio):
             raise ValueError("Named Runtime proof requires both exact published Studio and portable Host.")
         packaged_runtime = args.native_smoke_studio / "native-runtime" / "nexora-host.exe"
@@ -130,9 +130,13 @@ def add_v5(payload, src, args):
         if proof.get("namedRuntimeLifecycleV13") is True:
             fixture = src.parent / "native-pilot-bench" / "Test-NexoraNamedRuntimeLifecycle.ps1"
             payload[fixture.name] = fixture.read_bytes()
+        if args.runner_v8 and proof.get("namedRuntimeHeadlessV14") is True:
+            for name in ("Test-NexoraRuntimeV14Soak.ps1", "Read-NexoraRuntimeV14Transcript.ps1"):
+                fixture = src.parent / "native-pilot-bench" / name
+                payload[fixture.name] = fixture.read_bytes()
     # Only product evidence is needed in the package, not arbitrary job logs or files.
     retained = ("compiledCommit", "target", "test", "ownerHardware", "benchCRT",
-                "hostSha256", "studioSha256", "nativeSha256", "testedCommit", "gpuSha256", "namedRuntimeV13", "namedRuntimeLifecycleV13")
+                "hostSha256", "studioSha256", "nativeSha256", "testedCommit", "gpuSha256", "namedRuntimeV13", "namedRuntimeLifecycleV13", "namedRuntimeHeadlessV14")
     payload["NATIVE_SMOKE_PROOF.json"] = (json.dumps(
         {name: proof[name] for name in retained if name in proof}, indent=2, sort_keys=True
     ) + "\n").encode("utf-8")
@@ -152,6 +156,7 @@ def main():
     edition.add_argument("--runner-v5", action="store_true", help="Include the V5 safe suite")
     edition.add_argument("--runner-v6", action="store_true", help="Include the V6 safe suite and identity stamp")
     edition.add_argument("--runner-v7", action="store_true", help="Include the V7 safe suite/telemetry and identity stamp")
+    edition.add_argument("--runner-v8", action="store_true", help="Include V8 with opt-in hour-long headless Runtime QA")
     parser.add_argument("--native-host", type=Path, help="Verified statically linked Windows Host")
     parser.add_argument("--native-smoke-studio", type=Path, help="Verified Windows WPF native QA publish directory")
     parser.add_argument("--native-smoke-proof", type=Path, help="Successful exact-source CI proof for supplied smoke binaries")
@@ -159,10 +164,10 @@ def main():
     parser.add_argument("--native-gpu", type=Path, help="Exact optional V13 GPU snapshot probe from verified CI")
     args = parser.parse_args()
     optional = bool(args.native_host or args.native_smoke_studio or args.native_telemetry_series or args.native_gpu)
-    if optional != bool(args.native_smoke_proof) or (optional and not (args.runner_v5 or args.runner_v6 or args.runner_v7)):
+    if optional != bool(args.native_smoke_proof) or (optional and not (args.runner_v5 or args.runner_v6 or args.runner_v7 or args.runner_v8)):
         parser.error("Provide a portable runner edition and matching --native-smoke-proof for optional smoke binaries.")
-    if args.native_gpu and not args.runner_v7:
-        parser.error("The optional native GPU snapshot requires a V7 package.")
+    if args.native_gpu and not (args.runner_v7 or args.runner_v8):
+        parser.error("The optional native GPU snapshot requires V7 or V8.")
     pilot = (args.native_pilot_managed, args.native_pilot_rust, args.native_pilot_corpus)
     if any(pilot) and not all(pilot):
         parser.error("Provide all three native-pilot paths, or none for V3.")
@@ -201,11 +206,11 @@ def main():
         payload["Run-Native-Pilot.ps1"] = (src.parent / "native-pilot-bench" / "Run-Native-Pilot.ps1").read_bytes()
         payload["NATIVE_PILOT_README.md"] = (src.parent / "native-pilot-bench" / "README.md").read_bytes()
         payload[CHILD_HELPER] = (src.parent / "native-pilot-bench" / CHILD_HELPER).read_bytes()
-    if args.runner_v5 or args.runner_v6 or args.runner_v7:
+    if args.runner_v5 or args.runner_v6 or args.runner_v7 or args.runner_v8:
         add_v5(payload, src, args)
-    if args.runner_v6 or args.runner_v7:
-        payload["RUNNER_EDITION.txt"] = b"7\n" if args.runner_v7 else b"6\n"
-        if args.runner_v7:
+    if args.runner_v6 or args.runner_v7 or args.runner_v8:
+        payload["RUNNER_EDITION.txt"] = b"8\n" if args.runner_v8 else (b"7\n" if args.runner_v7 else b"6\n")
+        if args.runner_v7 or args.runner_v8:
             payload["Test-NexoraV7Fixtures.ps1"] = (src / "Test-NexoraV7Fixtures.ps1").read_bytes()
         runtime_test = src / "Test-NexoraRuntimeV12.ps1"
         if args.native_host and runtime_test.is_file():
@@ -223,8 +228,8 @@ def main():
             payload["physical-mixed-384.tsv"] = generator["serialized"](mixed)
             payload[physical.name] = physical.read_bytes()
     if args.native_telemetry_series:
-        if not (args.runner_v6 or args.runner_v7) or not args.native_smoke_proof:
-            raise ValueError("V12 telemetry sampler requires V6 or V7 and exact smoke proof.")
+        if not (args.runner_v6 or args.runner_v7 or args.runner_v8) or not args.native_smoke_proof:
+            raise ValueError("V12 telemetry sampler requires V6 through V8 and exact smoke proof.")
         telemetry = args.native_telemetry_series.read_bytes()
         require_windows_x64(telemetry, "Native telemetry sampler")
         probe = json.loads(args.native_smoke_proof.read_text(encoding="utf-8-sig"))

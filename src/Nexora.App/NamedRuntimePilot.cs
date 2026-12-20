@@ -22,13 +22,22 @@ namespace Nexora.App;
 
 // Packaged, explicit opt-in only. Uses the existing read-only NX12 protocol on
 // authenticated local Windows named pipes. Does not support any privileged commands.
-internal static class NamedRuntimePilot
+internal static partial class NamedRuntimePilot
 {
     private static readonly string? HostHash = typeof(NamedRuntimePilot).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(x => x.Key == "NexoraRuntimeHostSha256")?.Value;
     internal static bool IsPackaged => HostHash is { Length: 64 } && HostHash.All(char.IsAsciiHexDigit) &&
         OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && RuntimeInformation.ProcessArchitecture == Architecture.X64;
     internal static string StudioTicket => HostHash![..32].ToLowerInvariant();
+    internal static string TrayTicket => HostHash![32..].ToLowerInvariant();
+    static partial void OnSystemReadingsActivated(string ticket);
+    static partial void OnSystemReadingsDisabled();
+
+    internal static void SetSystemReadings(string? ticket)
+    {
+        if (ticket is null) OnSystemReadingsDisabled();
+        else OnSystemReadingsActivated(ticket);
+    }
     private const int SnapshotBytes = 184;
 
     [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
@@ -156,7 +165,12 @@ internal static class NamedRuntimePilot
             foreach (var dir in dirs) dir.Dispose();
         }
 
-        internal Process Start(string ticket)
+        internal Process Start(string ticket, bool v14Headless = false) =>
+            StartExact(ticket, v14Headless ? "--local-runtime-v14-headless" : "--local-runtime-v13");
+
+        internal Process StartTray(string ticket, string identity) => StartExact(ticket, "--local-runtime-v14-tray", identity);
+
+        private Process StartExact(string ticket, string transport, string? studioIdentity = null)
         {
             if (!ValidTicket(ticket)) throw new ArgumentException("Unsupported Runtime channel key.");
             // x64-only IsPackaged, exact Win32 layouts. Starting a detached read-only
@@ -165,7 +179,10 @@ internal static class NamedRuntimePilot
             if (Marshal.SizeOf<DetachedStartup>() != 104 || Marshal.SizeOf<DetachedProcess>() != 24)
                 throw new InvalidDataException("Unexpected named Runtime launch layout.");
             var startup = new DetachedStartup { Size = 104u };
-            var command = new StringBuilder($"\"{PathName}\" --local-runtime-v13 {ticket}");
+            if (studioIdentity is not null && (studioIdentity.Length != 64 || !studioIdentity.All(char.IsAsciiHexDigit)))
+                throw new InvalidDataException("Invalid fixed-size Studio package identity.");
+            var command = new StringBuilder($"\"{PathName}\" {transport} {ticket}");
+            if (studioIdentity is not null) command.Append($" {Environment.ProcessId.ToString(CultureInfo.InvariantCulture)} {studioIdentity}");
             if (!CreateProcessW(PathName, command, IntPtr.Zero, IntPtr.Zero, false,
                     0x08000000, IntPtr.Zero, Path.GetDirectoryName(PathName)!, ref startup, out var created))
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
@@ -190,6 +207,7 @@ internal static class NamedRuntimePilot
         private readonly NamedPipeClientStream stream;
         private readonly SafeProcessHandle server;
         private uint next;
+        internal bool HasNativeTray { get; private set; }
         private Channel(SafePipeHandle pipe, SafeProcessHandle server, uint pid)
         {
             this.server = server;
@@ -296,9 +314,11 @@ internal static class NamedRuntimePilot
         internal async Task Hello(CancellationToken token)
         {
             byte[] hello = await Exchange(1, 8, token).ConfigureAwait(false);
-            if (BinaryPrimitives.ReadUInt32LittleEndian(hello) != 7 ||
+            uint capabilities = BinaryPrimitives.ReadUInt32LittleEndian(hello);
+            if (capabilities is not (7 or 15) ||
                 BinaryPrimitives.ReadUInt32LittleEndian(hello.AsSpan(4)) != SnapshotBytes)
                 throw new InvalidDataException("Runtime capabilities are incompatible.");
+            HasNativeTray = capabilities == 15;
         }
 
         public void Dispose()
@@ -338,6 +358,104 @@ internal static class NamedRuntimePilot
         }
         await pipe.Exchange(4, 0, token).ConfigureAwait(false);
         return data;
+    }
+
+    private static string CurrentStudioIdentity()
+    {
+        string directory = Path.GetFullPath(AppContext.BaseDirectory);
+        string launcher = Path.Combine(directory, "Nexora.exe");
+        if (!string.Equals(Environment.ProcessPath, launcher, StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("The native tray requires the packaged Studio apphost.");
+        string[] leaves = ["Nexora.exe", "Nexora.dll", "Nexora.Core.dll", "Nexora.deps.json", "Nexora.runtimeconfig.json"];
+        Span<byte> package = stackalloc byte[160];
+        for (int i = 0; i < leaves.Length; i++)
+        {
+            string target = Path.Combine(directory, leaves[i]);
+            using var handle = CreateFileW(target, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+            var actual = new StringBuilder(1024);
+            uint count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, actual, (uint)actual.Capacity, 0);
+            if (count == 0 || count >= actual.Capacity ||
+                !string.Equals(actual.ToString(), @"\\?\" + target, StringComparison.OrdinalIgnoreCase) ||
+                !GetFileInformationByHandleEx(handle, 9, out var file, 8) ||
+                (file.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new InvalidDataException("Could not pin the exact Studio launch payload.");
+            using var stream = new FileStream(handle, FileAccess.Read);
+            if (stream.Length is < 1 or > 16 * 1024 * 1024) throw new InvalidDataException("Studio package exceeds the launch proof bounds.");
+            SHA256.HashData(stream, package.Slice(i * 32, 32));
+        }
+        return Convert.ToHexStringLower(SHA256.HashData(package));
+    }
+
+    internal static async Task<bool> IsTrayActive(CancellationToken cancel)
+    {
+        using var scoped = new VerifiedHost();
+        using var pipe = Channel.Open(scoped, TrayTicket);
+        if (pipe is null) return false;
+        await pipe.Hello(cancel).ConfigureAwait(false);
+        return pipe.HasNativeTray;
+    }
+
+    internal static async Task<string> StudioTray(bool stop, CancellationToken cancel)
+    {
+        using var scoped = new VerifiedHost();
+        string ticket = TrayTicket;
+        Channel? initial = Channel.Open(scoped, ticket, waitable: stop);
+        if (stop && initial is null) return "Не удалось подключиться: Rust Runtime не запущен или занят.";
+        // Launch only from the actual current packaged apphost location, not the Runner's dotnet process.
+        using var owned = !stop && initial is null ? scoped.StartTray(ticket, CurrentStudioIdentity()) : null;
+        bool accepted = false;
+        try
+        {
+            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: stop).ConfigureAwait(false);
+            if (stop)
+            {
+                await pipe.Hello(cancel).ConfigureAwait(false);
+                if (!pipe.HasNativeTray) throw new InvalidDataException("This endpoint does not own the native tray.");
+                await pipe.ShutdownAndWait(cancel).ConfigureAwait(false);
+                return "Нативный Rust Runtime остановлен.";
+            }
+            ulong[] data = await Snapshot(pipe, cancel).ConfigureAwait(false);
+            if (!pipe.HasNativeTray) throw new InvalidDataException("This endpoint does not own the native tray.");
+            if (owned is not null && pipe.Pid != (uint)owned.Id)
+                throw new UnauthorizedAccessException("The newly selected tray endpoint was already in use.");
+            accepted = true; // Explicit opt-in owner, fully authenticated and queried.
+            string ws = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
+            return $"Нативный значок Rust активен (PID {pipe.Pid}). {ws}. Меню открывает Studio и позволяет остановить Runtime.";
+        }
+        finally
+        {
+            if (!accepted && owned != null) StopOwnedFixture(owned);
+        }
+    }
+
+    // Hosted actual shell registration/role and shutdown only; no menu simulation,
+    // settings, persistence, or physical acceptance. Never stop a pre-existing endpoint.
+    internal static async Task<int> QaV14NativeTray()
+    {
+        if (!IsPackaged) return 2;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+        if (await IsTrayActive(limit.Token).ConfigureAwait(false)) return 3;
+        bool started = false;
+        try
+        {
+            await StudioTray(false, limit.Token).ConfigureAwait(false);
+            started = true;
+            if (!await IsTrayActive(limit.Token).ConfigureAwait(false)) return 1;
+            await StudioTray(true, limit.Token).ConfigureAwait(false);
+            if (await IsTrayActive(limit.Token).ConfigureAwait(false)) return 1;
+            started = false;
+            Console.WriteLine("NEXORA V14 proof: registered a real local native tray and stopped the exact owned Runtime.");
+            return 0;
+        }
+        finally
+        {
+            if (started)
+            {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+                try { await StudioTray(true, cleanup.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (IsExpected(ex)) { }
+            }
+        }
     }
 
     internal static async Task<string> Studio(bool stop, CancellationToken cancel)
@@ -498,28 +616,70 @@ public partial class MainWindow
         if (safeMode || readOnly || !NamedRuntimePilot.IsPackaged || DiagnosticsHardware.Parent is not Panel panel) return;
         var connect = new Button { Content = "Проверить отдельный Runtime Rust", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 8, 0, 0) };
         var stop = new Button { Content = "Остановить отдельный Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var tray = new Button { Content = "Запустить отдельный Rust Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var trayStop = new Button { Content = "Остановить Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var closeStudio = new Button { Content = "Закрыть Studio, оставив Rust Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 4, 0, 4),
             Text = "Эксперимент. Только чтение телеметрии; обои, виджеты и команды Windows не переносятся." };
         panel.Children.Add(connect);
         panel.Children.Add(stop);
+        panel.Children.Add(tray);
+        panel.Children.Add(trayStop);
+        panel.Children.Add(closeStudio);
         panel.Children.Add(note);
         var lifetime = new CancellationTokenSource();
-        Closed += (_, _) => lifetime.Cancel();
-        async Task Run(bool shutdown)
+        Closed += (_, _) => { lifetime.Cancel(); NamedRuntimePilot.SetSystemReadings(null); };
+        async Task Run(bool shutdown, bool nativeTray = false)
         {
             if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
-            connect.IsEnabled = stop.IsEnabled = false;
+            connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
+            if (shutdown) NamedRuntimePilot.SetSystemReadings(null);
             try
             {
-                note.Text = await Task.Run(() => NamedRuntimePilot.Studio(shutdown, lifetime.Token));
+                note.Text = await Task.Run(() => nativeTray
+                    ? NamedRuntimePilot.StudioTray(shutdown, lifetime.Token)
+                    : NamedRuntimePilot.Studio(shutdown, lifetime.Token));
+                if (!shutdown && !lifetime.IsCancellationRequested)
+                    NamedRuntimePilot.SetSystemReadings(nativeTray ? NamedRuntimePilot.TrayTicket : NamedRuntimePilot.StudioTicket);
             }
             catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex))
             {
                 note.Text = "Отдельный Runtime недоступен. Штатный режим C# не изменён.";
             }
-            finally { connect.IsEnabled = stop.IsEnabled = true; }
+            finally { connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = true; }
         }
         connect.Click += async (_, _) => await Run(false);
         stop.Click += async (_, _) => await Run(true);
+        tray.Click += async (_, _) => await Run(false, nativeTray: true);
+        trayStop.Click += async (_, _) => await Run(true, nativeTray: true);
+        closeStudio.Click += async (_, _) =>
+        {
+            if (gaming || cacheCareBusy || diskScan is not null || !DiagnosticsPage.IsVisible) return;
+            connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
+            NamedRuntimePilot.SetSystemReadings(null);
+            try
+            {
+                if (await Task.Run(() => NamedRuntimePilot.IsTrayActive(lifetime.Token)) &&
+                        !lifetime.IsCancellationRequested && System.Windows.Application.Current is App app)
+                {
+                    app.ExitStudioKeepingNativeRuntime();
+                }
+                else note.Text = "Нативный Runtime занят или недоступен. Studio не закрыта.";
+            }
+            catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex))
+            {
+                note.Text = "Не удалось подтвердить нативный значок. Studio не закрыта.";
+            }
+            finally
+            {
+                connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = true;
+            }
+        };
     }
+}
+
+
+public partial class App
+{
+    internal void ExitStudioKeepingNativeRuntime() => Stop(0);
 }

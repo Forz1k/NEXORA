@@ -4,6 +4,8 @@
 #[cfg(windows)]
 mod named;
 mod runtime;
+#[cfg(windows)]
+mod tray;
 
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
@@ -120,12 +122,27 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 }
 
 fn main() -> ExitCode {
-    let argv: Vec<_> = std::env::args_os().skip(1).take(4).collect();
+    let argv: Vec<_> = std::env::args_os().skip(1).take(5).collect();
     #[cfg(windows)]
     if let [flag, ticket] = &argv[..]
         && flag == "--local-runtime-v13"
     {
         return ExitCode::from(ticket.to_str().map_or(2, named::run));
+    }
+    #[cfg(windows)]
+    if let [flag, ticket] = &argv[..]
+        && flag == "--local-runtime-v14-headless"
+    {
+        return ExitCode::from(ticket.to_str().map_or(2, named::run_headless_v14));
+    }
+    #[cfg(windows)]
+    if let [flag, ticket, owner, identity] = &argv[..]
+        && flag == "--local-runtime-v14-tray"
+        && let (Some(ticket), Some(owner), Some(identity)) =
+            (ticket.to_str(), owner.to_str(), identity.to_str())
+        && let Ok(owner) = owner.parse::<u32>()
+    {
+        return ExitCode::from(named::run_tray_v14(ticket, owner, identity));
     }
     let mut arguments = argv.into_iter();
     match (arguments.next(), arguments.next()) {

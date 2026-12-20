@@ -91,6 +91,7 @@ public partial class MainWindow
             careBackend.Items.Add("Обычный анализ (C#)");
             careBackend.Items.Add("Инвентаризация кэша (Rust)");
             careBackend.Items.Add("Сверить форматы C# и Rust");
+            careBackend.Items.Add("Сверить списки MP4 (без удаления)");
             careBackend.SelectedIndex = 0;
             System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
             careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
@@ -232,6 +233,32 @@ public partial class MainWindow
                 .Select(tile => (System.Windows.Controls.CheckBox)tile.Child)
                 .Where(x => x.IsChecked == true).Select(x => (int)x.Tag).ToArray();
             if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
+            if (mode == 3)
+            {
+                if (choices.Length != 1 || choices[0] != 0)
+                {
+                    CareReport.Text = "Сверка списков работает только с локальными копиями MP4 NEXORA.";
+                    return;
+                }
+                var progress = new Progress<NativePilot.ScanProgress>();
+                progress.ProgressChanged += (_, change) =>
+                {
+                    if (ReferenceEquals(cacheCareOperation, cancel) && !cancel.IsCancellationRequested)
+                        CareReport.Text = $"Сверяем список MP4: просмотрено {change.Visited:N0}. Файлы не изменяются.";
+                };
+                try
+                {
+                    string profile = store.DirectoryPath;
+                    var previewReport = await Task.Run(() => CompareOwnedPreviewPlans(profile, progress, cancel.Token));
+                    cancel.Token.ThrowIfCancellationRequested();
+                    CareReport.Text = previewReport;
+                }
+                catch (Exception ex) when (NativePilot.IsUnavailable(ex) || ex is System.Security.SecurityException)
+                {
+                    CareReport.Text = "Сверка списков недоступна на этом каталоге. Удаление недоступно.";
+                }
+                return;
+            }
             if (mode == 1)
             {
                 if (choices.Length != 1 || choices[0] != 0)

@@ -106,8 +106,10 @@ public partial class MainWindow
         // A manual refresh cannot manufacture additional consecutive samples.
         if (lastHardwareTick is not null && elapsed < TimeSpan.FromMilliseconds(500)) return;
         lastHardwareTick = now;
-        double? cpu = hardwareCpuObservation.Observe(ReadOnlySystemCounters.Cpu());
-        var memory = ReadOnlySystemCounters.Memory();
+        var runtime = NamedRuntimePilot.ReadV14SystemOnDemand();
+        var cpuSample = ReadOnlySystemCounters.Cpu(runtime);
+        double? cpu = hardwareCpuObservation.Observe(cpuSample);
+        var memory = ReadOnlySystemCounters.Memory(runtime);
         double? available = memory is { } m ? 100d * m.Available / m.Total : null;
         static string Status(PressureStatus status) => status switch
         {
@@ -122,7 +124,9 @@ public partial class MainWindow
         string ramText = memory is { } memoryValue && available is double percent ?
             $"доступно {memoryValue.Available / 1073741824d:F2} ГиБ из {memoryValue.Total / 1073741824d:F2} ({percent:F1}%)" +
             (ramStatus == PressureStatus.Sustained ? " · мало доступной памяти несколько замеров подряд" : "") : "нет данных";
-        DiagnosticsHardware.Text = $"Загрузка CPU группы Windows: {cpuText}.\nОперативная память Windows: {ramText}.";
+        string cpuSource = cpuSample.FromNativeRuntime ? "Rust Host" : "Studio";
+        string ramSource = runtime?.Memory is not null ? "Rust Host" : "Studio";
+        DiagnosticsHardware.Text = $"Загрузка CPU группы Windows ({cpuSource}): {cpuText}.\nОперативная память Windows ({ramSource}): {ramText}.";
     }
 
     private void RefreshPerformanceCounters()

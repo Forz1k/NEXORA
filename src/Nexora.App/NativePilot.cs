@@ -129,6 +129,8 @@ internal sealed partial class NativePilot : IDisposable
         scanNext = Optional<NextScanDelegate>("nexora_scan_next_v2");
         cancelScan = Optional<ScanControlDelegate>("nexora_scan_cancel_v2");
         closeScan = Optional<ScanControlDelegate>("nexora_scan_close_v2");
+        previewOpen = Optional<OpenPreviewPlanDelegate>("nexora_preview_plan_open_v1");
+        previewNext = Optional<NextPreviewPlanDelegate>("nexora_preview_plan_next_v1");
         if (Marshal.SizeOf<ScanResult>() != 32 || Marshal.SizeOf<TelemetryResult>() != 104 || Marshal.SizeOf<ScanProgress>() != ScanProgressSize)
             throw new InvalidDataException("Managed native ABI mismatch.");
         module = new NativeModule(handle);
@@ -338,6 +340,7 @@ internal sealed partial class NativePilot : IDisposable
             if (!bridge.CompareGameProcessFixture()) return 1;
             directory = Directory.CreateTempSubdirectory("NEXORA-native-fixture-").FullName;
             if (!bridge.CompareUnicodeCareFixture(directory)) return 1;
+            if (!bridge.ComparePreviewPlanFixture(directory)) return 1;
             probe = Path.Combine(directory, "metadata.txt");
             using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { written = true; stream.Write("NEXORA V10 fixture"u8); }

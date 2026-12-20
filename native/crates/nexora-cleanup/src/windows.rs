@@ -79,6 +79,10 @@ impl Handle {
     }
 
     fn open(path: &[u16], access: u32) -> Result<Self, ScanError> {
+        Self::open_shared(path, access, FILE_SHARE_READ)
+    }
+
+    fn open_shared(path: &[u16], access: u32, sharing: u32) -> Result<Self, ScanError> {
         debug_assert_eq!(path.last(), Some(&0));
         // SAFETY: path was built as a bounded NUL-terminated absolute DOS string.
         // No create/write/delete permission, no privilege escalation, do not follow
@@ -87,7 +91,7 @@ impl Handle {
             CreateFileW(
                 path.as_ptr(),
                 access,
-                FILE_SHARE_READ,
+                sharing,
                 ptr::null_mut(),
                 OPEN_EXISTING,
                 BACKUP_SEMANTICS | OPEN_REPARSE_POINT,

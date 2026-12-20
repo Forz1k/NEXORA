@@ -1,6 +1,6 @@
 namespace Nexora.Core;
 
-public readonly record struct WidgetResourceObservation<T>(long Tick, T Value);
+public readonly record struct WidgetResourceObservation<T>(long Tick, T Value, bool FromNativeRuntime = false);
 
 // For tiny synchronous kernel reads only. Demand-driven, no timer or retained history.
 public sealed class WidgetResourceSnapshot<T>(Func<T> read, Func<long> monotonicMilliseconds, int maxAgeMs)
@@ -30,9 +30,9 @@ public sealed class WidgetCpuObservation
 
     public double? Observe(WidgetResourceObservation<SystemCpuCounters?> current)
     {
-        if (previous is {} before && before.Tick == current.Tick) return rate;
+        if (previous is {} before && before.Tick == current.Tick && before.FromNativeRuntime == current.FromNativeRuntime) return rate;
         rate = previous is { Value: {} old } saved && current.Value is {} now &&
-               current.Tick >= saved.Tick && current.Tick - saved.Tick is >= 500 and <= 8000
+               current.FromNativeRuntime == saved.FromNativeRuntime && current.Tick >= saved.Tick && current.Tick - saved.Tick is >= 500 and <= 8000
             ? SystemCpuRate.FromSamples(old, now, TimeSpan.FromMilliseconds(current.Tick - saved.Tick)) : null;
         previous = current;
         return rate;
