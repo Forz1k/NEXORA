@@ -85,7 +85,7 @@ jobs:
 
   hosted-runtime-hour:
     name: Optional native runtime, 60 min (hosted headless)
-    if: github.event_name == 'pull_request' && github.event.repository.private && github.event.pull_request.number == 40 && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10' && github.event.pull_request.head.repo.full_name == github.repository
     needs: verify
     runs-on: windows-2025
     timeout-minutes: 75
@@ -111,11 +111,17 @@ jobs:
           New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'native-hour') | Out-Null
           ./setup/Test-NexoraRuntimeHostedHour.ps1 -ExactBuild (Join-Path $env:RUNNER_TEMP 'exact-build') -Output (Join-Path $env:RUNNER_TEMP 'native-hour') -ExpectedHead $env:NEXORA_EXPECTED_HEAD
 
+      # Same-repository synthetic-only evidence; never upload executable
+      # files, profile data, or nested phase logs from the hour job.
       - name: Preserve transcript even if the run was interrupted
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexora-hosted-native-hour-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/native-hour/
+          path: |
+            ${{ runner.temp }}/native-hour/runtime-hour.ndjson
+            ${{ runner.temp }}/native-hour/runtime-hour-verdict.json
+            ${{ runner.temp }}/native-hour/runtime-hour-build-receipt.json
+            ${{ runner.temp }}/native-hour/BUILD_PROVENANCE.json
           if-no-files-found: warn
           retention-days: 7
