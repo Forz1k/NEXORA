@@ -30,6 +30,25 @@ public static class WallpaperCollections
             .Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
+    public static Dictionary<string, StudioChoice>? Rename(IReadOnlyDictionary<string, StudioChoice> choices,
+        string source, string requested, out string destination)
+    {
+        if (!TryNormalize(requested, out destination) || destination.Length == 0 || source.Length == 0) return null;
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        string name = destination;
+        // A case-only correction is fine; merging two different collections must not be implicit.
+        if (!Same(source, name) && choices.Values.Any(c => Same(c.Collection, name))) return null;
+        var next = new Dictionary<string, StudioChoice>(choices);
+        bool changed = false;
+        foreach (var (key, value) in choices)
+        {
+            if (!Same(value.Collection, source) || value.Collection == name) continue;
+            next[key] = value with { Collection = name };
+            changed = true;
+        }
+        return changed ? next : null;
+    }
+
     public static bool Includes(StudioItem item, StudioChoice choice, string? selected, string query) =>
         (string.IsNullOrEmpty(selected) || selected.Equals(choice.Collection, StringComparison.OrdinalIgnoreCase)) &&
         (item.Matches(query) || choice.Collection.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));

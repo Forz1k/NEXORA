@@ -318,20 +318,32 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="276" MaxWidth="440"/></Grid.ColumnDefinitions>
                             <Grid x:Name="GalleryLeft" SizeChanged="ResizeTiles">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                                <WrapPanel Margin="0,0,0,6">
-                                    <Grid Margin="0,0,7,5">
-                                        <TextBox x:Name="MediaQuery" Width="177" Padding="10,6" MaxLength="100" AutomationProperties.Name="Поиск обоев" TextChanged="MediaFilter"/>
-                                        <TextBlock x:Name="MediaHint" IsHitTestVisible="False" Margin="11,0" VerticalAlignment="Center" Text="Поиск обоев" Foreground="{DynamicResource Muted}"/>
-                                    </Grid>
-                                    <ComboBox x:Name="MediaType" Width="102" SelectedIndex="0" Margin="0,0,7,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Тип файла">
-                                        <ComboBoxItem Content="Все типы"/><ComboBoxItem Content="PNG"/><ComboBoxItem Content="GIF"/><ComboBoxItem Content="MP4"/>
-                                    </ComboBox>
-                                    <ComboBox x:Name="GalleryCollection" MinWidth="118" MaxWidth="190" Margin="0,0,7,5"
-                                              SelectionChanged="CollectionFilterChanged" AutomationProperties.Name="Коллекция обоев" ToolTip="Фильтр по коллекции"/>
-                                    <ComboBox x:Name="MediaSort" Width="136" SelectedIndex="0" Margin="0,0,0,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Сортировка">
-                                        <ComboBoxItem Content="По названию"/><ComboBoxItem Content="По размеру"/><ComboBoxItem Content="По типу"/>
-                                    </ComboBox>
-                                </WrapPanel>
+                                <StackPanel Margin="0,0,0,6">
+                                    <WrapPanel>
+                                        <Grid Margin="0,0,7,5">
+                                            <TextBox x:Name="MediaQuery" Width="177" Padding="10,6" MaxLength="100" AutomationProperties.Name="Поиск обоев" TextChanged="MediaFilter"/>
+                                            <TextBlock x:Name="MediaHint" IsHitTestVisible="False" Margin="11,0" VerticalAlignment="Center" Text="Поиск обоев" Foreground="{DynamicResource Muted}"/>
+                                        </Grid>
+                                        <ComboBox x:Name="MediaType" Width="102" SelectedIndex="0" Margin="0,0,7,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Тип файла">
+                                            <ComboBoxItem Content="Все типы"/><ComboBoxItem Content="PNG"/><ComboBoxItem Content="GIF"/><ComboBoxItem Content="MP4"/>
+                                        </ComboBox>
+                                        <ComboBox x:Name="GalleryCollection" MinWidth="118" MaxWidth="190" Margin="0,0,7,5"
+                                                  SelectionChanged="CollectionFilterChanged" AutomationProperties.Name="Коллекция обоев" ToolTip="Фильтр по коллекции"/>
+                                        <ComboBox x:Name="MediaSort" Width="136" SelectedIndex="0" Margin="0,0,0,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Сортировка">
+                                            <ComboBoxItem Content="По названию"/><ComboBoxItem Content="По размеру"/><ComboBoxItem Content="По типу"/>
+                                        </ComboBox>
+                                        <Button x:Name="OpenCollectionRename" Content="Переименовать коллекцию" IsEnabled="False"
+                                                Click="ShowCollectionRename" Padding="8,4" Margin="0,0,0,5"/>
+                                    </WrapPanel>
+                                    <WrapPanel x:Name="CollectionRenameEditor" Visibility="Collapsed">
+                                        <TextBox x:Name="CollectionRenameName" MaxLength="32" MinWidth="135" MaxWidth="190" Margin="0,0,5,5"
+                                                 AutomationProperties.Name="Новое название коллекции" KeyDown="CollectionRenameKey"/>
+                                        <Button x:Name="CommitCollectionRename" Content="Сохранить" Click="RenameCollection" Padding="8,4" Margin="0,0,5,5"/>
+                                        <Button Content="Отмена" Click="CancelCollectionRename" Padding="8,4" Margin="0,0,0,5"/>
+                                        <TextBlock x:Name="CollectionRenameError" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" MaxWidth="250" Margin="6,0,0,5" AutomationProperties.LiveSetting="Polite"/>
+                                    </WrapPanel>
+                                </StackPanel>
                                 <ListBox Grid.Row="1" x:Name="MediaGrid" PreviewKeyDown="InspectSelectedMediaKey" PreviewMouseLeftButtonUp="InspectNarrowTile" PreviewMouseRightButtonDown="PickContextTile" SelectionChanged="SelectMedia" Background="Transparent" BorderThickness="0" Padding="0"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
                                          VirtualizingPanel.IsVirtualizing="True"
@@ -763,7 +775,7 @@
                     <Border Style="{StaticResource Card}" Padding="15,12" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Рабочий стол Windows" FontSize="21" FontWeight="SemiBold"/>
-                            <TextBlock Text="Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
+                            <TextBlock Text="Часы, календарь, диск, CPU, память, время работы, системная сводка и скорость сети. Виджеты не перехватывают мышь."
                                        Foreground="{DynamicResource Muted}" Margin="0,3,0,9"/>
                             <StackPanel x:Name="DesktopWidgetControls">
                                 <CheckBox x:Name="DesktopClockCheck" Content="Часы" Margin="0,3,0,4"/>
@@ -849,6 +861,18 @@
                                     <Slider x:Name="DesktopSummaryY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="76" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Вертикальная позиция Сводка CPU и RAM" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopSummaryY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <CheckBox x:Name="DesktopNetworkCheck" Content="Скорость сети" ToolTip="Один активный адаптер Ethernet или Wi-Fi. Трафик не генерируется." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopNetworkMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для Скорость сети"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopNetworkX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция Скорость сети" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopNetworkX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopNetworkY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="50" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция Скорость сети" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopNetworkY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
                                 <Expander x:Name="WidgetMapEditor" Header="Редактор рабочего стола" Margin="0,6,0,10">
                                     <StackPanel>

@@ -261,15 +261,23 @@ public partial class MainWindow
     }
 
     private bool rebuildingCollections;
+    private string? SelectedGalleryCollection => (GalleryCollection?.SelectedItem as ComboBoxItem)?.Tag as string;
+    private bool CanRenameCollection => !readOnly && !safeMode && !preferencesLocked &&
+        SelectedGalleryCollection is { Length: > 0 };
+
     private void CollectionFilterChanged(object sender, RoutedEventArgs e)
     {
-        if (!rebuildingCollections && GalleryCollection?.IsLoaded == true) MediaFilter(sender, e);
+        if (!rebuildingCollections && GalleryCollection?.IsLoaded == true)
+        {
+            ClearCollectionRename();
+            MediaFilter(sender, e);
+        }
     }
 
-    private void RefreshGalleryCollections()
+    private void RefreshGalleryCollections(string? selectedName = null)
     {
         if (GalleryCollection == null) return;
-        var current = (GalleryCollection.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        var current = selectedName ?? SelectedGalleryCollection ?? "";
         var names = WallpaperCollections.Names(catalogItems, choices);
         rebuildingCollections = true;
         try
@@ -285,6 +293,69 @@ public partial class MainWindow
             }
         }
         finally { rebuildingCollections = false; }
+        ClearCollectionRename();
+    }
+
+    private void ClearCollectionRename()
+    {
+        if (OpenCollectionRename == null || CollectionRenameEditor == null) return;
+        CollectionRenameEditor.Visibility = Visibility.Collapsed;
+        CollectionRenameError.Text = "";
+        OpenCollectionRename.IsEnabled = CanRenameCollection;
+    }
+
+    private void ShowCollectionRename(object sender, RoutedEventArgs e)
+    {
+        if (!CanRenameCollection) return;
+        CollectionRenameName.Text = SelectedGalleryCollection!;
+        CollectionRenameError.Text = "";
+        CollectionRenameEditor.Visibility = Visibility.Visible;
+        CollectionRenameName.Focus();
+        CollectionRenameName.SelectAll();
+    }
+
+    private void CancelCollectionRename(object sender, RoutedEventArgs e)
+    {
+        ClearCollectionRename();
+        OpenCollectionRename.Focus();
+    }
+
+    private void CollectionRenameKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { e.Handled = true; RenameCollection(sender, e); }
+        else if (e.Key == Key.Escape) { e.Handled = true; CancelCollectionRename(sender, e); }
+    }
+
+    private void RenameCollection(object sender, RoutedEventArgs e)
+    {
+        if (!CanRenameCollection || CollectionRenameEditor.Visibility != Visibility.Visible ||
+            SelectedGalleryCollection is not { } current) return;
+        try
+        {
+            // Refuse to replace a different library snapshot. Use the existing atomic metadata commit.
+            var fresh = Catalog.ReadChoices();
+            if (fresh.Count != choices.Count || choices.Any(pair => !fresh.TryGetValue(pair.Key, out var saved) || saved != pair.Value))
+            {
+                CollectionRenameError.Text = TranslateStudio("Библиотека изменилась вне Studio. Открой её заново.");
+                return;
+            }
+            var next = WallpaperCollections.Rename(fresh, current, CollectionRenameName.Text, out string renamed);
+            if (next is null)
+            {
+                CollectionRenameError.Text = TranslateStudio("Укажи новое свободное название коллекции.");
+                return;
+            }
+            Catalog.SaveChoices(next);
+            choices = next;
+            RefreshGalleryCollections(renamed);
+            FilterGallery();
+            if (SelectedMedia is { } item) MediaCollectionName.Text = Choice(item.Key).Collection;
+            OpenCollectionRename.Focus();
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        {
+            CollectionRenameError.Text = TranslateStudio("Не удалось переименовать коллекцию.");
+        }
     }
 
     private void AssignGalleryCollection(object sender, RoutedEventArgs e)

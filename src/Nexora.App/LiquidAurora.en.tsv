@@ -546,3 +546,16 @@ CPU с запуска: {0:F2} с	CPU time since launch: {0:F2} s
 Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime and compact system summary. Positions are relative to the available display area. Widgets are click-through.
 Диск	Disk
 Аптайм	Uptime
+Часы, календарь, диск, CPU, память, время работы, системная сводка и скорость сети. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime, system summary and network rate. Widgets are click-through.
+Скорость сети	Network rate
+Один активный адаптер Ethernet или Wi-Fi. Трафик не генерируется.	One active Ethernet or Wi-Fi adapter. Does not generate traffic.
+Монитор для Скорость сети	Network rate monitor
+Горизонтальная позиция Скорость сети	Horizontal network rate position
+Вертикальная позиция Скорость сети	Vertical network rate position
+Переименовать коллекцию	Rename collection
+Новое название коллекции	New collection name
+Отмена	Cancel
+Библиотека изменилась вне Studio. Открой её заново.	The library changed outside Studio. Reopen it.
+Укажи новое свободное название коллекции.	Enter an unused new collection name.
+Не удалось переименовать коллекцию.	Could not rename the collection.
+Сеть	Network

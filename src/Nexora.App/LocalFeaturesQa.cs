@@ -79,6 +79,7 @@ public partial class App
                         phase = "wallpaper-and-widget-v9";
                         await window.VerifyV9StudioWorkflows(target);
                         proof.Write("studio_v9_collections_editor_verified");
+                        proof.Write("studio_v10_rename_network_editor_verified");
                         phase = "desktop-widget-displays";
                         window.VerifyDesktopWidgetDisplayChanges();
                         proof.Write("desktop_widget_display_choices_verified");
@@ -247,10 +248,10 @@ public partial class MainWindow
             if (empty.Length != 0) throw new InvalidOperationException("Unexpected initial layout.");
             File.WriteAllText(DesktopWidgetFile, "[" + clock + "]");
             if (LoadDesktopWidgetLayout().Single().Scale != 100) throw new InvalidOperationException("V8 size changed.");
-            DesktopWidgetPlacement[] original = [new("summary", "test-display", 0, 100, 125)];
+            DesktopWidgetPlacement[] original = [new("summary", "test-display", 0, 100, 125), new("network", "test-display", 100, 50, 80)];
             SaveDesktopWidgetLayout(original);
             var valid = LoadDesktopWidgetLayout();
-            if (valid.Length != 1 || valid[0] != original[0])
+            if (!valid.SequenceEqual(original))
                 throw new InvalidOperationException("Widget placement did not round-trip.");
 
             foreach (var invalid in new[] {

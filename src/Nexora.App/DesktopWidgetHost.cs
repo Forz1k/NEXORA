@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -89,15 +90,15 @@ internal sealed class DesktopWidgetHost : IDisposable
             pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Widget QA requires its own live parent window.");
         var display = Forms.Screen.FromHandle(owner).DeviceName;
-        DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100), new("summary", display, 50, 50, 80)];
+        DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100), new("summary", display, 50, 50, 80), new("network", display, 100, 0)];
         IntPtr[] handles;
         var hostState = HostVisibility.Visible;
         int retirements = 0;
         using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState))
         {
             handles = widgets.sources.Select(source => source.Handle).ToArray();
-            if (handles.Length != 3 || handles.Distinct().Count() != 3)
-                throw new InvalidOperationException("Expected two distinct child windows.");
+            if (handles.Length != layout.Length || handles.Distinct().Count() != layout.Length)
+                throw new InvalidOperationException("Expected four distinct child windows.");
             var origin = new Point32();
             if (!ClientToScreen(owner, ref origin)) throw new InvalidOperationException("Parent origin unavailable.");
             for (int i = 0; i < handles.Length; i++)
@@ -112,6 +113,10 @@ internal sealed class DesktopWidgetHost : IDisposable
                     widgets.labels[i].Value.Text.Length == 0)
                     throw new InvalidOperationException("Visible child placement or label differs from the layout.");
             }
+
+            var network = widgets.labels.Single(x => x.Kind == "network");
+            if (network.Value.Text != "↓ —" || string.IsNullOrEmpty(network.Detail.Text))
+                throw new InvalidOperationException("An unsampled network card must show unavailable, not zero.");
 
             // Only hide our own test parent. Windows handles inherited visibility;
             // the app must neither destroy nor re-show either child during that interval.
@@ -160,12 +165,12 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         var title = new TextBlock { Text = kind switch
         {
-            "summary" => "СИСТЕМА", "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
+            "network" => "СКОРОСТЬ СЕТИ", "summary" => "СИСТЕМА", "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
             "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", _ => "КАЛЕНДАРЬ"
         }, FontSize = 11 };
         var value = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold };
-        if (kind is "disk" or "summary") value.FontSize = 17;
-        var detail = new TextBlock { FontSize = 12 };
+        if (kind is "disk" or "summary" or "network") value.FontSize = 17;
+        var detail = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         value.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         detail.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
@@ -186,6 +191,30 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     private long nextDiskSample, lastCpuTime;
     private SystemCpuCounters? lastCpu;
+    private WidgetNetworkSample? lastNetwork;
+    private long nextNetworkSample;
+    private int networkGeneration;
+    private bool networkInFlight;
+    private bool networkHidden;
+
+    private async void RefreshNetwork(TextBlock value, TextBlock detail)
+    {
+        if (networkInFlight || Environment.TickCount64 < nextNetworkSample) return;
+        nextNetworkSample = Environment.TickCount64 + 2000;
+        int issued = networkGeneration;
+        networkInFlight = true;
+        try
+        {
+            var reading = await Task.Run(DesktopNetworkBadge.Read);
+            if (disposed || issued != networkGeneration) return;
+            var rate = lastNetwork is { } before && reading is { } after
+                ? WidgetNetworkRate.FromSamples(before, after.Sample) : null;
+            lastNetwork = reading?.Sample;
+            DesktopNetworkBadge.Render(value, detail, reading, rate);
+        }
+        finally { networkInFlight = false; }
+    }
+
 
     private void RefreshLabels()
     {
@@ -204,6 +233,12 @@ internal sealed class DesktopWidgetHost : IDisposable
         var memory = labels.Any(x => x.Kind is "ram" or "summary") ? ReadOnlySystemCounters.Memory() : null;
         foreach (var (value, detail, kind) in labels)
         {
+            if (kind == "network")
+            {
+                if (value.Text.Length == 0) DesktopNetworkBadge.Render(value, detail, null, null);
+                RefreshNetwork(value, detail);
+                continue;
+            }
             if (kind == "cpu")
             {
                 value.Text = usage.HasValue ? $"{usage:F0} %" : "—";
@@ -253,7 +288,21 @@ internal sealed class DesktopWidgetHost : IDisposable
             if (state == HostVisibility.Invalid)
                 throw new InvalidOperationException("Desktop host changed.");
             foreach (var source in sources) VerifyChild(source);
-            if (state == HostVisibility.Hidden) return; // Windows hides children with their parent.
+            if (state == HostVisibility.Hidden)
+            {
+                // In-flight work is read-only and completes on its worker, but cannot update hidden cards.
+                if (!networkHidden)
+                {
+                    networkHidden = true;
+                    networkGeneration++;
+                    lastNetwork = null;
+                    nextNetworkSample = 0;
+                    foreach (var item in labels.Where(x => x.Kind == "network"))
+                        DesktopNetworkBadge.Render(item.Value, item.Detail, null, null);
+                }
+                return;
+            }
+            networkHidden = false;
             if (!TryBounds(parent, placements, out var current) || !rectangles.SequenceEqual(current))
                 throw new InvalidOperationException("Desktop geometry changed.");
             RefreshLabels();

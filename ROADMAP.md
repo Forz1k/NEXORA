@@ -63,3 +63,5 @@ V6: opt-in MP4 release during games, restart from beginning, trim shared devices
 
 V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
 Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+V10: passive one-interface network widget and bulk collection renaming. Preserve the desktop-host and renderer version gates. Validate real Win10 desktop placement and NIC counter refresh independently of isolated hosted screenshots.

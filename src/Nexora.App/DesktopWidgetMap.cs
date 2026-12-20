@@ -33,7 +33,8 @@ public partial class MainWindow
             new("cpu",DesktopCpuCheck,DesktopCpuMonitor,DesktopCpuX,DesktopCpuY),
             new("ram",DesktopRamCheck,DesktopRamMonitor,DesktopRamX,DesktopRamY),
             new("uptime",DesktopUptimeCheck,DesktopUptimeMonitor,DesktopUptimeX,DesktopUptimeY),
-            new("summary",DesktopSummaryCheck,DesktopSummaryMonitor,DesktopSummaryX,DesktopSummaryY)
+            new("summary",DesktopSummaryCheck,DesktopSummaryMonitor,DesktopSummaryX,DesktopSummaryY),
+            new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY)
         ];
         foreach (var p in saved) widgetScales[p.Kind] = p.Scale;
         WidgetMapTarget.ItemsSource = mapRows;
@@ -77,6 +78,16 @@ public partial class MainWindow
         CaptureWindow(Path.Combine(directory,"studio-v9-widget-editor.png"));
         WidgetMapScale.SelectedIndex=1;
         summary.Enabled.IsChecked=false;
+        var network=mapRows.Single(r => r.Key=="network");
+        WidgetMapTarget.SelectedItem=network;
+        network.Enabled.IsChecked=true;
+        UpdateLayout();
+        var networkTile = WidgetMap.Children.OfType<Border>().Single();
+        if (networkTile.Child is not TextBlock caption || caption.Text != TranslateStudio("Сеть") ||
+            DesktopWidgetApply.IsEnabled || DesktopWidgetHide.IsEnabled || desktopWidgets!=null)
+            throw new InvalidOperationException("V10 Network card could not preview on an isolated desktop map.");
+        CaptureWindow(Path.Combine(directory,"studio-v10-network-widget.png"));
+        network.Enabled.IsChecked=false;
         WidgetMapEditor.IsExpanded=false;
         WallpaperNav.IsChecked=true;
         var previous=catalogItems;
@@ -119,6 +130,23 @@ public partial class MainWindow
             if(MediaStill.Source==null) throw new InvalidOperationException("New collection did not display its real imported PNG.");
             UpdateLayout();
             CaptureWindow(Path.Combine(directory,"studio-v9-wallpaper-collection.png"));
+
+            // Rename through the visible UI; preserve both the filtered selection and the imported assets.
+            if (!OpenCollectionRename.IsEnabled) throw new InvalidOperationException("V10 collection rename was not offered.");
+            OpenCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CollectionRenameName.Text="../unsafe";
+            CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (string.IsNullOrEmpty(CollectionRenameError.Text) ||
+                Catalog.ReadChoices().GetValueOrDefault(imported[0].FileName)?.Collection != "Проверка")
+                throw new InvalidOperationException("An invalid collection rename reached storage.");
+            CollectionRenameName.Text="Архив проверки";
+            CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (SelectedGalleryCollection != "Архив проверки" || MediaGrid.Items.Count != 1 ||
+                SelectedMedia?.Key != imported[0].FileName || Catalog.ReadChoices().GetValueOrDefault(imported[0].FileName)?.Collection != "Архив проверки" ||
+                CollectionRenameEditor.Visibility != Visibility.Collapsed || imported.Any(row => WallLibrary.Read(row).Bytes.Length == 0))
+                throw new InvalidOperationException("Collection rename changed the selection, asset or committed metadata.");
+            UpdateLayout();
+            CaptureWindow(Path.Combine(directory,"studio-v10-wallpaper-rename.png"));
         }
         finally
         {
@@ -162,6 +190,7 @@ public partial class MainWindow
                     "disk" => TranslateStudio("Диск"),
                     "uptime" => TranslateStudio("Аптайм"),
                     "summary" => "CPU + RAM",
+                    "network" => TranslateStudio("Сеть"),
                     _ => fullName
                 };
                 var text = new TextBlock { Text = shortName, TextTrimming = TextTrimming.CharacterEllipsis,
