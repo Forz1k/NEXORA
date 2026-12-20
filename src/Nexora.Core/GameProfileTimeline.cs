@@ -12,6 +12,8 @@ internal sealed class GameProfileTimeline
     {
         internal readonly GameBoostAutomation Probe = new();
         internal bool Active;
+        internal GameProcessGeneration Generation;
+        internal (GameProcessGeneration Generation, DateTimeOffset SeenUtc, long Tick, bool Recording)? PendingReplacement;
         internal (string Name, DateTimeOffset Started, long Tick)? Recording;
     }
 
@@ -33,8 +35,33 @@ internal sealed class GameProfileTimeline
             var game = observed.Profile;
             if (!slots.TryGetValue(game.Executable,out var slot)) slots[game.Executable] = slot = new();
             var action = slot.Probe.Observe(observed.Presence,slot.Active,observed.Generation,consecutive);
-            slot.Active = action switch { GameBoostAction.Enter => true,
-                GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed => false, _ => slot.Active };
+            // The profile can stay active while its recording changes process generation.
+            // One ambiguous/transient switch is not enough to end or create a history entry.
+            if (action == GameBoostAction.Enter)
+            {
+                slot.Active = true;
+                slot.Generation = observed.Generation;
+            }
+            else if (action is GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed)
+            {
+                slot.Active = false;
+                slot.Generation = default;
+            }
+
+            if (slot.Active && observed.Presence == GamePresence.Running && observed.Generation.IsVerified &&
+                observed.Generation != slot.Generation)
+            {
+                if (consecutive && slot.PendingReplacement is { } prior && prior.Generation == observed.Generation)
+                {
+                    Close(slot,finished,prior.Tick);
+                    if (recording && prior.Recording) slot.Recording = (game.Name,prior.SeenUtc,prior.Tick);
+                    slot.Generation = observed.Generation;
+                    slot.PendingReplacement = null;
+                }
+                else slot.PendingReplacement = (observed.Generation,now,tick,recording);
+            }
+            else slot.PendingReplacement = null;
+
             if (slot.Active) active.Add(game.Name);
             if (!recording || !slot.Active) Close(slot,finished,tick);
             else if (slot.Recording == null) slot.Recording = (game.Name,now,tick);
@@ -45,7 +72,11 @@ internal sealed class GameProfileTimeline
     internal GameSessionEntry[] Finish(long tick)
     {
         var finished=new List<GameSessionEntry>();
-        foreach (var slot in slots.Values) Close(slot,finished,tick);
+        foreach (var slot in slots.Values)
+        {
+            Close(slot,finished,tick);
+            slot.PendingReplacement = null;
+        }
         return finished.ToArray();
     }
 

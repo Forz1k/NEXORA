@@ -59,6 +59,54 @@ var tests = new (string Name, Action<string> Run)[]
             RecycleBinOutcome.PartialOrChanged, "cancel after partial change");
         Check(Run(0, null).Outcome == RecycleBinOutcome.Unverified, "no refetch is not success");
     }),
+    ("Desktop sampler shares one pending read and does not poll without demand", _ =>
+    {
+        using var continueRead = new ManualResetEventSlim(false);
+        long now = 0;
+        int reads = 0;
+        var samples = new WidgetSampleBroker<int>(() =>
+        {
+            if (!continueRead.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            return Interlocked.Increment(ref reads);
+        }, () => Interlocked.Read(ref now), 2000);
+        var first = samples.Read();
+        Interlocked.Exchange(ref now, 3000);
+        Check(ReferenceEquals(first, samples.Read()), "started another worker while the first was pending");
+        continueRead.Set();
+        Check(first.GetAwaiter().GetResult() == 1, "first read failed");
+        Interlocked.Exchange(ref now, 4999);
+        Check(ReferenceEquals(first, samples.Read()), "ignored elapsed time since completion");
+        Interlocked.Exchange(ref now, 5000);
+        Check(reads == 1 && samples.Read().GetAwaiter().GetResult() == 2, "fresh sample was not demand-driven");
+    }),
+    ("Desktop rates require a matching Windows route in the same address family", _ =>
+    {
+        var path = new WidgetNetworkRoute(8, 11);
+        Check(path.MatchesIPv4(8) && path.MatchesIPv6(11) && !path.MatchesIPv4(11) &&
+            !path.MatchesIPv6(8) && !path.MatchesIPv6(null), "matched a wrong family or an adapter with no route");
+        var offline = new WidgetNetworkRoute(0, 0);
+        Check(offline.Unavailable && !offline.MatchesIPv4(0), "offline route treated as reachable");
+    }),
+    ("Concurrent gallery saves reject a stale snapshot and do not erase an independent edit", dir =>
+    {
+        var a = new StudioLibrary(dir);
+        var b = new StudioLibrary(dir);
+        a.SaveChoices(new() { ["wall"] = new(Collection:"До"), ["other"] = new() });
+        var before = a.ReadChoices();
+        var edit = b.ReadChoices();
+        edit["other"] = edit["other"] with { Favorite = true };
+        Check(b.TrySaveChoices(before, edit), "independent edit did not commit");
+        var rename = WallpaperCollections.Rename(before, "До", "После", out _)!;
+        Check(!a.TrySaveChoices(before, rename), "stale rename committed");
+        var fresh = a.ReadChoices();
+        Check(fresh["wall"].Collection == "До" && fresh["other"].Favorite, "stale rename overwrote an independent edit");
+        var updated = WallpaperCollections.Rename(fresh, "До", "После", out _)!;
+        using (File.Open(Path.Combine(dir, "gallery-v1.json.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Throws<IOException>(() => a.TrySaveChoices(fresh, updated));
+        Check(a.TrySaveChoices(fresh, updated), "guard did not release for a fresh rename");
+        var result = b.ReadChoices();
+        Check(result["wall"].Collection == "После" && result["other"].Favorite, "fresh rename lost an independent edit");
+    }),
     ("Desktop network rate distinguishes verified zero, interface rollover and unmeasured samples", _ =>
     {
         var before = new WidgetNetworkSample("if1", 500L, 400L, 300L);
@@ -995,6 +1043,8 @@ var tests = new (string Name, Action<string> Run)[]
         Check(store.Load()!.Games.Length == 2, "invalid save overwrote game library");
     }),
     ("Game histories and verified launches remain independent across simultaneous profiles",GameTimelineChecks.Run),
+    ("Stable game process replacement splits only its own history",GameTimelineChecks.ValidateReplacement),
+    ("Failed game history persistence retries without duplicate records or lost profile edits",GameTimelineChecks.ValidateHistoryOutbox),
     ("Multiple opted-in games preserve automatic boost during overlap and uncertain identity", _ =>
     {
         var automation = new GameBoostAutomation();

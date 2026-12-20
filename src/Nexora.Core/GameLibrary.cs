@@ -44,6 +44,33 @@ public sealed record GameLibraryData(GameProfile[] Games, GameSessionEntry[] His
     }
 }
 
+/// <summary>Completed history waiting for the existing atomic library save. Owned by the UI thread.</summary>
+internal sealed class GameHistoryOutbox
+{
+    private readonly Queue<GameSessionEntry> pending = new();
+    internal bool HasPending => pending.Count != 0;
+
+    internal void Enqueue(IEnumerable<GameSessionEntry> records)
+    {
+        foreach (var record in records.OrderBy(x => x.StartedUtc))
+        {
+            // Retention is the same as the destination's history limit.
+            if (pending.Count == GameLibraryData.HistoryLimit) pending.Dequeue();
+            pending.Enqueue(record);
+        }
+    }
+
+    internal bool TryFlush(GameLibraryData current, Func<GameLibraryData, bool> save)
+    {
+        if (!HasPending) return true;
+        var next = current;
+        foreach (var entry in pending) next = next.Record(entry);
+        if (!save(next)) return false;
+        pending.Clear();
+        return true;
+    }
+}
+
 public sealed class GameLibraryStore(string profile)
 {
     private readonly string path = Path.Combine(profile, "gaming-library-v1.json");
