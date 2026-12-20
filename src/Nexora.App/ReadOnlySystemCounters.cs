@@ -19,9 +19,11 @@ internal static class ReadOnlySystemCounters
     private static ulong ReadCounter(FileTime value) =>
         ((ulong)(uint)value.dwHighDateTime << 32) | (uint)value.dwLowDateTime;
 
+    internal static bool SupportsWholeSystemCpu => GetActiveProcessorGroupCount() == 1;
+
     private static SystemCpuCounters? ReadCpu() =>
         // GetSystemTimes cannot give a whole-system measurement across processor groups.
-        GetActiveProcessorGroupCount() == 1 && GetSystemTimes(out var idle, out var kernel, out var user)
+        SupportsWholeSystemCpu && GetSystemTimes(out var idle, out var kernel, out var user)
             ? new(ReadCounter(idle), ReadCounter(kernel), ReadCounter(user)) : null;
 
     private static (ulong Total, ulong Available)? ReadMemory()
