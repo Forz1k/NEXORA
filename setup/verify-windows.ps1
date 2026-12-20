@@ -336,8 +336,11 @@ try {
             try {
                 if (!$owned.WaitForExit(80000)) { $owned.Kill($true); throw 'Owned priority fixture timed out.' }
                 $priorityProof = Get-Content -LiteralPath $priorityLog
+                if ($owned.ExitCode -ne 0) {
+                    throw "Owned Windows priority fixture exited $($owned.ExitCode): $($priorityProof -join '; ')"
+                }
                 foreach ($case in @('explicit_stop','controller_eof','expiry','external_edit','cancel_before_apply','invalid_command')) {
-                    if ($owned.ExitCode -ne 0 -or "gaming_priority_owned_${case}_pass" -cnotin $priorityProof) {
+                    if ("gaming_priority_owned_${case}_pass" -cnotin $priorityProof) {
                         throw "Owned Windows priority fixture did not verify ${case}; see the exact-build diagnostic."
                     }
                 }

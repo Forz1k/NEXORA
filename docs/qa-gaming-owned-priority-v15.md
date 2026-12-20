@@ -27,9 +27,12 @@ Windows cases:
 - Oversized invalid control message: normal priority is unchanged.
 
 Hosted Windows verification invokes the installed, self-contained application and requires the
-exit status and each individual success marker in `process-priority-v15-owned.txt`. A runner not
-starting at normal priority exits blocked rather than modifying the harness to manufacture a
-baseline. Cross-compilation and portable parser/ledger tests are not Windows runtime results.
+exit status and each individual success marker in `process-priority-v15-owned.txt`. Each child
+reports its inherited class and establishes the test's normal baseline on itself, not on the
+controller. The controller checks that baseline independently on the handle returned when it starts
+the child. A constrained child that cannot establish or read back this baseline fails with an
+explicit setup diagnostic. Cross-compilation and portable parser/ledger tests are not Windows
+runtime results.
 
 The fixture proves the shared Win32 transition, read-back and conservative class restoration, not
 foreign process admission, real signed-app session and foreground timing, full 30-minute elapsed

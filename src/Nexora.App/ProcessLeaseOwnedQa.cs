@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace Nexora.App;
@@ -16,14 +17,29 @@ internal static partial class ProcessLease
         if (!Console.IsInputRedirected || !Console.IsOutputRedirected) return 2;
         try
         {
-            using var self=Process.GetCurrentProcess();
-            var handle=self.SafeHandle;
+            // The disposable fixture may inherit a non-normal class from its launcher.
+            // Set the known starting state on this fixture alone, via minimal access to self.
+            using var handle=OpenProcess(0x101200,false,Environment.ProcessId);
+            if (handle.IsInvalid) return SetupBlocked("open_self",0,Marshal.GetLastPInvokeError());
+            uint inherited=GetPriorityClass(handle);
+            if (inherited==0) return SetupBlocked("query_inherited",0,Marshal.GetLastPInvokeError());
+            if (inherited!=Normal && !SetPriorityClass(handle,Normal))
+                return SetupBlocked("set_normal",inherited,Marshal.GetLastPInvokeError());
+            uint seeded=GetPriorityClass(handle);
+            if (seeded!=Normal) return SetupBlocked("readback",inherited,seeded==0 ? Marshal.GetLastPInvokeError() : 0);
+            Emit($"fixture_baseline {inherited} {seeded}");
             int code=AdjustAndRestore(handle,()=>true,
                 shortLease ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(20));
             Emit("final_priority_"+GetPriorityClass(handle));
             return code;
         }
         catch { return 4; }
+
+        static int SetupBlocked(string step, uint inherited, int error)
+        {
+            Emit($"fixture_setup_blocked_{step}_inherited_{inherited}_wanted_{Normal}_win32_{error}");
+            return 2;
+        }
     }
 
     internal static int CheckOwnedPriorityLifecycle()
@@ -31,15 +47,9 @@ internal static partial class ProcessLease
         string? exe=Environment.ProcessPath;
         if (!OperatingSystem.IsWindows() || exe is null || !Path.IsPathFullyQualified(exe) ||
             !string.Equals(Path.GetFileName(exe),"Nexora.exe",StringComparison.OrdinalIgnoreCase)) return 2;
-        string phase="baseline";
+        string phase="start";
         try
         {
-            using var self=Process.GetCurrentProcess();
-            if (GetPriorityClass(self.SafeHandle)!=Normal)
-            {
-                Emit("gaming_priority_owned_fixture_blocked_priority_baseline");
-                return 2; // Do not change the runner priority to manufacture the baseline.
-            }
             foreach (var scenario in new[]{"explicit_stop","controller_eof","expiry","external_edit","cancel_before_apply","invalid_command"})
             {
                 phase=scenario;
@@ -68,7 +78,17 @@ internal static partial class ProcessLease
                 // Both access and cleanup refer only to this owned child object (no lookup by PID).
                 var handle=child.SafeHandle;
                 string? ReadLine() => child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
-                Check(ReadLine()=="ready" && GetPriorityClass(handle)==Normal,"Normal baseline not verified");
+                string? baseline=ReadLine();
+                if (baseline?.StartsWith("fixture_setup_blocked_",StringComparison.Ordinal)==true)
+                    Emit("gaming_priority_owned_"+scenario+"_"+baseline);
+                Check(baseline?.Split(' ') is ["fixture_baseline", var initialText, "32"] &&
+                    uint.TryParse(initialText,out uint initial) && initial!=0,"Fixture setup did not confirm normal baseline");
+                Emit("gaming_priority_owned_"+scenario+"_"+baseline);
+                Check(ReadLine()=="ready","Fixture did not become ready");
+                uint observed=GetPriorityClass(handle);
+                if (observed!=Normal)
+                    Emit($"gaming_priority_owned_{scenario}_controller_observed_{observed}_win32_{(observed==0 ? Marshal.GetLastPInvokeError() : 0)}");
+                Check(observed==Normal,"Normal baseline was not observed on the exact child handle");
                 bool cancelled=scenario is "cancel_before_apply" or "invalid_command";
                 bool independent=scenario=="external_edit";
                 if (cancelled)
