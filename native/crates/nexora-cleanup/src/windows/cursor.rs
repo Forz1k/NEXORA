@@ -191,6 +191,15 @@ impl Cursor {
                 return Ok(self.snapshot());
             }
             self.stats.visited += 1;
+            // The owned preview audit is deliberately narrower than the generic
+            // scanner. Unrelated names cannot make its parity inconclusive through
+            // an otherwise unnecessary open or alternate-stream query.
+            if require_unnamed
+                && crate::preview_plan::preview_leaf(&entry.name[..entry.units]).is_none()
+            {
+                self.stats.skipped_by_policy += 1;
+                continue;
+            }
             let outcome = self.classify(&entry, require_unnamed);
             match outcome {
                 EntryOutcome::File(meta) => {

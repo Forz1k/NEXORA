@@ -434,28 +434,28 @@ internal static partial class NamedRuntimePilot
     {
         if (!IsPackaged) return 2;
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(18));
-        if (await IsTrayActive(limit.Token).ConfigureAwait(false)) return 3;
-        bool started = false;
+        using var scoped = new VerifiedHost();
+        // This random suffix is only an independent QA namespace, not a credential.
+        // Never attach to or send a shutdown to the customer's regular tray endpoint.
+        string ticket = Guid.NewGuid().ToString("N");
+        if (ticket == TrayTicket || ticket == StudioTicket) return 3;
+        using (var existing = Channel.Open(scoped, ticket))
+            if (existing is not null) return 3;
+        using var owned = scoped.StartTray(ticket, CurrentStudioIdentity());
         try
         {
-            await StudioTray(false, limit.Token).ConfigureAwait(false);
-            started = true;
-            if (!await IsTrayActive(limit.Token).ConfigureAwait(false)) return 1;
-            await StudioTray(true, limit.Token).ConfigureAwait(false);
-            if (await IsTrayActive(limit.Token).ConfigureAwait(false)) return 1;
-            started = false;
+            long creation = owned.StartTime.ToUniversalTime().ToFileTimeUtc();
+            using var pipe = await WaitConnect(scoped, ticket, limit.Token, waitable: true).ConfigureAwait(false);
+            if (pipe.Pid != (uint)owned.Id || pipe.CreationFileTime() != creation) return 1;
+            ulong[] data = await Snapshot(pipe, limit.Token).ConfigureAwait(false);
+            if (!pipe.HasNativeTray || (data[0] & (1ul << 8)) == 0 || data[9] == 0) return 1;
+            await pipe.ShutdownAndWait(limit.Token).ConfigureAwait(false);
+            await owned.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+            if (owned.ExitCode != 0) return 1;
             Console.WriteLine("NEXORA V14 proof: registered a real local native tray and stopped the exact owned Runtime.");
             return 0;
         }
-        finally
-        {
-            if (started)
-            {
-                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-                try { await StudioTray(true, cleanup.Token).ConfigureAwait(false); }
-                catch (Exception ex) when (IsExpected(ex)) { }
-            }
-        }
+        finally { StopOwnedFixture(owned); }
     }
 
     internal static async Task<string> Studio(bool stop, CancellationToken cancel)

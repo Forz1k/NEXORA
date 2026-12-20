@@ -214,7 +214,12 @@ public sealed class PreviewCleanup
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) return ([], 0, false);
         WallpaperLibrary.RequireLocal(root, false);
-        if (!Directory.Exists(root)) return ([], 0, false);
+        if (!Directory.Exists(root))
+        {
+            if (audit is null) return ([], 0, false);
+            audit.Blocked++;
+            return ([], 0, true);
+        }
         using var scope = PinDirectories();
         var candidates = new List<Candidate>();
         int scanned = 0;

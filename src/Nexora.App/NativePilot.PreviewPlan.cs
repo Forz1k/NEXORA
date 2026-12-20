@@ -51,7 +51,7 @@ internal sealed partial class NativePilot
             using var registration = token.Register(() => { _ = cancel(id); });
             var buffer = new byte[PlanBatch * PlanRowSize];
             var observations = new List<PreviewPlanFact>();
-            ulong previous = 0;
+            ulong previous = 0, previousEligible = 0, previousSkipped = 0, previousInaccessible = 0;
             while (true)
             {
                 token.ThrowIfCancellationRequested();
@@ -63,6 +63,8 @@ internal sealed partial class NativePilot
                     stats.Visited > PlanLimit || stats.Visited < previous || stats.Visited - previous > PlanBatch ||
                     (stats.State == ScanState.More && stats.Visited == previous) ||
                     stats.Directories != 1 || stats.EnumerationErrors > 1 ||
+                    stats.Eligible < previousEligible || stats.Skipped < previousSkipped || stats.Inaccessible < previousInaccessible ||
+                    batch.RowsWritten > stats.Eligible - previousEligible || batch.RowsWritten > stats.Visited - previous ||
                     stats.Eligible > stats.Visited || stats.Skipped > stats.Visited ||
                     stats.Inaccessible > stats.Visited || stats.Eligible + stats.Skipped + stats.Inaccessible != stats.Visited ||
                     (ulong)observations.Count + batch.RowsWritten > stats.Eligible)
@@ -82,6 +84,9 @@ internal sealed partial class NativePilot
                     observations.Add(new PreviewPlanFact(name, volume, fileId, (long)when, (long)size));
                 }
                 previous = stats.Visited;
+                previousEligible = stats.Eligible;
+                previousSkipped = stats.Skipped;
+                previousInaccessible = stats.Inaccessible;
                 token.ThrowIfCancellationRequested();
                 progress?.Invoke(stats);
                 if (stats.State != ScanState.More)

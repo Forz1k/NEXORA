@@ -20,11 +20,21 @@ pub struct PreviewRow {
 
 #[cfg(any(windows, test))]
 pub(super) fn normalized(name: &[u16], meta: PreviewMeta, cutoff: u64) -> Option<PreviewRow> {
-    if name.len() != PREVIEW_NAME_LEN
-        || meta.modified_100ns == 0
+    if meta.modified_100ns == 0
         || meta.modified_100ns >= cutoff
         || !(64..=MAX_SIZE).contains(&meta.logical_bytes)
     {
+        return None;
+    }
+    Some(PreviewRow {
+        name: preview_leaf(name)?,
+        meta,
+    })
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn preview_leaf(name: &[u16]) -> Option<[u8; PREVIEW_NAME_LEN]> {
+    if name.len() != PREVIEW_NAME_LEN {
         return None;
     }
     let mut ascii = [0u8; PREVIEW_NAME_LEN];
@@ -41,7 +51,7 @@ pub(super) fn normalized(name: &[u16], meta: PreviewMeta, cutoff: u64) -> Option
     {
         return None;
     }
-    Some(PreviewRow { name: ascii, meta })
+    Some(ascii)
 }
 
 #[cfg(test)]
