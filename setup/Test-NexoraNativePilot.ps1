@@ -29,6 +29,18 @@ function Run([string]$Command, [string[]]$Arguments) {
 }
 # Artifact identity is derived from the exact checkout before compiling; never
 # embed the proposed PR head identifier in binaries built from a different tree.
+# Test the portable verifier in the built-in Windows PowerShell, not just
+# Actions' modern PowerShell. No changes to policies or module paths.
+$inboxPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+Run $inboxPowerShell @('-NoLogo','-NoProfile','-NonInteractive','-File',
+    (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-Integrity.ps1'),
+    '-ScratchParent',$target)
+$physicalTokens = $null
+$physicalErrors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $PSScriptRoot 'native-pilot-bench/Measure-NexoraValidatorPhysical.ps1'),
+    [ref]$physicalTokens,[ref]$physicalErrors) | Out-Null
+if ($physicalErrors.Count -gt 0) { throw 'V12 physical benchmark script did not parse.' }
 $identityPath = Join-Path $LogDirectory 'source-identity.json'
 $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
 if ($identity.sourceCommit -cne $PackageCommit -or $identity.testedCommit -cne $SourceCommit -or
@@ -40,6 +52,33 @@ Run 'rustc' @("+$version",'-vV')
 Run 'cargo' @("+$version",'fmt','--manifest-path',"$nativeSource/Cargo.toml",'--all','--','--check')
 Run 'cargo' @("+$version",'clippy','--manifest-path',"$nativeSource/Cargo.toml",'--workspace','--all-targets','--offline','--locked','--target',$triple,'--','-D','warnings')
 Run 'cargo' @("+$version",'test','--manifest-path',"$nativeSource/Cargo.toml",'--workspace','--offline','--locked','--target',$triple)
+# Test actual Windows symlink handling when the hosted disposable account can
+# create one without elevation or changing Developer Mode.
+$probePath = Join-Path $target 'isolated-link-probe'
+New-Item -ItemType Directory -Path $probePath | Out-Null
+$linkTarget = Join-Path $probePath 'target.txt'
+$linkName = Join-Path $probePath 'link.txt'
+[IO.File]::WriteAllText($linkTarget,'NEXORA owned symlink test')
+$linkCreated = $false
+$linkOutcome = 'NOT_RUN'
+$linkReason = $null
+try {
+    try { [IO.File]::CreateSymbolicLink($linkName,$linkTarget) | Out-Null; $linkCreated = $true }
+    catch [IO.IOException] { $linkReason = $_.Exception.GetType().Name }
+    catch [UnauthorizedAccessException] { $linkReason = $_.Exception.GetType().Name }
+    if ($linkCreated) {
+        Run 'cargo' @("+$version",'test','--manifest-path',"$nativeSource/Cargo.toml",'--offline','--locked',
+            '--package','nexora-cleanup','--target',$triple,
+            'windows::tests::real_symlink_entries_and_directory_ancestors_are_not_followed','--','--ignored','--exact')
+        $linkOutcome = 'PASS'
+    }
+} finally {
+    if ($linkCreated) { [IO.File]::Delete($linkName) }
+    [IO.File]::Delete($linkTarget)
+}
+[ordered]@{ sourceCommit=$PackageCommit; symlink=$linkOutcome; reason=$linkReason; physicalAcceptance=$false } |
+    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-filesystem-v12.json') -Encoding utf8
+
 Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--workspace','--target',$triple)
 $bin = Join-Path $env:CARGO_TARGET_DIR "$triple/release"
 Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked',
@@ -57,13 +96,16 @@ $priorRustFlags = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
 try {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
     Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--package','nexora-native-ffi','--target',$triple)
+    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked',
+        '--package','nexora-telemetry','--example','snapshot_series','--target',$triple)
 } finally {
     $env:CARGO_TARGET_DIR = $workspaceTarget
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorRustFlags
 }
 $portableBench = Join-Path $portable "$triple/release/nexora-bench.exe"
 $portableHost = Join-Path $portable "$triple/release/nexora-host.exe"
-foreach ($path in @($portableBench, $portableHost)) {
+$portableSeries = Join-Path $portable "$triple/release/examples/snapshot_series.exe"
+foreach ($path in @($portableBench, $portableHost, $portableSeries)) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing portable executable: $path" }
 }
 # Execute the exact static executable copies that a standalone Runner will ship.
@@ -78,8 +120,22 @@ if ($hostRead.workingSetBytes -le 0 -or $hostRead.privateBytes -le 0) {
     positive = $hostRead; negative = Invoke-NexoraQaHost -File $portableHost -Negative
     physicalAcceptance = $false
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-owned-host-v11.json') -Encoding utf8
+. (Join-Path $PSScriptRoot 'interactive-video-qa-v2/Test-NexoraRuntimeV12.ps1')
+[ordered]@{
+    sourceCommit = $PackageCommit; evidence = Invoke-NexoraRuntimeV12 -File $portableHost
+    physicalAcceptance = $false
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-owned-runtime-v12.json') -Encoding utf8
+$seriesRead = Invoke-NexoraQaChild -File $portableSeries -Arguments @('shared','5','500') -TimeoutMilliseconds 10000
+if ($seriesRead.status -cne 'EXITED' -or $seriesRead.exitCode -ne 0 -or
+    $seriesRead.stdout -notmatch "source=$PackageCommit" -or $seriesRead.stdout -notmatch 'outcome=series_finished samples=5') {
+    throw 'The packaged telemetry sampler did not emit current-source Windows evidence.'
+}
+$seriesRead.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-telemetry-v12-hosted.tsv') -Encoding utf8
+& (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraRuntimeV12Series.ps1') -File $portableHost `
+    -ExpectedSha256 (Get-FileHash -LiteralPath $portableHost -Algorithm SHA256).Hash -SourceCommit $PackageCommit `
+    -Output (Join-Path $LogDirectory 'native-runtime-series-v12.ndjson') -SampleCount 3 -IntervalMilliseconds 2000
 $dll = Join-Path $portable "$triple/release/nexora_native_ffi.dll"
-Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/pe_imports.py'),$portableBench,$portableHost,$dll,
+Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/pe_imports.py'),$portableBench,$portableHost,$portableSeries,$dll,
     '--output',(Join-Path $LogDirectory 'native-portable-pe-imports-v11.json'))
 $sum = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
 $app = (Resolve-Path (Join-Path $PSScriptRoot '../src/Nexora.App/Nexora.App.csproj')).Path
@@ -119,7 +175,7 @@ Run 'python' @('-B',(Join-Path $v11BenchRoot 'compare.py'),'--dotnet',(Get-Comma
 
 $transfer = Join-Path $LogDirectory 'native-pilot-binaries'
 New-Item -ItemType Directory -Force -Path $transfer | Out-Null
-Copy-Item -LiteralPath @($dll, $portableBench, $portableHost) -Destination $transfer
+Copy-Item -LiteralPath @($dll, $portableBench, $portableHost, $portableSeries) -Destination $transfer
 Copy-Item -LiteralPath $pilot -Destination (Join-Path $transfer 'managed-wpf-probe') -Recurse
 foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$managedRunner; name='managed-runner'})) {
     $out = Join-Path $transfer $bundle.name
@@ -131,6 +187,7 @@ foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$ma
     schemaVersion = 1; testedCommit = $SourceCommit; compiledCommit = $PackageCommit; rust = $version; target = $triple; abi = '0x00010000'
     test = 'success'; nativeSha256 = $sum; benchCRT = 'static'; ownerHardware = $false
     hostSha256 = (Get-FileHash -LiteralPath $portableHost -Algorithm SHA256).Hash.ToLowerInvariant()
+    seriesSha256 = (Get-FileHash -LiteralPath $portableSeries -Algorithm SHA256).Hash.ToLowerInvariant()
     studioSha256 = (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-proof.json') -Encoding utf8
 
@@ -157,6 +214,7 @@ $benchCorpus = Join-Path $nativeSource 'crates/nexora-cleanup/fixtures/diagnosti
     cargoLockSha256 = Get-ProvenanceSha (Join-Path $nativeSource 'Cargo.lock')
     rustToolchainTomlSha256 = Get-ProvenanceSha (Join-Path $nativeSource 'rust-toolchain.toml')
     corpusSha256 = Get-ProvenanceSha $benchCorpus
+    mixed384CorpusSha256 = Get-ProvenanceSha (Join-Path $generatedCorpus 'mixed.tsv')
     buildConfig = [ordered]@{
         cargo = 'Release; offline; locked'
         standalone = 'nexora-bench.exe, nexora-host.exe, nexora_native_ffi.dll: +crt-static'

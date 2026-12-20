@@ -11,7 +11,7 @@ mod windows;
 
 pub use asset_format::{
     WallpaperPngInfo, inspect_wallpaper_png, validate_application_minidump,
-    validate_completed_msi_log,
+    validate_completed_msi_log, validate_firefox_thumbnail_png,
 };
 pub use format::{Format, validate_format};
 use std::{path::Path, sync::atomic::AtomicBool};

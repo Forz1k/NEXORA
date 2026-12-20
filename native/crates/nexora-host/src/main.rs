@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! One owned child with inherited stdin/stdout only. No listener or autostart.
 
+mod runtime;
+
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, sync_channel};
@@ -116,8 +118,13 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 }
 
 fn main() -> ExitCode {
-    if std::env::args_os().count() != 1 {
-        return ExitCode::from(2);
+    let mut arguments = std::env::args_os().skip(1);
+    match (arguments.next(), arguments.next()) {
+        (None, None) => {}
+        (Some(flag), None) if flag == "--owned-runtime-v12" => {
+            return ExitCode::from(runtime::run());
+        }
+        _ => return ExitCode::from(2),
     }
     let stdout = io::stdout();
     // Bound a parent that sends requests but stops draining the reply pipe. No persistent process.

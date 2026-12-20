@@ -4,7 +4,12 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod broker;
-pub use broker::sample_shared;
+pub use broker::{runtime_snapshot_shared, sample_shared};
+mod network;
+pub use network::{
+    interface_network_rates, interface_network_sample, InterfaceNetworkRates,
+    InterfaceNetworkSample,
+};
 
 #[cfg(windows)]
 mod windows;
@@ -63,6 +68,40 @@ pub struct CpuRates {
 pub struct IoRates {
     pub read_bytes_per_second: Option<u64>,
     pub write_bytes_per_second: Option<u64>,
+}
+
+/// Additional read-only runtime metrics. Unavailable readings are `None`.
+/// The system process/thread counts are machine-wide, not counts for NEXORA.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeCounters {
+    /// Time since Windows boot (milliseconds), not calling process age.
+    pub uptime_millis: Option<u64>,
+    pub system_commit_bytes: Option<u64>,
+    pub system_commit_limit_bytes: Option<u64>,
+    pub system_process_count: Option<u32>,
+    pub system_thread_count: Option<u32>,
+    pub own_handle_count: Option<u32>,
+    /// Peak since this process started, not the current working set.
+    pub own_peak_working_set_bytes: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeSnapshot {
+    pub sample: RawSample,
+    pub counters: RuntimeCounters,
+}
+
+/// Returns the same on-demand cached sample consumed by `runtime_snapshot_shared`.
+pub fn runtime_counters() -> RuntimeCounters {
+    runtime_snapshot_shared().counters
+}
+
+/// Direct combined acquisition without the broker, for bounded QA only.
+pub fn runtime_snapshot() -> RuntimeSnapshot {
+    #[cfg(windows)]
+    return windows::runtime_snapshot();
+    #[cfg(not(windows))]
+    RuntimeSnapshot::default()
 }
 
 /// Returns absent fields for unavailable counters; never creates a synthetic zero reading.
@@ -280,4 +319,12 @@ mod tests {
         assert!(process_io_rates(&a, &b).read_bytes_per_second.is_some());
         assert!(process_io_rates(&a, &b).write_bytes_per_second.is_some());
     }
+}
+
+#[test]
+#[cfg(not(windows))]
+fn runtime_never_invents_non_windows_measurements() {
+    assert_eq!(runtime_snapshot(), RuntimeSnapshot::default());
+    assert_eq!(runtime_snapshot_shared(), RuntimeSnapshot::default());
+    assert_eq!(runtime_counters(), RuntimeCounters::default());
 }

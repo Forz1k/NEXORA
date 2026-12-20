@@ -145,7 +145,9 @@ public partial class MainWindow
             lastFrame = frame;
             if (prior == null) { loadText.Text = "Собираем вторую выборку…"; return; }
             var dt = Stopwatch.GetElapsedTime(prior.Time, frame.Time);
-            double? cpu = prior.Cpu is { } a && frame.Cpu is { } b ? SystemCpuRate.FromSamples(a, b, dt) : null;
+            long sampleElapsedMs = frame.Cpu.Tick - prior.Cpu.Tick;
+            double? cpu = prior.Cpu.Value is { } a && frame.Cpu.Value is { } b && sampleElapsedMs is >= 500 and <= 8000
+                ? SystemCpuRate.FromSamples(a, b, TimeSpan.FromMilliseconds(sampleElapsedMs)) : null;
             var advisorySample = new HardwareBottleneckAdvisor.Sample(cpu, resources.Peak, frame.Free, frame.Gpu.Usage, frame.Gpu.Vram);
             var hints = lastAdvice is { } past ? HardwareBottleneckAdvisor.Compare(past, advisorySample, dt) : [];
             lastAdvice = advisorySample;

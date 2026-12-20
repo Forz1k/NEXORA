@@ -23,6 +23,15 @@ typedef struct nexora_telemetry_result_v1 {
 } nexora_telemetry_result_v1;
 uint32_t nexora_abi_version(void);
 int32_t nexora_validate_batch_v1(const uint8_t *, uint32_t, uint8_t *, uint32_t);
+/* Additive read-only format check; result written only on status 0.
+ * Name: ASCII leaf 1..256 bytes. Input: up to 32 MiB, null only if size 0.
+ * IDs: 1 MSI, 2 app dump, 3 wallpaper PNG, 4 Firefox thumb PNG,
+ * 5 MSBuild, 6 HotSpot. Dimensions only for successful PNG (ID 3). */
+typedef struct nexora_asset_validation_v1 {
+    uint32_t size, accepted, width, height;
+} nexora_asset_validation_v1;
+int32_t nexora_validate_asset_v1(uint32_t, const uint8_t *, uint32_t,
+    const uint8_t *, uint32_t, nexora_asset_validation_v1 *, uint32_t);
 int32_t nexora_scan_v1(const uint16_t *, uint32_t, uint32_t, nexora_scan_result_v1 *, uint32_t);
 int32_t nexora_telemetry_v1(nexora_telemetry_result_v1 *, uint32_t);
 /* Additive scanner exports: base ABI version remains 1.0; require all four

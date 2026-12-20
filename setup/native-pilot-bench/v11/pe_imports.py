@@ -69,12 +69,13 @@ def libraries(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binaries", type=Path, nargs=3)
+    parser.add_argument("binaries", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     evidence = {p.name: libraries(p) for p in args.binaries}
-    if len(evidence) != 3:
-        raise ValueError("duplicate portable binary")
+    known = {"nexora-bench.exe","nexora-host.exe","nexora_native_ffi.dll"}
+    if not known <= set(evidence) or set(evidence) - known - {"snapshot_series.exe"} or len(evidence) != len(args.binaries):
+        raise ValueError("unexpected or duplicate portable binary")
     denied = [item for path in evidence.values() for item in path
               if item.startswith(("vcruntime", "msvcp", "msvcr", "concrt", "api-ms-win-crt-"))]
     args.output.write_text(json.dumps({"runtimeDependencyGate": "FAILED" if denied else "PASS",

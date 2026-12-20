@@ -1,13 +1,26 @@
 [CmdletBinding()]
 param(
     [switch]$Preflight,
-    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot','native-scanner','native-host','ipc-negative','all-safe')][string]$Scenario = 'menu',
+    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot','native-scanner','native-host','ipc-negative','native-runtime','all-safe','integrity')][string]$Scenario = 'menu',
     [ValidateSet('single','secondary')][string]$Display = 'single',
     [ValidateRange(1,6)][int]$Repeats = 5
 )
 $ErrorActionPreference = 'Stop'
+# Bootstrap code must verify every shipped helper before it can load any of them.
+# Keep this small function available even on Windows PowerShell with a missing hash cmdlet.
+function Get-NexoraQaSha256 {
+    param([Parameter(Mandatory)][string]$LiteralPath)
+    $stream = [IO.File]::OpenRead($LiteralPath)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+        } finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
 try {
-    if ($env:OS -cne 'Windows_NT') { throw 'Windows x64 is required.' }
+    if ($env:OS -cne 'Windows_NT' -and ($Scenario -ne 'integrity' -or $Preflight)) { throw 'Windows x64 is required.' }
+    if ($Scenario -eq 'integrity' -and $Preflight) { throw 'Choose either integrity or preflight, not both.' }
     $p = $PSScriptRoot
     $manifest = Join-Path $p 'SHA256SUMS.txt'
     foreach ($item in @($p,$manifest)) {
@@ -27,7 +40,7 @@ try {
                 throw 'Links in a package are not allowed.'
             }
         }
-        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $hash) { throw "Hash mismatch: $rel" }
+        if ((Get-NexoraQaSha256 -LiteralPath $target) -cne $hash.ToLowerInvariant()) { throw "Hash mismatch: $rel" }
     }
     $required = @('BUILD_SOURCE.txt','dotnet.exe','Nexora.VideoQa.V3.dll','Nexora.VideoQa.V3.deps.json','Nexora.VideoQa.V3.runtimeconfig.json',
         'Nexora.dll','Nexora.Core.dll','1920x1080-30.mp4','1920x1080-60.mp4','2560x1440-30.mp4','2560x1440-60.mp4')
@@ -44,6 +57,7 @@ try {
         if ($rel -ne 'SHA256SUMS.txt' -and !$seen.Contains($rel)) { throw "Unlisted file: $rel" }
     }
     Write-Host "$($seen.Count) files match manifest. No files are installed."
+    if ($Scenario -eq 'integrity') { exit 0 }
     $action = if ($Preflight) {'preflight'} else {'run'}
     $dotnet = Join-Path $p 'dotnet.exe'
     $runner = Join-Path $p 'Nexora.VideoQa.V3.dll'
@@ -52,14 +66,18 @@ try {
     $nativeReady = @($nativeFiles | Where-Object { !$seen.Contains($_) }).Count -eq 0
     $v5Ready = $seen.Contains('Run-NexoraQaSuite.ps1') -and $seen.Contains('Test-NexoraQaHost.ps1') -and
         $seen.Contains('Invoke-NexoraQaChild.ps1') -and $seen.Contains('BUILD_TREE.txt')
+    $runtimeReady = $seen.Contains('RUNNER_EDITION.txt') -and $seen.Contains('Test-NexoraRuntimeV12.ps1') -and
+        $seen.Contains('nexora-host.exe') -and $seen.Contains('NATIVE_SMOKE_PROOF.json')
     if ($Scenario -eq 'menu' -and !$Preflight) {
         Write-Host "1. Video matrix  2. Passive Network QA  3. PresentMon synthetic capture (standard user)  4. All six isolated product fixtures"
         if ($nativeReady) { Write-Host "5. Offline C#/Rust native pilot QA (no elevation)" }
         if ($v5Ready) { Write-Host '6. Consecutive safe QA (no elevation or personal data)  7. Native Scanner QA  8. Host QA  9. IPC negative QA' }
+        if ($v5Ready -and $runtimeReady) { Write-Host '10. Owned Native Runtime QA (temporary child only)' }
         $Scenario = switch (Read-Host "Select a listed action, or Enter to cancel") {
             '1' {'video'} '2' {'network'} '3' {'presentmon'} '4' {'fixtures'}
             '5' { if ($nativeReady) { 'native-pilot' } else { exit 2 } }
             '6' { 'all-safe' } '7' { 'native-scanner' } '8' { 'native-host' } '9' { 'ipc-negative' }
+            '10' { if ($v5Ready -and $runtimeReady) { 'native-runtime' } else { exit 2 } }
             default {exit 2}
         }
     }
@@ -76,20 +94,21 @@ try {
         & (Join-Path $p 'Run-Native-Pilot.ps1') -DotNet $dotnet -Managed (Join-Path $p 'Nexora.NativePilotBench.dll') `
             -Rust (Join-Path $p 'nexora-bench.exe') -Corpus (Join-Path $p 'diagnostic-parity.tsv') `
             -Commit ((Get-Content -LiteralPath (Join-Path $p 'BUILD_SOURCE.txt') -Raw).Trim()) `
-            -ManifestSha ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()) -Output $result
+            -ManifestSha (Get-NexoraQaSha256 -LiteralPath $manifest) -Output $result
         exit 0
     }
-    elseif ($Scenario -in @('native-scanner','native-host','ipc-negative','all-safe')) {
+    elseif ($Scenario -in @('native-scanner','native-host','ipc-negative','native-runtime','all-safe')) {
         if (!$v5Ready) { Write-Host 'NOT_RUN: V5 dependencies are not in this verified package.'; exit 2 }
         . (Join-Path $p 'Invoke-NexoraQaChild.ps1')
         . (Join-Path $p 'Run-NexoraQaSuite.ps1')
         . (Join-Path $p 'Test-NexoraQaHost.ps1')
+        if ($runtimeReady) { . (Join-Path $p 'Test-NexoraRuntimeV12.ps1') }
         $suiteExit = Invoke-NexoraQaSuite -Scenario $Scenario -PackageDirectory $p -Files $seen -NativeValidatorReady $nativeReady
         exit $suiteExit
     }
     else {
         $pm = Join-Path $p 'pm261.exe'
-        if (!$seen.Contains('pm261.exe') -or ((Get-FileHash -LiteralPath $pm -Algorithm SHA256).Hash -ne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a')) { throw 'Unrecognized PresentMon binary.' }
+        if (!$seen.Contains('pm261.exe') -or ((Get-NexoraQaSha256 -LiteralPath $pm) -cne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a')) { throw 'Unrecognized PresentMon binary.' }
         $sig = Get-AuthenticodeSignature -LiteralPath $pm
         if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?i)(CN|O)\s*=\s*"?Intel Corporation"?[,\s]') { throw 'Intel publisher signature is not verified; capture not started.' }
         & $dotnet $runner presentmon ($Display.ToLowerInvariant())

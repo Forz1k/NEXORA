@@ -16,8 +16,8 @@ using Nexora.Core;
 
 namespace Nexora.App;
 
-// Loaded only for this explicit QA/diagnostics path, never by startup, default scan or widgets.
-internal sealed class NativePilot : IDisposable
+// Loaded only by explicit experiments and QA; never by startup, the default scan, or widgets.
+internal sealed partial class NativePilot : IDisposable
 {
     internal static readonly string? TrustedHash = typeof(NativePilot).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(x => x.Key == "NexoraNativePilotSha256")?.Value;
@@ -122,6 +122,7 @@ internal sealed class NativePilot : IDisposable
         T? Optional<T>(string name) where T : Delegate =>
             NativeLibrary.TryGetExport(handle, name, out IntPtr symbol)
                 ? Marshal.GetDelegateForFunctionPointer<T>(symbol) : null;
+        assetValidate = Optional<AssetValidateDelegate>("nexora_validate_asset_v1");
         openScan = Optional<OpenScanDelegate>("nexora_scan_open_v2");
         scanNext = Optional<NextScanDelegate>("nexora_scan_next_v2");
         cancelScan = Optional<ScanControlDelegate>("nexora_scan_cancel_v2");
@@ -331,7 +332,7 @@ internal sealed class NativePilot : IDisposable
             for (string? part = temp; part is not null; part = Path.GetDirectoryName(part))
                 if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) return 2;
             using var bridge = OpenPackaged();
-            if (!bridge.CompareDiagnosticFixtures()) return 1;
+            if (!bridge.CompareDiagnosticFixtures() || !bridge.CompareAssetFixtures()) return 1;
             directory = Directory.CreateTempSubdirectory("NEXORA-native-fixture-").FullName;
             probe = Path.Combine(directory, "metadata.txt");
             using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))

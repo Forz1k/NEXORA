@@ -1,4 +1,6 @@
-use crate::{Memory, ProcessSample, RawSample, SystemCpu, TICKS_PER_SECOND};
+use crate::{
+    Memory, ProcessSample, RawSample, RuntimeCounters, RuntimeSnapshot, SystemCpu, TICKS_PER_SECOND,
+};
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::sync::OnceLock;
@@ -45,6 +47,26 @@ struct ProcessMemoryEx {
     private_usage: usize,
 }
 
+// Win32 PERFORMANCE_INFORMATION (psapi.h), counters in pages until converted below.
+#[repr(C)]
+#[derive(Default)]
+struct PerformanceInformation {
+    length: u32,
+    commit_total: usize,
+    commit_limit: usize,
+    commit_peak: usize,
+    physical_total: usize,
+    physical_available: usize,
+    system_cache: usize,
+    kernel_total: usize,
+    kernel_paged: usize,
+    kernel_nonpaged: usize,
+    page_size: usize,
+    handle_count: u32,
+    process_count: u32,
+    thread_count: u32,
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct IoCounters {
@@ -61,6 +83,10 @@ const _: () = {
     assert!(size_of::<MemoryStatus>() == 64);
     assert!(size_of::<ProcessMemoryEx>() == 8 + 9 * size_of::<usize>());
     assert!(size_of::<IoCounters>() == 48);
+    assert!(
+        size_of::<PerformanceInformation>() == 56 || size_of::<PerformanceInformation>() == 104
+    );
+    assert!(std::mem::offset_of!(PerformanceInformation, commit_total) == size_of::<usize>());
 };
 
 #[link(name = "kernel32")]
@@ -78,6 +104,9 @@ extern "system" {
         user: *mut FileTime,
     ) -> i32;
     fn K32GetProcessMemoryInfo(handle: *mut c_void, mem: *mut ProcessMemoryEx, size: u32) -> i32;
+    fn GetProcessHandleCount(handle: *mut c_void, handle_count: *mut u32) -> i32;
+    fn K32GetPerformanceInfo(stats: *mut PerformanceInformation, size: u32) -> i32;
+    fn GetTickCount64() -> u64;
     fn GetProcessIoCounters(handle: *mut c_void, counters: *mut IoCounters) -> i32;
     fn QueryPerformanceCounter(ticks: *mut i64) -> i32;
     fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
@@ -106,6 +135,14 @@ fn time_now() -> u64 {
 }
 
 pub(crate) fn sample() -> RawSample {
+    collect(false).sample
+}
+
+pub(crate) fn runtime_snapshot() -> RuntimeSnapshot {
+    collect(true)
+}
+
+fn collect(extended: bool) -> RuntimeSnapshot {
     let started = time_now();
     let mut physical = MemoryStatus {
         length: size_of::<MemoryStatus>() as u32,
@@ -163,7 +200,7 @@ pub(crate) fn sample() -> RawSample {
     } else {
         0
     };
-    RawSample {
+    let sample = RawSample {
         monotonic_100ns: timestamp,
         logical_processors,
         system_cpu: (system_ok && idle.ticks() <= kernel.ticks()).then_some(SystemCpu {
@@ -189,5 +226,66 @@ pub(crate) fn sample() -> RawSample {
             read_transfer_bytes: io_ok.then_some(io.read_bytes),
             write_transfer_bytes: io_ok.then_some(io.write_bytes),
         },
+    };
+    let counters = if extended {
+        runtime_counters(own_memory_ok.then_some(pm.peak_working_set as u64))
+    } else {
+        RuntimeCounters::default()
+    };
+    RuntimeSnapshot { sample, counters }
+}
+
+fn runtime_counters(own_peak_working_set_bytes: Option<u64>) -> RuntimeCounters {
+    let len = size_of::<PerformanceInformation>() as u32;
+    let mut info = PerformanceInformation {
+        length: len,
+        ..PerformanceInformation::default()
+    };
+    let mut handles = 0u32;
+    // SAFETY: the initialized PERFORMANCE_INFORMATION buffer and a u32 out-pointer
+    // have the documented sizes and are exclusive for the duration of these calls.
+    // GetCurrentProcess gives a borrowed pseudohandle and GetTickCount64 has no arguments.
+    let (info_ok, handles_ok, uptime) = unsafe {
+        (
+            K32GetPerformanceInfo(&mut info, len) != 0,
+            GetProcessHandleCount(GetCurrentProcess(), &mut handles) != 0,
+            GetTickCount64(),
+        )
+    };
+    let pages_to_bytes = |pages: usize| {
+        if info_ok && info.page_size != 0 {
+            (pages as u64).checked_mul(info.page_size as u64)
+        } else {
+            None
+        }
+    };
+    RuntimeCounters {
+        uptime_millis: Some(uptime),
+        system_commit_bytes: pages_to_bytes(info.commit_total),
+        system_commit_limit_bytes: pages_to_bytes(info.commit_limit),
+        system_process_count: info_ok.then_some(info.process_count),
+        system_thread_count: info_ok.then_some(info.thread_count),
+        own_handle_count: handles_ok.then_some(handles),
+        own_peak_working_set_bytes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn native_runtime_counters_are_reads_from_this_process_and_host() {
+        let first = super::runtime_snapshot();
+        let second = super::runtime_snapshot();
+        let t = second.counters;
+        assert!(t.uptime_millis.unwrap() >= first.counters.uptime_millis.unwrap());
+        assert!(t.system_commit_bytes.unwrap() > 0);
+        assert!(t.system_commit_limit_bytes.unwrap() > 0);
+        assert!(t.system_process_count.unwrap() > 0);
+        assert!(t.system_thread_count.unwrap() >= t.system_process_count.unwrap());
+        assert!(t.own_handle_count.is_some());
+        assert!(
+            t.own_peak_working_set_bytes.unwrap()
+                >= second.sample.process.working_set_bytes.unwrap()
+        );
     }
 }

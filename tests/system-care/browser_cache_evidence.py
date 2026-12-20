@@ -65,3 +65,48 @@ def inspect_closed_cache(path):
     elif simple:
         result["layout"] = "chromium-simple-names-only"
     return result
+
+
+def move_owned_blockfile_cache(fixture, cache, nonce):
+    """Quarantine HTTP cache only within a generated browser fixture; not a cleaner."""
+    import os
+    from pathlib import Path
+    if not fixture.name.startswith("NexoraV9Browser-") or len(nonce) != 24:
+        raise ValueError("not a supported generated browser fixture")
+    rel = cache.relative_to(fixture)
+    if rel.parts[-3:] != ("Default", "Cache", "Cache_Data") or cache == fixture:
+        raise ValueError("only the exact owned HTTP-cache directory is supported")
+    for item in (cache, *cache.parents):
+        mode = _metadata(item)
+        if not mode or not stat.S_ISDIR(mode.st_mode):
+            raise ValueError("linked/non-directory cache ancestry")
+        if item == fixture:
+            break
+    if not cache.resolve(strict=True).is_relative_to(fixture.resolve(strict=True)):
+        raise ValueError("cache is outside the fixture")
+    marker = fixture / "fixture.txt"
+    identity = _metadata(marker)
+    if not identity or not stat.S_ISREG(identity.st_mode) or identity.st_nlink != 1 or identity.st_size != 24:
+        raise ValueError("invalid fixture identity")
+    if marker.read_text(encoding="ascii") != nonce:
+        raise ValueError("fixture identity did not match")
+    facts = inspect_closed_cache(cache)
+    if facts["layout"] != "chromium-blockfile-signature" or facts["inventoryCapped"]:
+        raise ValueError("no uniquely verified Blockfile layout")
+    # Default Blockfile stores ordinary files at this level. Unknown link or
+    # subdirectory layouts are untested; refuse instead of moving a wider tree.
+    count = 0
+    for entry in cache.iterdir():
+        mode = _metadata(entry)
+        if not mode or not stat.S_ISREG(mode.st_mode) or mode.st_nlink != 1 or count >= ENTRY_LIMIT:
+            raise ValueError("nonordinary cache content")
+        count += 1
+    quarantine = Path(fixture, "qa-http-cache-quarantine")
+    if os.path.lexists(quarantine):
+        raise ValueError("fixture quarantine already exists")
+    # The browser child has already returned. Windows will refuse this if
+    # remaining handles disallow rename; never change their state to force it.
+    os.rename(cache, quarantine)
+    if cache.exists() or not quarantine.is_dir():
+        raise OSError("the fixture cache did not move as a unit")
+    return count

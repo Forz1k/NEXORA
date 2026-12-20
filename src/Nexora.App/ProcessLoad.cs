@@ -11,7 +11,7 @@ namespace Nexora.App;
 internal sealed class ProcessLoad
 {
     internal record Sample(string Name, TimeSpan Cpu, long Ram, ulong? Io);
-    internal record Frame(long Time, SystemCpuCounters? Cpu, double? Free, Graphics Gpu, string Power,
+    internal record Frame(long Time, WidgetResourceObservation<SystemCpuCounters?> Cpu, double? Free, Graphics Gpu, string Power,
         Dictionary<(int Pid, long Born), Sample> Rows, Dictionary<SocketId, TrafficBytes> Traffic);
     internal readonly record struct SocketId(int Pid, int Family, string Endpoints);
     internal readonly record struct TrafficBytes(ulong Sent, ulong Received);

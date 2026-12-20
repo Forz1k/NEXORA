@@ -8,7 +8,7 @@ function Write-NexoraQaSuiteResult {
 function Invoke-NexoraQaSuite {
     [CmdletBinding()]
     param(
-        [ValidateSet('native-scanner','native-host','ipc-negative','all-safe')][string]$Scenario,
+        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','all-safe')][string]$Scenario,
         [Parameter(Mandatory)][string]$PackageDirectory,
         [Parameter(Mandatory)][Collections.Generic.HashSet[string]]$Files,
         [bool]$NativeValidatorReady
@@ -16,14 +16,22 @@ function Invoke-NexoraQaSuite {
     $p = $PackageDirectory
     $source = (Get-Content -LiteralPath (Join-Path $p 'BUILD_SOURCE.txt') -Raw).Trim()
     $tree = (Get-Content -LiteralPath (Join-Path $p 'BUILD_TREE.txt') -Raw).Trim()
-    $packageHash = (Get-FileHash -LiteralPath (Join-Path $p 'SHA256SUMS.txt') -Algorithm SHA256).Hash.ToLowerInvariant()
+    $packageHash = Get-NexoraQaSha256 -LiteralPath (Join-Path $p 'SHA256SUMS.txt')
     if ($source -cnotmatch '^[a-f0-9]{40}$' -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid build source identity.' }
+    # Retain the report filename/schema for V5 tooling; package edition is a separate verified field.
+    $edition = 5
+    if ($Files.Contains('RUNNER_EDITION.txt')) {
+        $declaredEdition = (Get-Content -LiteralPath (Join-Path $p 'RUNNER_EDITION.txt') -Raw).Trim()
+        if ($declaredEdition -cne '6') { throw 'Unknown verified package edition.' }
+        $edition = 6
+    }
     $dotnet = Join-Path $p 'dotnet.exe'
     $runner = Join-Path $p 'Nexora.VideoQa.V3.dll'
     $dir = Join-Path (Split-Path -LiteralPath $p) ('NEXORA-QA-V5-' + [Guid]::NewGuid().ToString('N'))
     if ([IO.Directory]::Exists($dir) -or [IO.File]::Exists($dir)) { throw 'QA results directory already exists.' }
     $null = [IO.Directory]::CreateDirectory($dir)
     $registered = @('fixtures','native-pilot','native-scanner','native-host','ipc-negative')
+    if ($edition -eq 6) { $registered += 'native-runtime' }
     $run = if ($Scenario -eq 'all-safe') { $registered } else { @($Scenario) }
     $stopOn = @('FAIL','TIMEOUT','OUTPUT_LIMIT')
     $results = [Collections.Generic.List[object]]::new()
@@ -75,6 +83,14 @@ function Invoke-NexoraQaSuite {
                     }
                     $entry.status = 'PASS'
                 }
+                'native-runtime' {
+                    if ($edition -ne 6 -or !$Files.Contains('Test-NexoraRuntimeV12.ps1') -or !$Files.Contains('nexora-host.exe') -or
+                        !$Files.Contains('NATIVE_SMOKE_PROOF.json') -or !(Get-Command Invoke-NexoraRuntimeV12 -CommandType Function -ErrorAction SilentlyContinue)) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Verified portable Native Runtime V12 probe missing.'; break
+                    }
+                    $entry.evidence = Invoke-NexoraRuntimeV12 -File (Join-Path $p 'nexora-host.exe')
+                    $entry.status = 'PASS'
+                }
                 { $_ -in @('native-host','ipc-negative') } {
                     if (!$Files.Contains('nexora-host.exe') -or !$Files.Contains('NATIVE_SMOKE_PROOF.json')) {
                         $entry.status = 'NOT_RUN'; $entry.reason = 'Verified portable Host binary missing.'; break
@@ -98,7 +114,7 @@ function Invoke-NexoraQaSuite {
         @{scenario='performance-regression-gate'; status='NOT_RUN'; reason='Validator timings are evidence, not a threshold across hardware.'}
     )
     $report = [ordered]@{
-        schema='nexora.portable.suite.v5'; scenario=$Scenario; source_commit=$source; source_tree=$tree
+        schema='nexora.portable.suite.v5'; runner_edition=$edition; scenario=$Scenario; source_commit=$source; source_tree=$tree
         package_manifest_sha256=$packageHash; outcome=$outcome; started_at=$started.ToString('O'); ended_at=[DateTimeOffset]::UtcNow.ToString('O')
         results=$results; not_run_by_design=$excluded; scope='owned temporary fixtures, local read-only native probes and owned processes; no installation'
     }

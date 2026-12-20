@@ -7,6 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::slice;
 
+mod asset_validation;
 mod cursor;
 
 const ABI: u32 = 0x0001_0000;

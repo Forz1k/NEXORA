@@ -15,7 +15,7 @@ public partial class MainWindow
     private sealed record PlaylistTile(string Key, string Title);
     private WallpaperPlaylistData playlists = WallpaperPlaylistData.Empty();
     private readonly List<string> playlistDraft = [];
-    private bool playlistReadOnly, playlistLoaded, editingPlaylist;
+    private bool playlistReadOnly, playlistLoaded, editingPlaylist, playlistDraftInitialized;
     private WallpaperPlaylistStore PlaylistStore => new(store.DirectoryPath);
     private string PlaylistDisplayId => (PlaylistDisplay?.SelectedItem as PlaylistDisplayOption)?.Id ?? "";
     private WallpaperPlaylist? SelectedPlaylist => PlaylistPicker?.SelectedItem as WallpaperPlaylist;
@@ -43,7 +43,58 @@ public partial class MainWindow
             .OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
         PlaylistMedia.SelectedItem = SelectedMedia;
         if (PlaylistMedia.SelectedIndex < 0 && PlaylistMedia.Items.Count > 0) PlaylistMedia.SelectedIndex = 0;
-        LoadPlaylistEditor(SelectedPlaylist?.Id ?? playlists.Displays.GetValueOrDefault(PlaylistDisplayId)?.PlaylistId);
+        RefreshPlaylistCollections();
+        if (!playlistDraftInitialized)
+            LoadPlaylistEditor(playlists.Displays.GetValueOrDefault(PlaylistDisplayId)?.PlaylistId);
+        else
+        {
+            // Merely visiting the library or another Studio page is not a request to discard the draft.
+            RenderPlaylistItems(PlaylistItems.SelectedIndex);
+            RenderPlaylistControls();
+        }
+    }
+
+    private void RefreshPlaylistCollections()
+    {
+        var names = WallpaperCollections.Names(catalogItems, choices);
+        bool hasSelection = PlaylistCollection.SelectedItem is string;
+        string? selected = hasSelection ? (string?)PlaylistCollection.SelectedItem : SelectedGalleryCollection;
+        editingPlaylist = true;
+        try
+        {
+            PlaylistCollection.ItemsSource = names;
+            PlaylistCollection.SelectedItem = names.FirstOrDefault(name =>
+                string.Equals(name, selected, StringComparison.OrdinalIgnoreCase)) ?? names.FirstOrDefault();
+        }
+        finally { editingPlaylist = false; }
+        PlaylistCollectionStatus.Text = names.Length == 0
+            ? TranslateStudio("В библиотеке пока нет коллекций с доступными обоями.") : "";
+    }
+
+    private void PlaylistCollectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (editingPlaylist || PlaylistCollectionStatus == null) return;
+        PlaylistCollectionStatus.Text = "";
+        RenderPlaylistControls();
+    }
+
+    private void AddPlaylistCollection(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditSelectedPlaylist || preferencesLocked || PlaylistCollection.SelectedItem is not string collection) return;
+        var batch = WallpaperPlaylistDraft.AddCollection(catalogItems, choices, collection, playlistDraft);
+        int first = playlistDraft.Count;
+        if (batch.Additions.Length != 0)
+        {
+            playlistDraft.AddRange(batch.Additions);
+            RenderPlaylistItems(first);
+        }
+        RenderPlaylistControls();
+        PlaylistCollectionStatus.Text = batch.Additions.Length ==
+            0 ? TranslateStudio("Новых доступных обоев в коллекции нет.") :
+            string.Format(TranslateStudio("Добавлено в черновик: {0}. Чтобы применить изменения, сохрани список."), batch.Additions.Length);
+        if (batch.Remaining > 0)
+            PlaylistCollectionStatus.Text += " " + string.Format(
+                TranslateStudio("Не поместилось: {0}. Максимум в списке: {1}."), batch.Remaining, WallpaperPlaylistStore.MaxEntries);
     }
 
     private void RefreshPlaylistDisplays()
@@ -61,6 +112,7 @@ public partial class MainWindow
 
     private void LoadPlaylistEditor(string? id)
     {
+        playlistDraftInitialized = true;
         editingPlaylist = true;
         PlaylistPicker.ItemsSource = playlists.Lists;
         PlaylistPicker.SelectedItem = playlists.Lists.FirstOrDefault(x => x.Id == id);
@@ -70,6 +122,8 @@ public partial class MainWindow
         PlaylistName.Text = list?.Name ?? "";
         PlaylistSeconds.Text = (list?.Seconds ?? 60).ToString(CultureInfo.InvariantCulture);
         PlaylistShuffle.IsChecked = list?.Shuffle ?? false;
+        PlaylistCollectionStatus.Text = PlaylistCollection.Items.Count == 0
+            ? TranslateStudio("В библиотеке пока нет коллекций с доступными обоями.") : "";
         RenderPlaylistItems(-1);
         editingPlaylist = false;
         RenderPlaylistControls();
@@ -106,13 +160,16 @@ public partial class MainWindow
 
     private void RenderPlaylistControls()
     {
-        if (PlaylistStatus == null || PlaylistStart == null || PlaylistDisplay == null) return;
+        if (PlaylistStatus == null || PlaylistStart == null || PlaylistDisplay == null || PlaylistAddCollection == null) return;
         string display = PlaylistDisplayId;
         var run = playlistRuns.GetValueOrDefault(display);
         bool edit = CanEditSelectedPlaylist;
         foreach (var control in new Control[] { PlaylistName, PlaylistSeconds, PlaylistShuffle, PlaylistMedia,
             PlaylistAdd, PlaylistRemove, PlaylistUp, PlaylistDown, PlaylistSave })
             control.IsEnabled = edit;
+        PlaylistCollection.IsEnabled = edit && !preferencesLocked && PlaylistCollection.Items.Count > 0;
+        PlaylistAddCollection.IsEnabled = PlaylistCollection.IsEnabled &&
+            PlaylistCollection.SelectedItem is string && playlistDraft.Count < WallpaperPlaylistStore.MaxEntries;
         PlaylistNew.IsEnabled = CanEditPlaylists;
         PlaylistPersistedDelete.IsEnabled = edit && SelectedPlaylist != null;
         PlaylistStart.IsEnabled = CanEditPlaylists && CanStartWallpaperOn(display) && run == null &&
@@ -261,8 +318,10 @@ public partial class MainWindow
             LoadPlaylistEditor(list.Id);
             if (!PlaylistPanel.IsVisible || GalleryBody.IsVisible || WallpaperSessionBar.IsVisible ||
                 PlaylistName.Text != list.Name || PlaylistSeconds.Text != "60" || PlaylistShuffle.IsChecked != true ||
-                PlaylistItems.Items.Count != 1 || PlaylistStart.IsEnabled || PlaylistSave.IsEnabled)
+                PlaylistItems.Items.Count != 1 || PlaylistStart.IsEnabled || PlaylistSave.IsEnabled || PlaylistAddCollection.IsEnabled)
                 throw new InvalidOperationException("Playlist editor did not reflect the saved list or allowed unsafe actions.");
+            PlaylistAddCollection.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            if (playlistDraft.Count != 1) throw new InvalidOperationException("Safe-mode draft changed through the collection action.");
             PlaylistStart.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             if (playlistRuns.Count != 0 || System.IO.File.Exists(System.IO.Path.Combine(store.DirectoryPath, "wallpaper-playlists-v1.json")))
                 throw new InvalidOperationException("Read-only playlist smoke created a session or wrote configuration.");

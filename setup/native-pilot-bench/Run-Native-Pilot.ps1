@@ -17,9 +17,9 @@ $ErrorActionPreference = 'Stop'
 # Managed and native binaries must come from the same exact source build, as must the input corpus.
 # The packaged launcher verifies all these file hashes before invoking this offline comparison.
 $baseline = @{
-    managed = (Get-FileHash -LiteralPath $Managed -Algorithm SHA256).Hash.ToLowerInvariant()
-    rust = (Get-FileHash -LiteralPath $Rust -Algorithm SHA256).Hash.ToLowerInvariant()
-    corpus = (Get-FileHash -LiteralPath $Corpus -Algorithm SHA256).Hash.ToLowerInvariant()
+    managed = (Get-NexoraQaSha256 -LiteralPath $Managed)
+    rust = (Get-NexoraQaSha256 -LiteralPath $Rust)
+    corpus = (Get-NexoraQaSha256 -LiteralPath $Corpus)
 }
 $records = @()
 $common = $null
@@ -67,7 +67,7 @@ try {
         }
     }
     foreach ($entry in @(@('managed',$Managed),@('rust',$Rust),@('corpus',$Corpus))) {
-        if ((Get-FileHash -LiteralPath $entry[1] -Algorithm SHA256).Hash.ToLowerInvariant() -cne $baseline[$entry[0]]) {
+        if ((Get-NexoraQaSha256 -LiteralPath $entry[1]) -cne $baseline[$entry[0]]) {
             throw 'A benchmark input changed during measurement.'
         }
     }

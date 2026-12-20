@@ -122,9 +122,9 @@ public sealed class PreviewCleanup
         _ => false
     };
 
-    private string? LogReceipt(string name, Stream input, CancellationToken token)
+    private string? LogReceipt(string name, Stream input, CancellationToken token, CareFormatComparison? comparison = null)
     {
-        bool recognized = CareFormatsV9.IsNew(kind) ? CareFormatsV9.Identifies(kind, name, input) : CareRegistry.Header(kind, input);
+        bool recognized = comparison?.Observe(kind, name, input, token) ?? CareFormatComparison.Recognized(kind, name, input);
         if(!recognized)return null;
         if(kind == Kind.NpmTarball) {
             string key=Path.GetFileName(Path.GetDirectoryName(root))+Path.GetFileName(root)+name;
@@ -182,15 +182,17 @@ public sealed class PreviewCleanup
 
     internal static bool IsManaged(string name) => ValidName(name);
 
-    public PreparedPlan Prepare(CancellationToken token)
+    public PreparedPlan Prepare(CancellationToken token) => Prepare(token, comparison: null);
+
+    internal PreparedPlan Prepare(CancellationToken token, CareFormatComparison? comparison)
     {
-        var (items, scanned, truncated) = Scan(token);
+        var (items, scanned, truncated) = Scan(token, comparison);
         return new PreparedPlan(this, items, scanned, truncated);
     }
 
     internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;
 
-    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token)
+    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token, CareFormatComparison? comparison = null)
     {
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) return ([], 0, false);
@@ -216,7 +218,7 @@ public sealed class PreviewCleanup
                 {
                     if (budget!=null && !budget.TrySpend(item.Size)) return (candidates.ToArray(),scanned,true);
                     using var stream = new FileStream(handle, FileAccess.Read);
-                    if (!Standalone(name) || LogReceipt(name, stream, token) is not string hash) continue;
+                    if (!Standalone(name) || LogReceipt(name, stream, token, comparison) is not string hash) continue;
                     item = item with { Receipt = hash };
                 }
                 candidates.Add(item);

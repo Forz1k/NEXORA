@@ -1,3 +1,15 @@
+# Also used by the standalone validator script called by CI. Same routine as the Launcher bootstrap.
+function Get-NexoraQaSha256 {
+    param([Parameter(Mandatory)][string]$LiteralPath)
+    $stream = [IO.File]::OpenRead($LiteralPath)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+        } finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
 # Uses only Windows PowerShell 5.1 / .NET Framework APIs and starts no shell.
 # Callers supply source-checked files in the portable package, not arbitrary terminal commands.
 function ConvertTo-NexoraQaArgument {

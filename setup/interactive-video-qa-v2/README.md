@@ -23,6 +23,21 @@ The aggregate JSON, companion validator results, and separately retained V3 fixt
 
 Working with the archive requires no SDK, Cargo or Visual Studio. Unpack into a writable local folder and keep the original Zip alongside reports. A run still must respect organization/device PowerShell restrictions; do not bypass them. SHA-256 measures file integrity, not publisher identity.
 
+### V6 package verification
+
+V6 uses the standard .NET Framework-compatible SHA-256 stream API; no PowerShell hash cmdlet or SDK is needed.
+Use `Run-Video-QA.ps1 -Scenario integrity` for package verification alone without starting an executable
+or creating a product report. The normal launcher still verifies every manifest member and refuses
+unlisted files before dispatch. PresentMon retains its separate pinned hash and verified Intel publisher requirement.
+V6 retains the V5 report filename/schema for existing tools and includes verified `runner_edition: 6` in suite reports.
+The normal launcher still respects the machine's PowerShell policy.
+
+The V6 all-safe sequence also checks the owned Native Runtime when the exact probe is shipped. Select
+menu 10 or `-Scenario native-runtime` to run it separately. The probe starts no permanent background service.
+A missing verified probe is reported as NOT_RUN, not an inferred compatibility pass. The separate physical
+validator comparator, when shipped, uses the verified, source-generated 384-case mixed corpus and is
+not timed concurrently with this mixed-functional suite.
+
 
 Results are written in fresh `NEXORA-QA-V3-…` sibling directories, not inside the verified package. Package identity: commit embedded at build must match `BUILD_SOURCE.txt`; the run report includes that commit and the SHA-256 of the package manifest. Hashes provide integrity, not code signing. Worker JSON/metrics CSV retain their strict V2 schemas for compatibility; the top-level V3 result has the aggregate gate and source identity. The physical-acceptance owner should keep the originating package alongside raw results.
 

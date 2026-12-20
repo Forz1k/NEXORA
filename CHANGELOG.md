@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — V12 Native Runtime and physical QA
+
+- System Care can compare supported C# and Rust format checks on the same inspected input. C# is still the default, with no Rust deletion executor.
+- Add an explicitly owned, bounded Native Host session with demand-based telemetry and typed subscriptions; no permanent background or named IPC listener.
+- Expand passive system, process and interface counters. Unsupported values remain unavailable; do not infer per-PID traffic, GPU or VRAM.
+- Persist completed Gaming Boost history as replay-safe pending operations. Share managed CPU/RAM samples and add collection items to unsaved wallpaper playlists.
+- Add Runner V6 with an independent manifest verifier, native runtime and optional paired physical validator benchmark. Regular PowerShell launch requires no separate developer toolchain.
+- Probe Blockfile HTTP-cache isolation only in disposable hosted browser profiles; no new cleanup action is enabled for personal profiles.
+
 ## Unreleased — V11 Native System Care
 
 - Optional System Care inventory and comparison use a bounded, resumable NTFS metadata cursor. C# is still the default and sole deletion engine; a failed explicit Rust inventory does not expose a deletion plan.

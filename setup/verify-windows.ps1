@@ -76,6 +76,16 @@ try {
                 } elseif ($browserExit -ne 0 -or $outcome -cne 'WINDOWS_VM_QA_PASSED') {
                     throw "Disposable $browser cache lifecycle did not pass."
                 }
+                $ownedBlockfileReport = Join-Path $logs ('browser-v12-blockfile-' + $browser.ToLowerInvariant() + '.json')
+                & python -B 'tests/system-care/real-browser.py' --browser $browser --out $ownedBlockfileReport --owned-blockfile-fixture
+                $ownedBlockfileExit = $LASTEXITCODE
+                if (!(Test-Path -LiteralPath $ownedBlockfileReport -PathType Leaf)) { throw "No disposable Blockfile evidence for $browser." }
+                $ownedBlockfileOutcome = (Get-Content -LiteralPath $ownedBlockfileReport -Raw | ConvertFrom-Json).status
+                if ($ownedBlockfileExit -eq 2 -and $ownedBlockfileOutcome -ceq 'BLOCKED') {
+                    Write-Host "Disposable $browser Blockfile test was not available; see the report."
+                } elseif ($ownedBlockfileExit -ne 0 -or $ownedBlockfileOutcome -cne 'WINDOWS_VM_BLOCKFILE_FIXTURE_PASSED') {
+                    throw "Disposable $browser Blockfile isolation did not pass."
+                }
             }
         } finally { Remove-Item Env:NEXORA_DISPOSABLE_BROWSER_QA }
     }

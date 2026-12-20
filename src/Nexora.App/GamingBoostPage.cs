@@ -164,6 +164,7 @@ public partial class MainWindow
             FlushCompletedGameHistory();
         };
         SyncGameBoost();
+        FlushCompletedGameHistory(); // Replay a previously staged batch even when no games are armed.
     }
 
     private static string GameName(string path)
@@ -338,7 +339,7 @@ public partial class MainWindow
     {
         InvalidateGameProbe();
         bool saved = SaveGameLibrary(next);
-        if (saved && gameHistoryOutbox.HasPending) FlushCompletedGameHistory();
+        if (saved && gameHistoryOutbox.NeedsFlush) FlushCompletedGameHistory();
         SyncGameBoost(select);
         if (!saved) GameDetectionStatus.Text = "Не удалось сохранить игровые профили.";
         if (ArmedGames.Length != 0) ProbeSelectedGame();
@@ -363,14 +364,22 @@ public partial class MainWindow
 
     private void FlushCompletedGameHistory()
     {
-        if (!gameHistoryOutbox.HasPending) return;
-        bool saved = gameHistoryOutbox.TryFlush(gameLibrary,SaveGameLibrary);
+        if (!CanEditGames || !gameHistoryOutbox.NeedsFlush) return;
+        bool saved = false, journalInvalid = false;
+        try { saved = gameHistoryOutbox.TryFlush(GameLibrary,gameLibrary,SaveGameLibrary); }
+        catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException)
+        { journalInvalid = true; log.Write("gaming_history_journal_preserved"); }
+        catch (Exception ex) when (IsWallpaperError(ex))
+        { log.Write("gaming_history_journal_unavailable"); }
         if (gameWindowClosed || Dispatcher.HasShutdownStarted) return;
         if (!saved)
         {
-            gameHistoryWriteStatus.Text = "Не удалось записать историю. Повторим, пока NEXORA открыта.";
+            gameHistoryWriteStatus.Text = journalInvalid
+                ? "Журнал игровой истории повреждён или создан более новой версией. Оставили его без изменений."
+                : "Не удалось записать историю. Повторим, пока NEXORA открыта.";
             gameHistoryWriteStatus.Visibility = Visibility.Visible;
-            gameHistoryRetryTimer.Start();
+            if (journalInvalid) gameHistoryRetryTimer.Stop();
+            else gameHistoryRetryTimer.Start();
             return;
         }
         gameHistoryRetryTimer.Stop();

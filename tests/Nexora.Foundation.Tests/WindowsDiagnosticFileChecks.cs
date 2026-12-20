@@ -41,6 +41,32 @@ internal static class WindowsDiagnosticFileChecks
         wrong = (byte[])dump.Clone();
         wrong.AsSpan(32, 36).Clear();
         Expect(!Valid(Kind.Dump, wrong), "zero-directory MDMP stub qualified");
+
+        // A disagreement never gives the native probe authority: C# observes the exact same
+        // bounded snapshot, original input rewinds for the receipt, and results remain aggregated.
+        byte[] report = Msi(unicode: true);
+        var nativeRefused = new CareFormatComparison((kind, name, bytes, size) =>
+        {
+            Expect(kind == Kind.Msi && name == "MSIABC1.log" && bytes.AsSpan(0, size).SequenceEqual(report),
+                "comparison fed a different format, name, or byte range to native");
+            return false;
+        });
+        using var sample = new MemoryStream(report);
+        Expect(nativeRefused.Observe(Kind.Msi, "MSIABC1.log", sample, default) == true &&
+            sample.Position == 0 &&
+            nativeRefused.Counts is [{ Compared: 1, Mismatches: 1, Unavailable: 0 }],
+            "native disagreement replaced the managed decision or hid the mismatch");
+
+        var nativeUnavailable = new CareFormatComparison((_, _, _, _) => null);
+        Expect(nativeUnavailable.Observe(Kind.Msi, "MSIABC1.log", sample, default) == true &&
+            nativeUnavailable.Counts is [{ Compared: 0, Mismatches: 0, Unavailable: 1 }],
+            "unavailable native comparison changed the managed outcome");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        bool observedCancellation = false;
+        try { _ = nativeUnavailable.Observe(Kind.Msi, "MSIABC1.log", sample, cancelled.Token); }
+        catch (OperationCanceledException) { observedCancellation = true; }
+        Expect(observedCancellation, "comparison ignored cancellation");
     }
 
     internal static void NativePlan(string dir)
@@ -94,6 +120,16 @@ internal static class WindowsDiagnosticFileChecks
         CareRegistry.Batch Plan() => CareRegistry.PrepareAt(dir, [2, 3], dir, dir, default, fixture: true);
         var plan = Plan();
         Expect(plan.Count == (ntfs ? 6 : 5), "unqualified diagnostic was offered or qualified fixture missing");
+        var disagreement = new CareFormatComparison((kind, name, bytes, size) =>
+        {
+            using var replay = new MemoryStream(bytes, 0, size, writable: false);
+            return !CareFormatComparison.Recognized(kind, name, replay);
+        });
+        var compared = CareRegistry.PrepareAt(dir, [2, 3], dir, dir, default, fixture: true, comparison: disagreement);
+        Expect(compared.Files.OrderBy(f => f.Id, StringComparer.Ordinal).SequenceEqual(plan.Files.OrderBy(f => f.Id, StringComparer.Ordinal)) && compared.LogicalBytes == plan.LogicalBytes &&
+            disagreement.Counts.Count == 2 && disagreement.Counts.All(x => x.Compared > 0 && x.Compared == x.Mismatches),
+            "System Care scan did not compare candidate formats or native output altered the plan");
+
         Expect(plan.Files.All(x => !x.Id.Contains(dir, StringComparison.OrdinalIgnoreCase)), "plan leaked absolute paths");
         var editedStamp = File.GetLastWriteTimeUtc(lateEdit);
         var editedBytes = Msi(extraMarker: 'b');

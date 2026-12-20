@@ -128,7 +128,8 @@ public static class CareRegistry
         }
     }
 
-    private static void PrepareV9(Batch batch, int i, string local, string roaming, CancellationToken token, bool fixture)
+    private static void PrepareV9(Batch batch, int i, string local, string roaming, CancellationToken token, bool fixture,
+        CareFormatComparison? comparison)
     {
         if (!Path.IsPathFullyQualified(local) || !Path.IsPathFullyQualified(roaming)) throw new InvalidDataException();
         var kind=(Kind)((int)Kind.ChromiumHttp + i - (7 + Products.Length));
@@ -141,7 +142,7 @@ public static class CareRegistry
             if (!fixture && !Closed(image)) { batch.Notices.Add($"{label}: закрой приложение"); return; }
             batch.Budget.RemainingFiles=Math.Min(batch.Budget.RemainingFiles,4096-batch.Scanned);
             batch.Budget.RemainingCandidates=Math.Min(batch.Budget.RemainingCandidates,512-batch.Count);
-            var plan=new PreviewCleanup(home,kind,fixture?null:image,folder,batch.Budget).Prepare(token);
+            var plan=new PreviewCleanup(home,kind,fixture?null:image,folder,batch.Budget).Prepare(token, comparison);
             batch.Add(i,label,plan);
         }
         if (kind==Kind.Vsix) Add(roaming,@"Code\CachedExtensionVSIXs","Code","VS Code · VSIX");
@@ -216,11 +217,14 @@ public static class CareRegistry
     }
 
     public static Batch Prepare(string profile, int[] categories, CancellationToken token) =>
+        Prepare(profile, categories, token, comparison: null);
+
+    internal static Batch Prepare(string profile, int[] categories, CancellationToken token, CareFormatComparison? comparison) =>
         PrepareAt(profile, categories, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), token);
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), token, comparison: comparison);
 
     internal static Batch PrepareAt(string profile, int[] categories, string local, string roaming,
-        CancellationToken token, bool fixture = false)
+        CancellationToken token, bool fixture = false, CareFormatComparison? comparison = null)
     {
         var batch = new Batch();
         if (categories.Length == 0 || categories.Any(i => i < 0 || i >= Labels.Count)) throw new ArgumentOutOfRangeException();
@@ -238,12 +242,12 @@ public static class CareRegistry
                         2 => new PreviewCleanup(local, Kind.Msi, fixture ? null : "msiexec"),
                         _ => new PreviewCleanup(local, Kind.Dump, fixture ? null : "WerFault")
                     };
-                    batch.Add(i, Labels[i], cleaner.Prepare(token));
+                    batch.Add(i, Labels[i], cleaner.Prepare(token, comparison));
                     continue;
                 }
                 if (i >= 7 + Products.Length)
                 {
-                    PrepareV9(batch,i,local,roaming,token,fixture);
+                    PrepareV9(batch,i,local,roaming,token,fixture,comparison);
                     continue;
                 }
                 if (i >= 4 + Products.Length)

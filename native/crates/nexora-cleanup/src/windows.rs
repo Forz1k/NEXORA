@@ -572,6 +572,33 @@ mod tests {
     }
 
     #[test]
+    fn named_stream_is_not_counted_as_main_file_metadata() {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+        let base = Fixture::create();
+        let data = base.0.join("data");
+        fs::create_dir(&data).unwrap();
+        let ordinary = data.join("ordinary.txt");
+        fs::write(&ordinary, b"public").unwrap();
+        let mut path: Vec<u16> = ordinary.as_os_str().encode_wide().collect();
+        path.extend(":nexora-fixture-stream".encode_utf16());
+        let stream = std::path::PathBuf::from(OsString::from_wide(&path));
+        fs::write(&stream, b"owned metadata marker").unwrap();
+        let options = crate::ScanCursorOptions::default();
+        let mut cursor = crate::ScanCursor::open(&data, options).unwrap();
+        let cancellation = std::sync::atomic::AtomicBool::new(false);
+        let got = cursor.next_batch(16, &cancellation).unwrap();
+        assert_eq!(got.state, crate::ScanState::Complete);
+        assert_eq!((got.stats.eligible_files, got.stats.logical_bytes), (1, 6));
+        assert!(matches!(
+            crate::ScanCursor::open(&stream, options),
+            Err(ScanError::InvalidPath)
+        ));
+        assert_eq!(fs::read(stream).unwrap(), b"owned metadata marker");
+    }
+
+    #[test]
     #[ignore = "needs a disposable Windows account allowed to create symbolic links"]
     fn real_symlink_entries_and_directory_ancestors_are_not_followed() {
         let base = Fixture::create();

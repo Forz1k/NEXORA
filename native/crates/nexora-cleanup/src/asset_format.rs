@@ -226,6 +226,62 @@ pub fn inspect_wallpaper_png(data: &[u8]) -> Option<WallpaperPngInfo> {
     None
 }
 
+/// The existing Firefox thumbnail cleanup predicate is narrower than
+/// WallpaperLibrary's general PNG preflight. Keep its file-name and chunk rules separate.
+pub fn validate_firefox_thumbnail_png(name: &str, data: &[u8]) -> bool {
+    let Some(stem) = name.strip_suffix(".png") else {
+        return false;
+    };
+    if stem.len() != 32
+        || !stem.bytes().all(|n| matches!(n, b'a'..=b'f' | b'0'..=b'9'))
+        || !(64..=2 * MIB).contains(&data.len())
+        || !data.starts_with(b"\x89PNG\r\n\x1A\n")
+    {
+        return false;
+    }
+    let mut at = 8;
+    let mut image_data = false;
+    for chunk in 0..128 {
+        if data.len() - at < 12 {
+            return false;
+        }
+        let len = be_u32(&data[at..]) as usize;
+        if len > data.len() - at - 12 {
+            return false;
+        }
+        let kind = &data[at + 4..at + 8];
+        let payload = &data[at + 8..at + 8 + len];
+        if crc32(&data[at + 4..at + 8 + len]) != be_u32(&data[at + 8 + len..]) {
+            return false;
+        }
+        at += 12 + len;
+        if chunk == 0 {
+            if kind != b"IHDR"
+                || len != 13
+                || !(16..=2048).contains(&be_u32(payload))
+                || !(16..=2048).contains(&be_u32(&payload[4..]))
+                || payload[8] != 8
+                || !matches!(payload[9], 2 | 6)
+                || payload[10..] != [0, 0, 0]
+            {
+                return false;
+            }
+        } else if kind == b"IDAT" && len > 0 {
+            image_data = true;
+        } else if kind == b"IEND" {
+            return len == 0 && at == data.len() && image_data;
+        } else if image_data
+            || !matches!(
+                (kind, len),
+                (b"sRGB", 1) | (b"gAMA", 4) | (b"cHRM", 32) | (b"pHYs", 9)
+            )
+        {
+            return false;
+        }
+    }
+    false
+}
+
 const CRC_TABLE: [u32; 256] = {
     let mut table = [0; 256];
     let mut n = 0;
