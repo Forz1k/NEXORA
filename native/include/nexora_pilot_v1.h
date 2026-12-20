@@ -1,0 +1,31 @@
+#ifndef NEXORA_PILOT_V1_H
+#define NEXORA_PILOT_V1_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* No pointers retained or returned. Output structures are written only on status 0.
+ * ABI: Win-x64 default C alignment. Status: 0 OK, 1 invalid argument/frame,
+ * 2 unsupported, 3 unavailable, 4 caught Rust panic.
+ * See docs/FFI_CONTRACT.md before making any calls. */
+typedef struct nexora_scan_result_v1 {
+    uint32_t size, flags, visited, eligible_files, skipped, reserved0;
+    uint64_t logical_bytes;
+} nexora_scan_result_v1;
+typedef struct nexora_telemetry_result_v1 {
+    uint32_t size, valid;
+    uint64_t monotonic_100ns;
+    uint32_t logical_cpus, reserved0;
+    uint64_t idle_100ns, kernel_100ns, user_100ns;
+    uint64_t physical_total_bytes, physical_available_bytes;
+    uint64_t process_cpu_100ns, process_working_set_bytes, process_private_bytes;
+    uint64_t process_read_transfer_bytes, process_write_transfer_bytes;
+} nexora_telemetry_result_v1;
+uint32_t nexora_abi_version(void);
+int32_t nexora_validate_batch_v1(const uint8_t *, uint32_t, uint8_t *, uint32_t);
+int32_t nexora_scan_v1(const uint16_t *, uint32_t, uint32_t, nexora_scan_result_v1 *, uint32_t);
+int32_t nexora_telemetry_v1(nexora_telemetry_result_v1 *, uint32_t);
+#ifdef __cplusplus
+}
+#endif
+#endif

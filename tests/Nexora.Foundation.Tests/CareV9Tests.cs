@@ -143,8 +143,32 @@ internal static class CareV9Tests
             return o.Removed==1 && o.Skipped==0 && !o.Cancelled?0:1;
         }catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException){return 1;}
     }
+    static void DiagnosticParity() {
+        const string resource = "Nexora.SystemCare.DiagnosticParity.tsv";
+        using var stream = typeof(CareV9Tests).Assembly.GetManifestResourceStream(resource)
+            ?? throw new Exception("missing shared validation fixture");
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
+        Check(reader.ReadLine()=="case\tformat\texpected\tfilename\tpayload_hex", "shared fixture schema");
+        int seen=0;
+        var names=new HashSet<string>(StringComparer.Ordinal);
+        while(reader.ReadLine() is string line) {
+            var fields=line.Split('\t');
+            Check(fields.Length==5 && names.Add(fields[0]) && fields[2] is ("0" or "1"), "invalid shared validation record");
+            var kind=fields[1] switch {
+                "msbuild"=>Kind.MsbuildFailure,
+                "hotspot"=>Kind.JavaFatal,
+                _=>throw new Exception("unknown shared validation format")
+            };
+            var bytes=Convert.FromHexString(fields[4]);
+            Check(Recognizes(kind,fields[3],bytes)==(fields[2]=="1"), $"managed V9 diagnostic parity: {fields[0]}");
+            seen++;
+        }
+        Check(seen==26, "expected 26 independent shared cases");
+    }
     internal static (string,Action<string>)[] All=>OperatingSystem.IsWindows()?[
         ("V9 executable cleanup validates eight distinct formats and rejects drift",_=>Shape()),
+        ("V10 shared fixture corpus verifies managed V9 diagnostics predicates",_=>DiagnosticParity()),
         ("V9 native apply on disposable profile preserves browser state and reports exclusions",Native)]:
-        [("V9 executable cleanup validates eight distinct formats and rejects drift",_=>Shape())];
+        [("V9 executable cleanup validates eight distinct formats and rejects drift",_=>Shape()),
+         ("V10 shared fixture corpus verifies managed V9 diagnostics predicates",_=>DiagnosticParity())];
 }

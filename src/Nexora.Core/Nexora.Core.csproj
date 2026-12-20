@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Nexora.Foundation.Tests" />
+    <InternalsVisibleTo Include="Nexora.NativePilotBench" />
     <InternalsVisibleTo Include="Nexora" />
   </ItemGroup>
 </Project>

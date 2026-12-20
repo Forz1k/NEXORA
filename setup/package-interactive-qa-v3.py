@@ -17,6 +17,8 @@ ASSEMBLIES = {RUNNER + suffix for suffix in (".dll", ".deps.json", ".runtimeconf
     "Nexora.dll", "Nexora.Core.dll",
 }
 SCRIPTS = {"Start-Video-QA.cmd", "Run-Video-QA.ps1"}
+PILOT_MANAGED = {"Nexora.NativePilotBench" + suffix for suffix in (".dll", ".deps.json", ".runtimeconfig.json")}
+PILOT_BIN = "nexora-bench.exe"
 
 
 def sha(data):
@@ -75,7 +77,13 @@ def main():
     parser.add_argument("--commit", required=True, help="Exact SourceRevisionId used to build V3")
     parser.add_argument("--tree", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--native-pilot-managed", type=Path, help="Fresh managed native-pilot build directory")
+    parser.add_argument("--native-pilot-rust", type=Path, help="Fresh x64 Windows release nexora-bench.exe")
+    parser.add_argument("--native-pilot-corpus", type=Path, help="Exact source diagnostic parity TSV")
     args = parser.parse_args()
+    pilot = (args.native_pilot_managed, args.native_pilot_rust, args.native_pilot_corpus)
+    if any(pilot) and not all(pilot):
+        parser.error("Provide all three native-pilot paths, or none for V3.")
     if any(not re.fullmatch(r"[a-f0-9]{40}", x) for x in (args.commit, args.tree)):
         parser.error("Provide full lowercase Git SHA values.")
     payload = load_base(args.v2)
@@ -90,6 +98,28 @@ def main():
     for name in (RUNNER + ".dll", "Nexora.dll", "Nexora.Core.dll"):
         if args.commit.encode("ascii") not in payload[name]:
             raise ValueError(f"{name} must come from the same clean build with the declared SourceRevisionId.")
+    if all(pilot):
+        for name in sorted(PILOT_MANAGED):
+            payload[name] = (args.native_pilot_managed / name).read_bytes()
+        if sha((args.native_pilot_managed / "Nexora.Core.dll").read_bytes()) != sha(payload["Nexora.Core.dll"]):
+            raise ValueError("Native pilot and runner use a different Nexora.Core.dll.")
+        payload[PILOT_BIN] = args.native_pilot_rust.read_bytes()
+        data = payload[PILOT_BIN]
+        pe_offset = int.from_bytes(data[60:64], "little")
+        if data[:2] != b"MZ" or not 64 <= pe_offset <= len(data) - 6 or data[pe_offset:pe_offset+6] != b"PE\0\0\x64\x86":
+            raise ValueError("Native pilot requires a Windows x64 executable.")
+        for name in ("Nexora.NativePilotBench.dll", PILOT_BIN):
+            if args.commit.encode("ascii") not in payload[name]:
+                raise ValueError(f"{name} must be built with the declared source commit.")
+        corpus_name = "diagnostic-parity.tsv"
+        payload[corpus_name] = args.native_pilot_corpus.read_bytes()
+        if not payload[corpus_name].startswith(b"case\tformat\texpected\tfilename\tpayload_hex"):
+            raise ValueError("Native pilot corpus does not follow the expected TSV shape.")
+        if payload[corpus_name] != (src.parent.parent / "native" / "crates" / "nexora-cleanup" /
+                                    "fixtures" / corpus_name).read_bytes():
+            raise ValueError("Native pilot corpus must exactly match the source fixture.")
+        payload["Run-Native-Pilot.ps1"] = (src.parent / "native-pilot-bench" / "Run-Native-Pilot.ps1").read_bytes()
+        payload["NATIVE_PILOT_README.md"] = (src.parent / "native-pilot-bench" / "README.md").read_bytes()
     payload["BUILD_SOURCE.txt"] = (args.commit + "\n").encode("ascii")
     payload["BUILD_TREE.txt"] = (args.tree + "\n").encode("ascii")
     readme = (src / "README.md").read_text(encoding="utf-8-sig")

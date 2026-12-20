@@ -396,6 +396,9 @@ try {
     Invoke-Tool dotnet @('build', $qaProject, '-c', 'Release', '-m:1', '--disable-build-servers', "-p:NexoraAppProject=$qaAppProject", "-p:SourceRevisionId=$checkedOutCommit", '-warnaserror')
     Invoke-Tool dotnet @('run', '--project', $qaTests, '-c', 'Release')
 
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+        & (Join-Path $PSScriptRoot 'Test-NexoraNativePilot.ps1') -LogDirectory $logs -SourceCommit $checkedOutCommit -PackageCommit $sourceHead
+    }
     Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {
     Pop-Location

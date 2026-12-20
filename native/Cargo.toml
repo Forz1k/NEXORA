@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = ["crates/nexora-cleanup", "crates/nexora-telemetry", "crates/nexora-native-ffi", "crates/nexora-host", "crates/nexora-bench"]
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+[profile.release]
+panic = "unwind"

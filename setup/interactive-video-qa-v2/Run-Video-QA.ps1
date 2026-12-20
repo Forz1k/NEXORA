@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Preflight,
-    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance')][string]$Scenario = 'menu',
+    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot')][string]$Scenario = 'menu',
     [ValidateSet('single','secondary')][string]$Display = 'single',
     [ValidateRange(1,6)][int]$Repeats = 5
 )
@@ -47,9 +47,16 @@ try {
     $action = if ($Preflight) {'preflight'} else {'run'}
     $dotnet = Join-Path $p 'dotnet.exe'
     $runner = Join-Path $p 'Nexora.VideoQa.V3.dll'
+    $nativeFiles = @('Run-Native-Pilot.ps1','Nexora.NativePilotBench.dll','Nexora.NativePilotBench.deps.json',
+        'Nexora.NativePilotBench.runtimeconfig.json','nexora-bench.exe','diagnostic-parity.tsv')
+    $nativeReady = @($nativeFiles | Where-Object { !$seen.Contains($_) }).Count -eq 0
     if ($Scenario -eq 'menu' -and !$Preflight) {
         Write-Host "1. Video matrix  2. Passive Network QA  3. PresentMon synthetic capture (standard user)  4. All six isolated product fixtures"
-        $Scenario = switch (Read-Host "Select 1, 2, 3 or 4 (empty cancels)") { '1' {'video'} '2' {'network'} '3' {'presentmon'} '4' {'fixtures'} default {exit 2} }
+        if ($nativeReady) { Write-Host "5. Offline C#/Rust native pilot QA (no elevation)" }
+        $Scenario = switch (Read-Host "Select a listed action, or Enter to cancel") {
+            '1' {'video'} '2' {'network'} '3' {'presentmon'} '4' {'fixtures'}
+            '5' { if ($nativeReady) { 'native-pilot' } else { exit 2 } } default {exit 2}
+        }
     }
     if ($Scenario -in @('video','presentmon') -and !$PSBoundParameters.ContainsKey('Display') -and !$Preflight) {
         if ((Read-Host 'Use secondary monitor? Type 2 for dual displays or Enter for single') -eq '2') { $Display='secondary' }
@@ -57,6 +64,16 @@ try {
     if ($Preflight -or $Scenario -eq 'video') { & $dotnet $runner $action ($Display.ToLowerInvariant()) "$Repeats" }
     elseif ($Scenario -in @('fixtures','care','gaming','recovery','wallpaper','widgets','performance')) { & $dotnet $runner $Scenario }
     elseif ($Scenario -eq 'network') { & $dotnet $runner network }
+    elseif ($Scenario -eq 'native-pilot') {
+        if (!$nativeReady) { Write-Host 'NOT_RUN: V4 native-pilot dependencies are not in this verified package.'; exit 2 }
+        $parent = Split-Path -LiteralPath $p
+        $result = Join-Path $parent ('NEXORA-Pilot-QA-' + [Guid]::NewGuid().ToString('N') + '.json')
+        & (Join-Path $p 'Run-Native-Pilot.ps1') -DotNet $dotnet -Managed (Join-Path $p 'Nexora.NativePilotBench.dll') `
+            -Rust (Join-Path $p 'nexora-bench.exe') -Corpus (Join-Path $p 'diagnostic-parity.tsv') `
+            -Commit ((Get-Content -LiteralPath (Join-Path $p 'BUILD_SOURCE.txt') -Raw).Trim()) `
+            -ManifestSha ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()) -Output $result
+        exit 0
+    }
     else {
         $pm = Join-Path $p 'pm261.exe'
         if (!$seen.Contains('pm261.exe') -or ((Get-FileHash -LiteralPath $pm -Algorithm SHA256).Hash -ne '809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a')) { throw 'Unrecognized PresentMon binary.' }
