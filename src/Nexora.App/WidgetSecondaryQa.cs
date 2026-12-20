@@ -61,9 +61,9 @@ public partial class MainWindow
         if (WidgetDate.Text != WidgetClockLabel.Format(DateTime.Now).Date)
             throw new InvalidOperationException("The clock date did not match the Russian label.");
         WidgetSecondaryQaPhase = "system-cpu-counter";
-        if (GetActiveProcessorGroupCount() == 1)
+        if (ReadOnlySystemCounters.SupportsWholeSystemCpu)
         {
-            for (int i = 0; i < 30 && WidgetCpu.Text == CpuUnavailable; i++)
+            for (int i = 0; i < 30 && WidgetCpu.Text == TranslateStudio(CpuUnavailable); i++)
                 await Task.Delay(100);
             if (!WidgetCpu.Text.EndsWith(" %", StringComparison.Ordinal) ||
                 !int.TryParse(WidgetCpu.Text[..^2], out int usage) || usage is < 0 or > 100)

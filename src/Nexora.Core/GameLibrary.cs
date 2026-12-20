@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nexora.Core;
 
@@ -7,7 +8,12 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
     internal IEnumerable<string> Paths()
     { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }
 }
-public sealed record GameSessionEntry(string Name, DateTimeOffset StartedUtc, int Seconds);
+public sealed record GameSessionEntry(string Name, DateTimeOffset StartedUtc, int Seconds)
+{
+    // One id per completed history entry, not a process identity or permission to replay ProcessLease.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Guid HistoryOperationId { get; init; }
+}
 public sealed record GameLibraryData(GameProfile[] Games, GameSessionEntry[] History)
 {
     public const int Limit = 24, HistoryLimit = 40;
@@ -44,29 +50,45 @@ public sealed record GameLibraryData(GameProfile[] Games, GameSessionEntry[] His
     }
 }
 
-/// <summary>Completed history waiting for the existing atomic library save. Owned by the UI thread.</summary>
+/// <summary>History write-ahead queue, owned by the Studio dispatcher. It never authorizes system actions.</summary>
 internal sealed class GameHistoryOutbox
 {
-    private readonly Queue<GameSessionEntry> pending = new();
-    internal bool HasPending => pending.Count != 0;
+    private readonly List<GameSessionEntry> pending = new();
+    private bool recoveryPending = true;
+    internal bool NeedsFlush => recoveryPending || pending.Count != 0;
 
     internal void Enqueue(IEnumerable<GameSessionEntry> records)
     {
         foreach (var record in records.OrderBy(x => x.StartedUtc))
         {
-            // Retention is the same as the destination's history limit.
-            if (pending.Count == GameLibraryData.HistoryLimit) pending.Dequeue();
-            pending.Enqueue(record);
+            pending.Add(record with { HistoryOperationId = Guid.NewGuid() });
+            if (pending.Count > GameLibraryData.HistoryLimit) pending.RemoveAt(0);
         }
     }
 
-    internal bool TryFlush(GameLibraryData current, Func<GameLibraryData, bool> save)
+    internal bool TryFlush(GameLibraryStore store, GameLibraryData current, Func<GameLibraryData, bool> save)
     {
-        if (!HasPending) return true;
+        if (!NeedsFlush) return true;
+        recoveryPending = true;
+        // An unreadable or future journal is not empty. Refresh it before changing history.
+        var staged = store.LoadHistoryJournal();
+        var stagedIds = staged.Select(x=>x.HistoryOperationId).ToHashSet();
+        var batch = staged.Concat(pending.Where(x=>stagedIds.Add(x.HistoryOperationId)))
+            .TakeLast(GameLibraryData.HistoryLimit).ToArray();
+        if (batch.Length == 0) { recoveryPending = false; return true; }
+        if (!batch.SequenceEqual(staged)) store.ReplaceHistoryJournal(staged,batch);
+        pending.Clear();  // All retained entries are now durable.
+
+        // If Studio stopped after the library commit but before the acknowledgement, replay by id
+        // without changing order or collapsing two identically named games with equal starts/durations.
+        var applied = current.History.Select(x => x.HistoryOperationId).ToHashSet();
         var next = current;
-        foreach (var entry in pending) next = next.Record(entry);
-        if (!save(next)) return false;
-        pending.Clear();
+        foreach (var entry in batch)
+            if (applied.Add(entry.HistoryOperationId)) next = next.Record(entry);
+        if (!ReferenceEquals(next,current) && !save(next)) return false;
+
+        store.ReplaceHistoryJournal(batch,[]);
+        recoveryPending = false;
         return true;
     }
 }
@@ -74,7 +96,16 @@ internal sealed class GameHistoryOutbox
 public sealed class GameLibraryStore(string profile)
 {
     private readonly string path = Path.Combine(profile, "gaming-library-v1.json");
+    private readonly string journal = Path.Combine(profile, "gaming-history-pending-v1.json");
     private const int FileLimit = 64 * 1024;
+    private static readonly JsonSerializerOptions ReadJson = new() { AllowDuplicateProperties = false };
+    private static readonly JsonSerializerOptions ReadJournal = new()
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true,
+    };
+    private sealed record HistoryJournal(int SchemaVersion, GameSessionEntry[] Pending);
 
     public GameLibraryData? Load()
     {
@@ -82,8 +113,7 @@ public sealed class GameLibraryStore(string profile)
         if (!File.Exists(path)) return null;
         using var file = File.OpenRead(path);
         if (file.Length is <= 0 or > FileLimit) throw new InvalidDataException();
-        var data = JsonSerializer.Deserialize<GameLibraryData>(file,
-            new JsonSerializerOptions { AllowDuplicateProperties = false }) ?? throw new InvalidDataException();
+        var data = JsonSerializer.Deserialize<GameLibraryData>(file,ReadJson) ?? throw new InvalidDataException();
         Validate(data);
         return data;
     }
@@ -91,12 +121,40 @@ public sealed class GameLibraryStore(string profile)
     public void Save(GameLibraryData data)
     {
         Validate(data);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(data);
+        WriteAtomic(path,JsonSerializer.SerializeToUtf8Bytes(data));
+    }
+
+    internal GameSessionEntry[] LoadHistoryJournal()
+    {
+        WallpaperLibrary.RequireLocal(journal,false);
+        FileStream file;
+        try { file = File.OpenRead(journal); }
+        catch (FileNotFoundException) { return []; }
+        catch (DirectoryNotFoundException) { return []; }
+        using (file)
+        {
+            if (file.Length is <= 0 or > FileLimit) throw new InvalidDataException("Invalid game history journal length.");
+            var value = JsonSerializer.Deserialize<HistoryJournal>(file,ReadJournal);
+            if (value is not { SchemaVersion:1 } || !ValidHistory(value.Pending, requireOperationIds:true))
+                throw new InvalidDataException("Unsupported or damaged game history journal.");
+            return value.Pending;
+        }
+    }
+
+    internal void ReplaceHistoryJournal(GameSessionEntry[] expected,GameSessionEntry[] pending)
+    {
+        if (!ValidHistory(pending,requireOperationIds:true)) throw new InvalidDataException("Invalid pending game history.");
+        if (!LoadHistoryJournal().SequenceEqual(expected)) throw new IOException("Game history journal changed.");
+        WriteAtomic(journal,JsonSerializer.SerializeToUtf8Bytes(new HistoryJournal(1,pending)));
+    }
+
+    private void WriteAtomic(string destination,byte[] bytes)
+    {
         if (bytes.Length > FileLimit) throw new InvalidDataException();
-        WallpaperLibrary.RequireLocal(path, false);
+        WallpaperLibrary.RequireLocal(destination,false);
         Directory.CreateDirectory(profile);
         WallpaperLibrary.RequireLocal(profile);
-        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool created = false;
         try
         {
@@ -106,20 +164,26 @@ public sealed class GameLibraryStore(string profile)
                 output.Write(bytes);
                 output.Flush(flushToDisk: true);
             }
-            File.Move(temporary, path, overwrite: true);
+            File.Move(temporary,destination,overwrite:true);
         }
         finally { if (created && File.Exists(temporary)) File.Delete(temporary); }
     }
 
     private static void Validate(GameLibraryData data)
     {
-        if (data.Games == null || data.History == null || data.Games.Length > GameLibraryData.Limit ||
-            data.History.Length > GameLibraryData.HistoryLimit ||
+        if (data.Games == null || data.Games.Length > GameLibraryData.Limit ||
             data.Games.Any(game => game == null || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
                 game.AlternateExecutable != null && !Valid(game.AlternateExecutable,350)) ||
             data.Games.SelectMany(x=>x.Paths()).GroupBy(x=>x,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()!=1) ||
-            data.History.Any(entry => entry == null || !Valid(entry.Name, 120) || entry.Seconds is < 0 or > 31_536_000 ||
-                entry.StartedUtc == default)) throw new InvalidDataException("Invalid game library.");
+            !ValidHistory(data.History,requireOperationIds:false)) throw new InvalidDataException("Invalid game library.");
+    }
+
+    private static bool ValidHistory(GameSessionEntry[]? entries,bool requireOperationIds)
+    {
+        if (entries is null || entries.Length > GameLibraryData.HistoryLimit) return false;
+        var ids = new HashSet<Guid>();
+        return entries.All(entry => entry is not null && Valid(entry.Name,120) && entry.Seconds is >= 0 and <= 31_536_000 &&
+            entry.StartedUtc != default && (entry.HistoryOperationId == Guid.Empty ? !requireOperationIds : ids.Add(entry.HistoryOperationId)));
     }
 
     private static bool Valid(string? input, int limit) =>

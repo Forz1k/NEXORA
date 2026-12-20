@@ -188,8 +188,8 @@ internal sealed class DesktopWidgetHost : IDisposable
         return card;
     }
 
-    private long nextDiskSample, lastCpuTime;
-    private SystemCpuCounters? lastCpu;
+    private long nextDiskSample;
+    private readonly WidgetCpuObservation cpu = new();
     private WidgetNetworkSample? lastNetwork;
     private int networkGeneration;
     private bool networkInFlight;
@@ -219,16 +219,8 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         var now = DateTime.Now;
         var (time, date) = WidgetClockLabel.Format(now);
-        double? usage = null;
-        if (labels.Any(x => x.Kind is "cpu" or "summary"))
-        {
-            var sample = ReadOnlySystemCounters.Cpu();
-            long tick = Environment.TickCount64;
-            usage = sample.HasValue && lastCpu.HasValue
-                ? SystemCpuRate.FromSamples(lastCpu.Value, sample.Value, TimeSpan.FromMilliseconds(tick-lastCpuTime)) : null;
-            lastCpu = sample;
-            lastCpuTime = tick;
-        }
+        double? usage = labels.Any(x => x.Kind is "cpu" or "summary")
+            ? cpu.Observe(ReadOnlySystemCounters.Cpu()) : null;
         var memory = labels.Any(x => x.Kind is "ram" or "summary") ? ReadOnlySystemCounters.Memory() : null;
         foreach (var (value, detail, kind) in labels)
         {
@@ -295,6 +287,7 @@ internal sealed class DesktopWidgetHost : IDisposable
                     networkHidden = true;
                     networkGeneration++;
                     lastNetwork = null;
+                    cpu.Reset();
                     foreach (var item in labels.Where(x => x.Kind == "network"))
                         DesktopNetworkBadge.Render(item.Value, item.Detail, null, null);
                 }

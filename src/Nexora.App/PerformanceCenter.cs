@@ -53,7 +53,7 @@ public partial class MainWindow
 
     private DispatcherTimer? performanceTimer;
     private (long Time, TimeSpan Cpu)? lastPerformanceSample;
-    private (long Time, SystemCpuCounters Cpu)? lastSystemSample;
+    private readonly WidgetCpuObservation hardwareCpuObservation = new();
     private long? lastHardwareTick;
     private readonly ResourcePressure cpuPressure = new(), memoryPressure = new();
 
@@ -89,7 +89,7 @@ public partial class MainWindow
     private void ResetHardwareCounters()
     {
         trend.Points.Clear();
-        lastSystemSample = null;
+        hardwareCpuObservation.Reset();
         lastHardwareTick = null;
         cpuPressure.Observe(null, false, default);
         memoryPressure.Observe(null, true, default);
@@ -106,10 +106,7 @@ public partial class MainWindow
         // A manual refresh cannot manufacture additional consecutive samples.
         if (lastHardwareTick is not null && elapsed < TimeSpan.FromMilliseconds(500)) return;
         lastHardwareTick = now;
-        var counters = ReadOnlySystemCounters.Cpu();
-        double? cpu = counters is { } current && lastSystemSample is { } previous ?
-            SystemCpuRate.FromSamples(previous.Cpu, current, Stopwatch.GetElapsedTime(previous.Time, now)) : null;
-        lastSystemSample = counters is { } value ? (now, value) : null;
+        double? cpu = hardwareCpuObservation.Observe(ReadOnlySystemCounters.Cpu());
         var memory = ReadOnlySystemCounters.Memory();
         double? available = memory is { } m ? 100d * m.Available / m.Total : null;
         static string Status(PressureStatus status) => status switch

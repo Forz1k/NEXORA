@@ -73,6 +73,7 @@ internal static class GameTimelineChecks
     internal static void ValidateHistoryOutbox(string root)
     {
         static void Check(bool ok,string detail) { if (!ok) throw new InvalidOperationException(detail); }
+        static GameSessionEntry Content(GameSessionEntry entry) => entry with { HistoryOperationId = Guid.Empty };
         var start = DateTimeOffset.UtcNow;
         var store = new GameLibraryStore(Path.Combine(root,"test-gaming-history-outbox"));
         var outbox = new GameHistoryOutbox();
@@ -82,24 +83,82 @@ internal static class GameTimelineChecks
         GameLibraryData current = new([], [older]);
         store.Save(current);
         outbox.Enqueue([two,one]);
-        Check(!outbox.TryFlush(current, _=>false) && outbox.HasPending &&
-              store.Load()?.History.SequenceEqual([older]) == true, "Failed write lost or falsely committed completed games");
-        Check(!outbox.TryFlush(current, _=>false) && outbox.HasPending,
-            "Repeated transient failure drained the pending history");
+        Check(!outbox.TryFlush(store,current, _=>false) && outbox.NeedsFlush &&
+              store.Load()?.History.SequenceEqual([older]) == true, "Failed write falsely committed completed games");
+        var staged = store.LoadHistoryJournal();
+        Check(staged.Select(Content).SequenceEqual([one,two]) &&
+              staged.All(x=>x.HistoryOperationId != Guid.Empty) &&
+              staged.Select(x=>x.HistoryOperationId).Distinct().Count() == 2,
+            "Game history was not staged durably before trying the authoritative write");
+
+        // Fresh process-equivalent objects read only disk after the first failed library commit.
+        outbox = new();
+        Check(!outbox.TryFlush(store,current,_=>false) && outbox.NeedsFlush &&
+              store.LoadHistoryJournal().SequenceEqual(staged), "A failed retry did not retain the staged ids");
         var profile = new GameProfile("Third",Path.Combine(root,"three.exe"),false);
         current = current.Put(profile);
         store.Save(current);
         bool Save(GameLibraryData next) { store.Save(next); current = next; return true; }
-        Check(outbox.TryFlush(current, Save) && !outbox.HasPending, "Recovered write did not commit pending history");
-        Check(outbox.TryFlush(current, _=>throw new InvalidOperationException("Second write after commit")) &&
-              store.Load() is { } saved && saved.History.SequenceEqual([two,one,older]) && saved.Games.SequenceEqual([profile]),
-            "History retry repeated an entry or overwrote a profile edit");
+        Check(outbox.TryFlush(store,current,Save) && !outbox.NeedsFlush &&
+              store.LoadHistoryJournal().Length == 0, "Restored Studio did not commit and acknowledge pending history");
+        Check(store.Load() is { } saved && saved.History.Select(Content).SequenceEqual([two,one,older]) &&
+              saved.Games.SequenceEqual([profile]), "History retry overwrote a profile edit");
+
+        // Model termination after successful authoritative persistence but before removing intent.
+        store.ReplaceHistoryJournal([],staged);
+        outbox = new();
+        Check(outbox.TryFlush(store,current,_=>throw new InvalidOperationException("Duplicate write after commit")) &&
+              store.LoadHistoryJournal().Length == 0 && current.History.Select(Content).SequenceEqual([two,one,older]),
+              "Restart after commit duplicated an already persisted record or failed to acknowledge it");
+
+        outbox.Enqueue([one,one]); // Legitimate identical content in a separate pair of completed runs.
+        Check(outbox.TryFlush(store,current,Save) &&
+              current.History.Take(2).Select(Content).SequenceEqual([one,one]) &&
+              current.History[0].HistoryOperationId != current.History[1].HistoryOperationId,
+              "Comparison by content collapsed two real entries");
 
         var many = Enumerable.Range(1,GameLibraryData.HistoryLimit+7)
             .Select(i=>new GameSessionEntry($"Game {i}",start.AddMinutes(i),60)).ToArray();
         outbox.Enqueue(many);
-        Check(outbox.TryFlush(current,Save) &&
-              current.History.SequenceEqual(many.TakeLast(GameLibraryData.HistoryLimit).Reverse()),
+        Check(outbox.TryFlush(store,current,Save) &&
+              current.History.Select(Content).SequenceEqual(many.TakeLast(GameLibraryData.HistoryLimit).Reverse()),
             "Pending history did not retain precisely the bounded newest records");
+    }
+
+    internal static void RejectInvalidHistoryJournal(string root)
+    {
+        static void Check(bool ok,string detail) { if (!ok) throw new InvalidOperationException(detail); }
+        string profile = Path.Combine(root,"test-invalid-gaming-journal");
+        var store = new GameLibraryStore(profile);
+        var entry = new GameSessionEntry("Game",DateTimeOffset.UtcNow,42) { HistoryOperationId = Guid.NewGuid() };
+        GameLibraryData current = new([],[]);
+        store.Save(current);
+        string file = Path.Combine(profile,"gaming-history-pending-v1.json");
+        store.ReplaceHistoryJournal([],[entry]);
+        try
+        {
+            store.ReplaceHistoryJournal([],[]);
+            throw new InvalidOperationException("Stale journal expectation was accepted");
+        }
+        catch (IOException) { }
+        Check(store.LoadHistoryJournal().SequenceEqual([entry]),"Stale acknowledgement replaced live pending work");
+
+        foreach (string bad in new[] { """{"SchemaVersion":2,"Pending":[]}""",
+                                       """{"SchemaVersion":1,"Pending":[],"Pending":[]}""",
+                                       """{"SchemaVersion":1,"Pending":[{"Name":"Game","StartedUtc":"2026-12-01T10:00:00Z","Seconds":42}]}""",
+                                       "{", new string(' ',65537) })
+        {
+            File.WriteAllText(file,bad);
+            var outbox = new GameHistoryOutbox();
+            outbox.Enqueue([entry]);
+            try
+            {
+                outbox.TryFlush(store,current,_=>throw new InvalidOperationException("Malformed/future journal reached library writer"));
+                throw new InvalidOperationException("Malformed/future game-history journal was accepted");
+            }
+            catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException) { }
+            Check(File.ReadAllText(file)==bad && store.Load()?.History.Length==0 && outbox.NeedsFlush,
+                "Invalid history journal was hidden/overwritten or changed a valid library");
+        }
     }
 }

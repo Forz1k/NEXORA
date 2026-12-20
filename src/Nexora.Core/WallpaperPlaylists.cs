@@ -9,6 +9,36 @@ public sealed record WallpaperPlaylistData(WallpaperPlaylist[] Lists, Dictionary
     public static WallpaperPlaylistData Empty() => new([], new(StringComparer.Ordinal));
 }
 
+public sealed record WallpaperCollectionBatch(string[] Additions, int Remaining);
+
+public static class WallpaperPlaylistDraft
+{
+    // Plans a UI draft only. It never writes metadata, imports media, or starts playback.
+    public static WallpaperCollectionBatch AddCollection(IEnumerable<StudioItem> catalog,
+        IReadOnlyDictionary<string, StudioChoice> choices, string collection, IReadOnlyList<string> draft)
+    {
+        if (!WallpaperCollections.TryNormalize(collection, out string name) || name.Length == 0)
+            return new([], 0);
+
+        int slots = Math.Max(0, WallpaperPlaylistStore.MaxEntries - draft.Count);
+        var known = new HashSet<string>(draft, StringComparer.Ordinal);
+        var additions = new List<string>(slots);
+        int remaining = 0;
+        var candidates = catalog.Where(item => WallpaperPlaylistStore.ValidString(item.Key, 300) &&
+                choices.TryGetValue(item.Key, out var saved) && !saved.Hidden &&
+                string.Equals(saved.Collection, name, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(item => item.Key, StringComparer.Ordinal);
+        foreach (var item in candidates)
+        {
+            if (!known.Add(item.Key)) continue;
+            if (additions.Count < slots) additions.Add(item.Key);
+            else remaining++;
+        }
+        return new(additions.ToArray(), remaining);
+    }
+}
+
 public sealed class WallpaperPlaylistStore(string directory)
 {
     public const int MaxPlaylists = 32, MaxEntries = 128, MaxDisplays = 32, MinSeconds = 10, MaxSeconds = 86400;
@@ -70,7 +100,7 @@ public sealed class WallpaperPlaylistStore(string directory)
                 throw new InvalidDataException("Invalid monitor assignment.");
     }
 
-    private static bool ValidString(string? value, int length) =>
+    internal static bool ValidString(string? value, int length) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= length && !value.Any(char.IsControl);
 }
 
