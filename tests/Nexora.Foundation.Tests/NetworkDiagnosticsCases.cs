@@ -5,6 +5,34 @@ internal static class NetworkDiagnosticsCases
 {
     internal static readonly (string Name, Action<string> Run)[] All =
     [
+        ("Read-only BITS snapshot rejects invalid or truncated summaries and distinguishes absence from missing data", _directory =>
+        {
+            var none=NetworkBackgroundDownloads.Parse("OBS 0 0 0 0\r\n",0);
+            Assert(none.State=="available" && none.Downloads==0,"empty state");
+            Assert(NetworkBackgroundDownloads.Parse("OBS 6 1 2 2",0) is { State:"available", Downloads:6,Transferring:1,QueuedOrConnecting:2,Suspended:2 },"actual job states");
+            Assert(NetworkBackgroundDownloads.Parse("STOPPED",0).State=="service_inactive"&&NetworkBackgroundDownloads.Parse("BOUND",0).State=="bounded","bounded vs stopped");
+            foreach(var bad in new[]{"OBS 3 2 2 0","OBS 65 0 0 0","OBS -1 0 0 0","WARN\nOBS 2 1 0 1","OBS 1 0 0","UNAVAILABLE"})
+                Assert(NetworkBackgroundDownloads.Parse(bad,0).State=="unavailable","unexpected status");
+            Assert(NetworkBackgroundDownloads.Parse("OBS 0 0 0 0",1).State=="unavailable","process failure reported as zero");
+        }),
+        ("Passive adapter history: actual rates, bounded history, no stale gaps, null errors are not zero", _directory =>
+        {
+            var clock = new TrafficClock();
+            var history = new NetworkMonitorHistory();
+            var a = new NetworkMonitorHistory.Snapshot("selected", 0, 0, null, 2);
+            Assert(history.Observe(a, 0, clock) is null, "single sample not a rate");
+            for (int i=1;i<=35;i++)
+            {
+                var point = history.Observe(a with { Received=i*250000L, Sent=i*125000L, SendErrors=2+i }, i*2000, clock);
+                Assert(point is { RxMbps:1, TxMbps:.5, ReceiveErrors:null, SendErrors:1 }, "units, direction or unsupported counter");
+            }
+            Assert(history.Points.Count==30, "bounded ring");
+            Assert(history.Observe(a with { Received=1, Sent=5 },72000,clock) is null && history.Points.Count==0,"reset carried prior rows");
+            Assert(history.Observe(null,74000,clock) is null && history.Observe(a,76000,clock) is null,"crossed missing snapshot");
+            Assert(history.Observe(a,78000,clock) is {RxMbps:0, TxMbps:0},"valid idle lost");
+            Assert(history.Observe(a with {AdapterId="other"},80000,clock) is null && history.Points.Count==0,"mixed interfaces");
+            Assert(history.Observe(a with {AdapterId="other"},92000,clock) is null,"stale outage called current");
+        }),
         ("Network probes accept one literal scoped address and reject unsafe or ambiguous targets", _directory =>
         {
             foreach (string input in new[] { "https://example.test", "game.example.test", "1.1.1.1:53", "1", "010.0.0.1",

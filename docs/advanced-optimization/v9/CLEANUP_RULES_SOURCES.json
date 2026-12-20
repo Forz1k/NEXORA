@@ -1,0 +1,79 @@
+{
+  "chromium.http.simple.v5": {
+    "version_gate": "Chromium Simple v5, version-gated by magic",
+    "upstream": [
+      "https://chromium.googlesource.com/chromium/src/net/+/refs/heads/main/disk_cache/simple/simple_entry_format.h",
+      "https://chromium.googlesource.com/chromium/src/net/+/refs/heads/main/disk_cache/simple/simple_util.cc"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "firefox.http.cache2.v3": {
+    "version_gate": "Mozilla cache2 metadata v3",
+    "upstream": [
+      "https://firefox-source-docs.mozilla.org/networking/cache2/doc.html",
+      "https://searchfox.org/firefox-main/source/netwerk/cache2/CacheFileMetadata.cpp"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "vscode.downloaded-vsix": {
+    "version_gate": "VS Code 1.x, CachedExtensionVSIXs layout",
+    "upstream": [
+      "https://github.com/microsoft/vscode/blob/main/src/vs/platform/extensionManagement/node/extensionDownloader.ts",
+      "https://github.com/microsoft/vscode-vsce/blob/main/src/zip.ts"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "go.build-output.sha256": {
+    "version_gate": "Go content-addressed default GOCACHE",
+    "upstream": [
+      "https://go.dev/src/cmd/go/internal/cache/cache.go"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "msbuild.crash-report": {
+    "version_gate": "MSBuild release with GUID/PID-based failure file layout",
+    "upstream": [
+      "https://source.dot.net/Microsoft.Build.Framework/Debugging/DebugUtils.cs.html"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "hotspot.fatal-report": {
+    "version_gate": "HotSpot completed fatal log format (OpenJDK)",
+    "upstream": [
+      "https://docs.oracle.com/en/java/javase/18/troubleshoot/fatal-error-log.html"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "npm.content-v2.tarball": {
+    "version_gate": "npm cacache content-v2/sha512, pacote TAR",
+    "upstream": [
+      "https://github.com/npm/cacache/blob/main/lib/content/path.js",
+      "https://docs.npmjs.com/cli/v11/commands/npm-cache/"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "windows.component-store.dism": {
+    "version_gate": "Windows x64 10 build 19045+ or 11",
+    "upstream": [
+      "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  },
+  "firefox.pagethumbs.png": {
+    "version_gate": "Mozilla PageThumbsStorageService (localProfileDir/thumbnails, lowercase MD5 filenames, PNG only)",
+    "upstream": [
+      "https://github.com/mozilla/gecko-dev/blob/master/toolkit/components/thumbnails/PageThumbsStorageService.sys.mjs",
+      "https://github.com/mozilla/gecko-dev/blob/master/toolkit/components/thumbnails/PageThumbs.sys.mjs"
+    ],
+    "verified_on": "2026-12-20",
+    "default_selected": false
+  }
+}

@@ -21,6 +21,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
         if (e.Args is ["--priority-guard"]) { Stop(ProcessLease.Guard()); return; }
         bool smoke = e.Args.Contains("--smoke-test");
         bool initialSecondaryQa = e.Args.Contains("--qa-widgets-secondary");

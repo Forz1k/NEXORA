@@ -71,3 +71,9 @@ Desktop widgets: independent CPU, memory and uptime placement. Physical desktop 
 - Confirm the same game generation twice before triggering automatic mode. A sustained inability to confirm can stop only the mode NEXORA started. No new external priority mutations.
 - Read interface RX and TX byte counters at the edges of an explicitly requested ICMP measurement. Observed adapter load is not inferred route, per-process throughput, or optimization.
 - Strengthen existing MSI log and minidump removal. Refuse ambiguous formats, full dumps, extra NTFS streams and newly active writers. New direct browser file deletion stays disabled.
+
+## V9 · кандидаты для независимой приёмки
+- Коллекции обоев, локальные вложенные MP4 в совместимых проектах, редактор масштаба и размещения настольных виджетов.
+- Расширенные стратегии System Care, несколько независимых сессий приоритета, пассивная история выбранного сетевого адаптера.
+- Измерение ввода-вывода процесса NEXORA; Runner V3 с обязательной проверкой RGB, сбалансированным порядком и фиксацией источника.
+- Физические и релизные ограничения: [границы V9](docs/QA_V9_SCOPE.md).

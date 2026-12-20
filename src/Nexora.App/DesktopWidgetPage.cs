@@ -8,7 +8,7 @@ using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
 
-internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y);
+internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y, int Scale = 100);
 
 public partial class MainWindow
 {
@@ -158,11 +158,10 @@ public partial class MainWindow
         StateChanged += (_, _) => UpdateVisibleGameMeter();
         Closed += (_, _) => gameMeter.Stop();
         GamingButton.IsEnabled = desktopAllowed;
-        if (safeMode || readOnly || isolatedQa ||
-            Environment.OSVersion.Version is not { Major: 10, Build: 19045 })
+        if (safeMode || readOnly)
         {
             DesktopWidgetControls.IsEnabled = false;
-            DesktopWidgetStatus.Text = "Этот режим доступен только в обычном сеансе Windows 10 22H2.";
+            DesktopWidgetStatus.Text = "Редактор недоступен в режиме без записи.";
             return;
         }
 
@@ -175,8 +174,12 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY, saved);
             PopulateDesktopWidgetRow("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY, saved);
             PopulateDesktopWidgetRow("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY, saved);
-            recoveryTimer.Tick += (_, _) => RecoverDesktop();
-            desktopWidgetsReady = true;
+            PopulateDesktopWidgetRow("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY, saved);
+            InitializeWidgetMap(saved);
+            desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
+            DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = desktopWidgetsReady;
+            if (desktopWidgetsReady) recoveryTimer.Tick += (_, _) => RecoverDesktop();
+            else DesktopWidgetStatus.Text = "Доступен предпросмотр. Применение к рабочему столу требует обычного сеанса Windows 10 22H2.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -193,8 +196,8 @@ public partial class MainWindow
         monitor.Tag = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
         enabled.IsChecked = row is not null;
-        x.Value = row?.X ?? (kind is "cpu" or "ram" or "uptime" ? 10 : 90);
-        y.Value = row?.Y ?? (kind is "clock" or "cpu" ? 9 : kind is "disk" or "uptime" ? 55 : 32);
+        x.Value = row?.X ?? (kind is "cpu" or "ram" or "uptime" or "summary" ? 10 : 90);
+        y.Value = row?.Y ?? (kind is "clock" or "cpu" ? 9 : kind is "disk" or "uptime" ? 55 : kind == "summary" ? 76 : 32);
     }
 
     private static void RefreshDesktopWidgetMonitor(ComboBox monitor, string[] displays)
@@ -234,8 +237,8 @@ public partial class MainWindow
     }
 
     private static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
-        items.Length <= 6 &&
-        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime") &&
+        items.Length <= 7 &&
+        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary") && p.Scale is (80 or 100 or 125) &&
             p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
         items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
 
@@ -244,7 +247,7 @@ public partial class MainWindow
         if (!desktopWidgetsReady) return;
         DesktopWidgetPlacement? Read(string kind, CheckBox enabled, ComboBox screen, Slider x, Slider y) =>
             enabled.IsChecked != true ? null :
-                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value);
+                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value, WidgetScale(kind));
         var next = new[]
         {
             Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
@@ -252,7 +255,8 @@ public partial class MainWindow
             Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY),
             Read("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY),
             Read("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY),
-            Read("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY)
+            Read("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY),
+            Read("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY)
         }.OfType<DesktopWidgetPlacement>().ToArray();
         if (!ValidDesktopWidgetLayout(next))
         {

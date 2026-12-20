@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -32,6 +33,9 @@ internal static class Program
                 Console.Error.WriteLine("Start from a standard, non-elevated session.");
                 return 2;
             }
+            var source = Provenance(root);
+            if (args is [var suite] && (suite=="fixtures" || FixtureQa.Names.Contains(suite))) return FixtureQa.Run(root, source, suite);
+            if (args is ["network"]) return AuxiliaryQa.Network(root, source);
             if (!DesktopProbe.PrepareProcess())
             {
                 Console.Error.WriteLine("Per-monitor DPI awareness unavailable in this process.");
@@ -42,9 +46,10 @@ internal static class Program
                 string.Equals(Path.GetFileName(result), "worker-" + workerId + ".v2.json", StringComparison.Ordinal))
                 return VideoWorker.Run(args[1], args[2], workerId, result);
 
+            if (args is ["presentmon", "single" or "secondary"]) return AuxiliaryQa.Composition(root, source, args[1]);
             if (args is not ["run" or "preflight", "single" or "secondary", var input] ||
                 !int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out var repeats) ||
-                repeats is < 1 or > 5)
+                repeats is < 1 or > 6)
             {
                 Console.Error.WriteLine("Expected: run|preflight single|secondary 1..5");
                 return 2;
@@ -53,7 +58,7 @@ internal static class Program
             var display = DesktopProbe.Read(selection, out var reason);
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                schema = "nexora.videoqa.preflight", schema_version = Contract.Version,
+                schema = "nexora.videoqa.preflight", schema_version = 3, source,
                 status = display == null ? "NOT_RUN" : "PASS", reason, display,
                 windows_build = Environment.OSVersion.Version.Build,
                 runtime = RuntimeInformation.FrameworkDescription
@@ -63,7 +68,7 @@ internal static class Program
             Console.WriteLine("Visible synthetic video will use a separate non-activating window. Keep this desktop and display configuration unchanged until the run ends.");
             Console.WriteLine("No system settings, games or wallpaper are modified. No administrator access. Type RUN to start:");
             if (Console.ReadLine() != "RUN") return 2;
-            return Run(root, expectedHost, selection, display, repeats);
+            return Run(root, expectedHost, selection, display, repeats, source);
         }
         catch (Exception ex)
         {
@@ -72,11 +77,22 @@ internal static class Program
         }
     }
 
-    private static int Run(string root, string host, string selection, DesktopProbe.Snapshot display, int repeats)
+    private static Contract.BuildIdentity Provenance(string root)
+    {
+        var embedded = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(a => a.Key == "SourceCommit")?.Value;
+        var declared = File.ReadAllText(Path.Join(root, "BUILD_SOURCE.txt")).Trim();
+        if (declared.Length != 40 || declared.Any(c => !"0123456789abcdef".Contains(c)) || embedded != declared)
+            throw new InvalidDataException("Build source missing or mismatched.");
+        using var sums = File.OpenRead(Path.Join(root, "SHA256SUMS.txt"));
+        return new(declared, Convert.ToHexString(SHA256.HashData(sums)).ToLowerInvariant());
+    }
+
+    private static int Run(string root, string host, string selection, DesktopProbe.Snapshot display, int repeats, Contract.BuildIdentity identity)
     {
         var started = DateTimeOffset.UtcNow;
         string id = Guid.NewGuid().ToString("N");
-        string folder = Path.Join(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root))!, "NEXORA-QA-V2-" + id);
+        string folder = Path.Join(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root))!, "NEXORA-QA-V3-" + id);
         if (Directory.Exists(folder)) throw new IOException("Unexpected run directory already exists");
         Directory.CreateDirectory(folder);
         var outcomes = new List<Contract.ModeResult>();
@@ -89,7 +105,7 @@ internal static class Program
             bool abandon = false;
             for (int repeat = 1; repeat <= repeats && !abandon; repeat++)
             {
-                string[] modes = (repeat % 2 == 1) ? ["rgb", "shared", "native"] : ["native", "shared", "rgb"];
+                string[] modes = Contract.Order(repeat);
                 foreach (var mode in modes)
                 {
                     if (cancelled.IsCancellationRequested || DesktopProbe.Read(selection, out _) != display)
@@ -107,22 +123,17 @@ internal static class Program
                     }
                 }
             }
-            outcome = cancelled.IsCancellationRequested ? new("CANCELLED", "user_cancelled") :
-                outcomes.Count != repeats * 3 || abandon ? new("NOT_RUN", "incomplete_run") :
-                outcomes.Any(r => r.Collection.Status != "PASS" ||
-                    r.Mode != "rgb" && r.Clips.Any(c => c.Functional.Status != "PASS" || c.AppPerformance.Status != "PASS"))
-                    ? new("FAIL", "required_gpu_application_checks_not_passed")
-                    : new("PASS", "required_gpu_application_checks_passed");
+            outcome = Contract.Summarize(repeats, outcomes, cancelled.IsCancellationRequested, abandon);
         }
         finally
         {
             Console.CancelKeyPress -= handler;
-            Contract.WriteAtomic(Path.Join(folder, "result.v2.json"), new Contract.RunReport(Contract.RunnerSchema,
-                Contract.Version, id, Assembly.GetExecutingAssembly().GetName().Version!.ToString(), started,
+            Contract.WriteAtomic(Path.Join(folder, "result.v3.json"), new Contract.RunReport(Contract.RunnerSchema,
+                3, id, Assembly.GetExecutingAssembly().GetName().Version!.ToString(), identity, started,
                 DateTimeOffset.UtcNow, Contract.MetricsScope, display, repeats, outcome,
-                new("NOT_RUN", "collector_not_in_this_build"), new("NOT_RUN", "not_part_of_video_runner"), outcomes));
+                new("NOT_RUN", "separate_explicit_presentmon_scenario"), new("NOT_RUN", "not_part_of_video_runner"), outcomes));
             Contract.WriteMetricCsv(Path.Join(folder, "app-metrics.v2.csv"), outcomes);
-            Console.WriteLine("Report: " + Path.Join(folder, "result.v2.json"));
+            Console.WriteLine("Report: " + Path.Join(folder, "result.v3.json"));
         }
         return outcome.Status == "PASS" ? 0 : 1;
     }
@@ -133,7 +144,7 @@ internal static class Program
         string workerId = Guid.NewGuid().ToString("N");
         string reportPath = Path.Join(folder, "worker-" + workerId + ".v2.json");
         var info = new ProcessStartInfo(host) { WorkingDirectory = root, UseShellExecute = false };
-        foreach (var token in new[] { Path.Join(root, "Nexora.VideoQa.V2.dll"), "worker", selection, mode, workerId, reportPath })
+        foreach (var token in new[] { Path.Join(root, "Nexora.VideoQa.V3.dll"), "worker", selection, mode, workerId, reportPath })
             info.ArgumentList.Add(token);
         int? exit = null;
         Contract.ModeResult Missing(string state, string reason) => new(repeat, mode, exit, new(state, reason),
@@ -147,7 +158,7 @@ internal static class Program
             var watch = Stopwatch.StartNew();
             while (!child.WaitForExit(200))
             {
-                if (!cancellation.IsCancellationRequested && watch.Elapsed < TimeSpan.FromSeconds(110)) continue;
+                if (!cancellation.IsCancellationRequested && watch.Elapsed < TimeSpan.FromSeconds(mode == "rgb" ? 350 : 135)) continue;
                 try
                 {
                     if (!child.HasExited) child.Kill();

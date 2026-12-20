@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace Nexora.Core;
 
-public sealed record GameProfile(string Name, string Executable, bool Auto = false);
+public sealed record GameProfile(string Name, string Executable, bool Auto = false, string? AlternateExecutable = null)
+{
+    internal IEnumerable<string> Paths()
+    { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }
+}
 public sealed record GameSessionEntry(string Name, DateTimeOffset StartedUtc, int Seconds);
 public sealed record GameLibraryData(GameProfile[] Games, GameSessionEntry[] History)
 {
@@ -17,6 +21,7 @@ public sealed record GameLibraryData(GameProfile[] Games, GameSessionEntry[] His
         return this with { Games = copy };
     }
 
+    internal bool ContainsExecutable(string executable) => Games.Any(g=>g.Paths().Contains(executable,StringComparer.OrdinalIgnoreCase));
     public GameLibraryData Remove(string executable) => this with
     {
         Games = Games.Where(x => !string.Equals(x.Executable, executable, StringComparison.OrdinalIgnoreCase)).ToArray()
@@ -83,8 +88,9 @@ public sealed class GameLibraryStore(string profile)
     {
         if (data.Games == null || data.History == null || data.Games.Length > GameLibraryData.Limit ||
             data.History.Length > GameLibraryData.HistoryLimit ||
-            data.Games.Any(game => game == null || !Valid(game.Name, 120) || !Valid(game.Executable, 350)) ||
-            data.Games.Select(x => x.Executable).Distinct(StringComparer.OrdinalIgnoreCase).Count() != data.Games.Length ||
+            data.Games.Any(game => game == null || !Valid(game.Name, 120) || !Valid(game.Executable, 350) ||
+                game.AlternateExecutable != null && !Valid(game.AlternateExecutable,350)) ||
+            data.Games.SelectMany(x=>x.Paths()).GroupBy(x=>x,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()!=1) ||
             data.History.Any(entry => entry == null || !Valid(entry.Name, 120) || entry.Seconds is < 0 or > 31_536_000 ||
                 entry.StartedUtc == default)) throw new InvalidDataException("Invalid game library.");
     }

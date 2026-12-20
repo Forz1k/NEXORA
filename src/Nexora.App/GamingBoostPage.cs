@@ -118,6 +118,9 @@ public partial class MainWindow
         ? gameLibrary.Games.Where(game => game.Auto && GameProcessProbe.IsLocalGamePath(game.Executable)).ToArray()
         : [];
 
+    private readonly TextBlock alternateGamePath = new() { TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,4) };
+    private readonly Button chooseAlternateGame = new() { Content="Выбрать второй EXE…",Margin=new(0,0,6,0) };
+    private readonly Button clearAlternateGame = new() { Content="Убрать второй EXE" };
     private void InitializeGamingBoost()
     {
         if (!safeMode && !readOnly)
@@ -135,6 +138,14 @@ public partial class MainWindow
                 log.Write("gaming_library_unavailable");
             }
         }
+        var altPanel=new StackPanel();
+        altPanel.Children.Add(alternateGamePath);
+        var buttons=new WrapPanel(); buttons.Children.Add(chooseAlternateGame); buttons.Children.Add(clearAlternateGame);
+        altPanel.Children.Add(buttons);
+        var section=new Expander { Header="Другой исполняемый файл этой игры",Content=altPanel,Margin=new(0,6,0,2) };
+        var editor=(StackPanel)GameAuto.Parent; editor.Children.Insert(editor.Children.IndexOf(GameAuto)+1,section);
+        chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
+        clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
         gameProbeTimer.Tick += (_, _) => ProbeSelectedGame();
         Closed += (_, _) => { gameProbeTimer.Stop(); gameProbeRevision++; FinishGameHistory(); };
         SyncGameBoost();
@@ -164,6 +175,10 @@ public partial class MainWindow
             GameRename.IsEnabled = CanEditGames && game != null;
             GameProfileName.IsEnabled = CanEditGames && game != null;
             GameProfileName.Text = game?.Name ?? "";
+            UpdateAlternateGameControls();
+            alternateGamePath.Text=game?.AlternateExecutable is { } other ? Path.GetFileName(other) :
+                "Для вариантов запуска одной игры (например, DX11 и DX12). Не добавляй общий лаунчер.";
+            alternateGamePath.ToolTip=game?.AlternateExecutable;
             GameAuto.IsEnabled = CanEditGames && valid;
             GameAuto.IsChecked = valid && game?.Auto == true;
             GameSelection.Text = valid && game != null ? Path.GetFileName(game.Executable) : TranslateStudio("Игра не выбрана.");
@@ -259,9 +274,28 @@ public partial class MainWindow
             GameDetectionStatus.Text = TranslateStudio("Выбери существующий EXE на локальном диске.");
             return;
         }
-        var previous = gameLibrary.Games.FirstOrDefault(x => string.Equals(x.Executable, dialog.FileName, StringComparison.OrdinalIgnoreCase));
+        var previous = gameLibrary.Games.FirstOrDefault(x => x.Paths().Contains(dialog.FileName,StringComparer.OrdinalIgnoreCase));
         if (previous != null) { SyncGameBoost(previous.Executable); return; }
         ConfigureGameLibrary(gameLibrary.Put(new(hint?.Name ?? GameName(dialog.FileName), dialog.FileName)), dialog.FileName);
+    }
+
+    private void UpdateAlternateGameControls()
+    {
+        var game=SelectedGame;
+        chooseAlternateGame.IsEnabled=CanEditGames && game!=null && !gaming;
+        clearAlternateGame.IsEnabled=chooseAlternateGame.IsEnabled && game?.AlternateExecutable!=null;
+    }
+
+    private void SetAlternateGame(bool clear)
+    {
+        if (gaming || !CanEditGames || SelectedGame is not {} game) return;
+        if(clear) { ConfigureGameLibrary(gameLibrary.Put(game with {AlternateExecutable=null}),game.Executable); return; }
+        var dialog=new OpenFileDialog { Title="Выбери второй EXE этой игры, не общий лаунчер",
+            Filter="Windows executable (*.exe)|*.exe",CheckFileExists=true,Multiselect=false,DereferenceLinks=false };
+        if(dialog.ShowDialog(this)!=true || gaming || SelectedGame!=game) return;
+        if (!GameProcessProbe.IsLocalGamePath(dialog.FileName) || !File.Exists(dialog.FileName) || gameLibrary.ContainsExecutable(dialog.FileName))
+        { GameDetectionStatus.Text="Этот EXE уже входит в профиль или недоступен на локальном диске."; return; }
+        ConfigureGameLibrary(gameLibrary.Put(game with { AlternateExecutable=dialog.FileName }),game.Executable);
     }
 
     private void ForgetGameExecutable(object sender, RoutedEventArgs e)
@@ -334,9 +368,14 @@ public partial class MainWindow
                 var states = new GamePresence[watched.Length];
                 for (int i = 0; i < watched.Length; i++)
                 {
-                    var probe = GameProcessProbe.Observe(watched[i].Executable);
-                    states[i] = probe.State;
-                    if (states[i] == GamePresence.Running) return (State: GamePresence.Running, Game: (GameProfile?)watched[i], probe.Generation);
+                    states[i] = GamePresence.NotRunning;
+                    foreach (var path in watched[i].Paths())
+                    {
+                        if (!GameProcessProbe.IsLocalGamePath(path)) { states[i]=GamePresence.Unknown; continue; }
+                        var probe=GameProcessProbe.Observe(path);
+                        if (probe.State==GamePresence.Running) return (State:GamePresence.Running,Game:(GameProfile?)watched[i],probe.Generation);
+                        if (probe.State==GamePresence.Unknown) states[i]=GamePresence.Unknown;
+                    }
                 }
                 return (State: GameLibraryData.MergePresence(states), Game: (GameProfile?)null, Generation: default(GameProcessGeneration));
             });

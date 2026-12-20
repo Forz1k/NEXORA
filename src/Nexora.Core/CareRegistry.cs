@@ -23,7 +23,7 @@ public static class CareRegistry
     public static IReadOnlyList<string> Labels { get; } = Array.AsReadOnly(
         new[] { "NEXORA · MP4 · 7 дней", "npm · debug · 30 дней", "Windows · журналы MSI · 30 дней",
             "Windows · минидампы приложений · 30 дней" }
-        .Concat(Products.Select(p => $"{p.Name} · старые отчёты LevelDB · 30 дней")).Concat(new[] { "NuGet · HTTP · 30 дней", "pip · загрузки HTTP · 30 дней", "VS Code · журналы сеансов · 30 дней" }).ToArray());
+        .Concat(Products.Select(p => $"{p.Name} · старые отчёты LevelDB · 30 дней")).Concat(new[] { "NuGet · HTTP · 30 дней", "pip · загрузки HTTP · 30 дней", "VS Code · журналы сеансов · 30 дней" }).Concat(CareFormatsV9.Labels).ToArray());
 
     internal static bool Closed(string image)
     {
@@ -81,7 +81,7 @@ public static class CareRegistry
             RegexOptions.CultureInvariant);
     }
 
-    internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code }
+    internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code, ChromiumHttp, FirefoxHttp, Vsix, GoBuild, MsbuildFailure, JavaFatal, NpmTarball, FirefoxThumb }
     internal const string NuGetFeed = @"NuGet\v3-cache\670c1461c29885f9aa22c281d8b7da90845b38e4$ps_api.nuget.org_v3_index.json";
     internal const string PipRoot = @"pip\Cache\http-v2";
     internal const string CodeRoot = @"Code\logs";
@@ -128,6 +128,93 @@ public static class CareRegistry
         }
     }
 
+    private static void PrepareV9(Batch batch, int i, string local, string roaming, CancellationToken token, bool fixture)
+    {
+        if (!Path.IsPathFullyQualified(local) || !Path.IsPathFullyQualified(roaming)) throw new InvalidDataException();
+        var kind=(Kind)((int)Kind.ChromiumHttp + i - (7 + Products.Length));
+        bool More() {
+            token.ThrowIfCancellationRequested();
+            return !batch.Budget.Exhausted && batch.Scanned<4096 && batch.Count<512;
+        }
+        void Add(string home,string folder,string image,string label) {
+            if (!More()) return;
+            if (!fixture && !Closed(image)) { batch.Notices.Add($"{label}: закрой приложение"); return; }
+            batch.Budget.RemainingFiles=Math.Min(batch.Budget.RemainingFiles,4096-batch.Scanned);
+            batch.Budget.RemainingCandidates=Math.Min(batch.Budget.RemainingCandidates,512-batch.Count);
+            var plan=new PreviewCleanup(home,kind,fixture?null:image,folder,batch.Budget).Prepare(token);
+            batch.Add(i,label,plan);
+        }
+        if (kind==Kind.Vsix) Add(roaming,@"Code\CachedExtensionVSIXs","Code","VS Code · VSIX");
+        if (kind==Kind.ChromiumHttp) {
+            foreach(var app in Products.Where(p=>p.Profiles)) {
+                if (!More()) break;
+                if (!fixture && !Closed(app.Image)) {batch.Notices.Add($"{app.Name}: закрой браузер");continue;}
+                string root=Path.Combine(app.Roaming?roaming:local,app.Folder);
+                // Profiles are recognized by application-owned metadata; never accept arbitrary user input.
+                foreach(var profile in Profiles(root,app)) {
+                    if(!More()) break;
+                    if(!File.Exists(Path.Combine(profile,"Preferences"))) continue;
+                    string cacheProfile=app.Image=="opera"?Path.Combine(local,app.Folder,Path.GetRelativePath(root,profile)):profile;
+                    cacheProfile=Path.GetFullPath(cacheProfile);
+                    Add(cacheProfile,@"Cache\Cache_Data",app.Image,$"{app.Name} / {Path.GetFileName(profile)} / HTTP");
+                }
+            }
+        }
+        if(kind is Kind.FirefoxHttp or Kind.FirefoxThumb) {
+            const string sub=@"Mozilla\Firefox\Profiles";
+            string home=Path.Combine(local,sub);
+            WallpaperLibrary.RequireLocal(home,false);
+            if(!Directory.Exists(home)) return;
+            foreach(var p in Directory.EnumerateDirectories(home).Take(256)) {
+                if(!More()) break;
+                string n=Path.GetFileName(p);
+                if(!Regex.IsMatch(n,@"\A[a-z0-9]{8}\.[a-zA-Z0-9_-]{1,60}\z")) continue;
+                string userPrefs=Path.Combine(roaming,sub,n,"prefs.js");
+                WallpaperLibrary.RequireLocal(userPrefs,false);
+                if(!File.Exists(userPrefs))continue;
+                if(kind==Kind.FirefoxThumb)Add(p,"thumbnails","firefox",$"Firefox / {n} / миниатюры");
+                else Add(p,@"cache2\entries","firefox",$"Firefox / {n} / HTTP");
+            }
+        }
+        if(kind==Kind.MsbuildFailure){
+            // Deliberately ignore MSBUILDDEBUGPATH overrides and arbitrary TEMP roots.
+            string suffix="MSBuildTemp"+Environment.UserName;
+            if(Regex.IsMatch(suffix,@"\AMSBuildTemp[\p{L}\p{Nd}_. -]{0,80}\z"))
+                Add(local,@"Temp\"+suffix,"MSBuild","MSBuild / локальные сбои");
+            Add(local,@"Temp\MSBuildTemp","MSBuild","MSBuild / сбои");
+        }
+        if(kind==Kind.JavaFatal) Add(local,"Temp","java","Java / отчёты HotSpot");
+        if(kind==Kind.NpmTarball) {
+            const string sub=@"npm-cache\_cacache\content-v2\sha512";
+            string root=Path.Combine(local,sub);
+            WallpaperLibrary.RequireLocal(root,false);
+            if(!Directory.Exists(root))return;
+            int visited=0;
+            foreach(var p in Directory.EnumerateDirectories(root).Take(256)) {
+                if(!More() || visited>=512)break;
+                string a=Path.GetFileName(p); if(!Regex.IsMatch(a,@"\A[a-f0-9]{2}\z"))continue;
+                WallpaperLibrary.RequireLocal(p);
+                foreach(var q in Directory.EnumerateDirectories(p).Take(256)) {
+                    if(!More() || visited++>=512)break;
+                    string b=Path.GetFileName(q);if(!Regex.IsMatch(b,@"\A[a-f0-9]{2}\z"))continue;
+                    Add(local,sub+"\\"+a+"\\"+b,"node",$"npm / {a}/{b}");
+                }
+            }
+            if(visited>=512)batch.Notices.Add("npm: проверена часть каталогов кэша.");
+        }
+        if(kind==Kind.GoBuild) {
+            string root=Path.Combine(local,"go-build");
+            WallpaperLibrary.RequireLocal(root,false);
+            if (!Directory.Exists(root) || !File.Exists(Path.Combine(root,"README"))) return;
+            foreach(var p in Directory.EnumerateDirectories(root).Take(300)) {
+                if(!More())break;
+                string leaf=Path.GetFileName(p);
+                if(Regex.IsMatch(leaf,@"\A[0-9a-f]{2}\z")) Add(local,@"go-build\"+leaf,"go",$"Go / {leaf}");
+            }
+        }
+        if(!More()) batch.Notices.Add("Достигнут лимит просмотра. Повтори сканирование после очистки.");
+    }
+
     public static Batch Prepare(string profile, int[] categories, CancellationToken token) =>
         PrepareAt(profile, categories, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), token);
@@ -152,6 +239,11 @@ public static class CareRegistry
                         _ => new PreviewCleanup(local, Kind.Dump, fixture ? null : "WerFault")
                     };
                     batch.Add(i, Labels[i], cleaner.Prepare(token));
+                    continue;
+                }
+                if (i >= 7 + Products.Length)
+                {
+                    PrepareV9(batch,i,local,roaming,token,fixture);
                     continue;
                 }
                 if (i >= 4 + Products.Length)
@@ -183,6 +275,7 @@ public static class CareRegistry
     public sealed class Batch
     {
         internal Batch() { }
+        internal CareScanBudget Budget {get;}=new();
         private readonly List<(int Category, string Prefix, PreviewCleanup.PreparedPlan Plan)> parts = [];
         private int consumed;
         public List<string> Notices { get; } = [];
@@ -192,6 +285,17 @@ public static class CareRegistry
         public long LogicalBytes => parts.Sum(p => p.Plan.LogicalBytes);
         public IEnumerable<PreviewCleanup.PreviewItem> Files => parts.SelectMany(p =>
             p.Plan.Files.Select(f => f with { Id = p.Prefix + f.Id }));
+        // Observed volume deltas include activity by other applications. Never label this as attributable freed bytes.
+        public IReadOnlyDictionary<string,long> SampleFreeSpace()
+        {
+            var values=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
+            foreach(var path in parts.Where(p=>p.Plan.Count>0).Select(p=>p.Plan.VolumeRoot).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                try {var d=new DriveInfo(path); if(d.IsReady && d.DriveType==DriveType.Fixed)values[path]=d.AvailableFreeSpace;}
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) {}
+            }
+            return values;
+        }
         public IReadOnlyList<CategorySummary> Categories => parts.GroupBy(x => x.Category)
             .Select(g => new CategorySummary(g.Key, g.Sum(x => x.Plan.Count), g.Sum(x => x.Plan.LogicalBytes),
                 g.Sum(x => x.Plan.Scanned), g.Any(x => x.Plan.Truncated))).ToArray();

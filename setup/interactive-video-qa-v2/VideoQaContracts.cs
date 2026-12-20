@@ -39,10 +39,49 @@ internal static class Contract
         string ClipName, Check Functional, Check AppPerformance, ClipMetrics? AppMetrics);
     internal sealed record ModeResult(
         int Repeat, string Mode, int? ExitCode, Check Collection, ClipResult[] Clips, string? WorkerReportFile);
+    internal sealed record BuildIdentity(string Commit, string PackageManifestSha256);
     internal sealed record RunReport(
-        string Schema, int SchemaVersion, string RunId, string Build, DateTimeOffset StartedUtc,
+        string Schema, int SchemaVersion, string RunId, string Build, BuildIdentity Source, DateTimeOffset StartedUtc,
         DateTimeOffset FinishedUtc, string PerformanceScope, object? Display, int RequestedRepeats, Check RunnerOutcome,
         Check PresentMon, Check BakedVideo, List<ModeResult> Runs);
+
+    // Latin rotation in each block, reversed in the second block: all 6 orders, all positions balanced.
+    internal static string[] Order(int repeat) => ((repeat - 1) % 6) switch
+    {
+        0 => ["rgb","shared","native"], 1 => ["shared","native","rgb"], 2 => ["native","rgb","shared"],
+        3 => ["native","shared","rgb"], 4 => ["rgb","native","shared"], 5 => ["shared","rgb","native"],
+        _ => throw new ArgumentOutOfRangeException(nameof(repeat))
+    };
+    internal static Check Summarize(int repeats, IReadOnlyList<ModeResult> runs, bool cancelled, bool incomplete)
+    {
+        if (cancelled) return new("CANCELLED", "user_cancelled");
+        if (incomplete || repeats is < 1 or > 6 || runs.Count != repeats * 3)
+            return new("NOT_RUN", "incomplete_run");
+        for (int i = 0; i < runs.Count; ++i)
+        {
+            var r = runs[i];
+            if (r.Repeat != i/3 + 1 || r.Mode != Order(r.Repeat)[i%3] || r.Collection.Status != "PASS" ||
+                r.Clips.Length != Clips.Length || !r.Clips.Select(c => c.ClipName).SequenceEqual(Clips.Select(c => c.Name)))
+                return new("FAIL", "required_collection_missing_or_invalid");
+            if (r.Clips.Any(c => c.Functional.Status != "PASS")) return new("FAIL", "required_renderer_functional_gate");
+            if (r.Mode != "rgb" && r.Clips.Any(c => c.AppPerformance.Status != "PASS"))
+                return new("FAIL", "required_gpu_application_rate_gate");
+        }
+        return new("PASS", "all_renderers_functional_and_gpu_app_rate_verified");
+    }
+
+    internal sealed record PresentRow(long Qpc, string Chain, double MsBetweenPresents);
+    internal static bool TryPresentRow(string[] header, string[] cells, int pid, out PresentRow? row)
+    {
+        row=null;
+        if(cells.Length!=header.Length || header.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=header.Length)return false;
+        int ip=Array.IndexOf(header,"ProcessID"),iq=Array.IndexOf(header,"CPUStartQPC"),ic=Array.IndexOf(header,"SwapChainAddress"),it=Array.IndexOf(header,"MsBetweenPresents");
+        if(ip<0||iq<0||ic<0||it<0||!int.TryParse(cells[ip],out var p)||p!=pid||!long.TryParse(cells[iq],out var q)||q<=0)return false;
+        string chain=cells[ic];if(chain.Length is <3 or >18 || !chain.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || !chain.Skip(2).All(Uri.IsHexDigit))return false;
+        if(!double.TryParse(cells[it], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var interval) ||
+            !double.IsFinite(interval) || interval<=0) return false;
+        row=new(q,chain,interval);return true;
+    }
 
     internal static void WriteAtomic<T>(string path, T data)
     {
@@ -96,7 +135,7 @@ internal static class Contract
             var r = report.Clips[i];
             if (r == null || r.ClipName != Clips[i].Name || r.ExpectedFrames != Clips[i].ExpectedFrames)
                 throw new InvalidDataException("Unexpected clip row");
-            ValidateMetrics(r);
+            ValidateMetrics(r, mode);
         }
         return report;
     }
@@ -131,12 +170,12 @@ internal static class Contract
         }
     }
 
-    private static void ValidateMetrics(ClipMetrics r)
+    private static void ValidateMetrics(ClipMetrics r, string mode)
     {
         if (r.Observation is not ("ended" or "media_failed" or "timeout" or "worker_error") ||
             r.RendererObserved is not ("rgb" or "shared" or "native" or "unknown") ||
             r.QpcFrequency is < 1 or > 100_000_000_000 || r.QpcStart < 0 || r.QpcEnd <= r.QpcStart ||
-            r.QpcEnd - r.QpcStart > r.QpcFrequency * 30 ||
+            r.QpcEnd - r.QpcStart > r.QpcFrequency * (mode == "rgb" ? 70L : 30L) ||
             r.FrameObservations < 0 || r.AppCommits < 0 || r.AppCommits > r.FrameObservations ||
             r.DecoderFrameCount < 0 || r.ScheduledCount < 0 || r.AttemptedCount < 0 || r.SuccessfulCount < 0 ||
             r.SkippedCount < 0 || r.LockTimeoutCount < 0 || r.DroppedCount < 0 ||

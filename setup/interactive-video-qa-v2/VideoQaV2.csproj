@@ -7,14 +7,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <UseAppHost>false</UseAppHost>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>Nexora.VideoQa.V2</AssemblyName>
-    <Version>2.0.0</Version>
+    <AssemblyName>Nexora.VideoQa.V3</AssemblyName>
+    <Version>3.0.0</Version>
     <Nullable>enable</Nullable>
     <EnableDefaultItems>false</EnableDefaultItems>
     <EnableDefaultPageItems>false</EnableDefaultPageItems>
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="SourceCommit" Value="$(SourceRevisionId)" />
     <Compile Include="VideoQa*.cs" />
     <ProjectReference Include="$(NexoraAppProject)" Condition="'$(NexoraAppProject)' != ''" />
   </ItemGroup>

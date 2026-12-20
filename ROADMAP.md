@@ -77,3 +77,6 @@ Desktop widgets: independent CPU, memory and uptime placement. Physical desktop 
 
 ### V8 qualification
 See [V8 acceptance boundaries](docs/QA_V8_SCOPE.md). Keep the existing drafts unmerged. Physical cleaning and game performance require separate, non-production evidence.
+
+### V9 · функциональные кандидаты
+Сценарии очистки, внешнего управления приоритетом, пассивного сетевого мониторинга, коллекций обоев и настольных виджетов вынесены в [границы V9](docs/QA_V9_SCOPE.md). Перед выпуском нужны результаты независимой приёмки и физического стенда. RGB и смена движка по умолчанию не входят в V9.

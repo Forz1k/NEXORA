@@ -43,6 +43,26 @@ Start-Transcript -LiteralPath (Join-Path $logs 'verify.log') | Out-Null
 Push-Location $root
 try {
     $project = 'src/Nexora.App/Nexora.App.csproj'
+    $checkedOutCommit = (git rev-parse HEAD | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $checkedOutCommit -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the tested commit.' }
+    $checkedOutTree = (git rev-parse 'HEAD^{tree}' | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $checkedOutTree -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the tested tree.' }
+    $sourceHead = $checkedOutCommit
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+        $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+        $sourceHead = $event.pull_request.head.sha
+        if ($sourceHead -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the source commit from the PR event.' }
+    }
+    [ordered]@{
+        schemaVersion = 1
+        sourceCommit = $sourceHead
+        testedCommit = $checkedOutCommit
+        testedTree = $checkedOutTree
+        # The shallow PR merge checkout need not contain the source tree. QA compares against the exact source SHA separately.
+        sourceTreeVerifiedByCheckout = ($sourceHead -ceq $checkedOutCommit)
+        environment = if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { 'github-hosted-windows' } else { 'local-windows' }
+        physicalAcceptance = $false
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logs 'source-identity.json') -Encoding utf8
     $testProject = 'tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj'
     $version = (dotnet msbuild $project -nologo -getProperty:Version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') {
@@ -54,6 +74,24 @@ try {
     Invoke-Tool dotnet @('restore', $testProject, '-p:NuGetAudit=true', '-p:NuGetAuditMode=all', '-warnaserror')
     Invoke-Tool dotnet @('build', $testProject, '-c', 'Release', '--no-restore', '-warnaserror')
     Invoke-Tool dotnet @('run', '--project', $testProject, '-c', 'Release', '--no-build')
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+        # The harness creates a synthetic, loopback-only browser profile within hosted runner temp.
+        $env:NEXORA_DISPOSABLE_BROWSER_QA = '1'
+        try {
+            foreach ($browser in @('Chrome', 'Edge')) {
+                $browserReport = Join-Path $logs ('browser-v9-' + $browser.ToLowerInvariant() + '.json')
+                & python 'tests/system-care/real-browser.py' --browser $browser --out $browserReport
+                $browserExit = $LASTEXITCODE
+                if (!(Test-Path -LiteralPath $browserReport -PathType Leaf)) { throw "No disposable $browser evidence." }
+                $outcome = (Get-Content -LiteralPath $browserReport -Raw | ConvertFrom-Json).status
+                if ($browserExit -eq 2 -and $outcome -ceq 'BLOCKED') {
+                    Write-Host "Disposable $browser lifecycle was not available; see the report."
+                } elseif ($browserExit -ne 0 -or $outcome -cne 'WINDOWS_VM_QA_PASSED') {
+                    throw "Disposable $browser cache lifecycle did not pass."
+                }
+            }
+        } finally { Remove-Item Env:NEXORA_DISPOSABLE_BROWSER_QA }
+    }
     Invoke-Tool dotnet @('publish', $project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '--no-restore', '-o', $publish, '-warnaserror')
 
 
@@ -194,17 +232,31 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
                     throw 'No installed studio layout and motion proof.'
                 }
-                foreach ($image in @('studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' native_process_io_hosted_verified$')) {
+                    throw 'No installed native process I/O counter proof.'
+                }
+                $networkProof = @(Get-Content -LiteralPath $localLog | Where-Object { $_ -match ' network_monitor_v9_hosted_(verified|unavailable)$' })
+                if ($networkProof.Count -ne 1) { throw 'No distinct installed network monitoring outcome.' }
+                $networkImage = if ($networkProof[0].EndsWith('_verified')) { 'network-v9-monitor.png' } else { 'network-v9-adapter-unavailable.png' }
+                Write-Host ('Hosted network monitor: ' + $networkProof[0])
+                foreach ($image in @($networkImage,'studio-v9-widget-editor.png','studio-v9-wallpaper-collection.png','studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
                     $frame = Join-Path $localFixture $image
                     if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
                         throw "No installed Studio screenshot: $image."
                     }
                     Copy-Item -LiteralPath $frame -Destination $logs
                 }
-                foreach ($name in @('wallpapers','widgets','effects','appearance','profiles','rgb','workshop','dock','settings','diagnostics')) {
+                foreach ($name in @('wallpapers','widgets','effects','appearance','gaming-boost','profiles','rgb','workshop','dock','system-care','settings','diagnostics')) {
                     $frame = Join-Path $localFixture ('studio-page-' + $name + '.png')
                     if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
                         throw "No installed Studio module screenshot: $name."
+                    }
+                    Copy-Item -LiteralPath $frame -Destination $logs
+                }
+                foreach ($name in @('wallpapers','widgets','gaming-boost','system-care','diagnostics')) {
+                    $frame = Join-Path $localFixture ('studio-compact-' + $name + '.png')
+                    if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
+                        throw "No installed Studio compact module screenshot: $name."
                     }
                     Copy-Item -LiteralPath $frame -Destination $logs
                 }
@@ -276,6 +328,17 @@ try {
         }
 
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+            $sign = Start-Process -FilePath $exe -ArgumentList '--qa-game-signatures' -PassThru -RedirectStandardOutput (Join-Path $logs 'process-signatures-v9-apps.txt')
+            try {
+                if (!$sign.WaitForExit(20000)) { $sign.Kill($true); throw 'Read-only signer probe timed out.' }
+                $signatureStatus = switch ($sign.ExitCode) {
+                    0 { 'supported-installed-signatures-verified' }
+                    1 { 'at-least-one-installed-image-rejected-by-policy' }
+                    3 { 'not-available' }
+                    default { throw "Unknown signer probe exit: $($sign.ExitCode)" }
+                }
+                $signatureStatus | Set-Content -LiteralPath (Join-Path $logs 'process-signatures-v9.txt') -Encoding ascii
+            } finally { $sign.Dispose() }
             & (Join-Path $PSScriptRoot 'Test-NexoraPendingRecoveryInstall.ps1') -SetupPath $setup -UninstallPath $uninstall -InstalledExe $exe -LogDirectory $logs
         }
     } finally {
@@ -323,6 +386,13 @@ try {
     }
     $evidence = & (Join-Path $PSScriptRoot 'Test-NexoraArtifact.ps1') -PackageDirectory $artifacts -ExpectedCommit $expectedSource -ExpectedVersion $version -CheckWindowsSignature
     $evidence | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logs 'artifact-evidence.json')
+    # Run after installer evidence: framework-dependent Runner restore must not replace the publish project's RID assets.
+    $qaProject = 'setup/interactive-video-qa-v2/VideoQaV2.csproj'
+    $qaTests = 'setup/interactive-video-qa-v2/tests/VideoQa.Contracts.Tests.csproj'
+    $qaAppProject = (Resolve-Path -LiteralPath $project).Path
+    Invoke-Tool dotnet @('build', $qaProject, '-c', 'Release', '-m:1', '--disable-build-servers', "-p:NexoraAppProject=$qaAppProject", "-p:SourceRevisionId=$checkedOutCommit", '-warnaserror')
+    Invoke-Tool dotnet @('run', '--project', $qaTests, '-c', 'Release')
+
     Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {
     Pop-Location

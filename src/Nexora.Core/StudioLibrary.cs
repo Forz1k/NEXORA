@@ -13,7 +13,27 @@ public sealed record StudioItem(string Key, string Title, string Kind, long Byte
 }
 
 public sealed record StudioChoice(bool Favorite = false, int Fit = 0, double Speed = 1, bool Hidden = false,
-    WallpaperQuality Quality = WallpaperQuality.Ultra, int CustomSize = 1080, int CustomRate = 30);
+    WallpaperQuality Quality = WallpaperQuality.Ultra, int CustomSize = 1080, int CustomRate = 30, string Collection = "");
+
+public static class WallpaperCollections
+{
+    // One library-wide label per item. Never use a label as a path or a display-specific choice.
+    public const int Limit = 32;
+    public static bool TryNormalize(string? value, out string name)
+    {
+        name = (value ?? "").Trim();
+        return name.Length <= Limit && name.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_');
+    }
+
+    public static string[] Names(IEnumerable<StudioItem> items, IReadOnlyDictionary<string, StudioChoice> choices) =>
+        items.Select(item => choices.TryGetValue(item.Key, out var c) && !c.Hidden ? c.Collection : "")
+            .Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToArray();
+
+    public static bool Includes(StudioItem item, StudioChoice choice, string? selected, string query) =>
+        (string.IsNullOrEmpty(selected) || selected.Equals(choice.Collection, StringComparison.OrdinalIgnoreCase)) &&
+        (item.Matches(query) || choice.Collection.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase));
+}
 
 public sealed class StudioLibrary(string profile)
 {
@@ -82,7 +102,8 @@ public sealed class StudioLibrary(string profile)
 
     private static void ValidateChoices(Dictionary<string, StudioChoice> choices)
     {
-        if (choices.Any(x => x.Value == null || x.Key.Length > 300 || x.Value.Fit is < 0 or > 2 ||
+        if (choices.Any(x => x.Value == null || x.Key.Length > 300 || !WallpaperCollections.TryNormalize(x.Value.Collection, out string label) ||
+            label != x.Value.Collection || x.Value.Fit is < 0 or > 2 ||
             !double.IsFinite(x.Value.Speed) || x.Value.Speed is < 0.5 or > 2 ||
             !Enum.IsDefined(x.Value.Quality) || !WallpaperPlaybackLimits.IsCustomSize(x.Value.CustomSize) ||
             !WallpaperPlaybackLimits.IsCustomRate(x.Value.CustomRate))) throw new InvalidDataException();

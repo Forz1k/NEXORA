@@ -72,6 +72,71 @@ try
             lines[1].StartsWith("2,1,native,1920x1080-30.mp4,PASS,", StringComparison.Ordinal) &&
             !File.Exists(csv + ".partial");
     });
+    var orders = Enumerable.Range(1,6).Select(Contract.Order).ToArray();
+    Verify("all six distinct orders, with each mode twice in each position", () =>
+        orders.Select(x=>string.Join(",",x)).Distinct().Count()==6 &&
+        Enumerable.Range(0,3).All(pos=>orders.GroupBy(x=>x[pos]).All(g=>g.Count()==2)));
+    var modes = Contract.Order(1).Select(mode => new Contract.ModeResult(1,mode,0,new("PASS","collected"),
+        clips.Select((c,i)=>Contract.Classify(mode,Contract.Clips[i],c with { RendererObserved=mode })).ToArray(),null)).ToArray();
+    Verify("RGB measured only; overall pass requires its full functional gate",()=>Contract.Summarize(1,modes,false,false).Status=="PASS");
+    var brokenRgb=modes[0] with { Clips=[modes[0].Clips[0] with { Functional=new("FAIL","media_failed") },..modes[0].Clips.Skip(1)] };
+    Verify("a failed backup RGB renderer blocks overall PASS",()=>Contract.Summarize(1,[brokenRgb,modes[1],modes[2]],false,false).Status=="FAIL");
+    Verify("wrong order or duplicate renderer blocks overall PASS",()=>Contract.Summarize(1,[modes[1],modes[1],modes[2]],false,false).Status=="FAIL");
+    Verify("cancel is distinct from incomplete capture",()=>Contract.Summarize(1,[],true,false).Status=="CANCELLED" &&
+        Contract.Summarize(1,[],false,false).Status=="NOT_RUN");
+    Verify("worker crash or hang blocks even if metrics exist",()=>Contract.Summarize(1,
+        [modes[0] with { Collection = new("INVALID","worker_timeout") }, modes[1], modes[2]],false,false).Status=="FAIL");
+    foreach (var (secs, valid) in new[] {(45,true),(62,true),(71,false)})
+    {
+        var slow=worker with { Mode="rgb", Clips=clips.Select(c=>c with { RendererObserved="rgb", QpcEnd=c.QpcStart+1000*secs,
+            Observation=secs==62?"timeout":"ended", AppUpdatesPerSecond=c.AppCommits/(double)secs }).ToArray() };
+        var slowPath=Path.Combine(root,"slow-"+secs+".json");
+        Contract.WriteAtomic(slowPath,slow);
+        Verify($"RGB slow fallback window {secs}s retains bounded validation",()=>
+        {try { Contract.ReadWorker(slowPath,id,"rgb",pid); return valid; }catch(InvalidDataException){return !valid;}});
+    }
+    string[] cols=["Application","ProcessID","CPUStartQPC","SwapChainAddress","MsBetweenPresents"];
+    Verify("PresentMon parser binds measured present intervals to the target PID",()=>Contract.TryPresentRow(cols,["dotnet.exe","134","10000","0xabc","16.75"],134,out var r) && r?.MsBetweenPresents==16.75);
+    Verify("ETW rejects unrelated processes, ambiguous columns, non-finite times and invalid identities",()=>
+        !Contract.TryPresentRow(cols,["dotnet.exe","133","10000","0xabc","16.75"],134,out _) &&
+        !Contract.TryPresentRow(cols,["dotnet.exe","134","10000","0xabc","NaN"],134,out _) &&
+        !Contract.TryPresentRow(cols,["dotnet.exe","134","0","0xabc","16.75"],134,out _) &&
+        !Contract.TryPresentRow(["ProcessID",..cols],["134","dotnet.exe","134","10000","0xabc","16.75"],134,out _));
+    var package=Path.Combine(root,"Package with spaces");
+    Directory.CreateDirectory(package);
+    foreach(var scenario in new[]{"gaming","recovery","widgets","performance"})
+    {
+        Verify("isolated runner CLI scenario and report: "+scenario, ()=>
+        {
+            var prior=Directory.GetDirectories(root,"NEXORA-QA-V3-*").ToHashSet();
+            var stdin=Console.In;
+            try {
+                Console.SetIn(new StringReader("RUN\n"));
+                if(FixtureQa.Run(package,new("contract-test-only","not-a-distribution-manifest"),scenario)!=0)return false;
+            }
+            finally{Console.SetIn(stdin);}
+            using var report=JsonDocument.Parse(File.ReadAllText(Path.Join(Directory.GetDirectories(root,"NEXORA-QA-V3-*").Single(p=>!prior.Contains(p)),"fixtures.v3.json")));
+            return report.RootElement.GetProperty("outcome").GetString()=="PASS" &&
+                report.RootElement.GetProperty("results")[0].GetProperty("scenario").GetString()==scenario;
+        });
+    }
+    if(args is ["--bundled-media",var media])
+    {
+        using var baseline=File.OpenRead(media);
+        if(!Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(baseline)).Equals(
+            "59bb03bdea8f06c48971e80f595587614f78c218589fea5d27163f0a4125a3d8",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Expected pinned synthetic QA clip.");
+        File.Copy(media,Path.Combine(package,Contract.Clips[0].Name));
+        foreach(var scenario in OperatingSystem.IsWindows()?new[]{"wallpaper","care"}:new[]{"wallpaper"})
+        {
+            Verify("bundled verified media through product fixture: "+scenario, ()=>
+            {
+                var old=Console.In;try {Console.SetIn(new StringReader("RUN\n"));
+                    return FixtureQa.Run(package,new("contract-test-only","not-a-distribution-manifest"),scenario)==0;
+                }finally {Console.SetIn(old);}
+            });
+        }
+    }
     Console.WriteLine($"{passed} checks passed.");
 
     void Verify(string name, Func<bool> test)

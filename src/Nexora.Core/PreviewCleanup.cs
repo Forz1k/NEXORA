@@ -9,6 +9,17 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Nexora.Core;
 
+internal sealed class CareScanBudget
+{
+    internal int RemainingFiles=4096, RemainingCandidates=512;
+    internal bool Exhausted => RemainingFiles==0 || RemainingCandidates==0 || remaining==0;
+
+    private long remaining=128L*1024*1024;
+    internal bool TrySpend(long bytes) {
+        if(bytes<0 || bytes>remaining){remaining=0;return false;}
+        remaining-=bytes;return true;
+    }
+}
 public sealed class PreviewCleanup
 {
     internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume, DirectoryIdentity Root, string? Receipt = null);
@@ -28,6 +39,7 @@ public sealed class PreviewCleanup
         public int Scanned { get; }
         public bool Truncated { get; }
 
+        internal string? VolumeRoot => Path.GetPathRoot(owner.root);
         internal PreparedPlan(PreviewCleanup owner, Candidate[] items, int scanned, bool truncated)
         {
             this.owner = owner;
@@ -49,16 +61,26 @@ public sealed class PreviewCleanup
     }
     private readonly string root;
     private readonly Kind kind;
+    private readonly CareScanBudget? budget;
     private readonly string? process;
     public PreviewCleanup(string profile) : this(profile, Kind.Video, null) { }
     internal PreviewCleanup(string profile, bool npm) : this(profile, npm ? Kind.Npm : Kind.Video, null) { }
-    internal PreviewCleanup(string profile, Kind rule, string? image, string? store = null)
+    internal PreviewCleanup(string profile, Kind rule, string? image, string? store = null, CareScanBudget? budget=null)
     {
         if (!Path.IsPathFullyQualified(profile) && rule != Kind.Video) throw new InvalidDataException();
+        this.budget=budget;
         kind = rule;
         process = image;
         string folder = rule switch
         {
+            Kind.ChromiumHttp when store == @"Cache\Cache_Data" => store,
+            Kind.FirefoxHttp when store == @"cache2\entries" => store,
+            Kind.Vsix when store == @"Code\CachedExtensionVSIXs" => store,
+            Kind.GoBuild when store != null && Regex.IsMatch(store, @"\Ago-build\\[0-9a-f]{2}\z") => store,
+            Kind.MsbuildFailure when store != null && Regex.IsMatch(store,@"\ATemp\\MSBuildTemp[\p{L}\p{Nd}_. -]{0,80}\z") => store,
+            Kind.JavaFatal when store=="Temp" => store,
+            Kind.FirefoxThumb when store=="thumbnails" => store,
+            Kind.NpmTarball when store != null && Regex.IsMatch(store,@"\Anpm-cache\\_cacache\\content-v2\\sha512(\\[a-f0-9]{2}){2}\z") => store,
             Kind.NuGet when store == CareRegistry.NuGetFeed => store,
             Kind.Pip when store != null && Regex.IsMatch(store, @"\Apip\\Cache\\http-v2(\\[a-f0-9]){5}\z") => store,
             Kind.Code when store != null && Regex.IsMatch(store, @"\ACode\\logs\\20\d{6}T\d{6}\z") => store,
@@ -77,6 +99,14 @@ public sealed class PreviewCleanup
 
     private bool Eligible(string name) => kind switch
     {
+        Kind.ChromiumHttp => Regex.IsMatch(name, @"\A[0-9a-f]{16}_0\z"),
+        Kind.FirefoxHttp => Regex.IsMatch(name, @"\A[0-9A-F]{40}\z"),
+        Kind.MsbuildFailure => CareFormatsV9.DiagnosticPid(name,true)!=null,
+        Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false)!=null,
+        Kind.NpmTarball => Regex.IsMatch(name, @"\A[a-f0-9]{124}\z"),
+        Kind.FirefoxThumb => Regex.IsMatch(name,@"\A[a-f0-9]{32}\.png\z"),
+        Kind.Vsix => CareFormatsV9.VsixName(name),
+        Kind.GoBuild => Regex.IsMatch(name, @"\A[0-9a-f]{64}-d\z") && Path.GetFileName(root)==name[..2],
         Kind.NuGet => Regex.IsMatch(name, @"\A(service_index|repository_signatures_5\.0\.0|(?:list|nupkg)_[a-z0-9._-]{1,160})\.dat\z"),
         Kind.Pip => Regex.IsMatch(name, @"\A[0-9a-f]{56}\.body\z") &&
             root.EndsWith(string.Join("\\",name.Take(5)), StringComparison.Ordinal),
@@ -92,13 +122,37 @@ public sealed class PreviewCleanup
         _ => false
     };
 
-    private string? LogReceipt(Stream input, CancellationToken token) =>
-        CareRegistry.Header(kind, input) ? Digest(input, token) : null;
+    private string? LogReceipt(string name, Stream input, CancellationToken token)
+    {
+        bool recognized = CareFormatsV9.IsNew(kind) ? CareFormatsV9.Identifies(kind, name, input) : CareRegistry.Header(kind, input);
+        if(!recognized)return null;
+        if(kind == Kind.NpmTarball) {
+            string key=Path.GetFileName(Path.GetDirectoryName(root))+Path.GetFileName(root)+name;
+            if(!key.Equals(Digest(input,token,HashAlgorithmName.SHA512),StringComparison.OrdinalIgnoreCase))return null;
+            input.Position=0;
+        }
+        string digest=Digest(input,token);
+        return CareFormatsV9.MatchesDigest(kind,name,digest)?digest:null;
+    }
+
+    private bool Standalone(string name)
+    {
+        if(kind!=Kind.ChromiumHttp)return true;
+        // Don't detach a side stream or sparse ranges. Refuse on access errors, not File.Exists(false).
+        foreach(string suffix in new[]{"_1","_s"}) {
+            try { File.GetAttributes(Path.Combine(root,name[..16]+suffix)); return false; }
+            catch(FileNotFoundException) {}
+        }
+        return true;
+    }
 
     private bool IsInactive() => process == null || CareRegistry.Closed(process) && (kind switch
     {
         Kind.Dump => CareRegistry.Closed("WerFaultSecure"),
         Kind.NuGet => CareRegistry.Closed("nuget") && CareRegistry.Closed("devenv") && CareRegistry.Closed("MSBuild"),
+        Kind.MsbuildFailure => CareRegistry.Closed("dotnet") && CareRegistry.Closed("devenv"),
+        Kind.JavaFatal => CareRegistry.Closed("javaw"),
+        Kind.GoBuild => CareRegistry.Closed("compile") && CareRegistry.Closed("link"),
         Kind.Pip => CareRegistry.Closed("pip") && CareRegistry.Closed("pythonw"),
         _ => true
     });
@@ -148,8 +202,9 @@ public sealed class PreviewCleanup
         foreach (var path in Directory.EnumerateFiles(root))
         {
             token.ThrowIfCancellationRequested();
-            if (scanned == 512) return (candidates.ToArray(), scanned, true);
+            if (scanned == 512 || budget?.Exhausted == true) return (candidates.ToArray(), scanned, true);
             scanned++;
+            if(budget != null)budget.RemainingFiles--;
             string name = Path.GetFileName(path);
             if (!Eligible(name)) continue;
             try
@@ -159,11 +214,13 @@ public sealed class PreviewCleanup
                 if (Inspect(handle, name, scope.Identity) is not { } item) continue;
                 if (kind != Kind.Video)
                 {
+                    if (budget!=null && !budget.TrySpend(item.Size)) return (candidates.ToArray(),scanned,true);
                     using var stream = new FileStream(handle, FileAccess.Read);
-                    if (LogReceipt(stream, token) is not string hash) continue;
+                    if (!Standalone(name) || LogReceipt(name, stream, token) is not string hash) continue;
                     item = item with { Receipt = hash };
                 }
                 candidates.Add(item);
+                if(budget!=null)budget.RemainingCandidates--;
             }
             catch (Exception ex) when (Unavailable(ex)) { }
         }
@@ -236,7 +293,7 @@ public sealed class PreviewCleanup
             !GetFileInformationByHandle(h, out var info) || info.Links != 1 || info.Volume != directory.Volume ||
             (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
             info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes ||
-            ((kind is Kind.Msi or Kind.Dump) && !HasOnlyUnnamedStream(h, info.SizeLow))) return null;
+            ((kind is Kind.Msi or Kind.Dump || CareFormatsV9.IsNew(kind)) && !HasOnlyUnnamedStream(h, info.SizeLow))) return null;
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
         if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc()) return null;
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
@@ -271,11 +328,11 @@ public sealed class PreviewCleanup
                 if (Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null })) { skipped++; continue; }
                 using var input = new FileStream(handle, FileAccess.Read);
                 if (kind == Kind.Video) Mp4PreviewProbe.Inspect(input);
-                var digest = kind != Kind.Video ? LogReceipt(input, token) : Digest(input, token);
+                var digest = kind != Kind.Video ? LogReceipt(item.Name, input, token) : Digest(input, token);
                 if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
-                if (!IsInactive() || digest == null || digest != (kind != Kind.Video ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
+                if (!IsInactive() || !Standalone(item.Name) || digest == null || digest != (kind != Kind.Video ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
                     !SetFileInformationByHandle(handle, 4, ref delete, sizeof(int))) { skipped++; continue; }
                 removed++;
                 bytes += item.Size;
@@ -287,9 +344,9 @@ public sealed class PreviewCleanup
         return new(removed, skipped, bytes);
     }
 
-    private static string Digest(Stream input, CancellationToken token)
+    private static string Digest(Stream input, CancellationToken token, HashAlgorithmName? algorithm=null)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var hash = IncrementalHash.CreateHash(algorithm??HashAlgorithmName.SHA256);
         byte[] chunk = ArrayPool<byte>.Shared.Rent(65536);
         try
         {

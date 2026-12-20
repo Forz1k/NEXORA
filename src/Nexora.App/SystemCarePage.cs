@@ -14,6 +14,10 @@ public partial class MainWindow
         FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,10), Text = "— МиБ"
     };
     private readonly System.Windows.Controls.WrapPanel careOptions = new();
+    private readonly System.Windows.Controls.WrapPanel careAdvanced = new();
+    private readonly System.Windows.Controls.Expander careAdvancedGroup = new() {
+        Header="Расширенная очистка · выбери вручную", Margin=new(0,0,0,8), IsExpanded=false
+    };
     private readonly System.Windows.Controls.Button nativeStorage = new()
     {
         Content = "Открыть настройки хранилища Windows",
@@ -47,7 +51,7 @@ public partial class MainWindow
         var panel = (System.Windows.Controls.StackPanel)CacheAnalysis.Parent;
         ((System.Windows.Controls.TextBlock)panel.Children[0]).Text = "Smart Clean";
         ((System.Windows.Controls.TextBlock)panel.Children[1]).Text =
-            "Низкий риск · копии предпросмотра. NuGet и pip потребуют повторной загрузки. Журналы и дампы могут понадобиться для диагностики. Закрой приложения и проверь список.";
+            "По умолчанию выбраны только копии NEXORA. Расширенные кэши требуют повторной загрузки или компиляции; офлайн-копия может стать недоступна. Журналы нужны для диагностики. Проверь план до удаления.";
         for (int i = 0; i < CareRegistry.Labels.Count; i++)
         {
             var option = new System.Windows.Controls.CheckBox
@@ -62,11 +66,15 @@ public partial class MainWindow
                 Margin = new Thickness(0,0,6,6), Child = option
             };
             tile.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "Ground");
-            careOptions.Children.Add(tile);
+            (i==0 ? careOptions : careAdvanced).Children.Add(tile);
         }
         panel.Children.Insert(2, careOptions);
         panel.Children.Insert(3, careProgress);
-        panel.Children.Insert(4, nativeStorage);
+        careAdvancedGroup.Content=careAdvanced;
+        panel.Children.Insert(4, careAdvancedGroup);
+        panel.Children.Insert(5, nativeStorage);
+        panel.Children.Insert(6,componentCare);
+        componentCare.Click+=ServiceComponentStore;
         AddBin(panel);
         careSize.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Accent");
         panel.Children.Insert(2, careSize);
@@ -88,7 +96,10 @@ public partial class MainWindow
 
     private void SetCacheCareBusy(bool busy)
     {
+        busy |= buildingComponentPlan;
         cacheCareBusy = busy;
+        componentCare.IsEnabled=!busy && !gaming && !safeMode && !readOnly && OperatingSystem.IsWindowsVersionAtLeast(10,0,19045) && Environment.Is64BitProcess;
+        careAdvancedGroup.IsEnabled=!busy && !gaming && !safeMode;
         careProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         careProgress.IsIndeterminate = busy;
         careOptions.IsEnabled = !busy && !gaming && !safeMode;
@@ -96,7 +107,7 @@ public partial class MainWindow
         PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
         CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
         CachePlanItems.IsEnabled = !busy;
-        CancelCacheCare.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        CancelCacheCare.Visibility = busy && !buildingComponentPlan ? Visibility.Visible : Visibility.Collapsed;
         CancelCacheCare.IsEnabled = cacheCareOperation?.IsCancellationRequested == false;
         SetDiskScanControls();
     }
@@ -155,7 +166,8 @@ public partial class MainWindow
         CareReport.Text = TranslateStudio("Проверяем и удаляем только подтверждённые файлы…");
         try
         {
-            var report = await Task.Run(() => plan.Apply(cancel.Token, excluded));
+            var result = await Task.Run(() => {var before=plan.SampleFreeSpace();var outcome=plan.Apply(cancel.Token,excluded);return (before,outcome,after:plan.SampleFreeSpace());});
+            var report=result.outcome;
             var summary = string.Format(TranslateStudio("Удалено файлов: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт."),
                 report.Removed, report.Skipped, report.LogicalBytes);
             careSize.Text = $"Удалено   {CareVolume(report.LogicalBytes)}";
@@ -163,6 +175,10 @@ public partial class MainWindow
                 ? $"{TranslateStudio("Очистка отменена.")} {summary} Не обработано: {plan.Count - excluded.Count - report.Removed - report.Skipped}."
                 : summary;
             if (excluded.Count != 0) CareReport.Text += $" Исключено тобой: {excluded.Count}.";
+            foreach(var (drive,before) in result.before)
+                if(result.after.TryGetValue(drive,out long after))
+                    CareReport.Text+=$"\n{drive} Свободное место: изменение {after-before:+#,0;-#,0;0} байт (включает другие процессы).";
+            if(result.before.Count==0 || result.after.Count!=result.before.Count)CareReport.Text+="\nИзменение свободного места не измерено для всех томов.";
             // Keep aggregate diagnostics only: never record filenames or profile paths.
             log.Write($"preview_cache_clean_{(report.Cancelled ? "cancelled" : "completed")}_{report.Removed}_{report.Skipped}_{report.LogicalBytes}");
         }
@@ -187,7 +203,7 @@ public partial class MainWindow
         CareReport.Text = TranslateStudio("Собираем план. Файлы не изменяются…");
         try
         {
-            var choices = careOptions.Children.OfType<System.Windows.Controls.Border>()
+            var choices = careOptions.Children.OfType<System.Windows.Controls.Border>().Concat(careAdvanced.Children.OfType<System.Windows.Controls.Border>())
                 .Select(tile => (System.Windows.Controls.CheckBox)tile.Child)
                 .Where(x => x.IsChecked == true).Select(x => (int)x.Tag).ToArray();
             if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
@@ -202,7 +218,11 @@ public partial class MainWindow
                 (result.Count > 0 ? " " + TranslateStudio("Перед удалением сверим содержимое и пропустим всё, что изменилось.") : "");
             foreach (var category in result.Categories.Where(x => x.Files > 0 || x.Limited))
             {
-                string kind = category.Index is 0 or 12 or 13 ? "кэш можно создать заново" :
+                string kind = category.Index ==22 ? "эскизы могут оставаться пустыми до повторного открытия страниц" :
+                    category.Index is 15 or 16 ? "часть страниц потребуется загрузить повторно" :
+                    category.Index is 17 or 21 ? "скопированный пакет может стать недоступен офлайн" :
+                    category.Index ==18 ? "следующая сборка может занять больше времени" :
+                    category.Index is 0 or 12 or 13 ? "кэш можно создать заново" :
                     category.Index == 3 ? "дампы нужны для диагностики сбоев" : "только старые диагностические журналы";
                 CareReport.Text += $"\n{CareRegistry.Labels[category.Index]}: файлов {category.Files:N0}, " +
                     $"{CareVolume(category.LogicalBytes)} ({kind})" +

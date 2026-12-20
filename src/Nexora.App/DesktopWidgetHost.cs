@@ -60,7 +60,10 @@ internal sealed class DesktopWidgetHost : IDisposable
                 var source = new HwndSource(p);
                 sources.Add(source);
                 VerifyChild(source);
-                source.RootVisual = RenderCard(placements[i].Kind);
+                var card = RenderCard(placements[i].Kind);
+                double scale = placements[i].Scale / 100d;
+                card.LayoutTransform = new ScaleTransform(scale, scale);
+                source.RootVisual = card;
             }
             RefreshLabels();
             foreach (var source in sources)
@@ -86,14 +89,14 @@ internal sealed class DesktopWidgetHost : IDisposable
             pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Widget QA requires its own live parent window.");
         var display = Forms.Screen.FromHandle(owner).DeviceName;
-        DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100)];
+        DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100), new("summary", display, 50, 50, 80)];
         IntPtr[] handles;
         var hostState = HostVisibility.Visible;
         int retirements = 0;
         using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState))
         {
             handles = widgets.sources.Select(source => source.Handle).ToArray();
-            if (handles.Length != 2 || handles[0] == handles[1])
+            if (handles.Length != 3 || handles.Distinct().Count() != 3)
                 throw new InvalidOperationException("Expected two distinct child windows.");
             var origin = new Point32();
             if (!ClientToScreen(owner, ref origin)) throw new InvalidOperationException("Parent origin unavailable.");
@@ -157,11 +160,11 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         var title = new TextBlock { Text = kind switch
         {
-            "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
+            "summary" => "СИСТЕМА", "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
             "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", _ => "КАЛЕНДАРЬ"
         }, FontSize = 11 };
         var value = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold };
-        if (kind == "disk") value.FontSize = 17;
+        if (kind is "disk" or "summary") value.FontSize = 17;
         var detail = new TextBlock { FontSize = 12 };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         value.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
@@ -188,23 +191,33 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         var now = DateTime.Now;
         var (time, date) = WidgetClockLabel.Format(now);
+        double? usage = null;
+        if (labels.Any(x => x.Kind is "cpu" or "summary"))
+        {
+            var sample = ReadOnlySystemCounters.Cpu();
+            long tick = Environment.TickCount64;
+            usage = sample.HasValue && lastCpu.HasValue
+                ? SystemCpuRate.FromSamples(lastCpu.Value, sample.Value, TimeSpan.FromMilliseconds(tick-lastCpuTime)) : null;
+            lastCpu = sample;
+            lastCpuTime = tick;
+        }
+        var memory = labels.Any(x => x.Kind is "ram" or "summary") ? ReadOnlySystemCounters.Memory() : null;
         foreach (var (value, detail, kind) in labels)
         {
             if (kind == "cpu")
             {
-                var sample = ReadOnlySystemCounters.Cpu();
-                long tick = Environment.TickCount64;
-                double? usage = sample.HasValue && lastCpu.HasValue
-                    ? SystemCpuRate.FromSamples(lastCpu.Value, sample.Value, TimeSpan.FromMilliseconds(tick-lastCpuTime)) : null;
-                lastCpu = sample;
-                lastCpuTime = tick;
                 value.Text = usage.HasValue ? $"{usage:F0} %" : "—";
                 detail.Text = "Загрузка CPU";
                 continue;
             }
+            if (kind == "summary")
+            {
+                value.Text = usage.HasValue ? $"CPU  {usage:F0} %" : "CPU  —";
+                detail.Text = memory is {} both ? $"RAM  {(both.Total-both.Available)/1073741824d:F1} / {both.Total/1073741824d:F1} ГиБ" : "RAM  —";
+                continue;
+            }
             if (kind == "ram")
             {
-                var memory = ReadOnlySystemCounters.Memory();
                 value.Text = memory is {} m ? $"{(m.Total-m.Available)/1073741824d:F1} ГиБ" : "—";
                 detail.Text = memory is {} total ? $"Из {total.Total/1073741824d:F1} ГиБ" : "Нет данных";
                 continue;
@@ -259,12 +272,13 @@ internal sealed class DesktopWidgetHost : IDisposable
         if (!GetClientRect(host, out var client) || !ClientToScreen(host, ref origin)) return false;
         uint dpi = GetDpiForWindow(host);
         if (dpi == 0) return false;
-        int w = (int)Math.Ceiling(210 * dpi / 96d), h = (int)Math.Ceiling(98 * dpi / 96d);
         var hostRect = new Rectangle(origin.X, origin.Y, client.Right, client.Bottom);
         var screens = Forms.Screen.AllScreens;
         var placed = new List<Rectangle>();
         foreach (var widget in placements)
         {
+            double scale = dpi / 96d * widget.Scale / 100d;
+            int w = (int)Math.Ceiling(210 * scale), h = (int)Math.Ceiling(98 * scale);
             var monitor = screens.FirstOrDefault(x => x.DeviceName == widget.Display);
             if (monitor is null) return false;
             var work = Rectangle.Intersect(monitor.WorkingArea, hostRect);

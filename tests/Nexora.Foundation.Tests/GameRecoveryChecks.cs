@@ -4,6 +4,7 @@ internal static class GameRecoveryChecks
 {
     internal static void Run(string root)
     {
+        PriorityLeaseChecks.Run(root);
         PerCase(root, "overlap", (directory, backend) =>
         {
             var a = Guid.NewGuid(); var b = Guid.NewGuid();

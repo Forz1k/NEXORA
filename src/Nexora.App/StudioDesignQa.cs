@@ -49,6 +49,25 @@ public partial class MainWindow
         }
     }
 
+    private void CaptureAdvancedModulesCompact(string directory)
+    {
+        foreach (var route in new (RadioButton Nav, FrameworkElement Page, string Name)[]
+        {
+            (WallpaperNav, WallpaperPage, "wallpapers"), (WidgetsNav, WidgetsPage, "widgets"),
+            (GamingNav, GamingPage, "gaming-boost"), (SystemCareNav, SystemCarePage, "system-care"),
+            (DiagnosticsNav, DiagnosticsPage, "diagnostics")
+        })
+        {
+            route.Nav.IsChecked = true;
+            PageScroll.ScrollToTop();
+            UpdateLayout();
+            if (!route.Page.IsVisible || PageScroll.ViewportWidth <= 0 ||
+                !double.IsFinite(PageScroll.ViewportHeight) || PageScroll.ViewportHeight <= 0)
+                throw new InvalidOperationException($"Compact Studio route {route.Name} could not be rendered.");
+            CaptureStudioClient(Path.Combine(directory, "studio-compact-" + route.Name + ".png"));
+        }
+    }
+
     private async Task RecordStudioMotionFramesAsync(string directory, Nexora.Core.Preferences starting)
     {
         if (SystemParameters.HighContrast) return;
@@ -92,6 +111,7 @@ public partial class MainWindow
             Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows")
             throw new InvalidOperationException("Studio UI QA is hosted only.");
 
+        VerifyHostedProcessTransfers(directory);
         var starting = prefs;
         double originalWidth = Width;
         double originalHeight = Height;
@@ -153,6 +173,8 @@ public partial class MainWindow
                 diagnosticPosition.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 2)
                 throw new InvalidOperationException("The last navigation item cannot be reached in the compact viewport.");
             StudioNavScroll.ScrollToTop();
+            CaptureAdvancedModulesCompact(directory);
+            HomeNav.IsChecked = true;
 
             Width = originalWidth;
             Height = originalHeight;

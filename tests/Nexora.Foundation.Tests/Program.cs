@@ -1,7 +1,25 @@
 using Nexora.Core;
 
+if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9Tests.ApplyOwnedBrowserFixture(fixtureRoot,nonce);
+
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Process I/O computes both directions and preserves measured zero", _ =>
+    {
+        var before = new ProcessIoCounters(5_000, 6_000);
+        Check(ProcessIoRate.Between(before, new(7_048, 10_096), TimeSpan.FromSeconds(2)) ==
+              new ProcessIoRate(1_024, 2_048), "divide both deltas by measured seconds");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.FromSeconds(2)) ==
+              new ProcessIoRate(0, 0), "idle is a real measurement");
+    }),
+    ("Process I/O rejects counter resets and invalid or stalled intervals", _ =>
+    {
+        var before = new ProcessIoCounters(9, 10);
+        Check(ProcessIoRate.Between(before, new(8, 11), TimeSpan.FromSeconds(1)) is null, "reset");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.Zero) is null, "zero interval");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.FromMilliseconds(499)) is null, "short interval");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.FromSeconds(31)) is null, "stale interval");
+    }),
     ("Recycle Bin x64 data layout matches the Shell ABI", _ =>
     {
         Check(System.Runtime.InteropServices.Marshal.SizeOf<RecycleBinNativeInfo>() == 24, "24 byte layout");
@@ -814,6 +832,54 @@ var tests = new (string Name, Action<string> Run)[]
         var result = plan.Apply(default);
         Check(result.Removed == 0 && result.Skipped == 1 && result.LogicalBytes == 0 &&
             File.Exists(path) && File.Exists(sibling), "linked content was changed or counted");
+    }),
+    ("Collections survive restart and filter without touching video or monitor settings", dir =>
+    {
+        var index = new StudioLibrary(dir);
+        var items = new[] {new StudioItem("a","Fire","MP4",20), new StudioItem("b","Forest","PNG",12),
+            new StudioItem("c","Old","PNG",15)};
+        index.SaveChoices(new() { ["a"] = new(Favorite:true,Collection:"Ночь"), ["b"] = new(Collection:"ночь"),
+            ["c"] = new(Hidden:true,Collection:"Hidden"), ["a|monitor"] = new(Fit:2, Speed:1.5) });
+        var saved = new StudioLibrary(dir).ReadChoices();
+        Check(WallpaperCollections.Names(items,saved).SequenceEqual(["Ночь"]), "hidden/duplicate labels");
+        Check(WallpaperCollections.Includes(items[0],saved["a"],"ночь","НоЧ") &&
+            !WallpaperCollections.Includes(items[0],saved["a"],"День","Fire"), "collection/search interaction");
+        saved["a"] = saved["a"] with { Collection = "" };
+        index.SaveChoices(saved);
+        Check(index.ReadChoices()["a"].Favorite && index.ReadChoices()["a|monitor"].Speed == 1.5, "unrelated preferences lost");
+    }),
+    ("Invalid collection edit leaves prior library untouched", dir =>
+    {
+        var index = new StudioLibrary(dir);
+        index.SaveChoices(new() { ["wall"] = new(Collection:"До") });
+        foreach (var bad in new [] { "../unsafe", new string('x',33), "a\u202eb", "a\nb", "  space " })
+            Throws<InvalidDataException>(() => index.SaveChoices(new() { ["wall"] = new(Collection:bad) }));
+        Check(index.ReadChoices()["wall"].Collection=="До","failed edit mutated preferences");
+    }),
+    ("Desktop layout map clamps, snaps and rejects unmeasured geometry", _ =>
+    {
+        Check(WidgetMapGeometry.Percent(-10,300,100,true)==0 && WidgetMapGeometry.Percent(305,300,100,true)==100,
+            "unbounded drag");
+        Check(WidgetMapGeometry.Percent(113,300,100,true)==55 && WidgetMapGeometry.Percent(113,300,100,false)==57,
+            "edge or snap wrong");
+        Check(WidgetMapGeometry.Percent(0,100,100,false)==null && WidgetMapGeometry.Percent(double.NaN,300,100,true)==null,
+            "invalid geometry accepted");
+    }),
+    ("Video project accepts bounded local media subfolders, rejects private/system or escaping paths",dir =>
+    {
+        string source = Directory.CreateDirectory(Path.Combine(dir,"project")).FullName;
+        string clips = Directory.CreateDirectory(Path.Combine(source,"media","клипы")).FullName;
+        File.WriteAllBytes(Path.Combine(clips,"day.mp4"),MakeMp4Structure());
+        var library = new WallpaperProjects(dir);
+        string Import(string f) {
+            File.WriteAllText(Path.Combine(source,"project.json"),System.Text.Json.JsonSerializer.Serialize(new {type="video",file=f}));
+            return library.Import(source, default).Single();
+        }
+        foreach (var bad in new[] {"media/../file.mp4","/clip.mp4","media//day.mp4","NUL/clip.mp4",
+            "CONIN$/clip.mp4","LPT¹/clip.mp4","data./file.mp4","a/b/c/d/e.mp4","file:stream.mp4"})
+            Check(Import(bad).Contains("заблокирован"),"unsafe path was accepted");
+        Check(Import("media/клипы/day.mp4").Contains("добавлено") && library.List().Length==1,"nested project not imported");
+        Check(Import(@"media\клипы\day.mp4").Contains("дубликат"),"Windows path separator mismatch");
     }),
     ("Unified library preserves GIF copies and rejects replacement", dir =>
     {
@@ -2203,6 +2269,7 @@ var tests = new (string Name, Action<string> Run)[]
 
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
+tests = [.. tests, .. CareV9Tests.All];
 
 var failures = 0;
 try

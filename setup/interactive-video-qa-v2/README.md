@@ -1,13 +1,17 @@
-# NEXORA Interactive Video QA V2
+# NEXORA interactive QA V3
 
-Portable Windows x64 video QA. Unzip the complete package before launch. The package includes its .NET 10 Desktop runtime; no SDK or administrator access is required. Start from the regular interactive Windows desktop.
+Extract the complete package before starting. Windows 10 19045+ x64 / Windows 11 x64, bundled .NET 10 Desktop. Use a standard, interactive Windows session, not the SDK or an elevated terminal. Do not mix V2 and V3 files.
 
-- One display: run `Start-Video-QA.cmd`. On two displays run `Start-Video-QA.cmd -Display secondary` from PowerShell or Command Prompt.
-- For preflight only: `Start-Video-QA.cmd -Preflight -Display secondary` (omit the last two arguments for a single display).
-- Use `-Repeats 1` for smoke or the default five for a full synthetic comparison. The script asks you to type RUN before any visible test.
-- The result is a schema-v2 JSON report in a new sibling folder. Per-clip collection, function and application-performance checks are distinct. These are app updates, not displayed frames, game FPS or proof of DWM scan-out.
-- No settings, games, Explorer layers, personal files or Recycle Bin are changed. This build does not invoke PresentMon or UAC. It does not contain the separate desktop, game, network, browser, recovery or widget runners.
-- The SHA-256 manifest checks integrity, not publisher identity. A portable copy of PresentMon is included only as a binary and license, not called by the launcher.
-- V8 Windows execution, Cyrillic-path launch, physical multi-display and DPI acceptance are **not run** on the target PC.
+Double-click **Start-Video-QA.cmd** and select one scenario, or run these commands from PowerShell in the extracted folder:
 
-Source build: `dotnet build VideoQaV2.csproj -c Release -p:NexoraAppProject=/absolute/path/to/Nexora.App.csproj`; restore needs the Windows Desktop reference pack. Contract validation: `dotnet run --project tests/VideoQa.Contracts.Tests.csproj -c Release`.
+- `.\Run-Video-QA.ps1 -Scenario fixtures`: six isolated product checks (or select `care`, `gaming`, `recovery`, `wallpaper`, `widgets`, `performance` separately). They run the product libraries against a new disposable folder: delete only a generated stale preview and preserve the sentinel, persist/reopen a game profile, roll back fixture preferences without overwriting an independent edit, import/deduplicate a bundled video, persist/resize a grid tile and reject overlap, sample this QA process’s CPU/memory. Files remain next to the report for inspection. These are not tests of actual game FPS, display scan-out or recovery of an external OS process.
+- `.\Run-Video-QA.ps1 -Scenario network`: choose an active interface; collect three two-second passive observations, using the product monitor. No traffic generated, PID attribution, sustained-load claim or network changes.
+- `.\Run-Video-QA.ps1 -Scenario video -Display secondary -Repeats 1`: smoke test on two displays; choose `single` on a one-display PC. Full comparison: six order-balanced repeats; each renderer gets its own discarded warm-up before the four measurements. RGB functionality is mandatory even though its throughput has no pass/fail target. Hardware candidates must pass functional and app-rate gates. Application counters are not DWM scan-out and not game FPS.
+- `.\Run-Video-QA.ps1 -Scenario presentmon -Display single`: scoped capture of a synthetic animated WPF window using the pinned Intel PresentMon 2.6.1 binary and its ordinary-user ETW permissions. No UAC, driver or group changes. The first valid CSV record for the owned PID confirms capture readiness; the reported interval begins afterwards. Retains only in-window same-PID QPC observations. Ambiguous chain, insufficient coverage, changed desktop, unverified binary or lack of ETW access do **not** pass. Only synthetic presentation timings, not independent evidence of visual quality.
+- `.\Run-Video-QA.ps1 -Preflight -Display secondary`: checks the package and topology without visible playback. For video/presentation, type RUN to consent; Ctrl+C requests cancellation. A collector already started stops on its short time limit.
+
+Results are written in fresh `NEXORA-QA-V3-…` sibling directories, not inside the verified package. Package identity: commit embedded at build must match `BUILD_SOURCE.txt`; the run report includes that commit and the SHA-256 of the package manifest. Hashes provide integrity, not code signing. Worker JSON/metrics CSV retain their strict V2 schemas for compatibility; the top-level V3 result has the aggregate gate and source identity. The physical-acceptance owner should keep the originating package alongside raw results.
+
+Build in the checkout with `dotnet build setup/interactive-video-qa-v2/VideoQaV2.csproj -c Release -p:NexoraAppProject=<absolute Nexora.App.csproj> -p:SourceRevisionId=<exact git SHA>`. Contract tests: `dotnet run --project setup/interactive-video-qa-v2/tests/VideoQa.Contracts.Tests.csproj -c Release`. Windows reference packs are required only on the build machine.
+
+No real-game/per-user destructive checks are run. Video benchmarks cannot establish gaming effectiveness. Cloud/CI contract tests do not constitute owner-PC QA.

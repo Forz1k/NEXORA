@@ -86,6 +86,7 @@ public partial class MainWindow
             {
                 MediaQuery.Clear();
                 MediaType.SelectedIndex = 0;
+                GalleryCollection.SelectedIndex = 0;
                 GalleryTab(AllMedia, new());
             }
         }

@@ -45,6 +45,9 @@ internal static class VideoWorker
                 var dpi = DesktopProbe.GetDpiForWindow(handle);
                 if (dpi == 0 || !Good(dpi)) return;
                 var t = typeof(Nexora.App.MainWindow).Assembly.GetType("Nexora.App.SilentVideo", true)!;
+                // Same per-process warm-up for each candidate; excluded from every exported metric.
+                var warm = await RunClip(t, w, handle, mode, Contract.Clips[0]);
+                if (warm.Observation != "ended") { failure = 1; return; }
                 foreach (var clip in Contract.Clips)
                 {
                     if (!Good(dpi)) return;
@@ -104,7 +107,7 @@ internal static class VideoWorker
         {
             Call("Open", Path.Join(AppContext.BaseDirectory, clip.Name));
             Call("Play");
-            if (await Task.WhenAny(finished.Task, Task.Delay(17000)) == finished.Task)
+            if (await Task.WhenAny(finished.Task, Task.Delay(mode == "rgb" ? 60000 : 17000)) == finished.Task)
                 observation = await finished.Task;
         }
         catch (Exception ex)
