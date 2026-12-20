@@ -134,6 +134,9 @@ internal static class NamedRuntimePilot
 
         internal Process Start(string ticket) => Process.Start(new ProcessStartInfo {
             FileName = PathName, UseShellExecute = false, CreateNoWindow = true,
+            // A detached read-only pipe Host must not retain the launching WPF process's
+            // stdout/stderr handles. Give it its own standard pipes; named mode has no stdio protocol.
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Path.GetDirectoryName(PathName)!, ArgumentList = { "--local-runtime-v13", ticket }
         }) ?? throw new InvalidOperationException("The exact packaged Host could not start.");
     }

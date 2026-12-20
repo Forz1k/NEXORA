@@ -34,7 +34,8 @@ function Invoke-NexoraQaChild {
         [ValidateRange(1024,262144)][int]$MaximumCharacters = 65536,
         [AllowEmptyCollection()][byte[]]$BinaryInput = @(),
         [switch]$BinaryOutput,
-        [switch]$KeepStdinOpen
+        [switch]$KeepStdinOpen,
+        [switch]$CaptureProcessIdentity
     )
     if (![IO.Path]::IsPathRooted($File) -or ![IO.File]::Exists($File)) {
         throw 'A local, fully-qualified QA executable is required.'
@@ -59,9 +60,15 @@ function Invoke-NexoraQaChild {
     $stderr = [Text.StringBuilder]::new()
     $bytes = [IO.MemoryStream]::new()
     $exitCode = $null
+    $ownedPid = $null
+    $createdFileTime = $null
     try {
         $owned = $process.Start()
         if (!$owned) { throw 'Failed to start owned QA process.' }
+        if ($CaptureProcessIdentity) {
+            $ownedPid = $process.Id
+            $createdFileTime = $process.StartTime.ToUniversalTime().ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
         if ($BinaryInput.Length) {
             $process.StandardInput.BaseStream.Write($BinaryInput,0,$BinaryInput.Length)
             $process.StandardInput.BaseStream.Flush()
@@ -114,5 +121,7 @@ function Invoke-NexoraQaChild {
         stdoutBytes = $bytes.ToArray()
         stderr = $stderr.ToString()
         elapsedMilliseconds = $clock.ElapsedMilliseconds
+        processId = $ownedPid
+        processCreatedFileTime = $createdFileTime
     }
 }

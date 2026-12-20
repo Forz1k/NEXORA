@@ -9,6 +9,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'Invoke-NexoraQaChild.ps1')
 if ($env:OS -cne 'Windows_NT') { throw 'Named Runtime WPF lifecycle requires Windows.' }
 function Get-FixtureDigest([string]$Path) {
     $stream=[IO.File]::OpenRead($Path)
@@ -30,31 +31,25 @@ $scratch=Join-Path (Split-Path -LiteralPath $Output) ('NEXORA-WPF-lifecycle-'+[g
 if ((Test-Path -LiteralPath $scratch) -or (Test-Path -LiteralPath $Output)) { throw 'Fixture output already exists.' }
 $null=[IO.Directory]::CreateDirectory($scratch)
 
-function Invoke-WpfPhase([string]$Phase,[string]$Suffix) {
+function Invoke-WpfPhase([string]$Phase,[string[]]$Extra = @()) {
     $out=Join-Path $scratch "$Phase.stdout.txt"
     $err=Join-Path $scratch "$Phase.stderr.txt"
-    $arg='"'+$Application+'" --qa-native-v13-lifecycle '+$Phase+' '+$ticket+$Suffix
-    $p=Start-Process -FilePath $DotNet -ArgumentList $arg -WorkingDirectory (Split-Path -LiteralPath $Application) -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-    try {
-        $id=$p.Id
-        $creation=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture)
-        if (!$p.WaitForExit(30000)) {
-            $p.Kill()
-            $null=$p.WaitForExit(2000)
-            throw "Owned WPF phase $Phase exceeded its deadline."
-        }
-        $ended=[DateTime]::UtcNow.ToString('O')
-        if ($p.ExitCode -ne 0) { throw "Owned WPF phase $Phase returned $($p.ExitCode)." }
-        if ([IO.File]::ReadAllText($err).Trim()) { throw "Owned WPF phase $Phase emitted stderr." }
-        $j=[IO.File]::ReadAllText($out) | ConvertFrom-Json
-        if ($j.schema -cne 'nexora.named-wpf-phase.v13' -or $j.phase -cne $Phase -or
-            $j.wpf_pid -ne $id -or $j.wpf_created_filetime -cne $creation -or $j.host_pid -le 0 -or $j.host_pid -eq $id -or
-            $j.host_created_filetime -cnotmatch '^[1-9][0-9]{1,18}$' -or $j.monotonic_100ns -cnotmatch '^[1-9][0-9]{0,19}$' -or
-            $j.host_working_set_bytes -le 0 -or $j.host_exit_verified -isnot [bool]) {
-            throw "Owned WPF phase $Phase did not prove its process identity/counters."
-        }
-        return [ordered]@{probe=$j; process_exit_code=$p.ExitCode; process_exit_observed_utc=$ended}
-    } finally { $p.Dispose() }
+    $arguments=@($Application,'--qa-native-v13-lifecycle',$Phase,$ticket)+$Extra
+    $p=Invoke-NexoraQaChild -File $DotNet -Arguments $arguments -CaptureProcessIdentity -TimeoutMilliseconds 30000 -MaximumCharacters 4096
+    [IO.File]::WriteAllText($out,$p.stdout,[Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($err,$p.stderr,[Text.Encoding]::UTF8)
+    $ended=[DateTime]::UtcNow.ToString('O')
+    if ($p.status -cne 'EXITED' -or $p.exitCode -ne 0) { throw "Owned WPF phase $Phase failed ($($p.status), $($p.exitCode))." }
+    if ($p.stderr.Trim()) { throw "Owned WPF phase $Phase emitted stderr." }
+    $j=$p.stdout | ConvertFrom-Json
+    if ($j.schema -cne 'nexora.named-wpf-phase.v13' -or $j.phase -cne $Phase -or
+        $j.wpf_pid -ne $p.processId -or $j.wpf_created_filetime -cne $p.processCreatedFileTime -or
+        $j.host_pid -le 0 -or $j.host_pid -eq $p.processId -or
+        $j.host_created_filetime -cnotmatch '^[1-9][0-9]{1,18}$' -or $j.monotonic_100ns -cnotmatch '^[1-9][0-9]{0,19}$' -or
+        $j.host_working_set_bytes -le 0 -or $j.host_exit_verified -isnot [bool]) {
+        throw "Owned WPF phase $Phase did not prove its process identity/counters."
+    }
+    return [ordered]@{probe=$j; process_exit_code=$p.exitCode; process_exit_observed_utc=$ended}
 }
 
 # Open the result with CreateNew before either process. A failure still keeps
@@ -68,7 +63,7 @@ $report=[ordered]@{
     scope='two separate headless WPF startup processes, one authenticated temporary Host; no tray, desktop, persistent production runtime or user profile'
 }
 try {
-    $report.first=Invoke-WpfPhase 'start' ''
+    $report.first=Invoke-WpfPhase -Phase 'start'
     $a=$report.first.probe
     if ($a.host_exit_verified -or [long]$a.host_created_filetime -lt [long]$a.wpf_created_filetime) {
         throw 'Initial WPF phase did not prove a newly started Host.'
@@ -86,7 +81,7 @@ try {
     } finally { $stillRunning.Dispose() }
     # Expire the shared 300 ms telemetry cache before asserting a fresh sample.
     Start-Sleep -Milliseconds 350
-    $report.second=Invoke-WpfPhase 'reconnect' (' '+[string]$a.host_pid+' '+$a.host_created_filetime)
+    $report.second=Invoke-WpfPhase -Phase 'reconnect' -Extra @([string]$a.host_pid, $a.host_created_filetime)
     $b=$report.second.probe
     if ($b.wpf_pid -eq $a.wpf_pid -or [long]$b.wpf_created_filetime -le [long]$a.wpf_created_filetime -or
         $b.host_pid -ne $a.host_pid -or $b.host_created_filetime -cne $a.host_created_filetime -or
