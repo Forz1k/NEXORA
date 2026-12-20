@@ -47,6 +47,7 @@ public partial class MainWindow
 
     private void ResetHardwareCounters()
     {
+        trend.Points.Clear();
         lastSystemSample = null;
         lastHardwareTick = null;
         cpuPressure.Observe(null, false, default);
@@ -76,6 +77,7 @@ public partial class MainWindow
             PressureStatus.Unknown => "",
             _ => ""
         };
+        Plot(cpu);
         var cpuStatus = cpuPressure.Observe(cpu, false, elapsed);
         var ramStatus = memoryPressure.Observe(available, true, elapsed);
         string cpuText = cpu is double load ? $"{load:F1}%{Status(cpuStatus)}" : "нет пары замеров";

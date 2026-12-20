@@ -73,7 +73,8 @@ public partial class MainWindow
             if (result.ProbeUnavailable) summary += " Проверка прервалась из-за локальной ошибки.";
             else if (result.EchoWithoutReplyPercent is double rate) summary += $" Без ICMP-ответа: {rate:F1}%. Это не потери в игре.";
             if (idle is not null && NetworkDiagnostics.Compare(idle, result) is { } comparison)
-                summary += $"\nПод указанной нагрузкой изменение медианы RTT: {Ms(comparison.MedianDeltaMs)}. Маршрут не проверялся.";
+                summary += $"\nΔ RTT {Ms(comparison.MedianDeltaMs)} · P95 {Ms(comparison.P95DeltaMs)}" +
+                    $"\nΔ джиттера {Ms(comparison.MeanAdjacentRttChangeDeltaMs)} · без ответа {comparison.EchoWithoutReplyDeltaPoints:+0.0;-0.0;0} п.п. Это сравнение ICMP, причина не установлена.";
             else if (condition is ReportedNetworkCondition.Download or ReportedNetworkCondition.Upload or ReportedNetworkCondition.MixedLoad)
                 summary += "\nДля сравнения сначала измерь тот же адрес без нагрузки, затем повтори под нагрузкой в течение 10 минут.";
             NetworkResult.Text = summary;

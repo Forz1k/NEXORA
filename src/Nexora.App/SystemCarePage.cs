@@ -9,6 +9,23 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
+    private readonly System.Windows.Controls.ComboBox careCategory = new()
+    {
+        ItemsSource = new[] { "NEXORA   ·   MP4 старше 7 дней   /   низкий риск",
+            "npm   ·   журналы старше 30 дней   /   потеря диагностики" },
+        SelectedIndex = 0, Margin = new Thickness(0,0,0,12)
+    };
+
+    private void InitializeCareCategories()
+    {
+        var panel = (System.Windows.Controls.StackPanel)CacheAnalysis.Parent;
+        ((System.Windows.Controls.TextBlock)panel.Children[0]).Text = "Smart Clean";
+        ((System.Windows.Controls.TextBlock)panel.Children[1]).Text = "Выбери категорию. Для npm проверяется только LocalAppData / npm-cache / _logs.";
+        panel.Children.Insert(2, careCategory);
+        careCategory.SelectionChanged += (_, _) => DiscardCacheCarePlan();
+        ((System.Windows.Controls.TextBlock)PermitCache.Content).Text = "Разрешаю удалить выбранную категорию по этому плану с учётом исключений";
+    }
+
     private bool cacheCareBusy;
     private PreviewCleanup.PreparedPlan? cachePlan;
     private CancellationTokenSource? cacheCareOperation;
@@ -20,6 +37,7 @@ public partial class MainWindow
     private void SetCacheCareBusy(bool busy)
     {
         cacheCareBusy = busy;
+        careCategory.IsEnabled = !busy && !gaming && !safeMode;
         PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
         CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
         CachePlanItems.IsEnabled = !busy;
@@ -110,7 +128,7 @@ public partial class MainWindow
         CareReport.Text = TranslateStudio("Собираем план. Файлы не изменяются…");
         try
         {
-            var cleaner = new PreviewCleanup(store.DirectoryPath);
+            var cleaner = careCategory.SelectedIndex == 1 ? PreviewCleanup.NpmLogs() : new PreviewCleanup(store.DirectoryPath);
             var result = await Task.Run(() => cleaner.Prepare(cancel.Token));
             cancel.Token.ThrowIfCancellationRequested();
             cachePlan = result;
@@ -146,7 +164,8 @@ public partial class MainWindow
                 {
                     "windows-user-temp" => "Локальная временная папка",
                     "directx-user-shader-cache" => "Кэш шейдеров DirectX",
-                    _ => "Кэш NVIDIA DXCache"
+                    "nvidia-user-dx-cache" => "Кэш NVIDIA DXCache",
+                    _ => entry.Id.Replace('-', ' ')
                 };
                 return entry.State switch
                 {

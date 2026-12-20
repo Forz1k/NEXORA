@@ -2,6 +2,49 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("npm receipts reject changed bytes, fresh logs, substitutes and replay", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateDirectory(Path.Combine(dir, "npm-cache", "_logs")).FullName;
+        string Create(int number, int age, string prefix)
+        {
+            string file = Path.Combine(root, $"2020-01-01T10_00_0{number}_000Z-debug-0.log");
+            File.WriteAllText(file, prefix + new string('a', 100));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-age));
+            return file;
+        }
+        var original = Create(1, 45, "0 verbose cli ");
+        var changed = Create(2, 45, "0 verbose cli ");
+        var fresh = Create(3, 1, "0 verbose cli ");
+        var other = Create(4, 45, "wrong ");
+        var plan = new PreviewCleanup(dir, true).Prepare(default);
+        Check(plan.Count == 2, "npm scope");
+        var stamp = File.GetLastWriteTimeUtc(changed);
+        File.WriteAllText(changed, "0 verbose cli " + new string('b', 100));
+        File.SetLastWriteTimeUtc(changed, stamp);
+        Check(plan.Apply(default).Removed == 1 && !File.Exists(original) &&
+            File.Exists(changed) && File.Exists(fresh) && File.Exists(other), "receipt mismatch");
+        Throws<InvalidOperationException>(() => plan.Apply(default));
+    }),
+    ("Adaptive cadence survives overlaps and cold recovery", dir =>
+    {
+        var cadence = new SamplingCadence();
+        var engine = new GameRecoveryEngine(dir, cadence);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        for (int i = 0; i < 30; i++)
+        {
+            engine.Begin(a, [new("interval","6")]);
+            engine.Begin(b, [new("interval","6")]);
+            engine.End(a);
+            Check(cadence.Seconds == 6, "early restore");
+            engine.End(b);
+            Check(cadence.Seconds == 2, "missed restore");
+        }
+        engine.Begin(a, [new("interval","6")]);
+        var restarted = new GameRecoveryEngine(dir, new SamplingCadence());
+        Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
+    }),
     ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
     ("Performance Center normalizes own-process CPU by available logical processors", _ =>
     {
@@ -567,9 +610,9 @@ var tests = new (string Name, Action<string> Run)[]
         }
         var deep = CleanupAudit.Scan(dir, CleanupAuditMode.Deep, default);
         var gaming = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
-        Check(deep.Select(x => x.LogicalBytes).SequenceEqual([93L]) &&
+        Check(deep.Length == 12 && deep[0].LogicalBytes == 93 && deep.Skip(1).All(x => x.State == CleanupAuditState.Missing) &&
               gaming.Select(x => x.LogicalBytes).SequenceEqual([293L, 593L]), "wrong category or included downloads");
-        Check(CleanupAudit.RuleIds.Distinct().Count() == 3, "duplicate rule ID");
+        Check(CleanupAudit.RuleIds.Distinct().Count() == 14, "duplicate rule ID");
         Check(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count() == 4, "audit changed files");
         Throws<OperationCanceledException>(() => CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, new CancellationToken(true)));
         Throws<InvalidDataException>(() => CleanupAudit.Scan("relative", CleanupAuditMode.Deep, default));

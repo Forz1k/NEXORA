@@ -6,10 +6,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Nexora.Core;
 
-// Only our v2 cache names are eligible. Older copies lack a content receipt.
-public sealed class PreviewCleanup(string profile)
+public sealed class PreviewCleanup
 {
-    internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume, DirectoryIdentity Root);
+    internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume, DirectoryIdentity Root, string? Receipt = null);
     internal readonly record struct DirectoryIdentity(uint Volume, ulong Id);
     public sealed record PreviewItem(string Id, long LogicalBytes);
     public sealed record Result(int Removed, int Skipped, long LogicalBytes, bool Cancelled = false);
@@ -45,7 +44,34 @@ public sealed class PreviewCleanup(string profile)
             return owner.Execute(selected, token, reportCancellation: true);
         }
     }
-    private readonly string root = Path.Combine(Path.GetFullPath(profile), "mp4-preview-cache");
+    private readonly string root;
+    private readonly bool npm;
+    public PreviewCleanup(string profile) : this(profile, false) { }
+    internal PreviewCleanup(string profile, bool npm)
+    {
+        if (!Path.IsPathFullyQualified(profile) && npm) throw new InvalidDataException();
+        this.npm = npm;
+        root = Path.Combine(Path.GetFullPath(profile), npm ? @"npm-cache\_logs" : "mp4-preview-cache");
+    }
+
+    public static PreviewCleanup NpmLogs() =>
+        new(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), true);
+
+    private bool Eligible(string name) => !npm ? ValidName(name) :
+        name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
+        DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var stamp) &&
+        stamp < DateTime.UtcNow.AddDays(-30);
+
+    private static string? LogReceipt(Stream input, CancellationToken token)
+    {
+        if (input.Length > 2097152) return null;
+        Span<byte> header = stackalloc byte[14];
+        input.ReadExactly(header);
+        if (!header.SequenceEqual("0 verbose cli "u8)) return null;
+        input.Position = 0;
+        return Digest(input, token);
+    }
 
     private static bool ValidName(string name) =>
         name.Length == 109 && name.StartsWith("preview-", StringComparison.Ordinal) &&
@@ -77,11 +103,18 @@ public sealed class PreviewCleanup(string profile)
             if (scanned == 512) return (candidates.ToArray(), scanned, true);
             scanned++;
             string name = Path.GetFileName(path);
-            if (!ValidName(name)) continue;
+            if (!Eligible(name)) continue;
             try
             {
                 using var handle = Open(name, false);
-                if (Inspect(handle, name, scope.Identity) is { } item) candidates.Add(item);
+                if (Inspect(handle, name, scope.Identity) is not { } item) continue;
+                if (npm)
+                {
+                    using var stream = new FileStream(handle, FileAccess.Read);
+                    if (LogReceipt(stream, token) is not string hash) continue;
+                    item = item with { Receipt = hash };
+                }
+                candidates.Add(item);
             }
             catch (Exception ex) when (Unavailable(ex)) { }
         }
@@ -93,7 +126,7 @@ public sealed class PreviewCleanup(string profile)
 
     private SafeFileHandle Open(string name, bool remove)
     {
-        if (!ValidName(name)) throw new InvalidDataException();
+        if (!Eligible(name)) throw new InvalidDataException();
         var path = Path.Combine(root, name);
         WallpaperLibrary.RequireLocal(path);
         // OPEN_EXISTING, no sharing, FILE_FLAG_OPEN_REPARSE_POINT, optional DELETE access.
@@ -155,7 +188,7 @@ public sealed class PreviewCleanup(string profile)
             (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
             info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes) return null;
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
-        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(-7).ToFileTimeUtc()) return null;
+        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(npm ? -30 : -7).ToFileTimeUtc()) return null;
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
     }
 
@@ -172,14 +205,14 @@ public sealed class PreviewCleanup(string profile)
                 using var scope = PinDirectories();
                 if (scope.Identity != item.Root) { skipped++; continue; }
                 using var handle = Open(item.Name, true);
-                if (Inspect(handle, item.Name, scope.Identity) != item) { skipped++; continue; }
+                if (Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null })) { skipped++; continue; }
                 using var input = new FileStream(handle, FileAccess.Read);
-                Mp4PreviewProbe.Inspect(input);
-                var digest = Digest(input, token);
+                if (!npm) Mp4PreviewProbe.Inspect(input);
+                var digest = npm ? LogReceipt(input, token) : Digest(input, token);
                 if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
-                if (digest != item.Name[41..105] || Inspect(handle, item.Name, scope.Identity) != item ||
+                if (digest == null || digest != (npm ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
                     !SetFileInformationByHandle(handle, 4, ref delete, sizeof(int))) { skipped++; continue; }
                 removed++;
                 bytes += item.Size;

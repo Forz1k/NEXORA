@@ -86,6 +86,11 @@ public partial class MainWindow
     private async Task<WallpaperStart> StartWallpaperVideo(ImportedVideo video, StudioItem? item, string display,
         Stretch fit, double speed, WallpaperPlaylistRun? playlist = null)
     {
+        if (!DecoderBudgetAvailable())
+        {
+            if (display == ScreenName) BackgroundStatus.Text = "Лимит дескрипторов NEXORA. Перезапусти приложение перед открытием видео.";
+            return WallpaperStart.Interrupted;
+        }
         if (!CanStartWallpaperOn(display)) return WallpaperStart.Interrupted;
         var expectedLayer = FindWallpaperLayer(display);
         if (!CheckWallpaperLayerBeforeDecode(display, expectedLayer.Parent)) return WallpaperStart.Interrupted;
@@ -129,7 +134,7 @@ public partial class MainWindow
             var media = session.Movie = new MediaElement
             {
                 LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
-                IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
+                Focusable = false, IsHitTestVisible = false, IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
             };
             host.RootVisual = media;
             bool opened = false;
@@ -213,7 +218,7 @@ public partial class MainWindow
         {
             ParentWindow = layer.Parent, PositionX = rect.Left, PositionY = rect.Top,
             WindowStyle = 0x40000000, ExtendedWindowStyle = 0x08000020,
-            AcquireHwndFocusInMenuMode = false
+            RestoreFocusMode = System.Windows.Input.RestoreFocusMode.None, AcquireHwndFocusInMenuMode = false
         });
     }
 

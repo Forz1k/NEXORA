@@ -9,7 +9,18 @@ public sealed record CleanupAuditEntry(string Id, CleanupAuditState State, long 
 public static class CleanupAudit
 {
     internal sealed record Rule(string Id, string[] RelativePath);
-    private static readonly Rule[] DeepRules = [new("windows-user-temp", ["Temp"])];
+    private static readonly Rule[] DeepRules = [new("windows-user-temp", ["Temp"]),
+        new("windows-wer-archive", ["Microsoft", "Windows", "WER", "ReportArchive"]),
+        new("crash-dumps", ["CrashDumps"]),
+        new("chrome-cache", ["Google", "Chrome", "User Data", "Default", "Cache", "Cache_Data"]),
+        new("edge-cache", ["Microsoft", "Edge", "User Data", "Default", "Cache", "Cache_Data"]),
+        new("brave-cache", ["BraveSoftware", "Brave-Browser", "User Data", "Default", "Cache", "Cache_Data"]),
+        new("yandex-cache", ["Yandex", "YandexBrowser", "User Data", "Default", "Cache", "Cache_Data"]),
+        new("opera-cache", ["Opera Software", "Opera Stable", "Cache", "Cache_Data"]),
+        new("opera-gx-cache", ["Opera Software", "Opera GX Stable", "Cache", "Cache_Data"]),
+        new("epic-logs", ["EpicGamesLauncher", "Saved", "Logs"]),
+        new("pip-http", ["pip", "Cache", "http-v2"]),
+        new("nuget-http", ["NuGet", "v3-cache"])];
     private static readonly Rule[] GamingRules = [new("directx-user-shader-cache", ["D3DSCache"]),
         new("nvidia-user-dx-cache", ["NVIDIA", "DXCache"])];
     internal static IReadOnlyList<string> RuleIds => DeepRules.Concat(GamingRules).Select(x => x.Id).ToArray();

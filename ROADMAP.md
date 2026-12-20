@@ -51,8 +51,13 @@ Independent display sessions now have automated checks for isolation and Studio 
 
 Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
 
+
 ## Advanced Cleanup & Adaptive Game Mode
 
 - [Cleanup evidence and compatibility](docs/advanced-optimization/CLEANUP_RESEARCH.md): immutable scoped plans and read-only third-party categories. More deletion rules require independent evidence, a Windows safety gate, and explicit consent.
 - [Benchmark method](PERFORMANCE_BENCHMARK_REPORT.md): repeated paired PresentMon analysis. Runtime performance, independent game measurement, real network quality and restore across supported OS are distinct gates.
 - [Physical Windows acceptance](docs/advanced-optimization/PC_ACCEPTANCE.md): no live thresholds or third-party state changes from repository CI.
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+
+V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.

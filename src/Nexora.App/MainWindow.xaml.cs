@@ -76,6 +76,8 @@ public partial class MainWindow : Window
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
+        InitializeCareCategories();
+        InitializeAdaptive();
         InitializePerformanceCenter();
         InitializeNetworkDiagnostics();
         if (safeMode)

@@ -86,6 +86,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
+        if (monitor.IsChecked == true) SyncSampling();
         UpdatePerformanceSampling();
         UpdateNetworkControls();
         if (gaming)
