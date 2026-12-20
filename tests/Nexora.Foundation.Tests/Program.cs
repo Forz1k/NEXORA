@@ -59,6 +59,19 @@ var tests = new (string Name, Action<string> Run)[]
             RecycleBinOutcome.PartialOrChanged, "cancel after partial change");
         Check(Run(0, null).Outcome == RecycleBinOutcome.Unverified, "no refetch is not success");
     }),
+    ("Desktop widget recovery is bounded and needs a missing host with an explicitly applied layout", _ =>
+    {
+        int[] expected = [500, 1000, 2000, 4000, 8000, 15000];
+        for (int i = 0; i < expected.Length; i++)
+            Check(DesktopWidgetRecovery.NextDelay(i) == TimeSpan.FromMilliseconds(expected[i]), "unexpected retry backoff");
+        Check(DesktopWidgetRecovery.NextDelay(-1) is null && DesktopWidgetRecovery.NextDelay(6) is null &&
+            DesktopWidgetRecovery.NextDelay(int.MaxValue) is null, "retry budget did not stop");
+        Check(DesktopWidgetRecovery.MayRetry(true, false, true, false), "missing eligible host did not recover");
+        Check(!DesktopWidgetRecovery.MayRetry(false, false, true, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, true, true, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, false, false, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, false, true, true), "quiet mode or a superseded request retried");
+    }),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>
     {
         using var continueRead = new ManualResetEventSlim(false);
@@ -1146,6 +1159,28 @@ var tests = new (string Name, Action<string> Run)[]
             last = key;
         }
         Check(!bag.Contains(initial) && shuffled.Next(last, new HashSet<string>(), false).First() != last, "shuffle repeated the current item");
+    }),
+    ("Gaming parks an owned playlist clock and never consumes suspended time", _ =>
+    {
+        var clock = new WallpaperPlaylistClock(10);
+        clock.Reset(1000,false);
+        Check(!clock.Advance(4000,false),"partial active interval");
+        clock.RebaseSuspension(4200,true);
+        clock.RebaseSuspension(700000,false);
+        Check(!clock.Advance(706999,false) && clock.Advance(707000,false),"gaming time incorrectly replaced remaining dwell");
+        Check(!clock.Advance(1400000,false),"catch-up rotated the consumed clock a second time");
+
+        clock.ParkTransition(1500000,true);
+        clock.RebaseSuspension(1600000,false);
+        Check(!clock.Advance(1609999,false) && clock.Advance(1610000,false),
+            "an interrupted preparation left its consumed due event permanently disarmed");
+
+        clock.Reset(1000,true);
+        clock.RebaseSuspension(6000,true);
+        clock.RebaseSuspension(700000,true);
+        Check(!clock.Advance(900000,true),"exit removed a surviving manual hold");
+        clock.RebaseSuspension(900000,false);
+        Check(!clock.Advance(909999,false) && clock.Advance(910000,false),"manual pause time advanced the playlist");
     }),
     ("Wallpaper playlist intervals pause without catch-up after lock or fullscreen", _ =>
     {
