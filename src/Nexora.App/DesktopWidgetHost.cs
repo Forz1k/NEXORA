@@ -27,7 +27,10 @@ internal sealed class DesktopWidgetHost : IDisposable
     private Rectangle[] rectangles;
     private readonly Action retired;
     private readonly Func<IntPtr, HostVisibility> observeHost;
-    private readonly Func<IntPtr, DesktopWidgetPlacement[], Rectangle[]?> readBounds;
+    private readonly Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?> readBounds;
+    private readonly DesktopWidgetGeometryCadence geometry = new();
+    private readonly Func<long> monotonicMilliseconds;
+    private readonly bool needsClock, needsCpu, needsMemory;
     private readonly uint parentThread, parentProcess;
     private bool disposed;
 
@@ -36,18 +39,25 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired,
         Func<IntPtr, HostVisibility> observeHost,
-        Func<IntPtr, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null)
+        Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null,
+        Func<long>? clock = null)
     {
         this.parent = parent;
         this.placements = placements;
         this.retired = retired;
         this.observeHost = observeHost;
         readBounds = boundsProvider ?? ReadBounds;
+        monotonicMilliseconds = clock ?? (() => Environment.TickCount64);
+        needsClock = placements.Any(x => x.Kind is "clock" or "calendar");
+        needsCpu = placements.Any(x => x.Kind is "cpu" or "summary");
+        needsMemory = placements.Any(x => x.Kind is "ram" or "summary");
         if (parent == IntPtr.Zero ||
             (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
-            observeHost(parent) != HostVisibility.Visible || readBounds(parent, placements) is not { } initial || initial.Length != placements.Length)
+            observeHost(parent) != HostVisibility.Visible || ReadStamp(parent) is not { } stamp ||
+            readBounds(stamp, placements) is not { } initial || initial.Length != placements.Length)
             throw new InvalidOperationException("Desktop icon view or selected display unavailable.");
         rectangles = initial;
+        geometry.Record(stamp, monotonicMilliseconds());
         try
         {
             for (int i = 0; i < placements.Length; i++)
@@ -99,16 +109,18 @@ internal sealed class DesktopWidgetHost : IDisposable
         DesktopWidgetPlacement[] layout = [new("clock", display, 0, 0), new("calendar", display, 100, 100), new("summary", display, 50, 50, 80), new("network", display, 100, 0)];
         IntPtr[] handles;
         var hostState = HostVisibility.Visible;
-        int retirements = 0;
+        int retirements = 0, boundsReads = 0;
+        long tick = 1000;
         bool geometryAdjusted = false;
-        Rectangle[]? TestBounds(IntPtr parent, DesktopWidgetPlacement[] placements)
+        Rectangle[]? TestBounds(DesktopWidgetGeometryStamp stamp, DesktopWidgetPlacement[] placements)
         {
-            var bounds = ReadBounds(parent, placements);
+            boundsReads++;
+            var bounds = ReadBounds(stamp, placements);
             if (geometryAdjusted && bounds is { Length: > 0 })
                 bounds[0].Offset(1, 0); // Assigned to a fixed-size owned window, not the desktop.
             return bounds;
         }
-        using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState, TestBounds))
+        using (var widgets = new DesktopWidgetHost(owner, layout, () => retirements++, _ => hostState, TestBounds, () => tick))
         {
             handles = widgets.sources.Select(source => source.Handle).ToArray();
             if (handles.Length != layout.Length || handles.Distinct().Count() != layout.Length)
@@ -132,6 +144,11 @@ internal sealed class DesktopWidgetHost : IDisposable
             if (network.Value.Text != "↓ —" || string.IsNullOrEmpty(network.Detail.Text))
                 throw new InvalidOperationException("An unsampled network card must show unavailable, not zero.");
 
+            tick += 1000;
+            widgets.CheckAndRefresh(null, EventArgs.Empty);
+            if (boundsReads != 1)
+                throw new InvalidOperationException("A stable parent repeated the full screen lookup before its deadline.");
+
             // Only hide our own test parent. Windows handles inherited visibility;
             // the app must neither destroy nor re-show either child during that interval.
             try
@@ -140,7 +157,8 @@ internal sealed class DesktopWidgetHost : IDisposable
                     throw new InvalidOperationException("Widget QA could not hide its own parent.");
                 hostState = DecideHostVisibility(owner, IntPtr.Zero, true, false);
                 widgets.CheckAndRefresh(null, EventArgs.Empty);
-                if (hostState != HostVisibility.Hidden || handles.Any(h => !IsWindow(h) || IsWindowVisible(h)) || retirements != 0)
+                if (hostState != HostVisibility.Hidden || handles.Any(h => !IsWindow(h) || IsWindowVisible(h)) ||
+                    retirements != 0 || boundsReads != 1)
                     throw new InvalidOperationException("Temporarily hidden widgets were retired or became visible.");
             }
             finally
@@ -150,16 +168,22 @@ internal sealed class DesktopWidgetHost : IDisposable
             }
             hostState = DecideHostVisibility(owner, owner, true, false);
             widgets.CheckAndRefresh(null, EventArgs.Empty);
-            if (hostState != HostVisibility.Visible || handles.Any(h => !IsWindowVisible(h)) || retirements != 0)
-                throw new InvalidOperationException("Widget children did not follow their original visible parent.");
+            if (hostState != HostVisibility.Visible || handles.Any(h => !IsWindowVisible(h)) || retirements != 0 || boundsReads != 2)
+                throw new InvalidOperationException("Widget children did not revalidate their original visible parent.");
             geometryAdjusted = true;
+            widgets.RequestGeometryRefresh();
             int shiftedFrom = widgets.rectangles[0].X;
             widgets.CheckAndRefresh(null, EventArgs.Empty);
             var shifted = new Point32();
             if (retirements != 0 || !handles.SequenceEqual(widgets.sources.Select(source => source.Handle)) ||
                 !ClientToScreen(handles[0], ref shifted) || shifted.X - origin.X != shiftedFrom + 1 ||
-                widgets.rectangles[0].X != shiftedFrom + 1 || handles.Any(h => !IsWindowVisible(h)))
+                widgets.rectangles[0].X != shiftedFrom + 1 || handles.Any(h => !IsWindowVisible(h)) || boundsReads != 3)
                 throw new InvalidOperationException("A verified widget geometry change replaced its window or did not move it.");
+
+            tick += DesktopWidgetGeometryCadence.WorkAreaConfirmationMs;
+            widgets.CheckAndRefresh(null, EventArgs.Empty);
+            if (boundsReads != 4 || retirements != 0)
+                throw new InvalidOperationException("A stable work area was not independently reconfirmed by its deadline.");
 
             if (DecideHostVisibility(owner, IntPtr.Zero, true, true) != HostVisibility.Invalid ||
                 DecideHostVisibility(owner, owner, false, false) != HostVisibility.Invalid)
@@ -249,13 +273,17 @@ internal sealed class DesktopWidgetHost : IDisposable
     }
 
 
+    private static void SetLabel(TextBlock label, string next)
+    {
+        if (!string.Equals(label.Text, next, StringComparison.Ordinal)) label.Text = next;
+    }
+
     private void RefreshLabels()
     {
-        var now = DateTime.Now;
-        var (time, date) = WidgetClockLabel.Format(now);
-        double? usage = labels.Any(x => x.Kind is "cpu" or "summary")
-            ? cpu.Observe(ReadOnlySystemCounters.Cpu()) : null;
-        var memory = labels.Any(x => x.Kind is "ram" or "summary") ? ReadOnlySystemCounters.Memory() : null;
+        var now = needsClock ? DateTime.Now : default;
+        var (time, date) = needsClock ? WidgetClockLabel.Format(now) : ("", "");
+        double? usage = needsCpu ? cpu.Observe(ReadOnlySystemCounters.Cpu()) : null;
+        var memory = needsMemory ? ReadOnlySystemCounters.Memory() : null;
         foreach (var (value, detail, kind) in labels)
         {
             if (kind == "network")
@@ -266,44 +294,47 @@ internal sealed class DesktopWidgetHost : IDisposable
             }
             if (kind == "cpu")
             {
-                value.Text = usage.HasValue ? $"{usage:F0} %" : "—";
-                detail.Text = "Загрузка CPU";
+                SetLabel(value, usage.HasValue ? $"{usage:F0} %" : "—");
+                SetLabel(detail, "Загрузка CPU");
                 continue;
             }
             if (kind == "summary")
             {
-                value.Text = usage.HasValue ? $"CPU  {usage:F0} %" : "CPU  —";
-                detail.Text = memory is {} both ? $"RAM  {(both.Total-both.Available)/1073741824d:F1} / {both.Total/1073741824d:F1} ГиБ" : "RAM  —";
+                SetLabel(value, usage.HasValue ? $"CPU  {usage:F0} %" : "CPU  —");
+                SetLabel(detail, memory is {} both ? $"RAM  {(both.Total-both.Available)/1073741824d:F1} / {both.Total/1073741824d:F1} ГиБ" : "RAM  —");
                 continue;
             }
             if (kind == "ram")
             {
-                value.Text = memory is {} m ? $"{(m.Total-m.Available)/1073741824d:F1} ГиБ" : "—";
-                detail.Text = memory is {} total ? $"Из {total.Total/1073741824d:F1} ГиБ" : "Нет данных";
+                SetLabel(value, memory is {} m ? $"{(m.Total-m.Available)/1073741824d:F1} ГиБ" : "—");
+                SetLabel(detail, memory is {} total ? $"Из {total.Total/1073741824d:F1} ГиБ" : "Нет данных");
                 continue;
             }
             if (kind == "uptime")
             {
                 var up = TimeSpan.FromMilliseconds(Environment.TickCount64);
-                value.Text = $"{up.Hours:00}:{up.Minutes:00}";
-                detail.Text = $"Полных суток · {up.Days}";
+                SetLabel(value, $"{up.Hours:00}:{up.Minutes:00}");
+                SetLabel(detail, $"Полных суток · {up.Days}");
                 continue;
             }
             if (kind == "disk")
             {
                 if (Environment.TickCount64 >= nextDiskSample)
                 {
-                    value.Text = MainWindow.ReadSystemDiskLabel();
-                    detail.Text = "Свободно / всего";
+                    SetLabel(value, MainWindow.ReadSystemDiskLabel());
+                    SetLabel(detail, "Свободно / всего");
                     nextDiskSample = Environment.TickCount64 + 30000;
                 }
                 continue;
             }
             var next = kind == "clock" ? time : now.ToString("dd.MM.yyyy");
-            if (value.Text != next) value.Text = next;
-            if (detail.Text != date) detail.Text = date;
+            SetLabel(value, next);
+            SetLabel(detail, date);
         }
     }
+
+    // Called on the Studio dispatcher by display-change notifications and explicit refresh.
+    internal void RequestGeometryRefresh() => geometry.Invalidate();
 
     private void CheckAndRefresh(object? sender, EventArgs e)
     {
@@ -315,6 +346,7 @@ internal sealed class DesktopWidgetHost : IDisposable
             if (state == HostVisibility.Invalid)
                 throw new InvalidOperationException("Desktop host changed.");
             foreach (var source in sources) VerifyChild(source);
+            if (state != HostVisibility.Visible) geometry.Invalidate();
             if (state == HostVisibility.Hidden)
             {
                 // In-flight work is read-only and completes on its worker, but cannot update hidden cards.
@@ -330,22 +362,12 @@ internal sealed class DesktopWidgetHost : IDisposable
                 return;
             }
             networkHidden = false;
-            if (readBounds(parent, placements) is not { } current || current.Length != sources.Count)
-                throw new InvalidOperationException("Desktop geometry is unavailable.");
-            if (!rectangles.SequenceEqual(current))
+            if (ReadStamp(parent) is not { } stamp)
+                throw new InvalidOperationException("Desktop parent geometry is unavailable.");
+            if (geometry.NeedsWorkArea(stamp, monotonicMilliseconds()))
             {
-                // Move only verified windows owned by NEXORA. Never mutate the parent or activate a child.
-                for (int i = 0; i < current.Length; i++)
-                {
-                    if (current[i] == rectangles[i]) continue;
-                    RequireSameParent();
-                    VerifyChild(sources[i]);
-                    var rect = current[i];
-                    if (!SetWindowPos(sources[i].Handle, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x0214))
-                        throw new InvalidOperationException("Owned widget geometry update failed.");
-                    VerifyChild(sources[i]);
-                }
-                rectangles = current;
+                ReconcileWorkArea(stamp);
+                geometry.Record(stamp, monotonicMilliseconds());
             }
             RefreshLabels();
         }
@@ -356,33 +378,53 @@ internal sealed class DesktopWidgetHost : IDisposable
         }
     }
 
-    private static Rectangle[]? ReadBounds(IntPtr host, DesktopWidgetPlacement[] placements) =>
-        TryBounds(host, placements, out var result) ? result : null;
-
-    private static bool TryBounds(IntPtr host, DesktopWidgetPlacement[] placements, out Rectangle[] result)
+    private void ReconcileWorkArea(DesktopWidgetGeometryStamp stamp)
     {
-        result = [];
+        if (readBounds(stamp, placements) is not { } current || current.Length != sources.Count)
+            throw new InvalidOperationException("Desktop work area is unavailable.");
+        if (rectangles.SequenceEqual(current)) return;
+
+        // Move only verified windows owned by NEXORA. Never mutate the parent or activate a child.
+        for (int i = 0; i < current.Length; i++)
+        {
+            if (current[i] == rectangles[i]) continue;
+            RequireSameParent();
+            VerifyChild(sources[i]);
+            var rect = current[i];
+            if (!SetWindowPos(sources[i].Handle, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, 0x0214))
+                throw new InvalidOperationException("Owned widget geometry update failed.");
+            VerifyChild(sources[i]);
+        }
+        rectangles = current;
+    }
+
+    private static DesktopWidgetGeometryStamp? ReadStamp(IntPtr host)
+    {
         var origin = new Point32();
-        if (!GetClientRect(host, out var client) || !ClientToScreen(host, ref origin)) return false;
+        if (!GetClientRect(host, out var client) || !ClientToScreen(host, ref origin) ||
+            client.Right <= 0 || client.Bottom <= 0) return null;
         uint dpi = GetDpiForWindow(host);
-        if (dpi == 0) return false;
-        var hostRect = new Rectangle(origin.X, origin.Y, client.Right, client.Bottom);
+        return dpi == 0 ? null : new(origin.X, origin.Y, client.Right, client.Bottom, dpi);
+    }
+
+    private static Rectangle[]? ReadBounds(DesktopWidgetGeometryStamp stamp, DesktopWidgetPlacement[] placements)
+    {
+        var hostRect = new Rectangle(stamp.X, stamp.Y, stamp.Width, stamp.Height);
         var screens = Forms.Screen.AllScreens;
         var placed = new List<Rectangle>();
         foreach (var widget in placements)
         {
-            double scale = dpi / 96d * widget.Scale / 100d;
+            double scale = stamp.Dpi / 96d * widget.Scale / 100d;
             int w = (int)Math.Ceiling(210 * scale), h = (int)Math.Ceiling(98 * scale);
             var monitor = screens.FirstOrDefault(x => x.DeviceName == widget.Display);
-            if (monitor is null) return false;
+            if (monitor is null) return null;
             var work = Rectangle.Intersect(monitor.WorkingArea, hostRect);
-            if (work.Width < w || work.Height < h) return false;
-            int x = work.Left - origin.X + (int)((work.Width - w) * widget.X / 100d);
-            int y = work.Top - origin.Y + (int)((work.Height - h) * widget.Y / 100d);
+            if (work.Width < w || work.Height < h) return null;
+            int x = work.Left - stamp.X + (int)((work.Width - w) * widget.X / 100d);
+            int y = work.Top - stamp.Y + (int)((work.Height - h) * widget.Y / 100d);
             placed.Add(new Rectangle(x, y, w, h));
         }
-        result = [.. placed];
-        return true;
+        return [.. placed];
     }
 
     private enum HostVisibility { Invalid, Hidden, Visible }

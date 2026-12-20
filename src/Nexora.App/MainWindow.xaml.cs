@@ -153,6 +153,7 @@ public partial class MainWindow : Window
         {
             FitToWorkArea(center: false);
             RefreshMonitors();
+            (desktopWidgets as DesktopWidgetHost)?.RequestGeometryRefresh();
             ScheduleRecovery();
             if (WallpaperPage.IsVisible) RefreshWallpaperTargets();
             RefreshDock();
@@ -296,6 +297,7 @@ public partial class MainWindow : Window
     private void RefreshDisplays(object sender, RoutedEventArgs e)
     {
         RefreshMonitors();
+        (desktopWidgets as DesktopWidgetHost)?.RequestGeometryRefresh();
         ScheduleRecovery();
     }
     private void RefreshDiagnostics(object sender, RoutedEventArgs e) => RefreshPerformanceCounters();

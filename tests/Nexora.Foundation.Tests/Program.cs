@@ -2,6 +2,21 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Desktop geometry skips unchanged work-area reads while preserving an independent deadline", _ =>
+    {
+        DesktopWidgetGeometryStamp stamp = new(-900, 0, 900, 600, 96);
+        var cadence = new DesktopWidgetGeometryCadence();
+        Check(cadence.NeedsWorkArea(stamp, 1000), "initial work area was assumed");
+        cadence.Record(stamp, 1000);
+        Check(!cadence.NeedsWorkArea(stamp, 1001) && !cadence.NeedsWorkArea(stamp, 5999) &&
+            cadence.NeedsWorkArea(stamp, 6000), "work-area confirmation did not have a bounded deadline");
+        Check(cadence.NeedsWorkArea(stamp with { X = 0 }, 1001) &&
+            cadence.NeedsWorkArea(stamp with { Width = 899 }, 1001) &&
+            cadence.NeedsWorkArea(stamp with { Dpi = 144 }, 1001) &&
+            cadence.NeedsWorkArea(stamp, 999), "changed geometry or a backwards clock was cached");
+        cadence.Invalidate();
+        Check(cadence.NeedsWorkArea(stamp, 1001), "explicit display/visibility invalidation was ignored");
+    }),
     ("Desktop widget recovery is bounded and needs a missing host with an explicitly applied layout", _ =>
     {
         int[] expected = [500, 1000, 2000, 4000, 8000, 15000];
