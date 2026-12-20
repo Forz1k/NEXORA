@@ -128,6 +128,7 @@ public partial class MainWindow
             var host = CreateLayer(session, layer);
             var media = session.Movie = new SilentVideo
             {
+                Accelerated = UseGpuVideo.IsChecked == true, FrameLimit = LimitVideo.IsChecked == true ? 30 : 0,
                 Focusable = false, IsHitTestVisible = false, Stretch = fit, SpeedRatio = speed
             };
             host.RootVisual = media;
@@ -151,7 +152,7 @@ public partial class MainWindow
                 opened = true;
                 session.Key = Path.GetFileName(Path.GetDirectoryName(video.Path));
                 SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
-                SetWallpaperStatus(display, session, session.Paused ? "Видео на паузе." : "Видео на рабочем столе · без звука.");
+                SetWallpaperStatus(display, session, session.Paused ? "Видео на паузе." : media.UsingGpu ? "D3D11 · без звука" : "Media Foundation RGB · без звука");
                 session.Startup.TrySetResult(WallpaperStart.Started);
                 if (WallpaperPage.IsVisible) FilterGallery();
             };
@@ -327,7 +328,7 @@ public partial class MainWindow
             session.Paused = hold;
             if (hold) media.Pause(); else media.Play();
             if (session.Visible)
-                SetWallpaperStatus(display, session, hold ? "Видео на паузе." : "Видео на рабочем столе · без звука.");
+                SetWallpaperStatus(display, session, hold ? "Видео на паузе." : media.UsingGpu ? "D3D11 · без звука" : "Media Foundation RGB · без звука");
         }
     }
 

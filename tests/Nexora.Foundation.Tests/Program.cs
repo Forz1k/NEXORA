@@ -2,6 +2,14 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Late video frames refresh periodically without replaying every missed frame", _ =>
+    {
+        long late = TimeSpan.FromMilliseconds(130).Ticks;
+        Check(VideoFrameAdmission.ShouldCommit(true,late,TimeSpan.Zero),"first frame");
+        Check(!VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(99)),"rate limit while late");
+        Check(VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(100)),"refresh under overload");
+        Check(VideoFrameAdmission.ShouldCommit(false,-1,TimeSpan.Zero),"normal cadence not capped");
+    }),
     ("Performance Center normalizes own-process CPU by available logical processors", _ =>
     {
         var before = TimeSpan.FromSeconds(10);

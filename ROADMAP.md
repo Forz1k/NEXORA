@@ -53,3 +53,8 @@ Wallpaper source presets are implemented and covered by Windows smoke. Adaptive 
 
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
 V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.
+
+V4 QA gates: sustained desktop and dual-display stability, Windows-safe high-value cleanup rules, PID byte rates, and paired games with an approved ETW capture. Not release-ready.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.

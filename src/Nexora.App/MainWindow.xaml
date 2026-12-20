@@ -407,6 +407,8 @@
                                             <Button Content="Скрыть" Click="HideGallery" Padding="9,3" x:Name="HideMedia"/>
                                         </WrapPanel>
                                         <TextBlock Text="Монитор" Foreground="{DynamicResource Muted}" Margin="0,4"/>
+                                        <CheckBox x:Name="UseGpuVideo" Content="D3D11 · эксперимент" ToolTip="Следующий запуск MP4. При ошибке используется Media Foundation RGB."/>
+                                        <CheckBox x:Name="LimitVideo" Content="До 30 кадров/с" ToolTip="Ограничивает вывод, декодирование продолжается."/>
                                         <ComboBox x:Name="GalleryScreen" SelectionChanged="ChangeScreen" AutomationProperties.Name="Монитор"/>
                                         <TextBlock Text="Масштаб" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
                                         <ComboBox x:Name="MediaFit" SelectionChanged="EditMedia" AutomationProperties.Name="Масштаб">

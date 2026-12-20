@@ -18,14 +18,20 @@ internal sealed class SilentVideo : Image
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly Stopwatch clock = new();
-    private WriteableBitmap? bitmap;
+    private ImageSource? bitmap;
     private double baseTicks, rate = 1;
+    internal bool Accelerated { get; set; }
+    internal bool UsingGpu { get; private set; }
+    internal int FrameLimit { get; init; }
     private bool opened;
+    private long? lastBitmapCommit;
     private Task? worker;
+    // Optional in-process QA observer; unset in normal playback.
+    internal Action<long, long, long, long>? ObserveFrame { get; set; }
     internal Task Completion => worker ?? Task.CompletedTask;
     internal event EventHandler? MediaOpened, MediaFailed, MediaEnded;
-    internal int NaturalVideoWidth => bitmap?.PixelWidth ?? 0;
-    internal int NaturalVideoHeight => bitmap?.PixelHeight ?? 0;
+    internal int NaturalVideoWidth { get; private set; }
+    internal int NaturalVideoHeight { get; private set; }
     internal Duration NaturalDuration { get; private set; }
     internal TimeSpan Position => TimeSpan.FromTicks((long)(baseTicks + clock.Elapsed.Ticks * rate));
     internal double SpeedRatio
@@ -53,14 +59,26 @@ internal sealed class SilentVideo : Image
     internal void Pause() => clock.Stop();
     internal void Play() { if (!lifetime.IsCancellationRequested) clock.Start(); }
     internal void Stop() { clock.Reset(); baseTicks = 0; }
+    private void DetachGpu()
+    {
+        if (bitmap is not System.Windows.Interop.D3DImage gpu) return;
+        // D3DImage increments its lock count even on timeout. Only detach on success.
+        bool locked = gpu.TryLock(new Duration(TimeSpan.FromMilliseconds(20)));
+        try { if (locked) gpu.SetBackBuffer(System.Windows.Interop.D3DResourceType.IDirect3DSurface9, IntPtr.Zero); }
+        finally { gpu.Unlock(); }
+        Source = bitmap = null;
+    }
+
     internal void Close()
     {
         if (lifetime.IsCancellationRequested) return;
         lifetime.Cancel();
         _ = Completion.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
         Stop();
+        DetachGpu();
         Source = bitmap = null;
         MediaOpened = MediaFailed = MediaEnded = null;
+        ObserveFrame = null;
     }
 
     private void Decode(string path, CancellationToken token)
@@ -75,7 +93,8 @@ internal sealed class SilentVideo : Image
         {
             using var file = WallpaperProjects.OpenLocalVideo(path);
             var info = Mp4PreviewProbe.Inspect(file);
-            var bytes = new byte[checked(info.Width * info.Height * 4)];
+            bool accelerated = Accelerated;
+            byte[]? bytes = null;
             int delay = 0;
             void WaitUntil(long pts)
             {
@@ -88,43 +107,82 @@ internal sealed class SilentVideo : Image
             }
             while (!token.IsCancellationRequested)
             {
-                using var reader = new FrameReader(path);
-                if (reader.Width != info.Width || reader.Height != info.Height) throw new InvalidDataException("Size mismatch");
-                long? origin = null;
-                long last = 0;
-                while (reader.Next(bytes))
+                try
                 {
-                    origin ??= reader.Timestamp;
-                    long pts = checked(reader.Timestamp - origin.Value);
-                    if (pts < last || pts > TimeSpan.FromSeconds(info.Seconds + 1).Ticks) throw new InvalidDataException("Frame time");
-                    if (pts != 0) WaitUntil(pts);
-                    last = pts;
+                    using var reader = new FrameReader(path, accelerated);
+                    System.Windows.Interop.D3DImage? gpu = null;
+                    if (accelerated) Ui(() => gpu = new());
+                    else bytes ??= new byte[checked(info.Width * info.Height * 4)];
+                    if (reader.Width != info.Width || reader.Height != info.Height) throw new InvalidDataException("Size mismatch");
+                    long? origin = null;
+                    long last = 0;
+                    while (true)
+                    {
+                        var observer = ObserveFrame;
+                        long decodeStart = observer is null ? 0 : Stopwatch.GetTimestamp();
+                        if (!reader.Next(bytes)) break;
+                        long decodeTicks = observer is null ? 0 : Stopwatch.GetTimestamp() - decodeStart;
+                        origin ??= reader.Timestamp;
+                        long pts = checked(reader.Timestamp - origin.Value);
+                        if (pts < last || pts > TimeSpan.FromSeconds(info.Seconds + 1).Ticks) throw new InvalidDataException("Frame time");
+                        if (pts != 0) WaitUntil(pts);
+                        last = pts;
+                        Ui(() =>
+                        {
+                            long now = Stopwatch.GetTimestamp();
+                            long committedAt = 0, writeTicks = 0;
+                            bool due = pts == 0 || lastBitmapCommit is not long previous || FrameLimit <= 0 ||
+                                Stopwatch.GetElapsedTime(previous, now).TotalSeconds >= .95 / FrameLimit;
+                            if (due && (gpu != null ? reader.Present(gpu) : VideoFrameAdmission.ShouldCommit(!opened || pts == 0, Position.Ticks - pts,
+                                lastBitmapCommit is long tick ? Stopwatch.GetElapsedTime(tick, now) : null)))
+                            {
+                                if (gpu != null)
+                                {
+                                    if (Source != gpu) Source = bitmap = gpu;
+                                }
+                                else
+                                {
+                                    if (bitmap is not WriteableBitmap cpu)
+                                    {
+                                        cpu = new WriteableBitmap(info.Width, info.Height, 96, 96, PixelFormats.Bgr32, null);
+                                        Source = bitmap = cpu;
+                                    }
+                                    cpu.WritePixels(new Int32Rect(0, 0, info.Width, info.Height), bytes!, info.Width * 4, 0);
+                                }
+                                UsingGpu = gpu != null;
+                                NaturalVideoWidth = info.Width;
+                                NaturalVideoHeight = info.Height;
+                                NaturalDuration = TimeSpan.FromSeconds(info.Seconds);
+                                lastBitmapCommit = Stopwatch.GetTimestamp();
+                                committedAt = lastBitmapCommit.Value;
+                                writeTicks = committedAt - now;
+                            }
+                            observer?.Invoke(pts, decodeTicks, committedAt, writeTicks);
+                            if (!opened && committedAt != 0)
+                            {
+                                opened = true;
+                                if (clock.IsRunning) clock.Restart();
+                                MediaOpened?.Invoke(this, EventArgs.Empty);
+                            }
+                        });
+                    }
+                    if (!origin.HasValue) throw new InvalidDataException("No video frames");
+                    WaitUntil(TimeSpan.FromSeconds(info.Seconds).Ticks);
                     Ui(() =>
                     {
-                        if (bitmap == null)
-                        {
-                            bitmap = new WriteableBitmap(info.Width, info.Height, 96, 96, PixelFormats.Bgr32, null);
-                            Source = bitmap;
-                            NaturalDuration = TimeSpan.FromSeconds(info.Seconds);
-                        }
-                        if (!opened || pts == 0 || Position.Ticks - pts < 1000000)
-                            bitmap.WritePixels(new Int32Rect(0, 0, info.Width, info.Height), bytes, info.Width * 4, 0);
-                        if (!opened)
-                        {
-                            opened = true;
-                            if (clock.IsRunning) clock.Restart();
-                            MediaOpened?.Invoke(this, EventArgs.Empty);
-                        }
+                        DetachGpu();
+                        Stop();
+                        MediaEnded?.Invoke(this, EventArgs.Empty);
+
                     });
                 }
-                if (!origin.HasValue) throw new InvalidDataException("No video frames");
-                WaitUntil(TimeSpan.FromSeconds(info.Seconds).Ticks);
-                Ui(() =>
+                catch (Exception ex) when (accelerated && ex is COMException or InvalidOperationException or
+                    InvalidDataException or DllNotFoundException or EntryPointNotFoundException or ArgumentException)
                 {
-                    Stop();
-                    MediaEnded?.Invoke(this, EventArgs.Empty);
-
-                });
+                    accelerated = false;
+                    Ui(() => { DetachGpu(); baseTicks = 0; if (clock.IsRunning) clock.Restart(); });
+                    continue;
+                }
                 WaitUntil(0);
             }
         }

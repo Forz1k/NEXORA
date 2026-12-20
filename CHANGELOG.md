@@ -1,5 +1,7 @@
 # Changelog
 
+- V4 QA: Refresh the video bitmap periodically under decode overload and measure presentation without replacing the decoder.
+
 ## Unreleased — Wallpaper Studio
 
 - Verify GIF decoder compatibility before publishing a copy. Accept complete opaque frames via WIC when GDI+ exposes only the first frame.
@@ -45,3 +47,6 @@ Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PN
 
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
 V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
