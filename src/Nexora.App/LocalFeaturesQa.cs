@@ -76,6 +76,9 @@ public partial class App
                         phase = "desktop-widget-position-keys";
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
+                        phase = "wallpaper-and-widget-v9";
+                        await window.VerifyV9StudioWorkflows(target);
+                        proof.Write("studio_v9_collections_editor_verified");
                         phase = "desktop-widget-displays";
                         window.VerifyDesktopWidgetDisplayChanges();
                         proof.Write("desktop_widget_display_choices_verified");
@@ -242,7 +245,9 @@ public partial class MainWindow
         {
             var empty = LoadDesktopWidgetLayout();
             if (empty.Length != 0) throw new InvalidOperationException("Unexpected initial layout.");
-            DesktopWidgetPlacement[] original = [new("clock", "test-display", 0, 100)];
+            File.WriteAllText(DesktopWidgetFile, "[" + clock + "]");
+            if (LoadDesktopWidgetLayout().Single().Scale != 100) throw new InvalidOperationException("V8 size changed.");
+            DesktopWidgetPlacement[] original = [new("summary", "test-display", 0, 100, 125)];
             SaveDesktopWidgetLayout(original);
             var valid = LoadDesktopWidgetLayout();
             if (valid.Length != 1 || valid[0] != original[0])

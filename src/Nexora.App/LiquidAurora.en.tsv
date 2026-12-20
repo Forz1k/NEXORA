@@ -526,3 +526,21 @@ Windows не подтвердила состояние игры.	Windows could n
 Рабочий набор: {0:F1} МиБ · частная память: {1:F1} МиБ	Working set: {0:F1} MiB · private memory: {1:F1} MiB
 CPU с запуска: {0:F2} с	CPU time since launch: {0:F2} s
 Недоступно	Unavailable
+Все коллекции	All collections
+Коллекция	Collection
+Коллекция обоев	Wallpaper collection
+Название коллекции	Collection name
+Фильтр по коллекции	Filter by collection
+Пустое название убирает обои из коллекции	An empty name removes this wallpaper from its collection
+Название: до 32 букв, цифр, пробелов, дефисов или подчёркиваний.	Use up to 32 letters, digits, spaces, hyphens or underscores.
+Выбранный монитор отключён. Подключи его или выбери другой.	The selected display was disconnected. Reconnect it or select another.
+Редактор рабочего стола	Desktop layout editor
+Сводка CPU и RAM	CPU and RAM summary
+Виджет для размещения	Widget to position
+Размер виджета	Widget size
+Сетка 5 %	Snap to 5% grid
+Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения.	Choose a widget and drag the card. Changes appear on the desktop only after Apply.
+Схема размещения, без применения	Placement preview, not applied
+Монитор не подключён.	Display disconnected.
+Перетащи на схеме. Точное положение можно задать стрелками на ползунках.	Drag in the layout. Use the sliders’ arrow keys for precise placement.
+Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime and compact system summary. Positions are relative to the available display area. Widgets are click-through.

@@ -19,6 +19,7 @@ public sealed class WallpaperProjects(string profile)
     {
         WallpaperLibrary.RequireLocal(path);
         using var stream = File.OpenRead(path);
+        WindowsLocalReadPath.Check(stream, path);
         if (stream.Length is < 2 or > 262144) throw new InvalidDataException();
         byte[] data = new byte[stream.Length];
         stream.ReadExactly(data);
@@ -111,15 +112,25 @@ public sealed class WallpaperProjects(string profile)
     private string CopyVideo(string dir, JsonElement obj, ProjectInfo info, CancellationToken token)
     {
         string file = obj.TryGetProperty("file", out var media) ? media.GetString() ?? "" : "";
-        if (file.Length is 0 or > 240 || file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-            file.Contains('/') || file.Contains('\\') || file.Contains(':') ||
-            !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) return "путь или формат заблокирован";
-        string stem = file.Split('.')[0].TrimEnd().ToUpperInvariant();
-        if (stem is "CON" or "NUL" or "AUX" or "PRN" or "CONIN$" or "CONOUT$" ||
-            (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))))
-            return "системное имя заблокировано";
-        using var clip = Mp4PreviewProbe.OpenVerified(Path.Combine(dir, file));
+        if (file.Length is 0 or > 240 || !file.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            return "путь или формат заблокирован";
+        // Workshop projects may keep the video in a local media/ subdirectory.
+        // Each component is accepted separately; no traversal, device paths, streams, or links.
+        string[] parts = file.Replace('\\','/').Split('/');
+        if (parts.Length > 4 || parts.Any(part => !AllowedComponent(part))) return "путь или формат заблокирован";
+        string full = parts.Aggregate(dir, Path.Combine);
+        using var clip = Mp4PreviewProbe.OpenVerified(full, requireFinalPath: true);
         return Publish(clip, info, token);
+    }
+
+    private static bool AllowedComponent(string part)
+    {
+        if (part.Length is < 1 or > 120 || part.EndsWith('.') || part.EndsWith(' ') ||
+            part.Any(c => char.IsControl(c) || "<>:\"|?*".Contains(c))) return false;
+        string stem = part.Split('.')[0].TrimEnd().ToUpperInvariant();
+        if (stem is "" or "CON" or "NUL" or "AUX" or "PRN" or "CONIN$" or "CONOUT$") return false;
+        return !(stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) ||
+            stem.StartsWith("LPT", StringComparison.Ordinal)) && "0123456789¹²³".Contains(stem[3]));
     }
 
     private string Publish(FileStream clip, ProjectInfo info, CancellationToken token)

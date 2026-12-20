@@ -38,13 +38,18 @@ public static class Mp4PreviewProbe
             throw new IOException("Insufficient disk space for video copy.");
     }
 
-    public static FileStream OpenVerified(string path)
+    public static FileStream OpenVerified(string path, bool requireFinalPath = false)
     {
         if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A local MP4 is required.");
         WallpaperLibrary.RequireLocal(path);
         var file = File.OpenRead(path);
-        try { Inspect(file); return file; }
+        try
+        {
+            if (requireFinalPath) WindowsLocalReadPath.Check(file, path);
+            Inspect(file);
+            return file;
+        }
         catch { file.Dispose(); throw; }
     }
 

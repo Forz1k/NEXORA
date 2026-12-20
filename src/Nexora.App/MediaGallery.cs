@@ -233,12 +233,15 @@ public partial class MainWindow
             BackgroundStatus.Text = "Не удалось прочитать библиотеку. Настройки защищены от записи.";
         }
         ResizeGallery(null!, null!);
+        RefreshGalleryCollections();
         FilterGallery();
     }
 
+    private string? preferredGalleryDisplay;
     private void RefreshGalleryScreens()
     {
         string selected = ScreenName;
+        string? intended = preferredGalleryDisplay ?? (selected.Length > 0 ? selected : null);
         editingMedia = true;
         GalleryScreen.Items.Clear();
         int i = 0;
@@ -246,12 +249,56 @@ public partial class MainWindow
         {
             var row = new ComboBoxItem { Tag = s.DeviceName, Content = $"{++i}   ·   {s.Bounds.Width} × {s.Bounds.Height}", ToolTip = s.DeviceName };
             GalleryScreen.Items.Add(row);
-            if (s.DeviceName == selected || (selected.Length == 0 && s.Primary)) GalleryScreen.SelectedItem = row;
+            if (s.DeviceName == intended || (intended == null && s.Primary)) GalleryScreen.SelectedItem = row;
         }
-        if (GalleryScreen.SelectedIndex < 0 && GalleryScreen.Items.Count > 0) GalleryScreen.SelectedIndex = 0;
+        if (GalleryScreen.SelectedIndex < 0 && intended == null && GalleryScreen.Items.Count > 0) GalleryScreen.SelectedIndex = 0;
+        // An unplugged target must not silently redirect a future Apply to the primary screen.
+        if (GalleryScreen.SelectedIndex < 0 && intended != null)
+            BackgroundStatus.Text = TranslateStudio("Выбранный монитор отключён. Подключи его или выбери другой.");
         editingMedia = false;
-        if (selected != ScreenName) ChangeScreen(this, new RoutedEventArgs());
+        if (selected != ScreenName && ScreenName.Length > 0) ChangeScreen(this, new RoutedEventArgs());
         else UpdateMediaControls();
+    }
+
+    private bool rebuildingCollections;
+    private void CollectionFilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (!rebuildingCollections && GalleryCollection?.IsLoaded == true) MediaFilter(sender, e);
+    }
+
+    private void RefreshGalleryCollections()
+    {
+        if (GalleryCollection == null) return;
+        var current = (GalleryCollection.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+        var names = WallpaperCollections.Names(catalogItems, choices);
+        rebuildingCollections = true;
+        try
+        {
+            GalleryCollection.Items.Clear();
+            GalleryCollection.Items.Add(new ComboBoxItem { Content = TranslateStudio("Все коллекции"), Tag = "" });
+            GalleryCollection.SelectedIndex = 0;
+            foreach (var name in names)
+            {
+                var row = new ComboBoxItem { Content = name, Tag = name };
+                GalleryCollection.Items.Add(row);
+                if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase)) GalleryCollection.SelectedItem = row;
+            }
+        }
+        finally { rebuildingCollections = false; }
+    }
+
+    private void AssignGalleryCollection(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia is not { } item || readOnly || safeMode || preferencesLocked) return;
+        if (!WallpaperCollections.TryNormalize(MediaCollectionName.Text, out string name))
+        {
+            BackgroundStatus.Text = TranslateStudio("Название: до 32 букв, цифр, пробелов, дефисов или подчёркиваний.");
+            return;
+        }
+        SaveChoice(item.Key, Choice(item.Key) with { Collection = name });
+        if (Choice(item.Key).Collection != name) return;
+        RefreshGalleryCollections();
+        FilterGallery();
     }
 
     private void MediaFilter(object sender, RoutedEventArgs e)
@@ -268,8 +315,9 @@ public partial class MainWindow
         MediaGrid.ContextMenu.IsEnabled = !safeMode && !readOnly;
         MediaHint.Visibility = MediaQuery.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         string? kind = MediaType.SelectedIndex > 0 ? (MediaType.SelectedItem as ComboBoxItem)?.Content.ToString() : null;
+        string? collection = (GalleryCollection.SelectedItem as ComboBoxItem)?.Tag as string;
         var visible = catalogItems.Where(x => !Choice(x.Key).Hidden && (!starsOnly || Choice(x.Key).Favorite) &&
-            (kind == null || kind == x.Kind) && x.Matches(MediaQuery.Text));
+            (kind == null || kind == x.Kind) && WallpaperCollections.Includes(x, Choice(x.Key), collection, MediaQuery.Text));
         var sorted = MediaSort.SelectedIndex switch
         {
             1 => visible.OrderByDescending(x => x.Bytes),
@@ -340,6 +388,7 @@ public partial class MainWindow
         var item = SelectedMedia;
         MediaTitle.Text = item?.Title ?? TranslateStudio("Выбери обои");
         MediaDetails.Text = item?.Description ?? "";
+        MediaCollectionName.Text = item == null ? "" : Choice(item.Key).Collection;
         string size = item == null ? "" : item.Bytes < 1048576 ? $"{item.Bytes / 1024d:0.#} KiB" : $"{item.Bytes / 1048576d:0.##} MiB";
         MediaInfo.Text = item == null ? "" : $"{item.Kind}   ·   {size}   {item.Author}";
         if (item == null) return;
@@ -400,6 +449,7 @@ public partial class MainWindow
         MediaSpeed.Value = choice.Speed;
         MarkFavorite.Content = item != null && Choice(item.Key).Favorite ? "★" : "☆";
         MarkFavorite.IsEnabled = HideMedia.IsEnabled = item != null && !readOnly && !safeMode && !preferencesLocked;
+        SaveMediaCollection.IsEnabled = MediaCollectionName.IsEnabled = MarkFavorite.IsEnabled;
         SpeedPanel.Visibility = item?.Video != null ? Visibility.Visible : Visibility.Collapsed;
         AnimateMedia.Visibility = item?.Video != null || item?.Animation != null ? Visibility.Visible : Visibility.Collapsed;
         RefreshWallpaperSessionControls();
@@ -425,6 +475,7 @@ public partial class MainWindow
     private void ChangeScreen(object sender, RoutedEventArgs e)
     {
         if (editingMedia || BackgroundStatus == null) return;
+        if (ScreenName.Length != 0) preferredGalleryDisplay = ScreenName;
         BackgroundStatus.Text = SelectedWallpaperSession?.Status ?? TranslateStudio("На выбранном мониторе обои NEXORA не запущены.");
         UpdateMediaControls();
     }
@@ -462,12 +513,14 @@ public partial class MainWindow
     {
         if (SelectedMedia is not { } item) return;
         SaveChoice(item.Key, Choice(item.Key) with { Hidden = true });
+        RefreshGalleryCollections();
         FilterGallery();
     }
 
     private void RestoreGallery(object sender, RoutedEventArgs e)
     {
         CommitChoices(choices.ToDictionary(x => x.Key, x => x.Value with { Hidden = false }));
+        RefreshGalleryCollections();
         FilterGallery();
     }
 

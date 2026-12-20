@@ -326,6 +326,8 @@
                                     <ComboBox x:Name="MediaType" Width="102" SelectedIndex="0" Margin="0,0,7,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Тип файла">
                                         <ComboBoxItem Content="Все типы"/><ComboBoxItem Content="PNG"/><ComboBoxItem Content="GIF"/><ComboBoxItem Content="MP4"/>
                                     </ComboBox>
+                                    <ComboBox x:Name="GalleryCollection" MinWidth="118" MaxWidth="190" Margin="0,0,7,5"
+                                              SelectionChanged="CollectionFilterChanged" AutomationProperties.Name="Коллекция обоев" ToolTip="Фильтр по коллекции"/>
                                     <ComboBox x:Name="MediaSort" Width="136" SelectedIndex="0" Margin="0,0,0,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Сортировка">
                                         <ComboBoxItem Content="По названию"/><ComboBoxItem Content="По размеру"/><ComboBoxItem Content="По типу"/>
                                     </ComboBox>
@@ -406,6 +408,11 @@
                                             <Button x:Name="AnimateMedia" Content="Просмотр" Click="AnimateGallery" Padding="9,3" Margin="0,0,6,0"/>
                                             <Button Content="Скрыть" Click="HideGallery" Padding="9,3" x:Name="HideMedia"/>
                                         </WrapPanel>
+                                        <TextBlock Text="Коллекция" Foreground="{DynamicResource Muted}" Margin="0,4"/>
+                                        <DockPanel LastChildFill="True">
+                                            <Button x:Name="SaveMediaCollection" DockPanel.Dock="Right" Content="Сохранить" Click="AssignGalleryCollection" Margin="4,0,0,0" Padding="6,3"/>
+                                            <TextBox x:Name="MediaCollectionName" MaxLength="32" AutomationProperties.Name="Название коллекции" ToolTip="Пустое название убирает обои из коллекции"/>
+                                        </DockPanel>
                                         <TextBlock Text="Монитор" Foreground="{DynamicResource Muted}" Margin="0,4"/>
                                         <CheckBox x:Name="UseGpuVideo" Content="D3D11 · эксперимент" ToolTip="Следующий запуск MP4. При ошибке используется Media Foundation RGB."/>
                                         <CheckBox x:Name="ReleaseOnGame" Content="В игре выгружать MP4" ToolTip="После игры ролик запускается с начала. Без галочки сохраняется пауза."/>
@@ -756,7 +763,7 @@
                     <Border Style="{StaticResource Card}" Padding="15,12" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Рабочий стол Windows" FontSize="21" FontWeight="SemiBold"/>
-                            <TextBlock Text="Часы, календарь, диск, CPU, память и время работы системы. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
+                            <TextBlock Text="Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
                                        Foreground="{DynamicResource Muted}" Margin="0,3,0,9"/>
                             <StackPanel x:Name="DesktopWidgetControls">
                                 <CheckBox x:Name="DesktopClockCheck" Content="Часы" Margin="0,3,0,4"/>
@@ -831,9 +838,37 @@
                                             AutomationProperties.Name="Вертикальная позиция Время работы системы" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopUptimeY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
+                                <CheckBox x:Name="DesktopSummaryCheck" Content="Сводка CPU и RAM" Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopSummaryMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для Сводка CPU и RAM"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopSummaryX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция Сводка CPU и RAM" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopSummaryX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopSummaryY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="76" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция Сводка CPU и RAM" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopSummaryY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <Expander x:Name="WidgetMapEditor" Header="Редактор рабочего стола" Margin="0,6,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения."
+                                                   TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6"/>
+                                        <WrapPanel>
+                                            <ComboBox x:Name="WidgetMapTarget" Width="158" SelectionChanged="WidgetMapChanged" AutomationProperties.Name="Виджет для размещения"/>
+                                            <ComboBox x:Name="WidgetMapScale" Width="90" Margin="6,0" SelectionChanged="WidgetScaleChanged" AutomationProperties.Name="Размер виджета">
+                                                <ComboBoxItem Content="80 %"/><ComboBoxItem Content="100 %"/><ComboBoxItem Content="125 %"/>
+                                            </ComboBox>
+                                            <CheckBox x:Name="WidgetMapSnap" Content="Сетка 5 %" IsChecked="True"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="WidgetMapCaption" Foreground="{DynamicResource Muted}" Margin="0,5" TextWrapping="Wrap"/>
+                                        <Canvas x:Name="WidgetMap" Height="155" MaxWidth="580" HorizontalAlignment="Stretch" ClipToBounds="True"
+                                                Background="{DynamicResource Elevated}" SizeChanged="WidgetMapChanged"/>
+                                    </StackPanel>
+                                </Expander>
                                 <WrapPanel>
-                                    <Button Content="Применить к рабочему столу" Click="ApplyDesktopWidgetLayout" Margin="0,0,6,5"/>
-                                    <Button Content="Скрыть виджеты" Click="HideDesktopWidgets" Margin="0,0,6,5"/>
+                                    <Button x:Name="DesktopWidgetApply" Content="Применить к рабочему столу" Click="ApplyDesktopWidgetLayout" Margin="0,0,6,5"/>
+                                    <Button x:Name="DesktopWidgetHide" Content="Скрыть виджеты" Click="HideDesktopWidgets" Margin="0,0,6,5"/>
                                 </WrapPanel>
                             </StackPanel>
                             <TextBlock x:Name="DesktopWidgetStatus" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
