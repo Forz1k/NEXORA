@@ -110,12 +110,12 @@ public partial class MainWindow
     private bool gameProbeBusy, gameControlsSyncing, gameLibraryReadOnly, launcherScanBusy;
     private int gameProbeRevision;
     private long? lastGameProbe;
-    private (string Name, DateTimeOffset StartedUtc, long Timestamp)? autoGameSession;
+    private readonly GameProfileTimeline gameTimeline = new();
     private GameLibraryStore GameLibrary => new(store.DirectoryPath);
     private GameProfile? SelectedGame => GamePicker.SelectedItem as GameProfile;
     private bool CanEditGames => desktopAllowed && !gameLibraryReadOnly;
     private GameProfile[] ArmedGames => CanEditGames
-        ? gameLibrary.Games.Where(game => game.Auto && GameProcessProbe.IsLocalGamePath(game.Executable)).ToArray()
+        ? gameLibrary.Games.Where(game => game.Auto).ToArray()
         : [];
 
     private readonly TextBlock alternateGamePath = new() { TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,4) };
@@ -199,6 +199,7 @@ public partial class MainWindow
         else
         {
             gameProbeTimer.Stop();
+            SaveCompletedGameHistory(gameTimeline.Advance([],false,false,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp()).Finished);
             if (gameBoost.Disarm(gaming) == GameBoostAction.Exit) SetGamingMode(false);
             GameDetectionStatus.Text = gameLibraryReadOnly
                 ? "Не удалось прочитать библиотеку игр. Исходный файл не изменён."
@@ -335,13 +336,14 @@ public partial class MainWindow
         { log.Write("gaming_library_save_failed"); return false; }
     }
 
-    private void FinishGameHistory()
+    private void FinishGameHistory() => SaveCompletedGameHistory(gameTimeline.Finish(Stopwatch.GetTimestamp()));
+
+    private void SaveCompletedGameHistory(GameSessionEntry[] records)
     {
-        if (autoGameSession is not { } record) return;
-        autoGameSession = null;
-        int seconds = (int)Math.Clamp(Stopwatch.GetElapsedTime(record.Timestamp).TotalSeconds, 0, 31_536_000);
-        if (SaveGameLibrary(gameLibrary.Record(new(record.Name, record.StartedUtc, seconds))) &&
-            !Dispatcher.HasShutdownStarted && GamingPage.IsVisible)
+        if (records.Length==0) return;
+        var next = gameLibrary;
+        foreach (var record in records.OrderBy(x=>x.StartedUtc)) next=next.Record(record);
+        if (SaveGameLibrary(next) && !Dispatcher.HasShutdownStarted && GamingPage.IsVisible)
             GameHistory.ItemsSource = gameLibrary.History.Take(8)
                 .Select(x => $"{x.StartedUtc.ToLocalTime():dd.MM HH:mm} · {x.Name} · {TimeSpan.FromSeconds(x.Seconds):hh\\:mm\\:ss}").ToArray();
     }
@@ -365,40 +367,48 @@ public partial class MainWindow
         {
             var observation = await Task.Run(() =>
             {
-                var states = new GamePresence[watched.Length];
+                var observations = new GameProfileObservation[watched.Length];
                 for (int i = 0; i < watched.Length; i++)
                 {
-                    states[i] = GamePresence.NotRunning;
+                    if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(4))
+                    { observations[i]=new(watched[i],GamePresence.Unknown,default); continue; }
+                    var state=GamePresence.NotRunning;
+                    GameProcessGeneration generation=default;
                     foreach (var path in watched[i].Paths())
                     {
-                        if (!GameProcessProbe.IsLocalGamePath(path)) { states[i]=GamePresence.Unknown; continue; }
+                        if (!GameProcessProbe.IsLocalGamePath(path)) { state=GamePresence.Unknown; continue; }
                         var probe=GameProcessProbe.Observe(path);
-                        if (probe.State==GamePresence.Running) return (State:GamePresence.Running,Game:(GameProfile?)watched[i],probe.Generation);
-                        if (probe.State==GamePresence.Unknown) states[i]=GamePresence.Unknown;
+                        if (probe.State==GamePresence.Running) { state=GamePresence.Running; generation=probe.Generation; break; }
+                        if (probe.State==GamePresence.Unknown) state=GamePresence.Unknown;
                     }
+                    observations[i]=new(watched[i],state,generation);
                 }
-                return (State: GameLibraryData.MergePresence(states), Game: (GameProfile?)null, Generation: default(GameProcessGeneration));
+                return observations;
             });
             if (revision != gameProbeRevision || ArmedGames.Length == 0 || Dispatcher.HasShutdownStarted) return;
             bool fresh = Stopwatch.GetElapsedTime(started) <= TimeSpan.FromSeconds(4);
             bool consecutive = lastGameProbe is long prior && Stopwatch.GetElapsedTime(prior, started) <= TimeSpan.FromSeconds(9);
             lastGameProbe = started;
-            var state = fresh ? observation.State : GamePresence.Unknown;
-            var action = gameBoost.Observe(state, gaming, observation.Generation, consecutive);
-            if (action == GameBoostAction.Enter && observation.Game is { } game)
-            {
-                SetGamingMode(true);
-                if (gaming) autoGameSession = (game.Name, DateTimeOffset.UtcNow, Stopwatch.GetTimestamp());
-            }
+            if (!fresh) observation = observation.Select(o=>o with { Presence=GamePresence.Unknown,Generation=default }).ToArray();
+            var state = GameLibraryData.MergePresence(observation.Select(o=>o.Presence));
+            var generations = observation.Where(o=>o.Presence==GamePresence.Running).Select(o=>o.Generation).ToArray();
+            var action = gameBoost.ObserveMany(state,gaming,generations,consecutive);
+            if (action == GameBoostAction.Enter) SetGamingMode(true);
             else if (action is GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed) SetGamingMode(false);
+
+            var timeline = gameTimeline.Advance(observation,gaming && gameBoost.OwnsSession,consecutive,
+                DateTimeOffset.UtcNow,Stopwatch.GetTimestamp());
+            SaveCompletedGameHistory(timeline.Finished);
             GameDetectionStatus.Text = action == GameBoostAction.ExitUnconfirmed
-                ? "Авто-режим приостановлен: запуск игры больше не подтверждается."
-                : state switch
-            {
-                GamePresence.Running => $"Запущена игра: {observation.Game?.Name}.",
-                GamePresence.NotRunning => "Ожидаем запуск игр с включённым авто-режимом.",
-                _ => "Windows не подтвердила состояние одной или нескольких игр."
-            };
+                ? "Авто-режим приостановлен: запуск игр больше не подтверждается."
+                : timeline.Active.Length > 0
+                    ? $"Подтверждённые игры ({timeline.Active.Length}): {string.Join(", ",timeline.Active.Take(4))}{(timeline.Active.Length > 4 ? "…" : "")}."
+                    : state switch
+                    {
+                        GamePresence.Running => "Проверяем запуски игр повторным замером.",
+                        GamePresence.NotRunning => "Ожидаем запуск игр с включённым авто-режимом.",
+                        _ => "Windows не подтвердила состояние одной или нескольких игр."
+                    };
         }
         finally { gameProbeBusy = false; }
     }

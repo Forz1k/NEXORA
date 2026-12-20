@@ -12,25 +12,34 @@ public readonly record struct GameProcessGeneration(int Pid, long CreationFileTi
 public sealed class GameBoostAutomation
 {
     private bool ownsSession, suppressUntilExit;
-    private GameProcessGeneration pending;
+    private readonly HashSet<GameProcessGeneration> pending = [];
     private int absentSamples, unconfirmedSamples;
+    internal bool OwnsSession => ownsSession;
 
     public GameBoostAction Observe(GamePresence presence, bool enabled, GameProcessGeneration generation = default,
-        bool consecutive = true)
+        bool consecutive = true) => ObserveMany(presence, enabled, [generation], consecutive);
+
+    internal GameBoostAction ObserveMany(GamePresence presence, bool enabled,
+        IReadOnlyList<GameProcessGeneration> generations, bool consecutive)
     {
-        if (!consecutive) { pending = default; absentSamples = 0; }
-        if (presence == GamePresence.Running && generation.IsVerified)
+        if (!consecutive) { pending.Clear(); absentSamples = 0; }
+        if (presence == GamePresence.Running && generations.Any(g => g.IsVerified))
         {
             absentSamples = unconfirmedSamples = 0;
-            bool verifiedTwice = pending == generation;
-            pending = enabled || suppressUntilExit ? default : generation;
-            if (enabled || suppressUntilExit || !verifiedTwice) return GameBoostAction.Nothing;
+            bool verifiedTwice = generations.Any(g => g.IsVerified && pending.Contains(g));
+            pending.Clear();
+            if (enabled || suppressUntilExit) return GameBoostAction.Nothing;
+            if (!verifiedTwice)
+            {
+                foreach (var generation in generations.Take(GameLibraryData.Limit).Where(g => g.IsVerified))
+                    pending.Add(generation);
+                return GameBoostAction.Nothing;
+            }
             ownsSession = true;
-            pending = default;
             return GameBoostAction.Enter;
         }
 
-        pending = default;
+        pending.Clear();
         absentSamples = presence == GamePresence.NotRunning ? Math.Min(2, absentSamples + 1) : 0;
         if (absentSamples >= 2) return Disarm(enabled);
 
@@ -53,7 +62,7 @@ public sealed class GameBoostAutomation
 
     public void ResetEvidence()
     {
-        pending = default;
+        pending.Clear();
         absentSamples = unconfirmedSamples = 0;
     }
 

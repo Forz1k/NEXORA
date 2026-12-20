@@ -239,7 +239,10 @@ try {
                 if ($networkProof.Count -ne 1) { throw 'No distinct installed network monitoring outcome.' }
                 $networkImage = if ($networkProof[0].EndsWith('_verified')) { 'network-v9-monitor.png' } else { 'network-v9-adapter-unavailable.png' }
                 Write-Host ('Hosted network monitor: ' + $networkProof[0])
-                foreach ($image in @($networkImage,'studio-v9-widget-editor.png','studio-v9-wallpaper-collection.png','studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_v10_rename_network_editor_verified$')) {
+                    throw 'No installed collection rename and network widget editor proof.'
+                }
+                foreach ($image in @($networkImage,'studio-v10-network-widget.png','studio-v10-wallpaper-rename.png','studio-v9-widget-editor.png','studio-v9-wallpaper-collection.png','studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
                     $frame = Join-Path $localFixture $image
                     if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
                         throw "No installed Studio screenshot: $image."

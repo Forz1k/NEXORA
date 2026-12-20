@@ -443,6 +443,7 @@ public partial class MainWindow : Window
             RefreshDesktopWidgetMonitor(DesktopRamMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopUptimeMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopSummaryMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopNetworkMonitor, displays);
         }
         if (monitors.Length == 0)
         {

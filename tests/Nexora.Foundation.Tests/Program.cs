@@ -59,6 +59,37 @@ var tests = new (string Name, Action<string> Run)[]
             RecycleBinOutcome.PartialOrChanged, "cancel after partial change");
         Check(Run(0, null).Outcome == RecycleBinOutcome.Unverified, "no refetch is not success");
     }),
+    ("Desktop network rate distinguishes verified zero, interface rollover and unmeasured samples", _ =>
+    {
+        var before = new WidgetNetworkSample("if1", 500L, 400L, 300L);
+        var after = before with { Received = 5500L, Sent = 2400L, Tick = 2300L };
+        Check(WidgetNetworkRate.FromSamples(before, after) == new WidgetNetworkRate(2500, 1000), "wrong rates or units");
+        Check(WidgetNetworkRate.FromSamples(before, before with { Tick = 1300L }) == new WidgetNetworkRate(0, 0), "verified idle is zero");
+        Check(WidgetNetworkRate.FromSamples(before, after with { InterfaceId = "if2" }) is null, "interface changed");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Sent = 399L }) is null, "counter reset");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Tick = 8010L }) is null, "suspended or stale sample");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Tick = 549L }) is null, "sample too short");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Tick = -1 }) is null, "timestamp invalid");
+    }),
+    ("Wallpaper collection rename preserves hidden, unrelated and per-display choices", _ =>
+    {
+        Dictionary<string, StudioChoice> choices = new()
+        {
+            ["a.png"] = new(Favorite: true, Collection: "Лес"),
+            ["b.gif"] = new(Hidden: true, Collection: "лес"),
+            ["c.mp4"] = new(Collection: "Город"),
+            ["a.png@display"] = new(Fit: 1, Speed: 0.75),
+        };
+        var next = WallpaperCollections.Rename(choices, "Лес", "  Роща  ", out string renamed);
+        Check(next != null && renamed == "Роща" && next["a.png"] == (choices["a.png"] with { Collection = renamed }) &&
+            next["b.gif"] == (choices["b.gif"] with { Collection = renamed }) &&
+            next["c.mp4"] == choices["c.mp4"] && next["a.png@display"] == choices["a.png@display"], "rename changed other settings");
+        Check(choices["a.png"].Collection == "Лес", "rename mutated the source dictionary");
+        Check(WallpaperCollections.Rename(choices,"Лес","лЕс",out _)?.Count == choices.Count, "case-only rename rejected");
+        Check(WallpaperCollections.Rename(choices,"Лес","город",out _) == null, "existing label merged without consent");
+        Check(WallpaperCollections.Rename(choices,"Лес","../path",out _) == null, "unsafe label accepted");
+        Check(WallpaperCollections.Rename(choices,"Лес","",out _) == null, "rename cleared a label");
+    }),
     ("Late video frames refresh periodically without replaying every missed frame", _ =>
     {
         long late = TimeSpan.FromMilliseconds(130).Ticks;
@@ -963,6 +994,7 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Save(read with { Games = [first, first] }));
         Check(store.Load()!.Games.Length == 2, "invalid save overwrote game library");
     }),
+    ("Game histories and verified launches remain independent across simultaneous profiles",GameTimelineChecks.Run),
     ("Multiple opted-in games preserve automatic boost during overlap and uncertain identity", _ =>
     {
         var automation = new GameBoostAutomation();
