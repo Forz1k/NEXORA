@@ -69,6 +69,11 @@ public partial class MainWindow
         if (WidgetScale("summary")!=125 || DesktopWidgetApply.IsEnabled || WidgetMap.Children.OfType<Thumb>().Count()!=1 ||
             File.Exists(DesktopWidgetFile) || desktopWidgets!=null)
             throw new InvalidOperationException("Widget preview did not remain isolated.");
+        var tile = WidgetMap.Children.OfType<Border>().Single();
+        if (tile.Child is not TextBlock label || label.Text != "CPU + RAM" ||
+            label.Foreground is not SolidColorBrush ink || tile.Background is not SolidColorBrush panel ||
+            StudioContrast(ink.Color, panel.Color) < 4.5)
+            throw new InvalidOperationException("Widget preview text is not legible on its tile.");
         CaptureWindow(Path.Combine(directory,"studio-v9-widget-editor.png"));
         WidgetMapScale.SelectedIndex=1;
         summary.Enabled.IsChecked=false;
@@ -151,10 +156,19 @@ public partial class MainWindow
             {
                 double factor = WidgetScale(r.Key)/100d;
                 double w = Math.Min(WidgetMap.ActualWidth, 100*factor), h = 25*factor;
-                var text = new TextBlock { Text = r.ToString(), TextTrimming = TextTrimming.CharacterEllipsis,
+                string fullName = TranslateStudio(r.ToString());
+                string shortName = r.Key switch
+                {
+                    "disk" => TranslateStudio("Диск"),
+                    "uptime" => TranslateStudio("Аптайм"),
+                    "summary" => "CPU + RAM",
+                    _ => fullName
+                };
+                var text = new TextBlock { Text = shortName, TextTrimming = TextTrimming.CharacterEllipsis,
                     Margin = new Thickness(4,1,2,1), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-                var tile = new Border { Child=text, Width=w, Height=h, BorderThickness=new Thickness(1),
-                    CornerRadius=new CornerRadius(4), Opacity=r==active ? 1 : .65, IsHitTestVisible=false };
+                text.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
+                var tile = new Border { Child=text, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
+                    CornerRadius=new CornerRadius(4), ToolTip=fullName };
                 tile.SetResourceReference(Border.BackgroundProperty,"Panel");
                 tile.SetResourceReference(Border.BorderBrushProperty,r==active ? "Accent" : "Divider");
                 double x=(WidgetMap.ActualWidth-w)*r.X.Value/100, y=(WidgetMap.ActualHeight-h)*r.Y.Value/100;
@@ -162,7 +176,7 @@ public partial class MainWindow
                 WidgetMap.Children.Add(tile); Position(tile,x,y);
                 if (r!=active) continue;
                 var thumb = new Thumb { Width=w, Height=h, Opacity=0, Cursor=Cursors.SizeAll, Focusable=false,
-                    ToolTip=TranslateStudio("Перетащи на схеме. Точное положение можно задать стрелками на ползунках.") };
+                    ToolTip=fullName + "\n" + TranslateStudio("Перетащи на схеме. Точное положение можно задать стрелками на ползунках.") };
                 WidgetMap.Children.Add(thumb); Position(thumb,x,y);
                 Point initial=default, last=default;
                 thumb.DragStarted += (_,_) => { mapDragging=true; initial=Mouse.GetPosition(WidgetMap); last=initial; };
