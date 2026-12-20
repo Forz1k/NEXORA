@@ -22,6 +22,29 @@ var tests = new (string Name, Action<string> Run)[]
         Interlocked.Exchange(ref now, 5000);
         Check(reads == 1 && samples.Read().GetAwaiter().GetResult() == 2, "fresh sample was not demand-driven");
     }),
+    ("Studio and desktop CPU readings reuse one timestamped snapshot without resetting the displayed rate", _ =>
+    {
+        long tick = 1000;
+        int reads = 0;
+        SystemCpuCounters? next = new(0, 0, 0);
+        var shared = new WidgetResourceSnapshot<SystemCpuCounters?>(() => { reads++; return next; }, () => tick, 750);
+        var studio = new WidgetCpuObservation();
+        var desktop = new WidgetCpuObservation();
+        Check(studio.Observe(shared.Get()) is null && desktop.Observe(shared.Get()) is null && reads == 1,
+            "a second consumer queried the provider, or start displayed unmeasured zero");
+        tick += 750;
+        next = new(30, 50, 10);
+        Check(studio.Observe(shared.Get()) == 50 && desktop.Observe(shared.Get()) == 50 && reads == 2,
+            "paired observations did not share the interval");
+        tick += 10;
+        Check(studio.Observe(shared.Get()) == 50 && reads == 2, "cached sample reset a valid reading");
+        desktop.Reset();
+        Check(desktop.Observe(shared.Get()) is null, "hidden consumer inherited another consumer's rate");
+        tick += 8250;
+        next = null;
+        Check(studio.Observe(shared.Get()) is null && desktop.Observe(shared.Get()) is null && reads == 3,
+            "unavailable sample did not invalidate both consumers");
+    }),
     ("Desktop rates require a matching Windows route in the same address family", _ =>
     {
         var path = new WidgetNetworkRoute(8, 11);
@@ -61,6 +84,27 @@ var tests = new (string Name, Action<string> Run)[]
         Check(WidgetNetworkRate.FromSamples(before, after with { Tick = 8010L }) is null, "suspended or stale sample");
         Check(WidgetNetworkRate.FromSamples(before, after with { Tick = 549L }) is null, "sample too short");
         Check(WidgetNetworkRate.FromSamples(before, after with { Tick = -1 }) is null, "timestamp invalid");
+    }),
+    ("Playlist collection additions preserve the draft, skip hidden items and repeats, and report capacity", _ =>
+    {
+        StudioItem Item(string key, string title) => new(key, title, "PNG", 20);
+        StudioItem[] catalog = [Item("later", "Zulu"), Item("new", "Alpha"), Item("new", "Alpha"),
+            Item("before", "Alpha"), Item("hidden", "Aardvark"), Item("elsewhere", "Aardvark"),
+            Item("../bad\u0001", "Aardvark"), Item("missing", "Aardvark")];
+        Dictionary<string, StudioChoice> choices = new()
+        {
+            ["later"] = new(Collection:"Лес"), ["new"] = new(Collection:"лес"), ["before"] = new(Collection:"Лес"),
+            ["hidden"] = new(Collection:"Лес", Hidden:true), ["elsewhere"] = new(Collection:"Город"),
+            ["../bad\u0001"] = new(Collection:"Лес")
+        };
+        string[] fullish = [.. Enumerable.Range(1, WallpaperPlaylistStore.MaxEntries - 2).Select(i => i.ToString()), "before"];
+        var batch = WallpaperPlaylistDraft.AddCollection(catalog, choices, "ЛЕС", fullish);
+        Check(batch.Additions.SequenceEqual(["new"]) && batch.Remaining == 1 && fullish[^1] == "before",
+            "selection, ordering, cap result or original draft changed");
+        Check(WallpaperPlaylistDraft.AddCollection(catalog, choices, "Лес", ["before", "new", "later"])
+            is { Additions.Length: 0, Remaining: 0 }, "duplicate batch was not a no-op");
+        Check(WallpaperPlaylistDraft.AddCollection(catalog, choices, "", []) is { Additions.Length: 0 },
+            "an unselected collection was treated as all media");
     }),
     ("Wallpaper collection rename preserves hidden, unrelated and per-display choices", _ =>
     {

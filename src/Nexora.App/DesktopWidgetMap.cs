@@ -147,6 +147,25 @@ public partial class MainWindow
                 throw new InvalidOperationException("Collection rename changed the selection, asset or committed metadata.");
             UpdateLayout();
             CaptureWindow(Path.Combine(directory,"studio-v10-wallpaper-rename.png"));
+
+            // Add through the same collection button as the editor, without writing the draft.
+            OpenPlaylistPanel(PlaylistTab, new RoutedEventArgs());
+            NewPlaylist(PlaylistNew, new RoutedEventArgs());
+            PlaylistName.Text="Черновик проверки";
+            PlaylistCollection.SelectedItem="Архив проверки";
+            if (!PlaylistAddCollection.IsEnabled) throw new InvalidOperationException("Collection fill was not offered.");
+            PlaylistAddCollection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PlaylistAddCollection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            GalleryTab(AllMedia, new RoutedEventArgs());
+            OpenPlaylistPanel(PlaylistTab, new RoutedEventArgs());
+            if (!playlistDraft.SequenceEqual(new[] { imported[0].FileName }) ||
+                PlaylistName.Text!="Черновик проверки" || PlaylistStart.IsEnabled || playlistRuns.Count!=0 ||
+                File.Exists(Path.Combine(store.DirectoryPath,"wallpaper-playlists-v1.json")))
+                throw new InvalidOperationException("Collection fill did not stay unique and unsaved while switching tabs.");
+            UpdateLayout();
+            CaptureWindow(Path.Combine(directory,"studio-v12-wallpaper-playlist.png"));
+            LoadPlaylistEditor(null);
+            GalleryTab(AllMedia, new RoutedEventArgs());
         }
         finally
         {

@@ -488,6 +488,14 @@
                                         <Button x:Name="PlaylistDown" Content="↓" AutomationProperties.Name="Опустить вниз" Click="EditPlaylistItems" Margin="0,0,5,6"/>
                                         <Button x:Name="PlaylistRemove" Content="Убрать из списка" Click="EditPlaylistItems" Margin="0,0,5,6"/>
                                     </WrapPanel>
+                                    <WrapPanel>
+                                        <ComboBox x:Name="PlaylistCollection" IsTextSearchEnabled="True" MinWidth="162" MaxWidth="255"
+                                                  Margin="0,0,6,6" SelectionChanged="PlaylistCollectionChanged" AutomationProperties.Name="Коллекция для плейлиста"/>
+                                        <Button x:Name="PlaylistAddCollection" Content="Добавить коллекцию" Click="AddPlaylistCollection"
+                                                IsEnabled="False" Margin="0,0,6,6" ToolTip="В черновик попадут доступные обои коллекции без повторов. Список не сохранится автоматически."/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="PlaylistCollectionStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                                               Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"/>
                                     <WrapPanel Margin="0,2,0,4">
                                         <Button x:Name="PlaylistSave" Content="Сохранить список" Click="SavePlaylist" Margin="0,0,6,6"/>
                                         <Button x:Name="PlaylistPersistedDelete" Content="Удалить список" Click="DeletePlaylist" Margin="0,0,6,6" ToolTip="Файлы обоев останутся в библиотеке."/>

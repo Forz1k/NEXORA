@@ -103,7 +103,7 @@ public partial class MainWindow
         else
         {
             widgetClockTimer.Stop();
-            previousCpu = null;
+            studioCpu.Reset();
         }
     }
 

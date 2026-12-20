@@ -559,3 +559,11 @@ CPU с запуска: {0:F2} с	CPU time since launch: {0:F2} s
 Укажи новое свободное название коллекции.	Enter an unused new collection name.
 Не удалось переименовать коллекцию.	Could not rename the collection.
 Сеть	Network
+Добавить коллекцию	Add collection
+Коллекция для плейлиста	Playlist source collection
+В черновик попадут доступные обои коллекции без повторов. Список не сохранится автоматически.	Add visible wallpapers without repeats; changes are not saved automatically.
+В библиотеке пока нет коллекций с доступными обоями.	No collections contain available wallpapers yet.
+Новых доступных обоев в коллекции нет.	The collection has no new available wallpapers.
+Добавлено в черновик: {0}. Чтобы применить изменения, сохрани список.	Added to draft: {0}. Save the playlist to apply the changes.
+Не поместилось: {0}. Максимум в списке: {1}.	Not added because the playlist is full: {0}. Maximum: {1}.
+На паузе в игровом режиме	Paused in Gaming Boost
