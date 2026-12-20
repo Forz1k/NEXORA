@@ -9,7 +9,11 @@ function Sha([byte[]]$Bytes) {
     try { Get-PhysicalStreamSha $stream } finally { $stream.Dispose() }
 }
 function Fixture([string]$Path,[string]$Change) {
-    $map=[ordered]@{'BUILD_SOURCE.txt'=$commit; 'BUILD_TREE.txt'=$tree; 'RUNNER_EDITION.txt'='8';'dummy/data.txt'='Inert QA data'}
+    $map=[ordered]@{
+        'BUILD_SOURCE.txt'=$commit; 'BUILD_TREE.txt'=$tree; 'RUNNER_EDITION.txt'='8'
+        'dummy/data.txt'='Inert QA data'; 'Run-Video-QA.ps1'='inert launcher fixture'
+        'native-smoke/Nexora.Core.dll'='inert dependency fixture'; 'nexora-host.exe'='inert executable fixture'
+    }
     $manifest=[Text.StringBuilder]::new()
     if ($Change -ceq 'source') { $map['BUILD_SOURCE.txt']='c'*40 }
     foreach ($name in $map.Keys) {
@@ -19,6 +23,8 @@ function Fixture([string]$Path,[string]$Change) {
     $map['SHA256SUMS.txt']=$manifest.ToString().Replace([string][char]13,[string]::Empty)
     if ($Change -ceq 'extra') { $map['extra.txt']='unlisted inert data' }
     if ($Change -ceq 'member') { $map['dummy/data.txt']='changed inert data' }
+    if ($Change -ceq 'dll-with-original-launcher') { $map['native-smoke/Nexora.Core.dll']='changed inert dependency' }
+    if ($Change -ceq 'exe-substitution') { $map['nexora-host.exe']='changed inert executable' }
     if ($Change -ceq 'absent') { $map.Remove('dummy/data.txt') }
     if ($Change -ceq 'reserved') { $map['dummy/NUL.txt']='inert data' }
     $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -54,7 +60,8 @@ if (Test-Path -LiteralPath $root) { throw 'Fixture root exists.' }
 $null=[IO.Directory]::CreateDirectory($root)
 $commit='a'*40
 $tree='b'*40
-$required=@('BUILD_SOURCE.txt','BUILD_TREE.txt','RUNNER_EDITION.txt','dummy/data.txt')
+$required=@('BUILD_SOURCE.txt','BUILD_TREE.txt','RUNNER_EDITION.txt','dummy/data.txt',
+    'Run-Video-QA.ps1','native-smoke/Nexora.Core.dll','nexora-host.exe')
 try {
     $good=Join-Path $root 'original.zip'
     $pin=Fixture $good 'none'
@@ -63,7 +70,7 @@ try {
     $null=Read-PhysicalRunnerPin $receipt
     $stage=Join-Path $root 'Never_executed'
     $actual=Test-NexoraPhysicalRunnerArchive -Zip $good -Pin $pin -Required $required
-    if ($actual.files -ne 4 -or (Test-Path -LiteralPath $stage)) { throw 'Verification-only test did not preserve scope.' }
+    if ($actual.files -ne $required.Count -or (Test-Path -LiteralPath $stage)) { throw 'Verification-only test did not preserve scope.' }
     $actual=Test-NexoraPhysicalRunnerArchive -Zip $good -Pin $pin -Required $required -Stage $stage
     if ($actual.source -cne $commit -or [IO.File]::ReadAllText((Join-Path $stage 'dummy/data.txt')) -cne 'Inert QA data') {
         throw 'Staging did not preserve the checked bytes.'
@@ -71,7 +78,8 @@ try {
     'PASS (inert positive): original ZIP verify and separately staged bytes'
     $refuse=Join-Path $root 'Must_not_be_created'
     foreach ($row in @(@('extra','unlisted'),@('member','hash mismatch'),@('absent','exactly the same'),@('source','edition mismatch'),
-                      @('reserved','Unsafe ZIP path segment'))) {
+                      @('reserved','Unsafe ZIP path segment'),
+                      @('dll-with-original-launcher','hash mismatch'),@('exe-substitution','hash mismatch'))) {
         $path=Join-Path $root ($row[0]+'.zip')
         $alternate=Fixture $path $row[0]
         if ($row[0] -ceq 'member') {
@@ -108,6 +116,36 @@ try {
     [IO.File]::WriteAllText($reportPath,($body | ConvertTo-Json -Depth 6))
     if ((Get-NexoraPhysicalScenarioResult @argsUnderTest).status -cne 'INVALID_EVIDENCE') { throw 'Stale report passed.' }
     'PASS (inert reports): valid, absent, malformed, exit disagreement, wrong tree, stale'
+    $body.started_at=$now.ToString('O')
+    $body.scenario='native-runtime-soak'
+    $body.results[0].scenario=$body.scenario
+    $argsUnderTest.Scenario=$body.scenario
+    $body.results[0].evidence=@{raw='native-runtime-v14-soak.jsonl';independent_verification=@{
+        status='PASS';hour_completed=$false;host_exit_verified=$true;coverage_ms=1650000;reconnects=25;samples=330
+    }}
+    [IO.File]::WriteAllText($reportPath,($body | ConvertTo-Json -Depth 6))
+    if ((Get-NexoraPhysicalScenarioResult @argsUnderTest).status -cne 'INVALID_EVIDENCE') {
+        throw 'Interrupted duration report accepted as a completed hour.'
+    }
+    'PASS (inert reports): interrupted duration cannot masquerade as an hour'
+    $outputFolder=Join-Path $root 'archive-scope'
+    $null=[IO.Directory]::CreateDirectory($outputFolder)
+    [IO.File]::WriteAllText((Join-Path $outputFolder 'physical-dispatch.ndjson'),'owned inert evidence')
+    $payloadFolder=Join-Path $outputFolder 'runner'
+    $null=[IO.Directory]::CreateDirectory($payloadFolder)
+    [IO.File]::WriteAllText((Join-Path $payloadFolder 'not-evidence.json'),'inert dependency')
+    $resultZip=Export-NexoraPhysicalEvidence -Root $outputFolder
+    $testStream=[IO.File]::OpenRead($resultZip)
+    try {
+        $testZip=[IO.Compression.ZipArchive]::new($testStream,[IO.Compression.ZipArchiveMode]::Read,$true)
+        try {
+            if ($testZip.Entries.Count -ne 1 -or $testZip.Entries[0].FullName -cne 'physical-dispatch.ndjson') {
+                throw 'Result archive recursed into the staged Runner or omitted evidence.'
+            }
+        } finally { $testZip.Dispose() }
+    } finally { $testStream.Dispose() }
+    'PASS (inert positive): results archive excludes staged Runner'
+
 } finally {
     # Only this randomly named test-owned directory was ever written.
     Remove-Item -LiteralPath $root -Recurse -Force

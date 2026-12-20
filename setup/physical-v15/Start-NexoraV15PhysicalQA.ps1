@@ -149,4 +149,7 @@ try {
 } catch {
     Record ([ordered]@{kind='dispatcher_stopped';status='INCOMPLETE';reason=$_.Exception.Message;physical_acceptance=$false})
     throw
+} finally {
+    try { Write-Host ('Result archive: ' + (Export-NexoraPhysicalEvidence -Root $dir)) }
+    catch { Write-Warning ('Result archive unavailable; raw evidence kept at ' + $dir + ': ' + $_.Exception.Message) }
 }

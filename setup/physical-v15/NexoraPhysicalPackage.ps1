@@ -184,6 +184,16 @@ function Get-NexoraPhysicalScenarioResult {
         if ($started -lt $NotBefore -or $ended -lt $started -or $ended -gt $NotAfter) { throw 'Stale or inconsistent Runner report times.' }
 
         if ($ExitCode -eq 0 -and $r.outcome -ceq 'PASS' -and $rows[0].status -ceq 'PASS' -and $null -ne $rows[0].evidence) {
+            if ($Scenario -ceq 'native-runtime-soak') {
+                $soak = $rows[0].evidence
+                $verified = $soak.independent_verification
+                if ($soak.raw -cne 'native-runtime-v14-soak.jsonl' -or
+                    $verified.status -cne 'PASS' -or $verified.hour_completed -isnot [bool] -or !$verified.hour_completed -or
+                    $verified.host_exit_verified -isnot [bool] -or !$verified.host_exit_verified -or
+                    $verified.coverage_ms -lt 3600000 -or $verified.reconnects -lt 30 -or $verified.samples -lt 288) {
+                    throw 'No completed independently validated one-hour runtime coverage.'
+                }
+            }
             return [pscustomobject]@{status='PASS'; reason=$null}
         }
         if ($ExitCode -eq 3 -and $r.outcome -ceq 'INCOMPLETE' -and $rows[0].status -ceq 'NOT_RUN') {
@@ -233,4 +243,55 @@ function Test-NexoraPhysicalOuterFiles([string]$Root,$Pin) {
         try { if ((Get-PhysicalStreamSha $stream) -cne $hashes[$name]) { throw "Outer file hash mismatch: $name" } }
         finally { $stream.Dispose() }
     }
+}
+
+# Export bounded evidence produced by this run, not the staged programs or the
+# user's files. Do not recurse into unknown names (nor cross a linked directory).
+function Export-NexoraPhysicalEvidence([string]$Root) {
+    Add-Type -AssemblyName System.IO.Compression
+    Assert-PhysicalRealPath $Root
+    $final=Join-Path $Root 'NEXORA_Physical_QA_V15_Results.zip'
+    $temp=Join-Path $Root ('evidence-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $output=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    [long]$bytes=0
+    [int]$count=0
+    try {
+        $archive=[IO.Compression.ZipArchive]::new($output,[IO.Compression.ZipArchiveMode]::Create,$true)
+        try {
+            $stack=[Collections.Generic.Stack[object]]::new()
+            $stack.Push(@{path=$Root; name=''; depth=0})
+            while($stack.Count) {
+                $base=$stack.Pop()
+                foreach($item in Get-ChildItem -LiteralPath $base.path -Force) {
+                    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                    $label=$base.name + $item.Name
+                    if ($item.PSIsContainer) {
+                        if (($base.depth -eq 0 -and $item.Name -cmatch '^NEXORA-QA-V5-[0-9a-f]{32}$') -or
+                            ($base.depth -eq 1 -and $item.Name -cmatch '^NEXORA-V14-runtime-[0-9a-f]{32}$')) {
+                            Assert-PhysicalRealPath $item.FullName
+                            $stack.Push(@{path=$item.FullName;name=$label+'/';depth=$base.depth+1})
+                        }
+                        continue
+                    }
+                    if ($item.Name -cnotmatch '^[A-Za-z0-9._-]{1,160}\.(?:txt|json|jsonl|ndjson|tsv|csv)$') { continue }
+                    Assert-PhysicalRealPath $item.FullName
+                    $input=[IO.File]::Open($item.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    try {
+                        $count++
+                        $bytes+=$input.Length
+                        if ($count -gt 1024 -or $bytes -gt 128MB) { throw 'Evidence archive limit exceeded; uncompressed logs retained.' }
+                        $entry=$archive.CreateEntry($label,[IO.Compression.CompressionLevel]::Optimal)
+                        $destination=$entry.Open()
+                        try { $input.CopyTo($destination) } finally { $destination.Dispose() }
+                    } finally { $input.Dispose() }
+                }
+            }
+        } finally { $archive.Dispose() }
+    } catch {
+        $output.Dispose()
+        [IO.File]::Delete($temp)
+        throw
+    } finally { $output.Dispose() }
+    [IO.File]::Move($temp,$final)
+    return $final
 }

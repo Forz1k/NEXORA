@@ -37,8 +37,8 @@ internal static partial class ProcessLease
     private const uint Normal = 32, Lower = 16384;
     [DllImport("kernel32.dll",SetLastError=true)] private static extern SafeProcessHandle OpenProcess(uint rights, bool inherit, int id);
     [DllImport("kernel32.dll")] private static extern bool DuplicateHandle(IntPtr self, SafeHandle handle, SafeProcessHandle dest, out IntPtr copy, uint access, bool inherit, uint options);
-    [DllImport("kernel32.dll")] private static extern uint GetPriorityClass(SafeProcessHandle handle);
-    [DllImport("kernel32.dll")] private static extern bool SetPriorityClass(SafeProcessHandle handle, uint priority);
+    [DllImport("kernel32.dll",SetLastError=true)] private static extern uint GetPriorityClass(SafeProcessHandle handle);
+    [DllImport("kernel32.dll",SetLastError=true)] private static extern bool SetPriorityClass(SafeProcessHandle handle, uint priority);
     [DllImport("kernel32.dll")] private static extern uint GetProcessId(SafeProcessHandle handle);
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(SafeProcessHandle handle, uint ms);
     [DllImport("kernel32.dll")] private static extern bool GetProcessTimes(SafeProcessHandle handle, out long born, out long exit, out long kernel, out long user);
