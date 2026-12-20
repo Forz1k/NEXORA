@@ -128,15 +128,53 @@ public sealed class StudioLibrary(string profile)
             !WallpaperPlaybackLimits.IsCustomRate(x.Value.CustomRate))) throw new InvalidDataException();
     }
 
-    public void SaveChoices(Dictionary<string, StudioChoice> choices)
+    // Unconditional replacement is for import/test setup. Studio UI edits use compare-and-save.
+    public void SaveChoices(Dictionary<string, StudioChoice> choices) => SaveChoicesCore(null, choices);
+
+    public bool TrySaveChoices(IReadOnlyDictionary<string, StudioChoice> expected, Dictionary<string, StudioChoice> choices)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return SaveChoicesCore(expected, choices);
+    }
+
+    private bool SaveChoicesCore(IReadOnlyDictionary<string, StudioChoice>? expected, Dictionary<string, StudioChoice> choices)
     {
         ValidateChoices(choices);
-        WallpaperLibrary.RequireLocal(Choices, false);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(choices);
         if (bytes.Length > 262144) throw new InvalidDataException();
+        string destination = Choices, guard = destination + ".lock";
+        WallpaperLibrary.RequireLocal(destination, false);
+        WallpaperLibrary.RequireLocal(guard, false);
         Directory.CreateDirectory(profile);
-        string temp = Choices + Guid.NewGuid().ToString("N");
-        using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) file.Write(bytes);
-        File.Move(temp, Choices, true);
+        // Keep this small guard file on disk: deleting/recreating it creates two lock identities.
+        // Lock contention fails promptly instead of blocking Studio's UI thread.
+        using var writer = File.Open(guard, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        if (expected is not null)
+        {
+            var current = ReadChoices();
+            if (current.Count != expected.Count ||
+                expected.Any(pair => !current.TryGetValue(pair.Key, out var saved) || saved != pair.Value)) return false;
+        }
+        string temp = destination + Guid.NewGuid().ToString("N");
+        bool created = false;
+        try
+        {
+            using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                file.Write(bytes);
+            }
+            File.Move(temp, destination, true);
+            created = false;
+            return true;
+        }
+        finally
+        {
+            if (created)
+            {
+                try { File.Delete(temp); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 }

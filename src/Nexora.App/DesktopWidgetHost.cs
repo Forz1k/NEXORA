@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -192,21 +191,21 @@ internal sealed class DesktopWidgetHost : IDisposable
     private long nextDiskSample, lastCpuTime;
     private SystemCpuCounters? lastCpu;
     private WidgetNetworkSample? lastNetwork;
-    private long nextNetworkSample;
     private int networkGeneration;
     private bool networkInFlight;
     private bool networkHidden;
 
     private async void RefreshNetwork(TextBlock value, TextBlock detail)
     {
-        if (networkInFlight || Environment.TickCount64 < nextNetworkSample) return;
-        nextNetworkSample = Environment.TickCount64 + 2000;
+        if (networkInFlight) return;
         int issued = networkGeneration;
         networkInFlight = true;
         try
         {
-            var reading = await Task.Run(DesktopNetworkBadge.Read);
-            if (disposed || issued != networkGeneration) return;
+            var reading = await DesktopNetworkBadge.RequestSample();
+            if (disposed || issued != networkGeneration || !IsWindowVisible(parent)) return;
+            // Another consumer can reuse this snapshot; it must not reset an already shown rate.
+            if (lastNetwork is { } previous && reading?.Sample == previous) return;
             var rate = lastNetwork is { } before && reading is { } after
                 ? WidgetNetworkRate.FromSamples(before, after.Sample) : null;
             lastNetwork = reading?.Sample;
@@ -296,7 +295,6 @@ internal sealed class DesktopWidgetHost : IDisposable
                     networkHidden = true;
                     networkGeneration++;
                     lastNetwork = null;
-                    nextNetworkSample = 0;
                     foreach (var item in labels.Where(x => x.Kind == "network"))
                         DesktopNetworkBadge.Render(item.Value, item.Detail, null, null);
                 }

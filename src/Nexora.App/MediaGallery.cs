@@ -332,20 +332,17 @@ public partial class MainWindow
             SelectedGalleryCollection is not { } current) return;
         try
         {
-            // Refuse to replace a different library snapshot. Use the existing atomic metadata commit.
-            var fresh = Catalog.ReadChoices();
-            if (fresh.Count != choices.Count || choices.Any(pair => !fresh.TryGetValue(pair.Key, out var saved) || saved != pair.Value))
-            {
-                CollectionRenameError.Text = TranslateStudio("Библиотека изменилась вне Studio. Открой её заново.");
-                return;
-            }
-            var next = WallpaperCollections.Rename(fresh, current, CollectionRenameName.Text, out string renamed);
+            var next = WallpaperCollections.Rename(choices, current, CollectionRenameName.Text, out string renamed);
             if (next is null)
             {
                 CollectionRenameError.Text = TranslateStudio("Укажи новое свободное название коллекции.");
                 return;
             }
-            Catalog.SaveChoices(next);
+            if (!Catalog.TrySaveChoices(choices, next))
+            {
+                CollectionRenameError.Text = TranslateStudio("Библиотека изменилась вне Studio. Открой её заново.");
+                return;
+            }
             choices = next;
             RefreshGalleryCollections(renamed);
             FilterGallery();
@@ -568,8 +565,13 @@ public partial class MainWindow
     private void CommitChoices(Dictionary<string, StudioChoice> next)
     {
         if (readOnly || safeMode || preferencesLocked) return;
-        try { Catalog.SaveChoices(next); choices = next; }
-        catch (Exception ex) when (IsWallpaperError(ex)) { BackgroundStatus.Text = "Не удалось сохранить параметры."; }
+        try
+        {
+            if (Catalog.TrySaveChoices(choices, next)) choices = next;
+            else BackgroundStatus.Text = TranslateStudio("Библиотека изменилась вне Studio. Открой её заново.");
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
+        { BackgroundStatus.Text = TranslateStudio("Не удалось сохранить параметры."); }
     }
 
     private void FavoriteGallery(object sender, RoutedEventArgs e)
