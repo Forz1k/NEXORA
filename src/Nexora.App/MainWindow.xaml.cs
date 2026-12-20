@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         InitializeAdaptive();
         InitializePerformanceCenter();
         AddNativePilotDiagnostics();
+        AddNamedRuntimePilotControls();
         InitializeNetworkDiagnostics();
         if (safeMode)
         {

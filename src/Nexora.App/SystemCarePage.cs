@@ -329,7 +329,13 @@ public partial class MainWindow
                 CareRegistry.Kind.JavaFatal => "HotSpot",
                 _ => "Миниатюры Firefox"
             };
-            return $"{label}: сверено {item.Compared:N0}, расхождений {item.Mismatches:N0}, пропущено в сверке {item.Unavailable:N0}.";
+            string details = item.Unavailable == 0 ? "" : $" Границы формата: {item.InputBounds:N0}; " +
+                $"лимит сверки: {item.BudgetReached:N0}; не прошли предварительные условия: {item.PrecheckUnverified:N0}; " +
+                $"не получен снимок: {item.SnapshotUnavailable:N0}; Rust недоступен: {item.NativeUnavailable:N0}.";
+            string observation = item.ObservationOnly == 0 ? "" :
+                $" Отдельные имена вне правил удаления: {item.ObservationOnly:N0}; эти файлы не входят в план.";
+            return $"{label}: сверено {item.Compared:N0}, расхождений {item.Mismatches:N0}, пропущено в сверке {item.Unavailable:N0}." +
+                details + observation;
         })) + boundary;
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build portable V3 through V6 QA using pinned redistributables and exact-source binaries."""
+"""Build portable V3 through V7 QA using pinned redistributables and exact-source binaries."""
 
 from argparse import ArgumentParser
 import hashlib
@@ -88,7 +88,7 @@ def add_v5(payload, src, args):
     for name in V5_SCRIPTS:
         payload[name] = (src / name).read_bytes()
     payload[CHILD_HELPER] = (src.parent / "native-pilot-bench" / CHILD_HELPER).read_bytes()
-    if not (args.native_host or args.native_smoke_studio):
+    if not (args.native_host or args.native_smoke_studio or args.native_telemetry_series or args.native_gpu):
         return
     proof = json.loads(args.native_smoke_proof.read_text(encoding="utf-8-sig"))
     if (proof.get("compiledCommit"), proof.get("target"), proof.get("test"), proof.get("ownerHardware")) != (
@@ -117,9 +117,19 @@ def add_v5(payload, src, args):
             raise ValueError("The WPF/FFI binary does not match hosted proof.")
         if sha(core) != sha(payload["Nexora.Core.dll"]):
             raise ValueError("The WPF smoke and portable Runner do not share the exact C# Core.")
+    if args.runner_v7 and proof.get("namedRuntimeV13") is True:
+        if not (args.native_host and args.native_smoke_studio):
+            raise ValueError("Named Runtime proof requires both exact published Studio and portable Host.")
+        packaged_runtime = args.native_smoke_studio / "native-runtime" / "nexora-host.exe"
+        if not packaged_runtime.is_file():
+            raise ValueError("The exact published Studio did not include its digest-bound Runtime.")
+        host_copy = packaged_runtime.read_bytes()
+        if sha(host_copy) != proof.get("hostSha256") or host_copy != payload["nexora-host.exe"]:
+            raise ValueError("Published Studio and exact portable Runtime disagree.")
+        payload["native-smoke/native-runtime/nexora-host.exe"] = host_copy
     # Only product evidence is needed in the package, not arbitrary job logs or files.
     retained = ("compiledCommit", "target", "test", "ownerHardware", "benchCRT",
-                "hostSha256", "studioSha256", "nativeSha256", "testedCommit")
+                "hostSha256", "studioSha256", "nativeSha256", "testedCommit", "gpuSha256", "namedRuntimeV13")
     payload["NATIVE_SMOKE_PROOF.json"] = (json.dumps(
         {name: proof[name] for name in retained if name in proof}, indent=2, sort_keys=True
     ) + "\n").encode("utf-8")
@@ -138,14 +148,18 @@ def main():
     edition = parser.add_mutually_exclusive_group()
     edition.add_argument("--runner-v5", action="store_true", help="Include the V5 safe suite")
     edition.add_argument("--runner-v6", action="store_true", help="Include the V6 safe suite and identity stamp")
+    edition.add_argument("--runner-v7", action="store_true", help="Include the V7 safe suite/telemetry and identity stamp")
     parser.add_argument("--native-host", type=Path, help="Verified statically linked Windows Host")
     parser.add_argument("--native-smoke-studio", type=Path, help="Verified Windows WPF native QA publish directory")
     parser.add_argument("--native-smoke-proof", type=Path, help="Successful exact-source CI proof for supplied smoke binaries")
     parser.add_argument("--native-telemetry-series",type=Path,help="Exact V12 Windows telemetry workload from verified CI")
+    parser.add_argument("--native-gpu", type=Path, help="Exact optional V13 GPU snapshot probe from verified CI")
     args = parser.parse_args()
-    optional = bool(args.native_host or args.native_smoke_studio)
-    if optional != bool(args.native_smoke_proof) or (optional and not (args.runner_v5 or args.runner_v6)):
-        parser.error("Provide --runner-v5 or --runner-v6 and matching --native-smoke-proof for optional smoke binaries.")
+    optional = bool(args.native_host or args.native_smoke_studio or args.native_telemetry_series or args.native_gpu)
+    if optional != bool(args.native_smoke_proof) or (optional and not (args.runner_v5 or args.runner_v6 or args.runner_v7)):
+        parser.error("Provide a portable runner edition and matching --native-smoke-proof for optional smoke binaries.")
+    if args.native_gpu and not args.runner_v7:
+        parser.error("The optional native GPU snapshot requires a V7 package.")
     pilot = (args.native_pilot_managed, args.native_pilot_rust, args.native_pilot_corpus)
     if any(pilot) and not all(pilot):
         parser.error("Provide all three native-pilot paths, or none for V3.")
@@ -184,10 +198,12 @@ def main():
         payload["Run-Native-Pilot.ps1"] = (src.parent / "native-pilot-bench" / "Run-Native-Pilot.ps1").read_bytes()
         payload["NATIVE_PILOT_README.md"] = (src.parent / "native-pilot-bench" / "README.md").read_bytes()
         payload[CHILD_HELPER] = (src.parent / "native-pilot-bench" / CHILD_HELPER).read_bytes()
-    if args.runner_v5 or args.runner_v6:
+    if args.runner_v5 or args.runner_v6 or args.runner_v7:
         add_v5(payload, src, args)
-    if args.runner_v6:
-        payload["RUNNER_EDITION.txt"] = b"6\n"
+    if args.runner_v6 or args.runner_v7:
+        payload["RUNNER_EDITION.txt"] = b"7\n" if args.runner_v7 else b"6\n"
+        if args.runner_v7:
+            payload["Test-NexoraV7Fixtures.ps1"] = (src / "Test-NexoraV7Fixtures.ps1").read_bytes()
         runtime_test = src / "Test-NexoraRuntimeV12.ps1"
         if args.native_host and runtime_test.is_file():
             payload[runtime_test.name] = runtime_test.read_bytes()
@@ -204,8 +220,8 @@ def main():
             payload["physical-mixed-384.tsv"] = generator["serialized"](mixed)
             payload[physical.name] = physical.read_bytes()
     if args.native_telemetry_series:
-        if not args.runner_v6 or not args.native_smoke_proof:
-            raise ValueError("V12 telemetry sampler requires V6 and exact smoke proof.")
+        if not (args.runner_v6 or args.runner_v7) or not args.native_smoke_proof:
+            raise ValueError("V12 telemetry sampler requires V6 or V7 and exact smoke proof.")
         telemetry = args.native_telemetry_series.read_bytes()
         require_windows_x64(telemetry, "Native telemetry sampler")
         probe = json.loads(args.native_smoke_proof.read_text(encoding="utf-8-sig"))
@@ -214,6 +230,15 @@ def main():
         if args.commit.encode("ascii") not in telemetry:
             raise ValueError("Telemetry sampler must embed the declared source.")
         payload["snapshot_series.exe"] = telemetry
+    if args.native_gpu:
+        gpu = args.native_gpu.read_bytes()
+        require_windows_x64(gpu, "Native GPU snapshot")
+        probe = json.loads(args.native_smoke_proof.read_text(encoding="utf-8-sig"))
+        if probe.get("compiledCommit") != args.commit or probe.get("test") != "success" or probe.get("gpuSha256") != sha(gpu):
+            raise ValueError("GPU snapshot does not match hosted proof.")
+        if args.commit.encode("ascii") not in gpu:
+            raise ValueError("GPU snapshot must embed the declared source.")
+        payload["gpu_snapshot.exe"] = gpu
     payload["BUILD_SOURCE.txt"] = (args.commit + "\n").encode("ascii")
     payload["BUILD_TREE.txt"] = (args.tree + "\n").encode("ascii")
     readme = (src / "README.md").read_text(encoding="utf-8-sig")

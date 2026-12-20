@@ -44,3 +44,24 @@ Results are written in fresh `NEXORA-QA-V3-…` sibling directories, not inside 
 Build in the checkout with `dotnet build setup/interactive-video-qa-v2/VideoQaV2.csproj -c Release -p:NexoraAppProject=<absolute Nexora.App.csproj> -p:SourceRevisionId=<exact git SHA>`. Contract tests: `dotnet run --project setup/interactive-video-qa-v2/tests/VideoQa.Contracts.Tests.csproj -c Release`. Windows reference packs are required only on the build machine.
 
 No real-game/per-user destructive checks are run. Video benchmarks cannot establish gaming effectiveness. Cloud/CI contract tests do not constitute owner-PC QA.
+
+### V7 additional safe QA
+
+Selecting -Scenario all-safe runs all included bounded tests sequentially. For V7 the report retains the
+existing JSON schema/name, sets runner_edition: 7, and lists each verified measurement and any unavailable probe
+separately. An omitted or unsupported expected probe results in INCOMPLETE, not aggregate PASS.
+
+- -Scenario native-telemetry checks three exact-source shared-broker samples: monotonic clock, consistent physical
+  RAM and resource readings for the owned sampler. No network interface or GPU metric is requested.
+- -Scenario native-runtime-series gathers four 2-second samples from an owned Runtime child and verifies graceful
+  shutdown and output identity. It is not a full application idle test or an hour-long leak verdict.
+- -Scenario native-gpu uses an optional headless DXGI probe. Its counters are only for that process; null or no hardware
+  is not a pass and is not reported as zero. No graphics benchmark, display change or launch of Studio.
+- -Scenario native-named-ipc dispatches the isolated application fixture only when the exact Windows CI proof
+  explicitly verifies that flag. Missing proof means no launch.
+- -Scenario native-scanner verifies the V13 parity proof in addition to the prior read-only fixture. Neither path
+  executes deletion or opens a personal browser profile.
+
+Visual desktop scenarios, real games, user profiles, system settings, destructive executors and the long
+physical soak are never started by all-safe. PresentMon, passive network and video remain separately available
+through their unchanged interactive workflows. Timing reports cannot be compared to unrelated system workloads.

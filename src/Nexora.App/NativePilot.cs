@@ -123,6 +123,8 @@ internal sealed partial class NativePilot : IDisposable
             NativeLibrary.TryGetExport(handle, name, out IntPtr symbol)
                 ? Marshal.GetDelegateForFunctionPointer<T>(symbol) : null;
         assetValidate = Optional<AssetValidateDelegate>("nexora_validate_asset_v1");
+        gameProcessObserve = Optional<GameProcessObserveDelegate>("nexora_observe_game_process_v1");
+        assetValidateUtf16 = Optional<AssetValidateUtf16Delegate>("nexora_validate_asset_utf16_v2");
         openScan = Optional<OpenScanDelegate>("nexora_scan_open_v2");
         scanNext = Optional<NextScanDelegate>("nexora_scan_next_v2");
         cancelScan = Optional<ScanControlDelegate>("nexora_scan_cancel_v2");
@@ -333,7 +335,9 @@ internal sealed partial class NativePilot : IDisposable
                 if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) return 2;
             using var bridge = OpenPackaged();
             if (!bridge.CompareDiagnosticFixtures() || !bridge.CompareAssetFixtures()) return 1;
+            if (!bridge.CompareGameProcessFixture()) return 1;
             directory = Directory.CreateTempSubdirectory("NEXORA-native-fixture-").FullName;
+            if (!bridge.CompareUnicodeCareFixture(directory)) return 1;
             probe = Path.Combine(directory, "metadata.txt");
             using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { written = true; stream.Write("NEXORA V10 fixture"u8); }

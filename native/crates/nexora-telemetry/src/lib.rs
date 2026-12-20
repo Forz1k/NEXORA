@@ -5,10 +5,12 @@
 
 mod broker;
 pub use broker::{runtime_snapshot_shared, sample_shared};
+mod gpu;
+pub use gpu::{hardware_gpu_snapshot, HardwareGpuSnapshot};
 mod network;
 pub use network::{
-    interface_network_rates, interface_network_sample, InterfaceNetworkRates,
-    InterfaceNetworkSample,
+    interface_network_rates, interface_network_sample, interface_network_status,
+    InterfaceNetworkRates, InterfaceNetworkSample, InterfaceNetworkStatus,
 };
 
 #[cfg(windows)]

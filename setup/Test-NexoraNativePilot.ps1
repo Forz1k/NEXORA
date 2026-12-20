@@ -97,7 +97,7 @@ try {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
     Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--package','nexora-native-ffi','--target',$triple)
     Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked',
-        '--package','nexora-telemetry','--example','snapshot_series','--target',$triple)
+        '--package','nexora-telemetry','--example','snapshot_series','--example','gpu_snapshot','--target',$triple)
 } finally {
     $env:CARGO_TARGET_DIR = $workspaceTarget
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $priorRustFlags
@@ -105,7 +105,8 @@ try {
 $portableBench = Join-Path $portable "$triple/release/nexora-bench.exe"
 $portableHost = Join-Path $portable "$triple/release/nexora-host.exe"
 $portableSeries = Join-Path $portable "$triple/release/examples/snapshot_series.exe"
-foreach ($path in @($portableBench, $portableHost, $portableSeries)) {
+$portableGpu = Join-Path $portable "$triple/release/examples/gpu_snapshot.exe"
+foreach ($path in @($portableBench, $portableHost, $portableSeries, $portableGpu)) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing portable executable: $path" }
 }
 # Execute the exact static executable copies that a standalone Runner will ship.
@@ -135,13 +136,21 @@ $seriesRead.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-t
     -ExpectedSha256 (Get-FileHash -LiteralPath $portableHost -Algorithm SHA256).Hash -SourceCommit $PackageCommit `
     -Output (Join-Path $LogDirectory 'native-runtime-series-v12.ndjson') -SampleCount 3 -IntervalMilliseconds 2000
 $dll = Join-Path $portable "$triple/release/nexora_native_ffi.dll"
-Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/pe_imports.py'),$portableBench,$portableHost,$portableSeries,$dll,
+Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/pe_imports.py'),$portableBench,$portableHost,$portableSeries,$portableGpu,$dll,
     '--output',(Join-Path $LogDirectory 'native-portable-pe-imports-v11.json'))
 $sum = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+$hostHash = (Get-FileHash -LiteralPath $portableHost -Algorithm SHA256).Hash.ToLowerInvariant()
+$gpu = Invoke-NexoraQaChild -File $portableGpu -TimeoutMilliseconds 10000
+if ($gpu.status -ne 'EXITED' -or $gpu.exitCode -ne 0 -or $gpu.stderr.Trim()) { throw 'DXGI snapshot did not complete successfully.' }
+$gpuRecord = $gpu.stdout | ConvertFrom-Json
+if ($gpuRecord.schema -cne 'nexora.hardware-gpu.v13' -or $gpuRecord.source -cne $PackageCommit -or
+    ($gpuRecord.status -cne 'MEASURED' -and $gpuRecord.status -cne 'NOT_RUN')) { throw 'DXGI evidence identity or result is invalid.' }
+$gpu.stdout.Trim() | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-gpu-v13-hosted.json') -Encoding utf8
 $app = (Resolve-Path (Join-Path $PSScriptRoot '../src/Nexora.App/Nexora.App.csproj')).Path
 $pilot = Join-Path $target 'studio'
 Run 'dotnet' @('publish',$app,'-c','Release','--self-contained','false','-r','win-x64','-m:1','--disable-build-servers',
-    "-p:NexoraNativePilotFile=$dll","-p:NexoraNativePilotSha256=$sum","-p:SourceRevisionId=$PackageCommit",'-o',$pilot,'-warnaserror')
+    "-p:NexoraNativePilotFile=$dll","-p:NexoraNativePilotSha256=$sum",
+    "-p:NexoraRuntimeHostFile=$portableHost","-p:NexoraRuntimeHostSha256=$hostHash","-p:SourceRevisionId=$PackageCommit",'-o',$pilot,'-warnaserror')
 $installedDll = Join-Path $pilot 'native-pilot/nexora_native_ffi.dll'
 if ((Get-FileHash -LiteralPath $installedDll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sum) { throw 'The optional managed pilot did not embed the tested Rust DLL.' }
 $exe = Join-Path $pilot 'Nexora.exe'
@@ -150,6 +159,20 @@ try {
     if (!$child.WaitForExit(30000)) { $child.Kill($true); throw 'Native pilot exceeded its bounded smoke window.' }
     if ($child.ExitCode -ne 0) { throw "Managed-to-native Windows probe failed: $($child.ExitCode)" }
 } finally { $child.Dispose() }
+
+$installedHost = Join-Path $pilot 'native-runtime/nexora-host.exe'
+if ((Get-FileHash -LiteralPath $installedHost -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hostHash) {
+    throw 'The packaged named Runtime is not the exact tested Host.'
+}
+$named = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v13-runtime') -TimeoutMilliseconds 30000
+$named.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v13-stdout.log') -Encoding utf8
+$named.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v13-stderr.log') -Encoding utf8
+if ($named.status -ne 'EXITED' -or $named.exitCode -ne 0 -or $named.stderr.Trim() -or
+    $named.stdout.Trim() -cne 'NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown.') {
+    throw "Named Runtime V13 smoke failed: $($named.status), exit $($named.exitCode)."
+}
+& (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-V7-Fixtures.ps1') |
+    Tee-Object -FilePath (Join-Path $LogDirectory 'runner-v7-contract-fixtures.log')
 
 $benchProject = (Resolve-Path (Join-Path $PSScriptRoot 'native-pilot-bench/Nexora.NativePilotBench.csproj')).Path
 $runnerProject = (Resolve-Path (Join-Path $PSScriptRoot 'interactive-video-qa-v2/VideoQaV2.csproj')).Path
@@ -175,7 +198,7 @@ Run 'python' @('-B',(Join-Path $v11BenchRoot 'compare.py'),'--dotnet',(Get-Comma
 
 $transfer = Join-Path $LogDirectory 'native-pilot-binaries'
 New-Item -ItemType Directory -Force -Path $transfer | Out-Null
-Copy-Item -LiteralPath @($dll, $portableBench, $portableHost, $portableSeries) -Destination $transfer
+Copy-Item -LiteralPath @($dll, $portableBench, $portableHost, $portableSeries, $portableGpu) -Destination $transfer
 Copy-Item -LiteralPath $pilot -Destination (Join-Path $transfer 'managed-wpf-probe') -Recurse
 foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$managedRunner; name='managed-runner'})) {
     $out = Join-Path $transfer $bundle.name
@@ -186,7 +209,9 @@ foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$ma
 [ordered]@{
     schemaVersion = 1; testedCommit = $SourceCommit; compiledCommit = $PackageCommit; rust = $version; target = $triple; abi = '0x00010000'
     test = 'success'; nativeSha256 = $sum; benchCRT = 'static'; ownerHardware = $false
-    hostSha256 = (Get-FileHash -LiteralPath $portableHost -Algorithm SHA256).Hash.ToLowerInvariant()
+    hostSha256 = $hostHash
+    gpuSha256 = (Get-FileHash -LiteralPath $portableGpu -Algorithm SHA256).Hash.ToLowerInvariant()
+    namedRuntimeV13 = $true
     seriesSha256 = (Get-FileHash -LiteralPath $portableSeries -Algorithm SHA256).Hash.ToLowerInvariant()
     studioSha256 = (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-proof.json') -Encoding utf8

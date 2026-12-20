@@ -208,23 +208,43 @@ public sealed class PreviewCleanup
             scanned++;
             if(budget != null)budget.RemainingFiles--;
             string name = Path.GetFileName(path);
-            if (!Eligible(name)) continue;
+            bool eligible = Eligible(name);
+            bool observeOnly = !eligible && comparison is not null && kind == Kind.Dump &&
+                CareFormatComparison.IsObservationOnlyDumpLeaf(name);
+            if (!eligible && !observeOnly) continue;
+            bool beganFormat = false;
             try
             {
                 using var guard = RequireInactive();
-                using var handle = Open(name, false);
-                if (Inspect(handle, name, scope.Identity) is not { } item) continue;
+                using var handle = Open(name, false, observeOnly);
+                if (Inspect(handle, name, scope.Identity) is not { } item)
+                {
+                    comparison?.NoteInaccessible(kind, observeOnly, precheck: true);
+                    continue;
+                }
+                if (observeOnly)
+                {
+                    using var read = new FileStream(handle, FileAccess.Read);
+                    beganFormat = true;
+                    _ = comparison!.Observe(kind, name, read, token, observationOnly: true);
+                    continue; // Never issue a receipt or add to the C# approved list.
+                }
                 if (kind != Kind.Video)
                 {
                     if (budget!=null && !budget.TrySpend(item.Size)) return (candidates.ToArray(),scanned,true);
                     using var stream = new FileStream(handle, FileAccess.Read);
-                    if (!Standalone(name) || LogReceipt(name, stream, token, comparison) is not string hash) continue;
+                    if (!Standalone(name)) continue;
+                    beganFormat = comparison is not null && CareFormatComparison.Supports(kind);
+                    if (LogReceipt(name, stream, token, comparison) is not string hash) continue;
                     item = item with { Receipt = hash };
                 }
                 candidates.Add(item);
                 if(budget!=null)budget.RemainingCandidates--;
             }
-            catch (Exception ex) when (Unavailable(ex)) { }
+            catch (Exception ex) when (Unavailable(ex))
+            {
+                if (!beganFormat) comparison?.NoteInaccessible(kind, observeOnly);
+            }
         }
         return (candidates.ToArray(), scanned, false);
     }
@@ -232,9 +252,11 @@ public sealed class PreviewCleanup
     private static bool Unavailable(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException;
 
-    private SafeFileHandle Open(string name, bool remove)
+    private SafeFileHandle Open(string name, bool remove, bool observeOnly = false)
     {
-        if (!Eligible(name)) throw new InvalidDataException();
+        if (!Eligible(name) &&
+            (remove || !observeOnly || kind != Kind.Dump || !CareFormatComparison.IsObservationOnlyDumpLeaf(name)))
+            throw new InvalidDataException();
         var path = Path.Combine(root, name);
         WallpaperLibrary.RequireLocal(path);
         // OPEN_EXISTING, no sharing, FILE_FLAG_OPEN_REPARSE_POINT, optional DELETE access.

@@ -22,6 +22,20 @@ pub struct InterfaceNetworkRates {
     pub sent_bytes_per_second: u64,
 }
 
+/// Why an interface speed is (or is not) available for the latest pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InterfaceNetworkStatus {
+    Measured(InterfaceNetworkRates),
+    Unavailable,
+    AwaitingBaseline,
+    InterfaceChanged,
+    IntervalTooShort,
+    Stale,
+    ClockReset,
+    CounterReset,
+    OutOfRange,
+}
+
 /// Reads counters for a nonzero Windows interface index; disconnected/unavailable is absent.
 pub fn interface_network_sample(interface_index: u32) -> Option<InterfaceNetworkSample> {
     if interface_index == 0 {
@@ -39,25 +53,60 @@ pub fn interface_network_rates(
     previous: InterfaceNetworkSample,
     current: InterfaceNetworkSample,
 ) -> Option<InterfaceNetworkRates> {
+    match interface_network_status(Some(previous), Some(current)) {
+        InterfaceNetworkStatus::Measured(rates) => Some(rates),
+        _ => None,
+    }
+}
+
+/// A missing read must replace the caller's prior baseline, not be treated as zero traffic.
+/// Reset/change/stale states are a reason to take a fresh baseline rather than infer a speed.
+pub fn interface_network_status(
+    previous: Option<InterfaceNetworkSample>,
+    current: Option<InterfaceNetworkSample>,
+) -> InterfaceNetworkStatus {
+    use InterfaceNetworkStatus as Status;
+    let Some(current) = current else {
+        return Status::Unavailable;
+    };
+    let Some(previous) = previous else {
+        return Status::AwaitingBaseline;
+    };
     if previous.interface_index != current.interface_index
         || previous.interface_luid != current.interface_luid
         || previous.interface_guid != current.interface_guid
     {
-        return None;
+        return Status::InterfaceChanged;
     }
-    let elapsed = current
+    let Some(elapsed) = current
         .monotonic_millis
-        .checked_sub(previous.monotonic_millis)?;
-    if !(MIN_INTERVAL_MS..=MAX_INTERVAL_MS).contains(&elapsed) {
-        return None;
-    }
-    let per_second = |before: u64, after: u64| {
-        let delta = u128::from(after.checked_sub(before)?);
-        u64::try_from(delta * 1000 / u128::from(elapsed)).ok()
+        .checked_sub(previous.monotonic_millis)
+    else {
+        return Status::ClockReset;
     };
-    Some(InterfaceNetworkRates {
-        received_bytes_per_second: per_second(previous.received_octets, current.received_octets)?,
-        sent_bytes_per_second: per_second(previous.sent_octets, current.sent_octets)?,
+    if elapsed < MIN_INTERVAL_MS {
+        return Status::IntervalTooShort;
+    }
+    if elapsed > MAX_INTERVAL_MS {
+        return Status::Stale;
+    }
+    let (Some(rx), Some(tx)) = (
+        current
+            .received_octets
+            .checked_sub(previous.received_octets),
+        current.sent_octets.checked_sub(previous.sent_octets),
+    ) else {
+        return Status::CounterReset;
+    };
+    let per_second = |delta| u64::try_from(u128::from(delta) * 1000 / u128::from(elapsed)).ok();
+    let (Some(received_bytes_per_second), Some(sent_bytes_per_second)) =
+        (per_second(rx), per_second(tx))
+    else {
+        return Status::OutOfRange;
+    };
+    Status::Measured(InterfaceNetworkRates {
+        received_bytes_per_second,
+        sent_bytes_per_second,
     })
 }
 
@@ -235,6 +284,38 @@ mod tests {
             },
         ] {
             assert!(interface_network_rates(start, bad).is_none());
+        }
+    }
+
+    #[test]
+    fn explains_unavailable_readings_without_synthetic_zero() {
+        use InterfaceNetworkStatus as Status;
+        let start = reading(1000, 100, 100);
+        let now = reading(1500, 100, 100);
+        assert_eq!(
+            interface_network_status(Some(start), None),
+            Status::Unavailable
+        );
+        assert_eq!(
+            interface_network_status(None, Some(now)),
+            Status::AwaitingBaseline
+        );
+        for (next, status) in [
+            (
+                InterfaceNetworkSample {
+                    interface_index: 4,
+                    ..now
+                },
+                Status::InterfaceChanged,
+            ),
+            (reading(999, 100, 100), Status::ClockReset),
+            (reading(1499, 100, 100), Status::IntervalTooShort),
+            (reading(16001, 100, 100), Status::Stale),
+            (reading(1500, 99, 100), Status::CounterReset),
+            (reading(1500, u64::MAX, 100), Status::OutOfRange),
+            (now, Status::Measured(InterfaceNetworkRates::default())),
+        ] {
+            assert_eq!(interface_network_status(Some(start), Some(next)), status);
         }
     }
 

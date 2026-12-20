@@ -240,10 +240,9 @@ pub fn run() -> u8 {
     let incoming = start_reader();
     let stdout = io::stdout();
     let mut output = stdout.lock();
-    let mut broker = Broker::default();
-    let mut previous = 0;
+    let mut session = Session::default();
     for _ in 0..MAX_REQUESTS {
-        let idle = if broker.mode.is_some() {
+        let idle = if session.broker.mode.is_some() {
             ACTIVE_IDLE
         } else {
             COLD_IDLE
@@ -253,42 +252,15 @@ pub fn run() -> u8 {
             .saturating_duration_since(Instant::now())
             .min(idle);
         let req = match incoming.recv_timeout(wait) {
-            Ok(Ok(Some(x))) if x.id > previous => x,
-            Ok(Ok(Some(_)) | Err(_)) => return 2,
+            Ok(Ok(Some(x))) => x,
+            Ok(Err(_)) => return 2,
             Ok(Ok(None)) | Err(RecvTimeoutError::Disconnected) => return 0,
             Err(RecvTimeoutError::Timeout) => {
                 return if Instant::now() >= monitor.end { 3 } else { 0 };
             }
         };
-        if (previous == 0) != (req.op == Operation::Hello) {
+        let Some((bytes, length)) = session.respond(req) else {
             return 2;
-        }
-        previous = req.id;
-        let mut bytes = [0; SNAPSHOT_BYTES];
-        let length = match req.op {
-            Operation::Hello => {
-                bytes[..4].copy_from_slice(&CAPABILITIES.to_le_bytes());
-                bytes[4..8].copy_from_slice(&(SNAPSHOT_BYTES as u32).to_le_bytes());
-                8
-            }
-            Operation::Subscribe(mode) => {
-                broker.mode = Some(mode);
-                0
-            }
-            Operation::Snapshot => {
-                let Some(sample) =
-                    broker.snapshot(Instant::now(), nexora_telemetry::runtime_snapshot_shared)
-                else {
-                    return 2;
-                };
-                bytes = sample;
-                SNAPSHOT_BYTES
-            }
-            Operation::Unsubscribe => {
-                broker.unsubscribe();
-                0
-            }
-            Operation::Shutdown => 0,
         };
         monitor.arm();
         let written = reply(&mut output, req, &bytes[..length]);
@@ -301,6 +273,76 @@ pub fn run() -> u8 {
         }
     }
     0
+}
+
+#[derive(Default)]
+struct Session {
+    broker: Broker,
+    previous: u32,
+}
+
+impl Session {
+    fn respond(&mut self, req: Request) -> Option<([u8; SNAPSHOT_BYTES], usize)> {
+        if req.id <= self.previous || (self.previous == 0) != (req.op == Operation::Hello) {
+            return None;
+        }
+        self.previous = req.id;
+        let mut bytes = [0; SNAPSHOT_BYTES];
+        let length = match req.op {
+            Operation::Hello => {
+                bytes[..4].copy_from_slice(&CAPABILITIES.to_le_bytes());
+                bytes[4..8].copy_from_slice(&(SNAPSHOT_BYTES as u32).to_le_bytes());
+                8
+            }
+            Operation::Subscribe(mode) => {
+                self.broker.mode = Some(mode);
+                0
+            }
+            Operation::Snapshot => {
+                bytes = self
+                    .broker
+                    .snapshot(Instant::now(), nexora_telemetry::runtime_snapshot_shared)?;
+                bytes.len()
+            }
+            Operation::Unsubscribe => {
+                self.broker.unsubscribe();
+                0
+            }
+            Operation::Shutdown => 0,
+        };
+        Some((bytes, length))
+    }
+}
+
+/// Named transport sets an absolute read/write deadline for each complete frame.
+#[cfg(windows)]
+pub(crate) trait LocalConnection: Read + Write {
+    fn deadline(&mut self, end: Instant);
+}
+
+#[cfg(windows)]
+pub(crate) fn serve_local(io: &mut impl LocalConnection, end: Instant) -> bool {
+    let mut session = Session::default();
+    for _ in 0..MAX_REQUESTS {
+        io.deadline((Instant::now() + ACTIVE_IDLE).min(end));
+        let Ok(Some(req)) = request(io) else {
+            return false;
+        };
+        let Some((bytes, length)) = session.respond(req) else {
+            return false;
+        };
+        io.deadline((Instant::now() + OUTPUT_TIMEOUT).min(end));
+        if reply(io, req, &bytes[..length]).is_err() {
+            return false;
+        }
+        if req.op == Operation::Shutdown {
+            // Give the peer a bounded opportunity to drain the acknowledgment.
+            io.deadline((Instant::now() + Duration::from_secs(1)).min(end));
+            let _ = io.read(&mut [0u8; 1]);
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

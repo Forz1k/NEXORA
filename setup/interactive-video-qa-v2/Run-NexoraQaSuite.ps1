@@ -8,7 +8,7 @@ function Write-NexoraQaSuiteResult {
 function Invoke-NexoraQaSuite {
     [CmdletBinding()]
     param(
-        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','all-safe')][string]$Scenario,
+        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','all-safe')][string]$Scenario,
         [Parameter(Mandatory)][string]$PackageDirectory,
         [Parameter(Mandatory)][Collections.Generic.HashSet[string]]$Files,
         [bool]$NativeValidatorReady
@@ -22,8 +22,8 @@ function Invoke-NexoraQaSuite {
     $edition = 5
     if ($Files.Contains('RUNNER_EDITION.txt')) {
         $declaredEdition = (Get-Content -LiteralPath (Join-Path $p 'RUNNER_EDITION.txt') -Raw).Trim()
-        if ($declaredEdition -cne '6') { throw 'Unknown verified package edition.' }
-        $edition = 6
+        if ($declaredEdition -cnotin @('6','7')) { throw 'Unknown verified package edition.' }
+        $edition = [int]$declaredEdition
     }
     $dotnet = Join-Path $p 'dotnet.exe'
     $runner = Join-Path $p 'Nexora.VideoQa.V3.dll'
@@ -31,7 +31,8 @@ function Invoke-NexoraQaSuite {
     if ([IO.Directory]::Exists($dir) -or [IO.File]::Exists($dir)) { throw 'QA results directory already exists.' }
     $null = [IO.Directory]::CreateDirectory($dir)
     $registered = @('fixtures','native-pilot','native-scanner','native-host','ipc-negative')
-    if ($edition -eq 6) { $registered += 'native-runtime' }
+    if ($edition -ge 6) { $registered += 'native-runtime' }
+    if ($edition -eq 7) { $registered += @('native-telemetry','native-runtime-series','native-gpu','native-named-ipc') }
     $run = if ($Scenario -eq 'all-safe') { $registered } else { @($Scenario) }
     $stopOn = @('FAIL','TIMEOUT','OUTPUT_LIMIT')
     $results = [Collections.Generic.List[object]]::new()
@@ -81,14 +82,69 @@ function Invoke-NexoraQaSuite {
                     if ($child.exitCode -ne 0 -or $child.stdout -notmatch 'NEXORA streaming scanner proof: recursive small batches, managed cancellation, and repeat after close\.') {
                         throw "Portable NTFS scanner proof missing or failed (exit $($child.exitCode)): $($child.stderr)"
                     }
+                    if ($edition -eq 7 -and $child.stdout -cnotmatch 'NEXORA Care V13 Unicode and parity contract proof') {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Read-only scanner V11 smoke ran, but the V13 parity proof was not emitted.'; break
+                    }
                     $entry.status = 'PASS'
                 }
                 'native-runtime' {
-                    if ($edition -ne 6 -or !$Files.Contains('Test-NexoraRuntimeV12.ps1') -or !$Files.Contains('nexora-host.exe') -or
+                    if ($edition -lt 6 -or !$Files.Contains('Test-NexoraRuntimeV12.ps1') -or !$Files.Contains('nexora-host.exe') -or
                         !$Files.Contains('NATIVE_SMOKE_PROOF.json') -or !(Get-Command Invoke-NexoraRuntimeV12 -CommandType Function -ErrorAction SilentlyContinue)) {
                         $entry.status = 'NOT_RUN'; $entry.reason = 'Verified portable Native Runtime V12 probe missing.'; break
                     }
                     $entry.evidence = Invoke-NexoraRuntimeV12 -File (Join-Path $p 'nexora-host.exe')
+                    $entry.status = 'PASS'
+                }
+                { $_ -in @('native-telemetry','native-runtime-series','native-gpu') } {
+                    if ($edition -ne 7 -or !$Files.Contains('Test-NexoraV7Fixtures.ps1')) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Verified V7 fixture helper missing.'; break
+                    }
+                    if ($name -eq 'native-telemetry') {
+                        if (!$Files.Contains('snapshot_series.exe')) {
+                            $entry.status = 'NOT_RUN'; $entry.reason = 'Verified telemetry sampler missing.'; break
+                        }
+                        $fixture = Invoke-NexoraV7TelemetrySmoke -File (Join-Path $p 'snapshot_series.exe') -Source $source -ResultDirectory $dir
+                    } elseif ($name -eq 'native-gpu') {
+                        if (!$Files.Contains('gpu_snapshot.exe')) {
+                            $entry.status = 'NOT_RUN'; $entry.reason = 'Verified GPU adapter probe missing.'; break
+                        }
+                        $fixture = Invoke-NexoraV7GpuSmoke -File (Join-Path $p 'gpu_snapshot.exe') -Source $source -ResultDirectory $dir
+                    } else {
+                        if (!$Files.Contains('Test-NexoraRuntimeV12Series.ps1') -or !$Files.Contains('nexora-host.exe') -or
+                            !$Files.Contains('NATIVE_SMOKE_PROOF.json')) {
+                            $entry.status = 'NOT_RUN'; $entry.reason = 'Verified owned-runtime series binaries missing.'; break
+                        }
+                        $receipt = Get-Content -LiteralPath (Join-Path $p 'NATIVE_SMOKE_PROOF.json') -Raw | ConvertFrom-Json
+                        $hostFile = Join-Path $p 'nexora-host.exe'
+                        if ($receipt.compiledCommit -cne $source -or $receipt.hostSha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                            (Get-NexoraQaSha256 -LiteralPath $hostFile) -cne $receipt.hostSha256) { throw 'Owned Runtime build proof mismatch.' }
+                        $fixture = Invoke-NexoraV7OwnedSeries -Script (Join-Path $p 'Test-NexoraRuntimeV12Series.ps1') -File $hostFile -Source $source -HostSha $receipt.hostSha256 -ResultDirectory $dir
+                    }
+                    $entry.status = $fixture.status; $entry.reason = $fixture.reason; $entry.evidence = $fixture.evidence
+                }
+                'native-named-ipc' {
+                    $needed = @('native-smoke/Nexora.dll','native-smoke/Nexora.Core.dll','native-smoke/Nexora.deps.json',
+                        'native-smoke/Nexora.runtimeconfig.json','native-smoke/native-runtime/nexora-host.exe','NATIVE_SMOKE_PROOF.json')
+                    if ($edition -ne 7 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Verified V7 named Runtime fixture missing.'; break
+                    }
+                    $receipt = Get-Content -LiteralPath (Join-Path $p 'NATIVE_SMOKE_PROOF.json') -Raw | ConvertFrom-Json
+                    if ($receipt.namedRuntimeV13 -isnot [bool] -or !$receipt.namedRuntimeV13) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Exact hosted named Runtime fixture proof was not packaged.'; break
+                    }
+                    $studio = Join-Path $p 'native-smoke/Nexora.dll'
+                    $runtime = Join-Path $p 'native-smoke/native-runtime/nexora-host.exe'
+                    if ($receipt.compiledCommit -cne $source -or (Get-NexoraQaSha256 -LiteralPath $studio) -cne $receipt.studioSha256 -or
+                        (Get-NexoraQaSha256 -LiteralPath $runtime) -cne $receipt.hostSha256) {
+                        throw 'Named Runtime fixture Studio or Host proof mismatch.'
+                    }
+                    $child = Invoke-NexoraQaChild -File $dotnet -Arguments @($studio,'--qa-native-v13-runtime') -TimeoutMilliseconds 45000
+                    $entry.evidence = $child.stdout
+                    if ($child.status -ne 'EXITED') { $entry.status = $child.status; break }
+                    if ($child.exitCode -eq 2) { $entry.status = 'NOT_RUN'; $entry.reason = [string]$child.stderr; break }
+                    if ($child.exitCode -ne 0 -or $child.stdout -cnotmatch 'NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown\.') {
+                        throw "Named Runtime fixture failed or omitted the proof (exit $($child.exitCode)): $($child.stderr)"
+                    }
                     $entry.status = 'PASS'
                 }
                 { $_ -in @('native-host','ipc-negative') } {
@@ -108,7 +164,11 @@ function Invoke-NexoraQaSuite {
     $excluded = @(
         @{scenario='large-dataset'; status='NOT_RUN'; reason='Requires a separate explicitly sized disposable test volume.'},
         @{scenario='runtime-idle'; status='NOT_RUN'; reason='Requires isolated matched production workloads, not the Host smoke.'},
-        @{scenario='gpu-vram'; status='NOT_RUN'; reason='No GPU data asserted by this suite.'},
+        @{scenario='whole-system-game-vram'; status='NOT_RUN'; reason='An optional adapter reading is not whole-system or game GPU usage.'},
+        @{scenario='native-executor'; status='NOT_RUN'; reason='No verified disposable executor fixture is shipped; no deletion permitted.'},
+        @{scenario='native-processlease'; status='NOT_RUN'; reason='Ordinary suite does not mutate process priorities or OS settings.'},
+        @{scenario='resource-leak-60min'; status='NOT_RUN'; reason='Short telemetry fixture is not the complete supervised runtime soak.'},
+        @{scenario='browser-profile-fixtures'; status='NOT_RUN'; reason='Requires installed browsers, separate disposable profiles and isolated lab scripts.'},
         @{scenario='desktop-visual'; status='NOT_RUN'; reason='Visual/physical placement cannot be inferred from isolated library fixtures.'},
         @{scenario='video-presentmon-network'; status='NOT_RUN'; reason='Retained as separate V3 interactive scenarios.'},
         @{scenario='performance-regression-gate'; status='NOT_RUN'; reason='Validator timings are evidence, not a threshold across hardware.'}

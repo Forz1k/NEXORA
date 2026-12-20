@@ -9,6 +9,7 @@ use std::slice;
 
 mod asset_validation;
 mod cursor;
+mod game_observation;
 
 const ABI: u32 = 0x0001_0000;
 const OK: i32 = 0;

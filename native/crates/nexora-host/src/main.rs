@@ -1,6 +1,8 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 //! One owned child with inherited stdin/stdout only. No listener or autostart.
 
+#[cfg(windows)]
+mod named;
 mod runtime;
 
 use std::io::{self, Read, Write};
@@ -118,7 +120,14 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 }
 
 fn main() -> ExitCode {
-    let mut arguments = std::env::args_os().skip(1);
+    let argv: Vec<_> = std::env::args_os().skip(1).take(4).collect();
+    #[cfg(windows)]
+    if let [flag, ticket] = &argv[..]
+        && flag == "--local-runtime-v13"
+    {
+        return ExitCode::from(ticket.to_str().map_or(2, named::run));
+    }
+    let mut arguments = argv.into_iter();
     match (arguments.next(), arguments.next()) {
         (None, None) => {}
         (Some(flag), None) if flag == "--owned-runtime-v12" => {

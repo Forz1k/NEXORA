@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -11,6 +12,7 @@ namespace Nexora.App;
 internal sealed partial class NativePilot
 {
     private readonly AssetValidateDelegate? assetValidate;
+    private readonly AssetValidateUtf16Delegate? assetValidateUtf16;
     private const uint AssetResultSize = 16;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -27,7 +29,13 @@ internal sealed partial class NativePilot
         [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 4)] byte[] input,
         uint inputLength, out AssetValidation output, uint outputSize);
 
-    internal bool CanValidateAssets => assetValidate is not null;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    private delegate int AssetValidateUtf16Delegate(
+        uint kind, [MarshalAs(UnmanagedType.LPWStr)] string name, uint nameUnits,
+        [In, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 4)] byte[] input,
+        uint inputLength, out AssetValidation output, uint outputSize);
+
+    internal bool CanValidateAssets => assetValidateUtf16 is not null || assetValidate is not null;
 
     internal bool? CompareCareFormat(Kind kind, string name, byte[] input, int length)
     {
@@ -48,19 +56,29 @@ internal sealed partial class NativePilot
     private bool TryValidateAsset(uint kind, string name, byte[] input, int length, out AssetValidation output)
     {
         output = default;
-        if (assetValidate is not { } native || name.Length is < 1 or > 256 ||
+        bool unicode = assetValidateUtf16 is not null;
+        if (!CanValidateAssets || name.Length < 1 || name.Length > (unicode ? 255 : 256) ||
             length < 0 || length > input.Length || length > 32 * 1024 * 1024 ||
             Marshal.SizeOf<AssetValidation>() != AssetResultSize)
             return false;
-        foreach (char c in name)
-            if (c is < '!' or > '~' or '/' or '\\' or ':') return false;
-        byte[] ascii = Encoding.ASCII.GetBytes(name);
+        byte[]? ascii = null;
+        if (!unicode)
+        {
+            foreach (char c in name)
+                if (c is < '!' or > '~' or '/' or '\\' or ':') return false;
+            ascii = Encoding.ASCII.GetBytes(name);
+        }
         try
         {
             var result = WithModule(() =>
             {
-                int code = native(kind, ascii, (uint)ascii.Length, input, (uint)length, out var value, AssetResultSize);
-                return (code, value);
+                if (assetValidateUtf16 is { } wide)
+                {
+                    int code = wide(kind, name, (uint)name.Length, input, (uint)length, out var value, AssetResultSize);
+                    return (code, value);
+                }
+                int oldCode = assetValidate!(kind, ascii!, (uint)ascii!.Length, input, (uint)length, out var oldValue, AssetResultSize);
+                return (code: oldCode, value: oldValue);
             });
             output = result.value;
             return result.code == 0 && output.Size == AssetResultSize && output.Accepted <= 1 &&
@@ -88,5 +106,51 @@ internal sealed partial class NativePilot
             return false;
         Console.WriteLine("NEXORA Care validation proof: actual managed MSI rule agrees through checked FFI; thumbnail policy and wallpaper geometry remain distinct.");
         return true;
+    }
+
+    private bool CompareUnicodeCareFixture(string parent)
+    {
+        if (assetValidateUtf16 is null) return false;
+        string folder = Path.Combine(parent, "CrashDumps");
+        string leaf = "Сбой игры " + new string('я', 180) + ".exe.481.dmp";
+        string fixture = Path.Combine(folder, leaf);
+        byte[] bytes = new byte[432];
+        "MDMP"u8.CopyTo(bytes);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4), 0xA793);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 32);
+        uint[] streams = [4, 112, 96, 6, 168, 208, 7, 56, 376];
+        for (int i = 0; i < streams.Length; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(32 + i * 4), streams[i]);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(96), 1);
+
+        bool created = false;
+        bool written = false;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            created = true;
+            using (var stream = new FileStream(fixture, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { written = true; stream.Write(bytes); }
+            File.SetLastWriteTimeUtc(fixture, DateTime.UtcNow.AddDays(-60));
+
+            var comparison = new CareFormatComparison(CompareCareFormat);
+            var baseline = CareRegistry.PrepareAt(parent, [3], parent, parent, CancellationToken.None, fixture: true);
+            var audit = CareRegistry.PrepareAt(parent, [3], parent, parent, CancellationToken.None, fixture: true, comparison: comparison);
+            if (baseline.Count != 0 || audit.Count != 0 ||
+                comparison.Counts is not [{ Rule: Kind.Dump, Compared: 1, Mismatches: 0, Unavailable: 0, ObservationOnly: 1 }] ||
+                CompareCareFormat(Kind.Dump, leaf, bytes, bytes.Length) != true ||
+                CompareCareFormat(Kind.Dump, "../" + leaf, bytes, bytes.Length) is not null ||
+                !File.ReadAllBytes(fixture).AsSpan().SequenceEqual(bytes))
+                return false;
+            Console.WriteLine("NEXORA Care V13 Unicode and parity contract proof: matched the real read-only System Care predicate; no deletion-plan entry.");
+            return true;
+        }
+        finally
+        {
+            // Remove only the two exact objects created by this disposable QA fixture, never recursively.
+            if (written) File.Delete(fixture);
+            if (created) Directory.Delete(folder);
+        }
     }
 }

@@ -32,6 +32,18 @@ typedef struct nexora_asset_validation_v1 {
 } nexora_asset_validation_v1;
 int32_t nexora_validate_asset_v1(uint32_t, const uint8_t *, uint32_t,
     const uint8_t *, uint32_t, nexora_asset_validation_v1 *, uint32_t);
+/* Windows, caller-selected and exact image/generation. Local UTF-16 path, 7..350
+ * units. Read-only and same account/session. Size 32; result only on status 0. */
+typedef struct nexora_game_process_observation_v1 {
+    uint32_t size, pid, session, priority;
+    uint64_t creation_filetime, cpu_time_100ns;
+} nexora_game_process_observation_v1;
+int32_t nexora_observe_game_process_v1(uint32_t, uint64_t, const uint16_t *, uint32_t,
+    nexora_game_process_observation_v1 *, uint32_t);
+/* V13: equivalent checks with one well-formed UTF-16 leaf (1..255 units).
+ * No path separators, ADS, edge whitespace, control/bidi marks, or device names. */
+int32_t nexora_validate_asset_utf16_v2(uint32_t, const uint16_t *, uint32_t,
+    const uint8_t *, uint32_t, nexora_asset_validation_v1 *, uint32_t);
 int32_t nexora_scan_v1(const uint16_t *, uint32_t, uint32_t, nexora_scan_result_v1 *, uint32_t);
 int32_t nexora_telemetry_v1(nexora_telemetry_result_v1 *, uint32_t);
 /* Additive scanner exports: base ABI version remains 1.0; require all four

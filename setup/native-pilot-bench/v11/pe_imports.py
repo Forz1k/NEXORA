@@ -74,7 +74,7 @@ def main():
     args = parser.parse_args()
     evidence = {p.name: libraries(p) for p in args.binaries}
     known = {"nexora-bench.exe","nexora-host.exe","nexora_native_ffi.dll"}
-    if not known <= set(evidence) or set(evidence) - known - {"snapshot_series.exe"} or len(evidence) != len(args.binaries):
+    if not known <= set(evidence) or set(evidence) - known - {"snapshot_series.exe", "gpu_snapshot.exe"} or len(evidence) != len(args.binaries):
         raise ValueError("unexpected or duplicate portable binary")
     denied = [item for path in evidence.values() for item in path
               if item.startswith(("vcruntime", "msvcp", "msvcr", "concrt", "api-ms-win-crt-"))]

@@ -67,6 +67,26 @@ internal static class WindowsDiagnosticFileChecks
         try { _ = nativeUnavailable.Observe(Kind.Msi, "MSIABC1.log", sample, cancelled.Token); }
         catch (OperationCanceledException) { observedCancellation = true; }
         Expect(observedCancellation, "comparison ignored cancellation");
+
+        string leaf = "Сбой журнала " + new string('я', 180) + ".exe.481.dmp";
+        Expect(CareFormatComparison.IsObservationOnlyDumpLeaf(leaf), "Unicode long dump leaf was out of comparison scope");
+        foreach (var refused in new[] { "../" + leaf, "Устройство:поток.exe.7.dmp", "COM¹.exe.7.dmp",
+            "CON.диагностика.exe.7.dmp", "Журнал.exe.011.dmp", "Журнал.exe.3.dmp ", "Жур\u202eнал.exe.7.dmp",
+            "неверно\uD800.exe.1.dmp", new string('я', 250) + ".exe.1.dmp" })
+            Expect(!CareFormatComparison.IsObservationOnlyDumpLeaf(refused), "unsafe Unicode diagnostic leaf accepted");
+        var observed = new CareFormatComparison((_, name, memory, size) =>
+            name == leaf && memory.AsSpan(0, size).SequenceEqual(dump));
+        using var sampleDump = new MemoryStream(dump);
+        Expect(observed.Observe(Kind.Dump, leaf, sampleDump, default, observationOnly: true) == true &&
+            observed.Counts is [{ ObservationOnly: 1, Compared: 1, Mismatches: 0 }],
+            "read-only diagnostic name was not distinguished from regular candidates");
+        using var tooSmall = new MemoryStream(new byte[63]);
+        Expect(observed.Observe(Kind.Dump, leaf, tooSmall, default, observationOnly: true) is null,
+            "small input was incorrectly counted as compared");
+        observed.NoteInaccessible(Kind.Dump, observationOnly: true, precheck: true);
+        Expect(observed.Counts is [{ ObservationOnly: 3, Compared: 1, Unavailable: 2,
+            InputBounds: 1, PrecheckUnverified: 1, SnapshotUnavailable: 0, NativeUnavailable: 0 }],
+            "unexpected diagnostic comparison reason counters");
     }
 
     internal static void NativePlan(string dir)
@@ -98,6 +118,9 @@ internal static class WindowsDiagnosticFileChecks
         Put(dumps, "NexoraTest.exe.789.dmp", MakeDump(flags: 2), protect: true);
         Put(dumps, "kernel.dmp", MakeDump(), protect: true);
 
+        string unicodeLeaf = "Сбой журнала " + new string('я', 180) + ".exe.481.dmp";
+        Put(dumps, unicodeLeaf, MakeDump(), protect: true);
+
         bool ntfs = new DriveInfo(Path.GetPathRoot(dir)!).DriveFormat.Equals("NTFS", StringComparison.OrdinalIgnoreCase);
         const string streamSuffix = ":nexora-fixture";
         string? namedBefore = null;
@@ -127,7 +150,9 @@ internal static class WindowsDiagnosticFileChecks
         });
         var compared = CareRegistry.PrepareAt(dir, [2, 3], dir, dir, default, fixture: true, comparison: disagreement);
         Expect(compared.Files.OrderBy(f => f.Id, StringComparer.Ordinal).SequenceEqual(plan.Files.OrderBy(f => f.Id, StringComparer.Ordinal)) && compared.LogicalBytes == plan.LogicalBytes &&
-            disagreement.Counts.Count == 2 && disagreement.Counts.All(x => x.Compared > 0 && x.Compared == x.Mismatches),
+            disagreement.Counts.Count == 2 && disagreement.Counts.All(x => x.Compared > 0 && x.Compared == x.Mismatches) &&
+            disagreement.Counts.Single(x => x.Rule == Kind.Dump).ObservationOnly == 1 &&
+            compared.Files.All(x => !x.Id.EndsWith(unicodeLeaf, StringComparison.Ordinal)),
             "System Care scan did not compare candidate formats or native output altered the plan");
 
         Expect(plan.Files.All(x => !x.Id.Contains(dir, StringComparison.OrdinalIgnoreCase)), "plan leaked absolute paths");

@@ -1,0 +1,363 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32.SafeHandles;
+
+namespace Nexora.App;
+
+// Packaged, explicit opt-in only. Uses the existing read-only NX12 protocol on
+// authenticated local Windows named pipes. Does not support any privileged commands.
+internal static class NamedRuntimePilot
+{
+    private static readonly string? HostHash = typeof(NamedRuntimePilot).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(x => x.Key == "NexoraRuntimeHostSha256")?.Value;
+    internal static bool IsPackaged => HostHash is { Length: 64 } && HostHash.All(char.IsAsciiHexDigit) &&
+        OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && RuntimeInformation.ProcessArchitecture == Architecture.X64;
+    internal static string StudioTicket => HostHash![..32].ToLowerInvariant();
+    private const int SnapshotBytes = 184;
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateFileW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern SafePipeHandle OpenPipe(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder name, uint capacity, uint flags);
+    [StructLayout(LayoutKind.Sequential)] private struct FileTag { public uint Attributes; public uint ReparseTag; }
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int kind, out FileTag tag, uint size);
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ProcessIdToSessionId(uint pid, out uint session);
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, StringBuilder name, ref uint capacity);
+    [DllImport("advapi32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
+
+    private sealed class VerifiedHost : IDisposable
+    {
+        private readonly Stack<SafeFileHandle> dirs = new();
+        private FileStream? stream;
+        internal string PathName { get; }
+
+        internal VerifiedHost()
+        {
+            if (!IsPackaged) throw new NotSupportedException("Named Runtime requires a dedicated verified package.");
+            var folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "native-runtime"));
+            PathName = Path.Combine(folder, "nexora-host.exe");
+            string root = Path.GetPathRoot(folder) ?? "";
+            if (root.Length != 3 || root[1] != ':' || PathName.Length > 240)
+                throw new InvalidDataException("Named Runtime package is not on a supported local path.");
+            var drive = new DriveInfo(root);
+            if (drive.DriveType != DriveType.Fixed || !string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Named Runtime package requires fixed NTFS.");
+            var chain = new Stack<string>();
+            for (string? p = folder; p is not null && !string.Equals(p, root, StringComparison.OrdinalIgnoreCase);
+                p = Path.GetDirectoryName(p))
+                chain.Push(p);
+            if (chain.Count > 64) throw new InvalidDataException("Named Runtime package path is too deep.");
+            try
+            {
+                foreach (var part in chain)
+                {
+                    var pinned = CreateFileW(part, 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                    dirs.Push(pinned);
+                    RequireExact(pinned, part, true);
+                }
+                var file = CreateFileW(PathName, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+                try
+                {
+                    RequireExact(file, PathName, false);
+                    stream = new FileStream(file, FileAccess.Read);
+                }
+                catch { file.Dispose(); throw; }
+                if (stream.Length is < 4096 or > (16 * 1024 * 1024) ||
+                    !CryptographicOperations.FixedTimeEquals(SHA256.HashData(stream), Convert.FromHexString(HostHash!)))
+                    throw new InvalidDataException("Named Runtime executable digest does not match the embedded package digest.");
+            }
+            catch { Dispose(); throw; }
+        }
+
+        private static void RequireExact(SafeFileHandle handle, string expected, bool directory)
+        {
+            var name = new StringBuilder(1024);
+            var count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, name, (uint)name.Capacity, 0);
+            if (count == 0 || count >= name.Capacity || !string.Equals(name.ToString(), @"\\?\" + expected, StringComparison.OrdinalIgnoreCase) ||
+                !GetFileInformationByHandleEx(handle, 9, out var file, 8) ||
+                (file.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != (directory ? 0x10u : 0u))
+                throw new InvalidDataException("The verified Host or its directory could not be pinned.");
+        }
+
+        public void Dispose()
+        {
+            stream?.Dispose();
+            foreach (var dir in dirs) dir.Dispose();
+        }
+
+        internal Process Start(string ticket) => Process.Start(new ProcessStartInfo {
+            FileName = PathName, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(PathName)!, ArgumentList = { "--local-runtime-v13", ticket }
+        }) ?? throw new InvalidOperationException("The exact packaged Host could not start.");
+    }
+
+    private static bool ValidTicket(string ticket) => ticket.Length == 32 &&
+        ticket.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+
+    private sealed class Channel : IDisposable
+    {
+        internal readonly uint Pid;
+        private readonly NamedPipeClientStream stream;
+        private readonly SafeProcessHandle server;
+        private uint next;
+        private Channel(SafePipeHandle pipe, SafeProcessHandle server, uint pid)
+        {
+            this.server = server;
+            Pid = pid;
+            stream = new NamedPipeClientStream(PipeDirection.InOut, true, true, pipe);
+        }
+
+        internal static Channel? Open(VerifiedHost scoped, string ticket)
+        {
+            using var self = WindowsIdentity.GetCurrent();
+            string owner = self.User?.Value ?? throw new InvalidDataException("Windows user SID unavailable.");
+            if (!ProcessIdToSessionId((uint)Environment.ProcessId, out uint session))
+                throw new InvalidDataException("Windows session identity unavailable.");
+            if (!ValidTicket(ticket)) throw new ArgumentException("Unsupported Runtime channel key.");
+            string name = $@"\\.\pipe\NEXORA.V13.{owner}.{session}.{ticket}";
+            // No GENERIC_WRITE / append-data / new-instance access. Security identification,
+            // not impersonation; all operations bounded through asynchronous framing.
+            SafePipeHandle pipe = OpenPipe(name, 0x0012019B, 0, IntPtr.Zero, 3, 0x40110000, IntPtr.Zero);
+            if (pipe.IsInvalid)
+            {
+                int win32 = Marshal.GetLastPInvokeError();
+                pipe.Dispose();
+                if (win32 is 2 or 231 or 233) return null;
+                throw new UnauthorizedAccessException("Could not establish an authorized local Runtime connection.");
+            }
+            SafeProcessHandle? process = null;
+            try
+            {
+                if (!GetNamedPipeServerProcessId(pipe, out uint pid) || pid == 0 || !ProcessIdToSessionId(pid, out uint peerSession) || peerSession != session)
+                    throw new UnauthorizedAccessException("Runtime peer is not in this Windows session.");
+                process = OpenProcess(0x1000, false, pid);
+                if (process.IsInvalid || !OpenProcessToken(process, 8, out SafeAccessTokenHandle token))
+                    throw new UnauthorizedAccessException("Could not verify the Runtime peer token.");
+                using (token)
+                using (var peer = new WindowsIdentity(token.DangerousGetHandle()))
+                    if (!string.Equals(peer.User?.Value, owner, StringComparison.Ordinal))
+                        throw new UnauthorizedAccessException("Runtime peer Windows user differs.");
+                var module = new StringBuilder(1024);
+                uint length = (uint)module.Capacity;
+                if (!QueryFullProcessImageNameW(process, 0, module, ref length) ||
+                    !string.Equals(module.ToString(), scoped.PathName, StringComparison.OrdinalIgnoreCase) ||
+                    !GetNamedPipeServerProcessId(pipe, out uint confirmed) || confirmed != pid)
+                    throw new UnauthorizedAccessException("Runtime peer is not the verified packaged executable.");
+                var channel = new Channel(pipe, process, pid);
+                process = null;
+                return channel;
+            }
+            catch { pipe.Dispose(); throw; }
+            finally { process?.Dispose(); }
+        }
+
+        internal async Task<byte[]> Exchange(ushort op, int size, CancellationToken outer, int mode = 0)
+        {
+            using var bound = CancellationTokenSource.CreateLinkedTokenSource(outer);
+            bound.CancelAfter(TimeSpan.FromSeconds(4));
+            byte[] tx = new byte[mode == 0 ? 16 : 20];
+            "NX12"u8.CopyTo(tx);
+            BinaryPrimitives.WriteUInt16LittleEndian(tx.AsSpan(4), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(tx.AsSpan(6), op);
+            BinaryPrimitives.WriteUInt32LittleEndian(tx.AsSpan(8), checked(++next));
+            if (mode != 0)
+            {
+                BinaryPrimitives.WriteInt32LittleEndian(tx.AsSpan(12), 4);
+                BinaryPrimitives.WriteInt32LittleEndian(tx.AsSpan(16), mode);
+            }
+            await stream.WriteAsync(tx, bound.Token).ConfigureAwait(false);
+            byte[] reply = new byte[16];
+            await stream.ReadExactlyAsync(reply, bound.Token).ConfigureAwait(false);
+            if (!reply.AsSpan(0, 4).SequenceEqual("NX12"u8) ||
+                BinaryPrimitives.ReadUInt16LittleEndian(reply.AsSpan(4)) != 1 ||
+                BinaryPrimitives.ReadUInt16LittleEndian(reply.AsSpan(6)) != (ushort)(0x8000 | op) ||
+                BinaryPrimitives.ReadUInt32LittleEndian(reply.AsSpan(8)) != next ||
+                BinaryPrimitives.ReadInt32LittleEndian(reply.AsSpan(12)) != size)
+                throw new InvalidDataException("Unexpected bounded Runtime reply.");
+            byte[] body = new byte[size];
+            await stream.ReadExactlyAsync(body, bound.Token).ConfigureAwait(false);
+            return body;
+        }
+
+        internal async Task Hello(CancellationToken token)
+        {
+            byte[] hello = await Exchange(1, 8, token).ConfigureAwait(false);
+            if (BinaryPrimitives.ReadUInt32LittleEndian(hello) != 7 ||
+                BinaryPrimitives.ReadUInt32LittleEndian(hello.AsSpan(4)) != SnapshotBytes)
+                throw new InvalidDataException("Runtime capabilities are incompatible.");
+        }
+
+        public void Dispose()
+        {
+            stream.Dispose();
+            server.Dispose();
+        }
+    }
+
+    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(6));
+        while (true)
+        {
+            limit.Token.ThrowIfCancellationRequested();
+            if (Channel.Open(scoped, ticket) is { } channel) return channel;
+            await Task.Delay(100, limit.Token).ConfigureAwait(false);
+        }
+    }
+    private static async Task<ulong[]> Snapshot(Channel pipe, CancellationToken token)
+    {
+        await pipe.Hello(token).ConfigureAwait(false);
+        await pipe.Exchange(2, 0, token, mode: 2).ConfigureAwait(false);
+        byte[] raw = await pipe.Exchange(3, SnapshotBytes, token).ConfigureAwait(false);
+        ulong flags = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(8));
+        if (BinaryPrimitives.ReadUInt64LittleEndian(raw) == 0 || (flags >> 21) != 0)
+            throw new InvalidDataException("Runtime returned invalid telemetry flags.");
+        ulong[] data = new ulong[22];
+        data[0] = flags;
+        for (int i = 0; i < 21; i++)
+        {
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(raw.AsSpan(16 + i * 8));
+            if ((flags & (1ul << i)) == 0 && value != 0)
+                throw new InvalidDataException("Runtime returned unmeasured telemetry.");
+            data[i + 1] = value;
+        }
+        await pipe.Exchange(4, 0, token).ConfigureAwait(false);
+        return data;
+    }
+
+    internal static async Task<string> Studio(bool stop, CancellationToken cancel)
+    {
+        using var scoped = new VerifiedHost();
+        string ticket = StudioTicket;
+        Channel? initial = Channel.Open(scoped, ticket);
+        using var child = !stop && initial is null ? scoped.Start(ticket) : null;
+        if (stop && initial is null) return "Не удалось подключиться: Host не запущен или занят.";
+        using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel).ConfigureAwait(false);
+        if (stop)
+        {
+            await pipe.Hello(cancel).ConfigureAwait(false);
+            await pipe.Exchange(5, 0, cancel).ConfigureAwait(false);
+            return "Host подтвердил команду выхода.";
+        }
+        ulong[] data = await Snapshot(pipe, cancel).ConfigureAwait(false);
+        string ram = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
+        return $"Rust Host подключён (PID {pipe.Pid}). {ram}. Без подключения он завершится через 120 секунд.";
+    }
+
+    internal static async Task<int> Qa()
+    {
+        if (!IsPackaged) return 2;
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            using var scoped = new VerifiedHost();
+            string ticket = Guid.NewGuid().ToString("N"); // Separate never-used fixture; not a secret or substitute for OS auth.
+            using var child = scoped.Start(ticket);
+            try
+            {
+                using (Channel first = await WaitConnect(scoped, ticket, cancel.Token).ConfigureAwait(false))
+                {
+                    if (first.Pid != (uint)child.Id) return 1;
+                    ulong[] data = await Snapshot(first, cancel.Token).ConfigureAwait(false);
+                    if ((data[0] & (1ul << 8)) == 0 || data[9] == 0) return 1;
+                }
+                using (Channel again = await WaitConnect(scoped, ticket, cancel.Token).ConfigureAwait(false))
+                {
+                    if (again.Pid != (uint)child.Id) return 1;
+                    await again.Hello(cancel.Token).ConfigureAwait(false);
+                    await again.Exchange(5, 0, cancel.Token).ConfigureAwait(false);
+                }
+                await child.WaitForExitAsync(cancel.Token).ConfigureAwait(false);
+                if (child.ExitCode != 0) return 1;
+                Console.WriteLine("NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown.");
+                return 0;
+            }
+            finally
+            {
+                try { if (!child.HasExited) { child.Kill(); child.WaitForExit(2000); } }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+        catch (Exception ex) when (IsExpected(ex))
+        {
+            Console.Error.WriteLine("Named Rust Runtime fixture: " + ex.GetType().Name);
+            return 1;
+        }
+    }
+
+    internal static bool IsExpected(Exception ex) =>
+        NativePilot.IsUnavailable(ex) || ex is OperationCanceledException or System.ComponentModel.Win32Exception or System.Security.SecurityException;
+}
+
+public partial class MainWindow
+{
+    private void AddNamedRuntimePilotControls()
+    {
+        if (safeMode || readOnly || !NamedRuntimePilot.IsPackaged || DiagnosticsHardware.Parent is not Panel panel) return;
+        var connect = new Button { Content = "Проверить отдельный Runtime Rust", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 8, 0, 0) };
+        var stop = new Button { Content = "Остановить отдельный Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 4, 0, 4),
+            Text = "Эксперимент. Только чтение телеметрии; обои, виджеты и команды Windows не переносятся." };
+        panel.Children.Add(connect);
+        panel.Children.Add(stop);
+        panel.Children.Add(note);
+        var lifetime = new CancellationTokenSource();
+        Closed += (_, _) => lifetime.Cancel();
+        async Task Run(bool shutdown)
+        {
+            if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
+            connect.IsEnabled = stop.IsEnabled = false;
+            try
+            {
+                note.Text = await Task.Run(() => NamedRuntimePilot.Studio(shutdown, lifetime.Token));
+            }
+            catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex))
+            {
+                note.Text = "Отдельный Runtime недоступен. Штатный режим C# не изменён.";
+            }
+            finally { connect.IsEnabled = stop.IsEnabled = true; }
+        }
+        connect.Click += async (_, _) => await Run(false);
+        stop.Click += async (_, _) => await Run(true);
+    }
+}
