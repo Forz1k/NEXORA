@@ -145,6 +145,10 @@ if ($gpu.status -ne 'EXITED' -or $gpu.exitCode -ne 0 -or $gpu.stderr.Trim()) { t
 $gpuRecord = $gpu.stdout | ConvertFrom-Json
 if ($gpuRecord.schema -cne 'nexora.hardware-gpu.v13' -or $gpuRecord.source -cne $PackageCommit -or
     ($gpuRecord.status -cne 'MEASURED' -and $gpuRecord.status -cne 'NOT_RUN')) { throw 'DXGI evidence identity or result is invalid.' }
+if ($gpuRecord.status -ceq 'MEASURED' -and
+    ([string]::IsNullOrWhiteSpace($gpuRecord.model) -or $gpuRecord.model -match '^Microsoft Basic (Render Driver|Display Adapter)$')) {
+    throw 'DXGI reported a software display fallback as an eligible GPU.'
+}
 $gpu.stdout.Trim() | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-gpu-v13-hosted.json') -Encoding utf8
 $app = (Resolve-Path (Join-Path $PSScriptRoot '../src/Nexora.App/Nexora.App.csproj')).Path
 $pilot = Join-Path $target 'studio'

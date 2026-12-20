@@ -1,4 +1,4 @@
-use super::{model_text, supports_descriptor, HardwareGpuSnapshot};
+use super::{is_basic_render_fallback, model_text, supports_descriptor, HardwareGpuSnapshot};
 use std::ffi::c_void;
 use std::mem::{offset_of, size_of};
 use std::ptr::{null_mut, NonNull};
@@ -191,6 +191,9 @@ pub(super) fn snapshot() -> Option<HardwareGpuSnapshot> {
         let Some(model) = model_text(&descriptor.description) else {
             continue;
         };
+        if is_basic_render_fallback(descriptor.vendor_id, descriptor.device_id, &model) {
+            continue;
+        }
         let local = local_usage(&adapter);
         return Some(HardwareGpuSnapshot {
             model,

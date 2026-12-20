@@ -43,6 +43,16 @@ fn supports_descriptor(flags: u32) -> bool {
     (flags & (DXGI_ADAPTER_FLAG_REMOTE | DXGI_ADAPTER_FLAG_SOFTWARE)) == 0
 }
 
+#[cfg(any(windows, test))]
+fn is_basic_render_fallback(vendor: u32, device: u32, model: &str) -> bool {
+    // Microsoft documents both a render-only WARP device and a primary NULL fallback
+    // whose software flag is not set. A fallback is not hardware telemetry.
+    // https://learn.microsoft.com/windows/win32/direct3ddxgi/d3d10-graphics-programming-guide-dxgi
+    (vendor == 0x1414 && device == 0x008c)
+        || model.eq_ignore_ascii_case("Microsoft Basic Render Driver")
+        || model.eq_ignore_ascii_case("Microsoft Basic Display Adapter")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,6 +64,35 @@ mod tests {
         }
         assert!(supports_descriptor(0));
         assert!(supports_descriptor(4));
+    }
+
+    #[test]
+    fn rejects_basic_render_with_or_without_the_software_flag() {
+        assert!(is_basic_render_fallback(
+            0x1414,
+            0x008c,
+            "Localized fallback"
+        ));
+        assert!(is_basic_render_fallback(
+            0,
+            0,
+            "Microsoft Basic Render Driver"
+        ));
+        assert!(is_basic_render_fallback(
+            0x1414,
+            0,
+            "MICROSOFT BASIC DISPLAY ADAPTER"
+        ));
+        assert!(!is_basic_render_fallback(
+            0x10de,
+            0x1c02,
+            "NVIDIA GeForce GTX 1060 3GB"
+        ));
+        assert!(!is_basic_render_fallback(
+            0x8086,
+            0x9a49,
+            "Intel Iris Xe Graphics"
+        ));
     }
 
     #[test]
