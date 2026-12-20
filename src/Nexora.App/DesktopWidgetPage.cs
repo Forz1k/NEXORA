@@ -145,6 +145,9 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
             PopulateDesktopWidgetRow("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY, saved);
+            PopulateDesktopWidgetRow("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY, saved);
+            PopulateDesktopWidgetRow("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY, saved);
+            PopulateDesktopWidgetRow("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY, saved);
             recoveryTimer.Tick += (_, _) => RecoverDesktop();
             desktopWidgetsReady = true;
         }
@@ -163,8 +166,8 @@ public partial class MainWindow
         monitor.Tag = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
         enabled.IsChecked = row is not null;
-        x.Value = row?.X ?? 90;
-        y.Value = row?.Y ?? (kind == "clock" ? 9 : kind == "disk" ? 55 : 32);
+        x.Value = row?.X ?? (kind is "cpu" or "ram" or "uptime" ? 10 : 90);
+        y.Value = row?.Y ?? (kind is "clock" or "cpu" ? 9 : kind is "disk" or "uptime" ? 55 : 32);
     }
 
     private static void RefreshDesktopWidgetMonitor(ComboBox monitor, string[] displays)
@@ -204,8 +207,8 @@ public partial class MainWindow
     }
 
     private static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
-        items.Length <= 3 &&
-        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk") &&
+        items.Length <= 6 &&
+        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime") &&
             p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
         items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
 
@@ -219,7 +222,10 @@ public partial class MainWindow
         {
             Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
             Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY),
-            Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY)
+            Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY),
+            Read("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY),
+            Read("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY),
+            Read("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY)
         }.OfType<DesktopWidgetPlacement>().ToArray();
         if (!ValidDesktopWidgetLayout(next))
         {

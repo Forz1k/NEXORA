@@ -155,7 +155,11 @@ internal sealed class DesktopWidgetHost : IDisposable
 
     private FrameworkElement RenderCard(string kind)
     {
-        var title = new TextBlock { Text = kind == "clock" ? "ЧАСЫ" : kind == "disk" ? "СИСТЕМНЫЙ ДИСК" : "КАЛЕНДАРЬ", FontSize = 11 };
+        var title = new TextBlock { Text = kind switch
+        {
+            "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
+            "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", _ => "КАЛЕНДАРЬ"
+        }, FontSize = 11 };
         var value = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold };
         if (kind == "disk") value.FontSize = 17;
         var detail = new TextBlock { FontSize = 12 };
@@ -177,7 +181,8 @@ internal sealed class DesktopWidgetHost : IDisposable
         return card;
     }
 
-    private long nextDiskSample;
+    private long nextDiskSample, lastCpuTime;
+    private SystemCpuCounters? lastCpu;
 
     private void RefreshLabels()
     {
@@ -185,6 +190,32 @@ internal sealed class DesktopWidgetHost : IDisposable
         var (time, date) = WidgetClockLabel.Format(now);
         foreach (var (value, detail, kind) in labels)
         {
+            if (kind == "cpu")
+            {
+                var sample = ReadOnlySystemCounters.Cpu();
+                long tick = Environment.TickCount64;
+                double? usage = sample.HasValue && lastCpu.HasValue
+                    ? SystemCpuRate.FromSamples(lastCpu.Value, sample.Value, TimeSpan.FromMilliseconds(tick-lastCpuTime)) : null;
+                lastCpu = sample;
+                lastCpuTime = tick;
+                value.Text = usage.HasValue ? $"{usage:F0} %" : "—";
+                detail.Text = "Загрузка CPU";
+                continue;
+            }
+            if (kind == "ram")
+            {
+                var memory = ReadOnlySystemCounters.Memory();
+                value.Text = memory is {} m ? $"{(m.Total-m.Available)/1073741824d:F1} ГиБ" : "—";
+                detail.Text = memory is {} total ? $"Из {total.Total/1073741824d:F1} ГиБ" : "Нет данных";
+                continue;
+            }
+            if (kind == "uptime")
+            {
+                var up = TimeSpan.FromMilliseconds(Environment.TickCount64);
+                value.Text = $"{up.Hours:00}:{up.Minutes:00}";
+                detail.Text = $"Полных суток · {up.Days}";
+                continue;
+            }
             if (kind == "disk")
             {
                 if (Environment.TickCount64 >= nextDiskSample)

@@ -756,7 +756,7 @@
                     <Border Style="{StaticResource Card}" Padding="15,12" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Рабочий стол Windows" FontSize="21" FontWeight="SemiBold"/>
-                            <TextBlock Text="Экспериментально: часы, календарь и место на диске на рабочем столе. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
+                            <TextBlock Text="Часы, календарь, диск, CPU, память и время работы системы. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь."
                                        Foreground="{DynamicResource Muted}" Margin="0,3,0,9"/>
                             <StackPanel x:Name="DesktopWidgetControls">
                                 <CheckBox x:Name="DesktopClockCheck" Content="Часы" Margin="0,3,0,4"/>
@@ -794,6 +794,42 @@
                                     <Slider x:Name="DesktopDiskY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="55" TickFrequency="1" IsSnapToTickEnabled="True"
                                             AutomationProperties.Name="Вертикальная позиция диска" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopDiskY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <CheckBox x:Name="DesktopCpuCheck" Content="Процессор" Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopCpuMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для Процессор"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopCpuX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция Процессор" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopCpuX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopCpuY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="9" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция Процессор" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopCpuY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <CheckBox x:Name="DesktopRamCheck" Content="Память" Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopRamMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для Память"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopRamX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция Память" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopRamX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopRamY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция Память" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopRamY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <CheckBox x:Name="DesktopUptimeCheck" Content="Время работы системы" Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopUptimeMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для Время работы системы"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopUptimeX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция Время работы системы" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopUptimeX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopUptimeY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="55" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция Время работы системы" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopUptimeY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
                                 <WrapPanel>
                                     <Button Content="Применить к рабочему столу" Click="ApplyDesktopWidgetLayout" Margin="0,0,6,5"/>

@@ -39,6 +39,41 @@ internal sealed partial class FrameReader
     private delegate void Flush(IntPtr self);
     private static readonly Guid TextureId = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SwapDescription
+    {
+        public int Width, Height;
+        public uint Format, Stereo, Samples, Quality, Usage, Count, Scaling, Effect, Alpha, Flags;
+    }
+    [DllImport("dxgi.dll")] private static extern int CreateDXGIFactory1(in Guid iid, out IntPtr factory);
+    private delegate int CreateChain(IntPtr factory, IntPtr device, IntPtr hwnd, in SwapDescription description, IntPtr fullscreen, IntPtr output, out IntPtr swap);
+    private delegate int GetBuffer(IntPtr swap, uint slot, in Guid iid, out IntPtr resource);
+    private delegate int PresentBuffer(IntPtr swap, int sync, int flags);
+    private IntPtr swap;
+    internal int LastStatus { get; private set; }
+    internal IntPtr Target { get; set; }
+    internal bool Submit()
+    {
+        if (swap == default)
+        {
+            Check(CreateDXGIFactory1(new Guid("50c83a1c-e072-4c48-87b0-3630fa36a6d0"), out var factory));
+            try
+            {
+                var desc = new SwapDescription { Width = Width, Height = Height, Format = 87, Samples = 1, Usage = 32, Count = 2, Effect = 4 };
+                Check(Method<CreateChain>(factory, 15)(factory, device, Target, desc, default, default, out swap));
+                Check(Method<GetBuffer>(swap, 9)(swap, 0, TextureId, out shared));
+            }
+            finally { Release(ref factory); }
+        }
+        Method<CopyRegion>(context, 46)(context, shared, 0, 0, 0, 0, pending, index,
+            new Box { Right = Width, Bottom = Height, Back = 1 });
+        int hr = Method<PresentBuffer>(swap, 8)(swap, 0, 8);
+        LastStatus = hr;
+        if (hr == unchecked((int)0x887A000A)) return false;
+        Check(hr);
+        return hr == 0;
+    }
+
     private void ReadTexture(IntPtr buffer)
     {
         var iid = new Guid("e7174cfa-1c9e-48b1-8866-626226bfc258");
@@ -50,7 +85,7 @@ internal sealed partial class FrameReader
             Method<Describe>(pending, 10)(pending, out var desc);
             if (desc.Width < Width || desc.Height < Height || desc.Count != 1 || desc.Levels != 1 ||
                 index >= desc.Array || desc.Format != 87) throw new InvalidDataException($"DXGI {desc.Format}");
-            if (surface != default) return;
+            if (Target != default || surface != default) return;
             lock (Gate)
             {
                 if (commonApi == default) Check(Direct3DCreate9Ex(32, out commonApi));
@@ -89,7 +124,7 @@ internal sealed partial class FrameReader
     {
         Release(ref pending);
         Release(ref surface);
-        Release(ref shared);
+        Release(ref shared); Release(ref swap);
         Release(ref texture);
         Release(ref legacy);
         Release(ref d3d);

@@ -20,6 +20,8 @@ internal sealed class SilentVideo : Image
     private readonly Stopwatch clock = new();
     private ImageSource? bitmap;
     private double baseTicks, rate = 1;
+    internal IntPtr NativeTarget { get; init; }
+    internal int PresentStatus { get; private set; }
     internal bool Accelerated { get; set; }
     internal bool UsingGpu { get; private set; }
     internal int FrameLimit { get; init; }
@@ -143,7 +145,7 @@ internal sealed class SilentVideo : Image
             {
                 try
                 {
-                    using var reader = new FrameReader(path, accelerated);
+                    using var reader = new FrameReader(path, accelerated) { Target = NativeTarget };
                     System.Windows.Interop.D3DImage? gpu = null;
                     if (accelerated) Ui(() => gpu = new());
                     else bytes ??= new byte[checked(info.Width * info.Height * 4)];
@@ -170,12 +172,12 @@ internal sealed class SilentVideo : Image
                             bool due = pts == 0 || lastBitmapCommit is not long previous || FrameLimit <= 0 ||
                                 Stopwatch.GetElapsedTime(previous, now).TotalSeconds >= .95 / FrameLimit;
                             if (due) Counters[2]++;
-                            if (due && (gpu != null ? reader.Present(gpu) : VideoFrameAdmission.ShouldCommit(!opened || pts == 0, Position.Ticks - pts,
+                            if (due && (NativeTarget != default ? reader.Submit() : gpu != null ? reader.Present(gpu) : VideoFrameAdmission.ShouldCommit(!opened || pts == 0, Position.Ticks - pts,
                                 lastBitmapCommit is long tick ? Stopwatch.GetElapsedTime(tick, now) : null)))
                             {
                                 if (gpu != null)
                                 {
-                                    if (Source != gpu) Source = bitmap = gpu;
+                                    if (NativeTarget == default && Source != gpu) Source = bitmap = gpu;
                                 }
                                 else
                                 {
@@ -198,9 +200,10 @@ internal sealed class SilentVideo : Image
                             else
                             {
                                 Counters[4]++;
-                                if (due && gpu != null) Counters[5]++;
+                                if (due && gpu != null && NativeTarget == default) Counters[5]++;
                                 if (due) Counters[6]++;
                             }
+                            PresentStatus = reader.LastStatus;
                             observer?.Invoke(pts, decodeTicks, committedAt, writeTicks);
                             if (!opened && committedAt != 0)
                             {
@@ -220,7 +223,7 @@ internal sealed class SilentVideo : Image
 
                     });
                 }
-                catch (Exception ex) when (accelerated && ex is COMException or InvalidOperationException or
+                catch (Exception ex) when (accelerated && NativeTarget == default && ex is COMException or InvalidOperationException or
                     InvalidDataException or DllNotFoundException or EntryPointNotFoundException or ArgumentException)
                 {
                     accelerated = false;
