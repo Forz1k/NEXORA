@@ -12,8 +12,9 @@ internal sealed class ProcessLoad
 {
     internal record Sample(string Name, TimeSpan Cpu, long Ram, ulong? Io);
     internal record Frame(long Time, SystemCpuCounters? Cpu, double? Free, Graphics Gpu, string Power,
-        Dictionary<(int Pid, long Born), Sample> Rows, Dictionary<SocketId, ulong> Traffic);
-    internal readonly record struct SocketId(int Pid, uint Local, uint Port, uint Remote, uint Peer);
+        Dictionary<(int Pid, long Born), Sample> Rows, Dictionary<SocketId, TrafficBytes> Traffic);
+    internal readonly record struct SocketId(int Pid, int Family, string Endpoints);
+    internal readonly record struct TrafficBytes(ulong Sent, ulong Received);
     [StructLayout(LayoutKind.Sequential)]
     private struct Io { public ulong Reads, Writes, Other, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint rights, bool inherit, int pid);
@@ -26,29 +27,44 @@ internal sealed class ProcessLoad
     [DllImport("powrprof.dll")] private static extern uint PowerGetActiveScheme(IntPtr key, out IntPtr scheme);
     [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr pointer);
 
-    // Query only already-enabled IPv4 counters. Never enable tracking or infer activity from a socket.
-    private static Dictionary<SocketId, ulong> Tcp()
+    [DllImport("iphlpapi.dll")] private static extern uint GetPerTcp6ConnectionEStats(byte[] row, int type,
+        out byte enabled, int version, int rwSize, IntPtr ros, int rosVersion, int rosSize,
+        [Out] byte[] values, int rodVersion, int rodSize);
+
+    // Query existing counters only. TCP6 owner rows put state last, TCP6ROW puts it first.
+    private static Dictionary<SocketId, TrafficBytes> Tcp()
     {
-        var result = new Dictionary<SocketId, ulong>();
-        int size = 0;
-        if (GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 5, 0) != 122 || size is < 4 or > 1048576) return result;
-        var buffer = Marshal.AllocHGlobal(size);
-        try
+        var result = new Dictionary<SocketId, TrafficBytes>();
+        foreach (int family in new[]{2,23})
         {
-            if (GetExtendedTcpTable(buffer, ref size, false, 2, 5, 0) != 0) return result;
-            int count = Math.Min(1024, Math.Min((size - 4) / 24, Marshal.ReadInt32(buffer)));
-            var data = new byte[96];
-            for (int i = 0; i < count; i++)
+            int size = 0, stride = family == 2 ? 24 : 56;
+            if (GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 5, 0) != 122 || size is < 4 or > 1048576) continue;
+            var buffer = Marshal.AllocHGlobal(size);
+            try
             {
-                var row = buffer + 4 + 24 * i;
-                if (Marshal.ReadInt32(row) != 5 || GetPerTcpConnectionEStats(row, 1, out byte enabled, 0, 1,
-                    IntPtr.Zero, 0, 0, data, 0, data.Length) != 0 || enabled != 1) continue;
-                uint Read(int offset) => (uint)Marshal.ReadInt32(row, offset);
-                result[new((int)Read(20), Read(4), Read(8), Read(12), Read(16))] =
-                    BitConverter.ToUInt64(data, 0) + BitConverter.ToUInt64(data, 16);
+                if (GetExtendedTcpTable(buffer,ref size,false,family,5,0)!=0) continue;
+                int count = Math.Min(1024, Math.Min((size-4)/stride, Marshal.ReadInt32(buffer)));
+                var data = new byte[96];
+                var row6 = new byte[52];
+                row6[0] = 5;
+                for (int i=0; i<count; i++)
+                {
+                    var row = buffer + 4 + stride*i;
+                    if (Marshal.ReadInt32(row,family==2?0:48)!=5) continue;
+                    if (family==23) Marshal.Copy(row,row6,4,48);
+                    byte enabled;
+                    uint status = family==2 ?
+                        GetPerTcpConnectionEStats(row,1,out enabled,0,1,IntPtr.Zero,0,0,data,0,data.Length) :
+                        GetPerTcp6ConnectionEStats(row6,1,out enabled,0,1,IntPtr.Zero,0,0,data,0,data.Length);
+                    if (status!=0 || enabled!=1) continue;
+                    var endpoints=new byte[stride-8];
+                    Marshal.Copy(row+(family==2?4:0),endpoints,0,endpoints.Length);
+                    result[new(Marshal.ReadInt32(row,stride-4),family,Convert.ToHexString(endpoints))] =
+                        new(BitConverter.ToUInt64(data,0),BitConverter.ToUInt64(data,16));
+                }
             }
+            finally { Marshal.FreeHGlobal(buffer); }
         }
-        finally { Marshal.FreeHGlobal(buffer); }
         return result;
     }
 
@@ -137,10 +153,16 @@ internal sealed class ProcessLoad
             var old = previous.Rows[x.Key];
             var cpu = ProcessCpuRate.FromSamples(old.Cpu, x.Value.Cpu, elapsed, Environment.ProcessorCount);
             double? io = old.Io is ulong a && x.Value.Io is ulong b && b >= a ? (b-a)/elapsed.TotalSeconds/1048576 : null;
-            var bytes = current.Traffic.Where(t => t.Key.Pid == x.Key.Pid &&
-                previous.Traffic.TryGetValue(t.Key, out ulong prior) && prior <= t.Value)
-                .Sum(t => (double)(t.Value - previous.Traffic[t.Key]));
-            return (x.Key.Pid, x.Value.Name, cpu, x.Value.Ram, io, net: bytes / elapsed.TotalSeconds / 1024);
+            double sent=0, received=0;
+            foreach (var (socket, value) in current.Traffic)
+            {
+                if (socket.Pid!=x.Key.Pid || !previous.Traffic.TryGetValue(socket,out var prior) ||
+                    value.Sent<prior.Sent || value.Received<prior.Received) continue;
+                sent+=value.Sent-prior.Sent;
+                received+=value.Received-prior.Received;
+            }
+            double scale=1024*elapsed.TotalSeconds;
+            return (x.Key.Pid,x.Value.Name,cpu,x.Value.Ram,io,net:sent+received,up:sent/scale,down:received/scale);
         }).ToList();
         string top = string.Join("\n", rates.OrderByDescending(x => x.cpu).Take(3).Select(x =>
             $"{x.Name}    {x.cpu:F1}% CPU    {x.Ram >> 20} MiB    {(x.io is double n ? $"{n:F1} MiB/s I/O" : "I/O —")}"));
@@ -149,8 +171,8 @@ internal sealed class ProcessLoad
         if (memory.Ram > 0) top += $"\nЛидер RAM   {memory.Name}   {memory.Ram >> 20} MiB";
         if (self.cpu.HasValue) top += $"\nNEXORA   {self.cpu:F2}% CPU   {self.Ram >> 20} MiB";
         var transfer = rates.MaxBy(x => x.net);
-        string network = transfer.net > 0 ? $"{transfer.Name} ({Category(transfer.Name)})  {transfer.net:F0} KiB/s" :
+        string network = transfer.net > 0 ? $"{transfer.Name} ({Category(transfer.Name)})  PID {transfer.Pid}   ↓ {transfer.down:F1}   ↑ {transfer.up:F1} КиБ/с" :
             current.Traffic.Count == 0 ? "нет доступных счётчиков" : "нет подтверждённого трафика";
-        return $"{current.Gpu.Text}   ·   Питание: {current.Power}\n{top}\nTCP IPv4  ·  {network}";
+        return $"{current.Gpu.Text}   ·   Питание: {current.Power}\n{top}\nTCP IPv4/IPv6 · доступные соединения ·  {network}";
     }
 }

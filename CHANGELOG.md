@@ -1,5 +1,7 @@
 # Changelog
 
+- V4 QA: Report cleanup plan totals, add Windows Storage and native socket diagnostics, classify measured bottleneck signals, and preserve verified capture tool identity.
+
 ## Unreleased — Advanced Cleanup & Adaptive Game Mode
 
 - Pin cleanup directories, revalidate the confirmed cache file, allow exclusions and interrupt bounded checksum reads.
@@ -54,3 +56,7 @@ QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground vali
 V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
 V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.
 V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.

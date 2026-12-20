@@ -9,22 +9,50 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
+    private readonly System.Windows.Controls.TextBlock careSize = new()
+    {
+        FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,10), Text = "— МиБ"
+    };
     private readonly System.Windows.Controls.WrapPanel careOptions = new();
+    private readonly System.Windows.Controls.Button nativeStorage = new()
+    {
+        Content = "Открыть настройки хранилища Windows",
+        ToolTip = "Откроется системное окно. NEXORA ничего не удаляет.",
+        HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 8)
+    };
+
+    private void OpenNativeStorage(object sender, RoutedEventArgs args)
+    {
+        if (safeMode || readOnly || gaming || cacheCareBusy || !OperatingSystem.IsWindowsVersionAtLeast(10)) return;
+        try
+        {
+            using var opened = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "ms-settings:storagesense") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        { CareReport.Text = "Не удалось открыть хранилище Windows. Настройки не изменены."; }
+    }
     private readonly System.Windows.Controls.ProgressBar careProgress = new()
     {
         Height = 3, Visibility = Visibility.Collapsed, Margin = new Thickness(0,0,0,10)
+    };
+    private static string CareVolume(long size) => size switch
+    {
+        < 1024 => $"{size:N0} Б",
+        < 1048576 => $"{size/1024d:N1} КиБ",
+        _ => $"{size/1048576d:N2} МиБ"
     };
     private void InitializeCareCategories()
     {
         var panel = (System.Windows.Controls.StackPanel)CacheAnalysis.Parent;
         ((System.Windows.Controls.TextBlock)panel.Children[0]).Text = "Smart Clean";
         ((System.Windows.Controls.TextBlock)panel.Children[1]).Text =
-            "Низкий риск · копии предпросмотра. Остальные категории удаляют старые диагностические данные. Закрой приложения и проверь список.";
+            "Низкий риск · копии предпросмотра. NuGet и pip потребуют повторной загрузки. Журналы и дампы могут понадобиться для диагностики. Закрой приложения и проверь список.";
         for (int i = 0; i < CareRegistry.Labels.Count; i++)
         {
             var option = new System.Windows.Controls.CheckBox
             {
-                Content = CareRegistry.Labels[i], IsChecked = i == 0, Tag = i, Margin = new Thickness(0,0,16,10)
+                Content = (i == 0 ? "▶  " : i is 12 or 13 ? "↓  " : i == 3 ? "⚠  " : "≡  ") + CareRegistry.Labels[i], IsChecked = i == 0, Tag = i, Margin = new Thickness(0,0,16,10)
             };
             option.Checked += (_,_) => DiscardCacheCarePlan();
             option.Unchecked += (_,_) => DiscardCacheCarePlan();
@@ -38,6 +66,11 @@ public partial class MainWindow
         }
         panel.Children.Insert(2, careOptions);
         panel.Children.Insert(3, careProgress);
+        panel.Children.Insert(4, nativeStorage);
+        careSize.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Accent");
+        panel.Children.Insert(2, careSize);
+        nativeStorage.IsEnabled = !safeMode && !readOnly && !gaming;
+        nativeStorage.Click += OpenNativeStorage;
         CachePlanItems.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Ground");
         CachePlanItems.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Ink");
         ((System.Windows.Controls.TextBlock)PermitCache.Content).Text =
@@ -58,6 +91,7 @@ public partial class MainWindow
         careProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         careProgress.IsIndeterminate = busy;
         careOptions.IsEnabled = !busy && !gaming && !safeMode;
+        nativeStorage.IsEnabled = !busy && !gaming && !safeMode && !readOnly;
         PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
         CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
         CachePlanItems.IsEnabled = !busy;
@@ -90,6 +124,7 @@ public partial class MainWindow
         PermitCache.IsChecked = false;
         if (cachePlan is not null)
         {
+            careSize.Text = "— МиБ";
             cachePlan = null;
             CachePlanItems.ItemsSource = null;
             CareReport.Text = TranslateStudio("План сброшен. Для очистки подготовь новый.");
@@ -111,6 +146,7 @@ public partial class MainWindow
         PermitCache.IsChecked = false;
         var excluded = CachePlanItems.SelectedItems.Cast<PlanRow>().Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
         CachePlanItems.ItemsSource = null;
+        careSize.Text = "— МиБ";
         cachePlan = null; // A confirmed list cannot be retried or silently refreshed.
         using var cancel = new CancellationTokenSource();
         cacheCareOperation = cancel;
@@ -121,6 +157,7 @@ public partial class MainWindow
             var report = await Task.Run(() => plan.Apply(cancel.Token, excluded));
             var summary = string.Format(TranslateStudio("Удалено файлов: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт."),
                 report.Removed, report.Skipped, report.LogicalBytes);
+            careSize.Text = $"Удалено   {CareVolume(report.LogicalBytes)}";
             CareReport.Text = report.Cancelled
                 ? $"{TranslateStudio("Очистка отменена.")} {summary} Не обработано: {plan.Count - excluded.Count - report.Removed - report.Skipped}."
                 : summary;
@@ -140,6 +177,7 @@ public partial class MainWindow
     {
         if (cacheCareBusy || diskScan != null || safeMode || gaming) return;
         PermitCache.IsChecked = false;
+        careSize.Text = "— МиБ";
         cachePlan = null;
         CachePlanItems.ItemsSource = null;
         using var cancel = new CancellationTokenSource();
@@ -155,11 +193,20 @@ public partial class MainWindow
             var result = await Task.Run(() => CareRegistry.Prepare(store.DirectoryPath, choices, cancel.Token));
             cancel.Token.ThrowIfCancellationRequested();
             cachePlan = result;
+            careSize.Text = $"{CareVolume(result.LogicalBytes)}   ·   Файлов в плане  {result.Count:N0}";
             CachePlanItems.ItemsSource = result.Files.Select(x => new PlanRow(x.Id, x.LogicalBytes)).ToArray();
             CareReport.Text = string.Format(TranslateStudio("Файлов в плане: {0}   ·   Объём: {1:N0} байт   ·   Пропущено: {2}. Ничего не удалено."),
                 result.Count, result.LogicalBytes, result.Scanned - result.Count) +
                 (result.Truncated ? " " + TranslateStudio("Проверены первые 512 файлов.") : "") +
                 (result.Count > 0 ? " " + TranslateStudio("Перед удалением сверим содержимое и пропустим всё, что изменилось.") : "");
+            foreach (var category in result.Categories.Where(x => x.Files > 0 || x.Limited))
+            {
+                string kind = category.Index is 0 or 12 or 13 ? "кэш можно создать заново" :
+                    category.Index == 3 ? "дампы нужны для диагностики сбоев" : "только старые диагностические журналы";
+                CareReport.Text += $"\n{CareRegistry.Labels[category.Index]}: файлов {category.Files:N0}, " +
+                    $"{CareVolume(category.LogicalBytes)} ({kind})" +
+                    (category.Limited ? "; проверена только часть папки." : ".");
+            }
             if (result.Notices.Count > 0) CareReport.Text += Environment.NewLine + string.Join(Environment.NewLine, result.Notices);
             CareReport.Text += "\nПропускаем свежие, занятые, связанные и неподтверждённые файлы. Размер логический.";
         }

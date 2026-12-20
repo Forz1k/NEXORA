@@ -58,6 +58,9 @@ public sealed class PreviewCleanup
         process = image;
         string folder = rule switch
         {
+            Kind.NuGet when store == CareRegistry.NuGetFeed => store,
+            Kind.Pip when store != null && Regex.IsMatch(store, @"\Apip\\Cache\\http-v2(\\[a-f0-9]){5}\z") => store,
+            Kind.Code when store != null && Regex.IsMatch(store, @"\ACode\\logs\\20\d{6}T\d{6}\z") => store,
             Kind.Video => "mp4-preview-cache",
             Kind.Npm => @"npm-cache\_logs",
             Kind.Msi => "Temp",
@@ -73,6 +76,10 @@ public sealed class PreviewCleanup
 
     private bool Eligible(string name) => kind switch
     {
+        Kind.NuGet => Regex.IsMatch(name, @"\A(service_index|repository_signatures_5\.0\.0|(?:list|nupkg)_[a-z0-9._-]{1,160})\.dat\z"),
+        Kind.Pip => Regex.IsMatch(name, @"\A[0-9a-f]{56}\.body\z") &&
+            root.EndsWith(string.Join("\\",name.Take(5)), StringComparison.Ordinal),
+        Kind.Code => name is "main.log" or "sharedprocess.log" or "telemetry.log" or "ptyhost.log",
         Kind.Video => ValidName(name),
         Kind.Level => name == "LOG.old",
         Kind.Msi => Regex.IsMatch(name, @"\AMSI[0-9a-fA-F]{4,8}\.log\z"),
@@ -90,6 +97,8 @@ public sealed class PreviewCleanup
     private FileStream? RequireInactive()
     {
         if (process != null && !CareRegistry.Closed(process)) throw new IOException("Application running");
+        if (process != null && (kind == Kind.NuGet && (!CareRegistry.Closed("nuget") || !CareRegistry.Closed("devenv") || !CareRegistry.Closed("MSBuild")) ||
+            kind == Kind.Pip && (!CareRegistry.Closed("pip") || !CareRegistry.Closed("pythonw")))) throw new IOException("Package tool active");
         if (kind != Kind.Level) return null;
         string path = Path.Combine(root, "LOCK");
         WallpaperLibrary.RequireLocal(path);

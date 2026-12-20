@@ -152,6 +152,7 @@ public partial class MainWindow
     {
         var element = new SilentVideo
         {
+                Accelerated = UseGpuVideo.IsChecked == true, FrameLimit = LimitVideo.IsChecked == true ? 30 : 0,
             Focusable = false, IsHitTestVisible = false,
             MaxHeight = 250, Stretch = System.Windows.Media.Stretch.Uniform
         };
@@ -166,7 +167,7 @@ public partial class MainWindow
                 VideoStatus.Text = "Windows сообщила неподдерживаемые параметры видео.";
                 return;
             }
-            VideoStatus.Text = $"{element.NaturalVideoWidth} × {element.NaturalVideoHeight} · без звука";
+            VideoStatus.Text = $"{element.NaturalVideoWidth} × {element.NaturalVideoHeight} · {(element.UsingGpu ? "D3D11" : "MF RGB")} · без звука";
         };
         element.MediaFailed += (_, _) =>
         {

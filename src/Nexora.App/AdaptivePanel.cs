@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,6 +22,7 @@ public partial class MainWindow
     private SamplingCadence cadence = new();
     private GameRecoveryEngine? recovery;
     private ProcessLoad.Frame? lastFrame;
+    private HardwareBottleneckAdvisor.Sample? lastAdvice;
     private Guid? currentLease;
     private int generation;
     private bool sampling;
@@ -43,6 +45,7 @@ public partial class MainWindow
     {
         var panel = (StackPanel)GamingStatus.Parent;
         monitor.Content = "Замеры процессов · в игре снижать приоритет собственного потока мониторинга";
+        InitLease(panel);
         panel.Children.Add(monitor);
         var charts = new WrapPanel();
         for (int i = 0; i < histories.Length; i++)
@@ -96,6 +99,7 @@ public partial class MainWindow
         generation++;
         adaptiveTimer.Stop();
         lastFrame = null;
+        lastAdvice = null;
         meter?.Dispose();
         meter = null;
         for (int i = 0; i < histories.Length; i++) PlotLoad(i,"",null);
@@ -142,6 +146,16 @@ public partial class MainWindow
             if (prior == null) { loadText.Text = "Собираем вторую выборку…"; return; }
             var dt = Stopwatch.GetElapsedTime(prior.Time, frame.Time);
             double? cpu = prior.Cpu is { } a && frame.Cpu is { } b ? SystemCpuRate.FromSamples(a, b, dt) : null;
+            var advisorySample = new HardwareBottleneckAdvisor.Sample(cpu, resources.Peak, frame.Free, frame.Gpu.Usage, frame.Gpu.Vram);
+            var hints = lastAdvice is { } past ? HardwareBottleneckAdvisor.Compare(past, advisorySample, dt) : [];
+            lastAdvice = advisorySample;
+            var advice = hints.Count == 0 ? "" : "\nНаблюдения (не диагноз): " + string.Join("; ", hints.Select(h => h switch
+            {
+                HardwareBottleneckAdvisor.Hint.LowAvailableRam => "мало свободной RAM",
+                HardwareBottleneckAdvisor.Hint.VramNearCapacity => "VRAM близка к заполнению",
+                HardwareBottleneckAdvisor.Hint.IsolatedCpuCoreLoad => "отдельное ядро CPU перегружено",
+                _ => "высокая суммарная нагрузка GPU"
+            }));
             PlotLoad(0,"CPU",cpu);
             PlotLoad(1,"RAM",100 - frame.Free);
             PlotLoad(2,"GPU",frame.Gpu.Usage);
@@ -168,7 +182,7 @@ public partial class MainWindow
             string activity = $"Пик ядра {Number(resources.Peak)}%   ·   Физический диск {Number(resources.Disk)} MiB/s\nДатаграмм/с   IPv4 {Number(resources.Network)}   IPv6 {Number(resources.IPv6)}   UDPv4 {Number(resources.Udp4)}   UDPv6 {Number(resources.Udp6)}";
             string applied = $"Приоритет потока замера: {resources.Priority}   ·   Интервал: {(currentLease.HasValue ? "экономия" : "базовый")}";
             loadText.Text = $"{activity}\n{applied}\n{status}   /   шаг {cadence.Seconds} с\n" + ProcessLoad.Describe(prior, frame, dt)
-                + (recovery == null ? "\nАдаптация недоступна" : "");
+                + advice + (recovery == null ? "\nАдаптация недоступна" : "");
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException or System.ComponentModel.Win32Exception or System.Threading.ThreadStateException)
         {

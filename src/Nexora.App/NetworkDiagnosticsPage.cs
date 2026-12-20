@@ -1,5 +1,8 @@
 using System;
 using System.Threading;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Controls;
 using System.Windows;
 using Nexora.Core;
 
@@ -9,11 +12,24 @@ public partial class MainWindow
 {
     private CancellationTokenSource? networkMeasurement;
     private NetworkProbeResult? networkIdle;
+    private readonly Button readSockets = new()
+    {
+        Content = "Снимок сокетов по PID", HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new(0, 10, 0, 4)
+    };
+    private readonly TextBlock socketsReport = new() { TextWrapping = TextWrapping.Wrap };
+    private bool readingSockets;
     private bool canMeasureNetwork => !safeMode && !readOnly && !gaming && DiagnosticsPage.IsVisible &&
         WindowState != WindowState.Minimized;
 
     private void InitializeNetworkDiagnostics()
     {
+        if (NetworkResult.Parent is Panel panel)
+        {
+            panel.Children.Add(readSockets);
+            panel.Children.Add(socketsReport);
+            readSockets.Click += ReadSocketsClick;
+        }
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdateNetworkControls();
         StateChanged += (_, _) => UpdateNetworkControls();
         Closed += (_, _) => networkMeasurement?.Cancel();
@@ -24,11 +40,36 @@ public partial class MainWindow
     {
         if (NetworkMeasure is null) return;
         bool allow = canMeasureNetwork;
-        if (!allow) networkMeasurement?.Cancel();
+        readSockets.IsEnabled = allow && !readingSockets;
+        if (!allow) { networkMeasurement?.Cancel(); socketsReport.Text = string.Empty; }
         NetworkTargetAddress.IsEnabled = NetworkScope.IsEnabled = NetworkCondition.IsEnabled = NetworkMeasure.IsEnabled =
             allow && networkMeasurement is null;
         NetworkCancel.IsEnabled = allow && networkMeasurement is { IsCancellationRequested: false };
         NetworkReset.IsEnabled = allow && networkMeasurement is null && networkIdle is not null;
+    }
+
+    private async void ReadSocketsClick(object sender, RoutedEventArgs e)
+    {
+        if (!canMeasureNetwork || readingSockets) return;
+        readingSockets = true;
+        UpdateNetworkControls();
+        try
+        {
+            var snapshot = await Task.Run(NetworkSocketInventory.Read);
+            if (!canMeasureNetwork) return;
+            static string Count(int value, int mask, int index) => (mask & (1 << index)) != 0 ? "—" : value.ToString();
+            var unavailable = snapshot.UnavailableMask;
+            socketsReport.Text = $"TCP4 / TCP6 / UDP4 / UDP6. PID: {snapshot.Owners.Count}. " +
+                "Число сокетов не измеряет трафик. UDP показывает локальные привязки." +
+                (unavailable != 0 ? " Часть таблиц недоступна." : "") +
+                (snapshot.Owners.Count > 24 ? " Показаны первые 24 PID." : "") + "\n" +
+                string.Join("\n", snapshot.Owners.Take(24).Select(x => $"PID {x.Pid}: " +
+                    $"{Count(x.Tcp4, unavailable, 0)} / {Count(x.Tcp6, unavailable, 1)} / " +
+                    $"{Count(x.Udp4, unavailable, 2)} / {Count(x.Udp6, unavailable, 3)}"));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        { if (canMeasureNetwork) socketsReport.Text = "Снимок сокетов недоступен."; }
+        finally { readingSockets = false; UpdateNetworkControls(); }
     }
 
     private void ResetNetworkClick(object sender, RoutedEventArgs e)

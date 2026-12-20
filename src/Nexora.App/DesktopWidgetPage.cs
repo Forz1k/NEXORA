@@ -86,6 +86,8 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
+        if (!gaming) EndLease();
+        SyncLease();
         if (monitor.IsChecked == true) SyncSampling();
         UpdatePerformanceSampling();
         UpdateNetworkControls();
@@ -119,7 +121,7 @@ public partial class MainWindow
             desktopWidgets = null;
             PauseGif();
             ClearVideo();
-            DesktopWidgetStatus.Text = "Игровой режим. Виджеты и предпросмотр приостановлены. Программы и службы не изменены.";
+            DesktopWidgetStatus.Text = "Игровой режим. Виджеты и предпросмотр приостановлены. Состояние приоритета смотри в Gaming Boost.";
         }
         else
         {

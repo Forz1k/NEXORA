@@ -20,10 +20,20 @@ PM = Path(r"C:\Program Files\NVIDIA Corporation\FrameViewSDK\bin\PresentMon_x64.
 
 
 PIN = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
+def identify_presentmon(path, from_override):
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest == PIN:
+        label = "Intel PresentMon 2.6.1 x64"
+    elif from_override:
+        raise ValueError("Expected official Intel PresentMon 2.6.1 x64")
+    else:
+        label = "NVIDIA FrameViewSDK-bundled PresentMon (version not verified)"
+    return f"{label}; schema=PresentMon v1 metrics; sha256={digest}"
+
+
 if "NEXORA_PRESENTMON" in os.environ:
     PM = Path(os.environ["NEXORA_PRESENTMON"]).resolve(strict=True)
-    if hashlib.sha256(PM.read_bytes()).hexdigest() != PIN:
-        raise ValueError("Expected official Intel PresentMon 2.6.1 x64")
+    identify_presentmon(PM, from_override=True)
 
 
 class Sensors:
@@ -136,11 +146,14 @@ def main():
     parser.add_argument("--pairs", type=int, default=5, choices=range(3, 11))
     parser.add_argument("--seconds", type=int, default=60, choices=range(30, 601))
     args = parser.parse_args()
+    tool_version = identify_presentmon(PM, from_override="NEXORA_PRESENTMON" in os.environ)
     folder = Path("captures-" + args.contrast + "-" + uuid.uuid4().hex)
     folder.mkdir()
     manifest = dict(schema=1, kind="external_capture", application=args.game_exe,
-                    tool_version="FrameViewSDK PresentMon v1 metrics " + hashlib.sha256(PM.read_bytes()).hexdigest(),
+                    tool_version=tool_version,
                     scenario=args.contrast + " " + args.scenario, duration_s=args.seconds, pairs=[])
+    spec = folder / "manifest.json"
+    spec.write_text(json.dumps(manifest), encoding="utf-8")
     for i in range(args.pairs):
         pair = dict(order="AB" if i % 2 == 0 else "BA")
         for letter in pair["order"]:
@@ -150,8 +163,7 @@ def main():
             pair["baseline" if letter == "A" else "adaptive"] = capture(
                 pid, mode, args.game_exe, folder / f"{i}-{mode}.csv", args.seconds)
         manifest["pairs"].append(pair)
-        spec = folder/"manifest.json"
-        spec.write_text(json.dumps(manifest))
+        spec.write_text(json.dumps(manifest), encoding="utf-8")
     (folder/"result.json").write_text(json.dumps(compare(spec), indent=2))
 
 

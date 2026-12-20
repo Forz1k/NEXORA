@@ -63,3 +63,9 @@ QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground vali
 V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
 V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.
 V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.
+
+V4 QA gates: sustained desktop and dual-display stability, Windows-safe high-value cleanup rules, PID byte rates, and paired games with an approved ETW capture. Not release-ready.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.

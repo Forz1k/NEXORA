@@ -2,6 +2,46 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Late video frames refresh periodically without replaying every missed frame", _ =>
+    {
+        long late = TimeSpan.FromMilliseconds(130).Ticks;
+        Check(VideoFrameAdmission.ShouldCommit(true,late,TimeSpan.Zero),"first frame");
+        Check(!VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(99)),"rate limit while late");
+        Check(VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(100)),"refresh under overload");
+        Check(VideoFrameAdmission.ShouldCommit(false,-1,TimeSpan.Zero),"normal cadence not capped");
+    }),
+    ("Hardware advice requires repeat valid observations and a fresh interval", _ =>
+    {
+        var dt = TimeSpan.FromSeconds(2);
+        var high = new HardwareBottleneckAdvisor.Sample(48, 98, 8, 99, 95);
+        var unknown = new HardwareBottleneckAdvisor.Sample(null,null,null,null,null);
+        var invalid = new HardwareBottleneckAdvisor.Sample(48, 110, -1, double.NaN, 110);
+        Check(HardwareBottleneckAdvisor.Compare(high,high,dt).Count == 4,"missing sustained hint");
+        Check(HardwareBottleneckAdvisor.Compare(high,unknown,dt).Count == 0,"guessed absent sensor");
+        Check(HardwareBottleneckAdvisor.Compare(high,invalid,dt).Count == 0,"bad measurement");
+        Check(HardwareBottleneckAdvisor.Compare(high,high,TimeSpan.FromSeconds(30)).Count == 0,"stale measurement");
+    }),
+    ("IP Helper attributes loopback TCP and bound UDP to this process", _ =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var v4 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var u4 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        v4.Start();
+        using var v6 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.IPv6Loopback, 0);
+        using var u6 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.IPv6Loopback, 0));
+        v6.Start();
+        var result = NetworkSocketInventory.Read();
+        Check(result.UnavailableMask == 0, "native table unavailable");
+        var own = result.Owners.Single(x => x.Pid == Environment.ProcessId);
+        Check(own.Tcp4 > 0 && own.Tcp6 > 0 && own.Udp4 > 0 && own.Udp6 > 0, "PID or layout mismatch");
+    }),
+    ("IP Helper rejects inconsistent native table lengths", _ =>
+    {
+        Check(NetworkSocketInventory.ReadOwners(new byte[] { 1, 0, 0, 0 }, 24, 20) == null, "truncated row");
+        Check(NetworkSocketInventory.ReadOwners(new byte[] { 255, 255, 255, 255 }, 24, 20) == null, "overflow");
+        Check(NetworkSocketInventory.ReadOwners(new byte[4], 24, 21) == null, "bad offset");
+        Check(NetworkSocketInventory.ReadOwners(new byte[4], 24, 20)?.Count == 0, "empty table");
+    }),
     ("Registry validates each product, preserves state and skips active LevelDB stores", dir =>
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -26,6 +66,9 @@ var tests = new (string Name, Action<string> Run)[]
             CareRegistry.Batch Plan() => CareRegistry.PrepareAt(dir,[n],dir,dir,default,true);
             var plan = Plan();
             Check(plan.Count == 3, "missing store");
+            var stats = plan.Categories.Single();
+            Check(stats.Index == n && stats.Files == plan.Count && stats.LogicalBytes == plan.LogicalBytes &&
+                stats.Scanned == plan.Scanned && stats.Limited == plan.Truncated, "category totals diverged from plan");
             using(var locked=File.Open(Path.Combine(folder,CareRegistry.Stores[0],"LOCK"),FileMode.Open,FileAccess.Read,FileShare.None))
             {
                 Check(Plan().Count==2,"busy store was offered");
@@ -47,6 +90,30 @@ var tests = new (string Name, Action<string> Run)[]
             n++;
         }
         Throws<ArgumentOutOfRangeException>(()=>CareRegistry.PrepareAt(dir,[9999],dir,dir,default,true));
+    }),
+    ("Developer cleanup protects unapproved cache entries, exclusions and newer content", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var feed = Directory.CreateDirectory(Path.Combine(dir,CareRegistry.NuGetFeed)).FullName;
+        var pip = Directory.CreateDirectory(Path.Combine(dir,CareRegistry.PipRoot,@"a\a\a\a\a")).FullName;
+        var code = Directory.CreateDirectory(Path.Combine(dir,CareRegistry.CodeRoot,"20250101T120000")).FullName;
+        void Put(string name,string prefix)
+        {
+            File.WriteAllText(name,prefix+new string('x',220));
+            File.SetLastWriteTimeUtc(name,DateTime.UtcNow.AddDays(-40));
+        }
+        Put(Path.Combine(feed,"nupkg_demo.1.dat"),"PK\u0003\u0004");
+        Put(Path.Combine(feed,"nupkg_other.dat"),"not a package");
+        Put(Path.Combine(pip,new string('a',56)+".body"),"Metadata-Version: 2.4");
+        Put(Path.Combine(pip,new string('b',56)+".body"),"Metadata-Version: 2.4");
+        Put(Path.Combine(code,"main.log"),"2025-01-01 10:00:00.001 [info] ");
+        Put(Path.Combine(code,"config.json"),"2025-01-01 10:00:00.001 [info] ");
+        var plan=CareRegistry.PrepareAt(dir,[12,13,14],dir,dir,default,true);
+        Check(plan.Count==3,"developer scope");
+        File.AppendAllText(Path.Combine(code,"main.log"),"changed");
+        var result=plan.Apply(default,new HashSet<string>{plan.Files.First().Id});
+        Check(result.Removed==1 && result.Skipped==1 && File.Exists(Path.Combine(feed,"nupkg_demo.1.dat")),"revalidation");
+        Throws<InvalidOperationException>(()=>plan.Apply(default,new HashSet<string>()));
     }),
     ("Windows MSI logs and local dumps require signatures, age, names and preview", dir =>
     {
