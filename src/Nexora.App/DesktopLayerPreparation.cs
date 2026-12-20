@@ -54,18 +54,27 @@ internal static class DesktopLayerPreparation
         // Classic Explorer's undocumented WorkerW request, observed on Windows 10 19045.
         // Never broadcast it, retry it automatically, hide a foreign window, or restart Explorer.
         if (GetShellWindow() != expected) return Result.ShellChanged;
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return Result.ShellChanged;
         if (SendMessageTimeout(expected, 0x052C, (UIntPtr)0xD, (IntPtr)1, 0x22, 1000, out _) == IntPtr.Zero)
             return Result.RequestFailed;
-        for (int i = 0; i < 10; i++)
+        var last = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display);
+        int stable = 0;
+        for (int i = 0; i < 15; i++)
         {
             token.ThrowIfCancellationRequested();
             if (GetShellWindow() != expected) return Result.ShellChanged;
-            if (DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display).Parent != IntPtr.Zero) return Result.Ready;
+            if (GetForegroundWindow() != foreground) return Result.ShellChanged;
+            var current = DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, display);
+            stable = current.Parent != IntPtr.Zero && current == last ? stable + 1 : 0;
+            if (stable >= 6) return Result.Ready;
+            last = current;
             if (token.WaitHandle.WaitOne(100)) token.ThrowIfCancellationRequested();
         }
         return Result.NoLayer;
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);

@@ -129,7 +129,7 @@ public partial class MainWindow
             var media = session.Movie = new MediaElement
             {
                 LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close,
-                IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
+                Focusable = false, IsHitTestVisible = false, IsMuted = true, Volume = 0, Stretch = fit, SpeedRatio = speed
             };
             host.RootVisual = media;
             bool opened = false;
@@ -213,7 +213,7 @@ public partial class MainWindow
         {
             ParentWindow = layer.Parent, PositionX = rect.Left, PositionY = rect.Top,
             WindowStyle = 0x40000000, ExtendedWindowStyle = 0x08000020,
-            AcquireHwndFocusInMenuMode = false
+            RestoreFocusMode = System.Windows.Input.RestoreFocusMode.None, AcquireHwndFocusInMenuMode = false
         });
     }
 

@@ -42,3 +42,5 @@
 
 ## Wallpaper Studio V3 preview
 Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PNG entries and streamed silent AVC up to 256 MiB / UHD60 (decoder dependent).
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.

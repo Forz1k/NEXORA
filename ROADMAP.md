@@ -50,3 +50,5 @@ Release remains blocked for any missing mandatory test. Linux cross-build and ho
 Independent display sessions now have automated checks for isolation and Studio Stop. Verify actual concurrent playback, mixed DPI and display disconnect on Windows 10. Large libraries now use a virtualizing grid with automated checks up to 5,000 metadata entries. Physical scrolling/DPI acceptance, cold starts with real media and sustained playback measurements remain open. System Care now requires a one-shot preview plan for verified local MP4 cache copies; disk analysis and additional categories remain open.
 
 Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.

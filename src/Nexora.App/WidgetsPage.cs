@@ -20,6 +20,18 @@ public partial class MainWindow
     {
         for (int i = 0; i < WidgetBoardStore.Columns; i++) TileGrid.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition());
         RenderTiles();
+        var index = new System.Windows.Controls.WrapPanel { Margin = new Thickness(0,8,0,10) };
+        foreach (var (title, card) in new[] { ("Часы", ClockCard), ("Ресурсы", MemoryCard),
+            ("Таймер", TimerCard), ("Заметка", NoteCard) })
+        {
+            var jump = new System.Windows.Controls.Button
+            {
+                Content = TranslateStudio(title), Margin = new Thickness(0,0,6,4)
+            };
+            jump.Click += (_, _) => card.BringIntoView();
+            index.Children.Add(jump);
+        }
+        WidgetsPage.Children.Insert(1, index);
         TimerControls.IsEnabled = !safeMode && !readOnly;
         widgetClockTimer.Tick += (_, _) =>
         {
