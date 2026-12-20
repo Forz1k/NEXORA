@@ -171,6 +171,13 @@ if ($named.status -ne 'EXITED' -or $named.exitCode -ne 0 -or $named.stderr.Trim(
     $named.stdout.Trim() -cne 'NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown.') {
     throw "Named Runtime V13 smoke failed: $($named.status), exit $($named.exitCode)."
 }
+$wpfLifecycleArgs = @{
+    DotNet=(Get-Command dotnet).Source; Application=(Join-Path $pilot 'Nexora.dll')
+    ExpectedStudioSha256=(Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+    ExpectedHostSha256=$hostHash; SourceCommit=$PackageCommit
+    Output=(Join-Path $LogDirectory 'native-wpf-lifecycle-v13.json')
+}
+& (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraNamedRuntimeLifecycle.ps1') @wpfLifecycleArgs
 & (Join-Path $PSScriptRoot 'interactive-video-qa-v2/tests/Runner-V7-Fixtures.ps1') |
     Tee-Object -FilePath (Join-Path $LogDirectory 'runner-v7-contract-fixtures.log')
 
@@ -212,6 +219,7 @@ foreach ($bundle in @(@{source=$managedBench; name='managed-bench'},@{source=$ma
     hostSha256 = $hostHash
     gpuSha256 = (Get-FileHash -LiteralPath $portableGpu -Algorithm SHA256).Hash.ToLowerInvariant()
     namedRuntimeV13 = $true
+    namedRuntimeLifecycleV13 = $true
     seriesSha256 = (Get-FileHash -LiteralPath $portableSeries -Algorithm SHA256).Hash.ToLowerInvariant()
     studioSha256 = (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-proof.json') -Encoding utf8

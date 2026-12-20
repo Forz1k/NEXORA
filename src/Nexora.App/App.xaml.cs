@@ -25,7 +25,12 @@ public partial class App : Application
         if (e.Args is ["--qa-native-v11-portable"]) { Stop(NativePilot.RunPortableFixture()); return; }
         if (e.Args is ["--qa-native-v13-runtime"])
         {
-            _ = RunNamedRuntimeQa();
+            _ = RunNamedRuntimeQa(NamedRuntimePilot.Qa);
+            return;
+        }
+        if (e.Args.FirstOrDefault() == "--qa-native-v13-lifecycle")
+        {
+            _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaLifecycle(e.Args));
             return;
         }
         if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
@@ -244,10 +249,12 @@ public partial class App : Application
         { return false; }
     }
 
-    private async System.Threading.Tasks.Task RunNamedRuntimeQa()
+    private async System.Threading.Tasks.Task RunNamedRuntimeQa(Func<System.Threading.Tasks.Task<int>> fixture)
     {
-        int result = await NamedRuntimePilot.Qa();
-        Stop(result);
+        int result = 1;
+        try { result = await fixture(); }
+        catch (Exception ex) { Console.Error.WriteLine("Named Rust Runtime fixture: " + ex.GetType().Name); }
+        finally { Stop(result); }
     }
 
     private void Stop(int code)

@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -10,6 +11,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -58,6 +60,13 @@ internal static class NamedRuntimePilot
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, StringBuilder name, ref uint capacity);
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
     [DllImport("advapi32.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -145,7 +154,7 @@ internal static class NamedRuntimePilot
             stream = new NamedPipeClientStream(PipeDirection.InOut, true, true, pipe);
         }
 
-        internal static Channel? Open(VerifiedHost scoped, string ticket)
+        internal static Channel? Open(VerifiedHost scoped, string ticket, bool waitable = false)
         {
             using var self = WindowsIdentity.GetCurrent();
             string owner = self.User?.Value ?? throw new InvalidDataException("Windows user SID unavailable.");
@@ -168,7 +177,7 @@ internal static class NamedRuntimePilot
             {
                 if (!GetNamedPipeServerProcessId(pipe, out uint pid) || pid == 0 || !ProcessIdToSessionId(pid, out uint peerSession) || peerSession != session)
                     throw new UnauthorizedAccessException("Runtime peer is not in this Windows session.");
-                process = OpenProcess(0x1000, false, pid);
+                process = OpenProcess(waitable ? 0x00101000u : 0x1000u, false, pid);
                 if (process.IsInvalid || !OpenProcessToken(process, 8, out SafeAccessTokenHandle token))
                     throw new UnauthorizedAccessException("Could not verify the Runtime peer token.");
                 using (token)
@@ -187,6 +196,30 @@ internal static class NamedRuntimePilot
             }
             catch { pipe.Dispose(); throw; }
             finally { process?.Dispose(); }
+        }
+
+        internal long CreationFileTime()
+        {
+            if (!GetProcessTimes(server, out long creation, out _, out _, out _) || creation <= 0)
+                throw new InvalidDataException("Could not pin Runtime process generation.");
+            return creation;
+        }
+
+        internal async Task ShutdownAndWait(CancellationToken token)
+        {
+            // Snapshot has already authenticated and sent Hello on this connection.
+            await Exchange(5, 0, token).ConfigureAwait(false);
+            stream.Dispose(); // The Host may now complete its bounded ACK drain.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            while (true)
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+                uint wait = WaitForSingleObject(server, 0);
+                if (wait == 0) return; // the original pinned process object, not just its numeric PID
+                if (wait != 258) throw new InvalidDataException("Cannot prove Runtime process termination.");
+                await Task.Delay(50, timeout.Token).ConfigureAwait(false);
+            }
         }
 
         internal async Task<byte[]> Exchange(ushort op, int size, CancellationToken outer, int mode = 0)
@@ -232,14 +265,14 @@ internal static class NamedRuntimePilot
         }
     }
 
-    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token)
+    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token, bool waitable = false)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(6));
         while (true)
         {
             limit.Token.ThrowIfCancellationRequested();
-            if (Channel.Open(scoped, ticket) is { } channel) return channel;
+            if (Channel.Open(scoped, ticket, waitable) is { } channel) return channel;
             await Task.Delay(100, limit.Token).ConfigureAwait(false);
         }
     }
@@ -271,7 +304,18 @@ internal static class NamedRuntimePilot
         Channel? initial = Channel.Open(scoped, ticket);
         using var child = !stop && initial is null ? scoped.Start(ticket) : null;
         if (stop && initial is null) return "Не удалось подключиться: Host не запущен или занят.";
-        using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel).ConfigureAwait(false);
+        Channel connected;
+        try
+        {
+            connected = initial ?? await WaitConnect(scoped, ticket, cancel).ConfigureAwait(false);
+            if (child is not null && connected.Pid != (uint)child.Id)
+            {
+                connected.Dispose();
+                throw new InvalidDataException("Runtime did not connect to the newly started Host.");
+            }
+        }
+        catch { if (child is not null) StopOwnedFixture(child); throw; }
+        using var pipe = connected;
         if (stop)
         {
             await pipe.Hello(cancel).ConfigureAwait(false);
@@ -281,6 +325,83 @@ internal static class NamedRuntimePilot
         ulong[] data = await Snapshot(pipe, cancel).ConfigureAwait(false);
         string ram = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
         return $"Rust Host подключён (PID {pipe.Pid}). {ram}. Без подключения он завершится через 120 секунд.";
+    }
+
+    private static void StopOwnedFixture(Process child)
+    {
+        try { if (!child.HasExited) { child.Kill(); child.WaitForExit(2000); } }
+        catch (InvalidOperationException) { }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
+
+    private static void RequireMeasuredHost(ulong[] data)
+    {
+        if ((data[0] & ((1ul << 0) | (1ul << 8))) != ((1ul << 0) | (1ul << 8)) || data[1] == 0 || data[9] == 0)
+            throw new InvalidDataException("Owned Runtime working set or monotonic clock unavailable.");
+    }
+
+    internal static async Task<int> QaLifecycle(string[] args)
+    {
+        if (!IsPackaged || args.Length < 3 || !ValidTicket(args[2]) || args[2] == StudioTicket) return 2;
+        bool start = args is [_, "start", _];
+        uint expectedPid = 0;
+        long expectedCreation = 0;
+        if (!start && (args is not [_, "reconnect", _, _, _] ||
+            !uint.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out expectedPid) || expectedPid == 0 ||
+            !long.TryParse(args[4], NumberStyles.None, CultureInfo.InvariantCulture, out expectedCreation) || expectedCreation <= 0)) return 2;
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(22));
+        using var scoped = new VerifiedHost();
+        using var self = Process.GetCurrentProcess();
+        string ticket = args[2];
+        if (start)
+        {
+            using var unexpected = Channel.Open(scoped, ticket);
+            if (unexpected is not null) throw new InvalidDataException("Fixture endpoint already exists.");
+            using var child = scoped.Start(ticket);
+            bool retainForReconnect = false;
+            try
+            {
+                long creation = child.StartTime.ToUniversalTime().ToFileTimeUtc();
+                using (var pipe = await WaitConnect(scoped, ticket, limit.Token).ConfigureAwait(false))
+                {
+                    if (pipe.Pid != (uint)child.Id || pipe.CreationFileTime() != creation)
+                        throw new InvalidDataException("Fixture was not connected to its owned Host generation.");
+                    var snapshot = await Snapshot(pipe, limit.Token).ConfigureAwait(false);
+                    RequireMeasuredHost(snapshot);
+                    PrintLifecycle("start", self, pipe.Pid, creation, snapshot, false);
+                }
+                retainForReconnect = true;
+                return 0;
+            }
+            finally { if (!retainForReconnect) StopOwnedFixture(child); }
+        }
+
+        using (var pipe = await WaitConnect(scoped, ticket, limit.Token, waitable: true).ConfigureAwait(false))
+        {
+            if (pipe.Pid != expectedPid || pipe.CreationFileTime() != expectedCreation)
+                throw new InvalidDataException("Reconnect refused a different Host generation.");
+            var snapshot = await Snapshot(pipe, limit.Token).ConfigureAwait(false);
+            RequireMeasuredHost(snapshot);
+            await pipe.ShutdownAndWait(limit.Token).ConfigureAwait(false);
+            PrintLifecycle("reconnect", self, expectedPid, expectedCreation, snapshot, true);
+            return 0;
+        }
+    }
+
+    private static void PrintLifecycle(string phase, Process self, uint pid, long creation, ulong[] sample, bool exitVerified)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            schema = "nexora.named-wpf-phase.v13",
+            phase, wpf_pid = self.Id,
+            wpf_created_filetime = self.StartTime.ToUniversalTime().ToFileTimeUtc().ToString(CultureInfo.InvariantCulture),
+            host_pid = pid,
+            host_created_filetime = creation.ToString(CultureInfo.InvariantCulture),
+            host_working_set_bytes = sample[9],
+            monotonic_100ns = sample[1].ToString(CultureInfo.InvariantCulture),
+            host_exit_verified = exitVerified
+        }));
     }
 
     internal static async Task<int> Qa()
@@ -313,9 +434,7 @@ internal static class NamedRuntimePilot
             }
             finally
             {
-                try { if (!child.HasExited) { child.Kill(); child.WaitForExit(2000); } }
-                catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception) { }
+                StopOwnedFixture(child);
             }
         }
         catch (Exception ex) when (IsExpected(ex))

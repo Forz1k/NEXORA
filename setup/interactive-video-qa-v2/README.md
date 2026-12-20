@@ -59,6 +59,10 @@ separately. An omitted or unsupported expected probe results in INCOMPLETE, not 
   is not a pass and is not reported as zero. No graphics benchmark, display change or launch of Studio.
 - -Scenario native-named-ipc dispatches the isolated application fixture only when the exact Windows CI proof
   explicitly verifies that flag. Missing proof means no launch.
+- -Scenario native-wpf-lifecycle requires separately verified hosted provenance. It runs two distinct headless WPF
+  application processes and checks normal exit of the first, the same authenticated Host process generation across the
+  disconnect and reconnect, and that generation's exit after Shutdown. No normal Studio window, tray or production
+  profiles are part of this fixture.
 - -Scenario native-scanner verifies the V13 parity proof in addition to the prior read-only fixture. Neither path
   executes deletion or opens a personal browser profile.
 

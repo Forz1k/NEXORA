@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Preflight,
-    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot','native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','all-safe','integrity')][string]$Scenario = 'menu',
+    [ValidateSet('menu','video','network','presentmon','fixtures','care','gaming','recovery','wallpaper','widgets','performance','native-pilot','native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','all-safe','integrity')][string]$Scenario = 'menu',
     [ValidateSet('single','secondary')][string]$Display = 'single',
     [ValidateRange(1,6)][int]$Repeats = 5
 )
@@ -76,6 +76,7 @@ try {
         if ($v5Ready) { Write-Host '6. Consecutive safe QA (no elevation or personal data)  7. Native Scanner QA  8. Host QA  9. IPC negative QA' }
         if ($v5Ready -and $runtimeReady) { Write-Host '10. Owned Native Runtime QA (temporary child only)' }
         if ($v7Ready) { Write-Host '11. Telemetry smoke  12. Short owned Host series  13. GPU adapter/probe memory  14. Named IPC/reconnect fixture (where verified)' }
+        if ($v7Ready -and $seen.Contains('Test-NexoraNamedRuntimeLifecycle.ps1')) { Write-Host '15. Two distinct WPF processes / same Host lifecycle' }
         $Scenario = switch (Read-Host "Select a listed action, or Enter to cancel") {
             '1' {'video'} '2' {'network'} '3' {'presentmon'} '4' {'fixtures'}
             '5' { if ($nativeReady) { 'native-pilot' } else { exit 2 } }
@@ -85,6 +86,7 @@ try {
             '12' { if ($v7Ready) { 'native-runtime-series' } else { exit 2 } }
             '13' { if ($v7Ready) { 'native-gpu' } else { exit 2 } }
             '14' { if ($v7Ready) { 'native-named-ipc' } else { exit 2 } }
+            '15' { if ($v7Ready -and $seen.Contains('Test-NexoraNamedRuntimeLifecycle.ps1')) { 'native-wpf-lifecycle' } else { exit 2 } }
             default {exit 2}
         }
     }
@@ -104,7 +106,7 @@ try {
             -ManifestSha (Get-NexoraQaSha256 -LiteralPath $manifest) -Output $result
         exit 0
     }
-    elseif ($Scenario -in @('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','all-safe')) {
+    elseif ($Scenario -in @('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','all-safe')) {
         if (!$v5Ready) { Write-Host 'NOT_RUN: V5 dependencies are not in this verified package.'; exit 2 }
         . (Join-Path $p 'Invoke-NexoraQaChild.ps1')
         . (Join-Path $p 'Run-NexoraQaSuite.ps1')

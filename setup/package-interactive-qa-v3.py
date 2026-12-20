@@ -127,9 +127,12 @@ def add_v5(payload, src, args):
         if sha(host_copy) != proof.get("hostSha256") or host_copy != payload["nexora-host.exe"]:
             raise ValueError("Published Studio and exact portable Runtime disagree.")
         payload["native-smoke/native-runtime/nexora-host.exe"] = host_copy
+        if proof.get("namedRuntimeLifecycleV13") is True:
+            fixture = src.parent / "native-pilot-bench" / "Test-NexoraNamedRuntimeLifecycle.ps1"
+            payload[fixture.name] = fixture.read_bytes()
     # Only product evidence is needed in the package, not arbitrary job logs or files.
     retained = ("compiledCommit", "target", "test", "ownerHardware", "benchCRT",
-                "hostSha256", "studioSha256", "nativeSha256", "testedCommit", "gpuSha256", "namedRuntimeV13")
+                "hostSha256", "studioSha256", "nativeSha256", "testedCommit", "gpuSha256", "namedRuntimeV13", "namedRuntimeLifecycleV13")
     payload["NATIVE_SMOKE_PROOF.json"] = (json.dumps(
         {name: proof[name] for name in retained if name in proof}, indent=2, sort_keys=True
     ) + "\n").encode("utf-8")

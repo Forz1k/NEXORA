@@ -8,7 +8,7 @@ function Write-NexoraQaSuiteResult {
 function Invoke-NexoraQaSuite {
     [CmdletBinding()]
     param(
-        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','all-safe')][string]$Scenario,
+        [ValidateSet('native-scanner','native-host','ipc-negative','native-runtime','native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle','all-safe')][string]$Scenario,
         [Parameter(Mandatory)][string]$PackageDirectory,
         [Parameter(Mandatory)][Collections.Generic.HashSet[string]]$Files,
         [bool]$NativeValidatorReady
@@ -32,7 +32,7 @@ function Invoke-NexoraQaSuite {
     $null = [IO.Directory]::CreateDirectory($dir)
     $registered = @('fixtures','native-pilot','native-scanner','native-host','ipc-negative')
     if ($edition -ge 6) { $registered += 'native-runtime' }
-    if ($edition -eq 7) { $registered += @('native-telemetry','native-runtime-series','native-gpu','native-named-ipc') }
+    if ($edition -eq 7) { $registered += @('native-telemetry','native-runtime-series','native-gpu','native-named-ipc','native-wpf-lifecycle') }
     $run = if ($Scenario -eq 'all-safe') { $registered } else { @($Scenario) }
     $stopOn = @('FAIL','TIMEOUT','OUTPUT_LIMIT')
     $results = [Collections.Generic.List[object]]::new()
@@ -121,6 +121,33 @@ function Invoke-NexoraQaSuite {
                         $fixture = Invoke-NexoraV7OwnedSeries -Script (Join-Path $p 'Test-NexoraRuntimeV12Series.ps1') -File $hostFile -Source $source -HostSha $receipt.hostSha256 -ResultDirectory $dir
                     }
                     $entry.status = $fixture.status; $entry.reason = $fixture.reason; $entry.evidence = $fixture.evidence
+                }
+                'native-wpf-lifecycle' {
+                    $needed = @('native-smoke/Nexora.dll','native-smoke/Nexora.Core.dll','native-smoke/Nexora.deps.json',
+                        'native-smoke/Nexora.runtimeconfig.json','native-smoke/native-runtime/nexora-host.exe',
+                        'Test-NexoraNamedRuntimeLifecycle.ps1','NATIVE_SMOKE_PROOF.json')
+                    if ($edition -ne 7 -or @($needed | Where-Object { !$Files.Contains($_) }).Count) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Verified two-process WPF lifecycle fixture not packaged.'; break
+                    }
+                    $receipt = Get-Content -LiteralPath (Join-Path $p 'NATIVE_SMOKE_PROOF.json') -Raw | ConvertFrom-Json
+                    if ($receipt.namedRuntimeLifecycleV13 -isnot [bool] -or !$receipt.namedRuntimeLifecycleV13) {
+                        $entry.status = 'NOT_RUN'; $entry.reason = 'Exact hosted two-process proof missing.'; break
+                    }
+                    if ($receipt.compiledCommit -cne $source) { throw 'Two-process WPF fixture source mismatch.' }
+                    $evidencePath = Join-Path $dir 'native-wpf-lifecycle.json'
+                    $entry.evidence = 'native-wpf-lifecycle.json'
+                    $lifecycleArgs = @{
+                        DotNet=$dotnet; Application=(Join-Path $p 'native-smoke/Nexora.dll')
+                        ExpectedStudioSha256=$receipt.studioSha256; ExpectedHostSha256=$receipt.hostSha256
+                        SourceCommit=$source; Output=$evidencePath
+                    }
+                    & (Join-Path $p 'Test-NexoraNamedRuntimeLifecycle.ps1') @lifecycleArgs
+                    $evidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+                    if ($evidence.schema -cne 'nexora.named-wpf-lifecycle.v13' -or
+                        $evidence.outcome -cne 'PASS' -or $evidence.source_commit -cne $source) {
+                        throw 'Two-process lifecycle result did not match trusted source or outcome.'
+                    }
+                    $entry.status = 'PASS'
                 }
                 'native-named-ipc' {
                     $needed = @('native-smoke/Nexora.dll','native-smoke/Nexora.Core.dll','native-smoke/Nexora.deps.json',

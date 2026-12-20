@@ -211,10 +211,17 @@ impl Pipe {
             let millis = left.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32;
             // SAFETY: this operation owns the waitable event until the pending overlapped call finishes.
             if unsafe { WaitForSingleObject(event.0, millis) } != 0 {
-                // SAFETY: cancel and drain before releasing stack storage, event or caller's I/O buffer.
+                // SAFETY: OVERLAPPED storage and caller buffer are kept pinned until the
+                // kernel signals its event, including while cancellation is pending.
                 unsafe {
                     CancelIoEx(self.handle.0, &mut operation);
-                    GetOverlappedResult(self.handle.0, &mut operation, &mut processed, 1);
+                }
+                // CancelIoEx is asynchronous. Do not wait indefinitely or return while a
+                // kernel write to our frame storage could still be outstanding. This path
+                // runs only in the dedicated, read-only Host, which owns no user data.
+                // SAFETY: event remains live; a signalled private event means completion.
+                if unsafe { WaitForSingleObject(event.0, 750) } != 0 {
+                    std::process::exit(74); // no Rust stack unwinding; Windows owns pending I/O teardown
                 }
                 return Err(io::ErrorKind::TimedOut.into());
             }
