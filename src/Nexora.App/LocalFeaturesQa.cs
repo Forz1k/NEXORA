@@ -227,7 +227,12 @@ public partial class MainWindow
                 !LoadDesktopWidgetLayout().SequenceEqual(next))
                 throw new InvalidOperationException("Successful replacement did not switch widget ownership.");
 
+            DesktopHostRetired(active);
+            if (!ReferenceEquals(desktopWidgets, replacement) || recoveryTimer.IsEnabled || !replacement.CanWrite)
+                throw new InvalidOperationException("A stale host retirement replaced active widgets or queued recovery.");
+
             CommitDesktopWidgetLayout([], null);
+            DesktopHostRetired(replacement);
             if (replacement.CanWrite || desktopWidgets is not null || LoadDesktopWidgetLayout().Length != 0)
                 throw new InvalidOperationException("Clearing the layout left active widgets.");
         }

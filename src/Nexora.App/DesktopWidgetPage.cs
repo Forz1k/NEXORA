@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using Nexora.Core;
 using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
@@ -28,25 +29,44 @@ public partial class MainWindow
         GamingStatus.Text = $"{TranslateStudio("Игровой режим")}   ·   {gameTime.Elapsed:hh\\:mm\\:ss}   ·   Studio {process.WorkingSet64 / 1048576d:0} MiB";
     }
 
-    private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout) =>
-        new(layout, () =>
-        {
-            desktopWidgets = null;
-            DesktopWidgetStatus.Text = "Ожидаем рабочий стол и выбранные экраны…";
-            ScheduleRecovery();
-        });
+    private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout)
+    {
+        DesktopWidgetHost? candidate = null;
+        candidate = new(layout, () => DesktopHostRetired(candidate));
+        return candidate;
+    }
+
+    private void DesktopHostRetired(IDisposable? retired)
+    {
+        if (retired is null || !ReferenceEquals(desktopWidgets, retired)) return;
+        desktopWidgets = null;
+        DesktopWidgetStatus.Text = "Ожидаем рабочий стол и выбранные экраны…";
+        ScheduleRecovery();
+    }
+
+    private bool CanRecoverDesktop => DesktopWidgetRecovery.MayRetry(
+        desktopWidgetsReady && !safeMode && !readOnly, gaming, activeLayout.Length > 0, desktopWidgets != null);
+
+    private bool RetryDesktop()
+    {
+        if (!CanRecoverDesktop || DesktopWidgetRecovery.NextDelay(attempts) is not { } delay) return false;
+        attempts++;
+        recoveryTimer.Interval = delay;
+        recoveryTimer.Start();
+        return true;
+    }
 
     private void ScheduleRecovery()
     {
-        if (gaming || activeLayout.Length == 0 || desktopWidgets != null) return;
+        if (recoveryTimer.IsEnabled || !CanRecoverDesktop) return;
         attempts = 0;
-        recoveryTimer.Start();
+        RetryDesktop();
     }
 
     private void RecoverDesktop()
     {
         recoveryTimer.Stop();
-        if (gaming || activeLayout.Length == 0 || desktopWidgets != null) return;
+        if (!CanRecoverDesktop) return;
         try
         {
             if (ReadDesktopWidgetFile() is not { } current || desktopWidgetSnapshot is null ||
@@ -61,8 +81,8 @@ public partial class MainWindow
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
         {
-            if (++attempts < 15) recoveryTimer.Start();
-            else DesktopWidgetStatus.Text = "Экран недоступен. Подключи его или примени раскладку заново.";
+            if (!RetryDesktop())
+                DesktopWidgetStatus.Text = "Экран или рабочий стол недоступен. Подключи монитор или примени раскладку заново.";
         }
     }
 

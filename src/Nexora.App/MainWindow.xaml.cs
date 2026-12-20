@@ -133,8 +133,11 @@ public partial class MainWindow : Window
     private void WindowClosed(object? sender, EventArgs e)
     {
         StopStudioMotion();
+        desktopWidgetsReady = false;
         recoveryTimer.Stop();
-        desktopWidgets?.Dispose();
+        var widgets = desktopWidgets;
+        desktopWidgets = null;
+        widgets?.Dispose();
         wallpaperTopologyRetry?.Stop();
         dockRetry?.Stop();
         dock?.Close();
@@ -150,6 +153,7 @@ public partial class MainWindow : Window
         {
             FitToWorkArea(center: false);
             RefreshMonitors();
+            ScheduleRecovery();
             if (WallpaperPage.IsVisible) RefreshWallpaperTargets();
             RefreshDock();
         }));
@@ -289,7 +293,11 @@ public partial class MainWindow : Window
 
     private void OpenStudioEffects(object sender, RoutedEventArgs e) => EffectsNav.IsChecked = true;
     private void OpenLooks(object sender, RoutedEventArgs e) => LooksNav.IsChecked = true;
-    private void RefreshDisplays(object sender, RoutedEventArgs e) => RefreshMonitors();
+    private void RefreshDisplays(object sender, RoutedEventArgs e)
+    {
+        RefreshMonitors();
+        ScheduleRecovery();
+    }
     private void RefreshDiagnostics(object sender, RoutedEventArgs e) => RefreshPerformanceCounters();
     private void OpenDataFolder(object sender, RoutedEventArgs e)
     {
@@ -431,7 +439,6 @@ public partial class MainWindow : Window
         if (WallpaperPage.IsVisible && !safeMode) { RefreshGalleryScreens(); RefreshPlaylistDisplays(); }
         if (desktopWidgetsReady)
         {
-            if (!recoveryTimer.IsEnabled) ScheduleRecovery();
             var displays = monitors.Select(screen => screen.DeviceName).ToArray();
             RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);

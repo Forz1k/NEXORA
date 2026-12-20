@@ -2,6 +2,19 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Desktop widget recovery is bounded and needs a missing host with an explicitly applied layout", _ =>
+    {
+        int[] expected = [500, 1000, 2000, 4000, 8000, 15000];
+        for (int i = 0; i < expected.Length; i++)
+            Check(DesktopWidgetRecovery.NextDelay(i) == TimeSpan.FromMilliseconds(expected[i]), "unexpected retry backoff");
+        Check(DesktopWidgetRecovery.NextDelay(-1) is null && DesktopWidgetRecovery.NextDelay(6) is null &&
+            DesktopWidgetRecovery.NextDelay(int.MaxValue) is null, "retry budget did not stop");
+        Check(DesktopWidgetRecovery.MayRetry(true, false, true, false), "missing eligible host did not recover");
+        Check(!DesktopWidgetRecovery.MayRetry(false, false, true, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, true, true, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, false, false, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, false, true, true), "quiet mode or a superseded request retried");
+    }),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>
     {
         using var continueRead = new ManualResetEventSlim(false);
