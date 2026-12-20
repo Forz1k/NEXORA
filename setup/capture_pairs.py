@@ -1,5 +1,8 @@
 """Windows operator-controlled capture. Only launch PresentMon, never the game or desktop controls."""
 import argparse
+import ctypes as ct
+import atexit
+import os
 import hashlib
 import csv
 import json
@@ -12,8 +15,39 @@ import psutil
 from analyze_presentmon import compare, analyze, swap_address
 
 LABELS = {"A": "NEXORA closed", "B": "wallpaper + widgets", "C": "Gaming Boost",
-          "D": "Gaming Boost + process monitor with adaptive sampling"}
+          "D": "Gaming Boost + below-normal own sampling thread and adaptive sampling (no external tuning)"}
 PM = Path(r"C:\Program Files\NVIDIA Corporation\FrameViewSDK\bin\PresentMon_x64.exe")
+
+
+PIN = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
+if "NEXORA_PRESENTMON" in os.environ:
+    PM = Path(os.environ["NEXORA_PRESENTMON"]).resolve(strict=True)
+    if hashlib.sha256(PM.read_bytes()).hexdigest() != PIN:
+        raise ValueError("Expected official Intel PresentMon 2.6.1 x64")
+
+
+class Sensors:
+    def __init__(self):
+        self.device = ct.c_void_p()
+        self.api = ct.CDLL(r"C:\Windows\System32\nvml.dll")
+        if self.api.nvmlInit_v2():
+            raise OSError("NVML unavailable")
+        atexit.register(self.api.nvmlShutdown)
+        if self.api.nvmlDeviceGetHandleByIndex_v2(0, ct.byref(self.device)):
+            raise OSError("GPU unavailable")
+
+    def read(self):
+        util, mem, temp, clock = (ct.c_uint * 2)(), (ct.c_uint64 * 3)(), ct.c_uint(), ct.c_uint()
+        return [None if self.api.nvmlDeviceGetUtilizationRates(self.device, ct.byref(util)) else util[0],
+                None if self.api.nvmlDeviceGetMemoryInfo(self.device, ct.byref(mem)) else mem[2] // 1048576,
+                None if self.api.nvmlDeviceGetTemperature(self.device, 0, ct.byref(temp)) else temp.value,
+                None if self.api.nvmlDeviceGetClockInfo(self.device, 0, ct.byref(clock)) else clock.value]
+
+
+try:
+    sensors = Sensors()
+except (OSError, AttributeError):
+    sensors = None
 
 
 def telemetry():
@@ -21,18 +55,52 @@ def telemetry():
     memory = psutil.virtual_memory()
     freq = psutil.cpu_freq()
     disk = psutil.disk_io_counters()
-    gpu = None
-    try:
-        line = subprocess.check_output(
-            [r"C:\Windows\System32\nvidia-smi.exe", "--id=0",
-             "--query-gpu=utilization.gpu,memory.used,temperature.gpu",
-             "--format=csv,noheader,nounits"], timeout=3, creationflags=subprocess.CREATE_NO_WINDOW)
-        gpu = list(map(int, line.decode().strip().split(",")))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
+    gpu = sensors.read() if sensors else None
     return dict(time=time.time(), cpu_percent=cpu, reported_mhz=freq.current if freq else None,
-                ram_bytes=memory.used, gpu_vramMiB_tempC=gpu, cpu_temp=None,
+                ram_bytes=memory.used, gpu_vramMiB_tempC_clockMHz=gpu, cpu_temp=None,
                 disk_bytes=disk.read_bytes + disk.write_bytes if disk else None)
+
+
+def record(path, args, target, own, timeout):
+    samples = []
+    started = time.monotonic()
+    report = dict(args=args, samples=samples, timeout=timeout)
+    tool = None
+    try:
+        with path.with_suffix(".log").open("xb") as log:
+            tool = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            report["child"] = tool.pid
+            while tool.poll() is None:
+                left = timeout - (time.monotonic() - started)
+                if left <= 0:
+                    raise TimeoutError("PresentMon deadline")
+                try:
+                    tool.wait(timeout=min(1., left))
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                if not target.is_running() or any(not p.is_running() for p in own):
+                    raise ValueError("Process exited")
+                row = telemetry()
+                row["nexora"] = [(p.cpu_percent()/psutil.cpu_count(), p.memory_info().rss) for p in own]
+                samples.append(row)
+            if tool.returncode or not path.exists():
+                raise RuntimeError(f"PresentMon failed ({tool.returncode})")
+    except BaseException as error:
+        report["error"] = str(error)
+        raise
+    finally:
+        if tool is not None:
+            if tool.poll() is None:
+                tool.terminate()  # only the child for which Popen owns a process handle
+                try:
+                    tool.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    report["termination_unconfirmed"] = True
+            report["exit"] = tool.returncode
+        report["elapsed"] = time.monotonic() - started
+        path.with_suffix(".json").write_text(json.dumps(report, indent=2))
 
 
 def capture(pid, mode, app, path, seconds):
@@ -48,19 +116,7 @@ def capture(pid, mode, app, path, seconds):
     args = [str(PM), "--process_id", str(pid), "--session_name", "Nexora" + uuid.uuid4().hex,
             "--timed", str(seconds+6), "--terminate_after_timed", "--no_console_stats",
             "--v1_metrics", "--no_track_input", "--output_file", str(path.resolve())]
-    with path.with_suffix(".log").open("xb") as log, subprocess.Popen(
-            args, stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW) as tool:
-        samples = []
-        while tool.poll() is None:
-            time.sleep(1)
-            if not target.is_running() or any(not p.is_running() for p in own):
-                raise ValueError("Process exited")
-            row = telemetry()
-            row["nexora"] = [(p.cpu_percent()/psutil.cpu_count(), p.memory_info().rss) for p in own]
-            samples.append(row)
-        path.with_suffix(".json").write_text(json.dumps(samples))
-        if tool.returncode or not path.exists():
-            raise RuntimeError(f"PresentMon failed ({tool.returncode})")
+    record(path, args, target, own, seconds + 18)
     raw = path.read_bytes()
     with path.open(encoding="utf-8-sig", newline="") as stream:
         chains = {r["SwapChainAddress"] for r in csv.DictReader(stream)

@@ -11,7 +11,7 @@ namespace Nexora.App;
 internal sealed class ProcessLoad
 {
     internal record Sample(string Name, TimeSpan Cpu, long Ram, ulong? Io);
-    internal record Frame(long Time, SystemCpuCounters? Cpu, double? Free, string Gpu, string Power,
+    internal record Frame(long Time, SystemCpuCounters? Cpu, double? Free, Graphics Gpu, string Power,
         Dictionary<(int Pid, long Born), Sample> Rows, Dictionary<SocketId, ulong> Traffic);
     internal readonly record struct SocketId(int Pid, uint Local, uint Port, uint Remote, uint Peer);
     [StructLayout(LayoutKind.Sequential)]
@@ -100,7 +100,9 @@ internal sealed class ProcessLoad
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlShutdown();
 
-    private static string Nvidia()
+    internal record Graphics(string Text, double? Usage, double? Vram);
+
+    private static Graphics Nvidia()
     {
         try
         {
@@ -110,13 +112,23 @@ internal sealed class ProcessLoad
                 if (nvmlDeviceGetHandleByIndex_v2(0, out var device) == 0 &&
                     nvmlDeviceGetMemoryInfo(device, out var mem) == 0 &&
                     nvmlDeviceGetUtilizationRates(device, out var rates) == 0)
-                    return $"GPU 0  {(uint)rates}%   ·   VRAM  {mem.Used >> 20}/{mem.Total >> 20} MiB";
+                    return new($"GPU 0  {(uint)rates}%   ·   VRAM  {mem.Used >> 20}/{mem.Total >> 20} MiB", (uint)rates, mem.Total == 0 ? null : 100d*mem.Used/mem.Total);
             }
             finally { nvmlShutdown(); }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
-        return "GPU / VRAM  —";
+        return new("GPU / VRAM  —", null, null);
     }
+
+    private static string Category(string name) => name.ToLowerInvariant() switch
+    {
+        "chrome" or "firefox" or "msedge" or "brave" or "opera" => "браузер",
+        "steam" or "epicgameslauncher" or "battle.net" => "клиент игр",
+        "onedrive" or "dropbox" => "синхронизация",
+        "discord" or "teams" or "ms-teams" => "связь",
+        "mousocoreworker" => "обновления",
+        _ => "программа"
+    };
 
     internal static string Describe(Frame previous, Frame current, TimeSpan elapsed)
     {
@@ -128,13 +140,17 @@ internal sealed class ProcessLoad
             var bytes = current.Traffic.Where(t => t.Key.Pid == x.Key.Pid &&
                 previous.Traffic.TryGetValue(t.Key, out ulong prior) && prior <= t.Value)
                 .Sum(t => (double)(t.Value - previous.Traffic[t.Key]));
-            return (x.Value.Name, cpu, x.Value.Ram, io, net: bytes / elapsed.TotalSeconds / 1024);
+            return (x.Key.Pid, x.Value.Name, cpu, x.Value.Ram, io, net: bytes / elapsed.TotalSeconds / 1024);
         }).ToList();
         string top = string.Join("\n", rates.OrderByDescending(x => x.cpu).Take(3).Select(x =>
             $"{x.Name}    {x.cpu:F1}% CPU    {x.Ram >> 20} MiB    {(x.io is double n ? $"{n:F1} MiB/s I/O" : "I/O —")}"));
+        var memory = rates.MaxBy(x => x.Ram);
+        var self = rates.FirstOrDefault(x => x.Pid == Environment.ProcessId);
+        if (memory.Ram > 0) top += $"\nЛидер RAM   {memory.Name}   {memory.Ram >> 20} MiB";
+        if (self.cpu.HasValue) top += $"\nNEXORA   {self.cpu:F2}% CPU   {self.Ram >> 20} MiB";
         var transfer = rates.MaxBy(x => x.net);
-        string network = transfer.net > 0 ? $"{transfer.Name}  {transfer.net:F0} KiB/s" :
+        string network = transfer.net > 0 ? $"{transfer.Name} ({Category(transfer.Name)})  {transfer.net:F0} KiB/s" :
             current.Traffic.Count == 0 ? "нет доступных счётчиков" : "нет подтверждённого трафика";
-        return $"{current.Gpu}   ·   Питание: {current.Power}\n{top}\nTCP IPv4  ·  {network}";
+        return $"{current.Gpu.Text}   ·   Питание: {current.Power}\n{top}\nTCP IPv4  ·  {network}";
     }
 }

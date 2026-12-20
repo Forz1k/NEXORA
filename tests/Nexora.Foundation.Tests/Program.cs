@@ -2,6 +2,72 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Registry validates each product, preserves state and skips active LevelDB stores", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        int n = 4;
+        foreach (var product in CareRegistry.Products)
+        {
+            var root = Path.Combine(dir, product.Folder);
+            var folder = product.Profiles ? Path.Combine(root, "Profile 4") : root;
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Preferences"), "untouched");
+            var log = "2024/01/01 00:00:00.001 23ab Recovering log #12 " + new string('x',100);
+            foreach (var store in CareRegistry.Stores)
+            {
+                var place = Directory.CreateDirectory(Path.Combine(folder, store)).FullName;
+                foreach (var name in new[] {"CURRENT","LOCK","LOG","LOG.old","000001.ldb","000001.log","Cookies","Login Data","History","Bookmarks","Sessions"})
+                {
+                    var path = Path.Combine(place,name);
+                    File.WriteAllText(path, name is "LOCK" ? "" : log);
+                    File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-55));
+                }
+            }
+            CareRegistry.Batch Plan() => CareRegistry.PrepareAt(dir,[n],dir,dir,default,true);
+            var plan = Plan();
+            Check(plan.Count == 3, "missing store");
+            using(var locked=File.Open(Path.Combine(folder,CareRegistry.Stores[0],"LOCK"),FileMode.Open,FileAccess.Read,FileShare.None))
+            {
+                Check(Plan().Count==2,"busy store was offered");
+                Check(plan.Apply(default,new HashSet<string>()).Removed==2,"active store was not skipped");
+            }
+            var last = Plan();
+            var excluded = last.Files.Select(x=>x.Id).ToHashSet();
+            Check(last.Count==1 && last.Apply(default,excluded).Removed==0, "exclusion");
+            Throws<InvalidOperationException>(()=>last.Apply(default,excluded));
+            Check(Plan().Apply(default,new HashSet<string>()).Removed==1,"remaining report");
+            foreach (var store in CareRegistry.Stores)
+            {
+                var place=Path.Combine(folder,store);
+                Check(Directory.GetFiles(place).Length==10 && !File.Exists(Path.Combine(place,"LOG.old")), "touched other data");
+                File.WriteAllText(Path.Combine(place,"LOG.old"),new string('x',120));
+                File.SetLastWriteTimeUtc(Path.Combine(place,"LOG.old"),DateTime.UtcNow.AddDays(-55));
+            }
+            Check(Plan().Count==0 && File.ReadAllText(Path.Combine(folder,"Preferences"))=="untouched","header or profile");
+            n++;
+        }
+        Throws<ArgumentOutOfRangeException>(()=>CareRegistry.PrepareAt(dir,[9999],dir,dir,default,true));
+    }),
+    ("Windows MSI logs and local dumps require signatures, age, names and preview", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        byte[] dump=new byte[128];
+        "MDMP"u8.CopyTo(dump);dump[4]=0x93;dump[5]=0xa7;dump[8]=1;dump[12]=32;
+        var msi=System.Text.Encoding.ASCII.GetBytes("=== Verbose logging started: Windows Installer "+new string('x',100));
+        foreach(var (folder,name,data) in new[]{("Temp","MSI1234.log",msi),("CrashDumps","Example.exe.123.dmp",dump)})
+        {
+            var place=Directory.CreateDirectory(Path.Combine(dir,folder)).FullName;
+            foreach(var leaf in new[]{name,"keep.tmp","user.txt",name.Replace("123","456"),name.Replace("123","789")})
+            {
+                string path=Path.Combine(place,leaf);
+                File.WriteAllBytes(path, leaf.Contains("456")?new byte[128]:data);
+                if(!leaf.Contains("789")) File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-60));
+            }
+        }
+        var plan=CareRegistry.PrepareAt(dir,[2,3],dir,dir,default,true);
+        Check(plan.Count==2 && plan.Apply(default,new HashSet<string>()).Removed==2 &&
+            Directory.GetFiles(dir,"*",SearchOption.AllDirectories).Length==8,"signature or scope");
+    }),
     ("npm receipts reject changed bytes, fresh logs, substitutes and replay", dir =>
     {
         if (!OperatingSystem.IsWindows()) return;

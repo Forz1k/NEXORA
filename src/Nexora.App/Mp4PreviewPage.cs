@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private MediaElement? videoPreview;
+    private SilentVideo? videoPreview;
     private string? videoTemporary;
     private int videoGeneration;
     private bool videoOpening;
@@ -150,16 +150,10 @@ public partial class MainWindow
 
     private void AttachVideo(string path)
     {
-        var element = new MediaElement
+        var element = new SilentVideo
         {
-            LoadedBehavior = MediaState.Manual,
-            UnloadedBehavior = MediaState.Close,
-            ScrubbingEnabled = true,
-            IsMuted = true,
-            Volume = 0,
-            MaxHeight = 250,
-            Stretch = System.Windows.Media.Stretch.Uniform,
-            Source = new Uri(path, UriKind.Absolute)
+            Focusable = false, IsHitTestVisible = false,
+            MaxHeight = 250, Stretch = System.Windows.Media.Stretch.Uniform
         };
         element.MediaOpened += (_, _) =>
         {
@@ -192,7 +186,7 @@ public partial class MainWindow
         };
         videoPreview = element;
         VideoSurface.Content = element;
-        element.Pause();
+        element.Open(path);
         VideoPlay.IsEnabled = true;
     }
 
@@ -228,7 +222,7 @@ public partial class MainWindow
         if (old is not null)
         {
             old.Close();
-            old.Source = null;
+
         }
         if (VideoSurface is null || VideoPlay is null || VideoPause is null || VideoStatus is null) return;
         VideoSurface.Content = null;
@@ -237,8 +231,16 @@ public partial class MainWindow
         if (videoTemporary is { } path)
         {
             videoTemporary = null;
-            RemoveVideoCopy(path);
+            if (old == null || old.Completion.IsCompleted) RemoveVideoCopy(path);
+            else RemoveAfterDecode(old, path);
         }
+    }
+
+    private async void RemoveAfterDecode(SilentVideo video, string path)
+    {
+        try { await video.Completion; }
+        catch (OperationCanceledException) { }
+        RemoveVideoCopy(path);
     }
 
     private void RemoveVideoCopy(string path)

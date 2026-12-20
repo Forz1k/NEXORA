@@ -9,25 +9,43 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private readonly System.Windows.Controls.ComboBox careCategory = new()
+    private readonly System.Windows.Controls.WrapPanel careOptions = new();
+    private readonly System.Windows.Controls.ProgressBar careProgress = new()
     {
-        ItemsSource = new[] { "NEXORA   ·   MP4 старше 7 дней   /   низкий риск",
-            "npm   ·   журналы старше 30 дней   /   потеря диагностики" },
-        SelectedIndex = 0, Margin = new Thickness(0,0,0,12)
+        Height = 3, Visibility = Visibility.Collapsed, Margin = new Thickness(0,0,0,10)
     };
-
     private void InitializeCareCategories()
     {
         var panel = (System.Windows.Controls.StackPanel)CacheAnalysis.Parent;
         ((System.Windows.Controls.TextBlock)panel.Children[0]).Text = "Smart Clean";
-        ((System.Windows.Controls.TextBlock)panel.Children[1]).Text = "Выбери категорию. Для npm проверяется только LocalAppData / npm-cache / _logs.";
-        panel.Children.Insert(2, careCategory);
-        careCategory.SelectionChanged += (_, _) => DiscardCacheCarePlan();
-        ((System.Windows.Controls.TextBlock)PermitCache.Content).Text = "Разрешаю удалить выбранную категорию по этому плану с учётом исключений";
+        ((System.Windows.Controls.TextBlock)panel.Children[1]).Text =
+            "Низкий риск · копии предпросмотра. Остальные категории удаляют старые диагностические данные. Закрой приложения и проверь список.";
+        for (int i = 0; i < CareRegistry.Labels.Count; i++)
+        {
+            var option = new System.Windows.Controls.CheckBox
+            {
+                Content = CareRegistry.Labels[i], IsChecked = i == 0, Tag = i, Margin = new Thickness(0,0,16,10)
+            };
+            option.Checked += (_,_) => DiscardCacheCarePlan();
+            option.Unchecked += (_,_) => DiscardCacheCarePlan();
+            var tile = new System.Windows.Controls.Border
+            {
+                Padding = new Thickness(11,10,5,0), CornerRadius = new CornerRadius(8),
+                Margin = new Thickness(0,0,6,6), Child = option
+            };
+            tile.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "Ground");
+            careOptions.Children.Add(tile);
+        }
+        panel.Children.Insert(2, careOptions);
+        panel.Children.Insert(3, careProgress);
+        CachePlanItems.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Ground");
+        CachePlanItems.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Ink");
+        ((System.Windows.Controls.TextBlock)PermitCache.Content).Text =
+            "Разрешаю безвозвратно удалить только файлы из этого плана с учётом исключений";
     }
 
     private bool cacheCareBusy;
-    private PreviewCleanup.PreparedPlan? cachePlan;
+    private CareRegistry.Batch? cachePlan;
     private CancellationTokenSource? cacheCareOperation;
     private sealed record PlanRow(string Name, long Bytes)
     {
@@ -37,7 +55,9 @@ public partial class MainWindow
     private void SetCacheCareBusy(bool busy)
     {
         cacheCareBusy = busy;
-        careCategory.IsEnabled = !busy && !gaming && !safeMode;
+        careProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        careProgress.IsIndeterminate = busy;
+        careOptions.IsEnabled = !busy && !gaming && !safeMode;
         PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
         CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
         CachePlanItems.IsEnabled = !busy;
@@ -95,11 +115,11 @@ public partial class MainWindow
         using var cancel = new CancellationTokenSource();
         cacheCareOperation = cancel;
         SetCacheCareBusy(true);
-        CareReport.Text = TranslateStudio("Проверяем и удаляем копии только из плана…");
+        CareReport.Text = TranslateStudio("Проверяем и удаляем только подтверждённые файлы…");
         try
         {
             var report = await Task.Run(() => plan.Apply(cancel.Token, excluded));
-            var summary = string.Format(TranslateStudio("Удалено копий: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт."),
+            var summary = string.Format(TranslateStudio("Удалено файлов: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт."),
                 report.Removed, report.Skipped, report.LogicalBytes);
             CareReport.Text = report.Cancelled
                 ? $"{TranslateStudio("Очистка отменена.")} {summary} Не обработано: {plan.Count - excluded.Count - report.Removed - report.Skipped}."
@@ -128,15 +148,20 @@ public partial class MainWindow
         CareReport.Text = TranslateStudio("Собираем план. Файлы не изменяются…");
         try
         {
-            var cleaner = careCategory.SelectedIndex == 1 ? PreviewCleanup.NpmLogs() : new PreviewCleanup(store.DirectoryPath);
-            var result = await Task.Run(() => cleaner.Prepare(cancel.Token));
+            var choices = careOptions.Children.OfType<System.Windows.Controls.Border>()
+                .Select(tile => (System.Windows.Controls.CheckBox)tile.Child)
+                .Where(x => x.IsChecked == true).Select(x => (int)x.Tag).ToArray();
+            if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
+            var result = await Task.Run(() => CareRegistry.Prepare(store.DirectoryPath, choices, cancel.Token));
             cancel.Token.ThrowIfCancellationRequested();
             cachePlan = result;
             CachePlanItems.ItemsSource = result.Files.Select(x => new PlanRow(x.Id, x.LogicalBytes)).ToArray();
-            CareReport.Text = string.Format(TranslateStudio("В плане: {0} копий, до {1:N0} байт. Вне плана: {2}. Ничего не удалено."),
+            CareReport.Text = string.Format(TranslateStudio("Файлов в плане: {0}   ·   Объём: {1:N0} байт   ·   Пропущено: {2}. Ничего не удалено."),
                 result.Count, result.LogicalBytes, result.Scanned - result.Count) +
                 (result.Truncated ? " " + TranslateStudio("Проверены первые 512 файлов.") : "") +
                 (result.Count > 0 ? " " + TranslateStudio("Перед удалением сверим содержимое и пропустим всё, что изменилось.") : "");
+            if (result.Notices.Count > 0) CareReport.Text += Environment.NewLine + string.Join(Environment.NewLine, result.Notices);
+            CareReport.Text += "\nПропускаем свежие, занятые, связанные и неподтверждённые файлы. Размер логический.";
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {

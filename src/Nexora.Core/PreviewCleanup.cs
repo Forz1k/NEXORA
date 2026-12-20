@@ -1,4 +1,6 @@
 using System.Buffers;
+using Kind = Nexora.Core.CareRegistry.Kind;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -45,32 +47,62 @@ public sealed class PreviewCleanup
         }
     }
     private readonly string root;
-    private readonly bool npm;
-    public PreviewCleanup(string profile) : this(profile, false) { }
-    internal PreviewCleanup(string profile, bool npm)
+    private readonly Kind kind;
+    private readonly string? process;
+    public PreviewCleanup(string profile) : this(profile, Kind.Video, null) { }
+    internal PreviewCleanup(string profile, bool npm) : this(profile, npm ? Kind.Npm : Kind.Video, null) { }
+    internal PreviewCleanup(string profile, Kind rule, string? image, string? store = null)
     {
-        if (!Path.IsPathFullyQualified(profile) && npm) throw new InvalidDataException();
-        this.npm = npm;
-        root = Path.Combine(Path.GetFullPath(profile), npm ? @"npm-cache\_logs" : "mp4-preview-cache");
+        if (!Path.IsPathFullyQualified(profile) && rule != Kind.Video) throw new InvalidDataException();
+        kind = rule;
+        process = image;
+        string folder = rule switch
+        {
+            Kind.Video => "mp4-preview-cache",
+            Kind.Npm => @"npm-cache\_logs",
+            Kind.Msi => "Temp",
+            Kind.Dump => "CrashDumps",
+            Kind.Level when store != null && CareRegistry.Stores.Contains(store) => store,
+            _ => throw new InvalidDataException()
+        };
+        root = Path.Combine(Path.GetFullPath(profile), folder);
     }
 
     public static PreviewCleanup NpmLogs() =>
         new(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), true);
 
-    private bool Eligible(string name) => !npm ? ValidName(name) :
-        name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
-        DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
-            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var stamp) &&
-        stamp < DateTime.UtcNow.AddDays(-30);
-
-    private static string? LogReceipt(Stream input, CancellationToken token)
+    private bool Eligible(string name) => kind switch
     {
-        if (input.Length > 2097152) return null;
-        Span<byte> header = stackalloc byte[14];
-        input.ReadExactly(header);
-        if (!header.SequenceEqual("0 verbose cli "u8)) return null;
-        input.Position = 0;
-        return Digest(input, token);
+        Kind.Video => ValidName(name),
+        Kind.Level => name == "LOG.old",
+        Kind.Msi => Regex.IsMatch(name, @"\AMSI[0-9a-fA-F]{4,8}\.log\z"),
+        Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
+        Kind.Npm => name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
+            DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var stamp) &&
+            stamp < DateTime.UtcNow.AddDays(-30),
+        _ => false
+    };
+
+    private string? LogReceipt(Stream input, CancellationToken token) =>
+        CareRegistry.Header(kind, input) ? Digest(input, token) : null;
+
+    private FileStream? RequireInactive()
+    {
+        if (process != null && !CareRegistry.Closed(process)) throw new IOException("Application running");
+        if (kind != Kind.Level) return null;
+        string path = Path.Combine(root, "LOCK");
+        WallpaperLibrary.RequireLocal(path);
+        if (!File.Exists(Path.Combine(root,"CURRENT"))) throw new InvalidDataException("Unknown store");
+        var handle = CreateFileW(path, 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        try
+        {
+            if (handle.IsInvalid || !MatchesPath(handle, path) || !GetFileInformationByHandle(handle, out var info) ||
+                info.Links != 1 || (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0)
+                throw new IOException("Busy or unsafe store");
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch { handle.Dispose(); throw; }
     }
 
     private static bool ValidName(string name) =>
@@ -106,9 +138,10 @@ public sealed class PreviewCleanup
             if (!Eligible(name)) continue;
             try
             {
+                using var guard = RequireInactive();
                 using var handle = Open(name, false);
                 if (Inspect(handle, name, scope.Identity) is not { } item) continue;
-                if (npm)
+                if (kind != Kind.Video)
                 {
                     using var stream = new FileStream(handle, FileAccess.Read);
                     if (LogReceipt(stream, token) is not string hash) continue;
@@ -188,7 +221,7 @@ public sealed class PreviewCleanup
             (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
             info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes) return null;
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
-        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(npm ? -30 : -7).ToFileTimeUtc()) return null;
+        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc()) return null;
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
     }
 
@@ -204,15 +237,16 @@ public sealed class PreviewCleanup
             {
                 using var scope = PinDirectories();
                 if (scope.Identity != item.Root) { skipped++; continue; }
+                using var guard = RequireInactive();
                 using var handle = Open(item.Name, true);
                 if (Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null })) { skipped++; continue; }
                 using var input = new FileStream(handle, FileAccess.Read);
-                if (!npm) Mp4PreviewProbe.Inspect(input);
-                var digest = npm ? LogReceipt(input, token) : Digest(input, token);
+                if (kind == Kind.Video) Mp4PreviewProbe.Inspect(input);
+                var digest = kind != Kind.Video ? LogReceipt(input, token) : Digest(input, token);
                 if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
-                if (digest == null || digest != (npm ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
+                if ((process != null && !CareRegistry.Closed(process)) || digest == null || digest != (kind != Kind.Video ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
                     !SetFileInformationByHandle(handle, 4, ref delete, sizeof(int))) { skipped++; continue; }
                 removed++;
                 bytes += item.Size;

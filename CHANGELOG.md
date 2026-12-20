@@ -52,3 +52,5 @@ Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PN
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
 
 V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
+V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.
+V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.

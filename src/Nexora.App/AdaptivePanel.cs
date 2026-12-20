@@ -24,11 +24,45 @@ public partial class MainWindow
     private Guid? currentLease;
     private int generation;
     private bool sampling;
+    private ResourceMeter? meter;
+    private readonly Polyline[] histories = [new(), new(), new(), new()];
+    private readonly TextBlock[] labels = [new(), new(), new(), new()];
+
+    private void PlotLoad(int slot, string name, double? value)
+    {
+        var series = histories[slot].Points;
+        labels[slot].Text = name + (value.HasValue ? $"   {value:F0}%" : "   —");
+        if (value is not double n) { series.Clear(); return; }
+        if (series.Count == 24) series.RemoveAt(0);
+        double step = 115d / Math.Max(1,series.Count);
+        for (int i = 0; i < series.Count; i++) series[i] = new Point(i*step, series[i].Y);
+        series.Add(new Point(series.Count*step, 33-Math.Clamp(n,0,100)*.3));
+    }
 
     private void InitializeAdaptive()
     {
         var panel = (StackPanel)GamingStatus.Parent;
+        monitor.Content = "Замеры процессов · в игре снижать приоритет собственного потока мониторинга";
         panel.Children.Add(monitor);
+        var charts = new WrapPanel();
+        for (int i = 0; i < histories.Length; i++)
+        {
+            var box = new StackPanel { Width = 125, Margin = new Thickness(0,4,10,8) };
+            var line = histories[i];
+            line.Height = 36;
+            line.StrokeThickness = 2;
+            line.SetResourceReference(Shape.StrokeProperty, i % 2 == 0 ? "Accent" : "Positive");
+            box.Children.Add(labels[i]);
+            box.Children.Add(line);
+            var tile = new Border { Child = box, Padding = new Thickness(10,4,0,0),
+                CornerRadius = new CornerRadius(9), Margin = new Thickness(0,0,6,6) };
+            tile.SetResourceReference(Border.BackgroundProperty,"Ground");
+            charts.Children.Add(tile);
+        }
+        charts.Visibility = Visibility.Collapsed;
+        monitor.Checked += (_,_) => charts.Visibility = Visibility.Visible;
+        monitor.Unchecked += (_,_) => charts.Visibility = Visibility.Collapsed;
+        panel.Children.Add(charts);
         panel.Children.Add(loadText);
         loadText.Text = "Локальный замер CPU, RAM, общего I/O и доступных счётчиков TCP. Имена программ не сохраняются.";
         panel.Children.Add(new TextBlock
@@ -52,8 +86,9 @@ public partial class MainWindow
     {
         if (cpu is not double value) { trend.Points.Clear(); return; }
         if (trend.Points.Count == 30) trend.Points.RemoveAt(0);
-        for (int i = 0; i < trend.Points.Count; i++) trend.Points[i] = new Point(i * 9, trend.Points[i].Y);
-        trend.Points.Add(new Point(trend.Points.Count * 9, 49 - value * .48));
+        double step = 260d / Math.Max(1,trend.Points.Count);
+        for (int i = 0; i < trend.Points.Count; i++) trend.Points[i] = new Point(i * step, trend.Points[i].Y);
+        trend.Points.Add(new Point(trend.Points.Count * step, 49 - value * .48));
     }
 
     private void StopSampling()
@@ -61,6 +96,9 @@ public partial class MainWindow
         generation++;
         adaptiveTimer.Stop();
         lastFrame = null;
+        meter?.Dispose();
+        meter = null;
+        for (int i = 0; i < histories.Length; i++) PlotLoad(i,"",null);
         adaptiveCpu.Observe(null, false, default);
         adaptiveRam.Observe(null, true, default);
         try { if (currentLease is Guid owner) recovery?.End(owner); }
@@ -83,6 +121,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
         { recovery = null; log.Write("sampling_journal_unavailable"); }
+        meter = new ResourceMeter();
         adaptiveTimer.Interval = TimeSpan.FromSeconds(2);
         adaptiveTimer.Start();
         SampleLoad();
@@ -95,13 +134,18 @@ public partial class MainWindow
         sampling = true;
         try
         {
-            var frame = await Task.Run(ProcessLoad.Read);
+            if (meter is null) return;
+            var (frame, resources) = await meter.Sample(gaming);
             if (generation != revision) return;
             var prior = lastFrame;
             lastFrame = frame;
             if (prior == null) { loadText.Text = "Собираем вторую выборку…"; return; }
             var dt = Stopwatch.GetElapsedTime(prior.Time, frame.Time);
             double? cpu = prior.Cpu is { } a && frame.Cpu is { } b ? SystemCpuRate.FromSamples(a, b, dt) : null;
+            PlotLoad(0,"CPU",cpu);
+            PlotLoad(1,"RAM",100 - frame.Free);
+            PlotLoad(2,"GPU",frame.Gpu.Usage);
+            PlotLoad(3,"VRAM",frame.Gpu.Vram);
             var c = adaptiveCpu.Observe(cpu, false, dt);
             var m = adaptiveRam.Observe(frame.Free, true, dt);
             bool high = c == PressureStatus.Sustained || m == PressureStatus.Sustained;
@@ -120,10 +164,13 @@ public partial class MainWindow
             adaptiveTimer.Interval = TimeSpan.FromSeconds(cadence.Seconds);
             string status = c == PressureStatus.Sustained ? "Высокая загрузка CPU" :
                 m == PressureStatus.Sustained ? "Мало свободной RAM" : "Лидеры по CPU";
-            loadText.Text = $"{status}   /   шаг {cadence.Seconds} с\n" + ProcessLoad.Describe(prior, frame, dt)
+            static string Number(double? x) => x.HasValue ? $"{x:F1}" : "—";
+            string activity = $"Пик ядра {Number(resources.Peak)}%   ·   Физический диск {Number(resources.Disk)} MiB/s\nДатаграмм/с   IPv4 {Number(resources.Network)}   IPv6 {Number(resources.IPv6)}   UDPv4 {Number(resources.Udp4)}   UDPv6 {Number(resources.Udp6)}";
+            string applied = $"Приоритет потока замера: {resources.Priority}   ·   Интервал: {(currentLease.HasValue ? "экономия" : "базовый")}";
+            loadText.Text = $"{activity}\n{applied}\n{status}   /   шаг {cadence.Seconds} с\n" + ProcessLoad.Describe(prior, frame, dt)
                 + (recovery == null ? "\nАдаптация недоступна" : "");
         }
-        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException or System.ComponentModel.Win32Exception or System.Threading.ThreadStateException)
         {
             if (generation == revision) { StopSampling(); monitor.IsChecked = false; loadText.Text = "Счётчики недоступны."; }
         }

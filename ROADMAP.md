@@ -61,3 +61,5 @@ Wallpaper source presets are implemented and covered by Windows smoke. Adaptive 
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
 
 V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
+V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.
+V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.

@@ -247,6 +247,7 @@ public partial class App : Application
         tray?.Dispose();
         if (ownsMutex) mutex?.ReleaseMutex();
         mutex?.Dispose();
+        FrameReader.Shutdown();
         base.OnExit(e);
     }
 
