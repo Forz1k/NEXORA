@@ -24,7 +24,7 @@ impl Fixture {
     }
 }
 
-struct Research { fixture: Fixture, selection: usize, qa: bool, rendered: usize }
+struct Research { fixture: Fixture, selection: usize, qa: bool, rendered: usize, graphics: serde_json::Value }
 
 impl eframe::App for Research {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -64,7 +64,7 @@ impl eframe::App for Research {
             self.rendered += 1;
             if self.rendered > self.fixture.pages.len() {
                 println!("{}", serde_json::json!({"schema":"nexora.egui.ui.v14",
-                    "outcome":"PASS", "pages":IDS, "scope":"render callbacks on native eframe only; no physical/display performance claim"}));
+                    "outcome":"PASS", "pages":IDS, "graphics":self.graphics, "scope":"render callbacks on native eframe only; no physical/display performance claim"}));
                 self.qa=false;
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             } else {
@@ -87,9 +87,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewport:egui::ViewportBuilder::default().with_inner_size([1024.,720.]).with_min_inner_size([360.,400.]),
         ..Default::default()
     };
+    #[cfg(windows)]
+    let options = {
+        let mut options = options;
+        let mut config = eframe::egui_wgpu::WgpuSetupCreateNew::without_display_handle();
+        config.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        options.renderer = eframe::Renderer::Wgpu;
+        options.wgpu_options.wgpu_setup = config.into();
+        options
+    };
     let qa=!args.is_empty();
     eframe::run_native("NEXORA GUI Research • egui",options,
-        Box::new(move |_| Ok(Box::new(Research {fixture,selection:0,qa,rendered:0}))))?;
+        Box::new(move |_cc| {
+            #[cfg(windows)]
+            let graphics = _cc.wgpu_render_state.as_ref().map(|state| {
+                let info = state.adapter.get_info();
+                serde_json::json!({"backend": format!("{:?}", info.backend), "adapter": info.name,
+                                   "device_type": format!("{:?}", info.device_type)})
+            }).unwrap_or(serde_json::Value::Null);
+            #[cfg(not(windows))]
+            let graphics = serde_json::json!({"backend": "OpenGL"});
+            Ok(Box::new(Research {fixture,selection:0,qa,rendered:0,graphics}))
+        }))?;
     Ok(())
 }
 

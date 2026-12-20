@@ -61,6 +61,8 @@ using System.Runtime.InteropServices;
 public static class NexoraV14OwnedWindow {
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool PrintWindow(IntPtr hwnd,IntPtr hdc,uint flags);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
   [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] public static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
 }
@@ -101,7 +103,11 @@ public static class NexoraV14OwnedWindow {
                 }
                 $owner=[uint32]0
                 $null=[NexoraV14OwnedWindow]::GetWindowThreadProcessId($wnd,[ref]$owner)
-                if ($attempt -eq 1 -and $owner -eq $p.Id -and [NexoraV14OwnedWindow]::GetForegroundWindow() -eq $wnd) {
+                if ($attempt -eq 1 -and $owner -eq $p.Id) {
+                    # Timing above is before painting; the independent hosted crop waits
+                    # for the owned research window without manipulating any other window.
+                    $null = [NexoraV14OwnedWindow]::SetForegroundWindow($wnd)
+                    Start-Sleep -Milliseconds 1000
                     $rect=[NexoraV14OwnedWindow+Rect]::new()
                     if ([NexoraV14OwnedWindow]::GetWindowRect($wnd,[ref]$rect)) {
                         $width=$rect.Right-$rect.Left; $height=$rect.Bottom-$rect.Top
@@ -109,9 +115,25 @@ public static class NexoraV14OwnedWindow {
                             $image=[Drawing.Bitmap]::new($width,$height)
                             $gfx=[Drawing.Graphics]::FromImage($image)
                             try {
-                                $gfx.CopyFromScreen($rect.Left,$rect.Top,0,0,$image.Size)
-                                $image.Save((Join-Path $LogDirectory "gui-v14-$Kind.png"),[Drawing.Imaging.ImageFormat]::Png)
-                                $record.screenshot='OWNED_WINDOW_CROP'
+                                if ([NexoraV14OwnedWindow]::GetForegroundWindow() -eq $wnd) {
+                                    $gfx.CopyFromScreen($rect.Left,$rect.Top,0,0,$image.Size)
+                                    $capture='OWNED_WINDOW_CROP'
+                                } else {
+                                    $hdc=$gfx.GetHdc()
+                                    try { $painted=[NexoraV14OwnedWindow]::PrintWindow($wnd,$hdc,2) }
+                                    finally { $gfx.ReleaseHdc($hdc) }
+                                    $capture=if($painted){'OWNED_PRINTWINDOW'}else{'NOT_RUN'}
+                                }
+                                $colors=[Collections.Generic.HashSet[int]]::new()
+                                for($x=20; $x -lt $width-20; $x+=19) {
+                                    for($y=55; $y -lt $height-20; $y+=17) {
+                                        $null=$colors.Add($image.GetPixel($x,$y).ToArgb())
+                                    }
+                                }
+                                if ($capture -ne 'NOT_RUN' -and $colors.Count -ge 7) {
+                                    $image.Save((Join-Path $LogDirectory "gui-v14-$Kind.png"),[Drawing.Imaging.ImageFormat]::Png)
+                                    $record.screenshot=$capture
+                                } else { $record.screenshot='BLOCKED_EMPTY_CAPTURE' }
                             } finally {$gfx.Dispose(); $image.Dispose()}
                         }
                     }
