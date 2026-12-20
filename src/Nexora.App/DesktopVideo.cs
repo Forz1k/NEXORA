@@ -315,6 +315,8 @@ public partial class MainWindow
     private void SetBackgroundPause(string display, WallpaperSession session, bool hold)
     {
         hold |= session.UserPaused;
+        if (hold && gaming && ReleaseOnGame.IsChecked == true && session.Visible)
+            session.Movie?.ReleasePlayback();
         if (session.Paused == hold) return;
         if (session.Animation is { } clock)
         {

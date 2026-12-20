@@ -16,7 +16,7 @@ namespace Nexora.App;
 // One bounded decode buffer and at most one pending presentation per local video.
 internal sealed class SilentVideo : Image
 {
-    private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource lifetime = new();
     private readonly Stopwatch clock = new();
     private ImageSource? bitmap;
     private double baseTicks, rate = 1;
@@ -48,16 +48,49 @@ internal sealed class SilentVideo : Image
         }
     }
 
+    private string? localPath;
+    private bool released, closed;
+    internal long[] Counters { get; } = new long[7];
+
+    internal void ReleasePlayback()
+    {
+        if (closed || released || !opened) return;
+        released = true;
+        lifetime.Cancel();
+        Stop();
+        DetachGpu();
+        Source = bitmap = null;
+        UsingGpu = false;
+        worker = Completion.ContinueWith(_ => FrameReader.ScheduleTrim(), TaskScheduler.Default);
+    }
+
     internal void Open(string path)
     {
         if (worker != null) throw new InvalidOperationException();
+        localPath = path;
         var token = lifetime.Token;
         worker = Task.Factory.StartNew(() => Decode(path, token), token,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     internal void Pause() => clock.Stop();
-    internal void Play() { if (!lifetime.IsCancellationRequested) clock.Start(); }
+    internal void Play()
+    {
+        if (closed) return;
+        if (released)
+        {
+            released = false;
+            var prior = lifetime;
+            lifetime = new();
+            var token = lifetime.Token;
+            worker = Completion.ContinueWith(_ =>
+            {
+                prior.Dispose();
+                if (!token.IsCancellationRequested) Decode(localPath!, token);
+            }, TaskScheduler.Default);
+        }
+        clock.Start();
+    }
     internal void Stop() { clock.Reset(); baseTicks = 0; }
     private void DetachGpu()
     {
@@ -71,7 +104,8 @@ internal sealed class SilentVideo : Image
 
     internal void Close()
     {
-        if (lifetime.IsCancellationRequested) return;
+        if (closed) return;
+        closed = true;
         lifetime.Cancel();
         _ = Completion.ContinueWith(_ => lifetime.Dispose(), TaskScheduler.Default);
         Stop();
@@ -121,18 +155,21 @@ internal sealed class SilentVideo : Image
                         var observer = ObserveFrame;
                         long decodeStart = observer is null ? 0 : Stopwatch.GetTimestamp();
                         if (!reader.Next(bytes)) break;
+                        Counters[0]++;
                         long decodeTicks = observer is null ? 0 : Stopwatch.GetTimestamp() - decodeStart;
                         origin ??= reader.Timestamp;
                         long pts = checked(reader.Timestamp - origin.Value);
                         if (pts < last || pts > TimeSpan.FromSeconds(info.Seconds + 1).Ticks) throw new InvalidDataException("Frame time");
                         if (pts != 0) WaitUntil(pts);
                         last = pts;
+                        Counters[1]++;
                         Ui(() =>
                         {
                             long now = Stopwatch.GetTimestamp();
                             long committedAt = 0, writeTicks = 0;
                             bool due = pts == 0 || lastBitmapCommit is not long previous || FrameLimit <= 0 ||
                                 Stopwatch.GetElapsedTime(previous, now).TotalSeconds >= .95 / FrameLimit;
+                            if (due) Counters[2]++;
                             if (due && (gpu != null ? reader.Present(gpu) : VideoFrameAdmission.ShouldCommit(!opened || pts == 0, Position.Ticks - pts,
                                 lastBitmapCommit is long tick ? Stopwatch.GetElapsedTime(tick, now) : null)))
                             {
@@ -156,6 +193,13 @@ internal sealed class SilentVideo : Image
                                 lastBitmapCommit = Stopwatch.GetTimestamp();
                                 committedAt = lastBitmapCommit.Value;
                                 writeTicks = committedAt - now;
+                            }
+                            if (committedAt != 0) Counters[3]++;
+                            else
+                            {
+                                Counters[4]++;
+                                if (due && gpu != null) Counters[5]++;
+                                if (due) Counters[6]++;
                             }
                             observer?.Invoke(pts, decodeTicks, committedAt, writeTicks);
                             if (!opened && committedAt != 0)
