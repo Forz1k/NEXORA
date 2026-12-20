@@ -91,10 +91,13 @@ internal sealed class PriorityLeaseLedger(string folder)
         catch (UnauthorizedAccessException) { return; }
         var observed=read(ticket);
         if (observed is PriorityObservation.Unknown or PriorityObservation.Requested) return;
-        Receipt(id, observed switch { PriorityObservation.Original => PriorityPhase.OriginalObserved,
+        var resolved = observed switch { PriorityObservation.Original => PriorityPhase.OriginalObserved,
             PriorityObservation.TargetGone => PriorityPhase.Exited,
             PriorityObservation.Independent => PriorityPhase.ExternalChange,
-            _ => throw new ArgumentOutOfRangeException(nameof(observed)) });
+            _ => throw new ArgumentOutOfRangeException(nameof(observed)) };
+        // Rechecking the live gate precedes observation. Commit that observation only if the
+        // exact receipt still matches under the archive lock (a later guard receipt wins).
+        Edit(tickets => tickets.Select(t => t == ticket && t.Pending ? t with { Phase = resolved } : t).ToArray());
     }
 
     private Archive Read()

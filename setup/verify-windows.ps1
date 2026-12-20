@@ -387,6 +387,9 @@ try {
         }
         $expectedSource = $env:GITHUB_SHA
     }
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+        & (Join-Path $PSScriptRoot 'Test-NativeWidgetOffscreen.ps1') -LogDirectory $logs
+    }
     $evidence = & (Join-Path $PSScriptRoot 'Test-NexoraArtifact.ps1') -PackageDirectory $artifacts -ExpectedCommit $expectedSource -ExpectedVersion $version -CheckWindowsSignature
     $evidence | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logs 'artifact-evidence.json')
     # Run after installer evidence: framework-dependent Runner restore must not replace the publish project's RID assets.

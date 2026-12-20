@@ -61,6 +61,18 @@ internal static class PriorityLeaseChecks
         Check(!restart.Snapshot().Single(t=>t.Operation==a.Operation).Pending &&
             restart.Snapshot().Single(t=>t.Operation==replacement.Operation).Phase==PriorityPhase.Intent,"Stale receipt reopened old lease");
         restart.Reconcile(replacement.Operation,_=>PriorityObservation.Original);
+        var concurrent = Prepare(restart,121,3,"brave");
+        restart.Reconcile(concurrent.Operation, _ =>
+        {
+            // A writer completes a newer observed transition while the reconciliation callback is running.
+            new PriorityLeaseLedger(dir).Receipt(concurrent.Operation,PriorityPhase.Active);
+            return PriorityObservation.Original;
+        });
+        Check(restart.Snapshot().Single(t=>t.Operation==concurrent.Operation).Phase==PriorityPhase.Active,
+            "An old observational snapshot overwrote a newer guard receipt");
+        restart.Reconcile(concurrent.Operation,_=>PriorityObservation.Original);
+        Check(restart.Snapshot().Single(t=>t.Operation==concurrent.Operation).Phase==PriorityPhase.OriginalObserved,
+            "A fresh authoritative observation could not resolve the same pending action");
         for (int i=0;i<40;i++) { var t=Prepare(ledger,1000+i,i+5,"msedge"); ledger.Receipt(t.Operation,PriorityPhase.Restored); }
         Check(ledger.Snapshot().Length==25 && ledger.Snapshot().Single(t=>t.Pending).Operation==d.Operation,"History evicted pending intent");
         using (var locked=new FileStream(Path.Combine(dir,"priority-leases-v1.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
