@@ -44,6 +44,8 @@ unsafe extern "system" {
         timeout: u32,
         security: *mut Security,
     ) -> Raw;
+    fn SetLastError(code: u32);
+    fn CreateMutexExW(security: *mut Security, name: *const u16, flags: u32, access: u32) -> Raw;
     fn CreateEventW(security: Raw, manual: i32, initial: i32, name: *const u16) -> Raw;
     fn ConnectNamedPipe(pipe: Raw, overlapped: *mut Overlapped) -> i32;
     fn DisconnectNamedPipe(pipe: Raw) -> i32;
@@ -321,6 +323,47 @@ impl runtime::LocalConnection for Pipe {
 const LIFETIME: Duration = Duration::from_secs(3600);
 const BETWEEN_CLIENTS: Duration = Duration::from_secs(120);
 const HEADLESS_V14_BUDGET: Duration = Duration::from_secs(4_200);
+/// Hold a non-owned mutex object handle for the native tray lifetime. Unlike an
+/// endpoint name, this guard is deliberately stable across Studio package hashes.
+fn tray_session_guard(identity: &str, logon: &str) -> io::Result<Handle> {
+    let name = wide(&format!(r"Local\NEXORA.NativeTray.Session.{identity}"));
+    let acl = wide(&format!("O:{identity}D:P(A;;0x00100000;;;{logon})"));
+    let mut descriptor = null_mut();
+    // SAFETY: SDDL is nul-terminated and the allocated descriptor is RAII-owned.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            acl.as_ptr(),
+            1,
+            &mut descriptor,
+            null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let descriptor = LocalMemory(descriptor);
+    let mut security = Security {
+        length: size_of::<Security>() as u32,
+        descriptor: descriptor.0,
+        inherit: 0,
+    };
+    // SAFETY: local per-session name, noninheritable handle, and we never acquire
+    // ownership or modify another mutex. The new handle is the entire guard.
+    let (raw, status) = unsafe {
+        SetLastError(0);
+        let raw = CreateMutexExW(&mut security, name.as_ptr(), 0, 0x0010_0000);
+        (raw, io::Error::last_os_error())
+    };
+    if raw.is_null() || raw == INVALID {
+        return Err(status);
+    }
+    let lock = Handle(raw);
+    if status.raw_os_error() == Some(183) {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    Ok(lock)
+}
+
 fn transport(
     ticket: &str,
     budget: Duration,
@@ -338,6 +381,11 @@ fn transport(
     let owner = security_token(unsafe { GetCurrentProcess() })?;
     let identity = sid(&owner, false)?;
     let logon = sid(&owner, true)?;
+    let _tray_session = if tray.is_some() {
+        Some(tray_session_guard(&identity, &logon)?)
+    } else {
+        None
+    };
     // SAFETY: GetCurrentProcessId always returns the current process's valid numeric identity.
     let session = pid_session(unsafe { GetCurrentProcessId() })?;
     let name = wide(&format!(
@@ -382,8 +430,16 @@ fn transport(
         .map(|(owner, identity)| crate::tray::Control::launch(owner, identity))
         .transpose()?;
     let end = Instant::now() + budget;
+    // The transport deadline initiates cooperative tray/icon cleanup first.
+    // The later hard watchdog still limits a stuck teardown.
+    let watchdog = budget
+        + if control.is_some() {
+            Duration::from_secs(4)
+        } else {
+            Duration::ZERO
+        };
     std::thread::spawn(move || {
-        std::thread::sleep(budget);
+        std::thread::sleep(watchdog);
         std::process::exit(3);
     });
     let mut pipe = Pipe {
