@@ -79,7 +79,9 @@ internal static class CareV9Tests
             string path=Path.Combine(root,relative);Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path,data);File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-40));return path;
         }
-        string local=Path.Combine(dir,"local"), roam=Path.Combine(dir,"roaming"), profile=Path.Combine(dir,"app");
+        // Force Win32 MAX_PATH coverage independent of the test host TMP length.
+        string fixture=Path.Combine(dir,"deep-fixture-"+new string('x',80));
+        string local=Path.Combine(fixture,"local"), roam=Path.Combine(fixture,"roaming"), profile=Path.Combine(fixture,"app");
         const string chrome=@"Google\Chrome\User Data\Default";
         Add(local,chrome+@"\Preferences","{}"u8.ToArray());
         var protectedFiles=new List<(string,byte[])>();
@@ -89,7 +91,8 @@ internal static class CareV9Tests
         Add(roam,@"Mozilla\Firefox\Profiles\abcd1234.default-release\prefs.js","prefs"u8.ToArray());
         Add(local,@"go-build\README","do not delete"u8.ToArray());
         var actual=new List<string>();
-        foreach(var (k,n,d) in Examples()){
+        var fixtures=Examples();
+        foreach(var (k,n,d) in fixtures){
             var baseDir=k==Kind.Vsix ? roam:local;
             string rel=k switch {
                 Kind.ChromiumHttp=>Path.Combine(chrome,@"Cache\Cache_Data",n),
@@ -105,7 +108,12 @@ internal static class CareV9Tests
         }
         var categories=Enumerable.Range(15,8).ToArray();
         CareRegistry.Batch Plan()=>CareRegistry.PrepareAt(profile,categories,local,roam,default,fixture:true);
-        var plan=Plan();Check(plan.Count==8,"8 native receipts, got "+plan.Count+" "+string.Join(";",plan.Notices));
+        Check(actual[6].Length>260,"content-addressed fixture must exercise Win32 MAX_PATH");
+        var plan=Plan();
+        var missing=fixtures.Where(x=>!plan.Files.Any(p=>p.Id.EndsWith(" / "+x.name,StringComparison.Ordinal)))
+            .Select(x=>x.kind.ToString()).ToArray();
+        Check(plan.Count==8&&missing.Length==0,"8 distinct native receipts required; got "+plan.Count+
+            "; missing "+string.Join(", ",missing)+"; "+string.Join(";",plan.Notices));
         var exclude=plan.Files.Where(x=>x.Id.StartsWith("Java",StringComparison.Ordinal)).Select(x=>x.Id).ToHashSet();
         // Mutate same-length bytes and restore the old mtime: the full-stream receipt must still refuse it.
         var prior=File.GetLastWriteTimeUtc(actual[3]);var changed=File.ReadAllBytes(actual[3]);changed[^1]^=1;File.WriteAllBytes(actual[3],changed);File.SetLastWriteTimeUtc(actual[3],prior);

@@ -164,7 +164,7 @@ public sealed class PreviewCleanup
         string path = Path.Combine(root, "LOCK");
         WallpaperLibrary.RequireLocal(path);
         if (!File.Exists(Path.Combine(root,"CURRENT"))) throw new InvalidDataException("Unknown store");
-        var handle = CreateFileW(path, 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        var handle = CreateFileW(NativePath(path), 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
         try
         {
             if (handle.IsInvalid || !MatchesPath(handle, path) || !GetFileInformationByHandle(handle, out var info) ||
@@ -236,7 +236,7 @@ public sealed class PreviewCleanup
         var path = Path.Combine(root, name);
         WallpaperLibrary.RequireLocal(path);
         // OPEN_EXISTING, no sharing, FILE_FLAG_OPEN_REPARSE_POINT, optional DELETE access.
-        var h = CreateFileW(path, remove ? 0x80010000u : 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        var h = CreateFileW(NativePath(path), remove ? 0x80010000u : 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
         if (h.IsInvalid) { h.Dispose(); throw new IOException(); }
         return h;
     }
@@ -257,7 +257,7 @@ public sealed class PreviewCleanup
         {
             foreach (var path in chain)
             {
-                var h = CreateFileW(path, 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                var h = CreateFileW(NativePath(path), 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
                 scope.Handles.Add(h);
                 if (h.IsInvalid || !MatchesPath(h, path) || !GetFileInformationByHandle(h, out var item) ||
                     (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline)) != FileAttributes.Directory)
@@ -279,12 +279,17 @@ public sealed class PreviewCleanup
         }
     }
 
+    // The managed checks above already restricted these canonical paths to a local drive.
+    // Use the extended DOS form for Win32 I/O as well as comparison: content-addressed
+    // cache entries can exceed MAX_PATH without containing any overlong component.
+    private static string NativePath(string localPath) => @"\\?\" + localPath;
+
     private static bool MatchesPath(SafeFileHandle h, string path)
     {
         var actual = new StringBuilder(32768);
         uint length = GetFinalPathNameByHandleW(h, actual, (uint)actual.Capacity, 0);
         return length > 0 && length < actual.Capacity &&
-            string.Equals(actual.ToString(), @"\\?\" + path, StringComparison.OrdinalIgnoreCase);
+            string.Equals(actual.ToString(), NativePath(path), StringComparison.OrdinalIgnoreCase);
     }
 
     private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory)
