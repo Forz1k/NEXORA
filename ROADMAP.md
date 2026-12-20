@@ -71,3 +71,9 @@ Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require vi
 V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.
 
 V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
+
+V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
+Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+### V8 qualification
+See [V8 acceptance boundaries](docs/QA_V8_SCOPE.md). Keep the existing drafts unmerged. Physical cleaning and game performance require separate, non-production evidence.

@@ -96,11 +96,15 @@ internal static class ProcessLease
 
     internal static bool ForegroundUnavailable() => GetForegroundWindow()==IntPtr.Zero;
 
-    private static bool Background(int id)
+    private static bool Background(Choice choice)
     {
         var hwnd=GetForegroundWindow();
-        return hwnd!=IntPtr.Zero && GetWindowThreadProcessId(hwnd,out uint pid)!=0 &&
-            pid!=0 && pid!=id && GetForegroundWindow()==hwnd;
+        if (hwnd==IntPtr.Zero || GetWindowThreadProcessId(hwnd,out uint pid)==0 ||
+            pid==0 || pid==choice.Id) return false;
+        using var owner = OpenProcess(0x101000,false,(int)pid);
+        var active = Read(owner);
+        return active != null && !string.Equals(Path.GetFileName(active.Image),
+            Path.GetFileName(choice.Image),StringComparison.OrdinalIgnoreCase) && GetForegroundWindow()==hwnd;
     }
 
     internal static bool Allowed(string name) => name.ToLowerInvariant() is
@@ -125,7 +129,7 @@ internal static class ProcessLease
     internal static Process Start(Choice choice)
     {
         using var handle = OpenProcess(0x101200,false,choice.Id);
-        if (!Background(choice.Id) || !TrustedImage(choice.Image) || Read(handle)!=choice || !SameUser(handle) || GetPriorityClass(handle)!=Normal ||
+        if (!Background(choice) || !TrustedImage(choice.Image) || Read(handle)!=choice || !SameUser(handle) || GetPriorityClass(handle)!=Normal ||
             !Allowed(Path.GetFileNameWithoutExtension(choice.Image))) throw new InvalidOperationException();
         using var target = Process.GetProcessById(choice.Id);
         using var self = Process.GetCurrentProcess();
@@ -157,7 +161,7 @@ internal static class ProcessLease
             var choice=Read(handle);
             if (choice==null || choice.Id!=id || !SameUser(handle) || choice.Born!=born ||
                 !Allowed(Path.GetFileNameWithoutExtension(choice.Image))) return 2;
-            if (!TrustedImage(choice.Image) || !Background(id) || GetPriorityClass(handle)!=Normal || !SetPriorityClass(handle,Lower)) return 2;
+            if (!TrustedImage(choice.Image) || !Background(choice) || GetPriorityClass(handle)!=Normal || !SetPriorityClass(handle,Lower)) return 2;
             int result=4;
             try
             {
@@ -169,7 +173,7 @@ internal static class ProcessLease
                     var clock=Stopwatch.StartNew();
                     while (clock.Elapsed<TimeSpan.FromMinutes(30) && !stop.Wait(500))
                     {
-                        if (!Background(id) || WaitForSingleObject(handle,0)!=258 || GetPriorityClass(handle)!=Lower) break;
+                        if (!Background(choice) || WaitForSingleObject(handle,0)!=258 || GetPriorityClass(handle)!=Lower) break;
                     }
                 }
             }

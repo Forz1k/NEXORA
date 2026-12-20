@@ -3,6 +3,7 @@ using System.Threading;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows;
 using Nexora.Core;
 
@@ -12,6 +13,15 @@ public partial class MainWindow
 {
     private CancellationTokenSource? networkMeasurement;
     private NetworkProbeResult? networkIdle;
+    private NetworkTrafficSample? networkIdleTraffic;
+    private static readonly NetworkTrafficAdapter NoNetworkAdapter = new(null, "Без измерения трафика адаптера");
+    private readonly ComboBox networkAdapter = new()
+    {
+        DisplayMemberPath = nameof(NetworkTrafficAdapter.Name),
+        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 240,
+        Margin = new(0, 0, 0, 6),
+        ToolTip = "Показывает суммарный трафик выбранного адаптера во время проверки. Не определяет маршрут ICMP."
+    };
     private readonly Button readSockets = new()
     {
         Content = "Снимок сокетов по PID", HorizontalAlignment = HorizontalAlignment.Left,
@@ -26,6 +36,11 @@ public partial class MainWindow
     {
         if (NetworkResult.Parent is Panel panel)
         {
+            AutomationProperties.SetName(networkAdapter, "Адаптер для измерения трафика (необязательно)");
+            networkAdapter.ItemsSource = new[] { NoNetworkAdapter };
+            networkAdapter.SelectedIndex = 0;
+            networkAdapter.DropDownOpened += (_, _) => ReadNetworkAdapters();
+            panel.Children.Insert(panel.Children.IndexOf(NetworkResult), networkAdapter);
             panel.Children.Add(readSockets);
             panel.Children.Add(socketsReport);
             readSockets.Click += ReadSocketsClick;
@@ -42,10 +57,19 @@ public partial class MainWindow
         bool allow = canMeasureNetwork;
         readSockets.IsEnabled = allow && !readingSockets;
         if (!allow) { networkMeasurement?.Cancel(); socketsReport.Text = string.Empty; }
-        NetworkTargetAddress.IsEnabled = NetworkScope.IsEnabled = NetworkCondition.IsEnabled = NetworkMeasure.IsEnabled =
+        NetworkTargetAddress.IsEnabled = NetworkScope.IsEnabled = NetworkCondition.IsEnabled = NetworkMeasure.IsEnabled = networkAdapter.IsEnabled =
             allow && networkMeasurement is null;
         NetworkCancel.IsEnabled = allow && networkMeasurement is { IsCancellationRequested: false };
         NetworkReset.IsEnabled = allow && networkMeasurement is null && networkIdle is not null;
+    }
+
+    private void ReadNetworkAdapters()
+    {
+        if (!canMeasureNetwork || networkMeasurement is not null) return;
+        var selectedId = (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id;
+        NetworkTrafficAdapter[] options = [NoNetworkAdapter, .. NetworkInterfaceTraffic.GetAvailableAdapters()];
+        networkAdapter.ItemsSource = options;
+        networkAdapter.SelectedItem = options.FirstOrDefault(x => x.Id == selectedId) ?? NoNetworkAdapter;
     }
 
     private async void ReadSocketsClick(object sender, RoutedEventArgs e)
@@ -76,6 +100,7 @@ public partial class MainWindow
     {
         if (!canMeasureNetwork || networkMeasurement is not null) return;
         networkIdle = null;
+        networkIdleTraffic = null;
         NetworkResult.Text = "Сравнение сброшено. Адрес и результаты не сохраняются после выхода из приложения.";
         UpdateNetworkControls();
     }
@@ -100,13 +125,18 @@ public partial class MainWindow
 
         // Reuse only an explicitly observed idle sample for the same target. Reject old or incomparable samples in the core.
         var idle = condition == ReportedNetworkCondition.Idle || networkIdle?.Target != target ? null : networkIdle;
+        var adapterId = (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id;
         using var cancel = new CancellationTokenSource();
         networkMeasurement = cancel;
         UpdateNetworkControls();
         NetworkResult.Text = "Измеряем задержку… Выйди со страницы или нажми «Отменить», чтобы остановить проверку.";
         try
         {
-            var result = await NetworkDiagnostics.MeasureAsync(target, idle?.SeriesId ?? Guid.NewGuid(), condition, cancel.Token);
+            var seriesId = idle?.SeriesId ?? Guid.NewGuid();
+            Task<NetworkProbeResult> Probe(CancellationToken token) => NetworkDiagnostics.MeasureAsync(target, seriesId, condition, token);
+            (NetworkProbeResult result, NetworkTrafficSample? traffic) = adapterId is null
+                ? (await Probe(cancel.Token), null)
+                : await NetworkInterfaceTraffic.ObserveAsync(adapterId, Probe, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             static string Ms(double? value) => value is double n ? $"{n:F1} мс" : "нет данных";
             var summary = $"Ответы: {result.Replies}/{result.Planned} · тайм-ауты: {result.Timeouts} · другие ответы сети: {result.OtherIpStatuses}.\n" +
@@ -118,8 +148,24 @@ public partial class MainWindow
                     $"\nΔ джиттера {Ms(comparison.MeanAdjacentRttChangeDeltaMs)} · без ответа {comparison.EchoWithoutReplyDeltaPoints:+0.0;-0.0;0} п.п. Это сравнение ICMP, причина не установлена.";
             else if (condition is ReportedNetworkCondition.Download or ReportedNetworkCondition.Upload or ReportedNetworkCondition.MixedLoad)
                 summary += "\nДля сравнения сначала измерь тот же адрес без нагрузки, затем повтори под нагрузкой в течение 10 минут.";
+            if (adapterId is not null)
+            {
+                static string Rates(NetworkTrafficSample x) =>
+                    $"↓ {x.ReceiveMegabitsPerSecond:F2} · ↑ {x.SendMegabitsPerSecond:F2} Мбит/с";
+                summary += traffic is { } sample
+                    ? $"\nВесь трафик адаптера за {sample.Duration.TotalSeconds:F1} с: {Rates(sample)}" +
+                      $" (↓ {sample.BytesReceived:N0} · ↑ {sample.BytesSent:N0} байт). Это не скорость тарифа."
+                    : "\nТрафик адаптера: нет данных для этого замера.";
+                if (traffic is { } current && networkIdleTraffic is { } baseline && baseline.AdapterId == current.AdapterId &&
+                    idle is not null && NetworkDiagnostics.Compare(idle, result) is not null)
+                    summary += $"\nТот же адаптер в контрольном замере: {Rates(baseline)}.";
+            }
             NetworkResult.Text = summary;
-            if (condition == ReportedNetworkCondition.Idle) networkIdle = result.Complete ? result : null;
+            if (condition == ReportedNetworkCondition.Idle)
+            {
+                networkIdle = result.Complete ? result : null;
+                networkIdleTraffic = result.Complete ? traffic : null;
+            }
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {

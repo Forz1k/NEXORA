@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using Kind = Nexora.Core.CareRegistry.Kind;
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
@@ -82,7 +83,7 @@ public sealed class PreviewCleanup
         Kind.Code => name is "main.log" or "sharedprocess.log" or "telemetry.log" or "ptyhost.log",
         Kind.Video => ValidName(name),
         Kind.Level => name == "LOG.old",
-        Kind.Msi => Regex.IsMatch(name, @"\AMSI[0-9a-fA-F]{4,8}\.log\z"),
+        Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
         Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
         Kind.Npm => name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
             DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
@@ -94,11 +95,17 @@ public sealed class PreviewCleanup
     private string? LogReceipt(Stream input, CancellationToken token) =>
         CareRegistry.Header(kind, input) ? Digest(input, token) : null;
 
+    private bool IsInactive() => process == null || CareRegistry.Closed(process) && (kind switch
+    {
+        Kind.Dump => CareRegistry.Closed("WerFaultSecure"),
+        Kind.NuGet => CareRegistry.Closed("nuget") && CareRegistry.Closed("devenv") && CareRegistry.Closed("MSBuild"),
+        Kind.Pip => CareRegistry.Closed("pip") && CareRegistry.Closed("pythonw"),
+        _ => true
+    });
+
     private FileStream? RequireInactive()
     {
-        if (process != null && !CareRegistry.Closed(process)) throw new IOException("Application running");
-        if (process != null && (kind == Kind.NuGet && (!CareRegistry.Closed("nuget") || !CareRegistry.Closed("devenv") || !CareRegistry.Closed("MSBuild")) ||
-            kind == Kind.Pip && (!CareRegistry.Closed("pip") || !CareRegistry.Closed("pythonw")))) throw new IOException("Package tool active");
+        if (!IsInactive()) throw new IOException("Application running or unavailable");
         if (kind != Kind.Level) return null;
         string path = Path.Combine(root, "LOCK");
         WallpaperLibrary.RequireLocal(path);
@@ -228,10 +235,23 @@ public sealed class PreviewCleanup
         if (!MatchesPath(h, Path.Combine(root, name)) ||
             !GetFileInformationByHandle(h, out var info) || info.Links != 1 || info.Volume != directory.Volume ||
             (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
-            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes) return null;
+            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes ||
+            ((kind is Kind.Msi or Kind.Dump) && !HasOnlyUnnamedStream(h, info.SizeLow))) return null;
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
         if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc()) return null;
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
+    }
+
+    private static bool HasOnlyUnnamedStream(SafeFileHandle h, long expectedSize)
+    {
+        const int fileStreamInfo = 7, headerSize = 24;
+        var data = new byte[128];
+        if (!GetFileInformationByHandleEx(h, fileStreamInfo, data, (uint)data.Length) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(data) != 0 ||
+            BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(8)) != expectedSize) return false;
+        uint nameLength = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
+        return nameLength == 0 || nameLength == 14 &&
+            data.AsSpan(headerSize, (int)nameLength).SequenceEqual(":\0:\0$\0D\0A\0T\0A\0"u8);
     }
 
     internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token, bool reportCancellation = false)
@@ -255,7 +275,7 @@ public sealed class PreviewCleanup
                 if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
-                if ((process != null && !CareRegistry.Closed(process)) || digest == null || digest != (kind != Kind.Video ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
+                if (!IsInactive() || digest == null || digest != (kind != Kind.Video ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
                     !SetFileInformationByHandle(handle, 4, ref delete, sizeof(int))) { skipped++; continue; }
                 removed++;
                 bytes += item.Size;
@@ -298,6 +318,8 @@ public sealed class PreviewCleanup
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder buffer, uint size, uint flags);
     [DllImport("kernel32.dll")]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInfoNative info);
+    [DllImport("kernel32.dll")]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, [Out] byte[] buffer, uint size);
     [DllImport("kernel32.dll")]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref int value, int size);
 }

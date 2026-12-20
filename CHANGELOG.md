@@ -62,3 +62,12 @@ Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require vi
 V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.
 
 V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
+
+V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
+Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+## V8 candidate
+- Select, preview and confirm a single fixed local volume in the native Recycle Bin adapter. Reject volume/summary drift; distinguish cancellation, partial changes and verified empty results.
+- Confirm the same game generation twice before triggering automatic mode. A sustained inability to confirm can stop only the mode NEXORA started. No new external priority mutations.
+- Read interface RX and TX byte counters at the edges of an explicitly requested ICMP measurement. Observed adapter load is not inferred route, per-process throughput, or optimization.
+- Strengthen existing MSI log and minidump removal. Refuse ambiguous formats, full dumps, extra NTFS streams and newly active writers. New direct browser file deletion stays disabled.

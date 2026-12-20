@@ -3,46 +3,86 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using Nexora.Core;
 
 namespace Nexora.App;
 
 internal static class GameProcessProbe
 {
-    // Match only the user-selected executable path in our interactive Windows session.
-    internal static GamePresence Observe(string executable)
+    // Query-only access. Image, creation time and liveness come from the same pinned process.
+    private const uint QueryAndSynchronize = 0x00101000, StillRunning = 258, TokenQuery = 8;
+    [DllImport("kernel32.dll")]
+    private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObject(SafeProcessHandle handle, uint timeout);
+    [DllImport("kernel32.dll")]
+    private static extern bool GetProcessTimes(SafeProcessHandle handle, out long born, out long exit,
+        out long kernel, out long user);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle handle, int flags, StringBuilder image, ref int length);
+    [DllImport("advapi32.dll")]
+    private static extern bool OpenProcessToken(SafeProcessHandle handle, uint access, out SafeAccessTokenHandle token);
+
+    internal static (GamePresence State, GameProcessGeneration Generation) Observe(string executable)
     {
         Process[] candidates;
         try { candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable)); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException)
-        { return GamePresence.Unknown; }
-        using var current = Process.GetCurrentProcess();
+        { return (GamePresence.Unknown, default); }
         bool uncertain = false;
         try
         {
-            foreach (var candidate in candidates)
+            using var current = Process.GetCurrentProcess();
+            using var identity = WindowsIdentity.GetCurrent();
+            int session = current.SessionId;
+            if (session == 0 || identity.User is not { } currentUser || candidates.Length > 128)
+                return (GamePresence.Unknown, default);
+            foreach (var candidate in candidates.OrderBy(p => p.Id))
             {
                 try
                 {
-                    if (candidate.HasExited || candidate.SessionId != current.SessionId) continue;
-                    string? path = candidate.MainModule?.FileName;
-                    if (path == null) { uncertain = true; continue; }
-                    if (string.Equals(executable, path, StringComparison.OrdinalIgnoreCase)) return GamePresence.Running;
+                    using var handle = OpenProcess(QueryAndSynchronize, false, candidate.Id);
+                    if (handle.IsInvalid) { uncertain = true; continue; }
+                    uint liveness = WaitForSingleObject(handle, 0);
+                    if (liveness == 0) continue;
+                    if (liveness != StillRunning) { uncertain = true; continue; }
+                    if (candidate.SessionId != session) continue;
+                    int length = 1024;
+                    var image = new StringBuilder(length);
+                    if (!QueryFullProcessImageNameW(handle, 0, image, ref length)) { uncertain = true; continue; }
+                    if (!string.Equals(executable, image.ToString(), StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!GetProcessTimes(handle, out long born, out _, out _, out _) || born <= 0 ||
+                        !OpenProcessToken(handle, TokenQuery, out var token))
+                    { uncertain = true; continue; }
+                    using (token)
+                    using (var owner = new WindowsIdentity(token.DangerousGetHandle()))
+                    {
+                        if (owner.User is not { } targetUser) { uncertain = true; continue; }
+                        if (!targetUser.Equals(currentUser)) continue;
+                    }
+                    // SessionId is queried through Process, so recheck the original kernel object before accepting.
+                    liveness = WaitForSingleObject(handle, 0);
+                    if (liveness == 0) continue;
+                    if (liveness != StillRunning) { uncertain = true; continue; }
+                    return (GamePresence.Running, new(candidate.Id, born));
                 }
-                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
-                {
-                    // A process can exit or be protected. Do not treat unknown identity as a confirmed exit.
-                    uncertain = true;
-                }
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException or UnauthorizedAccessException or System.Security.SecurityException)
+                { uncertain = true; }
             }
-            return uncertain ? GamePresence.Unknown : GamePresence.NotRunning;
         }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException)
+        { return (GamePresence.Unknown, default); }
         finally { foreach (var candidate in candidates) candidate.Dispose(); }
+        return (uncertain ? GamePresence.Unknown : GamePresence.NotRunning, default);
     }
 
     internal static bool IsLocalGamePath(string? path)
@@ -69,6 +109,7 @@ public partial class MainWindow
     private GameLibraryData gameLibrary = new([], []);
     private bool gameProbeBusy, gameControlsSyncing, gameLibraryReadOnly, launcherScanBusy;
     private int gameProbeRevision;
+    private long? lastGameProbe;
     private (string Name, DateTimeOffset StartedUtc, long Timestamp)? autoGameSession;
     private GameLibraryStore GameLibrary => new(store.DirectoryPath);
     private GameProfile? SelectedGame => GamePicker.SelectedItem as GameProfile;
@@ -245,7 +286,7 @@ public partial class MainWindow
 
     private void ConfigureGameLibrary(GameLibraryData next, string? select = null)
     {
-        ++gameProbeRevision;
+        InvalidateGameProbe();
         bool saved = SaveGameLibrary(next);
         SyncGameBoost(select);
         if (!saved) GameDetectionStatus.Text = "Не удалось сохранить игровые профили.";
@@ -271,6 +312,13 @@ public partial class MainWindow
                 .Select(x => $"{x.StartedUtc.ToLocalTime():dd.MM HH:mm} · {x.Name} · {TimeSpan.FromSeconds(x.Seconds):hh\\:mm\\:ss}").ToArray();
     }
 
+    private void InvalidateGameProbe()
+    {
+        ++gameProbeRevision;
+        lastGameProbe = null;
+        gameBoost.ResetEvidence();
+    }
+
     private async void ProbeSelectedGame()
     {
         if (gameProbeBusy) return;
@@ -278,6 +326,7 @@ public partial class MainWindow
         if (watched.Length == 0) return;
         gameProbeBusy = true;
         int revision = gameProbeRevision;
+        long started = Stopwatch.GetTimestamp();
         try
         {
             var observation = await Task.Run(() =>
@@ -285,20 +334,27 @@ public partial class MainWindow
                 var states = new GamePresence[watched.Length];
                 for (int i = 0; i < watched.Length; i++)
                 {
-                    states[i] = GameProcessProbe.Observe(watched[i].Executable);
-                    if (states[i] == GamePresence.Running) return (State: GamePresence.Running, Game: (GameProfile?)watched[i]);
+                    var probe = GameProcessProbe.Observe(watched[i].Executable);
+                    states[i] = probe.State;
+                    if (states[i] == GamePresence.Running) return (State: GamePresence.Running, Game: (GameProfile?)watched[i], probe.Generation);
                 }
-                return (State: GameLibraryData.MergePresence(states), Game: (GameProfile?)null);
+                return (State: GameLibraryData.MergePresence(states), Game: (GameProfile?)null, Generation: default(GameProcessGeneration));
             });
             if (revision != gameProbeRevision || ArmedGames.Length == 0 || Dispatcher.HasShutdownStarted) return;
-            var action = gameBoost.Observe(observation.State, gaming);
+            bool fresh = Stopwatch.GetElapsedTime(started) <= TimeSpan.FromSeconds(4);
+            bool consecutive = lastGameProbe is long prior && Stopwatch.GetElapsedTime(prior, started) <= TimeSpan.FromSeconds(9);
+            lastGameProbe = started;
+            var state = fresh ? observation.State : GamePresence.Unknown;
+            var action = gameBoost.Observe(state, gaming, observation.Generation, consecutive);
             if (action == GameBoostAction.Enter && observation.Game is { } game)
             {
                 SetGamingMode(true);
                 if (gaming) autoGameSession = (game.Name, DateTimeOffset.UtcNow, Stopwatch.GetTimestamp());
             }
-            else if (action == GameBoostAction.Exit) SetGamingMode(false);
-            GameDetectionStatus.Text = observation.State switch
+            else if (action is GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed) SetGamingMode(false);
+            GameDetectionStatus.Text = action == GameBoostAction.ExitUnconfirmed
+                ? "Авто-режим приостановлен: запуск игры больше не подтверждается."
+                : state switch
             {
                 GamePresence.Running => $"Запущена игра: {observation.Game?.Name}.",
                 GamePresence.NotRunning => "Ожидаем запуск игр с включённым авто-режимом.",

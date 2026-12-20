@@ -2,6 +2,45 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Recycle Bin x64 data layout matches the Shell ABI", _ =>
+    {
+        Check(System.Runtime.InteropServices.Marshal.SizeOf<RecycleBinNativeInfo>() == 24, "24 byte layout");
+        Check(System.Runtime.InteropServices.Marshal.OffsetOf<RecycleBinNativeInfo>("Size").ToInt32() == 0 &&
+            System.Runtime.InteropServices.Marshal.OffsetOf<RecycleBinNativeInfo>("Bytes").ToInt32() == 8 &&
+            System.Runtime.InteropServices.Marshal.OffsetOf<RecycleBinNativeInfo>("Count").ToInt32() == 16, "native offsets");
+    }),
+    ("Recycle Bin work is volume-scoped and checks consent and drift before mutation", _ =>
+    {
+        const string drive = "D:\\";
+        var basis = new RecycleBinSnapshot(drive, "fixture-volume", 7, 1000);
+        int reads = 0, calls = 0;
+        var declined = RecycleBinPlan.Execute(basis, () => true, _ => basis, _ => false,
+            _ => { calls++; return 0; });
+        Check(declined.Outcome == RecycleBinOutcome.Declined && calls == 0, "consent");
+        var replaced = RecycleBinPlan.Execute(basis, () => true,
+            _ => ++reads == 1 ? basis : basis with { VolumeId = "different-volume" }, _ => true,
+            _ => { calls++; return 0; });
+        Check(replaced.Outcome == RecycleBinOutcome.Changed && calls == 0, "volume ID check");
+        var invalid = RecycleBinPlan.Execute(basis with { Root = @"\\host\share" }, () => true,
+            _ => throw new Exception("No network access"), _ => true, _ => throw new Exception("No action"));
+        Check(invalid.Outcome == RecycleBinOutcome.Unavailable, "local drive only");
+    }),
+    ("Recycle Bin outcomes distinguish cancelled, partial and unverified", _ =>
+    {
+        var before = new RecycleBinSnapshot("D:\\", "fixture-volume", 7, 1000);
+        RecycleBinResult Run(int hr, RecycleBinSnapshot? after)
+        {
+            int steps = 0;
+            return RecycleBinPlan.Execute(before, () => true,
+                path => { Check(path == before.Root, "scope"); return ++steps < 3 ? before : after; },
+                _ => true, path => { Check(path == before.Root, "delete scope"); return hr; });
+        }
+        Check(Run(0, before with { Count = 0, Bytes = 0 }).Outcome == RecycleBinOutcome.Emptied, "verified empty");
+        Check(Run(RecycleBinPlan.Cancelled, before).Outcome == RecycleBinOutcome.Cancelled, "cancel");
+        Check(Run(RecycleBinPlan.Cancelled, before with { Count = 3, Bytes = 200 }).Outcome ==
+            RecycleBinOutcome.PartialOrChanged, "cancel after partial change");
+        Check(Run(0, null).Outcome == RecycleBinOutcome.Unverified, "no refetch is not success");
+    }),
     ("Late video frames refresh periodically without replaying every missed frame", _ =>
     {
         long late = TimeSpan.FromMilliseconds(130).Ticks;
@@ -115,26 +154,8 @@ var tests = new (string Name, Action<string> Run)[]
         Check(result.Removed==1 && result.Skipped==1 && File.Exists(Path.Combine(feed,"nupkg_demo.1.dat")),"revalidation");
         Throws<InvalidOperationException>(()=>plan.Apply(default,new HashSet<string>()));
     }),
-    ("Windows MSI logs and local dumps require signatures, age, names and preview", dir =>
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        byte[] dump=new byte[128];
-        "MDMP"u8.CopyTo(dump);dump[4]=0x93;dump[5]=0xa7;dump[8]=1;dump[12]=32;
-        var msi=System.Text.Encoding.ASCII.GetBytes("=== Verbose logging started: Windows Installer "+new string('x',100));
-        foreach(var (folder,name,data) in new[]{("Temp","MSI1234.log",msi),("CrashDumps","Example.exe.123.dmp",dump)})
-        {
-            var place=Directory.CreateDirectory(Path.Combine(dir,folder)).FullName;
-            foreach(var leaf in new[]{name,"keep.tmp","user.txt",name.Replace("123","456"),name.Replace("123","789")})
-            {
-                string path=Path.Combine(place,leaf);
-                File.WriteAllBytes(path, leaf.Contains("456")?new byte[128]:data);
-                if(!leaf.Contains("789")) File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-60));
-            }
-        }
-        var plan=CareRegistry.PrepareAt(dir,[2,3],dir,dir,default,true);
-        Check(plan.Count==2 && plan.Apply(default,new HashSet<string>()).Removed==2 &&
-            Directory.GetFiles(dir,"*",SearchOption.AllDirectories).Length==8,"signature or scope");
-    }),
+    ("Windows diagnostic parsers reject incomplete and out-of-scope data", _ => WindowsDiagnosticFileChecks.Signatures()),
+    ("Native Windows diagnostic plan preserves unrelated and changed files", WindowsDiagnosticFileChecks.NativePlan),
     ("npm receipts reject changed bytes, fresh logs, substitutes and replay", dir =>
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -879,8 +900,12 @@ var tests = new (string Name, Action<string> Run)[]
     ("Multiple opted-in games preserve automatic boost during overlap and uncertain identity", _ =>
     {
         var automation = new GameBoostAutomation();
-        Check(automation.Observe(GameLibraryData.MergePresence([GamePresence.Running, GamePresence.NotRunning]), false) == GameBoostAction.Enter &&
-              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Running]), true) == GameBoostAction.Nothing &&
+        var a = new GameProcessGeneration(101, 1000);
+        var b = new GameProcessGeneration(102, 1100);
+        var firstRunning = GameLibraryData.MergePresence([GamePresence.Running, GamePresence.NotRunning]);
+        Check(automation.Observe(firstRunning, false, a) == GameBoostAction.Nothing &&
+              automation.Observe(firstRunning, false, a) == GameBoostAction.Enter &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Running]), true, b) == GameBoostAction.Nothing &&
               automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Unknown]), true) == GameBoostAction.Nothing &&
               automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Nothing &&
               automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Exit,
@@ -1184,14 +1209,17 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Set("display-A", null));
         Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
     }),
-    ("Game Boost enters only on a verified running game and exits on two misses", _ =>
+    ("Game Boost enters only on two sightings of one generation and exits on two misses", _ =>
     {
         var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
         Check(boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, false) == GameBoostAction.Nothing,
             "Unverified activity started gaming mode.");
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
-            boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing, "Activation was not one-shot.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter &&
+            boost.Observe(GamePresence.Running, true, generation) == GameBoostAction.Nothing,
+            "Activation was not generation-bound and one-shot.");
         Check(boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
@@ -1201,27 +1229,68 @@ var tests = new (string Name, Action<string> Run)[]
     ("Game Boost does not undo a manual session or early user stop", _ =>
     {
         var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
         boost.OnManualToggle(false);
-        Check(boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing &&
+        Check(boost.Observe(GamePresence.Running, true, generation) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing,
             "An automatic observer took over a user-started session.");
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Verified game was ignored.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter, "Verified game was ignored.");
         boost.OnManualToggle(true);
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing &&
-            boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
-            boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing, "Automatic mode fought a manual stop.");
+        for (int i = 0; i < 6; i++)
+            Check(boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing, "Unknown released a manual stop.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing,
+            "Automatic mode fought a manual stop.");
         boost.Observe(GamePresence.NotRunning, false);
         boost.Observe(GamePresence.NotRunning, false);
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Next game launch was not detected.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter, "Next game launch was not detected.");
     }),
     ("Disarming Game Boost stops only an auto-started session", _ =>
     {
         var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
         Check(boost.Disarm(true) == GameBoostAction.Nothing, "Disarm stopped a manual session.");
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter &&
             boost.Disarm(true) == GameBoostAction.Exit && boost.Disarm(true) == GameBoostAction.Nothing,
             "Disarm did not release its own session exactly once.");
+    }),
+    ("Game Boost rejects identity loss, PID reuse and stale warm-up", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        var a = new GameProcessGeneration(101, 1000);
+        var b = new GameProcessGeneration(101, 2000);
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing,
+            "Positive signal without identity started Game Boost.");
+        Check(boost.Observe(GamePresence.Running, false, a) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b, consecutive: false) == GameBoostAction.Nothing,
+            "Process reuse, missing observations or a stale sample inherited a warm-up.");
+        boost.ResetEvidence();
+        Check(boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Enter, "Warm-up did not recover.");
+    }),
+    ("Game Boost bounds unconfirmed auto sessions without exiting manual mode", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
+        boost.Observe(GamePresence.Running, false, generation);
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter, "Auto fixture did not start.");
+        Check(boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, true, consecutive: false) == GameBoostAction.ExitUnconfirmed &&
+            boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing,
+            "Unknown was counted as exit or held an unconfirmed owned session.");
+        boost.OnManualToggle(false);
+        for (int i = 0; i < 6; i++)
+            Check(boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing, "Unknown stopped a manual session.");
     }),
     ("Live wallpaper refresh accepts only an unchanged local static backdrop", dir =>
     {

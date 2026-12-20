@@ -93,8 +93,89 @@ internal static class NetworkDiagnosticsCases
                 "strongly censored RTT sample used for a comparison");
             Assert(NetworkDiagnostics.Compare(before, after with { ProbeUnavailable = true }) is null,
                 "incomplete measurement compared");
+        }),
+        ("Adapter counters bracket the same diagnostic and report real per-direction rates", _directory =>
+        {
+            var clock = new TrafficClock();
+            List<string> calls = [];
+            var result = NetworkInterfaceTraffic.ObserveAsync("chosen", _ =>
+            {
+                calls.Add("diagnostic");
+                clock.Milliseconds += 4_000;
+                return Task.FromResult(123);
+            }, id =>
+            {
+                Assert(id == "chosen", "selected adapter not passed to counter source");
+                calls.Add("read");
+                return calls.Count == 1 ? new(id, 500, 60) : new(id, 2_000_500, 500_060);
+            }, clock, default).GetAwaiter().GetResult();
+
+            Assert(calls.SequenceEqual(["read", "diagnostic", "read"]) && result.Result == 123 &&
+                result.Traffic is { AdapterId: "chosen", BytesReceived: 2_000_000, BytesSent: 500_000,
+                    ReceiveMegabitsPerSecond: 4, SendMegabitsPerSecond: 1 } sample &&
+                sample.Duration == TimeSpan.FromSeconds(4), "bracketing, direction or units were incorrect");
+        }),
+        ("Adapter counters distinguish valid zero from unavailable, stale and reset data", _directory =>
+        {
+            NetworkInterfaceTraffic.Counters start = new("chosen", 10_000, 20_000);
+            NetworkTrafficSample? Sample(NetworkInterfaceTraffic.Counters? before,
+                NetworkInterfaceTraffic.Counters? after, long milliseconds = 3_000)
+            {
+                var clock = new TrafficClock();
+                int reads = 0;
+                var result = NetworkInterfaceTraffic.ObserveAsync("chosen", _ =>
+                {
+                    clock.Milliseconds += milliseconds;
+                    return Task.FromResult(true);
+                }, _ => ++reads == 1 ? before : after, clock, default).GetAwaiter().GetResult();
+                Assert(result.Result && reads == (before.HasValue ? 2 : 1), "missing counters changed the diagnostic");
+                return result.Traffic;
+            }
+
+            Assert(Sample(start, start) is { BytesReceived: 0, BytesSent: 0 }, "valid idle interval was omitted");
+            Assert(Sample(null, start) is null && Sample(start, null) is null &&
+                Sample(start, start with { AdapterId = "changed" }) is null &&
+                Sample(start, start with { BytesReceived = 9_999 }) is null &&
+                Sample(start, start with { BytesSent = 19_999 }) is null &&
+                Sample(start with { BytesSent = -1 }, start) is null &&
+                Sample(start, start, 21_000) is null && Sample(start, start, 999) is null &&
+                Sample(start, start, -1) is null, "unusable observation was reported as actual traffic");
+
+            var missing = NetworkInterfaceTraffic.ObserveAsync("chosen", _ => Task.FromResult("complete"),
+                _ => throw new NetworkInformationException(), new TrafficClock(), default).GetAwaiter().GetResult();
+            Assert(missing.Result == "complete" && missing.Traffic is null, "counter failure hid the diagnostic");
+        }),
+        ("Cancelling adapter observation does not read or publish an additional counter sample", _directory =>
+        {
+            foreach (bool alreadyCancelled in new[] { true, false })
+            {
+                using var cancel = new CancellationTokenSource();
+                int reads = 0, calls = 0;
+                if (alreadyCancelled) cancel.Cancel();
+                try
+                {
+                    _ = NetworkInterfaceTraffic.ObserveAsync("chosen", _ =>
+                    {
+                        calls++;
+                        cancel.Cancel();
+                        return Task.FromResult(1);
+                    }, id => { reads++; return new(id, 0, 0); }, new TrafficClock(), cancel.Token).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("cancellation did not stop the observation");
+                }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+                {
+                    Assert(reads == (alreadyCancelled ? 0 : 1) && calls == reads, "unexpected work after cancellation");
+                }
+            }
         })
     ];
+
+    private sealed class TrafficClock : TimeProvider
+    {
+        public long Milliseconds;
+        public override long TimestampFrequency => 1_000;
+        public override long GetTimestamp() => Milliseconds;
+    }
 
     private static NetworkProbeTarget Target()
     {

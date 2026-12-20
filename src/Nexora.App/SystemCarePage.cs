@@ -67,6 +67,7 @@ public partial class MainWindow
         panel.Children.Insert(2, careOptions);
         panel.Children.Insert(3, careProgress);
         panel.Children.Insert(4, nativeStorage);
+        AddBin(panel);
         careSize.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Accent");
         panel.Children.Insert(2, careSize);
         nativeStorage.IsEnabled = !safeMode && !readOnly && !gaming;

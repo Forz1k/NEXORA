@@ -54,7 +54,16 @@ public static class CareRegistry
 
     internal static bool Header(Kind kind, Stream input)
     {
-        if (input.Length < 64 || input.Length > (kind is Kind.Dump or Kind.NuGet or Kind.Pip ? 32 : 2) * 1048576) return false;
+        if (kind is Kind.Msi or Kind.Dump)
+        {
+            try
+            {
+                return kind == Kind.Msi ? WindowsDiagnosticFiles.IsCompletedMsiLog(input) :
+                    WindowsDiagnosticFiles.IsApplicationMiniDump(input);
+            }
+            finally { input.Position = 0; } // Receipt hashes the whole approved file.
+        }
+        if (input.Length < 64 || input.Length > (kind is Kind.NuGet or Kind.Pip ? 32 : 2) * 1048576) return false;
         Span<byte> data = stackalloc byte[(int)Math.Min(input.Length, 512)];
         input.ReadExactly(data);
         input.Position = 0;
@@ -66,19 +75,7 @@ public static class CareRegistry
                 data.StartsWith(new byte[]{31,139,8});
         if (kind == Kind.Code)
             return Regex.IsMatch(Encoding.UTF8.GetString(data), @"\A20\d\d-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \[(info|warning|error|trace|debug)\] ");
-        if (kind == Kind.Dump)
-        {
-            uint streams = BitConverter.ToUInt32(data[8..]), offset = BitConverter.ToUInt32(data[12..]);
-            return data.StartsWith("MDMP"u8) && BitConverter.ToUInt16(data[4..]) == 0xa793 &&
-                streams is >= 1 and <= 256 && offset >= 32 && offset + streams * 12L <= input.Length;
-        }
         if (kind == Kind.Npm) return data.StartsWith("0 verbose cli "u8);
-        if (kind == Kind.Msi)
-        {
-            string log = data.StartsWith(new byte[]{255,254}) ? Encoding.Unicode.GetString(data[2..]) : Encoding.ASCII.GetString(data);
-            return log.StartsWith("=== Verbose logging started:", StringComparison.Ordinal) && (log.Contains("Windows Installer", StringComparison.Ordinal) ||
-                (log.Contains("Build type:", StringComparison.Ordinal) && log.Contains("Calling process:", StringComparison.Ordinal)));
-        }
         return kind == Kind.Level && Regex.IsMatch(Encoding.ASCII.GetString(data),
             @"\A[0-9]{4}/[0-9]{2}/[0-9]{2} [0-9:.]{8,20} [a-fA-F0-9]+ (Recovering log #|Reusing MANIFEST|Delete type=|Creating DB |Level-0 table #)",
             RegexOptions.CultureInvariant);

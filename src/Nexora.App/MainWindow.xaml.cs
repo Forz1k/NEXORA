@@ -439,6 +439,9 @@ public partial class MainWindow : Window
             RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopDiskMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopCpuMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopRamMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopUptimeMonitor, displays);
         }
         if (monitors.Length == 0)
         {
