@@ -22,6 +22,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         if (e.Args is ["--qa-native-v10"]) { Stop(NativePilot.RunHostedFixture()); return; }
+        if (e.Args is ["--qa-native-v11-portable"]) { Stop(NativePilot.RunPortableFixture()); return; }
         if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
         if (e.Args is ["--priority-guard"]) { Stop(ProcessLease.Guard()); return; }
         bool smoke = e.Args.Contains("--smoke-test");

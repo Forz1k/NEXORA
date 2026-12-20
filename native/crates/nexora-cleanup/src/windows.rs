@@ -2,8 +2,12 @@ use crate::{ScanError, ScanOptions, ScanSummary};
 use std::ffi::{OsString, c_void};
 use std::fs;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr;
+
+mod cursor;
+pub(super) use cursor::Cursor;
 
 const MAX_DOS_UNITS: usize = 4096;
 const MAX_COMPONENTS: usize = 64;
@@ -45,7 +49,6 @@ unsafe extern "system" {
         flags: u32,
         template: RawHandle,
     ) -> RawHandle;
-    fn CloseHandle(handle: RawHandle) -> i32;
     fn GetFileInformationByHandle(handle: RawHandle, info: *mut FileInfo) -> i32;
     fn GetFinalPathNameByHandleW(handle: RawHandle, path: *mut u16, max: u32, flags: u32) -> u32;
     fn CompareStringOrdinal(
@@ -68,10 +71,14 @@ unsafe extern "system" {
     ) -> i32;
 }
 
-struct Handle(RawHandle);
+struct Handle(OwnedHandle);
 
 impl Handle {
     fn open_read_attributes(path: &[u16]) -> Result<Self, ScanError> {
+        Self::open(path, FILE_READ_ATTRIBUTES)
+    }
+
+    fn open(path: &[u16], access: u32) -> Result<Self, ScanError> {
         debug_assert_eq!(path.last(), Some(&0));
         // SAFETY: path was built as a bounded NUL-terminated absolute DOS string.
         // No create/write/delete permission, no privilege escalation, do not follow
@@ -79,7 +86,7 @@ impl Handle {
         let result = unsafe {
             CreateFileW(
                 path.as_ptr(),
-                FILE_READ_ATTRIBUTES,
+                access,
                 FILE_SHARE_READ,
                 ptr::null_mut(),
                 OPEN_EXISTING,
@@ -90,14 +97,15 @@ impl Handle {
         if result.is_null() || result as isize == -1 {
             Err(ScanError::Inaccessible)
         } else {
-            Ok(Self(result))
+            // SAFETY: CreateFileW returned a live, owned, non-null handle exclusively to us.
+            Ok(Self(unsafe { OwnedHandle::from_raw_handle(result) }))
         }
     }
 
     fn info(&self) -> Result<FileInfo, ScanError> {
         let mut info = FileInfo::default();
         // SAFETY: own a live handle and aligned writable ABI-sized struct.
-        let ok = unsafe { GetFileInformationByHandle(self.0, &mut info) };
+        let ok = unsafe { GetFileInformationByHandle(self.0.as_raw_handle(), &mut info) };
         if ok == 0 {
             Err(ScanError::Inaccessible)
         } else {
@@ -108,7 +116,12 @@ impl Handle {
     fn matches_path(&self, expected: &[u16], buffer: &mut [u16]) -> bool {
         // SAFETY: live handle, bounded writable buffer; normalize name to DOS spelling.
         let n = unsafe {
-            GetFinalPathNameByHandleW(self.0, buffer.as_mut_ptr(), buffer.len() as u32, 0)
+            GetFinalPathNameByHandleW(
+                self.0.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                0,
+            )
         } as usize;
         if n == 0 || n >= buffer.len() || n + 1 != expected.len() {
             return false;
@@ -124,7 +137,7 @@ impl Handle {
         // SAFETY: optional outputs may be null; the name pointer is writable for 32 units.
         let ok = unsafe {
             GetVolumeInformationByHandleW(
-                self.0,
+                self.0.as_raw_handle(),
                 ptr::null_mut(),
                 0,
                 ptr::null_mut(),
@@ -139,13 +152,6 @@ impl Handle {
         } else {
             Ok(name[..5] == [78, 84, 70, 83, 0])
         }
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: constructor retains only a valid handle and ownership is not cloned.
-        unsafe { CloseHandle(self.0) };
     }
 }
 
@@ -174,7 +180,13 @@ fn valid_component(s: &[u16]) -> bool {
                 .zip(b)
                 .all(|(&x, &y)| dos_case(x) == u16::from(y))
     };
-    if ascii(b"CON") || ascii(b"PRN") || ascii(b"AUX") || ascii(b"NUL") {
+    if ascii(b"CON")
+        || ascii(b"PRN")
+        || ascii(b"AUX")
+        || ascii(b"NUL")
+        || ascii(b"CONIN$")
+        || ascii(b"CONOUT$")
+    {
         return false;
     }
     !(stem.len() == 4
@@ -289,7 +301,11 @@ pub(super) fn scan(root: &Path, options: ScanOptions) -> Result<ScanSummary, Sca
             stats.skipped += 1;
         }
     }
-    stats.truncated = true;
+    stats.truncated = match entries.next() {
+        Some(Ok(_)) => true,
+        Some(Err(_)) => return Err(ScanError::Inaccessible),
+        None => false,
+    };
     Ok(stats)
 }
 
@@ -392,6 +408,170 @@ mod tests {
     }
 
     #[test]
+    fn cursor_reports_empty_root_as_complete() {
+        use crate::{ScanCursor, ScanCursorOptions, ScanState};
+        use std::sync::atomic::AtomicBool;
+
+        let base = Fixture::create();
+        let mut scanner = ScanCursor::open(
+            &base.0,
+            ScanCursorOptions {
+                max_entries: 1,
+                max_depth: 0,
+            },
+        )
+        .unwrap();
+        let report = scanner.next_batch(1, &AtomicBool::new(false)).unwrap();
+        assert_eq!(report.state, ScanState::Complete);
+        assert_eq!(report.stats.visited, 0);
+        assert_eq!(report.stats.enumeration_errors, 0);
+        assert_eq!(report.stats.directories_visited, 1);
+    }
+
+    #[test]
+    fn cursor_batches_are_cumulative_and_exact_caps_distinguish_completion() {
+        use crate::{ScanCursor, ScanCursorOptions, ScanState};
+        use std::sync::atomic::AtomicBool;
+
+        let base = Fixture::create();
+        for (name, data) in [("a", &b"aaa"[..]), ("b", &b"bb"[..]), ("c", &b"c"[..])] {
+            fs::write(base.0.join(name), data).unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let mut scanner = ScanCursor::open(
+            &base.0,
+            ScanCursorOptions {
+                max_entries: 3,
+                max_depth: 0,
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            scanner.next_batch(0, &cancel),
+            Err(ScanError::InvalidOptions)
+        ));
+        for visited in 1..=3 {
+            let batch = scanner.next_batch(1, &cancel).unwrap();
+            assert_eq!(batch.stats.visited, visited);
+            assert_eq!(batch.stats.eligible_files, visited);
+            assert_eq!(batch.stats.inaccessible, 0);
+            assert_eq!(batch.stats.enumeration_errors, 0);
+            assert_eq!(
+                batch.state,
+                if visited == 3 {
+                    ScanState::Complete
+                } else {
+                    ScanState::More
+                }
+            );
+        }
+        let report = scanner.next_batch(1, &cancel).unwrap();
+        assert_eq!(report.stats.logical_bytes, 6);
+        assert_eq!(report, scanner.next_batch(1, &cancel).unwrap());
+
+        let mut limited = ScanCursor::open(
+            &base.0,
+            ScanCursorOptions {
+                max_entries: 2,
+                max_depth: 0,
+            },
+        )
+        .unwrap();
+        let report = limited.next_batch(2, &cancel).unwrap();
+        assert_eq!(report.stats.visited, 2);
+        assert_eq!(report.state, ScanState::LimitReached);
+        assert!(
+            !scan_files(&base.0, ScanOptions { max_entries: 3 })
+                .unwrap()
+                .truncated
+        );
+    }
+
+    #[test]
+    fn cursor_walks_nested_unicode_paths_and_policy_skip_is_not_inaccessible() {
+        use crate::{ScanCursor, ScanCursorOptions, ScanState};
+        use std::sync::atomic::AtomicBool;
+
+        let base = Fixture::create();
+        let top = base.0.join("д".repeat(155));
+        let leaf = top.join("я".repeat(140));
+        fs::create_dir_all(&leaf).unwrap();
+        fs::write(base.0.join("root-record"), b"abcd").unwrap();
+        fs::write(leaf.join("данные"), b"abc").unwrap();
+        let original = base.0.join("shared-data");
+        fs::write(&original, b"not-included").unwrap();
+        fs::hard_link(&original, leaf.join("hardlink")).unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut deep = ScanCursor::open(
+            &base.0,
+            ScanCursorOptions {
+                max_entries: 20,
+                max_depth: 2,
+            },
+        )
+        .unwrap();
+        let mut result = deep.next_batch(1, &cancel).unwrap();
+        for _ in 0..10 {
+            if result.state != ScanState::More {
+                break;
+            }
+            result = deep.next_batch(1, &cancel).unwrap();
+        }
+        assert_eq!(result.state, ScanState::Complete);
+        assert_eq!(result.stats.visited, 6);
+        assert_eq!(result.stats.directories_visited, 3);
+        assert_eq!(result.stats.eligible_files, 2);
+        assert_eq!(result.stats.logical_bytes, 7);
+        assert_eq!(result.stats.skipped_by_policy, 2);
+        assert_eq!(result.stats.inaccessible, 0);
+        assert_eq!(result.stats.enumeration_errors, 0);
+
+        let mut depth = ScanCursor::open(
+            &base.0,
+            ScanCursorOptions {
+                max_entries: 20,
+                max_depth: 1,
+            },
+        )
+        .unwrap();
+        let result = depth.next_batch(64, &cancel).unwrap();
+        assert_eq!(result.state, ScanState::Complete);
+        assert_eq!(result.stats.visited, 4);
+        assert_eq!(result.stats.directories_visited, 2);
+        assert_eq!(result.stats.eligible_files, 1);
+        assert_eq!(result.stats.skipped_by_policy, 2);
+        assert_eq!(fs::read(leaf.join("данные")).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn cancellation_closes_pinned_paths_and_does_not_resume() {
+        use crate::{ScanCursor, ScanCursorOptions, ScanState};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        fn assert_send<T: Send>() {}
+        assert_send::<ScanCursor>();
+
+        let base = Fixture::create();
+        let selected = base.0.join("before");
+        let renamed = base.0.join("after");
+        fs::create_dir(&selected).unwrap();
+        fs::write(selected.join("a"), b"a").unwrap();
+        fs::write(selected.join("b"), b"b").unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut scan = ScanCursor::open(&selected, ScanCursorOptions::default()).unwrap();
+        let initial = scan.next_batch(1, &cancel).unwrap();
+        assert_eq!(initial.state, ScanState::More);
+        assert!(fs::rename(&selected, &renamed).is_err());
+        cancel.store(true, Ordering::Release);
+        let done = scan.next_batch(1, &cancel).unwrap();
+        assert_eq!(done.state, ScanState::Cancelled);
+        assert_eq!(done.stats, initial.stats);
+        assert_eq!(done, scan.next_batch(1, &AtomicBool::new(false)).unwrap());
+        fs::rename(&selected, &renamed).unwrap();
+        assert_eq!(fs::read(renamed.join("a")).unwrap(), b"a");
+    }
+
+    #[test]
     #[ignore = "needs a disposable Windows account allowed to create symbolic links"]
     fn real_symlink_entries_and_directory_ancestors_are_not_followed() {
         let base = Fixture::create();
@@ -418,6 +598,18 @@ mod tests {
             scan_files(&directory_link.join("child"), ScanOptions::default()),
             Err(ScanError::InvalidPath)
         );
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let options = crate::ScanCursorOptions::default();
+        let mut cursor = crate::ScanCursor::open(&data, options).unwrap();
+        let report = cursor.next_batch(5, &cancel).unwrap();
+        assert_eq!(report.state, crate::ScanState::Complete);
+        assert_eq!(report.stats.visited, 2);
+        assert_eq!(report.stats.skipped_by_policy, 2);
+        assert_eq!(report.stats.eligible_files, 0);
+        assert!(matches!(
+            crate::ScanCursor::open(&directory_link.join("child"), options),
+            Err(ScanError::InvalidPath)
+        ));
         assert_eq!(fs::read(sentinel).unwrap(), b"sentinel");
     }
 }

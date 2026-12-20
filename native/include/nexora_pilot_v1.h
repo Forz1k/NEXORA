@@ -25,6 +25,18 @@ uint32_t nexora_abi_version(void);
 int32_t nexora_validate_batch_v1(const uint8_t *, uint32_t, uint8_t *, uint32_t);
 int32_t nexora_scan_v1(const uint16_t *, uint32_t, uint32_t, nexora_scan_result_v1 *, uint32_t);
 int32_t nexora_telemetry_v1(nexora_telemetry_result_v1 *, uint32_t);
+/* Additive scanner exports: base ABI version remains 1.0; require all four
+ * exports to enable cursor mode. States: 0 More, 1 Complete, 2 Limit,
+ * 3 Cancelled (including deadline). Status 5 means busy. */
+typedef struct nexora_scan_progress_v2 {
+    uint32_t size, state;
+    uint64_t visited, eligible_files, logical_bytes;
+    uint64_t skipped_by_policy, inaccessible, directories_visited, enumeration_errors;
+} nexora_scan_progress_v2;
+int32_t nexora_scan_open_v2(const uint16_t *, uint32_t, uint64_t, uint32_t, uint64_t *);
+int32_t nexora_scan_next_v2(uint64_t, uint32_t, nexora_scan_progress_v2 *, uint32_t);
+int32_t nexora_scan_cancel_v2(uint64_t);
+int32_t nexora_scan_close_v2(uint64_t);
 #ifdef __cplusplus
 }
 #endif

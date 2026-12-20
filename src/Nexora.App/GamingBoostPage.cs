@@ -111,6 +111,10 @@ public partial class MainWindow
     private int gameProbeRevision;
     private long? lastGameProbe;
     private readonly GameProfileTimeline gameTimeline = new();
+    private readonly GameHistoryOutbox gameHistoryOutbox = new();
+    private readonly DispatcherTimer gameHistoryRetryTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
+    private readonly TextBlock gameHistoryWriteStatus = new() { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Margin = new(0,4,0,4) };
+    private bool gameWindowClosed;
     private GameLibraryStore GameLibrary => new(store.DirectoryPath);
     private GameProfile? SelectedGame => GamePicker.SelectedItem as GameProfile;
     private bool CanEditGames => desktopAllowed && !gameLibraryReadOnly;
@@ -146,8 +150,19 @@ public partial class MainWindow
         var editor=(StackPanel)GameAuto.Parent; editor.Children.Insert(editor.Children.IndexOf(GameAuto)+1,section);
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
+        var historyPanel = (StackPanel)GameHistory.Parent;
+        historyPanel.Children.Insert(historyPanel.Children.IndexOf(GameHistory),gameHistoryWriteStatus);
         gameProbeTimer.Tick += (_, _) => ProbeSelectedGame();
-        Closed += (_, _) => { gameProbeTimer.Stop(); gameProbeRevision++; FinishGameHistory(); };
+        gameHistoryRetryTimer.Tick += (_, _) => FlushCompletedGameHistory();
+        Closed += (_, _) =>
+        {
+            gameWindowClosed = true;
+            gameProbeTimer.Stop();
+            gameHistoryRetryTimer.Stop();
+            gameProbeRevision++;
+            FinishGameHistory();
+            FlushCompletedGameHistory();
+        };
         SyncGameBoost();
     }
 
@@ -323,6 +338,7 @@ public partial class MainWindow
     {
         InvalidateGameProbe();
         bool saved = SaveGameLibrary(next);
+        if (saved && gameHistoryOutbox.HasPending) FlushCompletedGameHistory();
         SyncGameBoost(select);
         if (!saved) GameDetectionStatus.Text = "Не удалось сохранить игровые профили.";
         if (ArmedGames.Length != 0) ProbeSelectedGame();
@@ -340,10 +356,26 @@ public partial class MainWindow
 
     private void SaveCompletedGameHistory(GameSessionEntry[] records)
     {
-        if (records.Length==0) return;
-        var next = gameLibrary;
-        foreach (var record in records.OrderBy(x=>x.StartedUtc)) next=next.Record(record);
-        if (SaveGameLibrary(next) && !Dispatcher.HasShutdownStarted && GamingPage.IsVisible)
+        if (records.Length == 0) return;
+        gameHistoryOutbox.Enqueue(records);
+        if (!gameWindowClosed) FlushCompletedGameHistory();
+    }
+
+    private void FlushCompletedGameHistory()
+    {
+        if (!gameHistoryOutbox.HasPending) return;
+        bool saved = gameHistoryOutbox.TryFlush(gameLibrary,SaveGameLibrary);
+        if (gameWindowClosed || Dispatcher.HasShutdownStarted) return;
+        if (!saved)
+        {
+            gameHistoryWriteStatus.Text = "Не удалось записать историю. Повторим, пока NEXORA открыта.";
+            gameHistoryWriteStatus.Visibility = Visibility.Visible;
+            gameHistoryRetryTimer.Start();
+            return;
+        }
+        gameHistoryRetryTimer.Stop();
+        gameHistoryWriteStatus.Visibility = Visibility.Collapsed;
+        if (GamingPage.IsVisible)
             GameHistory.ItemsSource = gameLibrary.History.Take(8)
                 .Select(x => $"{x.StartedUtc.ToLocalTime():dd.MM HH:mm} · {x.Name} · {TimeSpan.FromSeconds(x.Seconds):hh\\:mm\\:ss}").ToArray();
     }

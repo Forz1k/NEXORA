@@ -1,0 +1,297 @@
+use super::{
+    ARCHIVE, DIRECTORY, FILE_READ_ATTRIBUTES, FIXED_DRIVE, FileInfo, GetDriveTypeW, Handle,
+    MAX_DOS_UNITS, NORMAL, REPARSE_OR_OFFLINE, RawHandle, canonical_dos, extended, valid_component,
+};
+use crate::{ScanBatch, ScanCursorOptions, ScanError, ScanProgress, ScanState, directory_record};
+use std::ffi::c_void;
+use std::os::windows::io::AsRawHandle;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const FILE_LIST_DIRECTORY: u32 = 1;
+const FILE_ID_BOTH_DIRECTORY_INFO: i32 = 10;
+const ERROR_NO_MORE_FILES: u32 = 18;
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const BUFFER_SIZE: usize = 16 * 1024;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetFileInformationByHandleEx(
+        handle: RawHandle,
+        class: i32,
+        result: *mut c_void,
+        len: u32,
+    ) -> i32;
+    fn GetLastError() -> u32;
+}
+
+#[repr(align(8))]
+struct DirectoryBuffer([u8; BUFFER_SIZE]);
+
+struct Stream {
+    handle: Handle,
+    // Restore the parent spelling without retaining a second path per frame.
+    dos_len: usize,
+    buffer: Box<DirectoryBuffer>,
+    position: Option<usize>,
+    started: bool,
+}
+
+impl Stream {
+    fn new(handle: Handle, dos_len: usize) -> Self {
+        Self {
+            handle,
+            dos_len,
+            buffer: Box::new(DirectoryBuffer([0; BUFFER_SIZE])),
+            position: None,
+            started: false,
+        }
+    }
+
+    fn next_record(&mut self) -> Result<Option<directory_record::Record>, ScanError> {
+        if self.position.is_none() {
+            self.buffer.0.fill(0);
+            // SAFETY: this live directory handle is opened with FILE_LIST_DIRECTORY.
+            // Buffer is owned, writable, and eight-byte aligned for the required info class.
+            // The structure contains offsets only; successive calls resume this same handle.
+            let ok = unsafe {
+                GetFileInformationByHandleEx(
+                    self.handle.0.as_raw_handle(),
+                    FILE_ID_BOTH_DIRECTORY_INFO,
+                    self.buffer.0.as_mut_ptr().cast(),
+                    BUFFER_SIZE as u32,
+                )
+            };
+            if ok == 0 {
+                // SAFETY: retrieving this thread's extended error code has no pointers.
+                let error = unsafe { GetLastError() };
+                if error == ERROR_NO_MORE_FILES || (!self.started && error == ERROR_FILE_NOT_FOUND)
+                {
+                    return Ok(None);
+                }
+                return Err(ScanError::Inaccessible);
+            }
+            self.started = true;
+            self.position = Some(0);
+        }
+
+        let position = self.position.ok_or(ScanError::Inaccessible)?;
+        let raw = self
+            .buffer
+            .0
+            .get(position..)
+            .ok_or(ScanError::Inaccessible)?;
+        let (entry, next) = directory_record::record(raw).ok_or(ScanError::Inaccessible)?;
+        self.position = (next != 0).then_some(position + next);
+        Ok(Some(entry))
+    }
+}
+
+pub(crate) struct Cursor {
+    options: ScanCursorOptions,
+    volume: u32,
+    dos: Vec<u16>,
+    name_buffer: Vec<u16>,
+    ancestors: Vec<Handle>,
+    stack: Vec<Stream>,
+    pending: Option<directory_record::Record>,
+    stats: ScanProgress,
+    state: ScanState,
+}
+
+impl Cursor {
+    pub(crate) fn open(root: &Path, options: ScanCursorOptions) -> Result<Self, ScanError> {
+        let dos = canonical_dos(root)?;
+        let drive = [dos[0], 58, 92, 0];
+        // SAFETY: drive is a validated, bounded, NUL-terminated drive root, not a UNC or device path.
+        if unsafe { GetDriveTypeW(drive.as_ptr()) } != FIXED_DRIVE {
+            return Err(ScanError::InvalidPath);
+        }
+        let mut name_buffer = vec![0u16; MAX_DOS_UNITS + 5];
+        let mut ancestors = Vec::new();
+        let mut volume = None;
+        let mut stream = None;
+        for end in (3..dos.len()).filter(|&n| dos[n] == 92).chain([dos.len()]) {
+            let path = extended(&dos[..end]);
+            // Request directory read access on every ancestor. An attributes-only
+            // Windows handle does not enforce the same share-mode constraints.
+            let handle = Handle::open(&path, FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY)?;
+            let info = handle.info()?;
+            if !check_directory(&info)
+                || volume.is_some_and(|v| v != info.volume)
+                || !handle.matches_path(&path, &mut name_buffer)
+            {
+                return Err(ScanError::InvalidPath);
+            }
+            volume = Some(info.volume);
+            if end == dos.len() {
+                if !handle.is_ntfs()? {
+                    return Err(ScanError::Unsupported);
+                }
+                stream = Some(Stream::new(handle, end));
+            } else {
+                ancestors.push(handle);
+            }
+        }
+        Ok(Self {
+            options,
+            volume: volume.ok_or(ScanError::InvalidPath)?,
+            dos,
+            name_buffer,
+            ancestors,
+            stack: vec![stream.ok_or(ScanError::InvalidPath)?],
+            pending: None,
+            stats: ScanProgress {
+                directories_visited: 1,
+                ..ScanProgress::default()
+            },
+            state: ScanState::More,
+        })
+    }
+
+    pub(crate) fn next_batch(
+        &mut self,
+        budget: u32,
+        cancelled: &AtomicBool,
+    ) -> Result<ScanBatch, ScanError> {
+        if self.state != ScanState::More {
+            return Ok(self.snapshot());
+        }
+        let end = (self.stats.visited + u64::from(budget)).min(self.options.max_entries);
+        loop {
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(self.finish(ScanState::Cancelled));
+            }
+            // One bounded lookahead detects exact exhaustion, without counting or opening a
+            // candidate beyond the caller's entry budget.
+            let next = self.pending.take().or_else(|| self.next_record());
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(self.finish(ScanState::Cancelled));
+            }
+            let Some(entry) = next else {
+                return Ok(self.finish(ScanState::Complete));
+            };
+            if self.stats.visited == end {
+                if end == self.options.max_entries {
+                    return Ok(self.finish(ScanState::LimitReached));
+                }
+                self.pending = Some(entry);
+                return Ok(self.snapshot());
+            }
+            self.stats.visited += 1;
+            let outcome = self.classify(&entry);
+            match outcome {
+                EntryOutcome::File(bytes) => {
+                    let Some(total) = self.stats.logical_bytes.checked_add(bytes) else {
+                        self.finish(ScanState::Cancelled);
+                        return Err(ScanError::Inaccessible);
+                    };
+                    self.stats.logical_bytes = total;
+                    self.stats.eligible_files += 1;
+                }
+                EntryOutcome::Directory => self.stats.directories_visited += 1,
+                EntryOutcome::Excluded => self.stats.skipped_by_policy += 1,
+                EntryOutcome::Unavailable => self.stats.inaccessible += 1,
+            }
+        }
+    }
+
+    fn next_record(&mut self) -> Option<directory_record::Record> {
+        while let Some(top) = self.stack.last_mut() {
+            match top.next_record() {
+                Ok(Some(r)) if matches!(&r.name[..r.units], [46] | [46, 46]) => {}
+                Ok(Some(r)) => return Some(r),
+                finished => {
+                    if finished.is_err() {
+                        self.stats.enumeration_errors += 1;
+                    }
+                    self.stack.pop();
+                    self.dos.truncate(self.stack.last()?.dos_len);
+                }
+            }
+        }
+        None
+    }
+
+    fn classify(&mut self, entry: &directory_record::Record) -> EntryOutcome {
+        let name = &entry.name[..entry.units];
+        let dir = entry.attrs & DIRECTORY != 0;
+        // The DOS component count is bound at root and additionally by recursion depth and
+        // UTF-16 path length. Never form a UNC, device, traversal, or alternate stream path.
+        if !valid_component(name)
+            || char::decode_utf16(name.iter().copied()).any(|unit| unit.is_err())
+            || self.dos.len() + 1 + name.len() > MAX_DOS_UNITS
+            || entry.attrs & REPARSE_OR_OFFLINE != 0
+            || (dir && self.stack.len() > self.options.max_depth as usize)
+            || (!dir && !matches!(entry.attrs, ARCHIVE | NORMAL))
+        {
+            return EntryOutcome::Excluded;
+        }
+        let mut path = extended(&self.dos);
+        path.pop();
+        path.push(92);
+        path.extend_from_slice(name);
+        path.push(0);
+        let access = if dir {
+            FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY
+        } else {
+            FILE_READ_ATTRIBUTES
+        };
+        let Ok(handle) = Handle::open(&path, access) else {
+            return EntryOutcome::Unavailable;
+        };
+        let Ok(info) = handle.info() else {
+            return EntryOutcome::Unavailable;
+        };
+        if info.volume != self.volume
+            || file_id(&info) != entry.file_id
+            || !handle.matches_path(&path, &mut self.name_buffer)
+            || (info.attributes & DIRECTORY != 0) != dir
+        {
+            return EntryOutcome::Unavailable;
+        }
+        if dir {
+            if !check_directory(&info) {
+                return EntryOutcome::Excluded;
+            }
+            self.dos.push(92);
+            self.dos.extend_from_slice(name);
+            self.stack.push(Stream::new(handle, self.dos.len()));
+            return EntryOutcome::Directory;
+        }
+        if !matches!(info.attributes, ARCHIVE | NORMAL) || info.links != 1 {
+            return EntryOutcome::Excluded;
+        }
+        EntryOutcome::File(u64::from(info.size_high) << 32 | u64::from(info.size_low))
+    }
+
+    fn snapshot(&self) -> ScanBatch {
+        ScanBatch {
+            stats: self.stats,
+            state: self.state,
+        }
+    }
+
+    fn finish(&mut self, reason: ScanState) -> ScanBatch {
+        self.state = reason;
+        self.stack.clear();
+        self.ancestors.clear();
+        self.pending = None;
+        self.snapshot()
+    }
+}
+
+enum EntryOutcome {
+    Directory,
+    File(u64),
+    Excluded,
+    Unavailable,
+}
+
+fn check_directory(info: &FileInfo) -> bool {
+    info.attributes & (DIRECTORY | REPARSE_OR_OFFLINE) == DIRECTORY
+}
+
+fn file_id(info: &FileInfo) -> u64 {
+    u64::from(info.index[0]) << 32 | u64::from(info.index[1])
+}

@@ -42,6 +42,12 @@ Run 'cargo' @("+$version",'clippy','--manifest-path',"$nativeSource/Cargo.toml",
 Run 'cargo' @("+$version",'test','--manifest-path',"$nativeSource/Cargo.toml",'--workspace','--offline','--locked','--target',$triple)
 Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--workspace','--target',$triple)
 $bin = Join-Path $env:CARGO_TARGET_DIR "$triple/release"
+Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked',
+    '--package','nexora-bench','--example','scan_dataset','--target',$triple)
+Run 'python' @('-B',(Join-Path $PSScriptRoot 'native-pilot-bench/v11/hosted_scan.py'),
+    '--binary',(Join-Path $bin 'examples/scan_dataset.exe'),'--scratch',(Join-Path $target 'isolated-scanner-data'),
+    '--commit',$PackageCommit,'--output',(Join-Path $LogDirectory 'native-scanner-v11-windows-hosted.json'))
+
 # The portable benchmark requires no separately installed Visual C++ redistributable.
 # Compile the standalone benchmark and owned-child tool with static CRT. The WPF DLL keeps its tested workspace profile.
 $workspaceTarget = $env:CARGO_TARGET_DIR

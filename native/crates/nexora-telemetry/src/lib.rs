@@ -3,6 +3,9 @@
 //! settings writes, background threads, network traffic, or polling inside this crate.
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod broker;
+pub use broker::sample_shared;
+
 #[cfg(windows)]
 mod windows;
 

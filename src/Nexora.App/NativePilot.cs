@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -27,10 +28,29 @@ internal sealed class NativePilot : IDisposable
     private const uint ReadData = 0x80000000;
     private const uint OpenReparsePoint = 0x00200000;
     private const uint BackupSemantics = 0x02000000;
-    private IntPtr module;
+    private readonly NativeModule module;
+    private sealed class NativeModule : SafeHandleZeroOrMinusOneIsInvalid
+    {
+        internal NativeModule(IntPtr handle) : base(ownsHandle: true) => SetHandle(handle);
+        protected override bool ReleaseHandle() => FreeLibrary(handle);
+    }
     private readonly ValidateDelegate validate;
     private readonly ScanDelegate scan;
     private readonly TelemetryDelegate telemetry;
+    private readonly OpenScanDelegate? openScan;
+    private readonly NextScanDelegate? scanNext;
+    private readonly ScanControlDelegate? cancelScan, closeScan;
+    private const uint ScanProgressSize = 64;
+
+    internal enum ScanState : uint { More, Complete, LimitReached, Cancelled }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ScanProgress
+    {
+        internal uint Size;
+        internal ScanState State;
+        internal ulong Visited, Eligible, LogicalBytes, Skipped, Inaccessible, Directories, EnumerationErrors;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct ScanResult
@@ -57,6 +77,14 @@ internal sealed class NativePilot : IDisposable
     private delegate int ScanDelegate([In, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U2)] ushort[] path, uint pathLength, uint maxEntries, out ScanResult result, uint size);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int TelemetryDelegate(out TelemetryResult result, uint size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int OpenScanDelegate(
+        [In, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.U2)] ushort[] path,
+        uint pathLength, ulong limit, uint depth, out ulong id);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NextScanDelegate(ulong id, uint batchSize, out ScanProgress result, uint size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int ScanControlDelegate(ulong id);
 
     [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -84,7 +112,6 @@ internal sealed class NativePilot : IDisposable
 
     private NativePilot(IntPtr handle)
     {
-        module = handle;
         T Symbol<T>(string name) where T : Delegate =>
             Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(handle, name));
         if (Symbol<AbiDelegate>("nexora_abi_version")() != Abi)
@@ -92,8 +119,16 @@ internal sealed class NativePilot : IDisposable
         validate = Symbol<ValidateDelegate>("nexora_validate_batch_v1");
         scan = Symbol<ScanDelegate>("nexora_scan_v1");
         telemetry = Symbol<TelemetryDelegate>("nexora_telemetry_v1");
-        if (Marshal.SizeOf<ScanResult>() != 32 || Marshal.SizeOf<TelemetryResult>() != 104)
+        T? Optional<T>(string name) where T : Delegate =>
+            NativeLibrary.TryGetExport(handle, name, out IntPtr symbol)
+                ? Marshal.GetDelegateForFunctionPointer<T>(symbol) : null;
+        openScan = Optional<OpenScanDelegate>("nexora_scan_open_v2");
+        scanNext = Optional<NextScanDelegate>("nexora_scan_next_v2");
+        cancelScan = Optional<ScanControlDelegate>("nexora_scan_cancel_v2");
+        closeScan = Optional<ScanControlDelegate>("nexora_scan_close_v2");
+        if (Marshal.SizeOf<ScanResult>() != 32 || Marshal.SizeOf<TelemetryResult>() != 104 || Marshal.SizeOf<ScanProgress>() != ScanProgressSize)
             throw new InvalidDataException("Managed native ABI mismatch.");
+        module = new NativeModule(handle);
     }
 
     internal static NativePilot OpenPackaged()
@@ -163,7 +198,7 @@ internal sealed class NativePilot : IDisposable
             throw new InvalidDataException("Native module path could not be pinned.");
     }
 
-    internal bool CompareDiagnosticFixtures()
+    internal bool CompareDiagnosticFixtures() => WithModule(() =>
     {
         var data = new (byte Kind, CareRegistry.Kind ManagedKind, string Name, byte[] Bytes)[]
         {
@@ -196,21 +231,78 @@ internal sealed class NativePilot : IDisposable
             !results.Select(value => value == 1).SequenceEqual(managed) || results.Any(value => value > 1))
             return false;
         return managed is [true, true, false];
-    }
+    });
 
-    internal ScanResult? SnapshotDirectory(string directory, uint limit)
+    internal ScanResult? SnapshotDirectory(string directory, uint limit) => WithModule<ScanResult?>(() =>
     {
         ushort[] path = directory.Select(c => (ushort)c).ToArray();
         return scan(path, (uint)path.Length, limit, out var result, 32) == 0 && result.Size == 32 &&
                (result.Flags & ~1u) == 0 && result.Reserved == 0 && result.Visited <= limit &&
                (ulong)result.Eligible + result.Skipped <= result.Visited ? result : null;
-    }
+    });
 
-    internal TelemetryResult? SnapshotResources()
+    internal TelemetryResult? SnapshotResources() => WithModule<TelemetryResult?>(() =>
     {
         return telemetry(out var result, 104) == 0 && result.Size == 104 &&
                result.Reserved == 0 && result.Valid is > 0 and <= 127 ? result : null;
+    });
+
+    private T WithModule<T>(Func<T> body)
+    {
+        // SafeHandle defers FreeLibrary until the last in-flight operation and
+        // its cancellation registration release their references.
+        bool added = false;
+        try
+        {
+            module.DangerousAddRef(ref added);
+            return body();
+        }
+        finally
+        {
+            if (added) module.DangerousRelease();
+        }
     }
+
+    internal ScanProgress ScanDirectoryBatches(string directory, uint batchSize, ulong maxTotal, uint maxDepth,
+        CancellationToken token, Action<ScanProgress>? progress = null) => WithModule(() =>
+    {
+        if (openScan is not { } open || scanNext is not { } next ||
+            cancelScan is not { } cancel || closeScan is not { } close)
+            throw new NotSupportedException("The packaged DLL does not provide the streaming scanner.");
+        token.ThrowIfCancellationRequested();
+        ushort[] path = directory.Select(c => (ushort)c).ToArray();
+        if (open(path, (uint)path.Length, maxTotal, maxDepth, out ulong id) != 0 || id == 0)
+            throw new InvalidDataException("Could not open the native scan scope.");
+        try
+        {
+            // Caller's cancellation can race with next. Native control sends only an
+            // atomic signal; registration is disposed before close and DLL unload.
+            using var cancelRegistration = token.Register(() => { _ = cancel(id); });
+            ScanProgress previous = default;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                if (next(id, batchSize, out ScanProgress current, ScanProgressSize) != 0 ||
+                    current.Size != ScanProgressSize || (uint)current.State > (uint)ScanState.Cancelled ||
+                    current.Visited < previous.Visited || current.Visited > maxTotal ||
+                    current.Eligible < previous.Eligible || current.Eligible > current.Visited ||
+                    current.LogicalBytes < previous.LogicalBytes || current.Skipped < previous.Skipped ||
+                    current.Inaccessible < previous.Inaccessible || current.Directories < previous.Directories ||
+                    current.EnumerationErrors < previous.EnumerationErrors ||
+                    current.State == ScanState.More && current.Visited == previous.Visited)
+                    throw new InvalidDataException("Invalid native scan progress.");
+                token.ThrowIfCancellationRequested();
+                previous = current;
+                progress?.Invoke(current);
+                if (current.State != ScanState.More)
+                    return current;
+            }
+        }
+        finally
+        {
+            _ = close(id);
+        }
+    });
 
     // Only Invoke through an explicitly packaged, verified QA build. Never use data outside this owned fixture.
     internal static int RunHostedFixture()
@@ -218,20 +310,62 @@ internal sealed class NativePilot : IDisposable
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
             Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows") return 2;
-        string directory = Path.Combine(Path.GetTempPath(), "NEXORA-native-fixture-" + Guid.NewGuid().ToString("N"));
-        string probe = Path.Combine(directory, "metadata.txt");
-        bool created = false;
+        return RunPortableFixture();
+    }
+
+    internal static int RunPortableFixture()
+    {
+        if (!IsPackaged || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) ||
+            RuntimeInformation.ProcessArchitecture != Architecture.X64) return 2;
+        string? directory = null;
+        string? probe = null;
         bool written = false;
         try
         {
+            string temp = Path.GetFullPath(Path.GetTempPath());
+            string root = Path.GetPathRoot(temp) ?? "";
+            if (root.Length != 3 || root[1] != ':') return 2;
+            var volume = new DriveInfo(root);
+            if (volume.DriveType != DriveType.Fixed ||
+                !string.Equals(volume.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase)) return 2;
+            for (string? part = temp; part is not null; part = Path.GetDirectoryName(part))
+                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) return 2;
             using var bridge = OpenPackaged();
             if (!bridge.CompareDiagnosticFixtures()) return 1;
-            if (Directory.Exists(directory)) return 1;
-            Directory.CreateDirectory(directory);
-            created = true;
+            directory = Directory.CreateTempSubdirectory("NEXORA-native-fixture-").FullName;
+            probe = Path.Combine(directory, "metadata.txt");
             using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { written = true; stream.Write("NEXORA V10 fixture"u8); }
             if (bridge.SnapshotDirectory(directory, 32) is not { Eligible: 1, LogicalBytes: 18 }) return 1;
+            string branch = Path.Combine(directory, "recursive");
+            string nested = Path.Combine(branch, "another.txt");
+            bool branchCreated = false, nestedWritten = false;
+            try
+            {
+                Directory.CreateDirectory(branch);
+                branchCreated = true;
+                using (var stream = new FileStream(nested, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                { nestedWritten = true; stream.Write("second"u8); }
+                int batches = 0;
+                var full = bridge.ScanDirectoryBatches(directory, 1, 32, 4, CancellationToken.None, _ => batches++);
+                if (batches < 2 || full.State != ScanState.Complete || full.Eligible != 2 || full.LogicalBytes != 24)
+                    return 1;
+                using var stop = new CancellationTokenSource();
+                try
+                {
+                    _ = bridge.ScanDirectoryBatches(directory, 1, 32, 4, stop.Token, _ => stop.Cancel());
+                    return 1;
+                }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+                if (bridge.ScanDirectoryBatches(directory, 1, 32, 4, CancellationToken.None).Eligible != 2)
+                    return 1;
+                Console.WriteLine("NEXORA streaming scanner proof: recursive small batches, managed cancellation, and repeat after close.");
+            }
+            finally
+            {
+                if (nestedWritten) File.Delete(nested);
+                if (branchCreated) Directory.Delete(branch);
+            }
             if (bridge.SnapshotResources() is not { } before || (before.Valid & 126) != 126 ||
                 before.PhysicalTotal == 0 || before.PhysicalAvailable > before.PhysicalTotal) return 1;
             System.Threading.Thread.Sleep(125);
@@ -246,7 +380,11 @@ internal sealed class NativePilot : IDisposable
         finally
         {
             // Remove only the two exact objects created by this fixture. Never recurse.
-            try { if (written) File.Delete(probe); if (created) Directory.Delete(directory); }
+            try
+            {
+                if (written && probe is not null) File.Delete(probe);
+                if (directory is not null) Directory.Delete(directory);
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
@@ -255,11 +393,7 @@ internal sealed class NativePilot : IDisposable
         ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException
             or EntryPointNotFoundException or DllNotFoundException or BadImageFormatException or ArgumentException;
 
-    public void Dispose()
-    {
-        IntPtr previous = System.Threading.Interlocked.Exchange(ref module, IntPtr.Zero);
-        if (previous != IntPtr.Zero) FreeLibrary(previous);
-    }
+    public void Dispose() => module.Dispose();
 }
 
 public partial class MainWindow
@@ -277,6 +411,19 @@ public partial class MainWindow
             if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
             button.IsEnabled = false;
             report.Text = "Проверка…";
+            using var cancel = new CancellationTokenSource();
+            var watch = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(150)
+            };
+            watch.Tick += (_, _) =>
+            {
+                if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+                    cancel.Cancel();
+            };
+            EventHandler closing = (_, _) => cancel.Cancel();
+            Closed += closing;
+            watch.Start();
             try
             {
                 string path = Path.Combine(store.DirectoryPath, "mp4-preview-cache");
@@ -285,7 +432,8 @@ public partial class MainWindow
                     using var bridge = NativePilot.OpenPackaged();
                     if (!bridge.CompareDiagnosticFixtures()) return "Форматные проверки разошлись. Основной режим C# не изменён.";
                     var before = bridge.SnapshotResources();
-                    await Task.Delay(550).ConfigureAwait(false);
+                    await Task.Delay(550, cancel.Token).ConfigureAwait(false);
+                    cancel.Token.ThrowIfCancellationRequested();
                     var memory = bridge.SnapshotResources();
                     var view = bridge.SnapshotDirectory(path, 512);
                     string ram = memory is { } sample && (sample.Valid & 2) != 0
@@ -306,8 +454,9 @@ public partial class MainWindow
                 });
                 report.Text = result;
             }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { report.Text = "Проверка отменена."; }
             catch (Exception ex) when (NativePilot.IsUnavailable(ex)) { report.Text = "Пилот недоступен. Основной режим C# не изменён."; }
-            finally { button.IsEnabled = true; }
+            finally { watch.Stop(); Closed -= closing; button.IsEnabled = true; }
         };
     }
 }

@@ -7,6 +7,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::slice;
 
+mod cursor;
+
 const ABI: u32 = 0x0001_0000;
 const OK: i32 = 0;
 const INVALID: i32 = 1;

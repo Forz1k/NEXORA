@@ -5,6 +5,7 @@ separate test account/VM with explicit approval. Unsupported backend is BLOCKED,
 import argparse, contextlib, http.server, json, os, pathlib, re, secrets, shutil, socket, subprocess, sys
 import tempfile, threading, time, urllib.parse, uuid
 from http import HTTPStatus
+from browser_cache_evidence import inspect_closed_cache
 
 ap=argparse.ArgumentParser()
 ap.add_argument('--browser',choices=['Chrome','Edge'],default='Chrome')
@@ -101,6 +102,10 @@ try:
         visit('first');before=http_count;visit('warm')
         if http_count!=before or before!=1:finish('BLOCKED','browser did not serve the second visit from its HTTP cache')
         root=profile/'Default'/'Cache'/'Cache_Data'
+        result['backendEvidence']=inspect_closed_cache(root)
+        layout=result['backendEvidence']['layout']
+        if layout in ('chromium-blockfile-signature','mixed-signals'):
+            finish('BLOCKED','observed blockfile header signatures; standalone-entry cleanup has not been approved for this backend')
         if not root.is_dir():finish('BLOCKED','expected Simple cache directory absent')
         eligible=0
         # Only age exact standalone entries containing our own bounded origin/key tag, rather than broadening the production age rule.

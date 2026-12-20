@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build a portable V3 QA package with pinned V2 redistributables and fresh V3 binaries."""
+"""Build portable V3, V4, or V5 QA using pinned redistributables and exact-source binaries."""
 
 from argparse import ArgumentParser
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import re
 import stat
@@ -19,6 +20,12 @@ ASSEMBLIES = {RUNNER + suffix for suffix in (".dll", ".deps.json", ".runtimeconf
 SCRIPTS = {"Start-Video-QA.cmd", "Run-Video-QA.ps1"}
 PILOT_MANAGED = {"Nexora.NativePilotBench" + suffix for suffix in (".dll", ".deps.json", ".runtimeconfig.json")}
 PILOT_BIN = "nexora-bench.exe"
+CHILD_HELPER = "Invoke-NexoraQaChild.ps1"
+V5_SCRIPTS = ("Run-NexoraQaSuite.ps1", "Test-NexoraQaHost.ps1")
+SMOKE_FILES = (
+    "Nexora.dll", "Nexora.Core.dll", "Nexora.deps.json", "Nexora.runtimeconfig.json",
+    "native-pilot/nexora_native_ffi.dll",
+)
 
 
 def sha(data):
@@ -70,6 +77,53 @@ def load_base(archive):
     return payload
 
 
+def require_windows_x64(data, detail):
+    off = int.from_bytes(data[60:64], "little")
+    if data[:2] != b"MZ" or not 64 <= off <= len(data) - 6 or data[off:off+6] != b"PE\0\0\x64\x86":
+        raise ValueError(f"{detail} requires a Windows x64 binary.")
+
+
+def add_v5(payload, src, args):
+    for name in V5_SCRIPTS:
+        payload[name] = (src / name).read_bytes()
+    payload[CHILD_HELPER] = (src.parent / "native-pilot-bench" / CHILD_HELPER).read_bytes()
+    if not (args.native_host or args.native_smoke_studio):
+        return
+    proof = json.loads(args.native_smoke_proof.read_text(encoding="utf-8-sig"))
+    if (proof.get("compiledCommit"), proof.get("target"), proof.get("test"), proof.get("ownerHardware")) != (
+        args.commit, "x86_64-pc-windows-msvc", "success", False
+    ):
+        raise ValueError("V5 smoke binaries require successful exact-source hosted Windows proof.")
+    if args.native_host:
+        host = args.native_host.read_bytes()
+        require_windows_x64(host, "Native Host")
+        if proof.get("hostSha256") != sha(host) or proof.get("benchCRT") != "static":
+            raise ValueError("Native Host is not the verified portable build.")
+        payload["nexora-host.exe"] = host
+    if args.native_smoke_studio:
+        for name in SMOKE_FILES:
+            data = (args.native_smoke_studio / name).read_bytes()
+            if not data:
+                raise ValueError(f"Missing WPF smoke file: {name}")
+            payload["native-smoke/" + name] = data
+        app = payload["native-smoke/Nexora.dll"]
+        core = payload["native-smoke/Nexora.Core.dll"]
+        ffi = payload["native-smoke/native-pilot/nexora_native_ffi.dll"]
+        if args.commit.encode("ascii") not in app or args.commit.encode("ascii") not in core:
+            raise ValueError("The WPF smoke assemblies do not carry the declared source identity.")
+        require_windows_x64(ffi, "Native scanner FFI")
+        if proof.get("studioSha256") != sha(app) or proof.get("nativeSha256") != sha(ffi):
+            raise ValueError("The WPF/FFI binary does not match hosted proof.")
+        if sha(core) != sha(payload["Nexora.Core.dll"]):
+            raise ValueError("The WPF smoke and portable Runner do not share the exact C# Core.")
+    # Only product evidence is needed in the package, not arbitrary job logs or files.
+    retained = ("compiledCommit", "target", "test", "ownerHardware", "benchCRT",
+                "hostSha256", "studioSha256", "nativeSha256", "testedCommit")
+    payload["NATIVE_SMOKE_PROOF.json"] = (json.dumps(
+        {name: proof[name] for name in retained if name in proof}, indent=2, sort_keys=True
+    ) + "\n").encode("utf-8")
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--v2", type=Path, required=True, help="Verified V2 package, not its unpacked directory")
@@ -80,7 +134,14 @@ def main():
     parser.add_argument("--native-pilot-managed", type=Path, help="Fresh managed native-pilot build directory")
     parser.add_argument("--native-pilot-rust", type=Path, help="Fresh x64 Windows release nexora-bench.exe")
     parser.add_argument("--native-pilot-corpus", type=Path, help="Exact source diagnostic parity TSV")
+    parser.add_argument("--runner-v5", action="store_true", help="Include the V5 safe suite without changing existing scenarios")
+    parser.add_argument("--native-host", type=Path, help="Verified statically linked Windows Host")
+    parser.add_argument("--native-smoke-studio", type=Path, help="Verified Windows WPF native QA publish directory")
+    parser.add_argument("--native-smoke-proof", type=Path, help="Successful exact-source CI proof for supplied smoke binaries")
     args = parser.parse_args()
+    optional = bool(args.native_host or args.native_smoke_studio)
+    if optional != bool(args.native_smoke_proof) or (optional and not args.runner_v5):
+        parser.error("Provide --runner-v5 and matching --native-smoke-proof for optional smoke binaries.")
     pilot = (args.native_pilot_managed, args.native_pilot_rust, args.native_pilot_corpus)
     if any(pilot) and not all(pilot):
         parser.error("Provide all three native-pilot paths, or none for V3.")
@@ -105,9 +166,7 @@ def main():
             raise ValueError("Native pilot and runner use a different Nexora.Core.dll.")
         payload[PILOT_BIN] = args.native_pilot_rust.read_bytes()
         data = payload[PILOT_BIN]
-        pe_offset = int.from_bytes(data[60:64], "little")
-        if data[:2] != b"MZ" or not 64 <= pe_offset <= len(data) - 6 or data[pe_offset:pe_offset+6] != b"PE\0\0\x64\x86":
-            raise ValueError("Native pilot requires a Windows x64 executable.")
+        require_windows_x64(data, "Native comparison runner")
         for name in ("Nexora.NativePilotBench.dll", PILOT_BIN):
             if args.commit.encode("ascii") not in payload[name]:
                 raise ValueError(f"{name} must be built with the declared source commit.")
@@ -120,6 +179,9 @@ def main():
             raise ValueError("Native pilot corpus must exactly match the source fixture.")
         payload["Run-Native-Pilot.ps1"] = (src.parent / "native-pilot-bench" / "Run-Native-Pilot.ps1").read_bytes()
         payload["NATIVE_PILOT_README.md"] = (src.parent / "native-pilot-bench" / "README.md").read_bytes()
+        payload[CHILD_HELPER] = (src.parent / "native-pilot-bench" / CHILD_HELPER).read_bytes()
+    if args.runner_v5:
+        add_v5(payload, src, args)
     payload["BUILD_SOURCE.txt"] = (args.commit + "\n").encode("ascii")
     payload["BUILD_TREE.txt"] = (args.tree + "\n").encode("ascii")
     readme = (src / "README.md").read_text(encoding="utf-8-sig")

@@ -2,12 +2,19 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
+mod asset_format;
+#[cfg(any(windows, test))]
+mod directory_record;
 mod format;
 #[cfg(windows)]
 mod windows;
 
+pub use asset_format::{
+    WallpaperPngInfo, inspect_wallpaper_png, validate_application_minidump,
+    validate_completed_msi_log,
+};
 pub use format::{Format, validate_format};
-use std::path::Path;
+use std::{path::Path, sync::atomic::AtomicBool};
 
 pub const MAX_ENTRIES: u32 = 4096;
 
@@ -31,7 +38,7 @@ pub struct ScanSummary {
     pub skipped: u32,
     /// Sum of observed logical file lengths, never attributable freed bytes.
     pub logical_bytes: u64,
-    /// The budget was reached; there may be additional files.
+    /// An additional entry exists beyond the immediate-entry budget.
     pub truncated: bool,
 }
 
@@ -60,6 +67,106 @@ pub fn scan_files(root: &Path, options: ScanOptions) -> Result<ScanSummary, Scan
     }
 }
 
+/// At most one bounded Win32 directory buffer is retained per depth level.
+pub const MAX_SCAN_DEPTH: u32 = 32;
+pub const MAX_SCAN_TOTAL: u64 = 2_000_000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScanCursorOptions {
+    /// Maximum total entries including directories and skipped entries (distinct from a batch).
+    pub max_entries: u64,
+    /// Relative directories to descend into. Zero limits the scan to the selected root.
+    pub max_depth: u32,
+}
+
+impl Default for ScanCursorOptions {
+    fn default() -> Self {
+        Self {
+            max_entries: MAX_SCAN_TOTAL,
+            max_depth: 8,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ScanProgress {
+    /// Namespace entries examined, excluding the root and dot entries.
+    pub visited: u64,
+    /// Single-link, ordinary files whose observed identity and metadata rechecked successfully.
+    pub eligible_files: u64,
+    /// Logical lengths, not space released or a deletion plan.
+    pub logical_bytes: u64,
+    pub skipped_by_policy: u64,
+    /// An enumerated entry disappeared, changed identity, or could not be checked.
+    pub inaccessible: u64,
+    /// Directory streams successfully opened, including the root.
+    pub directories_visited: u64,
+    /// Read or parse failures during directory enumeration, separate from entry outcomes.
+    pub enumeration_errors: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScanState {
+    More,
+    Complete,
+    LimitReached,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScanBatch {
+    pub stats: ScanProgress,
+    pub state: ScanState,
+}
+
+/// A single in-process, resumable read-only scanner. Moving to a different worker is allowed;
+/// simultaneous calls require external synchronization. Results are cumulative observations, not
+/// an atomic filesystem snapshot or an authorization to delete.
+pub struct ScanCursor {
+    #[cfg(windows)]
+    inner: windows::Cursor,
+}
+
+impl ScanCursor {
+    pub fn open(root: &Path, options: ScanCursorOptions) -> Result<Self, ScanError> {
+        if !(1..=MAX_SCAN_TOTAL).contains(&options.max_entries)
+            || options.max_depth > MAX_SCAN_DEPTH
+        {
+            return Err(ScanError::InvalidOptions);
+        }
+        #[cfg(windows)]
+        {
+            windows::Cursor::open(root, options).map(|inner| Self { inner })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = root;
+            Err(ScanError::Unsupported)
+        }
+    }
+
+    /// Examine up to this many more entries. Cancellation is cooperative, not an interruption
+    /// of an active Win32 I/O call. A terminal state drops active directory handles immediately.
+    pub fn next_batch(
+        &mut self,
+        max_entries: u32,
+        cancelled: &AtomicBool,
+    ) -> Result<ScanBatch, ScanError> {
+        if !(1..=MAX_ENTRIES).contains(&max_entries) {
+            return Err(ScanError::InvalidOptions);
+        }
+        #[cfg(windows)]
+        {
+            self.inner.next_batch(max_entries, cancelled)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = cancelled;
+            Err(ScanError::Unsupported)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +180,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn cursor_validates_global_options_without_opening_a_path() {
+        for options in [
+            ScanCursorOptions {
+                max_entries: 0,
+                max_depth: 0,
+            },
+            ScanCursorOptions {
+                max_entries: MAX_SCAN_TOTAL + 1,
+                max_depth: 0,
+            },
+            ScanCursorOptions {
+                max_entries: 1,
+                max_depth: MAX_SCAN_DEPTH + 1,
+            },
+        ] {
+            assert!(matches!(
+                ScanCursor::open(Path::new("not-opened"), options),
+                Err(ScanError::InvalidOptions)
+            ));
+        }
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn never_approximates_windows_safety_on_other_platforms() {
@@ -80,5 +210,9 @@ mod tests {
             scan_files(Path::new("/"), ScanOptions::default()),
             Err(ScanError::Unsupported)
         );
+        assert!(matches!(
+            ScanCursor::open(Path::new("/"), ScanCursorOptions::default()),
+            Err(ScanError::Unsupported)
+        ));
     }
 }

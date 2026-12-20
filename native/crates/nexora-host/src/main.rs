@@ -89,7 +89,7 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
         let length = match req.command {
             1 => 0, // identity/version acknowledged by the reply header
             2 => {
-                let snapshot = nexora_telemetry::sample();
+                let snapshot = nexora_telemetry::sample_shared();
                 let mut valid = 0u64;
                 if let Some(v) = snapshot.process.working_set_bytes {
                     valid |= 1;
