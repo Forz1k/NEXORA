@@ -14,10 +14,21 @@ pub fn validate_format(format: Format, name: &str, data: &[u8]) -> bool {
     if !(MIN_REPORT..=MAX_REPORT).contains(&data.len()) {
         return false;
     }
+    validate_samples(
+        format,
+        name,
+        &data[..data.len().min(4096)],
+        &data[data.len().saturating_sub(96)..],
+    )
+}
+
+// Shared by the whole-buffer predicate and the exact-handle bounded scanner.
+// The caller supplies only the header and footer after validating total length.
+pub(crate) fn validate_samples(format: Format, name: &str, head: &[u8], tail: &[u8]) -> bool {
     let Some(pid) = report_pid(format, name) else {
         return false;
     };
-    let decoded = String::from_utf8_lossy(&data[..data.len().min(4096)]);
+    let decoded = String::from_utf8_lossy(head);
     let head = decoded.trim_start_matches('\u{feff}');
     // V9 normalizes CRLF only in its bounded header view, not in the footer.
     let normalized;
@@ -27,7 +38,7 @@ pub fn validate_format(format: Format, name: &str, data: &[u8]) -> bool {
     } else {
         head
     };
-    let tail = String::from_utf8_lossy(&data[data.len().saturating_sub(96)..]);
+    let tail = String::from_utf8_lossy(tail);
     let tail = tail.trim_end_matches(['\r', '\n']);
 
     match format {
@@ -64,7 +75,7 @@ fn starts_parts(mut input: &str, parts: &[&str]) -> bool {
     true
 }
 
-fn report_pid(format: Format, name: &str) -> Option<&str> {
+pub(crate) fn report_pid(format: Format, name: &str) -> Option<&str> {
     let pid = match format {
         Format::MsbuildFailure => {
             let base = name
@@ -105,6 +116,23 @@ mod tests {
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&fields[4][i..i + 2], 16).unwrap())
                 .collect::<Vec<_>>();
+            let rule = match format {
+                Format::MsbuildFailure => crate::PlanRule::Msbuild,
+                Format::HotspotFatal => crate::PlanRule::Hotspot,
+            };
+            let name = fields[3].encode_utf16().collect::<Vec<_>>();
+            assert_eq!(
+                crate::asset_format::check_plan_payload(
+                    rule,
+                    &name,
+                    bytes.len() as u64,
+                    std::io::Cursor::new(&bytes)
+                )
+                .unwrap(),
+                fields[2] == "1",
+                "streamed {}",
+                fields[0]
+            );
             assert_eq!(
                 validate_format(format, fields[3], &bytes),
                 fields[2] == "1",

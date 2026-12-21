@@ -175,6 +175,21 @@ public static class NexoraV14OwnedWindow {
                 }
             }
         }
+        if ($Kind -eq 'tauri') {
+            # Same executable, second launch. Diagnose the two independent paths;
+            # never promote WebView pixels to screen/physical evidence.
+            $record.ownedPreview = $null
+            try {
+                $record.ownedPreview = & (Join-Path $PSScriptRoot 'Test-NexoraOwnedWebviewPreviewV17.ps1') `
+                    -Executable $Executable -ExpectedSha256 $record.executableSha256 -OutputPng (Join-Path $LogDirectory 'gui-v17-tauri-owned.png')
+                $record.pixelDiagnosis = if ($record.screenshot -eq 'OWNED_WINDOW_CROP') {
+                    'VIEWPORT_AND_SCREEN_CROP_AVAILABLE'
+                } else { 'VIEWPORT_AVAILABLE_SCREEN_CROP_UNVERIFIED' }
+            } catch {
+                $record.pixelDiagnosis = 'OWNED_PREVIEW_BLOCKED'
+                $record.ownedPreviewReason = $_.Exception.Message
+            }
+        }
         $transfer = Join-Path $LogDirectory ("gui-candidate-binaries/" + $Kind)
         New-Item -ItemType Directory -Force -Path $transfer | Out-Null
         $candidateFiles = if ($Kind -eq 'wpf') {

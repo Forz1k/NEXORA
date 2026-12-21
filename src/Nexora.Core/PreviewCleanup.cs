@@ -180,6 +180,8 @@ public sealed class PreviewCleanup
 
     internal static bool IsNormalizedLeaf(Kind kind,string name) => kind switch {
         Kind.Video => ValidName(name),
+        Kind.MsbuildFailure => CareFormatsV9.DiagnosticPid(name,true) != null,
+        Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false) != null,
         Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
         Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
         _ => false
@@ -211,7 +213,7 @@ public sealed class PreviewCleanup
     internal PreviewScanReport ObservePlanPages(long cutoff, CancellationToken token,
         Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null)
     {
-        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump) || cutoff <= 0)
+        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal) || cutoff <= 0)
             throw new InvalidOperationException("Unsupported normalized rule.");
         var audit = new PreviewAudit(cutoff);
         var page = new List<PreviewPlanFact>(64);
@@ -409,10 +411,16 @@ public sealed class PreviewCleanup
 
     private static bool MatchesPath(SafeFileHandle h, string path)
     {
-        var actual = new StringBuilder(32768);
-        uint length = GetFinalPathNameByHandleW(h, actual, (uint)actual.Capacity, 0);
-        return length > 0 && length < actual.Capacity &&
-            string.Equals(actual.ToString(), NativePath(path), StringComparison.OrdinalIgnoreCase);
+        // Exact equality requires the same UTF-16 length. Windows returns a required
+        // size including NUL when the buffer is too short; that cannot be a match.
+        // Never allocate 32K characters per leaf on ordinary short paths.
+        string expected = NativePath(path);
+        if (expected.Length >= 32768) return false;
+        int capacity = expected.Length + 1;
+        var actual = new StringBuilder(capacity);
+        uint length = GetFinalPathNameByHandleW(h, actual, (uint)capacity, 0);
+        return length == expected.Length && length > 0 &&
+            string.Equals(actual.ToString(), expected, StringComparison.OrdinalIgnoreCase);
     }
 
     private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory, PreviewAudit? audit = null)

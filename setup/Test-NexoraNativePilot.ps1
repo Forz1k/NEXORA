@@ -144,6 +144,15 @@ if ($cleanV16.status -cne 'EXITED' -or $cleanV16.exitCode -ne 0 -or $cleanV16.st
     throw 'The V16 owned executor proof did not complete.'
 }
 
+$cleanV17 = Invoke-NexoraQaChild -File $portableCleanup -Arguments @('windows::fixture_executor::v17_tests::','--test-threads=1') -TimeoutMilliseconds 20000
+$cleanV17.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-cleanup-owned-v17.log') -Encoding utf8
+$cleanV17.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-cleanup-owned-v17.stderr.txt') -Encoding utf8
+if ($cleanV17.status -cne 'EXITED' -or $cleanV17.exitCode -ne 0 -or $cleanV17.stderr.Trim() -or
+    $cleanV17.stdout -cnotmatch 'test result: ok\. 1 passed; 0 failed' -or
+    $cleanV17.stdout -cnotmatch 'cancelled_batch_does_not_resume_if_signal_was_transient \.\.\. ok') {
+    throw 'The packaged V17 cancellation receipt is missing.'
+}
+
 . (Join-Path $PSScriptRoot 'interactive-video-qa-v2/Test-NexoraQaHost.ps1')
 $hostRead = Invoke-NexoraQaHost -File $portableHost
 if ($hostRead.workingSetBytes -le 0 -or $hostRead.privateBytes -le 0) {
@@ -242,6 +251,18 @@ if ($named.status -ne 'EXITED' -or $named.exitCode -ne 0 -or $named.stderr.Trim(
     $named.stdout.Trim() -cne 'NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown.') {
     throw "Named Runtime V13 smoke failed: $($named.status), exit $($named.exitCode)."
 }
+# Disposable packaged Host, separate generation proof; never target the user's session Runtime.
+$crash17 = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v17-owned-host-crash') -TimeoutMilliseconds 45000 -CaptureProcessIdentity
+$crash17.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-game-host-v17-recovery.json') -Encoding utf8
+$crash17.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-game-host-v17-recovery.stderr.txt') -Encoding utf8
+if ($crash17.status -cne 'EXITED' -or $crash17.exitCode -ne 0 -or $crash17.stderr.Trim()) { throw 'Owned V17 Host crash/replacement did not finish.' }
+$c17 = $crash17.stdout | ConvertFrom-Json
+if ($c17.schema -cne 'nexora.owned-host-recovery.v17' -or $c17.status -cne 'PASS' -or $c17.studioPid -ne $crash17.processId -or
+    $c17.firstHost -le 0 -or $c17.replacementHost -le 0 -or $c17.firstHost -eq $c17.studioPid -or $c17.replacementHost -eq $c17.studioPid -or
+    $c17.firstBorn -notmatch '^[1-9][0-9]+$' -or $c17.replacementBorn -notmatch '^[1-9][0-9]+$' -or
+    ($c17.firstHost -eq $c17.replacementHost -and $c17.firstBorn -eq $c17.replacementBorn) -or $c17.abruptExit -eq 0 -or
+    $c17.oldGenerationRejected -isnot [bool] -or !$c17.oldGenerationRejected -or $c17.ownedPriorityRestoredOnHostExit -isnot [bool] -or !$c17.ownedPriorityRestoredOnHostExit -or $c17.telemetryRestored -isnot [bool] -or !$c17.telemetryRestored -or $c17.replacementExit -ne 0 -or
+    $c17.physicalAcceptance -ne $false -or $c17.ownedEcoQoS -cnotin @('verified','unsupported_os','existing_policy_preserved','query_unavailable','set_denied')) { throw 'Incorrect V17 crash or QoS receipt.' }
 $wpfLifecycleArgs = @{
     DotNet=(Get-Command dotnet).Source; Application=(Join-Path $pilot 'Nexora.dll')
     ExpectedStudioSha256=(Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -258,7 +279,30 @@ $headlessArgs = @{
     ContractSmoke=$true
 }
 if ($LASTEXITCODE -ne 0 -or $headlessArgs.SourceTree -cnotmatch '^[a-f0-9]{40}$') { throw 'Verified V14 source tree unavailable.' }
-& (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraRuntimeV14Soak.ps1') @headlessArgs
+# Regression from the fixed V15 physical baseline: capture real exit codes
+# under Windows PowerShell 5.1, the owner's launcher environment.
+$headlessCommand=@('-NoLogo','-NoProfile','-NonInteractive','-File',
+    (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraRuntimeV14Soak.ps1'),
+    '-DotNet',$headlessArgs.DotNet,'-Application',$headlessArgs.Application,
+    '-ExpectedStudioSha256',$headlessArgs.ExpectedStudioSha256,'-ExpectedHostSha256',$headlessArgs.ExpectedHostSha256,
+    '-SourceCommit',$headlessArgs.SourceCommit,'-SourceTree',$headlessArgs.SourceTree,'-Output',$headlessArgs.Output,'-ContractSmoke')
+Run $inboxPowerShell $headlessCommand
+# Negative regression: a rejected start's valid receipt is only a cleanup seed.
+# An independent verdict must keep FAILED with zero samples and see the held Host exit.
+$rejectOutput=Join-Path $LogDirectory 'native-runtime-v17-rejected-start.jsonl'
+$rejectCommand=@($headlessCommand | ForEach-Object { if ($_ -ceq $headlessArgs.Output) { $rejectOutput } else { $_ } }) + @('-QaRejectOwnedStartReceipt')
+$rejectChild=Invoke-NexoraQaChild -File $inboxPowerShell -Arguments $rejectCommand -TimeoutMilliseconds 85000 -MaximumCharacters 16384
+if ($rejectChild.status -cne 'EXITED' -or $rejectChild.exitCode -ne 1 -or
+    $rejectChild.stderr -notmatch 'deliberately\s+rejected\s+owned\s+start\s+receipt') { throw 'Missing deliberate external failure on the real fixture.' }
+$rejectRows=@(Get-Content -LiteralPath $rejectOutput -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
+$rejectCleanup=@($rejectRows | Where-Object event -CEQ 'failure_cleanup')
+if ($rejectRows.Count -ne 3 -or $rejectRows[0].event -cne 'metadata' -or
+    $rejectCleanup.Count -ne 1 -or $rejectCleanup[0].owned_host_stopped -ne $true -or
+    $rejectCleanup[0].evidence.probe.host_exit_verified -ne $true -or $rejectCleanup[0].evidence.probe.phase -cne 'stop' -or
+    $rejectRows[-1].event -cne 'outcome' -or $rejectRows[-1].status -cne 'FAILED' -or
+    $rejectRows[-1].sample_count -ne 0 -or $rejectRows[-1].owned_host_stopped -ne $true) {
+    throw 'Rejected start did not retain FAILED while cleaning up the test-owned Host.'
+}
 $headlessProof = & (Join-Path $PSScriptRoot 'native-pilot-bench/Read-NexoraRuntimeV14Transcript.ps1') -InputPath $headlessArgs.Output -ExpectedSourceCommit $PackageCommit -ExpectedSourceTree $headlessArgs.SourceTree -ExpectShortContract
 if ($headlessProof.status -cne 'PASS' -or $headlessProof.hour_completed) { throw 'Independent V14 short transcript verification failed.' }
 $headlessProof | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-short-verified.json') -Encoding utf8
@@ -276,6 +320,21 @@ $activeProof.tree = $headlessArgs.SourceTree
 $activeProof.hostSha256 = $hostHash
 $activeProof.studioSha256 = $wpfLifecycleArgs.ExpectedStudioSha256
 $activeProof | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v16-active-verdict.json') -Encoding utf8
+# V17 short entry only. The physical or hour modes never run by implication.
+$v17 = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v17-active-runtime') -TimeoutMilliseconds 110000 -CaptureProcessIdentity
+$v17path = Join-Path $LogDirectory 'native-runtime-v17-active.jsonl'
+$v17.stdout | Set-Content -LiteralPath $v17path -Encoding utf8 -NoNewline
+$v17.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v17-active.stderr.txt') -Encoding utf8
+if ($v17.status -cne 'EXITED' -or $v17.exitCode -ne 0 -or $v17.stderr.Trim()) { throw 'V17 active Runtime did not exit cleanly.' }
+$v17proof = & (Join-Path $PSScriptRoot 'native-pilot-bench/Read-NexoraRuntimeV17Active.ps1') -InputPath $v17path -ExpectedStudioPid $v17.processId -ExitCode $v17.exitCode
+$v17reject=& (Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraRuntimeV17TranscriptNegatives.ps1') -InputPath $v17path -ExpectedStudioPid $v17.processId
+if ($v17reject.status -cne 'PASS' -or $v17reject.cases -ne 10) { throw 'V17 invalid traces not rejected.' }
+$v17proof.checkerNegativeCases=$v17reject.cases
+$v17proof.sourceCommit=$PackageCommit
+$v17proof.tree=$headlessArgs.SourceTree
+$v17proof.hostSha256=$hostHash
+$v17proof.studioSha256=$wpfLifecycleArgs.ExpectedStudioSha256
+$v17proof | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v17-active-verdict.json') -Encoding utf8
 # Only an actual hosted interactive shell can accept a real Shell_NotifyIcon fixture.
 # The portably packaged headless lifecycle has its own independent proof above.
 $tray = [ordered]@{status='NOT_RUN'; reason='No Explorer in the hosted test session'; source=$PackageCommit; scope='created shell icon and exact owned shutdown, not menu/reopen'}

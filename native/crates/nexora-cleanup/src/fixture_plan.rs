@@ -70,6 +70,14 @@ pub(crate) fn apply<A: OwnedScope>(
         logical_bytes_removed: 0,
     };
     let mut scope_lost = false;
+    // Once observed, cancellation cannot be withdrawn for this one-use approval.
+    let mut stop = false;
+    let mut cancelled = || {
+        if !stop {
+            stop = cancelled();
+        }
+        stop
+    };
     for (slot, approval) in plan.items.into_iter().enumerate() {
         let Some((approved, size)) = approval else {
             continue;
@@ -196,6 +204,21 @@ mod tests {
             r.decisions,
             [Decision::Changed, Decision::CancelledBeforeMutation]
         );
+        assert!(a.calls.is_empty());
+    }
+
+    #[test]
+    fn cancellation_cannot_be_withdrawn_for_this_approval() {
+        let mut a = Mock::default();
+        let p = approve(&a, &[0, 1]).unwrap();
+        let mut count = 0;
+        let r = apply(&mut a, p, || {
+            count += 1;
+            count == 2
+        })
+        .unwrap();
+        assert_eq!(r.decisions, [Decision::CancelledBeforeMutation; 2]);
+        assert_eq!(r.logical_bytes_removed, 0);
         assert!(a.calls.is_empty());
     }
 }

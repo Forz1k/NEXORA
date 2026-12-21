@@ -21,8 +21,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Length > 0 && e.Args[0] == "--qa-v17-gpu-snapshot")
+        { Stop(e.Args.Length == 1 ? ProcessLoad.WriteGpuSnapshot() : 2); return; }
         if (e.Args is ["--qa-native-v10"]) { Stop(NativePilot.RunHostedFixture()); return; }
         if (e.Args is ["--qa-native-v11-portable"]) { Stop(NativePilot.RunPortableFixture()); return; }
+        if (e.Args.FirstOrDefault() is "--qa-isolated-plan-v17" or "--qa-isolated-plan-worker-v17")
+        { Stop(NativePilot.RunIsolatedPlanV17(e.Args)); return; }
         if (e.Args is ["--qa-native-v13-runtime"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.Qa);
@@ -36,6 +40,13 @@ public partial class App : Application
         if (e.Args.FirstOrDefault() == "--qa-native-v14-runtime-phase")
         {
             _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaV14HeadlessPhase(e.Args));
+            return;
+        }
+        if (e.Args.FirstOrDefault() is "--qa-native-v17-active-runtime" or "--qa-native-v17-active-runtime-hour")
+        {
+            bool hour = e.Args is ["--qa-native-v17-active-runtime-hour", "--confirm-active-hour"];
+            if (!hour && e.Args is not ["--qa-native-v17-active-runtime"]) { Stop(2); return; }
+            _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaV17ActiveRuntime(hour));
             return;
         }
         if (e.Args is ["--qa-native-v16-active-runtime"])
@@ -53,6 +64,7 @@ public partial class App : Application
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV14NativeTray);
             return;
         }
+        if (e.Args is ["--qa-native-v17-owned-host-crash"]) { _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV17HostCrash); return; }
         if (e.Args is ["--qa-game-signatures"]) { Stop(ProcessLease.CheckInstalledSigners()); return; }
         if (e.Args is ["--priority-guard"]) { Stop(ProcessLease.Guard()); return; }
         if (e.Args is ["--qa-priority-owned"]) { Stop(ProcessLease.CheckOwnedPriorityLifecycle()); return; }

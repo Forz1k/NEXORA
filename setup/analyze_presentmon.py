@@ -19,7 +19,7 @@ MAX_ROWS = 150_000
 MAX_MANIFEST_BYTES = 64 * 1024
 MIN_SAMPLES = 300
 REQUIRED = ("application", "processid", "swapchainaddress", "timeinseconds", "msbetweenpresents")
-METRICS = ("mean_fps", "low_1pct_fps", "low_0_1pct_fps", "p95_frame_ms", "p99_frame_ms")
+METRICS = ("mean_fps", "low_1pct_fps", "low_0_1pct_fps", "p50_frame_ms", "p95_frame_ms", "p99_frame_ms")
 
 
 class InvalidBenchmark(ValueError):
@@ -74,6 +74,9 @@ def calculate(samples):
         "mean_fps": 1000 / statistics.fmean(ordered),
         "low_1pct_fps": 1000 / statistics.fmean(ordered[-math.ceil(n / 100):]),
         "low_0_1pct_fps": 1000 / statistics.fmean(ordered[-math.ceil(n / 1000):]),
+        "long_intervals_over_50ms": sum(x > 50 for x in ordered),
+        "long_intervals_over_100ms": sum(x > 100 for x in ordered),
+        "p50_frame_ms": percent_at(ordered, 0.50),
         "p95_frame_ms": percent_at(ordered, 0.95),
         "p99_frame_ms": percent_at(ordered, 0.99),
     }
@@ -86,6 +89,8 @@ def analyze(raw, application, pid, swap_chain, start_s, duration_s):
     require(len(header) == len(set(header)) and len(header) <= 128 and
             all(name in header for name in REQUIRED), "expected a PresentMon v1 seconds CSV header")
     app_col, pid_col, chain_col, time_col, frame_col = [header.index(name) for name in REQUIRED]
+    dropped_col = header.index("dropped") if "dropped" in header else None
+    drops = 0 if dropped_col is not None else None
     previous = None
     samples = []
     first_interval_start = last_interval_end = None
@@ -105,6 +110,10 @@ def analyze(raw, application, pid, swap_chain, start_s, duration_s):
             require(abs(measured_ms - interval_ms) <= 0.25, "missing or inconsistent target present interval")
             if previous >= start_s and stamp <= end_s:
                 samples.append(interval_ms)
+                if dropped_col is not None:
+                    flag = row[dropped_col].strip().casefold()
+                    require(flag in ("0", "1", "true", "false"), "unsupported Dropped field")
+                    drops += int(flag in ("1", "true"))
                 if first_interval_start is None:
                     first_interval_start = previous
                 last_interval_end = stamp
@@ -113,7 +122,7 @@ def analyze(raw, application, pid, swap_chain, start_s, duration_s):
     require(len(samples) >= MIN_SAMPLES, f"capture requires at least {MIN_SAMPLES} complete intervals")
     covered = last_interval_end - first_interval_start
     require(covered >= 0.98 * duration_s, "capture does not cover 98% of the requested window")
-    return {"samples": len(samples), "sampled_seconds": covered, **calculate(samples)}
+    return {"samples": len(samples), "sampled_seconds": covered, "presentmon_reported_dropped": drops, **calculate(samples)}
 
 
 def checked_path(directory, raw):

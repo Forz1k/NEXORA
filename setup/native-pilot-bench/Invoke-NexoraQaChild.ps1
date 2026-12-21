@@ -35,7 +35,8 @@ function Invoke-NexoraQaChild {
         [AllowEmptyCollection()][byte[]]$BinaryInput = @(),
         [switch]$BinaryOutput,
         [switch]$KeepStdinOpen,
-        [switch]$CaptureProcessIdentity
+        [switch]$CaptureProcessIdentity,
+        [string]$OwnedFixtureDirectory
     )
     if (![IO.Path]::IsPathRooted($File) -or ![IO.File]::Exists($File)) {
         throw 'A local, fully-qualified QA executable is required.'
@@ -44,6 +45,20 @@ function Invoke-NexoraQaChild {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $File
     $start.Arguments = ($Arguments | ForEach-Object { ConvertTo-NexoraQaArgument $_ }) -join ' '
+    if ($PSBoundParameters.ContainsKey('OwnedFixtureDirectory')) {
+        # Only a caller-created, empty, local fixture directory may use this narrow lab mode.
+        # Do not mutate the launching process environment or working directory.
+        $fixture = Get-Item -LiteralPath $OwnedFixtureDirectory -Force
+        if (!$fixture.PSIsContainer -or ($fixture.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            @(Get-ChildItem -LiteralPath $fixture.FullName -Force).Count) { throw 'Fixture directory is not empty and ordinary.' }
+        $start.WorkingDirectory = $fixture.FullName
+        $start.EnvironmentVariables.Clear()
+        $start.EnvironmentVariables['SystemRoot'] = [Environment]::GetFolderPath('Windows')
+        $start.EnvironmentVariables['WINDIR'] = $start.EnvironmentVariables['SystemRoot']
+        $start.EnvironmentVariables['PATH'] = [Environment]::SystemDirectory
+        $start.EnvironmentVariables['TEMP'] = $fixture.FullName
+        $start.EnvironmentVariables['TMP'] = $fixture.FullName
+    }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true

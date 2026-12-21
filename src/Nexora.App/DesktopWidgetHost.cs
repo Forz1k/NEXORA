@@ -30,7 +30,7 @@ internal sealed class DesktopWidgetHost : IDisposable
     private readonly Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?> readBounds;
     private readonly DesktopWidgetGeometryCadence geometry = new();
     private readonly Func<long> monotonicMilliseconds;
-    private readonly bool needsClock, needsCpu, needsMemory;
+    private readonly bool needsClock, needsCpu, needsMemory, needsUptime, hasLiveMetrics;
     private readonly uint parentThread, parentProcess;
     private bool disposed;
 
@@ -51,6 +51,8 @@ internal sealed class DesktopWidgetHost : IDisposable
         needsClock = placements.Any(x => x.Kind is "clock" or "calendar");
         needsCpu = placements.Any(x => x.Kind is "cpu" or "summary");
         needsMemory = placements.Any(x => x.Kind is "ram" or "summary");
+        needsUptime = placements.Any(x => x.Kind == "uptime");
+        hasLiveMetrics = needsCpu || needsMemory || placements.Any(x => x.Kind == "network");
         if (parent == IntPtr.Zero ||
             (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
             observeHost(parent) != HostVisibility.Visible || ReadStamp(parent) is not { } stamp ||
@@ -89,6 +91,7 @@ internal sealed class DesktopWidgetHost : IDisposable
                 if (!SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                     throw new InvalidOperationException("Desktop widget could not be shown.");
             }
+            ScheduleNextTick(visible: true);
             timer.Tick += CheckAndRefresh;
             timer.Start();
         }
@@ -196,6 +199,18 @@ internal sealed class DesktopWidgetHost : IDisposable
             widgets.CheckAndRefresh(null, EventArgs.Empty); // A queued dispatcher tick from the old host.
             if (retirements != 1)
                 throw new InvalidOperationException("A stale tick re-retired the widget host.");
+        }
+        using (var quiet = new DesktopWidgetHost(owner, [new("disk", display, 50, 50)], () => retirements++,
+            _ => HostVisibility.Visible, clock: () => tick))
+        {
+            if (quiet.timer.Interval.TotalMilliseconds != DesktopWidgetTickPolicy.QuietMs)
+                throw new InvalidOperationException("Disk-only widgets used a live-metric timer.");
+            quiet.RequestGeometryRefresh();
+            if (quiet.timer.Interval.TotalMilliseconds != DesktopWidgetTickPolicy.MinBoundaryMs)
+                throw new InvalidOperationException("Display invalidation failed to advance a quiet widget timer.");
+            quiet.CheckAndRefresh(null, EventArgs.Empty);
+            if (quiet.timer.Interval.TotalMilliseconds != DesktopWidgetTickPolicy.QuietMs)
+                throw new InvalidOperationException("Quiet scheduling did not recover after display revalidation.");
         }
         if (handles.Any(IsWindow) || !IsWindow(owner))
             throw new InvalidOperationException("Widget cleanup changed the parent or left live children.");
@@ -387,7 +402,30 @@ internal sealed class DesktopWidgetHost : IDisposable
     }
 
     // Called on the Studio dispatcher by display-change notifications and explicit refresh.
-    internal void RequestGeometryRefresh() => geometry.Invalidate();
+    internal void RequestGeometryRefresh()
+    {
+        if (disposed) return;
+        geometry.Invalidate();
+        // Display notifications are rare. Coalesce them without delaying this
+        // recheck on subsequent notifications or activating any owned window.
+        var soon = TimeSpan.FromMilliseconds(DesktopWidgetTickPolicy.MinBoundaryMs);
+        if (timer.Interval > soon) timer.Interval = soon;
+    }
+
+    private void ScheduleNextTick(bool visible)
+    {
+        var tick = monotonicMilliseconds();
+        int? wallMinuteMs = null;
+        if (visible && needsClock)
+        {
+            var now = DateTime.Now;
+            wallMinuteMs = now.Second * 1000 + now.Millisecond;
+        }
+        var delay = DesktopWidgetTickPolicy.Delay(visible, hasLiveMetrics, wallMinuteMs,
+            needsUptime ? tick : null, geometry.Remaining(tick));
+        var interval = TimeSpan.FromMilliseconds(delay);
+        if (timer.Interval != interval) timer.Interval = interval;
+    }
 
     private void CheckAndRefresh(object? sender, EventArgs e)
     {
@@ -411,6 +449,7 @@ internal sealed class DesktopWidgetHost : IDisposable
                     foreach (var item in labels.Where(x => x.Kind == "network"))
                         DesktopNetworkBadge.Render(item.Value, item.Detail, null, null);
                 }
+                ScheduleNextTick(visible: false);
                 return;
             }
             networkHidden = false;
@@ -422,6 +461,7 @@ internal sealed class DesktopWidgetHost : IDisposable
                 geometry.Record(stamp, monotonicMilliseconds());
             }
             RefreshLabels();
+            ScheduleNextTick(visible: true);
         }
         catch (InvalidOperationException)
         {

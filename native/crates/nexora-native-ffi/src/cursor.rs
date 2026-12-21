@@ -157,6 +157,8 @@ pub unsafe extern "C" fn nexora_rule_plan_open_v2(
         0 => PlanRule::Video,
         2 => PlanRule::Msi,
         3 => PlanRule::Dump,
+        12 => PlanRule::Msbuild,
+        13 => PlanRule::Hotspot,
         _ => return INVALID,
     };
     if cutoff == 0 || cutoff > i64::MAX as u64 {
@@ -208,6 +210,16 @@ unsafe fn open_session(
                 .file_name()
                 .and_then(|leaf| leaf.to_str())
                 .is_some_and(|leaf| leaf.eq_ignore_ascii_case(rule.folder()))
+        {
+            return INVALID;
+        }
+        // The MSBuild experiment supports only the canonical Temp/MSBuildTemp suffix.
+        if preview_cutoff.is_some_and(|(_, rule, _)| rule == PlanRule::Msbuild)
+            && !root
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case("Temp"))
         {
             return INVALID;
         }

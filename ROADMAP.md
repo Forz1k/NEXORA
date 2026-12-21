@@ -1,5 +1,13 @@
 # NEXORA roadmap
 
+## V17 acceptance lane
+
+Keep V15 and V16 physical packages byte-for-byte unchanged. Run hardware evidence against the exact
+candidate; a physical integrity pass does not imply any findings about Runtime, shell integration, FPS
+or cleanup execution. Browser HTTP and shader-cache normalization, external-process EcoQoS, desktop
+Explorer/sleep/DPI behavior and real GPU/framerate attribution remain gated by dedicated evidence.
+Use [separate-process scanner QA](docs/NEXORA_V17_ISOLATED_SCANNER.md) for paired resource measurements.
+
 ## Wallpaper Studio V2
 P0: validate the new gallery and chosen-display playback on physical Windows 10, including focus and shell loss. P1: independent simultaneous display hosts, project selection before import, widget generalization, reversible Gaming Boost and tightly scoped System Care. P2: playlists, isolated Web and performance measurements. P3: native scenes and authoring. P4: Workshop. RGB remains frozen.
 

@@ -235,9 +235,9 @@ public partial class MainWindow
             if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
             if (mode == 3)
             {
-                if (choices.Length != 1 || choices[0] is not (0 or 2 or 3))
+                if (choices.Length != 1 || CareRegistry.NormalizedKind(choices[0]) is not { } normalizedKind)
                 {
-                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI или дампы приложений.";
+                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp).";
                     return;
                 }
                 var progress = new Progress<NativePilot.ScanProgress>();
@@ -249,7 +249,7 @@ public partial class MainWindow
                 try
                 {
                     string profile = store.DirectoryPath;
-                    var previewReport = await Task.Run(() => CompareOwnedPreviewPlans(profile, choices[0], progress, cancel.Token));
+                    var previewReport = await Task.Run(() => CompareOwnedPreviewPlans(profile, normalizedKind, progress, cancel.Token));
                     cancel.Token.ThrowIfCancellationRequested();
                     CareReport.Text = previewReport;
                 }

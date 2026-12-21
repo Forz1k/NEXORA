@@ -69,10 +69,48 @@ internal sealed class ProcessLoad
     private static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out Utilization rates);
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlDeviceGetTemperature(IntPtr device, uint sensor, out uint degreesC);
+    // nvmlClockType_t: graphics domain = 0, memory domain = 2. Current MHz,
+    // not requested/max/boost clocks and not p-state, load or thermal throttling.
+    private enum ClockDomain : int { Graphics = 0, Memory = 2 }
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetClockInfo(IntPtr device, ClockDomain domain, out uint mhz);
+
+    private static uint? ClockMHz(IntPtr device, ClockDomain domain)
+    {
+        try
+        {
+            return nvmlDeviceGetClockInfo(device, domain, out uint value) == 0 ? ValidClockMHz(value) : null;
+        }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    private static uint? ValidClockMHz(uint? value) => value is > 0 and < uint.MaxValue ? value : null;
+
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlShutdown();
 
-    internal record Graphics(string Text, double? Usage, double? Vram);
+    internal record Graphics(string Text, double? Usage, double? Vram, uint? GraphicsMHz = null,
+        uint? MemoryMHz = null, ulong? UsedBytes = null, ulong? CapacityBytes = null, uint? TemperatureC = null);
+
+    // One opt-in product read, with no process table, settings, network, profile or UI.
+    // stdout is the caller-owned QA pipe. An unsupported field stays JSON null.
+    internal static int WriteGpuSnapshot()
+    {
+        var started = DateTimeOffset.UtcNow;
+        Graphics g = Nvidia();
+        bool available = g.Usage.HasValue || g.UsedBytes.HasValue || g.TemperatureC.HasValue ||
+            g.GraphicsMHz.HasValue || g.MemoryMHz.HasValue;
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            schema = "nexora.vendor-gpu.v17", startedUtc = started, endedUtc = DateTimeOffset.UtcNow,
+            status = available ? "MEASURED_FIELDS" : "NOT_AVAILABLE", source = "NVML", adapter = "NVML ordinal 0",
+            scope = "Device-global. Not individual GPU engines, per-process memory, or DXGI budget.",
+            utilizationPercent = g.Usage, vramUsedBytes = g.UsedBytes, vramCapacityBytes = g.CapacityBytes,
+            temperatureC = g.TemperatureC, graphicsMHz = g.GraphicsMHz, memoryMHz = g.MemoryMHz
+        }));
+        return 0; // command completed; NOT_AVAILABLE is explicitly NOT a hardware acceptance pass.
+    }
+
 
     private static Graphics Nvidia()
     {
@@ -93,7 +131,7 @@ internal sealed class ProcessLoad
                     catch (EntryPointNotFoundException) { }
                     try { if (nvmlDeviceGetTemperature(device,0,out uint c)==0) temperature=c; }
                     catch (EntryPointNotFoundException) { }
-                    return FormatGpu(gpu,used,total,temperature);
+                    return FormatGpu(gpu,used,total,temperature,ClockMHz(device, ClockDomain.Graphics),ClockMHz(device, ClockDomain.Memory));
                 }
             }
             finally { nvmlShutdown(); }
@@ -102,14 +140,19 @@ internal sealed class ProcessLoad
         return new("GPU / VRAM  —", null, null);
     }
 
-    internal static Graphics FormatGpu(uint? gpu, ulong? used, ulong? total, uint? temperature)
+    internal static Graphics FormatGpu(uint? gpu, ulong? used, ulong? total, uint? temperature, uint? graphicsMHz = null, uint? memoryMHz = null)
     {
         double? load = gpu is <= 100 ? gpu.Value : null;
         bool validMemory = total is > 0 and < ulong.MaxValue && used.HasValue && used.Value <= total.Value;
         double? allocated = validMemory ? 100d*used!.Value/total!.Value : null;
         string memory = validMemory ? $"{used!.Value >> 20}/{total!.Value >> 20} МиБ" : "—";
         string heat = temperature is {} degrees && degrees != uint.MaxValue ? $"{degrees} °C" : "—";
-        return new($"NVIDIA 0: GPU {(load.HasValue ? $"{load:F0}%" : "—")}   ·   VRAM занято {memory}   ·   GPU {heat}", load, allocated);
+        graphicsMHz = ValidClockMHz(graphicsMHz);
+        memoryMHz = ValidClockMHz(memoryMHz);
+        static string Clock(uint? value) => value.HasValue ? $"{value.Value} МГц" : "—";
+        return new($"NVIDIA NVML #0: GPU {(load.HasValue ? $"{load:F0}%" : "—")}   ·   VRAM занято {memory}   ·   GPU {heat}" +
+            $"\nЧастоты сейчас: графика {Clock(graphicsMHz)} · память {Clock(memoryMHz)}", load, allocated, graphicsMHz, memoryMHz,
+            validMemory ? used : null, validMemory ? total : null, temperature is < uint.MaxValue ? temperature : null);
     }
 
     private static string Category(string name) => name.ToLowerInvariant() switch

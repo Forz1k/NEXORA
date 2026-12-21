@@ -52,7 +52,8 @@ internal sealed partial class NativePilot
             cutoff <= 0 || Marshal.SizeOf<PreviewPlanProgress>() != PlanStatusSize)
             throw new NotSupportedException("Normalized probe unavailable.");
         var folder = kind switch { CareRegistry.Kind.Video => "mp4-preview-cache", CareRegistry.Kind.Msi => "Temp",
-            CareRegistry.Kind.Dump => "CrashDumps", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+            CareRegistry.Kind.Dump => "CrashDumps", CareRegistry.Kind.JavaFatal => "Temp",
+            CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
         string path = Path.Combine(profile, folder);
         if (token.IsCancellationRequested) return new PreviewScanReport(PreviewScanState.Cancelled,0,0,0,0);
         if (open(path, (uint)path.Length, PlanLimit, (ulong)cutoff, (uint)kind, out ulong id) != 0 || id == 0)
@@ -152,7 +153,61 @@ internal sealed partial class NativePilot
                 Directory.Delete(folder,false);
             }
         }
+        if (!CompareV17Diagnostics(parent)) return false;
         Console.WriteLine("NEXORA Care V16: full normalized MSI and application dump plans agree; malformed, fresh, unrelated leaves preserved.");
+        return true;
+    }
+
+
+    // Real NTFS, existing WPF --qa-native-pilot entry point. The caller owns parent,
+    // and no removal is delegated to the scanner. All fixture writes use CreateNew.
+    private bool CompareV17Diagnostics(string parent)
+    {
+        var temp = Path.Combine(parent,"Temp");
+        Directory.CreateDirectory(temp);
+        try
+        {
+            foreach (var kind in new[] { CareRegistry.Kind.MsbuildFailure, CareRegistry.Kind.JavaFatal })
+            {
+                bool ms = kind == CareRegistry.Kind.MsbuildFailure;
+                string store = ms ? @"Temp\MSBuildTemp" : "Temp";
+                string dir = Path.Combine(parent,store);
+                if (ms) Directory.CreateDirectory(dir);
+                string Leaf(int pid) => ms ? $"MSBuild_pid-{pid}_0123456789abcdef0123456789abcdef.failure.txt" : $"hs_err_pid{pid}.log";
+                byte[] Sample(int pid) => Encoding.UTF8.GetBytes(ms ?
+                    $"UNHANDLED EXCEPTIONS FROM PROCESS {pid}:\n=====================\nSystem.Exception: synthetic\n===================\n" :
+                    $"#\n# A fatal error has been detected by the Java Runtime Environment:\n# EXCEPTION, pid={pid}, tid=1\n# JRE version: Test\nEND.\n");
+                var owned=new List<(string Path,byte[] Bytes)>();
+                var cutoff=DateTime.UtcNow.AddDays(-30);
+                try
+                {
+                    for (int i=0;i<5;i++)
+                    {
+                        string path=Path.Combine(dir,i==4?"personal-keep.dat":Leaf(20+i));
+                        byte[] bytes=i==1 ? new byte[128] : Sample(i==2?999:20+i);
+                        using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                        { owned.Add((path,bytes)); f.Write(bytes); }
+                        if(i!=3) File.SetLastWriteTimeUtc(path,cutoff.AddDays(-1));
+                    }
+                    var cleaner=new PreviewCleanup(parent,kind,null,store);
+                    using var index=new PagedPlanParity(kind,CancellationToken.None);
+                    long when=cutoff.ToFileTimeUtc();
+                    var m=cleaner.ObservePlanPages(when,CancellationToken.None,p=>index.Add(false,p));
+                    var n=ObservePreviewPages(parent,when,CancellationToken.None,p=>index.Add(true,p),kind:kind);
+                    if(m is not { State:PreviewScanState.Complete,Visited:5,Selected:1,Excluded:4,Blocked:0 } ||
+                       n!=m || index.Finish(m,n).State!=PreviewPlanState.Match) return false;
+                    foreach(var (path,bytes) in owned)
+                        if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) return false;
+                }
+                finally
+                {
+                    foreach(var (path,_) in owned) File.Delete(path);
+                    if(ms) Directory.Delete(dir,false);
+                }
+            }
+        }
+        finally { Directory.Delete(temp,false); }
+        Console.WriteLine("NEXORA Care V17: matched two complete read-only NTFS diagnostic plans; all 10 fixture files preserved.");
         return true;
     }
 
@@ -206,16 +261,17 @@ internal sealed partial class NativePilot
 
 public partial class MainWindow
 {
-    private static string CompareOwnedPreviewPlans(string profile, int choice,
+    private static string CompareOwnedPreviewPlans(string profile, CareRegistry.Kind kind,
         IProgress<NativePilot.ScanProgress> progress, CancellationToken token)
     {
-        var kind = (CareRegistry.Kind)choice;
         bool video = kind == CareRegistry.Kind.Video;
         long cutoff = DateTime.UtcNow.AddDays(video ? -7 : -30).ToFileTimeUtc();
         string parent = video ? profile : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string? process = kind switch { CareRegistry.Kind.Msi=>"msiexec", CareRegistry.Kind.Dump=>"WerFault", _=>null };
+        string? process = kind switch { CareRegistry.Kind.Msi=>"msiexec", CareRegistry.Kind.Dump=>"WerFault", CareRegistry.Kind.MsbuildFailure=>"MSBuild", CareRegistry.Kind.JavaFatal=>"java", _=>null };
         bool Closed() => process == null || CareRegistry.Closed(process) &&
-            (kind != CareRegistry.Kind.Dump || CareRegistry.Closed("WerFaultSecure"));
+            (kind != CareRegistry.Kind.Dump || CareRegistry.Closed("WerFaultSecure")) &&
+            (kind != CareRegistry.Kind.MsbuildFailure || CareRegistry.Closed("dotnet") && CareRegistry.Closed("devenv")) &&
+            (kind != CareRegistry.Kind.JavaFatal || CareRegistry.Closed("javaw"));
         if (!Closed()) return "Приложение использует диагностические данные. Сверка не запущена.";
         using var pilot = NativePilot.OpenPackaged();
         using var compare = new PagedPlanParity(kind, token);
@@ -227,7 +283,12 @@ public partial class MainWindow
             lastUpdate=now;
             progress.Report(stats);
         }
-        var managed = new PreviewCleanup(parent,kind,process).ObservePlanPages(cutoff,token,p => compare.Add(false,p),
+        string? storeFolder=kind switch { CareRegistry.Kind.JavaFatal => "Temp", CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", _ => null };
+        long logicalBytes = 0;
+        var managed = new PreviewCleanup(parent,kind,process,storeFolder).ObservePlanPages(cutoff,token,p => {
+            compare.Add(false,p);
+            foreach (var fact in p) logicalBytes=checked(logicalBytes+fact.LogicalBytes);
+        },
             visited => UiProgress(new NativePilot.ScanProgress { Visited=(ulong)visited }));
         lastUpdate = Environment.TickCount64 - 200;
         token.ThrowIfCancellationRequested();
@@ -243,11 +304,13 @@ public partial class MainWindow
             PreviewPlanState.Different => "В наблюдаемых списках есть различия.",
             _ => "Результат неполный: совпадение не подтверждено."
         };
-        return $"{meaning}\nC#: {managed.Selected:N0} кандидатов, исключено {managed.Excluded:N0}, не проверено {managed.Blocked:N0}. " +
+        return $"{meaning}" + (result.State==PreviewPlanState.Match ? $" Логический объём кандидатов: {logicalBytes:N0} Б (не освобождённое место)." : "") + $"\nC#: {managed.Selected:N0} кандидатов, исключено {managed.Excluded:N0}, не проверено {managed.Blocked:N0}. " +
             $"Rust: {native.Selected:N0} кандидатов, исключено {native.Excluded:N0}, не проверено {native.Blocked:N0}.\n" +
             $"Только C#: {result.OnlyManaged:N0}, только Rust: {result.OnlyNative:N0}, изменения метаданных: {result.MetadataMismatch:N0}, " +
             $"дубликаты или некорректные записи: {result.DuplicateOrInvalid:N0}.\n" +
-            (video ? "Сверены метаданные MP4, содержимое не проверялось. " : "Проверена структура диагностических файлов. ") +
+            (video ? "Сверены метаданные MP4, содержимое не проверялось. " :
+             kind == CareRegistry.Kind.MsbuildFailure ? "Проверены только завершённые отчёты в Temp/MSBuildTemp; другие каталоги MSBuild не сканировались. " :
+             "Проверена структура диагностических файлов. ") +
             "Удаление в режиме сверки недоступно.";
     }
 }

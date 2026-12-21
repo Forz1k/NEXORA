@@ -170,6 +170,7 @@ fn minidump_fields(
 #[cfg(any(windows, test))]
 pub(crate) fn check_plan_payload(
     rule: crate::PlanRule,
+    leaf: &[u16],
     file_length: u64,
     mut input: impl std::io::Read + std::io::Seek,
 ) -> std::io::Result<bool> {
@@ -195,6 +196,33 @@ pub(crate) fn check_plan_payload(
             }
         }
         crate::PlanRule::Dump => minidump_fields(file_length, at),
+        crate::PlanRule::Msbuild | crate::PlanRule::Hotspot
+            if (64..=4 * MIB as u64).contains(&file_length) =>
+        {
+            let Some(name) = rule.leaf(leaf) else {
+                return Ok(false);
+            };
+            let Ok(name) = std::str::from_utf8(&name[..leaf.len()]) else {
+                return Ok(false);
+            };
+            let mut first = [0; 4096];
+            let mut last = [0; 96];
+            let front = first.len().min(file_length as usize);
+            let back = last.len().min(file_length as usize);
+            at(0, &mut first[..front])?;
+            at(file_length - back as u64, &mut last[..back])?;
+            let format = if rule == crate::PlanRule::Msbuild {
+                crate::Format::MsbuildFailure
+            } else {
+                crate::Format::HotspotFatal
+            };
+            Ok(crate::format::validate_samples(
+                format,
+                name,
+                &first[..front],
+                &last[..back],
+            ))
+        }
         _ => Ok(false),
     }
 }
@@ -384,6 +412,7 @@ mod tests {
                     assert_eq!(
                         check_plan_payload(
                             crate::PlanRule::Msi,
+                            &[],
                             data.len() as u64,
                             std::io::Cursor::new(&data)
                         )
@@ -398,6 +427,7 @@ mod tests {
                     assert_eq!(
                         check_plan_payload(
                             crate::PlanRule::Dump,
+                            &[],
                             data.len() as u64,
                             std::io::Cursor::new(&data)
                         )

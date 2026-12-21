@@ -12,7 +12,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
     private readonly Sort ids = new((a,b) => {
         var c=a.Fact.Volume.CompareTo(b.Fact.Volume);
         return c!=0 ? c : a.Fact.FileId.CompareTo(b.Fact.FileId);
-    },token);
+    },token, identityOnly: true);
     private int invalid, leftRows, rightRows;
 
     internal void Add(bool native,IReadOnlyList<PreviewPlanFact> page)
@@ -62,7 +62,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
 
     public void Dispose() { names.Dispose(); ids.Dispose(); }
 
-    private sealed class Sort(Comparison<Tagged> compare, CancellationToken token) : IDisposable
+    private sealed class Sort(Comparison<Tagged> compare, CancellationToken token, bool identityOnly=false) : IDisposable
     {
         private const int Chunk=1024;
         private readonly List<Tagged> buffer = new(Chunk);
@@ -115,19 +115,22 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
                 {
                     token.ThrowIfCancellationRequested();
                     writer.Write(row.Native); writer.Write(row.Fact.Volume); writer.Write(row.Fact.FileId);
-                    writer.Write(row.Fact.Modified); writer.Write(row.Fact.LogicalBytes); writer.Write(row.Fact.Name);
+                    if (!identityOnly) {
+                        writer.Write(row.Fact.Modified); writer.Write(row.Fact.LogicalBytes); writer.Write(row.Fact.Name);
+                    }
                 }
                 file.Position=0; return file;
             }
             catch {file.Dispose(); throw;}
         }
-        private static IEnumerable<Tagged> ReadRun(FileStream file)
+        private IEnumerable<Tagged> ReadRun(FileStream file)
         {
             file.Position=0;
             using var r=new BinaryReader(file,Encoding.ASCII,true);
             while(file.Position<file.Length)
             {
                 var native=r.ReadBoolean(); var volume=r.ReadUInt32();var id=r.ReadUInt64();
+                if (identityOnly) {yield return new(native,new(string.Empty,volume,id,0,0));continue;}
                 var when=r.ReadInt64();var bytes=r.ReadInt64();var name=r.ReadString();
                 yield return new(native,new(name,volume,id,when,bytes));
             }

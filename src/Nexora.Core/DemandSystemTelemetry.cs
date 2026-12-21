@@ -47,6 +47,9 @@ public sealed class DemandSystemTelemetry(
         CancellationTokenSource? old;
         lock (gate)
         {
+            // Reopening an already selected provider is not a switch. Keep one
+            // in-flight read, its freshness timestamp, and the failure backoff.
+            if (string.Equals(scope, selector, StringComparison.Ordinal)) return;
             scope = selector;
             cached = null;
             hadResult = false;

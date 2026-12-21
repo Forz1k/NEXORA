@@ -60,6 +60,8 @@ pub enum PlanRule {
     Video,
     Msi,
     Dump,
+    Msbuild,
+    Hotspot,
 }
 
 impl PlanRule {
@@ -68,6 +70,8 @@ impl PlanRule {
             Self::Video => "mp4-preview-cache",
             Self::Msi => "Temp",
             Self::Dump => "CrashDumps",
+            Self::Hotspot => "Temp",
+            Self::Msbuild => "MSBuildTemp",
         }
     }
     #[cfg(any(windows, test))]
@@ -104,6 +108,10 @@ impl PlanRule {
                         && !pid.starts_with('0')
                         && pid.bytes().all(|b| b.is_ascii_digit())
                 }),
+            Self::Hotspot => crate::format::report_pid(crate::Format::HotspotFatal, name).is_some(),
+            Self::Msbuild => {
+                crate::format::report_pid(crate::Format::MsbuildFailure, name).is_some()
+            }
             Self::Video => false,
         };
         valid.then_some(bytes)
@@ -114,6 +122,7 @@ impl PlanRule {
             Self::Video => MAX_SIZE,
             Self::Msi => 2 * 1024 * 1024,
             Self::Dump => 32 * 1024 * 1024,
+            Self::Hotspot | Self::Msbuild => 4 * 1024 * 1024,
         }
     }
 }
@@ -125,6 +134,12 @@ mod tests {
     fn exact_rule_leaves_are_narrow_and_padded() {
         for (r, good, bad) in [
             (PlanRule::Msi, "MSI001a.log", "MSI001a.log.backup"),
+            (PlanRule::Hotspot, "hs_err_pid123.log", "hs_err_pid0123.log"),
+            (
+                PlanRule::Msbuild,
+                "MSBuild_pid-123_0123456789abcdef0123456789abcdef.failure.txt",
+                "other.failure.txt",
+            ),
             (
                 PlanRule::Dump,
                 "game.app.exe.10.dmp",

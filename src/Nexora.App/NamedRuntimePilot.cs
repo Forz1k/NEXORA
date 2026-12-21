@@ -35,7 +35,7 @@ internal static partial class NamedRuntimePilot
 
     internal static void SetSystemReadings(string? ticket)
     {
-        if (ticket is null) OnSystemReadingsDisabled();
+        if (ticket is null) { ReplaceFence(null); OnSystemReadingsDisabled(); }
         else OnSystemReadingsActivated(ticket);
     }
     private const int SnapshotBytes = 184;
@@ -262,6 +262,8 @@ internal static partial class NamedRuntimePilot
             finally { process?.Dispose(); }
         }
 
+        internal HostFence WatchExit() => new(server);
+
         internal long CreationFileTime()
         {
             if (!GetProcessTimes(server, out long creation, out _, out _, out _) || creation <= 0)
@@ -405,14 +407,14 @@ internal static partial class NamedRuntimePilot
     {
         using var scoped = new VerifiedHost();
         string ticket = TrayTicket;
-        Channel? initial = Channel.Open(scoped, ticket, waitable: stop);
+        Channel? initial = Channel.Open(scoped, ticket, waitable: true);
         if (stop && initial is null) return "Не удалось подключиться: Rust Runtime не запущен или занят.";
         // Launch only from the actual current packaged apphost location, not the Runner's dotnet process.
         using var owned = !stop && initial is null ? scoped.StartTray(ticket, CurrentStudioIdentity()) : null;
         bool accepted = false;
         try
         {
-            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: stop).ConfigureAwait(false);
+            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: true).ConfigureAwait(false);
             if (stop)
             {
                 await pipe.Hello(cancel).ConfigureAwait(false);
@@ -425,6 +427,7 @@ internal static partial class NamedRuntimePilot
                 throw new InvalidDataException("Persistent Runtime or its notification icon is not ready.");
             if (owned is not null && pipe.Pid != (uint)owned.Id)
                 throw new UnauthorizedAccessException("The newly selected tray endpoint was already in use.");
+            ReplaceFence(pipe.WatchExit());
             accepted = true; // Explicit opt-in owner, fully authenticated and queried.
             string ws = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
             return $"Нативный значок Rust активен (PID {pipe.Pid}). {ws}. Runtime остаётся до выхода из него или завершения сеанса Windows.";
@@ -480,17 +483,22 @@ internal static partial class NamedRuntimePilot
         finally { StopOwnedFixture(owned); }
     }
 
-    internal static async Task<string> Studio(bool stop, CancellationToken cancel)
+    internal static async Task<string> Studio(bool stop, CancellationToken cancel, bool eco = false)
     {
         using var scoped = new VerifiedHost();
         string ticket = StudioTicket;
-        Channel? initial = Channel.Open(scoped, ticket);
+        Channel? initial = Channel.Open(scoped, ticket, waitable:true);
+        if (eco && initial is not null)
+        {
+            initial.Dispose();
+            throw new InvalidOperationException("EcoQoS requires a new owned background Host.");
+        }
         using var child = !stop && initial is null ? scoped.Start(ticket) : null;
         if (stop && initial is null) return "Не удалось подключиться: Host не запущен или занят.";
         Channel connected;
         try
         {
-            connected = initial ?? await WaitConnect(scoped, ticket, cancel).ConfigureAwait(false);
+            connected = initial ?? await WaitConnect(scoped, ticket, cancel, waitable:true).ConfigureAwait(false);
             if (child is not null && connected.Pid != (uint)child.Id)
             {
                 connected.Dispose();
@@ -505,9 +513,22 @@ internal static partial class NamedRuntimePilot
             await pipe.Exchange(5, 0, cancel).ConfigureAwait(false);
             return "Host подтвердил команду выхода.";
         }
-        ulong[] data = await Snapshot(pipe, cancel).ConfigureAwait(false);
-        string ram = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
-        return $"Rust Host подключён (PID {pipe.Pid}). {ram}. Без подключения он завершится через 120 секунд.";
+        try
+        {
+            ulong[] data = await Snapshot(pipe, cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            if (eco)
+            {
+                if (child is null) throw new InvalidOperationException("Missing owned Host.");
+                string result = ApplyOwnedEco(child,pipe);
+                if (result != "verified") throw new NotSupportedException("EcoQoS: " + result);
+            }
+            ReplaceFence(pipe.WatchExit());
+            string ram = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
+            return $"Rust Host подключён (PID {pipe.Pid}). {ram}. Без подключения он завершится через 120 секунд." +
+                (eco ? " Windows подтвердила EcoQoS только для этого нового фонового Host." : "");
+        }
+        catch { if (child is not null) StopOwnedFixture(child); throw; }
     }
 
     private static void StopOwnedFixture(Process child)
@@ -653,6 +674,7 @@ public partial class MainWindow
     {
         if (safeMode || readOnly || !NamedRuntimePilot.IsPackaged || DiagnosticsHardware.Parent is not Panel panel) return;
         var connect = new Button { Content = "Проверить отдельный Runtime Rust", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 8, 0, 0) };
+        var eco = new Button { Content = "Запустить новый фоновый Host с EcoQoS", ToolTip="Только Windows 11+ при подтверждённой поддержке. Влияет только на отдельный временный процесс телеметрии NEXORA, не на игру или Studio.", HorizontalAlignment=HorizontalAlignment.Left, Margin=new(0,4,0,0) };
         var stop = new Button { Content = "Остановить отдельный Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
         var tray = new Button { Content = "Запустить отдельный Rust Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
         var trayStop = new Button { Content = "Остановить Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
@@ -660,6 +682,7 @@ public partial class MainWindow
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 4, 0, 4),
             Text = "Эксперимент. Только чтение телеметрии; обои, виджеты и команды Windows не переносятся. Перед обновлением или удалением этой тестовой сборки останови Runtime." };
         panel.Children.Add(connect);
+        panel.Children.Add(eco);
         panel.Children.Add(stop);
         panel.Children.Add(tray);
         panel.Children.Add(trayStop);
@@ -667,25 +690,26 @@ public partial class MainWindow
         panel.Children.Add(note);
         var lifetime = new CancellationTokenSource();
         Closed += (_, _) => { lifetime.Cancel(); NamedRuntimePilot.SetSystemReadings(null); };
-        async Task Run(bool shutdown, bool nativeTray = false)
+        async Task Run(bool shutdown, bool nativeTray = false, bool economy = false)
         {
             if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
-            connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
+            eco.IsEnabled = connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
             if (shutdown) NamedRuntimePilot.SetSystemReadings(null);
             try
             {
                 note.Text = await Task.Run(() => nativeTray
                     ? NamedRuntimePilot.StudioTray(shutdown, lifetime.Token)
-                    : NamedRuntimePilot.Studio(shutdown, lifetime.Token));
+                    : NamedRuntimePilot.Studio(shutdown, lifetime.Token, economy));
                 if (!shutdown && !lifetime.IsCancellationRequested)
                     NamedRuntimePilot.SetSystemReadings(nativeTray ? NamedRuntimePilot.TrayTicket : NamedRuntimePilot.StudioTicket);
             }
             catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex))
             {
-                note.Text = "Отдельный Runtime недоступен. Штатный режим C# не изменён.";
+                note.Text = economy ? "EcoQoS не подтверждён. Нужен новый свободный Host и поддержка Windows 11+. Существующий Host, игра и Studio не изменены." : "Отдельный Runtime недоступен. Штатный режим C# не изменён.";
             }
-            finally { connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = true; }
+            finally { eco.IsEnabled = connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = true; }
         }
+        eco.Click += async (_, _) => await Run(false, economy: true);
         connect.Click += async (_, _) => await Run(false);
         stop.Click += async (_, _) => await Run(true);
         tray.Click += async (_, _) => await Run(false, nativeTray: true);
@@ -693,7 +717,7 @@ public partial class MainWindow
         closeStudio.Click += async (_, _) =>
         {
             if (gaming || cacheCareBusy || diskScan is not null || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
-            connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
+            eco.IsEnabled = connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
             try
             {
                 bool ready = await Task.Run(() => NamedRuntimePilot.IsPersistentTrayReady(lifetime.Token));
@@ -717,7 +741,7 @@ public partial class MainWindow
             }
             finally
             {
-                connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = true;
+                eco.IsEnabled = connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = true;
             }
         };
     }

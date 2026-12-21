@@ -71,7 +71,8 @@ typedef struct nexora_preview_plan_progress_v1 {
     uint32_t rows_written, reserved;
 } nexora_preview_plan_progress_v1;
 int32_t nexora_preview_plan_open_v1(const uint16_t *, uint32_t, uint64_t, uint64_t, uint64_t *);
-/* V16, read-only: 0=owned MP4, 2=completed MSI logs, 3=application minidumps.
+/* V16, read-only: 0=owned MP4, 2=completed MSI logs, 3=application minidumps;
+ * V17: 12=canonical MSBuildTemp completed reports, 13=completed Temp HotSpot reports.
  * Reuses bounded v1 rows; name is ASCII, zero-padded to 112. */
 int32_t nexora_rule_plan_open_v2(const uint16_t *, uint32_t, uint64_t, uint64_t, uint32_t, uint64_t *);
 int32_t nexora_preview_plan_next_v1(uint64_t, uint32_t, nexora_preview_plan_row_v1 *, uint32_t,

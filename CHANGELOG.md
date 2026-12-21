@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — V17 experimental candidate
+
+- Extend read-only normalized cleanup plans to completed HotSpot and MSBuild diagnostic logs; show their logical volume without offering Rust deletion on user data.
+- Exercise full MP4 plan parity in separately owned worker processes, distinguish peak working set and sampled private memory from cumulative CLR allocations, and retain ordered paired results.
+- Add an opt-in EcoQoS trial for the newly spawned, controlled background Host only. Existing third-party and gaming-process restrictions are unchanged.
+- Improve active Runtime QA with sustained demand, idle, gaming pacing, reconnect and exact-owned exit checks. A short run is not an hourly result.
+- Add independent NVML graphics and memory clocks and three-snapshot, matched-connection TCP receive diagnosis. This is not whole-system per-process or UDP accounting.
+- Add a WebView-owned visual capture path for the isolated Tauri GUI benchmark. WPF remains the product default.
+
 ## Unreleased — V12 Native Runtime and physical QA
 
 - System Care can compare supported C# and Rust format checks on the same inspected input. C# is still the default, with no Rust deletion executor.

@@ -1986,9 +1986,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nexora-owned-webview-preview"
+version = "0.1.0"
+dependencies = [
+ "webview2-com",
+ "windows",
+]
+
+[[package]]
 name = "nexora-tauri-v14-research"
 version = "0.1.0"
 dependencies = [
+ "nexora-owned-webview-preview",
  "serde_json",
  "tauri",
  "tauri-build",

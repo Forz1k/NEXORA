@@ -548,3 +548,26 @@ mod v16_tests {
         assert_eq!(f.take_snapshot(Slot::First).unwrap().bytes, changed);
     }
 }
+
+#[cfg(test)]
+mod v17_tests {
+    use super::*;
+    use crate::fixture_plan::Decision;
+
+    #[test]
+    fn cancelled_batch_does_not_resume_if_signal_was_transient() {
+        let mut f = Fixture::create().unwrap();
+        let p = f.approve(&[Slot::First, Slot::Second]).unwrap();
+        let mut sample = 0;
+        let receipt = fixture_plan::apply(&mut f, p, || {
+            sample += 1;
+            sample == 2
+        })
+        .unwrap();
+        assert_eq!(receipt.decisions, [Decision::CancelledBeforeMutation; 2]);
+        assert_eq!(receipt.logical_bytes_removed, 0);
+        for slot in KNOWN {
+            assert_eq!(f.take_snapshot(slot).unwrap().bytes, slot.initial());
+        }
+    }
+}

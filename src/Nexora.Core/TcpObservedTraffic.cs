@@ -20,14 +20,44 @@ internal static class TcpObservedTraffic
         var result = new Dictionary<int, Rate>();
         foreach (var (key, b) in current.Measured)
         {
-            if (!previous.Measured.TryGetValue(key, out var a) || b.At <= a.At ||
-                b.Sent < a.Sent || b.Received < a.Received) continue;
-            double seconds = clock.GetElapsedTime(a.At, b.At).TotalSeconds;
-            if (seconds < .5 || seconds > 10) continue;
+            if (!previous.Measured.TryGetValue(key, out var a) || !TryRates(a, b, clock, out var sent, out var received)) continue;
             result.TryGetValue(key.Pid, out var existing);
             result[key.Pid] = new(key.Pid, existing.Connections + 1,
-                existing.SentPerSecond + (b.Sent-a.Sent)/seconds,
-                existing.ReceivedPerSecond + (b.Received-a.Received)/seconds);
+                existing.SentPerSecond + sent, existing.ReceivedPerSecond + received);
+        }
+        return result;
+    }
+
+    private static bool TryRates(Row a, Row b, TimeProvider clock, out double sent, out double received)
+    {
+        sent = received = 0;
+        if (b.At <= a.At || b.Sent < a.Sent || b.Received < a.Received) return false;
+        double seconds = clock.GetElapsedTime(a.At, b.At).TotalSeconds;
+        if (!(seconds >= .5 && seconds <= 10)) return false;
+        sent = (b.Sent - a.Sent) / seconds;
+        received = (b.Received - a.Received) / seconds;
+        return true;
+    }
+
+    internal const int SustainedRxThreshold = 128 * 1024; // bytes/s, indicator only
+    internal readonly record struct PersistentRx(int Pid, int Connections, double FirstRx, double SecondRx)
+    {
+        internal double LowerRx => Math.Min(FirstRx, SecondRx);
+    }
+
+    // Only the *intersection* of connection identities in three captures contributes to
+    // either interval. Consecutive activity by unrelated/recycled PIDs is not persistence.
+    // The returned summary contains no endpoint, file name, process name, or packet data.
+    internal static IReadOnlyDictionary<int, PersistentRx> ComparePersistentRx(
+        Snapshot first, Snapshot middle, Snapshot last, TimeProvider clock)
+    {
+        var result = new Dictionary<int, PersistentRx>();
+        foreach (var (key, c) in last.Measured)
+        {
+            if (!first.Measured.TryGetValue(key, out var a) || !middle.Measured.TryGetValue(key, out var b) ||
+                !TryRates(a, b, clock, out _, out double left) || !TryRates(b, c, clock, out _, out double right)) continue;
+            result.TryGetValue(key.Pid, out var existing);
+            result[key.Pid] = new(key.Pid, existing.Connections + 1, existing.FirstRx + left, existing.SecondRx + right);
         }
         return result;
     }

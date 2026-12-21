@@ -55,6 +55,44 @@ internal static class TcpObservedTrafficChecks
         catch (OperationCanceledException) when(cts.IsCancellationRequested) { }
     }
 
+    internal static void PersistentRx()
+    {
+        var clock = new Clock();
+        var v4 = new TcpObservedTraffic.Key(44, 2, 700, "private-a");
+        var v6 = new TcpObservedTraffic.Key(44, 23, 701, "private-b");
+        var burst = new TcpObservedTraffic.Key(45, 2, 702, "private-c");
+        var idle = new TcpObservedTraffic.Key(46, 23, 703, "private-d");
+        var replaced = new TcpObservedTraffic.Key(47, 2, 704, "private-e");
+        const int unit = 1024;
+        TcpObservedTraffic.Snapshot Make(long time, int a, int b, int c, int e) => new(new()
+        {
+            [v4] = new(0, (ulong)(a*unit), time), [v6] = new(0, (ulong)(b*unit), time),
+            [burst] = new(0, (ulong)(c*unit), time), [idle] = new(0, 0, time),
+            [replaced] = new(0, (ulong)(e*unit), time)
+        }, 5, 0);
+
+        var first = Make(1000,   0,   0,    0,   0);
+        var mid   = Make(2000, 100,  28, 1024, 200);
+        var last  = Make(4000, 300, 128, 1024, 600);
+        last.Measured.Add(replaced with { ConnectionCreated = 705 }, last.Measured[replaced]);
+        last.Measured.Remove(replaced);
+
+        var observed = TcpObservedTraffic.ComparePersistentRx(first, mid, last, clock);
+        Check(observed.Count == 3 && !observed.ContainsKey(47), "PID/tuple reuse treated as a continuous stream");
+        Check(observed[44] == new TcpObservedTraffic.PersistentRx(44, 2, 128*unit, 150*unit) &&
+              observed[44].LowerRx == TcpObservedTraffic.SustainedRxThreshold,
+              "per-key denominators, IPv4/IPv6 sum or threshold incorrect");
+        Check(observed[45].LowerRx == 0 && observed[46].LowerRx == 0, "one-interval burst or real idle sustained");
+        Check(TcpObservedTraffic.ComparePersistentRx(first, mid, Make(13000, 300, 128, 1024, 600), clock).Count == 0,
+            "stale third capture treated as a valid interval");
+        Check(TcpObservedTraffic.ComparePersistentRx(first, new(new(), 0, 2), last, clock).Count == 0,
+            "missing middle read reported zero or persisted across gap");
+        last.Measured[v4] = new(0, 1, 4000);
+        last.Measured[v6] = new(0, 0, 4000);
+        Check(!TcpObservedTraffic.ComparePersistentRx(first, mid, last, clock).ContainsKey(44),
+            "counter reset treated as sustained traffic");
+    }
+
     internal static void AdaptiveCadence()
     {
         int quiet=0;

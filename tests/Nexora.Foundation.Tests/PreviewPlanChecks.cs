@@ -13,6 +13,9 @@ internal static class PreviewPlanChecks
             if (!condition) throw new InvalidDataException("A normalized preview plan hid a missing, changed, or ambiguous item.");
         }
 
+        var allowed = Enumerable.Range(0,CareRegistry.Labels.Count).Select(CareRegistry.NormalizedKind).Where(k=>k.HasValue).ToArray();
+        Expect(allowed.SequenceEqual(new CareRegistry.Kind?[]{CareRegistry.Kind.Video,CareRegistry.Kind.Msi,CareRegistry.Kind.Dump,CareRegistry.Kind.MsbuildFailure,CareRegistry.Kind.JavaFatal}));
+        Expect(CareRegistry.NormalizedKind(-1) is null && CareRegistry.NormalizedKind(int.MaxValue) is null);
         // Force more than one spill/merge tier; compare opposite orders without retaining
         // all rows in the product comparator. Size, identity and exclusion mismatches fail.
         const int n=10000;

@@ -310,6 +310,7 @@ impl Cursor {
             // Consume the verified original exclusive handle, not another path open.
             match crate::asset_format::check_plan_payload(
                 r,
+                name,
                 logical_bytes,
                 std::fs::File::from(handle.0),
             ) {

@@ -78,3 +78,44 @@ $grade=Get-NexoraLargeScannerEvidence $proof
 $receipt.status=$grade.status
 $receipt.grade=$grade
 $receipt | ConvertTo-Json | Set-Content -LiteralPath $receiptPath -Encoding utf8
+
+# Separate-process resource evidence for the same verified candidate. V16 above
+# remains invariant; the V17 repeat is not a physical or cold-cache benchmark.
+$sampleOutput = Join-Path $Output 'native-scanner-isolated-v17.stdout.txt'
+$sampleError = Join-Path $Output 'native-scanner-isolated-v17.stderr.txt'
+$sample = Start-Process -FilePath (Join-Path $bin $studio) -WindowStyle Hidden -ArgumentList '--qa-isolated-plan-v17','520','--confirm-synthetic-fixture' -PassThru `
+  -RedirectStandardOutput $sampleOutput -RedirectStandardError $sampleError
+try {
+    if (!$sample.WaitForExit(600000)) {
+        $sample.Kill($true)
+        if (!$sample.WaitForExit(2000)) { throw 'V17 benchmark process exit unconfirmed.' }
+        throw 'V17 separate-process benchmark timed out.'
+    }
+    if ($sample.ExitCode -ne 0 -or (Get-Item -LiteralPath $sampleError).Length -ne 0) { throw "V17 separate-process benchmark failed, exit $($sample.ExitCode)." }
+} finally { $sample.Dispose() }
+
+$v17prefix = 'NEXORA_V17_ISOLATED_PLAN '
+$v17lines = @(Get-Content -LiteralPath $sampleOutput)
+$v17complete = @($v17lines | Where-Object { $_ -ceq 'NEXORA_V17_ISOLATED_COMPLETE' })
+$v17pairs = @($v17lines | Where-Object { $_.StartsWith($v17prefix,[StringComparison]::Ordinal) } |
+    ForEach-Object { $_.Substring($v17prefix.Length) | ConvertFrom-Json })
+if ($v17complete.Count -ne 1 -or $v17pairs.Count -ne 6) { throw 'Incomplete V17 benchmark evidence.' }
+for ($i=0; $i -lt 6; $i++) {
+    $q = $v17pairs[$i]
+    $order = if ($i % 2 -eq 0) {'csharp,rust'} else {'rust,csharp'}
+    if ($q.schema -cne 'nexora.scanner-isolated-pair.v17' -or $q.pair -ne $i -or $q.count -ne 520 -or $q.order -cne $order -or
+        $q.csharp.Metrics.Selected -ne 390 -or $q.rustFfi.Metrics.Selected -ne 390 -or
+        $q.csharp.Metrics.Excluded -ne 130 -or $q.rustFfi.Metrics.Excluded -ne 130 -or
+        $q.csharp.Metrics.ExactPlanDigest -cnotmatch '^[A-F0-9]{64}$' -or
+        $q.csharp.Metrics.ExactPlanDigest -cne $q.rustFfi.Metrics.ExactPlanDigest -or
+        $q.csharp.Metrics.ExactPlanDigest -cne $v17pairs[0].csharp.Metrics.ExactPlanDigest -or
+        $q.csharp.Metrics.ElapsedNs -le 0 -or $q.rustFfi.Metrics.ElapsedNs -le 0 -or
+        $q.csharp.Metrics.ProcessPeakWorkingSet -le 0 -or $q.rustFfi.Metrics.ProcessPeakWorkingSet -le 0) {
+        throw 'Invalid V17 separate-process benchmark evidence.'
+    }
+}
+[ordered]@{
+  schema='nexora.scanner-isolated-hosted.v17'; status='PASS'; source=$ExpectedHead; tree=$tree
+  scope='Windows GitHub-hosted, warmed NTFS, separate fresh managed and Rust-through-FFI workers'
+  physicalAcceptance=$false; pairs=$v17pairs
+} | ConvertTo-Json -Depth 14 | Set-Content -LiteralPath (Join-Path $Output 'native-scanner-isolated-hosted-v17.json') -Encoding utf8

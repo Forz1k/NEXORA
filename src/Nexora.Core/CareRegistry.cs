@@ -82,6 +82,15 @@ public static class CareRegistry
     }
 
     internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code, ChromiumHttp, FirefoxHttp, Vsix, GoBuild, MsbuildFailure, JavaFatal, NpmTarball, FirefoxThumb }
+    // CheckBox tags index the catalogue (including product rows), not the Kind enum.
+    internal static Kind? NormalizedKind(int category)
+    {
+        if (category is 0 or 2 or 3) return (Kind)category;
+        int first = 7 + Products.Length;
+        if (category < first || category >= Labels.Count) return null;
+        var kind = (Kind)((int)Kind.ChromiumHttp + category - first);
+        return kind is Kind.MsbuildFailure or Kind.JavaFatal ? kind : null;
+    }
     internal const string NuGetFeed = @"NuGet\v3-cache\670c1461c29885f9aa22c281d8b7da90845b38e4$ps_api.nuget.org_v3_index.json";
     internal const string PipRoot = @"pip\Cache\http-v2";
     internal const string CodeRoot = @"Code\logs";

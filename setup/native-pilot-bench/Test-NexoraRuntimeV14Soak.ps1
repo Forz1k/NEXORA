@@ -11,7 +11,8 @@ param(
     [ValidateRange(3600,3900)][int]$DurationSeconds=3600,
     [ValidateRange(1000,10000)][int]$SampleIntervalMilliseconds=5000,
     [switch]$ContractSmoke,
-    [switch]$ConfirmedLongRun
+    [switch]$ConfirmedLongRun,
+    [switch]$QaRejectOwnedStartReceipt
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -19,6 +20,9 @@ if ($env:OS -cne 'Windows_NT') { throw 'Named Runtime soak requires Windows.' }
 if ((!$ContractSmoke -and !$ConfirmedLongRun) -or ($ContractSmoke -and $ConfirmedLongRun)) {
     throw 'Set only -ConfirmedLongRun for the explicitly authorized over-hour run, or -ContractSmoke for short CI.'
 }
+. (Join-Path $PSScriptRoot 'Invoke-NexoraQaChild.ps1')
+if ($QaRejectOwnedStartReceipt -and (!$ContractSmoke -or $env:GITHUB_ACTIONS -cne 'true' -or
+    $env:RUNNER_ENVIRONMENT -cne 'github-hosted')) { throw 'Failure injection is restricted to the hosted smoke fixture.' }
 function Get-SoakDigest([string]$Path) {
     $stream=[IO.File]::OpenRead($Path)
     try {
@@ -30,7 +34,7 @@ function Get-SoakDigest([string]$Path) {
 if (![IO.Path]::IsPathRooted($DotNet) -or ![IO.File]::Exists($DotNet) -or
     ![IO.Path]::IsPathRooted($Application) -or ![IO.Path]::IsPathRooted($Output) -or
     [IO.Path]::GetFileName($Application) -cne 'Nexora.dll') { throw 'Exact absolute launch paths required.' }
-$hostExe = Join-Path (Split-Path -LiteralPath $Application) 'native-runtime/nexora-host.exe'
+$hostExe = [IO.Path]::GetFullPath((Join-Path (Split-Path -LiteralPath $Application) 'native-runtime/nexora-host.exe'))
 if ((Get-SoakDigest $Application) -cne $ExpectedStudioSha256 -or (Get-SoakDigest $hostExe) -cne $ExpectedHostSha256) {
     throw 'Studio or embedded named Host did not match trusted fixture SHA.'
 }
@@ -58,6 +62,8 @@ $owned=$null
 $stopped=$false
 $completed=$false
 $failure=$null
+# Starting receipt only; it is never sufficient for test success.
+$pendingStart=[Collections.Generic.List[object]]::new()
 
 function Write-SoakEvent([Collections.IDictionary]$Record) {
     $Record.Add('utc',[DateTime]::UtcNow.ToString('O'))
@@ -69,30 +75,36 @@ function Write-SoakEvent([Collections.IDictionary]$Record) {
 function Invoke-OwnedWpfPhase([string]$Phase,[string]$Suffix,[int]$RunNumber) {
     $out=Join-Path $scratch ("{0:D4}-{1}.stdout.txt" -f $RunNumber,$Phase)
     $err=Join-Path $scratch ("{0:D4}-{1}.stderr.txt" -f $RunNumber,$Phase)
-    $arg='"'+$Application+'" --qa-native-v14-runtime-phase '+$Phase+' '+$ticket+$Suffix
-    $p=Start-Process -FilePath $DotNet -ArgumentList $arg -WorkingDirectory (Split-Path -LiteralPath $Application) -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-    try {
-        $id=$p.Id
-        $creation=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture)
-        if (!$p.WaitForExit(30000)) {
-            $p.Kill()
-            $null=$p.WaitForExit(2000)
-            throw "Owned V14 WPF phase $Phase exceeded its deadline."
-        }
-        $ended=[DateTime]::UtcNow.ToString('O')
-        if ($p.ExitCode -ne 0) { throw "Owned V14 WPF phase $Phase returned $($p.ExitCode)." }
-        if ([IO.File]::ReadAllText($err).Trim()) { throw "Owned V14 WPF phase $Phase emitted stderr." }
-        $j=[IO.File]::ReadAllText($out) | ConvertFrom-Json
-        if ($j.schema -cne 'nexora.named-v14-headless-phase.v1' -or $j.phase -cne $Phase -or
-            $j.wpf_pid -ne $id -or $j.wpf_created_filetime -cne $creation -or $j.host_pid -le 0 -or $j.host_pid -eq $id -or
-            $j.host_created_filetime -cnotmatch '^[1-9][0-9]{1,18}$' -or
-            $j.monotonic_100ns -cnotmatch '^[1-9][0-9]{0,19}$' -or
-            $j.host_working_set_bytes -le 0 -or $j.host_exit_verified -isnot [bool] -or
-            $j.host_exit_verified -ne ($Phase -ceq 'stop')) {
-            throw "Owned V14 WPF phase $Phase did not prove its process identity/counters."
-        }
-        return [ordered]@{probe=$j; process_exit_code=$p.ExitCode; process_exit_observed_utc=$ended}
-    } finally { $p.Dispose() }
+    $argv=@($Application,'--qa-native-v14-runtime-phase',$Phase,$ticket)
+    if ($Suffix) { $argv+=@($Suffix.Trim().Split(' ')) }
+    # The retained System.Diagnostics.Process has its native launch handle; unlike
+    # Start-Process -PassThru under Windows PowerShell, its exit code is observable.
+    $child=Invoke-NexoraQaChild -File $DotNet -Arguments $argv -CaptureProcessIdentity -TimeoutMilliseconds 30000 -MaximumCharacters 16384
+    $ended=[DateTime]::UtcNow.ToString('O')
+    [IO.File]::WriteAllText($out,$child.stdout,$encoding)
+    [IO.File]::WriteAllText($err,$child.stderr,$encoding)
+    $j=$child.stdout | ConvertFrom-Json
+    if ($null -eq $j -or $j.schema -cne 'nexora.named-v14-headless-phase.v1' -or $j.phase -cne $Phase -or
+        $j.wpf_pid -ne $child.processId -or $j.wpf_created_filetime -cne $child.processCreatedFileTime -or
+        $j.host_pid -le 0 -or $j.host_pid -eq $child.processId -or
+        $j.host_created_filetime -cnotmatch '^[1-9][0-9]{1,18}$' -or
+        [long]$j.host_created_filetime -lt 1 -or
+        $j.monotonic_100ns -cnotmatch '^[1-9][0-9]{0,19}$' -or
+        $j.host_working_set_bytes -le 0 -or $j.host_exit_verified -isnot [bool] -or
+        $j.host_exit_verified -ne ($Phase -ceq 'stop')) {
+        throw "Owned V14 WPF phase $Phase did not prove its process identity/counters."
+    }
+    # Keep a strictly scoped cleanup seed before evaluating the external exit.
+    # An invalid exit still fails the test even if a real Host was created.
+    if ($Phase -ceq 'start' -and !$pendingStart.Count -and [long]$j.host_created_filetime -ge [long]$j.wpf_created_filetime) {
+        $pendingStart.Add($j)
+        if ($QaRejectOwnedStartReceipt) { throw 'Hosted fixture deliberately rejected owned start receipt.' }
+    }
+    if ($child.status -cne 'EXITED' -or $child.exitCode -isnot [int] -or $child.exitCode -ne 0) {
+        throw "Owned V14 WPF phase $Phase failed: status=$($child.status), exit=[$($child.exitCode)]."
+    }
+    if ($child.stderr.Trim()) { throw "Owned V14 WPF phase $Phase emitted stderr." }
+    return [ordered]@{probe=$j; process_exit_code=$child.exitCode; process_exit_observed_utc=$ended}
 }
 function Require-SameHost($Evidence,$First,$Previous) {
     $a=$First.probe; $b=$Evidence.probe
@@ -190,18 +202,23 @@ try {
     $completed=$true
 } catch {
     $failure=$_.Exception.GetType().Name
-    # Failure cleanup is scoped to the verified process generation. If the
-    # original Host is unreachable, the native idle/hard lease still bounds it.
-    if (!$stopped -and $null -ne $first -and $null -ne $owned -and !$owned.HasExited) {
+    # Do not trust a PID or a missing exit code. Even when start failed after
+    # emitting its receipt, bind to the exact generation, held handle and path.
+    if (!$stopped -and $pendingStart.Count -eq 1) {
         try {
+            $seed=$pendingStart[0]
+            if ($null -eq $owned) { $owned=[Diagnostics.Process]::GetProcessById([int]$seed.host_pid) }
+            $anchor=$owned.SafeHandle
+            if ($anchor.IsInvalid -or $owned.HasExited -or
+                $owned.StartTime.ToUniversalTime().ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture) -cne $seed.host_created_filetime -or
+                ![string]::Equals($owned.MainModule.FileName,$hostExe,[StringComparison]::OrdinalIgnoreCase) -or
+                (Get-SoakDigest $hostExe) -cne $ExpectedHostSha256) { throw 'Cleanup could not bind to test-owned Host.' }
             $round++
-            $seed=$first.probe
             $cleanup=Invoke-OwnedWpfPhase 'stop' (' '+[string]$seed.host_pid+' '+$seed.host_created_filetime) $round
-            Require-SameHost $cleanup $first $lastObserve
-            $owned.Refresh()
-            $stopped=$owned.HasExited
+            Require-SameHost $cleanup ([ordered]@{probe=$seed}) $lastObserve
+            $stopped=$owned.WaitForExit(2000)
             Write-SoakEvent ([ordered]@{event='failure_cleanup'; owned_host_stopped=$stopped; evidence=$cleanup})
-        } catch { }
+        } catch { Write-SoakEvent ([ordered]@{event='failure_cleanup'; owned_host_stopped=$false; reason='No verified graceful cleanup; no unrelated process was targeted.'}) }
     }
     throw
 } finally {
