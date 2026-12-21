@@ -4,6 +4,9 @@ A/B/C are fresh processes; D is an already-started, resident Native Host
 using private inherited stdio (not the product's named-pipe transport).
 """
 import argparse
+import ctypes
+from ctypes import wintypes
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -50,6 +53,71 @@ def verify(rows, count, cutoff):
     if len(rows) != count * ROW.size:
         raise ValueError("unexpected record count")
     return hashlib.sha256(rows).hexdigest()
+
+class MemoryCounters(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD), ("faults", wintypes.DWORD),
+        ("peak_ws", ctypes.c_size_t), ("ws", ctypes.c_size_t),
+        ("peak_paged", ctypes.c_size_t), ("paged", ctypes.c_size_t),
+        ("peak_nonpaged", ctypes.c_size_t), ("nonpaged", ctypes.c_size_t),
+        ("commit", ctypes.c_size_t), ("peak_commit", ctypes.c_size_t),
+        ("private_commit", ctypes.c_size_t),
+    ]
+
+
+class IoCounters(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint64) for name in
+                ("read_ops", "write_ops", "other_ops", "read_bytes", "write_bytes", "other_bytes")]
+
+
+@lru_cache(maxsize=1)
+def process_api():
+    k = ctypes.WinDLL("kernel32.dll", winmode=0x800)
+    mem, io, times = k.K32GetProcessMemoryInfo, k.GetProcessIoCounters, k.GetProcessTimes
+    mem.argtypes = [wintypes.HANDLE, ctypes.POINTER(MemoryCounters), wintypes.DWORD]
+    io.argtypes = [wintypes.HANDLE, ctypes.POINTER(IoCounters)]
+    times.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
+    for fn in (mem, io, times):
+        fn.restype = wintypes.BOOL
+    return mem, io, times
+
+
+def process_totals(owned):
+    totals = dict(peakWs=None, privateCommit=None, peakPrivateCommit=None, cpu100ns=None,
+                  ioReadBytes=None, ioWriteBytes=None)
+    # Popen retains this kernel handle; a PID re-open could measure a replacement process.
+    if os.name != "nt" or not hasattr(owned, "_handle"):
+        return totals
+    try:
+        mem, io, times = process_api()
+        handle = wintypes.HANDLE(int(owned._handle))
+        counters, queries = MemoryCounters(), IoCounters()
+        counters.cb = ctypes.sizeof(counters)
+        if mem(handle, ctypes.byref(counters), counters.cb):
+            totals.update(peakWs=counters.peak_ws, privateCommit=counters.private_commit,
+                          peakPrivateCommit=counters.peak_commit)
+        if io(handle, ctypes.byref(queries)):
+            totals.update(ioReadBytes=queries.read_bytes, ioWriteBytes=queries.write_bytes)
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        if times(handle, *(ctypes.byref(x) for x in (created, exited, kernel, user))):
+            totals["cpu100ns"] = sum((x.dwHighDateTime << 32) + x.dwLowDateTime for x in (kernel, user))
+    except (OSError, AttributeError, TypeError, ValueError):
+        pass
+    return totals
+
+
+def resource_report(totals, preceding=None):
+    def delta(key):
+        end = totals[key]
+        start = 0 if preceding is None else preceding[key]
+        return end - start if end is not None and start is not None and end >= start else None
+    return dict(processLifetimePeakWorkingSetBytes=totals["peakWs"],
+                privateCommitBytesAtReply=totals["privateCommit"],
+                processLifetimePeakPrivateCommitBytes=totals["peakPrivateCommit"],
+                cpuTime100ns=delta("cpu100ns"), ioReadTransferBytes=delta("ioReadBytes"),
+                ioWriteTransferBytes=delta("ioWriteBytes"),
+                interval="fresh process until reply" if preceding is None else "resident host; request to reply")
+
 
 class Child:
     def __init__(self, argv, count, frames):
@@ -146,12 +214,15 @@ def main():
             for tag in order:
                 if tag == "D":
                     before = time.perf_counter_ns()
+                    prior = process_totals(host.process)
                     host.send(index + 1)
                     scan_ns, rows, read_ns = host.receive()
+                    resources = resource_report(process_totals(host.process), prior)
                 else:
                     with Child(commands[tag], a.count, 1) as child:
                         before = child.started_ns
                         scan_ns, rows, read_ns = child.receive()
+                        resources = resource_report(process_totals(child.process))
                         child.finish()
                 verify_at = time.perf_counter_ns()
                 digest = verify(rows, a.count, cutoff)
@@ -163,7 +234,8 @@ def main():
                 if index:
                     results.append(dict(lane=tag, round=index, order=order, count=a.count,
                                         scanNs=scan_ns, requestToCompleteFrameNs=read_ns-before,
-                                        verifyNs=verified_at-verify_at, payloadBytes=len(rows), planSha256=digest))
+                                        verifyNs=verified_at-verify_at, payloadBytes=len(rows), planSha256=digest,
+                                        resources=resources))
         host.finish()
     with Path(a.output).open("x", encoding="utf-8") as file:
         json.dump(dict(schema="nexora.scanner-four-lanes.v18", status="PASS", data=results,
@@ -171,6 +243,7 @@ def main():
                        workload="synthetic NTFS, warmed; no forced cache reset",
                        timing="scan excludes pipe; A/B/C wall includes process start; D reused Host via private stdio",
                        caveat="request-to-complete-frame minus scan includes setup, serialization and transport, not pure IPC",
+                       resourceCaveat="null is unavailable; lifetime peaks for D span earlier requests; I/O transfer counts include non-disk I/O",
                        nativeAllocationPeak=None), file, indent=2)
         file.write("\n")
 

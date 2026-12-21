@@ -31,3 +31,11 @@ sampled physical WS/Private Bytes are not replaced with these measurements.
 The extended Windows CI checks the exact build provenance before running this
 experiment. No Windows, physical, workload, or latency result is inferred from
 Linux tests, cross-building, or merely packaging these scripts.
+
+The controller samples each already-owned Windows process handle, not a second PID lookup.
+[Memory counters](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex)
+provide lifetime peak Working Set, current private commit and lifetime peak private commit;
+already resident Host peaks include earlier requests and are not per-round peaks. CPU intervals and
+[process I/O transfers](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-io_counters)
+are cumulative through reply for fresh lanes and request deltas for the Host. Transfers include
+non-disk I/O; no allocator or device-level attribution is inferred. Failed queries remain null.

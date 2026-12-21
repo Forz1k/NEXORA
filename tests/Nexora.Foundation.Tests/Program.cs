@@ -410,6 +410,7 @@ var tests = new (string Name, Action<string> Run)[]
     ("V18 foreground game profile opt-in persists without changing legacy profiles",GameFocusV18Checks.Persistence),
     ("V18 foreground mode confirms identities, releases with hysteresis and composes overlapping profiles",GameFocusV18Checks.Eligibility),
     ("V18 loss of foreground does not undo a manual stop or stop manual gameplay",GameFocusV18Checks.ManualStop),
+    ("V18 per-game summary and pause compose and release independently",GameFocusV18Checks.OverlappingSamplerScopes),
     ("Ambiguous recovery journals block writes without changing evidence",GameProfileV16Checks.RejectAmbiguousRecovery),
     ("A restarted managed recovery engine resolves four abrupt child termination checkpoints",GameProfileV16Checks.CrashRecovery),
     ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
@@ -726,6 +727,22 @@ var tests = new (string Name, Action<string> Run)[]
         Check(Math.Abs(portrait.Width - 140.625) < 0.001 && Math.Abs(portrait.Height - 250) < 0.001, "Portrait frame cropped.");
         Check(WallpaperPreviewLayout.FitFrame(0, 1080, 400, 250) == (0d, 0d) &&
               WallpaperPreviewLayout.FitFrame(1920, 1080, double.NaN, 250) == (0d, 0d), "Invalid view bounds were not rejected.");
+    }),
+    ("TaskbarCreated can revalidate an applied widget layout only once per bounded burst", _ =>
+    {
+        const int known = 0xC253;
+        const int unknown = 0xC254;
+        var pulse = new DesktopWidgetShellPulse();
+        Check(!pulse.TryQueue(0, 0, 10, true, false) && !pulse.TryQueue(known, unknown, 10, true, false),
+            "An unregistered/other shell message was accepted.");
+        Check(!pulse.TryQueue(known, known, 10, false, false) && !pulse.TryQueue(known, known, 10, true, true),
+            "A prohibited or already-queued layout woke the host.");
+        Check(pulse.TryQueue(known, known, 10, true, false) &&
+            !pulse.TryQueue(known, known, 100, true, false) &&
+            !pulse.TryQueue(known, known, 3, true, false) &&
+            pulse.TryQueue(known, known, 1260, true, false),
+            "An Explorer hint was not coalesced or a subsequent distinct hint was suppressed.");
+        Check(DesktopWidgetShellPulse.DelayMilliseconds is > 0 and <= 250, "Widget recovery used a slow or unbounded retry.");
     }),
     ("Explicit static wallpaper refuses protected contexts, ambiguous displays and unsupported modes", _ =>
     {

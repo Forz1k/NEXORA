@@ -160,6 +160,7 @@ pub unsafe extern "C" fn nexora_rule_plan_open_v2(
         12 => PlanRule::Msbuild,
         13 => PlanRule::Hotspot,
         15 => PlanRule::FirefoxThumb,
+        16 => PlanRule::NexoraLogArchive,
         _ => return INVALID,
     };
     if cutoff == 0 || cutoff > i64::MAX as u64 {
@@ -257,6 +258,11 @@ unsafe fn open_session(
         }
         if preview_cutoff.is_some_and(|(_, rule, _)| rule == PlanRule::FirefoxThumb)
             && (max_total_entries > 8192 || !firefox_thumbnails_root(root))
+        {
+            return INVALID;
+        }
+        if preview_cutoff.is_some_and(|(_, rule, _)| rule == PlanRule::NexoraLogArchive)
+            && max_total_entries > 4096
         {
             return INVALID;
         }

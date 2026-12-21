@@ -53,7 +53,8 @@ internal sealed partial class NativePilot
             throw new NotSupportedException("Normalized probe unavailable.");
         var folder = kind switch { CareRegistry.Kind.Video => "mp4-preview-cache", CareRegistry.Kind.Msi => "Temp",
             CareRegistry.Kind.Dump => "CrashDumps", CareRegistry.Kind.JavaFatal => "Temp",
-            CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+            CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails",
+            CareRegistry.Kind.NexoraLogArchive => "", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
         string path = Path.Combine(profile, folder);
         if (token.IsCancellationRequested) return new PreviewScanReport(PreviewScanState.Cancelled,0,0,0,0);
         if (open(path, (uint)path.Length, (ulong)limit, (ulong)cutoff, (uint)kind, out ulong id) != 0 || id == 0)
@@ -98,6 +99,7 @@ internal sealed partial class NativePilot
                     string name = Encoding.ASCII.GetString(encoded[..units]);
                     if (fileId == 0 || !PreviewCleanup.IsNormalizedLeaf(kind,name) || when == 0 || when >= (ulong)cutoff ||
                         size < 64 || size > (kind == CareRegistry.Kind.FirefoxThumb ? 2UL * 1024 * 1024 : Mp4PreviewProbe.MaxBytes) ||
+                        (kind == CareRegistry.Kind.NexoraLogArchive && size is < CareArchiveObservation.MinBytes or > CareArchiveObservation.MaxBytes) ||
                         BinaryPrimitives.ReadUInt32LittleEndian(row[28..]) != 0 || row[141..].IndexOfAnyExcept((byte)0) >= 0)
                         throw new InvalidDataException("Invalid normalized preview row.");
                     rows[i]=new PreviewPlanFact(name, volume, fileId, (long)when, (long)size);
@@ -153,7 +155,7 @@ internal sealed partial class NativePilot
                 Directory.Delete(folder,false);
             }
         }
-        if (!CompareV17Diagnostics(parent) || !CompareV18ThumbnailFixture(parent)) return false;
+        if (!CompareV17Diagnostics(parent) || !CompareV18ThumbnailFixture(parent) || !CompareV18ArchiveFixture(parent)) return false;
         Console.WriteLine("NEXORA Care V16: full normalized MSI and application dump plans agree; malformed, fresh, unrelated leaves preserved.");
         return true;
     }
@@ -285,7 +287,8 @@ public partial class MainWindow
             lastUpdate=now;
             progress.Report(stats);
         }
-        string? storeFolder=kind switch { CareRegistry.Kind.JavaFatal => "Temp", CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails", _ => null };
+        string? storeFolder=kind switch { CareRegistry.Kind.JavaFatal => "Temp", CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails",
+            CareRegistry.Kind.NexoraLogArchive => "", _ => null };
         long logicalBytes = 0;
         var managed = new PreviewCleanup(parent,kind,process,storeFolder).ObservePlanPages(cutoff,token,p => {
             compare.Add(false,p);

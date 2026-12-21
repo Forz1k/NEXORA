@@ -81,7 +81,7 @@ public static class CareRegistry
             RegexOptions.CultureInvariant);
     }
 
-    internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code, ChromiumHttp, FirefoxHttp, Vsix, GoBuild, MsbuildFailure, JavaFatal, NpmTarball, FirefoxThumb }
+    internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code, ChromiumHttp, FirefoxHttp, Vsix, GoBuild, MsbuildFailure, JavaFatal, NpmTarball, FirefoxThumb, NexoraLogArchive }
     // CheckBox tags index the catalogue (including product rows), not the Kind enum.
     internal static Kind? NormalizedKind(int category)
     {

@@ -96,5 +96,40 @@ internal static class GameFocusV18Checks
                 "Foreground eligibility ended a manually started mode");
     }
 
+    internal static void OverlappingSamplerScopes(string root)
+    {
+        var summary=new GameProfile("Summary",Path.Combine(root,"summary.exe"),true) { CpuRamSummary=true };
+        var pause=new GameProfile("Pause",Path.Combine(root,"pause.exe"),true) { PauseDetailedSampler=true };
+        var library=new GameLibraryData([summary,pause],[]);
+        var store=new GameLibraryStore(Path.Combine(root,"v18-sampler-scope"));
+        store.Save(library);
+        Check(store.Load()!.Games.SequenceEqual([summary,pause]),"New optional sampler scope did not round-trip");
+
+        var timeline=new GameProfileTimeline();
+        var now=DateTimeOffset.UtcNow;
+        long tick=Stopwatch.GetTimestamp();
+        void Observe(GamePresence a,GamePresence b)
+        {
+            timeline.Advance([new(summary,a,new(20,1)),new(pause,b,new(21,1))],false,true,now,tick);
+        }
+        GameSamplerScope Active()=>timeline.Restrictions(library).SamplerScope(true);
+        var running=GamePresence.Running; var absent=GamePresence.NotRunning;
+        Observe(running,absent);
+        Check(Active()==GameSamplerScope.Full,"One observation enabled the summary by mistake");
+        Observe(running,absent);
+        Check(Active()==GameSamplerScope.CpuRam &&
+            timeline.Restrictions(library).SamplerScope(false)==GameSamplerScope.Full,"Summary did not apply only to a game");
+        Observe(running,running); Observe(running,running);
+        Check(Active()==GameSamplerScope.Paused,"One game's summary overrode the other's pause");
+        Observe(running,absent);
+        Check(Active()==GameSamplerScope.Paused,"Pause did not survive a transient exit observation");
+        Observe(running,absent);
+        Check(Active()==GameSamplerScope.CpuRam,"Pause release did not restore the separately held summary");
+        var edited=library.Put(summary with { CpuRamSummary=false });
+        Check(timeline.Restrictions(edited).SamplerScope(true)==GameSamplerScope.Full,"Independent profile edit was ignored");
+        Observe(absent,absent); Observe(absent,absent);
+        Check(Active()==GameSamplerScope.Full,"The last game's exit did not restore the default sampler");
+    }
+
     private static void Check(bool success,string detail) { if (!success) throw new InvalidOperationException(detail); }
 }

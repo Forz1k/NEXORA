@@ -12,6 +12,8 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
     public bool OwnResourcesOnly { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ForegroundOnly { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CpuRamSummary { get; init; }
 
     internal IEnumerable<string> Paths()
     { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }

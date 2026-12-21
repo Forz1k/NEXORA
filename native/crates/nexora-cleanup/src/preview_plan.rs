@@ -63,6 +63,7 @@ pub enum PlanRule {
     Msbuild,
     Hotspot,
     FirefoxThumb,
+    NexoraLogArchive,
 }
 
 impl PlanRule {
@@ -74,6 +75,7 @@ impl PlanRule {
             Self::Hotspot => "Temp",
             Self::Msbuild => "MSBuildTemp",
             Self::FirefoxThumb => "thumbnails",
+            Self::NexoraLogArchive => "NEXORA",
         }
     }
     #[cfg(any(windows, test))]
@@ -115,6 +117,7 @@ impl PlanRule {
                 crate::format::report_pid(crate::Format::MsbuildFailure, name).is_some()
             }
             Self::FirefoxThumb => crate::asset_format::firefox_thumbnail_name(name),
+            Self::NexoraLogArchive => name == "nexora.log.1",
             Self::Video => false,
         };
         valid.then_some(bytes)
@@ -125,6 +128,7 @@ impl PlanRule {
             Self::Video => MAX_SIZE,
             Self::Msi | Self::FirefoxThumb => 2 * 1024 * 1024,
             Self::Dump => 32 * 1024 * 1024,
+            Self::NexoraLogArchive => crate::rotated_log::MAX_BYTES,
             Self::Hotspot | Self::Msbuild => 4 * 1024 * 1024,
         }
     }
@@ -137,6 +141,7 @@ mod tests {
     fn exact_rule_leaves_are_narrow_and_padded() {
         for (r, good, bad) in [
             (PlanRule::Msi, "MSI001a.log", "MSI001a.log.backup"),
+            (PlanRule::NexoraLogArchive, "nexora.log.1", "nexora.log"),
             (
                 PlanRule::FirefoxThumb,
                 "0123456789abcdef0123456789abcdef.png",

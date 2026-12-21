@@ -9,6 +9,8 @@ mod directory_record;
 mod fixture_plan;
 mod format;
 mod preview_plan;
+#[cfg(any(windows, test))]
+mod rotated_log;
 #[cfg(windows)]
 mod windows;
 

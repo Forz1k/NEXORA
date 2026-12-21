@@ -156,7 +156,7 @@ internal sealed partial class NativePilot
         if (report.State != PreviewScanState.Complete || report.Visited != count ||
             report.Blocked != 0 || report.Excluded != count / 4 || report.Selected != selected ||
             selected != count - count / 4) throw new InvalidDataException("Incomplete planner output.");
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var digest = frame is null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
         Span<byte> record = stackalloc byte[28];
         for (int i = 0; i < proof.Length; ++i)
         {
@@ -165,14 +165,14 @@ internal sealed partial class NativePilot
             BinaryPrimitives.WriteUInt64LittleEndian(record[4..], f.Id);
             BinaryPrimitives.WriteInt64LittleEndian(record[12..], f.Modified);
             BinaryPrimitives.WriteInt64LittleEndian(record[20..], f.Bytes);
-            if (frame is null) digest.AppendData(record);
+            if (frame is null) digest!.AppendData(record);
             else record.CopyTo(frame.AsSpan(i * 28, 28));
         }
         return new(ns,cpuTicks,allocatedDelta,
             before && after && ioAfter.ReadBytes >= ioBefore.ReadBytes ? ioAfter.ReadBytes - ioBefore.ReadBytes : null,
             before && after && ioAfter.WriteBytes >= ioBefore.WriteBytes ? ioAfter.WriteBytes - ioBefore.WriteBytes : null,
             process.PeakWorkingSet64,process.PrivateMemorySize64,selected,report.Excluded,
-            Convert.ToHexString(digest.GetHashAndReset()));
+            digest is null ? string.Empty : Convert.ToHexString(digest.GetHashAndReset()));
     }
 
     private static Microsoft.Win32.SafeHandles.SafeFileHandle PinIsolatedDirectoryV17(string path)

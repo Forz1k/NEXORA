@@ -50,8 +50,11 @@ internal sealed class ProcessLoad
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException) { }
         }
-        var ram = ReadOnlySystemCounters.Memory();
-        return new(Stopwatch.GetTimestamp(), ReadOnlySystemCounters.Cpu(),
+        // CPU and RAM consume the same demand result, never two cache generations
+        // if a request completes or the opt-in Host scope changes between checks.
+        var shared = NamedRuntimePilot.ReadV14SystemOnDemand();
+        var ram = ReadOnlySystemCounters.Memory(shared);
+        return new(Stopwatch.GetTimestamp(), ReadOnlySystemCounters.Cpu(shared),
             ram is { } m ? 100d * m.Available / m.Total : null, Nvidia(), Power(), rows, TcpObservedTraffic.Capture());
     }
 

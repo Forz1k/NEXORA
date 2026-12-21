@@ -1,0 +1,9 @@
+# V18: Native Host sample age and generation
+
+The existing, opt-in Runtime telemetry selection still acquires only on demand through the same verified Host endpoint. No new IPC request, hardware source or polling is added. Every production reading tags the verified pipe peer with its PID **and Windows process creation time**, obtained with the existing held server process handle. The tag is only used in memory and is never shown or written. QA retains its exact-owned Host pin.
+
+Host CPU/RAM packets on this existing ABI report [system-wide Windows QPC](https://learn.microsoft.com/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) in units of 100ns. Studio checks the physical monotonic timestamp against its own Windows QPC both when a read completes and before use from the cache. An old or future Host sample never gains freshness by being delivered late. This is separate from the existing broker receipt-age, one-worker and gaming cadence limits. No cross-machine timestamp comparison is made.
+
+Studio's Processor and RAM widgets, hardware diagnostics and detailed sample use the same source path and fall back to their existing local read if optional Runtime telemetry is unavailable. The detailed frame obtains one shared native CPU/RAM result, not two calls around a generation switch. A CPU percentage is unknown until it has a valid pair from the same source and exact Host generation; a new Host using the same PID/ticket or switching to the Studio fallback does not reuse an old baseline. This does not claim instant Host-exit detection: old samples may be used briefly within the existing freshness cap until the next demanded read.
+
+Validation covers future/stale boundaries, long uptime scaling, same and changed peer, reused PID, same timestamp with changed contents, and fallback source transitions. Hosted/physical Runtime testing remains separate from the C# runner and from any GPU or game measurement.

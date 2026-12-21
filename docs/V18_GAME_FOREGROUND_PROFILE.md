@@ -7,3 +7,9 @@ Foreground is a transient HWND/PID sampled without capturing input, window title
 This option uses the existing reversible NEXORA effects, sampling and guard lifecycle. It grants no permissions to background processes, sets no system power policy, enables no EcoQoS, and claims no frame-rate change. A restarted game with the same PID is not the same process generation; another watched game releasing focus does not change manual decisions.
 
 Automated coverage: compatible profile serialization, unknown or mismatched focus, PID reuse, stale probes, two-observation focus gain/loss, overlapping games, hold through Alt-Tab after manual stop, and explicit process departure. The hosted isolated WPF scenario exercises the existing sampler and priority-admission gates using synthetic process identities and simulated lost focus. It must not be reported as a physical Alt-Tab test. Windows foreground behavior across full-screen games, multiple monitors and the secure desktop must still be physically confirmed under a separate approved scope.
+
+## Optional CPU/RAM-only game summary
+
+The separate «В игре оставлять только сводку CPU/RAM» option never turns an unchecked monitor on. It changes the existing monitor to one read of the shared CPU/RAM source per four-second timer tick, without querying the process table, per-process I/O, PDH disk/network/GPU counters, NVML or TCP EStats. No process priority or system policy is changed by the summary. Missing readings stay missing. A completed sample from an old mode is not published after the monitor changes scope.
+
+With overlapping profiles, pause takes priority over summary, and summary over detailed monitoring. When a restriction ends, the other game's restriction remains. When the last restriction ends, detailed monitoring resumes only if the user still wants monitoring. This is a reduced amount of work by design, not an FPS or CPU-performance measurement.

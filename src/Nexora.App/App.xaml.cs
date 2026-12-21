@@ -21,6 +21,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Contains("--qa-v18-static-wallpaper-secondary"))
+        {
+            if (e.Args is not ["--qa-v18-static-wallpaper-secondary", "--data-dir", var qaRoot,
+                "--confirm-second-monitor-static-change", "--capture-synthetic-sample"])
+            { Stop(2); return; }
+            RunV18StaticWallpaperSecondary(qaRoot);
+            return;
+        }
         if (e.Args.Length > 0 && e.Args[0] == "--qa-v17-gpu-snapshot")
         { Stop(e.Args.Length == 1 ? ProcessLoad.WriteGpuSnapshot() : 2); return; }
         if (e.Args is ["--qa-native-v10"]) { Stop(NativePilot.RunHostedFixture()); return; }

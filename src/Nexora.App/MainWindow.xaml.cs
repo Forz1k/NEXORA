@@ -104,6 +104,7 @@ public partial class MainWindow : Window
         ResizeLayout();
         SystemEvents.DisplaySettingsChanged += SystemDisplaysChanged;
         RegisterWallpaperSessionNotifications();
+        InitializeDesktopWidgetShellNotifications();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
     }
 

@@ -49,12 +49,14 @@ jobs:
           python -m unittest discover -s tests/benchmark -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Parse Windows 10 acceptance script
+      - name: Parse Windows 10 and prepared physical acceptance scripts
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/accept-win10.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { $errors | Out-Host; throw 'Windows 10 acceptance script did not parse.' }
+          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { $errors | Out-Host; throw "Acceptance script did not parse: $script" }
+          }
 
       - name: Build, test, install, launch and uninstall
         env:

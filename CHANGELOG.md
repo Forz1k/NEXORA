@@ -3,9 +3,9 @@
 ## Unreleased — V18 experimental candidate
 
 - Compare the same complete normalized preview plan across managed, FFI, Rust worker and Native Host paths.
-- Add an optional read-only Firefox thumbnail plan comparison. The production managed executor is unchanged.
-- Add an optional foreground-only gaming profile and a bounded passive TCP recording view.
-- Add reversible per-monitor static wallpaper controls and adaptive desktop widget update settings.
+- Add optional read-only plan comparisons for Firefox thumbnails and the archived NEXORA diagnostic log. The production managed executor is unchanged.
+- Add optional foreground-only gaming profiles, a shared CPU/RAM-only mode and a bounded passive TCP recording view.
+- Add reversible per-monitor static wallpaper controls and coalesced recovery checks for already enabled desktop widgets.
 - Verify a separate opt-in app-local Studio build for tray reopening. WPF remains the production GUI; egui and Tauri studies are archived.
 
 ## Unreleased — V17 experimental candidate

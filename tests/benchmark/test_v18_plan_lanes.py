@@ -35,3 +35,16 @@ class PlanLanes(unittest.TestCase):
             MODULE.ROW.pack_into(rows, i * MODULE.ROW.size, *record)
             with self.assertRaises(ValueError):
                 MODULE.verify(rows, 520, 100)
+
+    def test_resource_nulled_on_missing_or_decreasing_counter(self):
+        before = {"peakWs": 100, "privateCommit": 80, "peakPrivateCommit": 90,
+                  "cpu100ns": 10, "ioReadBytes": 40, "ioWriteBytes": None}
+        after = {**before, "cpu100ns": 15, "ioReadBytes": 30, "ioWriteBytes": 12}
+        repeated = MODULE.resource_report(after, before)
+        self.assertEqual(repeated["cpuTime100ns"], 5)
+        self.assertIsNone(repeated["ioReadTransferBytes"])
+        self.assertIsNone(repeated["ioWriteTransferBytes"])
+        self.assertEqual(repeated["processLifetimePeakWorkingSetBytes"], 100)
+        fresh = MODULE.resource_report(after)
+        self.assertEqual(fresh["cpuTime100ns"], 15)
+        self.assertEqual(fresh["ioWriteTransferBytes"], 12)

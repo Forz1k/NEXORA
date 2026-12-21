@@ -13,7 +13,13 @@ internal readonly record struct GameProfileObservation(GameProfile Profile, Game
             _ => GamePresence.Unknown,
         };
 }
-internal readonly record struct GameSessionRestrictions(bool PauseDetailedSampler,bool OwnResourcesOnly);
+internal enum GameSamplerScope { Full, CpuRam, Paused }
+internal readonly record struct GameSessionRestrictions(bool PauseDetailedSampler,bool OwnResourcesOnly,bool CpuRamSummary=false)
+{
+    internal GameSamplerScope SamplerScope(bool gaming) => !gaming ? GameSamplerScope.Full :
+        PauseDetailedSampler ? GameSamplerScope.Paused :
+        CpuRamSummary ? GameSamplerScope.CpuRam : GameSamplerScope.Full;
+}
 internal readonly record struct TimelineUpdate(string[] Active, GameSessionEntry[] Finished);
 
 /// <summary>Independent profiles share one Studio boost, not one process identity or one duration.</summary>
@@ -33,7 +39,8 @@ internal sealed class GameProfileTimeline
     // Key by executable, not display name: different games may intentionally share a title.
     internal GameSessionRestrictions Restrictions(GameLibraryData library) => new(
         library.Games.Any(g => g.Auto && g.PauseDetailedSampler && IsActive(g)),
-        library.Games.Any(g => g.Auto && g.OwnResourcesOnly && IsActive(g)));
+        library.Games.Any(g => g.Auto && g.OwnResourcesOnly && IsActive(g)),
+        library.Games.Any(g => g.Auto && g.CpuRamSummary && IsActive(g)));
 
     private bool IsActive(GameProfile game) => slots.TryGetValue(game.Executable,out var slot) && slot.Active;
 

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Nexora.Core;
@@ -21,7 +22,15 @@ internal static partial class NamedRuntimePilot
 
     internal static void DisableV14SystemReadings() => V14Readings.SelectProvider(null);
 
-    internal static NativeSystemTelemetry? ReadV14SystemOnDemand() => V14Readings.ReadOnDemand();
+    private static bool IsFresh(NativeSystemTelemetry reading) => Stopwatch.IsHighResolution &&
+        NativeSystemTelemetry.IsFreshQpc(reading.SampleMillis, Stopwatch.GetTimestamp(), Stopwatch.Frequency);
+
+    internal static NativeSystemTelemetry? ReadV14SystemOnDemand()
+    {
+        // Cache readiness and its acquisition time are distinct. A delayed or
+        // repeated native snapshot does not become fresh at IPC receipt time.
+        return V14Readings.ReadOnDemand() is { } reading && IsFresh(reading) ? reading : null;
+    }
 
     private static Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token) =>
         ReadExistingSystemAsync(ticket, token, null);
@@ -37,10 +46,13 @@ internal static partial class NamedRuntimePilot
             using var package = new VerifiedHost();
             token.ThrowIfCancellationRequested();
             using var channel = Channel.Open(package, ticket);
-            if (channel is null || expected is {} identity &&
-                (channel.Pid != identity.Pid || channel.CreationFileTime() != identity.Created)) return null;
+            if (channel is null) return null;
+            var peer = new NativeTelemetryGeneration(channel.Pid, channel.CreationFileTime());
+            if (expected is {} identity &&
+                (peer.ProcessId != identity.Pid || peer.CreationFileTime != identity.Created)) return null;
             ulong[] snapshot = await Snapshot(channel, token).ConfigureAwait(false);
-            return NativeSystemTelemetry.FromSnapshot(snapshot);
+            return NativeSystemTelemetry.FromSnapshot(snapshot) is { } reading && IsFresh(reading)
+                ? reading with { ProcessGeneration = peer } : null;
         }
         catch (Exception ex) when (IsExpected(ex))
         {

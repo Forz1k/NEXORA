@@ -92,6 +92,7 @@ public partial class MainWindow
             careBackend.Items.Add("Инвентаризация кэша (Rust)");
             careBackend.Items.Add("Сверить форматы C# и Rust");
             careBackend.Items.Add("Сверить списки C# и Rust (без удаления)");
+            careBackend.Items.Add("Проверить архив журнала NEXORA (без удаления)");
             careBackend.SelectedIndex = 0;
             System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
             careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
@@ -226,10 +227,25 @@ public partial class MainWindow
             1 => "Читаем метаданные кэша NEXORA. Файлы не изменяются…",
             2 => "Сверяем форматы C# и Rust. Файлы не изменяются…",
             3 => "Сверяем списки C# и Rust. Файлы не изменяются…",
+            4 => "Проверяем только архив журнала NEXORA. Файлы не изменяются…",
             _ => TranslateStudio("Собираем план. Файлы не изменяются…")
         };
         try
         {
+            if (mode == 4)
+            {
+                string profile = store.DirectoryPath;
+                try
+                {
+                    CareReport.Text = await Task.Run(() => CompareOwnedLogArchive(profile,cancel.Token));
+                    cancel.Token.ThrowIfCancellationRequested();
+                }
+                catch (Exception ex) when (NativePilot.IsUnavailable(ex) || ex is System.Security.SecurityException)
+                {
+                    CareReport.Text = "Архив не удалось проверить. Активный журнал не читался; удаление недоступно.";
+                }
+                return;
+            }
             var choices = careOptions.Children.OfType<System.Windows.Controls.Border>().Concat(careAdvanced.Children.OfType<System.Windows.Controls.Border>())
                 .Select(tile => (System.Windows.Controls.CheckBox)tile.Child)
                 .Where(x => x.IsChecked == true).Select(x => (int)x.Tag).ToArray();

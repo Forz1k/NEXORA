@@ -15,8 +15,8 @@ internal static class ReadOnlySystemCounters
 
     internal static WidgetResourceObservation<SystemCpuCounters?> Cpu() => Cpu(NamedRuntimePilot.ReadV14SystemOnDemand());
     internal static WidgetResourceObservation<SystemCpuCounters?> Cpu(NativeSystemTelemetry? shared) =>
-        shared is { Cpu: {} counters, SampleMillis: var timestamp }
-        ? new(timestamp, counters, FromNativeRuntime: true) : CpuSnapshots.Get();
+        shared is { Cpu: {} counters, SampleMillis: var timestamp, ProcessGeneration: {} peer }
+        ? new(timestamp, counters, FromNativeRuntime: true, ProcessGeneration: peer) : CpuSnapshots.Get();
     internal static (ulong Total, ulong Available)? Memory() => Memory(NamedRuntimePilot.ReadV14SystemOnDemand());
     internal static (ulong Total, ulong Available)? Memory(NativeSystemTelemetry? shared) =>
         shared?.Memory ?? MemorySnapshots.Get().Value;

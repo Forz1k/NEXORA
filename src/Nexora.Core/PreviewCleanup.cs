@@ -80,6 +80,8 @@ public sealed class PreviewCleanup
             Kind.MsbuildFailure when store != null && Regex.IsMatch(store,@"\ATemp\\MSBuildTemp[\p{L}\p{Nd}_. -]{0,80}\z") => store,
             Kind.JavaFatal when store=="Temp" => store,
             Kind.FirefoxThumb when store=="thumbnails" => store,
+            Kind.NexoraLogArchive when string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(profile)),
+                "NEXORA",StringComparison.OrdinalIgnoreCase) => "",
             Kind.NpmTarball when store != null && Regex.IsMatch(store,@"\Anpm-cache\\_cacache\\content-v2\\sha512(\\[a-f0-9]{2}){2}\z") => store,
             Kind.NuGet when store == CareRegistry.NuGetFeed => store,
             Kind.Pip when store != null && Regex.IsMatch(store, @"\Apip\\Cache\\http-v2(\\[a-f0-9]){5}\z") => store,
@@ -104,7 +106,7 @@ public sealed class PreviewCleanup
         Kind.MsbuildFailure => CareFormatsV9.DiagnosticPid(name,true)!=null,
         Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false)!=null,
         Kind.NpmTarball => Regex.IsMatch(name, @"\A[a-f0-9]{124}\z"),
-        Kind.FirefoxThumb => IsNormalizedLeaf(kind,name),
+        Kind.FirefoxThumb or Kind.NexoraLogArchive => IsNormalizedLeaf(kind,name),
         Kind.Vsix => CareFormatsV9.VsixName(name),
         Kind.GoBuild => Regex.IsMatch(name, @"\A[0-9a-f]{64}-d\z") && Path.GetFileName(root)==name[..2],
         Kind.NuGet => Regex.IsMatch(name, @"\A(service_index|repository_signatures_5\.0\.0|(?:list|nupkg)_[a-z0-9._-]{1,160})\.dat\z"),
@@ -185,6 +187,7 @@ public sealed class PreviewCleanup
         Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
         Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
         Kind.FirefoxThumb => CareFormatsV9.IsThumbnailName(name),
+        Kind.NexoraLogArchive => name == CareArchiveObservation.Leaf,
         _ => false
     };
     internal static bool IsManaged(string name) => ValidName(name);
@@ -193,6 +196,7 @@ public sealed class PreviewCleanup
 
     internal PreparedPlan Prepare(CancellationToken token, CareFormatComparison? comparison)
     {
+        if(kind==Kind.NexoraLogArchive)throw new InvalidOperationException("Archive observer has no cleanup receipt.");
         var (items, scanned, truncated) = Scan(token, comparison);
         return new PreparedPlan(this, items, scanned, truncated);
     }
@@ -215,9 +219,10 @@ public sealed class PreviewCleanup
     internal PreviewScanReport ObservePlanPages(long cutoff, CancellationToken token,
         Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null, int limit = PreviewScanReport.MaxEntries)
     {
-        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal or Kind.FirefoxThumb) || cutoff <= 0 ||
+        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal or Kind.FirefoxThumb or Kind.NexoraLogArchive) || cutoff <= 0 ||
             limit is < 1 or > PreviewScanReport.MaxEntries ||
-            kind == Kind.FirefoxThumb && limit > CareRegistry.FirefoxThumbnailEntryLimit)
+            kind == Kind.FirefoxThumb && limit > CareRegistry.FirefoxThumbnailEntryLimit ||
+            kind == Kind.NexoraLogArchive && limit > CareArchiveObservation.EntryLimit)
             throw new InvalidOperationException("Unsupported normalized rule.");
         var audit = new PreviewAudit(cutoff);
         var page = new List<PreviewPlanFact>(64);
@@ -249,7 +254,8 @@ public sealed class PreviewCleanup
                             if (Inspect(handle, name, scope.Identity, audit) is { } item)
                             {
                                 bool ok = true;
-                                if (kind == Kind.FirefoxThumb && item.Size > 2 * 1024 * 1024)
+                                if (kind == Kind.FirefoxThumb && item.Size > 2 * 1024 * 1024 ||
+                                    kind == Kind.NexoraLogArchive && item.Size is < CareArchiveObservation.MinBytes or > CareArchiveObservation.MaxBytes)
                                 {
                                     audit.Excluded++; ok = false;
                                 }
@@ -261,7 +267,8 @@ public sealed class PreviewCleanup
                                 {
                                     if (kind == Kind.FirefoxThumb) audit.ThumbnailBytesLeft -= item.Size;
                                     using var input = new FileStream(handle, FileAccess.Read);
-                                    ok = CareFormatComparison.Recognized(kind, name, input);
+                                    ok = kind == Kind.NexoraLogArchive ? CareArchiveObservation.Complete(input) :
+                                        CareFormatComparison.Recognized(kind, name, input);
                                     if (!ok) audit.Excluded++;
                                 }
                                 if (ok)
@@ -294,7 +301,8 @@ public sealed class PreviewCleanup
         }
     }
 
-    internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;
+    internal Candidate[] Plan(CancellationToken token) => kind == Kind.NexoraLogArchive
+        ? throw new InvalidOperationException("Archive observer has no cleanup receipt.") : Scan(token).Items;
 
     private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token, CareFormatComparison? comparison = null, PreviewAudit? audit = null)
     {
@@ -499,6 +507,7 @@ public sealed class PreviewCleanup
 
     internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token, bool reportCancellation = false)
     {
+        if(kind==Kind.NexoraLogArchive)throw new InvalidOperationException("Archive observer cannot delete.");
         int removed = 0, skipped = 0;
         long bytes = 0;
         foreach (var item in plan)

@@ -24,7 +24,7 @@ internal static class CareFormatsV9
         "Firefox · миниатюры посещённых страниц · 30 дней"
     ];
     internal static readonly string[] Ids = ["chromium.http.simple.v5", "firefox.http.cache2.v3", "vscode.downloaded-vsix", "go.build-output.sha256","msbuild.crash-report","hotspot.fatal-report","npm.content-v2.tarball","firefox.pagethumbs.png"];
-    internal static bool IsNew(CareRegistry.Kind k) => k >= CareRegistry.Kind.ChromiumHttp;
+    internal static bool IsNew(CareRegistry.Kind k) => k is >= CareRegistry.Kind.ChromiumHttp and <= CareRegistry.Kind.FirefoxThumb;
     static uint LE(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadUInt32LittleEndian(b);
     static uint BE(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadUInt32BigEndian(b);
     static ulong LE64(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadUInt64LittleEndian(b);

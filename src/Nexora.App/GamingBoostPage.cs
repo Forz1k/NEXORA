@@ -151,13 +151,18 @@ public partial class MainWindow
         Content="Только ресурсы NEXORA: не снижать приоритет фоновых приложений",Margin=new(0,4,0,4) };
     private readonly CheckBox foregroundOnlyProfile = new() {
         Content="Авто-режим только когда окно игры активно",Margin=new(0,4,0,4) };
+    private readonly CheckBox cpuRamProfile = new() {
+        Content="В игре оставлять только сводку CPU/RAM",Margin=new(0,4,0,4),
+        ToolTip="Без списка процессов, дисковых, сетевых и GPU-счётчиков. Не включает выключенный мониторинг. Полная пауза имеет приоритет."
+    };
     private void EditProfileRestrictions(object sender,RoutedEventArgs args)
     {
         if (gameControlsSyncing || !CanEditGames || SelectedGame is not {} game) return;
         ConfigureGameLibrary(gameLibrary.Put(game with {
             PauseDetailedSampler=pauseProfileSampler.IsChecked==true,
             OwnResourcesOnly=ownOnlyProfile.IsChecked==true,
-            ForegroundOnly=foregroundOnlyProfile.IsChecked==true
+            ForegroundOnly=foregroundOnlyProfile.IsChecked==true,
+            CpuRamSummary=cpuRamProfile.IsChecked==true
         }),game.Executable);
     }
 
@@ -168,7 +173,7 @@ public partial class MainWindow
         var previous=profileRestrictions;
         profileRestrictions=next;
         if (!syncConsumers) return; // SetGamingMode will reconcile both on transition.
-        if (previous.PauseDetailedSampler!=next.PauseDetailedSampler && monitor.IsChecked==true) SyncSampling();
+        if (previous.SamplerScope(gaming)!=next.SamplerScope(gaming) && monitor.IsChecked==true) SyncSampling();
         if (previous.OwnResourcesOnly!=next.OwnResourcesOnly) SyncLease();
     }
 
@@ -202,10 +207,10 @@ public partial class MainWindow
         var limits=new StackPanel();
         limits.Children.Add(new TextBlock { Text="Действует при подтверждённом автозапуске. Пока идут несколько игр, сохраняются ограничения каждой. После игры мониторинг вернётся, только если он всё ещё включён.", TextWrapping=TextWrapping.Wrap });
         limits.Children.Add(pauseProfileSampler); limits.Children.Add(ownOnlyProfile);
-        limits.Children.Add(foregroundOnlyProfile);
+        limits.Children.Add(foregroundOnlyProfile); limits.Children.Add(cpuRamProfile);
         limits.Children.Add(new TextBlock { Text="Отпускание фокуса подтверждается повторным замером, поэтому переключение окна не меняет режим сразу. Другие игры с авто-режимом могут удерживать режим.", TextWrapping=TextWrapping.Wrap });
         editor.Children.Insert(editor.Children.IndexOf(section)+1,new Expander { Header="Ограничения авто-режима",Content=limits,Margin=new(0,4,0,2) });
-        pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions; foregroundOnlyProfile.Click+=EditProfileRestrictions;
+        pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions; foregroundOnlyProfile.Click+=EditProfileRestrictions; cpuRamProfile.Click+=EditProfileRestrictions;
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
         var historyPanel = (StackPanel)GameHistory.Parent;
@@ -250,10 +255,11 @@ public partial class MainWindow
             GameProfileName.IsEnabled = CanEditGames && game != null;
             GameProfileName.Text = game?.Name ?? "";
             UpdateAlternateGameControls();
-            pauseProfileSampler.IsEnabled=ownOnlyProfile.IsEnabled=foregroundOnlyProfile.IsEnabled=CanEditGames && valid;
+            pauseProfileSampler.IsEnabled=ownOnlyProfile.IsEnabled=foregroundOnlyProfile.IsEnabled=cpuRamProfile.IsEnabled=CanEditGames && valid;
             pauseProfileSampler.IsChecked=game?.PauseDetailedSampler==true;
             ownOnlyProfile.IsChecked=game?.OwnResourcesOnly==true;
             foregroundOnlyProfile.IsChecked=game?.ForegroundOnly==true;
+            cpuRamProfile.IsChecked=game?.CpuRamSummary==true;
             alternateGamePath.Text=game?.AlternateExecutable is { } other ? Path.GetFileName(other) :
                 "Для вариантов запуска одной игры (например, DX11 и DX12). Не добавляй общий лаунчер.";
             alternateGamePath.ToolTip=game?.AlternateExecutable;

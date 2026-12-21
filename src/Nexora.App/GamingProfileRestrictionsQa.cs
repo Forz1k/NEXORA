@@ -51,6 +51,33 @@ public partial class MainWindow
             if (adaptiveTimer.IsEnabled || meter!=null || !MayStart(choice) || !backgroundChoice.IsEnabled ||
                 leaseStatus.Text==ProfileLeaseMessage || priorityGuards.Count!=0)
                 throw new InvalidOperationException("Profile release lost the user's choice or initiated an external action.");
+
+            // Synthetic lifecycle under the real Studio controls: opt into a CPU/RAM
+            // summary, then confirm enabling it never falls through to detailed sampling.
+            var compact=game with { PauseDetailedSampler=false,CpuRamSummary=true };
+            var compactObservation=observation with { Profile=compact };
+            gameLibrary=new([compact],[]);
+            gameBoost.Disarm(false);
+            gameBoost.Observe(GamePresence.Running,false,gen,false);
+            gameTimeline.Advance([compactObservation],false,false,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp());
+            if (gameBoost.Observe(GamePresence.Running,false,gen,true)!=GameBoostAction.Enter)
+                throw new InvalidOperationException("Summary test profile did not become active.");
+            gameTimeline.Advance([compactObservation],false,true,DateTimeOffset.UtcNow,Stopwatch.GetTimestamp());
+            RefreshProfileRestrictions();
+            if (adaptiveTimer.IsEnabled || meter is not null)
+                throw new InvalidOperationException("Opt-in summary enabled monitoring without manual consent.");
+            monitor.IsChecked=true;
+            if (!adaptiveTimer.IsEnabled || adaptiveTimer.Interval!=SummaryInterval || meter is null || recovery is not null)
+                throw new InvalidOperationException("Summary did not select the scoped worker and cadence.");
+            var summary=meter.Sample(true,GameSamplerScope.CpuRam).GetAwaiter().GetResult();
+            if (summary.Frame.Rows.Count!=0 || summary.Frame.Traffic.Measured.Count!=0 ||
+                summary.Frame.Gpu.Usage!=null || summary.Data.Disk!=null || summary.Data.Network!=null ||
+                (summary.Frame.Free is double free && free is < 0 or > 100))
+                throw new InvalidOperationException("CPU/RAM scope produced detailed process, GPU or transfer data.");
+            monitor.IsChecked=false;
+            gameBoost.Disarm(true); RefreshProfileRestrictions();
+            if (adaptiveTimer.IsEnabled || meter is not null)
+                throw new InvalidOperationException("Summary release restarted disabled monitoring.");
         }
         finally
         {

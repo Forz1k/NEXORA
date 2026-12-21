@@ -196,6 +196,9 @@ pub(crate) fn check_plan_payload(
             }
         }
         crate::PlanRule::Dump => minidump_fields(file_length, at),
+        crate::PlanRule::NexoraLogArchive => {
+            crate::rotated_log::complete_archive(file_length, input)
+        }
         crate::PlanRule::FirefoxThumb => {
             if rule.leaf(leaf).is_none() {
                 return Ok(false);

@@ -19,6 +19,7 @@ public partial class MainWindow
     private readonly TextBlock loadText = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 22 };
     private readonly ResourcePressure adaptiveCpu = new(), adaptiveRam = new();
     private readonly Polyline trend = new() { StrokeThickness = 2, Height = 50, Stretch = Stretch.None, ClipToBounds = true };
+    private static readonly TimeSpan SummaryInterval = TimeSpan.FromSeconds(4);
     private SamplingCadence cadence = new();
     private GameRecoveryEngine? recovery;
     private ProcessLoad.Frame? lastFrame;
@@ -118,9 +119,18 @@ public partial class MainWindow
     {
         StopSampling();
         if (monitor.IsChecked != true || readOnly || safeMode) return;
-        if (gaming && profileRestrictions.PauseDetailedSampler)
+        var scope=profileRestrictions.SamplerScope(gaming);
+        if (scope==GameSamplerScope.Paused)
         {
             loadText.Text="Подробные замеры приостановлены игровым профилем.";
+            return;
+        }
+        if (scope==GameSamplerScope.CpuRam)
+        {
+            meter=new ResourceMeter();
+            adaptiveTimer.Interval=SummaryInterval;
+            adaptiveTimer.Start();
+            SampleLoad();
             return;
         }
         try
@@ -144,15 +154,25 @@ public partial class MainWindow
         try
         {
             if (meter is null) return;
-            var (frame, resources) = await meter.Sample(gaming);
+            var scope=profileRestrictions.SamplerScope(gaming);
+            var (frame, resources) = await meter.Sample(gaming,scope);
             if (generation != revision) return;
             var prior = lastFrame;
             lastFrame = frame;
-            if (prior == null) { loadText.Text = "Собираем вторую выборку…"; return; }
-            var dt = Stopwatch.GetElapsedTime(prior.Time, frame.Time);
-            long sampleElapsedMs = frame.Cpu.Tick - prior.Cpu.Tick;
-            double? cpu = prior.Cpu.Value is { } a && frame.Cpu.Value is { } b && sampleElapsedMs is >= 500 and <= 8000
-                ? SystemCpuRate.FromSamples(a, b, TimeSpan.FromMilliseconds(sampleElapsedMs)) : null;
+            if (prior == null && scope==GameSamplerScope.Full) { loadText.Text = "Собираем вторую выборку…"; return; }
+            var dt=prior is null ? default : Stopwatch.GetElapsedTime(prior.Time,frame.Time);
+            double? cpu=prior is null ? null : WidgetCpuObservation.PairedRate(prior.Cpu,frame.Cpu);
+            if (scope==GameSamplerScope.CpuRam)
+            {
+                PlotLoad(0,"CPU",cpu);
+                PlotLoad(1,"RAM",100-frame.Free);
+                string usage=cpu is double measured ? $"{measured:F1}%" : "нет пары замеров";
+                string ram=frame.Free is double free ? $"{100-free:F1}% занято" : "нет данных";
+                loadText.Text=$"Сводка игрового профиля · шаг {SummaryInterval.TotalSeconds:F0} с\nCPU: {usage}   ·   RAM: {ram}." +
+                    "\nПроцессы, GPU, сеть и диск не измеряются.";
+                return;
+            }
+            if (prior is null) return;
             var advisorySample = new HardwareBottleneckAdvisor.Sample(cpu, resources.Peak, frame.Free, frame.Gpu.Usage, frame.Gpu.Vram);
             var hints = lastAdvice is { } past ? HardwareBottleneckAdvisor.Compare(past, advisorySample, dt) : [];
             lastAdvice = advisorySample;

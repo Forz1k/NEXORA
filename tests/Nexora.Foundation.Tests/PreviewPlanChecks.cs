@@ -28,6 +28,20 @@ internal static class PreviewPlanChecks
             var report=new PreviewScanReport(PreviewScanState.Complete,rows.Length,rows.Length,0,0);
             Expect(thumbs.Finish(report,report).State==PreviewPlanState.Match);
         }
+        var archive=System.Text.Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat(
+            "2024-02-29T23:59:58.1234567+00:00 settings_Loaded\n",2800)));
+        Expect(CareArchiveObservation.Complete(new MemoryStream(archive)));
+        Expect(!CareArchiveObservation.Complete(new MemoryStream(archive[..^1])));
+        archive[3]=(byte)'3';
+        Expect(!CareArchiveObservation.Complete(new MemoryStream(archive)));
+        Expect(PreviewCleanup.IsNormalizedLeaf(CareRegistry.Kind.NexoraLogArchive,"nexora.log.1") &&
+            !PreviewCleanup.IsNormalizedLeaf(CareRegistry.Kind.NexoraLogArchive,"nexora.log") &&
+            !allowed.Contains(CareRegistry.Kind.NexoraLogArchive));
+        var diagnostic=new PreviewCleanup(Path.Combine(Path.GetTempPath(),"NEXORA"),CareRegistry.Kind.NexoraLogArchive,null);
+        try { diagnostic.Prepare(CancellationToken.None); Expect(false); }
+        catch(InvalidOperationException) {}
+        try { diagnostic.Execute([],CancellationToken.None); Expect(false); }
+        catch(InvalidOperationException) {}
         // Force more than one spill/merge tier; compare opposite orders without retaining
         // all rows in the product comparator. Size, identity and exclusion mismatches fail.
         const int n=10000;
