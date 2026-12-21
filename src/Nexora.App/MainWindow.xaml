@@ -968,6 +968,9 @@
                                     <Button x:Name="DesktopWidgetHide" Content="Скрыть виджеты" Click="HideDesktopWidgets" Margin="0,0,6,5"/>
                                 </WrapPanel>
                             </StackPanel>
+                            <Button Content="Сохранить копию для V19…" Click="ExportDesktopWidgetRollback"
+                                    HorizontalAlignment="Left" Margin="0,3,0,6"
+                                    ToolTip="Сохраняет неизменённую совместимую раскладку в новый файл. Не меняет рабочий стол или параметры запуска."/>
                             <TextBlock x:Name="DesktopWidgetStatus" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
                                        AutomationProperties.LiveSetting="Polite" Text="Сохранённая раскладка не включается автоматически."/>
                         </StackPanel>

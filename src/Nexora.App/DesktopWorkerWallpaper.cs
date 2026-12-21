@@ -34,12 +34,14 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         internal DispatcherTimer? Watch, Capture;
         internal DesktopWallpaperEvidenceV19? Evidence;
         internal bool Opened, Held;
-        internal long ResumeAfterFrame = -1;
-        internal long Loops;
+        internal readonly DesktopWallpaperResumeWatchdog Resume = new();
+        internal long Loops, NextCheckpoint;
+        internal int HoldReasons; // grouped/manual=1, gaming=2, session=4, covered/unavailable=8
     }
     private Session? session;
     private DesktopWallpaperSelection? requested;
-    private int recoveryEpoch;
+    private int recoveryEpoch, startupEpoch;
+    private Task? retiringDecoder;
     private bool recoveryPending;
     private bool disposed, listening, manualHold, gameHold;
     internal string Status { get; private set; } = "disabled";
@@ -91,6 +93,17 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     private async Task<bool> StartAsync(DesktopWallpaperSelection choice)
     {
         Stop("starting");
+        int entry = startupEpoch;
+        if (retiringDecoder is { } previous)
+        {
+            try { await previous.WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception ex) when (ex is TimeoutException || Expected(ex))
+            {
+                if (entry == startupEpoch) Status = "previous_decoder_not_released";
+                return false;
+            }
+        }
+        if (disposed || entry != startupEpoch) return false;
         if (!choice.Valid || !Environment.UserInteractive || Forms.SystemInformation.TerminalServerSession ||
             Environment.OSVersion.Version is not { Major: 10, Build: 19045 } || !InputDesktopIsDefault())
         { Status = "interactive_desktop_unavailable"; return false; }
@@ -132,6 +145,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
             var movie = s.Movie = new SilentVideo
             {
                 Accelerated = choice.Accelerated, FrameLimit = choice.Fps, SpeedRatio = choice.Speed,
+                TrackDecoderLifecycle = true,
                 Focusable = false, IsHitTestVisible = false,
                 Stretch = choice.Fit switch { 1 => Stretch.Uniform, 2 => Stretch.Fill, _ => Stretch.UniformToFill }
             };
@@ -145,6 +159,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
                     s.Opened = true;
                     Status = "playing";
                     ApplyHold(s);
+                    if (s != session) return;
                     if (!s.Held && !SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0057))
                     { Stop("attachment_lost"); return; }
                     StartEvidenceTimer(s);
@@ -158,7 +173,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
                 if (s != session) return;
                 s.Loops++;
                 if (s.Loops <= 3)
-                    s.Evidence?.Record("clip_loop_completed", IsAttached, CommittedFrames, Loops, OutputPath);
+                    Note(s, "clip_loop_completed");
                 if (!s.Held) movie.Play();
             };
             long deadline = Environment.TickCount64 + 15000;
@@ -170,22 +185,54 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
                 {
                     if (!CanKeep(s)) { Stop("display_or_layer_changed"); ArmRecovery(); return; }
                     if (!s.Opened && Environment.TickCount64 >= deadline) { Stop("decoder_timeout"); return; }
+                    long now = Environment.TickCount64;
                     if (s.Opened)
                     {
                         ApplyHold(s);
+                        if (s != session) return;
                         if (Status == "pause_decoder_release_pending" && DecoderReleased)
                         {
                             Status = "paused_resources_released";
-                            s.Evidence?.Record(Status, IsAttached, CommittedFrames, Loops, OutputPath);
+                            Note(s, Status);
                         }
-                        if (!s.Held && s.ResumeAfterFrame >= 0 && CommittedFrames > s.ResumeAfterFrame)
+                        if (!s.Held && s.Resume.Pending)
                         {
-                            if (!VerifyPlacement(s) || !SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0057))
-                            { Stop("attachment_lost"); ArmRecovery(); return; }
-                            s.ResumeAfterFrame = -1;
-                            Status = "playing";
-                            s.Evidence?.Record(Status, IsAttached, CommittedFrames, Loops, OutputPath);
+                            var phase = s.Resume.Phase;
+                            switch (s.Resume.Observe(now, CommittedFrames, movie.Counters[5], DecoderDrained(movie), movie.Source is not null))
+                            {
+                                case DesktopWallpaperResumeWatchdog.Action.Show:
+                                    if (!VerifyPlacement(s) || !SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0057))
+                                    { Stop("attachment_lost"); ArmRecovery(); return; }
+                                    Status = "playing";
+                                    Note(s, Status);
+                                    break;
+                                case DesktopWallpaperResumeWatchdog.Action.DrainGpu:
+                                    // Keep the own child hidden; there is still only one reader.
+                                    Status = "resuming_draining_gpu";
+                                    movie.ReleasePlayback();
+                                    Note(s, Status);
+                                    break;
+                                case DesktopWallpaperResumeWatchdog.Action.StartRgb:
+                                    movie.Accelerated = false;
+                                    Status = "resuming_rgb_fallback";
+                                    movie.Play();
+                                    Note(s, Status);
+                                    break;
+                                case DesktopWallpaperResumeWatchdog.Action.Timeout:
+                                    string cause = phase == DesktopWallpaperResumeWatchdog.Stage.DrainingGpu
+                                        ? "rgb_retry_previous_decoder_not_released" : movie.CurrentDecodeStage.ToString().ToLowerInvariant();
+                                    // User can explicitly reload; a topology event must not
+                                    // start a new decoder automatically after this failure.
+                                    requested = null;
+                                    Stop("resume_timeout_" + cause);
+                                    return;
+                            }
                         }
+                    }
+                    if (s.Evidence != null && now >= s.NextCheckpoint)
+                    {
+                        s.NextCheckpoint = now + 5_000;
+                        Note(s, Status, archive: false);
                     }
                 }
                 catch (Exception ex) when (Expected(ex)) { Stop("desktop_unavailable"); }
@@ -222,7 +269,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     private void StartEvidenceTimer(Session s)
     {
         if (s.Evidence is not { } evidence || s.Movie is null) return;
-        evidence.Record("attached", IsAttached, CommittedFrames, Loops, OutputPath);
+        Note(s, "attached");
         if (!config.AllowsSyntheticSurfaceCapture()) return;
         var timer = s.Capture = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
             { Interval = TimeSpan.FromMilliseconds(333) };
@@ -230,12 +277,13 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         timer.Tick += (_, _) =>
         {
             if (s != session || Environment.TickCount64 >= deadline || evidence.Done) { timer.Stop(); return; }
-            if (!s.Held)
-                evidence.Sample(s.Movie.Source, CommittedFrames, () => s == session && IsAttached && VerifyPlacement(s));
+            if (!s.Held && !s.Resume.Pending)
+                evidence.Sample(s.Movie.Source, CommittedFrames,
+                    () => s == session && IsAttached && OwnVisible(s) && VerifyPlacement(s));
             if (evidence.Done)
             {
                 timer.Stop();
-                evidence.Record("owned_surface_capture_finished", IsAttached, CommittedFrames, Loops, OutputPath);
+                Note(s, "owned_surface_capture_finished");
             }
         };
         timer.Start();
@@ -246,22 +294,42 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
 
     private void ApplyHold(Session s)
     {
-        bool held = WallpaperPlaybackLimits.ShouldPause(manualHold, gameHold, activity.Held, MainWindow.FullScreenForeground(s.Choice.Display));
+        bool covered = MainWindow.FullScreenForeground(s.Choice.Display);
+        s.HoldReasons = (manualHold ? 1 : 0) | (gameHold ? 2 : 0) | (activity.Held ? 4 : 0) | (covered ? 8 : 0);
+        bool held = WallpaperPlaybackLimits.ShouldPause(manualHold, gameHold, activity.Held, covered);
         if (held == s.Held) return;
         s.Held = held;
-        // Dropping decoder resources, rather than a loop waiting on a paused clock, keeps
-        // the worker quiet under game/lock/fullscreen. Resume uses the verified source.
+        if (s.Movie is not { } movie) return;
         if (held)
         {
-            // The original wallpaper remains visible during a long resource release. Never
-            // leave a black child on the monitor while its GPU surface is detached.
-            if (s.Surface is { IsDisposed: false } own) SetWindowPos(own.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0097);
-            s.ResumeAfterFrame = -1;
-            s.Movie?.ReleasePlayback();
+            // Do not display a blank child during a hold or on a failed native hide.
+            if (s.Surface is not { IsDisposed: false } own ||
+                !SetWindowPos(own.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0097))
+            { Stop("hold_hide_failed"); return; }
+            s.Resume.Reset();
+            movie.ReleasePlayback();
         }
-        else { s.ResumeAfterFrame = CommittedFrames; s.Movie?.Play(); }
+        else
+        {
+            s.Resume.Begin(Environment.TickCount64, CommittedFrames, movie.Counters[5], movie.Accelerated);
+            movie.Play();
+        }
         Status = held ? DecoderReleased ? "paused_resources_released" : "pause_decoder_release_pending" : "resuming";
-        s.Evidence?.Record(Status, IsAttached, CommittedFrames, Loops, OutputPath);
+        Note(s, Status);
+    }
+
+    private static bool DecoderDrained(SilentVideo movie) => movie.Source is null && movie.Completion.IsCompletedSuccessfully;
+    private static bool OwnVisible(Session s) => s.Surface is { IsDisposed: false } source && IsWindowVisible(source.Handle);
+
+    private void Note(Session s, string state, bool archive = true, bool terminal = false)
+    {
+        if (s.Evidence is not { } evidence) return;
+        var movie = s.Movie;
+        evidence.Record(state, !terminal && IsAttached, movie?.Counters[3] ?? 0, s.Loops, terminal ? "not_attached" : OutputPath,
+            new { surfaceVisible = !terminal && OwnVisible(s), holdReasons = s.HoldReasons, held = s.Held,
+                resume = s.Resume.Phase.ToString(), decoder = movie?.CurrentDecodeStage.ToString(),
+                requestedAcceleration = movie?.Accelerated, decoderTaskFinished = movie?.Completion.IsCompletedSuccessfully,
+                decoded = movie is null ? 0 : Interlocked.Read(ref movie.Counters[0]), gpuCommitMisses = movie?.Counters[5] ?? 0 }, archive);
     }
 
     private void Listen()
@@ -342,8 +410,9 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     internal void Stop(string reason = "stopped")
     {
         dispatcher.VerifyAccess();
+        startupEpoch++;
         var s = session;
-        s?.Evidence?.Record("stopping_" + reason, IsAttached, CommittedFrames, Loops, OutputPath);
+        if (s != null) Note(s, "stopping_" + reason);
         session = null;
         Status = reason;
         if (s is null) return;
@@ -359,10 +428,11 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
             {
                 var heldFile=s.File; var heldDirectories=s.Pins;
                 if (s.Movie?.Completion is { IsCompleted:false } finishing)
-                    _=finishing.ContinueWith(_ => { heldFile?.Dispose(); heldDirectories?.Dispose(); }, TaskScheduler.Default);
+                    retiringDecoder = finishing.ContinueWith(_ => { heldFile?.Dispose(); heldDirectories?.Dispose(); },
+                        CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 else { heldFile?.Dispose(); heldDirectories?.Dispose(); }
                 s.Cancel.Dispose();
-                s.Evidence?.Record("stopped_" + reason, false, s.Movie?.Counters[3] ?? 0, s.Loops, "not_attached");
+                Note(s, "stopped_" + reason, terminal: true);
                 // DestroyWindow invalidates the uncovered parent area. Do not write the previous
                 // wallpaper path back: that could overwrite an independent settings change.
             }
@@ -406,6 +476,8 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     [StructLayout(LayoutKind.Sequential)] private struct Rect32 { public int Left, Top, Right, Bottom; }
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(IntPtr hwnd, out Rect32 rect);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(IntPtr hwnd);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 }

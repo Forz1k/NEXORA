@@ -31,20 +31,64 @@ internal sealed class DesktopWallpaperEvidenceV19(string profileRoot, string vid
     }
     private long nextSample, lastFrame;
     internal bool Done => count >= 12 || attempts >= 36 || capture.ElapsedMilliseconds >= 18000;
-    internal void Record(string state, bool attached, long commits, long loops, string presentation)
+    private long sequence;
+    private bool checkpointWritten;
+    private static readonly long processGeneration = ReadProcessGeneration();
+    private static long ReadProcessGeneration()
     {
-        if (events >= 24) return;
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.StartTime.ToUniversalTime().ToFileTimeUtc();
+    }
+
+    internal void Record(string state, bool attached, long commits, long loops, string presentation,
+        object? details = null, bool archive = true)
+    {
         try
         {
-            using var f = Create($"{run}-{events++:00}-state.json");
-            JsonSerializer.Serialize(f, new { schema=1, scope="owned_video_surface_secondary_only",
-                state, attached, ownedPlacementVerified, layer = currentAttachment, commits, loops, presentation, elapsedMs=clock.ElapsedMilliseconds,
-                processId=Environment.ProcessId, videoSha256=videoHash, framesWritten=count,
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(new { schema=1, scope="owned_video_surface_secondary_only",
+                state, attached, ownedPlacementVerified, layer = currentAttachment, commits, loops, presentation,
+                elapsedMs=clock.ElapsedMilliseconds, observedUtc=DateTime.UtcNow, sequence=++sequence,
+                processId=Environment.ProcessId, creationFileTime=processGeneration, videoSha256=videoHash, framesWritten=count,
                 frameNumbers=frames[..count], captureUtcTicks=ticks[..count], captureElapsedMs=elapsed[..count],
-                hardwareDecodeVerified=false, fullDesktopCaptured=false });
+                hardwareDecodeVerified=false, fullDesktopCaptured=false, details });
+            try
+            {
+                if (archive && events < 24)
+                {
+                    using var f = Create($"{run}-{events++:00}-state.json");
+                    f.Write(data);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            WriteCheckpoint(data);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
     }
+
+    private void WriteCheckpoint(byte[] data)
+    {
+        // Only this disposable pinned QA run gets a live checkpoint. One bounded
+        // path per renderer generation; a failed write cannot replace another run.
+        string live = Path.Combine(profileRoot, $"v21-wallpaper-{run}-latest.json");
+        string pending = live + ".next";
+        bool ownTemporary = false;
+        try
+        {
+            using (var f = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { ownTemporary = true; f.Write(data); }
+            if (checkpointWritten && (File.GetAttributes(live) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                return;
+            File.Move(pending, live, overwrite: checkpointWritten);
+            ownTemporary = false;
+            checkpointWritten = true;
+        }
+        finally
+        {
+            if (ownTemporary)
+                try { File.Delete(pending); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     private FileStream Create(string name) => new(Path.Combine(profileRoot,"v19-wallpaper-"+name),
         FileMode.CreateNew, FileAccess.Write, FileShare.Read);
 

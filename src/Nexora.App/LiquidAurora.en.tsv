@@ -602,3 +602,9 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Раскладка не открыта. Проверь размер файла и версию формата; текущие настройки не изменены.	Could not open the layout. Check its size and format version; current settings were not changed.
 Раскладка сохранена без личных заметок и системных показателей.	Layout saved without private notes or system measurements.
 Раскладка не записана. Проверь выбранные мониторы и задай новое имя файла.	Could not save the layout. Check the selected displays and choose a new filename.
+Сохранить копию для V19…	Save a V19 copy…
+Сохраняет неизменённую совместимую раскладку в новый файл. Не меняет рабочий стол или параметры запуска.	Saves an unchanged compatible layout to a new file. Does not change the desktop or startup settings.
+Совместимая копия V19 не найдена. Текущая раскладка не изменена.	A V19-compatible copy was not found. The current layout is unchanged.
+Сохранена исходная раскладка V19. Текущая раскладка и фоновый режим не изменены.	Saved the original V19 layout. The current layout and background mode are unchanged.
+Сохранена совместимая текущая раскладка. Рабочий стол и фоновый режим не изменены.	Saved the current compatible layout. The desktop and background mode are unchanged.
+Копия V19 не сохранена. Выбери новый файл вне папки профиля NEXORA.	The V19 copy was not saved. Choose a new file outside the NEXORA profile folder.

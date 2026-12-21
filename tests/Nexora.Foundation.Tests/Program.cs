@@ -167,6 +167,8 @@ var tests = new (string Name, Action<string> Run)[]
             catch (Exception ex) when (ex is JsonException or InvalidDataException) {}
         }
     }),
+    ("Desktop rollback preserves the exact first V19 layout, never silently downgrades or opts in", root =>
+        DesktopWidgetRollbackTests.Verify(root)),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>
     {
         using var continueRead = new ManualResetEventSlim(false);
@@ -2627,6 +2629,7 @@ var tests = new (string Name, Action<string> Run)[]
 };
 
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
+tests = [.. tests, ("Wallpaper resume stays hidden to a fresh commit and bounds single-reader recovery", _ => DesktopWallpaperResumeChecks.Verify())];
 tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
 tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];

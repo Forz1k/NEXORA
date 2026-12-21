@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — V21 physical-acceptance candidate
+
+- Keep the V20 candidate and physical receipts frozen. V21 physical packages verify the unchanged V20 baseline; the V21 binaries are identified by their own source, tree, Programs archive and embedded manifest, independently of the inherited runner protocol.
+- Document normal-session sampling, independent resume evidence, and an uninterrupted final trace requirement. A remote transport interruption or a return of widgets with video still hidden is not a successful integrated soak.
+
 ## Unreleased — V20 integration candidate
 
 - Verify an existing Explorer-owned layer below icons, report rejected topologies, and allow one separately approved layer-preparation attempt in a disposable secondary-monitor scenario. No automatic shell preparation, Explorer restart, or overlay over icons.

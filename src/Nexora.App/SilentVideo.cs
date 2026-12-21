@@ -23,6 +23,25 @@ internal sealed class SilentVideo : Image
     internal IntPtr NativeTarget { get; init; }
     internal int PresentStatus { get; private set; }
     internal bool Accelerated { get; set; }
+    internal bool TrackDecoderLifecycle { get; init; }
+    internal enum DecodeStage { None, WaitingForPriorDecoder, OpeningSource, OpeningReader, WaitingForSample, WaitingForPresentation, Streaming, Failed }
+    private int decoderGeneration;
+    private long reportedStage;
+    internal DecodeStage CurrentDecodeStage => (DecodeStage)(int)Volatile.Read(ref reportedStage);
+    private int NextGeneration(DecodeStage begin)
+    {
+        int generation = Interlocked.Increment(ref decoderGeneration);
+        if (TrackDecoderLifecycle) Volatile.Write(ref reportedStage, ((long)generation << 32) | (uint)begin);
+        return generation;
+    }
+
+    private void Stage(int generation, DecodeStage stage)
+    {
+        if (!TrackDecoderLifecycle) return;
+        long before = Volatile.Read(ref reportedStage);
+        if ((int)(before >> 32) == generation)
+            Interlocked.CompareExchange(ref reportedStage, ((long)generation << 32) | (uint)stage, before);
+    }
     internal bool UsingGpu { get; private set; }
     internal int FrameLimit { get; init; }
     private bool opened;
@@ -71,7 +90,8 @@ internal sealed class SilentVideo : Image
         if (worker != null) throw new InvalidOperationException();
         localPath = path;
         var token = lifetime.Token;
-        worker = Task.Factory.StartNew(() => Decode(path, token), token,
+        int generation = NextGeneration(DecodeStage.OpeningSource);
+        worker = Task.Factory.StartNew(() => Decode(path, generation, token), token,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
@@ -85,11 +105,12 @@ internal sealed class SilentVideo : Image
             var prior = lifetime;
             lifetime = new();
             var token = lifetime.Token;
+            int generation = NextGeneration(DecodeStage.WaitingForPriorDecoder);
             worker = Completion.ContinueWith(_ =>
             {
                 prior.Dispose();
-                if (!token.IsCancellationRequested) Decode(localPath!, token);
-            }, TaskScheduler.Default);
+                if (!token.IsCancellationRequested) Decode(localPath!, generation, token);
+            }, CancellationToken.None, TaskContinuationOptions.LongRunning, TaskScheduler.Default);
         }
         clock.Start();
     }
@@ -117,7 +138,7 @@ internal sealed class SilentVideo : Image
         ObserveFrame = null;
     }
 
-    private void Decode(string path, CancellationToken token)
+    private void Decode(string path, int generation, CancellationToken token)
     {
         void Ui(Action action)
         {
@@ -127,9 +148,11 @@ internal sealed class SilentVideo : Image
         }
         try
         {
+            token.ThrowIfCancellationRequested();
+            Stage(generation, DecodeStage.OpeningSource);
             using var file = WallpaperProjects.OpenLocalVideo(path);
             var info = Mp4PreviewProbe.Inspect(file);
-            bool accelerated = Accelerated;
+            bool accelerated = Accelerated, firstCommitted = false;
             byte[]? bytes = null;
             int delay = 0;
             void WaitUntil(long pts)
@@ -145,6 +168,8 @@ internal sealed class SilentVideo : Image
             {
                 try
                 {
+                    token.ThrowIfCancellationRequested();
+                    if (!firstCommitted) Stage(generation, DecodeStage.OpeningReader);
                     using var reader = new FrameReader(path, accelerated) { Target = NativeTarget };
                     System.Windows.Interop.D3DImage? gpu = null;
                     if (accelerated) Ui(() => gpu = new());
@@ -154,10 +179,13 @@ internal sealed class SilentVideo : Image
                     long last = 0;
                     while (true)
                     {
+                        token.ThrowIfCancellationRequested();
+                        if (!firstCommitted) Stage(generation, DecodeStage.WaitingForSample);
                         var observer = ObserveFrame;
                         long decodeStart = observer is null ? 0 : Stopwatch.GetTimestamp();
                         if (!reader.Next(bytes)) break;
                         Counters[0]++;
+                        if (!firstCommitted) Stage(generation, DecodeStage.WaitingForPresentation);
                         long decodeTicks = observer is null ? 0 : Stopwatch.GetTimestamp() - decodeStart;
                         origin ??= reader.Timestamp;
                         long pts = checked(reader.Timestamp - origin.Value);
@@ -196,7 +224,11 @@ internal sealed class SilentVideo : Image
                                 committedAt = lastBitmapCommit.Value;
                                 writeTicks = committedAt - now;
                             }
-                            if (committedAt != 0) Counters[3]++;
+                            if (committedAt != 0)
+                            {
+                                Counters[3]++;
+                                if (!firstCommitted) { firstCommitted = true; Stage(generation, DecodeStage.Streaming); }
+                            }
                             else
                             {
                                 Counters[4]++;
@@ -237,6 +269,7 @@ internal sealed class SilentVideo : Image
         catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or COMException
             or UnauthorizedAccessException or ArgumentException or OverflowException or DllNotFoundException or EntryPointNotFoundException)
         {
+            if (!token.IsCancellationRequested) Stage(generation, DecodeStage.Failed);
             if (!Dispatcher.HasShutdownStarted)
                 Dispatcher.BeginInvoke(() => { if (!token.IsCancellationRequested) MediaFailed?.Invoke(this, EventArgs.Empty); });
         }

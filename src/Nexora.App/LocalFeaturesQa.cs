@@ -300,7 +300,9 @@ public partial class MainWindow
 
     internal void VerifyDesktopWidgetLayoutFiles()
     {
-        if (File.Exists(DesktopWidgetFile)) throw new IOException("Fixture layout already exists.");
+        string legacyCopy = Path.Combine(store.DirectoryPath,DesktopWidgetRollback.SnapshotName);
+        if (File.Exists(DesktopWidgetFile) || File.Exists(legacyCopy) || DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+            throw new IOException("Fixture layout already exists.");
         const string clock = """{"Kind":"clock","Display":"test-display","X":0,"Y":100}""";
         try
         {
@@ -313,6 +315,16 @@ public partial class MainWindow
             var valid = LoadDesktopWidgetLayout();
             if (!valid.SequenceEqual(original))
                 throw new InvalidOperationException("Widget placement did not round-trip.");
+
+            var prior = File.ReadAllBytes(DesktopWidgetFile);
+            DesktopWidgetPlacement[] expanded = [.. original.Take(1), original[1] with { Panel=2, Font=1 },
+                original[1] with { Slot=1, X=50 }];
+            SaveDesktopWidgetLayout(expanded);
+            var active = LoadDesktopWidgetLayout();
+            var exported = DesktopWidgetRollback.ReadExportCopy(store.DirectoryPath);
+            if (!active.SequenceEqual(expanded) || exported?.Source != DesktopWidgetRollback.CopySource.FrozenRollback ||
+                !exported.Bytes.SequenceEqual(prior) || DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+                throw new InvalidOperationException("V19 rollback copy lost bytes or modified the V20 layout/runtime consent.");
 
             foreach (var invalid in new[] {
                 clock.Replace("\"X\":0,", ""), clock.Replace(",\"Y\":100", ""),
@@ -338,7 +350,7 @@ public partial class MainWindow
                     throw new InvalidOperationException("External widget data changed.");
             }
         }
-        finally { File.Delete(DesktopWidgetFile); }
+        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); }
     }
 
     internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)

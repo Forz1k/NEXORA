@@ -149,6 +149,31 @@ public partial class MainWindow
         { DesktopWidgetStatus.Text = TranslateStudio("Раскладка не открыта. Проверь размер файла и версию формата; текущие настройки не изменены."); }
     }
 
+    private void ExportDesktopWidgetRollback(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var copy = DesktopWidgetRollback.ReadExportCopy(store.DirectoryPath);
+            if (copy is null)
+            {
+                DesktopWidgetStatus.Text = TranslateStudio("Совместимая копия V19 не найдена. Текущая раскладка не изменена.");
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter="Раскладка рабочего стола V19|*.json", DefaultExt=".json",
+                AddExtension=true, FileName="NEXORA-desktop-widgets-v19.json", CheckPathExists=true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            DesktopWidgetRollback.ExportToNewFile(store.DirectoryPath,dialog.FileName,copy);
+            DesktopWidgetStatus.Text = TranslateStudio(copy.Source == DesktopWidgetRollback.CopySource.FrozenRollback
+                ? "Сохранена исходная раскладка V19. Текущая раскладка и фоновый режим не изменены."
+                : "Сохранена совместимая текущая раскладка. Рабочий стол и фоновый режим не изменены.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        { DesktopWidgetStatus.Text = TranslateStudio("Копия V19 не сохранена. Выбери новый файл вне папки профиля NEXORA."); }
+    }
+
     private void ExportDesktopWidgetDraft(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly) return;

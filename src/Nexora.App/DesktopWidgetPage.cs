@@ -163,7 +163,7 @@ public partial class MainWindow
     }
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
-    private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, "desktop-widgets-v1.json");
+    private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, DesktopWidgetRollback.LayoutName);
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
@@ -351,6 +351,13 @@ public partial class MainWindow
             (current is not null && !current.SequenceEqual(desktopWidgetSnapshot!)))
             throw new IOException("Desktop layout changed externally.");
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(next);
+        if (data.Length > DesktopWidgetLayout.MaxBytes) throw new InvalidDataException("Invalid layout length.");
+        DesktopWidgetRollback.PreserveBeforeWrite(store.DirectoryPath, current, data);
+        // Keep the existing stale-draft fence across the additional disk IO.
+        var afterSnapshot = ReadDesktopWidgetFile();
+        if ((current is null) != (afterSnapshot is null) ||
+            (current is not null && !current.SequenceEqual(afterSnapshot!)))
+            throw new IOException("Desktop layout changed while preserving its prior version.");
         var temporary = DesktopWidgetFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
