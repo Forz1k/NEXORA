@@ -99,6 +99,23 @@ var tests = new (string Name, Action<string> Run)[]
             !DesktopWidgetRecovery.MayRetry(true, false, false, false) &&
             !DesktopWidgetRecovery.MayRetry(true, false, true, true), "quiet mode or a superseded request retried");
     }),
+    ("Quiet desktop widgets follow minute boundaries while respecting geometry and live subscriptions", _ =>
+    {
+        var g = new DesktopWidgetGeometryCadence();
+        Check(g.Remaining(100) == 0, "assumed geometry known");
+        g.Record(new(0,0,1024,720,96), 100);
+        Check(g.Remaining(99) == 0 && g.Remaining(100) == 5000 && g.Remaining(4900) == 200 &&
+            g.Remaining(5200) == 0, "geometry deadline drifted");
+        int D(bool live, int? wall = null, long? up = null, int geometry = 5000) =>
+            DesktopWidgetTickPolicy.Delay(true, live, wall, up, geometry);
+        Check(D(false) == 5000 && D(true) == 1000 && D(false,58000) == 2000 &&
+            D(false,10000,119800) == 200 && D(false,59999) == 50 && D(true,geometry:90) == 90,
+            "quiet or metric boards ignored an applicable deadline");
+        Check(DesktopWidgetTickPolicy.Delay(false,true,59999,59999,0) == 5000,
+            "a hidden board scheduled live polling");
+        Check(D(false,-1,-1) == 5000 && D(true,geometry:-100) == 50, "invalid samples caused busy waiting");
+        g.Invalidate(); Check(g.Remaining(200) == 0, "display invalidation was cached");
+    }),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>
     {
         using var continueRead = new ManualResetEventSlim(false);

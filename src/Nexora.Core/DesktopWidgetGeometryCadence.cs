@@ -14,6 +14,9 @@ public sealed class DesktopWidgetGeometryCadence
         known is not { } previous || current != previous.Stamp ||
         now < previous.Tick || now - previous.Tick >= WorkAreaConfirmationMs;
 
+    public int Remaining(long now) => known is not { } last || now < last.Tick || now - last.Tick >= WorkAreaConfirmationMs
+        ? 0 : WorkAreaConfirmationMs - (int)(now - last.Tick);
+
     public void Record(DesktopWidgetGeometryStamp current, long now) =>
         known = now < 0 ? null : (current, now);
 
