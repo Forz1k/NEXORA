@@ -742,7 +742,8 @@ var tests = new (string Name, Action<string> Run)[]
             !pulse.TryQueue(known, known, 3, true, false) &&
             pulse.TryQueue(known, known, 1260, true, false),
             "An Explorer hint was not coalesced or a subsequent distinct hint was suppressed.");
-        Check(DesktopWidgetShellPulse.DelayMilliseconds is > 0 and <= 250, "Widget recovery used a slow or unbounded retry.");
+        int runtimeDelay = DesktopWidgetShellPulse.DelayMilliseconds;
+        Check(runtimeDelay is > 0 and <= 250, "Widget recovery used a slow or unbounded retry.");
     }),
     ("Explicit static wallpaper refuses protected contexts, ambiguous displays and unsupported modes", _ =>
     {
