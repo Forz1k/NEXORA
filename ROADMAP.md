@@ -1,5 +1,9 @@
 # NEXORA roadmap
 
+## V19 integration lane
+
+[Reconciled lineage and acceptance gates](docs/v19-lineage.md). Keep WPF Studio as the control surface; opt-in desktop skills must keep running when Studio exits and stop with the Runtime. Prove native tray reopening, renderer attachment, a synthetic visual capture and restoration on the exact package before promoting desktop defaults. CI parity, hosted metrics and physical metrics remain separate.
+
 ## V18 acceptance lane
 
 Keep the V17 physical candidate immutable. Accept tray, desktop, runtime, scanner and gaming evidence

@@ -129,7 +129,7 @@ public partial class MainWindow : Window
 
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
-        if (Application.Current is App { Exiting: false } && TrayAvailable)
+        if (Application.Current is App { Exiting: false } && TrayAvailable && !UseNativeClose)
         {
             e.Cancel = true;
             Hide();
@@ -456,6 +456,8 @@ public partial class MainWindow : Window
             RefreshDesktopWidgetMonitor(DesktopUptimeMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopSummaryMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopNetworkMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopGpuMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopVramMonitor, displays);
         }
         if (monitors.Length == 0)
         {

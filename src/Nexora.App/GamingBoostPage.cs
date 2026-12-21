@@ -107,6 +107,65 @@ internal static class GameProcessProbe
         return (uncertain ? GamePresence.Unknown : GamePresence.NotRunning, default, preferredUnconfirmed);
     }
 
+    // Used by both Studio and the explicitly started desktop worker. No process mutation.
+    internal static (GameProfileObservation[] Observations, (IntPtr Window, int Pid) Foreground) ReadBatch(
+        GameProfile[] watched, long started)
+    {
+        bool observeFocus=watched.Any(game=>game.ForegroundOnly);
+        var foreground=observeFocus?GameProcessProbe.Foreground():default;
+        var observations = new GameProfileObservation[watched.Length];
+        for (int i = 0; i < watched.Length; i++)
+        {
+            if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(4))
+            { observations[i]=new(watched[i],GamePresence.Unknown,default); continue; }
+            var game=watched[i];
+            var state=GamePresence.NotRunning;
+            GameProcessGeneration generation=default;
+            int preferredPid=game.ForegroundOnly?foreground.Pid:0;
+            bool preferredUnconfirmed=false;
+            foreach (var path in game.Paths())
+            {
+                if (!GameProcessProbe.IsLocalGamePath(path))
+                {
+                    if (state!=GamePresence.Running) state=GamePresence.Unknown;
+                    continue;
+                }
+                var probe=GameProcessProbe.Observe(path,preferredPid);
+                preferredUnconfirmed |= probe.PreferredUnconfirmed;
+                if (probe.State==GamePresence.Running)
+                {
+                    state=GamePresence.Running;
+                    generation=probe.Generation;
+                    // An alternate EXE, or a later instance of the same EXE,
+                    // can own the foreground while the first is in the background.
+                    if (preferredPid==0 || generation.Pid==preferredPid) break;
+                }
+                else if (probe.State==GamePresence.Unknown && state!=GamePresence.Running)
+                    state=GamePresence.Unknown;
+            }
+            var focus=preferredPid==0 ? GameFocusState.Unknown :
+                generation.Pid==preferredPid ? GameFocusState.Foreground :
+                preferredUnconfirmed ? GameFocusState.Unknown : GameFocusState.Background;
+            observations[i]=new(game,state,generation,focus);
+        }
+        return (observations,foreground);
+    }
+
+    internal static void ValidateFreshness(GameProfileObservation[] observations,
+        (IntPtr Window,int Pid) foreground,long started)
+    {
+        bool stale=Stopwatch.GetElapsedTime(started)>TimeSpan.FromSeconds(4);
+        bool crossedFocus=observations.Any(item=>item.Profile.ForegroundOnly) &&
+            (foreground.Pid==0 || Foreground()!=foreground);
+        for (int i=0;i<observations.Length;i++)
+        {
+            if (stale) observations[i]=observations[i] with {
+                Presence=GamePresence.Unknown,Generation=default,Focus=GameFocusState.Unknown };
+            else if (crossedFocus && observations[i].Profile.ForegroundOnly)
+                observations[i]=observations[i] with { Focus=GameFocusState.Unknown };
+        }
+    }
+
     internal static bool IsLocalGamePath(string? path)
     {
         if (string.IsNullOrEmpty(path) || path.Length is < 7 or > 350 || !Path.IsPathFullyQualified(path) ||
@@ -478,55 +537,11 @@ public partial class MainWindow
         try
         {
             bool observeFocus=watched.Any(game=>game.ForegroundOnly);
-            var (observation,focusSample) = await Task.Run(() =>
-            {
-                var foreground=observeFocus?GameProcessProbe.Foreground():default;
-                var observations = new GameProfileObservation[watched.Length];
-                for (int i = 0; i < watched.Length; i++)
-                {
-                    if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(4))
-                    { observations[i]=new(watched[i],GamePresence.Unknown,default); continue; }
-                    var game=watched[i];
-                    var state=GamePresence.NotRunning;
-                    GameProcessGeneration generation=default;
-                    int preferredPid=game.ForegroundOnly?foreground.Pid:0;
-                    bool preferredUnconfirmed=false;
-                    foreach (var path in game.Paths())
-                    {
-                        if (!GameProcessProbe.IsLocalGamePath(path))
-                        {
-                            if (state!=GamePresence.Running) state=GamePresence.Unknown;
-                            continue;
-                        }
-                        var probe=GameProcessProbe.Observe(path,preferredPid);
-                        preferredUnconfirmed |= probe.PreferredUnconfirmed;
-                        if (probe.State==GamePresence.Running)
-                        {
-                            state=GamePresence.Running;
-                            generation=probe.Generation;
-                            // An alternate EXE, or a later instance of the same EXE,
-                            // can own the foreground while the first is in the background.
-                            if (preferredPid==0 || generation.Pid==preferredPid) break;
-                        }
-                        else if (probe.State==GamePresence.Unknown && state!=GamePresence.Running)
-                            state=GamePresence.Unknown;
-                    }
-                    var focus=preferredPid==0 ? GameFocusState.Unknown :
-                        generation.Pid==preferredPid ? GameFocusState.Foreground :
-                        preferredUnconfirmed ? GameFocusState.Unknown : GameFocusState.Background;
-                    observations[i]=new(game,state,generation,focus);
-                }
-                return (observations,foreground);
-            });
+            var (observation,focusSample)=await Task.Run(()=>GameProcessProbe.ReadBatch(watched,started));
             if (revision != gameProbeRevision || ArmedGames.Length == 0 || Dispatcher.HasShutdownStarted) return;
-            bool fresh = Stopwatch.GetElapsedTime(started) <= TimeSpan.FromSeconds(4);
             bool consecutive = lastGameProbe is long prior && Stopwatch.GetElapsedTime(prior, started) <= TimeSpan.FromSeconds(9);
             lastGameProbe = started;
-            for (int i=0;i<observation.Length;i++)
-                if (!fresh) observation[i]=observation[i] with { Presence=GamePresence.Unknown,Generation=default,Focus=GameFocusState.Unknown };
-            if (observeFocus && (focusSample.Pid == 0 || GameProcessProbe.Foreground()!=focusSample))
-                for (int i=0;i<observation.Length;i++)
-                    if (observation[i].Profile.ForegroundOnly) observation[i]=observation[i] with { Focus=GameFocusState.Unknown };
+            GameProcessProbe.ValidateFreshness(observation, focusSample, started);
             var actualState=GameLibraryData.MergePresence(observation.Select(o=>o.Presence));
             var state=GameLibraryData.MergePresence(observation.Select(o=>o.Eligible));
             var generations=observation.Where(o=>o.Eligible==GamePresence.Running).Select(o=>o.Generation).ToArray();

@@ -11,3 +11,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 nexora-cleanup = { path = "../nexora-cleanup" }
 nexora-telemetry = { path = "../nexora-telemetry" }
+
+[features]
+owned-lab = ["nexora-cleanup/owned-lab"]

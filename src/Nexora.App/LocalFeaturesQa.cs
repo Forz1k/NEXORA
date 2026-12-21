@@ -76,6 +76,9 @@ public partial class App
                         phase = "gaming-profile-restrictions";
                         window.VerifyHostedGameProfileRestrictions();
                         proof.Write("gaming_profile_restrictions_hosted_verified");
+                        phase = "desktop-worker-gaming";
+                        await DesktopGameObserverV19Qa.Verify(target);
+                        proof.Write("desktop_worker_game_watcher_and_manual_release_verified");
                         phase = "desktop-widget-position-keys";
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
@@ -100,6 +103,9 @@ public partial class App
                         phase = "desktop-widget-child-windows";
                         DesktopWidgetHost.VerifyHostedChildWindows(window);
                         proof.Write("desktop_widget_child_windows_verified");
+                        phase = "v19-owned-widget-worker";
+                        DesktopWorkerWidgetQa.Verify(window, target);
+                        proof.Write("v19_widget_worker_owned_surface_holds_and_config_verified");
                         phase = "studio-design";
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");

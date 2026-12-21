@@ -21,9 +21,11 @@ internal static partial class NamedRuntimePilot
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-            await host.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            await host.WaitForExitAsync(timeout.Token);
             if (host.ExitCode != 0) return 1;
+            var observerProof = await QaV19OwnedGameObservation(verified);
             Console.WriteLine("NEXORA V18 proof: native owned launcher reopened the exact local CLR without inherited overrides.");
+            if (observerProof is not null) Console.WriteLine(observerProof);
             return 0;
         }
         finally { StopOwnedFixture(host); }

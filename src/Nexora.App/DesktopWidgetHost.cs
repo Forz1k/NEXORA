@@ -15,7 +15,7 @@ namespace Nexora.App;
 
 // Child HWNDs of the actual desktop icon view, never top-level fallback windows.
 // No Explorer messages, injection, subclassing, reparenting, or wallpaper changes.
-internal sealed class DesktopWidgetHost : IDisposable
+internal sealed partial class DesktopWidgetHost : IDisposable
 {
     private const int Child = 0x40000000;
     private const int Transparent = 0x20, Layered = 0x80000, NoActivate = 0x08000000;
@@ -30,18 +30,46 @@ internal sealed class DesktopWidgetHost : IDisposable
     private readonly Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?> readBounds;
     private readonly DesktopWidgetGeometryCadence geometry = new();
     private readonly Func<long> monotonicMilliseconds;
-    private readonly bool needsClock, needsCpu, needsMemory, needsUptime, hasLiveMetrics;
+    private readonly bool needsClock, needsCpu, needsMemory, needsUptime, needsGpu, hasLiveMetrics;
     private readonly uint parentThread, parentProcess;
     private bool disposed;
+    private System.Threading.Mutex? ownerLease;
+    private bool ownsLease;
+    private readonly bool onlySyntheticSecondary;
+    private readonly string? expectedQaTarget;
+    internal Action<DesktopWidgetHost>? OnIsolatedFrame { get; set; }
+    internal static bool QaLayoutKinds(DesktopWidgetPlacement[] layout) => layout.Length is >= 5 and <= 6 &&
+        layout.All(p => p.Kind is "clock" or "cpu" or "ram" or "gpu" or "vram" or "network") &&
+        layout.Select(p => p.Display).Distinct(StringComparer.Ordinal).Count() == 1;
+    internal static bool QaOnlySecondary(DesktopWidgetPlacement[] layout, string? pinned)
+    {
+        if (!QaLayoutKinds(layout) || pinned is not { Length: 64 }) return false;
+        try
+        {
+            var screens = Forms.Screen.AllScreens;
+            return screens.Length == 2 && screens.Count(s => s.Primary) == 1 &&
+                screens.Any(s => !s.Primary && s.DeviceName == layout[0].Display) &&
+                string.Equals(DesktopWorkerWallpaper.DisplayToken(layout[0].Display), pinned, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or
+            ExternalException or System.ComponentModel.Win32Exception or NotSupportedException)
+        { return false; }
+    }
 
-    internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired)
-        : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView) { }
+
+    internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null)
+        : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView,
+            production: true, onlySyntheticSecondary: onlySyntheticSecondary, expectedQaTarget: expectedQaTarget) { }
 
     private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired,
         Func<IntPtr, HostVisibility> observeHost,
         Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null,
-        Func<long>? clock = null)
+        Func<long>? clock = null, bool production = false, bool onlySyntheticSecondary = false, string? expectedQaTarget = null)
     {
+        this.onlySyntheticSecondary = onlySyntheticSecondary;
+        this.expectedQaTarget = expectedQaTarget;
+        if (onlySyntheticSecondary && !QaOnlySecondary(placements, expectedQaTarget))
+            throw new InvalidOperationException("The selected isolated display is not the unique secondary screen.");
         this.parent = parent;
         this.placements = placements;
         this.retired = retired;
@@ -52,7 +80,8 @@ internal sealed class DesktopWidgetHost : IDisposable
         needsCpu = placements.Any(x => x.Kind is "cpu" or "summary");
         needsMemory = placements.Any(x => x.Kind is "ram" or "summary");
         needsUptime = placements.Any(x => x.Kind == "uptime");
-        hasLiveMetrics = needsCpu || needsMemory || placements.Any(x => x.Kind == "network");
+        needsGpu = placements.Any(x => x.Kind is "gpu" or "vram");
+        hasLiveMetrics = needsGpu || needsCpu || needsMemory || placements.Any(x => x.Kind == "network");
         if (parent == IntPtr.Zero ||
             (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
             observeHost(parent) != HostVisibility.Visible || ReadStamp(parent) is not { } stamp ||
@@ -62,6 +91,16 @@ internal sealed class DesktopWidgetHost : IDisposable
         geometry.Record(stamp, monotonicMilliseconds());
         try
         {
+            if (production)
+            {
+                // Both Studio and the independent worker take the same lease. The STA may
+                // acquire recursively for atomic layout replacement, never across processes.
+                ownerLease = new System.Threading.Mutex(false, "NEXORA.V19.DesktopWidgets.RenderOwner",
+                    new System.Threading.NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = true });
+                try { ownsLease = ownerLease.WaitOne(0); }
+                catch (System.Threading.AbandonedMutexException) { ownsLease = true; }
+                if (!ownsLease) throw new InvalidOperationException("Another process owns the desktop widget renderer.");
+            }
             for (int i = 0; i < placements.Length; i++)
             {
                 var bounds = rectangles[i];
@@ -216,8 +255,28 @@ internal sealed class DesktopWidgetHost : IDisposable
             throw new InvalidOperationException("Widget cleanup changed the parent or left live children.");
     }
 
+    // The test factory may only parent to this process's already visible synthetic window.
+    internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired)
+    {
+        var handle = new WindowInteropHelper(surface).Handle;
+        if (handle == IntPtr.Zero || !IsWindowVisible(handle) ||
+            GetWindowThreadProcessId(handle, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
+            throw new InvalidOperationException("Expected an owned visible QA surface.");
+        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible);
+    }
+
+    internal int VerifiedChildren()
+    {
+        if (disposed) return 0;
+        RequireSameParent();
+        foreach (var source in sources) VerifyChild(source);
+        return sources.Count;
+    }
+
     private void RequireSameParent()
     {
+        if (onlySyntheticSecondary && !QaOnlySecondary(placements, expectedQaTarget))
+            throw new InvalidOperationException("Isolated secondary display changed.");
         if (GetWindowThreadProcessId(parent, out uint process) != parentThread || process != parentProcess)
             throw new InvalidOperationException("Desktop host identity changed.");
     }
@@ -237,11 +296,12 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         var title = new TextBlock { Text = kind switch
         {
+            "gpu" => "ГРАФИЧЕСКИЙ ПРОЦЕССОР", "vram" => "ВИДЕОПАМЯТЬ",
             "network" => "СКОРОСТЬ СЕТИ", "summary" => "СИСТЕМА", "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
             "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", _ => "КАЛЕНДАРЬ"
         }, FontSize = 11 };
         var value = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold };
-        if (kind is "disk" or "summary" or "network") value.FontSize = 17;
+        if (kind is "disk" or "summary" or "network" or "vram") value.FontSize = 17;
         var detail = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         title.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         value.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
@@ -262,6 +322,7 @@ internal sealed class DesktopWidgetHost : IDisposable
     }
 
     private long nextDiskSample;
+    private WidgetResourceObservation<ProcessLoad.Graphics>? lastGpu;
     private readonly WidgetCpuObservation cpu = new();
     private WidgetNetworkSample? lastNetwork;
     private PassiveNetworkSubscription? networkSubscription;
@@ -350,10 +411,31 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         var now = needsClock ? DateTime.Now : default;
         var (time, date) = needsClock ? WidgetClockLabel.Format(now) : ("", "");
-        double? usage = needsCpu ? cpu.Observe(ReadOnlySystemCounters.Cpu()) : null;
-        var memory = needsMemory ? ReadOnlySystemCounters.Memory() : null;
+        var shared = needsCpu || needsMemory ? NamedRuntimePilot.ReadV14SystemOnDemand() : null;
+        double? usage = needsCpu ? cpu.Observe(ReadOnlySystemCounters.Cpu(shared)) : null;
+        var memory = needsMemory ? ReadOnlySystemCounters.Memory(shared) : null;
+        // Never block the dispatcher or request separate driver reads for the two cards.
+        var request = needsGpu ? ProcessLoad.SharedGpu.Read() : null;
+        if (request is { IsCompletedSuccessfully: true }) lastGpu = request.Result;
+        var gpu = lastGpu is { } recent && Environment.TickCount64 - recent.Tick is >= 0 and < 6000
+            ? recent.Value : null;
         foreach (var (value, detail, kind) in labels)
         {
+            if (kind == "gpu" || kind == "vram")
+            {
+                if (kind == "gpu")
+                {
+                    SetLabel(value, gpu?.Usage is double busy ? $"{busy:F0} %" : "—");
+                    SetLabel(detail, gpu?.Usage is null ? "Нет данных NVML" : "Устройство NVIDIA №0");
+                }
+                else
+                {
+                    SetLabel(value, gpu is { UsedBytes: ulong used, CapacityBytes: ulong totalBytes }
+                        ? $"{used >> 20} / {totalBytes >> 20} МиБ" : "—");
+                    SetLabel(detail, gpu?.UsedBytes is null ? "Нет данных NVML" : "Занято / всего · NVIDIA №0");
+                }
+                continue;
+            }
             if (kind == "network")
             {
                 if (value.Text.Length == 0) DesktopNetworkBadge.Render(value, detail, null, null);
@@ -461,6 +543,7 @@ internal sealed class DesktopWidgetHost : IDisposable
                 geometry.Record(stamp, monotonicMilliseconds());
             }
             RefreshLabels();
+            if (onlySyntheticSecondary) OnIsolatedFrame?.Invoke(this);
             ScheduleNextTick(visible: true);
         }
         catch (InvalidOperationException)
@@ -611,12 +694,22 @@ internal sealed class DesktopWidgetHost : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        OnIsolatedFrame = null;
         timer.Stop();
         timer.Tick -= CheckAndRefresh;
-        foreach (var source in sources) source.Dispose();
-        sources.Clear();
-        ReleaseNetworkSampling();
-        labels.Clear();
+        try
+        {
+            foreach (var source in sources) source.Dispose();
+            sources.Clear();
+            ReleaseNetworkSampling();
+            labels.Clear();
+        }
+        finally
+        {
+            if (ownsLease) { ownsLease = false; ownerLease!.ReleaseMutex(); }
+            ownerLease?.Dispose();
+            ownerLease = null;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct Point32 { public int X, Y; }

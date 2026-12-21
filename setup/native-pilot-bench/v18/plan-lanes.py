@@ -188,11 +188,11 @@ class WorkerFault(ValueError):
 
 
 class Child:
-    def __init__(self, argv, count, frames, lane, round_index=0, timeout=TIMEOUT):
+    def __init__(self, argv, count, frames, lane, round_index=0, timeout=TIMEOUT, worker_env=None):
         self.started_ns = time.perf_counter_ns()
         self.process = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), text=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), text=False, env=worker_env,
         )
         self.lane, self.round, self.timeout = lane, round_index, timeout
         self.request = round_index + 1
@@ -313,8 +313,7 @@ def main():
         if len(identity) != 40 or any(c not in "0123456789abcdef" for c in identity):
             arg.error("exact commit and tree required")
     # All four workers authorize a direct child of the Windows API TEMP root.
-    # resolve() expands 8.3 aliases; do not silently substitute the long spelling
-    # for the native spelling checked by .NET/Rust. Verify identity before use.
+    # Obtain the actual Win32 root before deriving a shared spelling.
     kernel = ctypes.WinDLL("kernel32.dll", winmode=0x800)
     gettemp = getattr(kernel, "GetTempPath2W", kernel.GetTempPathW)
     gettemp.argtypes = [wintypes.DWORD, wintypes.LPWSTR]
@@ -323,9 +322,22 @@ def main():
     used = gettemp(len(buf), buf)
     if not 0 < used < len(buf):
         raise OSError("Windows TEMP root unavailable")
-    root = Path(buf.value)
-    if not root.is_absolute() or not root.samefile(Path(tempfile.gettempdir())):
+    native_temp = Path(buf.value)
+    if not native_temp.is_absolute() or not native_temp.samefile(Path(tempfile.gettempdir())):
         raise ValueError("fixture TEMP roots disagree")
+    # .NET's Path.GetTempPath expands 8.3 names; Rust keeps the Win32
+    # spelling and the scanner requires handle-canonical long paths. Give
+    # the isolated children an identical spelling of the *same* true root;
+    # neither API authorization nor handle-based ancestry checks are relaxed.
+    # Do not follow a redirected ancestor to select a different fixture tree.
+    for directory in (native_temp, *native_temp.parents):
+        if directory.lstat().st_file_attributes & 0x400:
+            raise ValueError("fixture TEMP chain is redirected")
+    root = native_temp.resolve(strict=True)
+    if not root.samefile(native_temp):
+        raise ValueError("fixture TEMP identity changed")
+    a.tempAliasNormalized = str(native_temp).casefold() != str(root).casefold()
+    a.worker_env = dict(os.environ, TMP=str(root), TEMP=str(root))
     scope = root / ("NEXORA-plan18-" + uuid.uuid4().hex)
     scope.mkdir()
     folder = scope / "самопроверка" / "mp4-preview-cache"
@@ -357,6 +369,7 @@ def main():
         with Path(a.output).open("x", encoding="utf-8") as file:
             json.dump(dict(schema="nexora.scanner-four-lanes.v19.failure", status="FAILED",
                 sourceCommit=a.source, tree=a.tree, physicalAcceptance=False, count=a.count,
+                tempAliasNormalized=a.tempAliasNormalized,
                 completedMeasuredRows=len(results), failure=exc.receipt), file, indent=2)
         print(str(exc), file=sys.stderr)
         return 1
@@ -365,7 +378,7 @@ def main():
 
 def run_lanes(a, commands, cutoff, orders, results):
     expected = None
-    with Child(commands["D"], a.count, ROUNDS + 1, "D") as host:
+    with Child(commands["D"], a.count, ROUNDS + 1, "D", worker_env=a.worker_env) as host:
         for index, order in enumerate(["ABCD", *orders]):
             for tag in order:
                 if tag == "D":
@@ -377,7 +390,7 @@ def run_lanes(a, commands, cutoff, orders, results):
                     fresh_complete_ns = None
                     child_id = (host.process.pid, host.generation)
                 else:
-                    with Child(commands[tag], a.count, 1, tag, index) as child:
+                    with Child(commands[tag], a.count, 1, tag, index, worker_env=a.worker_env) as child:
                         before = child.started_ns
                         scan_ns, rows, read_ns = child.receive()
                         resources = resource_report(process_totals(child.process))
@@ -405,7 +418,7 @@ def run_lanes(a, commands, cutoff, orders, results):
         host.finish()
     with Path(a.output).open("x", encoding="utf-8") as file:
         json.dump(dict(schema="nexora.scanner-four-lanes.v18", status="PASS", data=results,
-                       sourceCommit=a.source, tree=a.tree, physicalAcceptance=False,
+                       sourceCommit=a.source, tree=a.tree, physicalAcceptance=False, tempAliasNormalized=a.tempAliasNormalized,
                        workload="synthetic NTFS, warmed; no forced cache reset",
                        timing="scan excludes pipe; A/B/C wall includes process start; D reused Host via private stdio",
                        caveat="request-to-complete-frame minus scan includes setup, serialization and transport, not pure IPC",

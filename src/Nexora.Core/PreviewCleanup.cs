@@ -186,6 +186,8 @@ public sealed class PreviewCleanup
         Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false) != null,
         Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
         Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
+        Kind.FirefoxHttp => name.Length==40 && name.All(c=>char.IsAsciiDigit(c) || c is >= 'A' and <= 'F'),
+        Kind.ChromiumHttp => name.Length==18 && name.EndsWith("_0",StringComparison.Ordinal) && name[..16].All(c=>char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'),
         Kind.FirefoxThumb => CareFormatsV9.IsThumbnailName(name),
         Kind.NexoraLogArchive => name == CareArchiveObservation.Leaf,
         _ => false
@@ -219,9 +221,9 @@ public sealed class PreviewCleanup
     internal PreviewScanReport ObservePlanPages(long cutoff, CancellationToken token,
         Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null, int limit = PreviewScanReport.MaxEntries)
     {
-        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal or Kind.FirefoxThumb or Kind.NexoraLogArchive) || cutoff <= 0 ||
+        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal or Kind.ChromiumHttp or Kind.FirefoxHttp or Kind.FirefoxThumb or Kind.NexoraLogArchive) || cutoff <= 0 ||
             limit is < 1 or > PreviewScanReport.MaxEntries ||
-            kind == Kind.FirefoxThumb && limit > CareRegistry.FirefoxThumbnailEntryLimit ||
+            CareRegistry.BrowserPlan(kind) && limit > CareRegistry.FirefoxThumbnailEntryLimit ||
             kind == Kind.NexoraLogArchive && limit > CareArchiveObservation.EntryLimit)
             throw new InvalidOperationException("Unsupported normalized rule.");
         var audit = new PreviewAudit(cutoff);
@@ -254,20 +256,22 @@ public sealed class PreviewCleanup
                             if (Inspect(handle, name, scope.Identity, audit) is { } item)
                             {
                                 bool ok = true;
-                                if (kind == Kind.FirefoxThumb && item.Size > 2 * 1024 * 1024 ||
+                                if ((kind is Kind.ChromiumHttp or Kind.FirefoxHttp) && (item.Size > CareFormatsV9.MaxFile || !Standalone(name)) ||
+                                    kind == Kind.FirefoxThumb && item.Size > 2 * 1024 * 1024 ||
                                     kind == Kind.NexoraLogArchive && item.Size is < CareArchiveObservation.MinBytes or > CareArchiveObservation.MaxBytes)
                                 {
                                     audit.Excluded++; ok = false;
                                 }
-                                else if (kind == Kind.FirefoxThumb && item.Size > audit.ThumbnailBytesLeft)
+                                else if (CareRegistry.BrowserPlan(kind) && item.Size > audit.ThumbnailBytesLeft)
                                 {
                                     audit.Blocked++; ok = false;
                                 }
                                 else if (kind != Kind.Video)
                                 {
-                                    if (kind == Kind.FirefoxThumb) audit.ThumbnailBytesLeft -= item.Size;
+                                    if (CareRegistry.BrowserPlan(kind)) audit.ThumbnailBytesLeft -= item.Size;
                                     using var input = new FileStream(handle, FileAccess.Read);
-                                    ok = kind == Kind.NexoraLogArchive ? CareArchiveObservation.Complete(input) :
+                                    ok = kind is Kind.FirefoxHttp or Kind.ChromiumHttp ? CareFormatsV9.IsNormalizedHttp(kind, name, input) :
+                                        kind == Kind.NexoraLogArchive ? CareArchiveObservation.Complete(input) :
                                         CareFormatComparison.Recognized(kind, name, input);
                                     if (!ok) audit.Excluded++;
                                 }
@@ -394,11 +398,11 @@ public sealed class PreviewCleanup
 
     internal static IDisposable? PinForObservation(string path) => PinDirectories(Path.GetFullPath(path), observation: true);
 
-    internal static bool HasOrdinaryProfileMarker(string profileDirectory)
+    internal static bool HasOrdinaryProfileMarker(string profileDirectory, bool chromium=false)
     {
         using var parent = PinForObservation(profileDirectory);
         if (parent is null) return false;
-        string path = Path.Combine(profileDirectory,"prefs.js");
+        string path = Path.Combine(profileDirectory, chromium ? "Preferences" : "prefs.js");
         using var handle=CreateFileW(NativePath(path),0x80,1,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
         if (handle.IsInvalid) return false;
         return MatchesPath(handle,path) && GetFileInformationByHandle(handle,out var item) &&

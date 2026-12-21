@@ -21,7 +21,7 @@ const DELETE: u32 = 0x0001_0000;
 const GENERIC_RW: u32 = 0xC000_0000;
 const CREATE_NEW: u32 = 1;
 const FILE_DISPOSITION_INFO: i32 = 4;
-const MAX_PAYLOAD: usize = 64;
+const MAX_PAYLOAD: usize = 512;
 const KNOWN: [Slot; 3] = [Slot::First, Slot::Second, Slot::Preserved];
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -108,7 +108,46 @@ impl Drop for Generated {
     }
 }
 
+#[derive(Copy, Clone)]
+enum Dataset {
+    #[cfg(test)]
+    Historical,
+    Diagnostics,
+}
+
+impl Dataset {
+    fn leaf(self, slot: Slot) -> &'static str {
+        match (self, slot) {
+            (Self::Diagnostics, Slot::First) => "MSI001a.log",
+            (Self::Diagnostics, Slot::Second) => "hs_err_pid17.log",
+            _ => slot.leaf(),
+        }
+    }
+    fn content(self, slot: Slot) -> &'static [u8] {
+        match (self,slot) {
+            (Self::Diagnostics,Slot::First) => b"=== Verbose logging started: date Build type: SHIP UNICODE Calling process: app ===\nMSI (c) (00:00) synthetic\n=== Verbose logging stopped: date ===\n",
+            (Self::Diagnostics,Slot::Second) => b"#\n# A fatal error has been detected by the Java Runtime Environment:\n# EXCEPTION, pid=17, tid=1\n# JRE version: QA\nEND.\n",
+            _ => slot.initial(),
+        }
+    }
+    fn recognizes(self, slot: Slot, bytes: &[u8]) -> bool {
+        if bytes != self.content(slot) {
+            return false;
+        }
+        match (self, slot) {
+            (Self::Diagnostics, Slot::First) => crate::validate_completed_msi_log(bytes),
+            (Self::Diagnostics, Slot::Second) => {
+                crate::validate_format(crate::Format::HotspotFatal, self.leaf(slot), bytes)
+            }
+            #[cfg(test)]
+            (Self::Historical, Slot::First | Slot::Second) => true,
+            _ => false,
+        }
+    }
+}
+
 struct Fixture {
+    dataset: Dataset,
     files: [Option<Generated>; 3],
     root: PathBuf,
     root_handle: Handle,
@@ -242,7 +281,12 @@ fn seal(handle: &Handle, path: &Path, volume: u32) -> io::Result<Seal> {
 impl Fixture {
     // Scope cannot be provided by anyone or serialized. Temp anchors are checked,
     // and no existing directory can be adopted as the destructive fixture root.
+    #[cfg(test)]
     fn create() -> io::Result<Self> {
+        Self::new(Dataset::Historical)
+    }
+
+    fn new(dataset: Dataset) -> io::Result<Self> {
         let temp = fs::canonicalize(std::env::temp_dir())?;
         let encoded = temp.as_os_str().encode_wide().collect::<Vec<_>>();
         let plain = PathBuf::from(OsString::from_wide(
@@ -304,6 +348,7 @@ impl Fixture {
             return Err(unsafe_fixture());
         }
         let mut fixture = Self {
+            dataset,
             files: [None, None, None],
             root,
             root_handle,
@@ -313,9 +358,9 @@ impl Fixture {
         for slot in KNOWN {
             fixture.verify_root()?;
             fixture.files[slot as usize] = Some(create_generated(
-                &fixture.root.join(slot.leaf()),
+                &fixture.root.join(dataset.leaf(slot)),
                 fixture.identity.volume,
-                slot.initial(),
+                dataset.content(slot),
             )?);
         }
         Ok(fixture)
@@ -338,7 +383,7 @@ impl Fixture {
             .ok_or_else(unsafe_fixture)?;
         seal(
             generated.handle()?,
-            &self.root.join(slot.leaf()),
+            &self.root.join(self.dataset.leaf(slot)),
             self.identity.volume,
         )
     }
@@ -362,6 +407,7 @@ impl Fixture {
         fixture_plan::apply(self, plan, || cancelled.load(Ordering::Acquire))
     }
 
+    #[cfg(test)]
     fn rewrite_owned(&self, slot: Slot, bytes: &[u8]) -> io::Result<()> {
         let generated = self.files[slot as usize]
             .as_ref()
@@ -389,7 +435,7 @@ impl OwnedScope for Fixture {
     fn approved_size(&self, slot: usize, seal: &Seal) -> Option<usize> {
         KNOWN
             .get(slot)
-            .filter(|s| **s != Slot::Preserved && s.initial() == seal.bytes)
+            .filter(|s| **s != Slot::Preserved && self.dataset.recognizes(**s, &seal.bytes))
             .map(|_| seal.bytes.len())
     }
 
@@ -402,8 +448,10 @@ impl OwnedScope for Fixture {
         dispose_owned(generated.handle()?)?;
         // Never reopen the leaf for deletion. Count only confirmed disappearance.
         drop(generated.handle.take());
-        Ok(fs::symlink_metadata(self.root.join(leaf.leaf()))
-            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
+        Ok(
+            fs::symlink_metadata(self.root.join(self.dataset.leaf(leaf)))
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+        )
     }
 }
 
@@ -546,6 +594,55 @@ mod v16_tests {
         assert_eq!(r.decisions, [Decision::Changed, Decision::Removed]);
         assert_eq!(r.logical_bytes_removed, Slot::Second.initial().len());
         assert_eq!(f.take_snapshot(Slot::First).unwrap().bytes, changed);
+    }
+}
+
+// This experiment cannot receive paths, handles, plans, file contents or names.
+// Identity was acquired via CREATE_NEW and exclusive handles are held throughout.
+// Bits 0..15: confirmed logical bytes; 16,17: confirmed selected slots; 18:
+// unchanged sentinel; 19: empty retained lab directory, verified while pinned.
+pub fn run_owned_diagnostics() -> io::Result<u32> {
+    let mut lab = Fixture::new(Dataset::Diagnostics)?;
+    let selection = lab.approve(&[Slot::First, Slot::Second])?;
+    let result = lab.apply(selection, &AtomicBool::new(false))?;
+    let mut receipt = u32::try_from(result.logical_bytes_removed).map_err(|_| unsafe_fixture())?;
+    for (index, decision) in result.decisions.iter().enumerate() {
+        if *decision == crate::fixture_plan::Decision::Removed {
+            receipt |= 1 << (16 + index);
+        }
+    }
+    if lab
+        .take_snapshot(Slot::Preserved)
+        .is_ok_and(|s| s.bytes == Slot::Preserved.initial())
+    {
+        receipt |= 1 << 18;
+    }
+    // Cleanup only our original handles. Never recurse and never reopen unknown objects to delete.
+    for file in &mut lab.files {
+        drop(file.take());
+    }
+    if lab.verify_root().is_ok() && fs::read_dir(&lab.root)?.next().is_none() {
+        receipt |= 1 << 19;
+    }
+    Ok(receipt)
+}
+
+#[cfg(test)]
+mod v19_tests {
+    use super::*;
+    #[test]
+    fn typed_diagnostic_plan_confirms_both_dispositions_and_empty_retained_sandbox() {
+        let bytes = Dataset::Diagnostics.content(Slot::First).len()
+            + Dataset::Diagnostics.content(Slot::Second).len();
+        assert_eq!(run_owned_diagnostics().unwrap(), 0xf0000 + bytes as u32);
+    }
+    #[test]
+    fn wrong_content_is_not_a_typed_diagnostic_receipt() {
+        assert!(
+            !Dataset::Diagnostics
+                .recognizes(Slot::First, Dataset::Diagnostics.content(Slot::Second))
+        );
+        assert!(!Dataset::Diagnostics.recognizes(Slot::Preserved, Slot::Preserved.initial()));
     }
 }
 

@@ -304,8 +304,10 @@ impl StudioPackage {
         })
     }
 
-    pub(super) fn open_studio(&self, persistent: bool) -> io::Result<Child> {
-        self.open_exact(if persistent {
+    pub(super) fn open_studio(&self, persistent: bool, isolated: bool) -> io::Result<Child> {
+        self.open_exact(if isolated {
+            Some("--desktop-studio-v19-qa")
+        } else if persistent {
             Some("--runtime-v15-reopened")
         } else {
             None
@@ -319,6 +321,21 @@ impl StudioPackage {
         self.open_exact(Some("--qa-v18-app-local-child"))
     }
 
+    pub(super) fn desktop_available(&self) -> bool {
+        self.app_local.is_some()
+    }
+
+    pub(super) fn desktop(&self, isolated: bool) -> io::Result<Child> {
+        if !self.desktop_available() {
+            return Err(invalid());
+        }
+        self.open_exact(Some(if isolated {
+            "--desktop-worker-v19-qa"
+        } else {
+            "--desktop-worker-v19"
+        }))
+    }
+
     fn open_exact(&self, reason: Option<&str>) -> io::Result<Child> {
         // No rehash needed: verified leaves stay held with sharing limited to readers.
         // Rechecking the closed tree prevents treating new unmanifested modules as part of the package.
@@ -328,7 +345,17 @@ impl StudioPackage {
         let mut command = Command::new(&self.exe);
         command
             .current_dir(&self.folder)
-            .stdin(Stdio::null())
+            .stdin(
+                if matches!(
+                    reason,
+                    Some("--desktop-worker-v19" | "--desktop-worker-v19-qa")
+                ) || (reason == Some("--runtime-v15-reopened") && self.app_local.is_some())
+                {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                },
+            )
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000);

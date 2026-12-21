@@ -21,6 +21,23 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() == "--qa-v19-prepare-wallpaper-secondary")
+        {
+            Stop(e.Args.Length == 1 && DesktopQaProfileV19.TryBind()
+                ? DesktopWallpaperFixtureV19.Prepare(DesktopQaProfileV19.Profile!, DesktopWorkerWidgets.PrepareSecondaryQa) : 2);
+            return;
+        }
+        if (e.Args.FirstOrDefault() is "--desktop-studio-v19-qa" or "--desktop-worker-v19-qa")
+        {
+            if (e.Args.Length != 1 || !DesktopQaProfileV19.TryBind()) { Stop(2); return; }
+            if (e.Args[0] == "--desktop-studio-v19-qa") { DesktopQaProfileV19.OpenStudio(this); return; }
+        }
+        if (e.Args.FirstOrDefault() is "--desktop-worker-v19" or "--desktop-worker-v19-qa")
+        {
+            if (e.Args.Length != 1) { Stop(2); return; }
+            _ = RunNamedRuntimeQa(DesktopWorkerV19.Run);
+            return;
+        }
         if (e.Args.Contains("--qa-v18-static-wallpaper-secondary"))
         {
             if (e.Args is not ["--qa-v18-static-wallpaper-secondary", "--data-dir", var qaRoot,
@@ -31,6 +48,8 @@ public partial class App : Application
         }
         if (e.Args.Length > 0 && e.Args[0] == "--qa-v17-gpu-snapshot")
         { Stop(e.Args.Length == 1 ? ProcessLoad.WriteGpuSnapshot() : 2); return; }
+        if (e.Args.FirstOrDefault()=="--qa-v19-owned-diagnostics")
+        {Stop(e.Args is ["--qa-v19-owned-diagnostics","--confirm-two-generated-files"] ? NativePilot.CheckOwnedLabHosted() : 2); return;}
         if (e.Args is ["--qa-native-v10"]) { Stop(NativePilot.RunHostedFixture()); return; }
         if (e.Args is ["--qa-native-v11-portable"]) { Stop(NativePilot.RunPortableFixture()); return; }
         if (e.Args.FirstOrDefault() is "--qa-isolated-plan-v17" or "--qa-isolated-plan-worker-v17")
@@ -272,7 +291,10 @@ public partial class App : Application
                 window.TrayAvailable = tray is not null;
             }
             if (e.Args is ["--runtime-v15-reopened"])
+            {
                 _ = window.AdoptExistingTrayAfterExplicitReopen();
+                _ = window.ObserveVerifiedTrayCloseV19();
+            }
             if (smoke || !e.Args.Contains("--tray") || tray is null) window.Show();
         }
         catch (Exception ex)
@@ -321,6 +343,7 @@ public partial class App : Application
         if (ownsMutex) mutex?.ReleaseMutex();
         mutex?.Dispose();
         FrameReader.Shutdown();
+        DesktopQaProfileV19.Release();
         base.OnExit(e);
     }
 

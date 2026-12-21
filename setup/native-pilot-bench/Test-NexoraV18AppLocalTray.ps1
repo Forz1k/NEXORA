@@ -22,7 +22,7 @@ if ($noticeItems.Count -lt 4) {throw 'The exact Windows runtime requires redistr
 $publish=@('publish',$Application,'-c','Release','--self-contained','true','-r','win-x64','-m:1','--disable-build-servers',
     "-p:NexoraNativePilotFile=$NativeDll","-p:NexoraNativePilotSha256=$(Get-NexoraQaSha256 $NativeDll)",
     "-p:NexoraRuntimeHostFile=$NativeHost","-p:NexoraRuntimeHostSha256=$(Get-NexoraQaSha256 $NativeHost)",
-    "-p:SourceRevisionId=$SourceCommit",'-p:DebugType=none','-p:DebugSymbols=false','-warnaserror')
+    "-p:SourceRevisionId=$SourceCommit",'-p:NexoraOwnedLabBuild=true','-p:DebugType=none','-p:DebugSymbols=false','-warnaserror')
 $generator=Join-Path $PSScriptRoot 'v18_app_local_manifest.py'
 Run-V18 'dotnet' ($publish + @('-o',$first))
 Copy-Item -LiteralPath $PublishedNotices -Destination (Join-Path $first 'notices') -Recurse
@@ -39,10 +39,18 @@ foreach ($n in $sentinels) {$pins[$n]=[Environment]::GetEnvironmentVariable($n);
 try {
     $observed=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v18-app-local-reopen') -TimeoutMilliseconds 48000 -CaptureProcessIdentity
     $observed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v18-app-local-positive.json') -Encoding utf8
+    $proofLines=@($observed.stdout.Trim() -split '\r?\n')
     if ($observed.status -cne 'EXITED' -or $observed.exitCode -ne 0 -or $observed.stderr.Trim() -or
-        $observed.stdout.Trim() -cne 'NEXORA V18 proof: native owned launcher reopened the exact local CLR without inherited overrides.') {
+        $proofLines.Count -ne 2 -or
+        $proofLines[0] -cne 'NEXORA V18 proof: native owned launcher reopened the exact local CLR without inherited overrides.') {
         throw 'Same-package reopen did not prove the actual local apphost/CLR under stripped overrides.'
     }
+    $auto=[regex]::Match($proofLines[1],'^NEXORA V19 auto game observer: pid=(?<pid>[1-9][0-9]{0,9}) creationFileTime=(?<generation>[1-9][0-9]{1,18}) childExit=0 hold=1 release=1$')
+    if (!$auto.Success) { throw 'Automatic hold and natural owned-fixture exit/restoration were not both witnessed.' }
+    [ordered]@{schema='nexora.desktop-auto-game.v19';status='WINDOWS_VM_QA_PASSED';scope='read-only automatic game observer holds and releases on exact disposable Host lifetime; no renderer, game or FPS';
+        sourceCommit=$SourceCommit;sourceTree=$SourceTree;pid=[long]$auto.Groups['pid'].Value;creationFileTime=[long]$auto.Groups['generation'].Value;childExit=0;transitions=@('hold','release');
+        nativeHostSha256=Get-NexoraQaSha256 $NativeHost;physicalAcceptance=$false} |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v19-auto-game-observer.json') -Encoding utf8
     $unlisted=Join-Path $final 'unexpected-runtime-v18.txt'
     [IO.File]::WriteAllText($unlisted,'Test-owned closure mutation, never loaded.')
     try {
@@ -68,6 +76,23 @@ try {
     sourceCommit=$SourceCommit;sourceTree=$SourceTree;manifestSha256=$hash;appHostSha256=Get-NexoraQaSha256 $exe;
     studioSha256=Get-NexoraQaSha256 (Join-Path $final 'Nexora.dll');physicalAcceptance=$false} |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v18-app-local-verdict.json') -Encoding utf8
+# Publish safe package inventory, never the clear app-local distribution on a public repository.
+# This lets a privately reproduced copy distinguish exact hosted bytes from a new build.
+$map = [ordered]@{}
+foreach($file in @(Get-ChildItem -LiteralPath $final -File -Recurse)) {
+    $relative = [IO.Path]::GetRelativePath($final, $file.FullName).Replace('\','/')
+    $map[$relative] = Get-NexoraQaSha256 $file.FullName
+}
+[ordered]@{schema='nexora.app-local.inventory.v19';sourceCommit=$SourceCommit;sourceTree=$SourceTree;
+    manifestSha256=$hash;files=$map;physicalAcceptance=$false;dotnetSdk=(& dotnet --version).Trim()} |
+    ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v19-app-local-inventory.json') -Encoding utf8
+# Wrong package layout cannot activate a physical fixture or fall through into the real Studio.
+foreach ($invalid in @('--desktop-studio-v19-qa','--desktop-worker-v19-qa')) {
+    $declined=Invoke-NexoraQaChild -File $exe -Arguments @($invalid) -TimeoutMilliseconds 10000 -CaptureProcessIdentity
+    if ($declined.status -cne 'EXITED' -or $declined.exitCode -ne 2) {
+        throw 'A desktop QA command accepted an unprepared disposable profile.'
+    }
+}
 # Only explicit research artifact builds retain the fully licensed exact app-local payload, separate
 # from the compact framework-dependent Studio used by the V15/V16/V17 baseline scenarios.
 if ($env:NEXORA_V18_APP_LOCAL_ARTIFACT -ceq 'hosted') {

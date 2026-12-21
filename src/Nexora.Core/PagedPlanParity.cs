@@ -8,11 +8,11 @@ namespace Nexora.Core;
 internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken token) : IDisposable
 {
     private sealed record Tagged(bool Native, PreviewPlanFact Fact);
-    private readonly Sort names = new((a,b) => StringComparer.OrdinalIgnoreCase.Compare(a.Fact.Name,b.Fact.Name),token, inMemoryOnly: kind == CareRegistry.Kind.FirefoxThumb);
+    private readonly Sort names = new((a,b) => StringComparer.OrdinalIgnoreCase.Compare(a.Fact.Name,b.Fact.Name),token, inMemoryOnly: CareRegistry.BrowserPlan(kind));
     private readonly Sort ids = new((a,b) => {
         var c=a.Fact.Volume.CompareTo(b.Fact.Volume);
         return c!=0 ? c : a.Fact.FileId.CompareTo(b.Fact.FileId);
-    },token, identityOnly: true, inMemoryOnly: kind == CareRegistry.Kind.FirefoxThumb);
+    },token, identityOnly: true, inMemoryOnly: CareRegistry.BrowserPlan(kind));
     private int invalid, leftRows, rightRows;
 
     internal void Add(bool native,IReadOnlyList<PreviewPlanFact> page)
@@ -21,7 +21,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
         foreach (var fact in page)
         {
             token.ThrowIfCancellationRequested();
-            if ((native ? ++rightRows : ++leftRows) > (kind == CareRegistry.Kind.FirefoxThumb ? CareRegistry.FirefoxThumbnailEntryLimit : PreviewScanReport.MaxEntries))
+            if ((native ? ++rightRows : ++leftRows) > (CareRegistry.BrowserPlan(kind) ? CareRegistry.FirefoxThumbnailEntryLimit : PreviewScanReport.MaxEntries))
                 throw new InvalidDataException("Scanner exceeded its published work budget.");
             if (!PreviewCleanup.IsNormalizedLeaf(kind,fact.Name) || fact.FileId==0 ||
                 fact.Modified<=0 || fact.LogicalBytes is <64 or >Mp4PreviewProbe.MaxBytes)

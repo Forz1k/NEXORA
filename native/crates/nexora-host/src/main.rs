@@ -157,13 +157,18 @@ fn main() -> ExitCode {
     }
     #[cfg(windows)]
     if let [flag, ticket, owner, identity] = &argv[..]
-        && (flag == "--local-runtime-v14-tray" || flag == "--local-runtime-v15-session")
+        && (flag == "--local-runtime-v14-tray"
+            || flag == "--local-runtime-v15-session"
+            || flag == "--local-runtime-v19-desktop-qa")
         && let (Some(ticket), Some(owner), Some(identity)) =
             (ticket.to_str(), owner.to_str(), identity.to_str())
         && let Ok(owner) = owner.parse::<u32>()
     {
-        let persistent = flag == "--local-runtime-v15-session";
-        return ExitCode::from(named::run_tray(ticket, owner, identity, persistent));
+        let isolated = flag == "--local-runtime-v19-desktop-qa";
+        let persistent = flag == "--local-runtime-v15-session" || isolated;
+        return ExitCode::from(named::run_tray(
+            ticket, owner, identity, persistent, isolated,
+        ));
     }
     let mut arguments = argv.into_iter();
     match (arguments.next(), arguments.next()) {

@@ -89,8 +89,9 @@ public static class CareRegistry
         int first = 7 + Products.Length;
         if (category < first || category >= Labels.Count) return null;
         var kind = (Kind)((int)Kind.ChromiumHttp + category - first);
-        return kind is Kind.MsbuildFailure or Kind.JavaFatal or Kind.FirefoxThumb ? kind : null;
+        return kind is Kind.ChromiumHttp or Kind.FirefoxHttp or Kind.MsbuildFailure or Kind.JavaFatal or Kind.FirefoxThumb ? kind : null;
     }
+    internal static bool BrowserPlan(Kind kind) => kind is Kind.ChromiumHttp or Kind.FirefoxHttp or Kind.FirefoxThumb;
     private const string FirefoxProfilePath = @"Mozilla\Firefox\Profiles";
     internal const int FirefoxThumbnailEntryLimit = 8192;
     private const int FirefoxProfileLookahead = 256;
@@ -102,7 +103,7 @@ public static class CareRegistry
 
     // Probe metadata only; prefs.js is never opened. Custom, redirected and linked
     // locations do not authorize a thumbnail scan. No profile names appear in reports.
-    internal static ThumbnailProfiles FindThumbnailProfiles(string local, string roaming, CancellationToken token)
+    internal static ThumbnailProfiles FindThumbnailProfiles(string local, string roaming, CancellationToken token, bool http=false)
     {
         if (!Path.IsPathFullyQualified(local) || !Path.IsPathFullyQualified(roaming)) throw new InvalidDataException();
         string localProfiles = Path.Combine(local, FirefoxProfilePath);
@@ -120,7 +121,7 @@ public static class CareRegistry
             if (!IsCanonicalFirefoxProfile(name)) continue;
             try
             {
-                using var thumbnails=PreviewCleanup.PinForObservation(Path.Combine(profile,"thumbnails"));
+                using var thumbnails=PreviewCleanup.PinForObservation(Path.Combine(profile,http ? @"cache2\entries" : "thumbnails"));
                 if (thumbnails is null) continue;
                 if (!PreviewCleanup.HasOrdinaryProfileMarker(Path.Combine(roaming,FirefoxProfilePath,name)))
                 { unverified++; continue; }

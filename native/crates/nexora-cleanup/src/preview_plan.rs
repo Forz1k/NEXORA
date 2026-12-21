@@ -62,6 +62,8 @@ pub enum PlanRule {
     Dump,
     Msbuild,
     Hotspot,
+    ChromiumHttp,
+    FirefoxHttp,
     FirefoxThumb,
     NexoraLogArchive,
 }
@@ -74,6 +76,8 @@ impl PlanRule {
             Self::Dump => "CrashDumps",
             Self::Hotspot => "Temp",
             Self::Msbuild => "MSBuildTemp",
+            Self::ChromiumHttp => "Cache_Data",
+            Self::FirefoxHttp => "entries",
             Self::FirefoxThumb => "thumbnails",
             Self::NexoraLogArchive => "NEXORA",
         }
@@ -116,6 +120,19 @@ impl PlanRule {
             Self::Msbuild => {
                 crate::format::report_pid(crate::Format::MsbuildFailure, name).is_some()
             }
+            Self::FirefoxHttp => {
+                name.len() == 40
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+            }
+            Self::ChromiumHttp => {
+                name.len() == 18
+                    && name.ends_with("_0")
+                    && name.as_bytes()[..16]
+                        .iter()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+            }
             Self::FirefoxThumb => crate::asset_format::firefox_thumbnail_name(name),
             Self::NexoraLogArchive => name == "nexora.log.1",
             Self::Video => false,
@@ -127,7 +144,7 @@ impl PlanRule {
         match self {
             Self::Video => MAX_SIZE,
             Self::Msi | Self::FirefoxThumb => 2 * 1024 * 1024,
-            Self::Dump => 32 * 1024 * 1024,
+            Self::ChromiumHttp | Self::FirefoxHttp | Self::Dump => 32 * 1024 * 1024,
             Self::NexoraLogArchive => crate::rotated_log::MAX_BYTES,
             Self::Hotspot | Self::Msbuild => 4 * 1024 * 1024,
         }

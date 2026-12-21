@@ -309,7 +309,25 @@ impl Cursor {
             {
                 return EntryOutcome::Excluded;
             }
-            if r == crate::PlanRule::FirefoxThumb {
+            if r == crate::PlanRule::ChromiumHttp {
+                use std::os::windows::ffi::OsStringExt;
+                // Refuse multi-stream and sparse Simple Cache entries; never open sidecar contents.
+                let mut side = path[..path.len() - 1].to_vec();
+                for suffix in *b"1s" {
+                    *side.last_mut().expect("bounded verified name") = u16::from(suffix);
+                    match std::fs::symlink_metadata(std::ffi::OsString::from_wide(&side)) {
+                        Ok(_) => return EntryOutcome::Excluded,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                        Err(_) => return EntryOutcome::Unavailable,
+                    }
+                }
+            }
+            if matches!(
+                r,
+                crate::PlanRule::FirefoxThumb
+                    | crate::PlanRule::FirefoxHttp
+                    | crate::PlanRule::ChromiumHttp
+            ) {
                 let Some(left) = self.thumbnail_bytes_left.checked_sub(logical_bytes) else {
                     return EntryOutcome::Unavailable;
                 };

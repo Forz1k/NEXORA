@@ -8,3 +8,6 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
+
+[features]
+owned-lab = []

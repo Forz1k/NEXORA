@@ -11,7 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-foundation-${{ github.workflow }}-${{ github.ref }}
+  # Retain exact diagnostic evidence for differing candidate trees in PR #41.
+  # Duplicate jobs for the same head still cancel; other branches are unchanged.
+  group: windows-foundation-${{ github.workflow }}-${{ github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +53,7 @@ jobs:
 
       - name: Parse Windows 10 and prepared physical acceptance scripts
         run: |
-          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1')) {
+          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1','setup/physical-v19/Start-NexoraV19DesktopQA.ps1','setup/physical-v19/Get-NexoraV19DesktopSnapshot.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null

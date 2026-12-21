@@ -29,7 +29,7 @@ internal static partial class NamedRuntimePilot
     internal static bool IsPackaged => HostHash is { Length: 64 } && HostHash.All(char.IsAsciiHexDigit) &&
         OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && RuntimeInformation.ProcessArchitecture == Architecture.X64;
     internal static string StudioTicket => HostHash![..32].ToLowerInvariant();
-    internal static string TrayTicket => HostHash![32..].ToLowerInvariant();
+    internal static string TrayTicket => DesktopQaProfileV19.Ticket ?? HostHash![32..].ToLowerInvariant();
     static partial void OnSystemReadingsActivated(string ticket);
     static partial void OnSystemReadingsDisabled();
 
@@ -149,7 +149,7 @@ internal static partial class NamedRuntimePilot
             catch { Dispose(); throw; }
         }
 
-        private static void RequireExact(SafeFileHandle handle, string expected, bool directory)
+        internal static void RequireExact(SafeFileHandle handle, string expected, bool directory)
         {
             var name = new StringBuilder(1024);
             var count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, name, (uint)name.Capacity, 0);
@@ -169,7 +169,7 @@ internal static partial class NamedRuntimePilot
             StartExact(ticket, v14Headless ? "--local-runtime-v14-headless" : "--local-runtime-v13");
 
         internal Process StartTray(string ticket, string identity, bool persistent = true) =>
-            StartExact(ticket, persistent ? "--local-runtime-v15-session" : "--local-runtime-v14-tray", identity);
+            StartExact(ticket, DesktopQaProfileV19.Isolated ? "--local-runtime-v19-desktop-qa" : persistent ? "--local-runtime-v15-session" : "--local-runtime-v14-tray", identity);
 
         internal Process StartExact(string ticket, string transport, string? studioIdentity = null)
         {
@@ -443,7 +443,7 @@ internal static partial class NamedRuntimePilot
                 throw new InvalidDataException("Persistent Runtime or its notification icon is not ready.");
             if (owned is not null && pipe.Pid != (uint)owned.Id)
                 throw new UnauthorizedAccessException("The newly selected tray endpoint was already in use.");
-            ReplaceFence(pipe.WatchExit());
+            SelectTrayFence(pipe.WatchExit());
             accepted = true; // Explicit opt-in owner, fully authenticated and queried.
             string ws = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
             return $"Нативный значок Rust активен (PID {pipe.Pid}). {ws}. Runtime остаётся до выхода из него или завершения сеанса Windows.";
@@ -692,14 +692,19 @@ public partial class MainWindow
         var connect = new Button { Content = "Проверить отдельный Runtime Rust", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 8, 0, 0) };
         var eco = new Button { Content = "Запустить новый фоновый Host с EcoQoS", ToolTip="Только Windows 11+ при подтверждённой поддержке. Влияет только на отдельный временный процесс телеметрии NEXORA, не на игру или Studio.", HorizontalAlignment=HorizontalAlignment.Left, Margin=new(0,4,0,0) };
         var stop = new Button { Content = "Остановить отдельный Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
-        var tray = new Button { Content = "Запустить отдельный Rust Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var tray = new Button { Content = "Запустить нативный значок NEXORA", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
         var trayStop = new Button { Content = "Остановить Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
-        var closeStudio = new Button { Content = "Закрыть Studio, оставив Rust Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var closeStudio = new Button { Content = "Завершить Studio, оставив Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        const string desktopInstructions = "Настрой обои и виджеты в Studio, затем в нативном трее выбери «Запустить рабочий стол». После изменения настроек выбери «Перечитать настройки». Кнопка завершения Studio закрывает её процесс; обычное закрытие окна может свернуть Studio в трей.";
+        var desktopHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 2),
+            Text = NamedRuntimePilot.HasDesktopWorkerPackage ? desktopInstructions :
+                "Для независимых обоев, виджетов и повторного открытия Studio через нативный трей нужна отдельная app-local сборка." };
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 4, 0, 4),
-            Text = "Эксперимент. Только чтение телеметрии; обои, виджеты и команды Windows не переносятся. Перед обновлением или удалением этой тестовой сборки останови Runtime." };
+            Text = "Runtime не запускается автоматически. Перед обновлением или удалением этой тестовой сборки останови Runtime." };
         panel.Children.Add(connect);
         panel.Children.Add(eco);
         panel.Children.Add(stop);
+        panel.Children.Add(desktopHint);
         panel.Children.Add(tray);
         panel.Children.Add(trayStop);
         panel.Children.Add(closeStudio);

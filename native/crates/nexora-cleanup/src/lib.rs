@@ -5,8 +5,10 @@
 mod asset_format;
 #[cfg(any(windows, test))]
 mod directory_record;
-#[cfg(test)]
+#[cfg(any(test, all(windows, feature = "owned-lab")))]
 mod fixture_plan;
+#[cfg(all(windows, feature = "owned-lab"))]
+pub use windows::run_owned_diagnostics;
 mod format;
 mod preview_plan;
 #[cfg(any(windows, test))]

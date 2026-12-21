@@ -11,6 +11,22 @@ mod asset_validation;
 mod cursor;
 mod game_observation;
 
+// Deliberately absent from normal release builds. No paths or externally supplied
+// file data. Negative status distinguishes unconfirmed work from a successful empty run.
+#[cfg(all(windows, feature = "owned-lab"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn nexora_owned_diagnostics_lab_v19(confirmation: u32) -> i32 {
+    if confirmation != 0x1903 {
+        return -1;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        nexora_cleanup::run_owned_diagnostics()
+            .map(|n| n as i32)
+            .unwrap_or(-2)
+    }))
+    .unwrap_or(-3)
+}
+
 const ABI: u32 = 0x0001_0000;
 const OK: i32 = 0;
 const INVALID: i32 = 1;

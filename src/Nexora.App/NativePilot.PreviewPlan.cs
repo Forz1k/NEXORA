@@ -54,6 +54,7 @@ internal sealed partial class NativePilot
         var folder = kind switch { CareRegistry.Kind.Video => "mp4-preview-cache", CareRegistry.Kind.Msi => "Temp",
             CareRegistry.Kind.Dump => "CrashDumps", CareRegistry.Kind.JavaFatal => "Temp",
             CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails",
+            CareRegistry.Kind.ChromiumHttp => @"Cache\Cache_Data", CareRegistry.Kind.FirefoxHttp => @"cache2\entries",
             CareRegistry.Kind.NexoraLogArchive => "", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
         string path = Path.Combine(profile, folder);
         if (token.IsCancellationRequested) return new PreviewScanReport(PreviewScanState.Cancelled,0,0,0,0);
@@ -99,6 +100,7 @@ internal sealed partial class NativePilot
                     string name = Encoding.ASCII.GetString(encoded[..units]);
                     if (fileId == 0 || !PreviewCleanup.IsNormalizedLeaf(kind,name) || when == 0 || when >= (ulong)cutoff ||
                         size < 64 || size > (kind == CareRegistry.Kind.FirefoxThumb ? 2UL * 1024 * 1024 : Mp4PreviewProbe.MaxBytes) ||
+                        ((kind is CareRegistry.Kind.ChromiumHttp or CareRegistry.Kind.FirefoxHttp) && size > CareFormatsV9.MaxFile) ||
                         (kind == CareRegistry.Kind.NexoraLogArchive && size is < CareArchiveObservation.MinBytes or > CareArchiveObservation.MaxBytes) ||
                         BinaryPrimitives.ReadUInt32LittleEndian(row[28..]) != 0 || row[141..].IndexOfAnyExcept((byte)0) >= 0)
                         throw new InvalidDataException("Invalid normalized preview row.");
@@ -266,6 +268,8 @@ public partial class MainWindow
     private static string CompareOwnedPreviewPlans(string profile, CareRegistry.Kind kind,
         IProgress<NativePilot.ScanProgress> progress, CancellationToken token)
     {
+        if (kind is CareRegistry.Kind.FirefoxHttp or CareRegistry.Kind.ChromiumHttp)
+            return CompareBrowserHttp(kind,progress,token);
         if (kind == CareRegistry.Kind.FirefoxThumb)
             return CompareFirefoxThumbnails(progress,token);
         bool video = kind == CareRegistry.Kind.Video;

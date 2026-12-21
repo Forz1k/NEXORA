@@ -122,6 +122,7 @@ internal sealed partial class NativePilot : IDisposable
         T? Optional<T>(string name) where T : Delegate =>
             NativeLibrary.TryGetExport(handle, name, out IntPtr symbol)
                 ? Marshal.GetDelegateForFunctionPointer<T>(symbol) : null;
+        ownedDiagnosticsLab = Optional<OwnedDiagnosticsLabDelegate>("nexora_owned_diagnostics_lab_v19");
         assetValidate = Optional<AssetValidateDelegate>("nexora_validate_asset_v1");
         gameProcessObserve = Optional<GameProcessObserveDelegate>("nexora_observe_game_process_v1");
         assetValidateUtf16 = Optional<AssetValidateUtf16Delegate>("nexora_validate_asset_utf16_v2");

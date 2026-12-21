@@ -24,6 +24,9 @@
     <Content Include="$(NexoraNativePilotFile)" Link="native-pilot/nexora_native_ffi.dll"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(NexoraOwnedLabBuild)' == 'true' and '$(NexoraNativePilotFile)' != '' and '$(NexoraNativePilotSha256)' != ''">
+    <AssemblyMetadata Include="NexoraOwnedLabBuild" Value="v19" />
+  </ItemGroup>
   <ItemGroup Condition="'$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' != ''">
     <AssemblyMetadata Include="NexoraRuntimeHostSha256" Value="$(NexoraRuntimeHostSha256)" />
     <Content Include="$(NexoraRuntimeHostFile)" Link="native-runtime/nexora-host.exe"

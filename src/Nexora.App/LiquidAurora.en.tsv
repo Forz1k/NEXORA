@@ -549,6 +549,12 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Сводка CPU и RAM	CPU and RAM summary
 Виджет для размещения	Widget to position
 Размер виджета	Widget size
+Закрепить позицию	Lock position
+Загрузка GPU	GPU utilization
+Видеопамять	Video memory
+Оставлять виджеты после закрытия Studio	Keep widgets after closing Studio
+Требуется полная переносимая сборка и явный запуск рабочего стола из нативного трея.	Requires the complete portable package and an explicit desktop launch from the native tray.
+Данные NVIDIA NVML по устройству №0. Если показания недоступны, отобразится прочерк.	NVIDIA device 0 via NVML. An unavailable reading appears as a dash.
 Сетка 5 %	Snap to 5% grid
 Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения.	Choose a widget and drag the card. Changes appear on the desktop only after Apply.
 Схема размещения, без применения	Placement preview, not applied
@@ -557,7 +563,7 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime and compact system summary. Positions are relative to the available display area. Widgets are click-through.
 Диск	Disk
 Аптайм	Uptime
-Часы, календарь, диск, CPU, память, время работы, системная сводка и скорость сети. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime, system summary and network rate. Widgets are click-through.
+Часы, календарь, диск, CPU, память, время работы, системная сводка, скорость сети, GPU и VRAM. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime, system summary, network rate, GPU and VRAM. Widgets are click-through.
 Скорость сети	Network rate
 Один активный адаптер Ethernet или Wi-Fi. Трафик не генерируется.	One active Ethernet or Wi-Fi adapter. Does not generate traffic.
 Монитор для Скорость сети	Network rate monitor

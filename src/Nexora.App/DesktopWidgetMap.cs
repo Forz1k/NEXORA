@@ -21,6 +21,8 @@ public partial class MainWindow
     }
     private MapRow[] mapRows = [];
     private readonly Dictionary<string,int> widgetScales = new();
+    private readonly HashSet<string> lockedWidgets = new(StringComparer.Ordinal);
+    private bool IsWidgetPositionLocked(string kind) => lockedWidgets.Contains(kind);
     private bool mapSync, mapDragging;
     private int WidgetScale(string key) => widgetScales.TryGetValue(key, out int value) ? value : 100;
 
@@ -34,9 +36,15 @@ public partial class MainWindow
             new("ram",DesktopRamCheck,DesktopRamMonitor,DesktopRamX,DesktopRamY),
             new("uptime",DesktopUptimeCheck,DesktopUptimeMonitor,DesktopUptimeX,DesktopUptimeY),
             new("summary",DesktopSummaryCheck,DesktopSummaryMonitor,DesktopSummaryX,DesktopSummaryY),
+            new("gpu",DesktopGpuCheck,DesktopGpuMonitor,DesktopGpuX,DesktopGpuY),
+            new("vram",DesktopVramCheck,DesktopVramMonitor,DesktopVramX,DesktopVramY),
             new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY)
         ];
-        foreach (var p in saved) widgetScales[p.Kind] = p.Scale;
+        foreach (var p in saved)
+        {
+            widgetScales[p.Kind] = p.Scale;
+            if (p.Locked) lockedWidgets.Add(p.Kind);
+        }
         WidgetMapTarget.ItemsSource = mapRows;
         WidgetMapTarget.SelectedIndex = 0;
         foreach (var r in mapRows)
@@ -88,6 +96,23 @@ public partial class MainWindow
             throw new InvalidOperationException("V10 Network card could not preview on an isolated desktop map.");
         CaptureWindow(Path.Combine(directory,"studio-v10-network-widget.png"));
         network.Enabled.IsChecked=false;
+        var gpu = mapRows.Single(r => r.Key == "gpu");
+        var vram = mapRows.Single(r => r.Key == "vram");
+        WidgetMapTarget.SelectedItem = gpu;
+        gpu.Enabled.IsChecked = true;
+        vram.Enabled.IsChecked = true;
+        WidgetMapPositionLock.IsChecked = true;
+        UpdateLayout();
+        if (gpu.X.IsEnabled || gpu.Y.IsEnabled || gpu.Monitor.IsEnabled || WidgetMapScale.IsEnabled ||
+            WidgetMap.Children.OfType<Thumb>().Any() || !vram.X.IsEnabled || desktopWidgets != null)
+            throw new InvalidOperationException("GPU card lock moved, disabled a sibling or applied to Explorer.");
+        WidgetMapPositionLock.IsChecked = false;
+        UpdateLayout();
+        if (!gpu.X.IsEnabled || !gpu.Y.IsEnabled || !WidgetMapScale.IsEnabled ||
+            WidgetMap.Children.OfType<Thumb>().Count() != 1)
+            throw new InvalidOperationException("Editor did not restore the GPU control handles.");
+        gpu.Enabled.IsChecked = false;
+        vram.Enabled.IsChecked = false;
         WidgetMapEditor.IsExpanded=false;
         WallpaperNav.IsChecked=true;
         var previous=catalogItems;
@@ -187,12 +212,27 @@ public partial class MainWindow
         RenderWidgetMap();
     }
 
+    private void WidgetLockChanged(object sender, RoutedEventArgs e)
+    {
+        if (mapSync || WidgetMapTarget?.SelectedItem is not MapRow active) return;
+        if (WidgetMapPositionLock.IsChecked == true) lockedWidgets.Add(active.Key);
+        else lockedWidgets.Remove(active.Key);
+        RenderWidgetMap();
+    }
+
     private void RenderWidgetMap()
     {
         if (mapSync || mapDragging || WidgetMap == null || WidgetMapTarget?.SelectedItem is not MapRow active) return;
         mapSync = true;
         try
         {
+            foreach (var r in mapRows)
+            {
+                bool edit = !IsWidgetPositionLocked(r.Key);
+                r.X.IsEnabled = r.Y.IsEnabled = r.Monitor.IsEnabled = edit;
+            }
+            WidgetMapPositionLock.IsChecked = IsWidgetPositionLocked(active.Key);
+            WidgetMapScale.IsEnabled = !IsWidgetPositionLocked(active.Key);
             WidgetMapScale.SelectedIndex = WidgetScale(active.Key) switch { 80 => 0, 125 => 2, _ => 1 };
             string? screen = active.Monitor.SelectedItem as string;
             WidgetMapCaption.Text = screen == null ? TranslateStudio("Монитор не подключён.") :
@@ -222,7 +262,7 @@ public partial class MainWindow
                 double x=(WidgetMap.ActualWidth-w)*r.X.Value/100, y=(WidgetMap.ActualHeight-h)*r.Y.Value/100;
                 void Position(UIElement element,double left,double top) { Canvas.SetLeft(element,left); Canvas.SetTop(element,top); }
                 WidgetMap.Children.Add(tile); Position(tile,x,y);
-                if (r!=active) continue;
+                if (r!=active || IsWidgetPositionLocked(r.Key)) continue;
                 var thumb = new Thumb { Width=w, Height=h, Opacity=0, Cursor=Cursors.SizeAll, Focusable=false,
                     ToolTip=fullName + "\n" + TranslateStudio("Перетащи на схеме. Точное положение можно задать стрелками на ползунках.") };
                 WidgetMap.Children.Add(thumb); Position(thumb,x,y);

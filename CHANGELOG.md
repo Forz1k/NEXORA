@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — V19 functional integration candidate
+
+- The app-local Native Tray can start, reload and stop a separate, opt-in desktop worker; it does not start with Windows. Studio stays WPF, and the worker reuses the established WPF rendering surfaces without loading the Studio window.
+- Add an imported, silent MP4 selection for a verified display and a single renderer for selected desktop widgets. Scope reattachment to the saved display identity; release owned resources during play holds and stop if the desktop cannot be verified.
+- Watch explicitly configured games independently of Studio and pause only the product's own desktop modules. Manual holds are available in the native menu; no new policy writes to Windows or third-party processes.
+- Diagnose a short benchmark frame by lane, request, process generation and actual exit; keep binary data checking and exact C#/Rust plan parity. Frozen V18 evidence is unchanged.
+- Verify and stage an isolated portable physical candidate without launching it. Synthetic test media and application-owned frame capture are distinct from real desktop composition and are never full desktop recordings.
+
 ## Unreleased — V18 experimental candidate
 
 - Compare the same complete normalized preview plan across managed, FFI, Rust worker and Native Host paths.

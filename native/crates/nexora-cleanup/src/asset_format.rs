@@ -195,6 +195,10 @@ pub(crate) fn check_plan_payload(
                 ))
             }
         }
+        #[cfg(windows)]
+        crate::PlanRule::FirefoxHttp | crate::PlanRule::ChromiumHttp => {
+            crate::windows::http_cache::matches(rule, leaf, file_length, input)
+        }
         crate::PlanRule::Dump => minidump_fields(file_length, at),
         crate::PlanRule::NexoraLogArchive => {
             crate::rotated_log::complete_archive(file_length, input)

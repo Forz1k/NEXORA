@@ -14,7 +14,7 @@ internal static class PreviewPlanChecks
         }
 
         var allowed = Enumerable.Range(0,CareRegistry.Labels.Count).Select(CareRegistry.NormalizedKind).Where(k=>k.HasValue).ToArray();
-        Expect(allowed.SequenceEqual(new CareRegistry.Kind?[]{CareRegistry.Kind.Video,CareRegistry.Kind.Msi,CareRegistry.Kind.Dump,CareRegistry.Kind.MsbuildFailure,CareRegistry.Kind.JavaFatal,CareRegistry.Kind.FirefoxThumb}));
+        Expect(allowed.SequenceEqual(new CareRegistry.Kind?[]{CareRegistry.Kind.Video,CareRegistry.Kind.Msi,CareRegistry.Kind.Dump,CareRegistry.Kind.ChromiumHttp,CareRegistry.Kind.FirefoxHttp,CareRegistry.Kind.MsbuildFailure,CareRegistry.Kind.JavaFatal,CareRegistry.Kind.FirefoxThumb}));
         Expect(CareRegistry.NormalizedKind(-1) is null && CareRegistry.NormalizedKind(int.MaxValue) is null);
         Expect(CareRegistry.IsCanonicalFirefoxProfile("x4yz0000.default-release") &&
             !CareRegistry.IsCanonicalFirefoxProfile("X4yz0000.default") &&

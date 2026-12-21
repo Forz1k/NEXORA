@@ -407,6 +407,9 @@ var tests = new (string Name, Action<string> Run)[]
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
     ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
+    ("V19 independent desktop gaming requires the current opted-in generation", DesktopGameHoldV19Checks.ScopedAndFresh),
+    ("V19 desktop gaming restores only its own hold after all games exit", DesktopGameHoldV19Checks.RestoreAndOverride),
+    ("V19 uncertain or oversized desktop game profiles cannot keep renderers paused", DesktopGameHoldV19Checks.ErrorRecovery),
     ("V18 foreground game profile opt-in persists without changing legacy profiles",GameFocusV18Checks.Persistence),
     ("V18 foreground mode confirms identities, releases with hysteresis and composes overlapping profiles",GameFocusV18Checks.Eligibility),
     ("V18 loss of foreground does not undo a manual stop or stop manual gameplay",GameFocusV18Checks.ManualStop),
@@ -2570,6 +2573,7 @@ var tests = new (string Name, Action<string> Run)[]
 };
 
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
+tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
 tests = [.. tests, .. CareV9Tests.All];
 

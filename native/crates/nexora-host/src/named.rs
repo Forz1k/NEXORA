@@ -381,7 +381,7 @@ fn tray_session_guard(identity: &str, logon: &str) -> io::Result<Handle> {
 fn transport(
     ticket: &str,
     timed: Option<(Duration, u32)>,
-    tray: Option<(u32, &str)>,
+    tray: Option<(u32, &str, bool)>,
 ) -> io::Result<u8> {
     if ticket.len() != 32
         || !ticket
@@ -440,7 +440,9 @@ fn transport(
         )
     })?;
     let control = tray
-        .map(|(owner, identity)| crate::tray::Control::launch(owner, identity, timed.is_none()))
+        .map(|(owner, identity, isolated)| {
+            crate::tray::Control::launch(owner, identity, timed.is_none(), isolated)
+        })
         .transpose()?;
     let mut lease = Lease::new(Instant::now(), timed);
     let end = lease.deadline();
@@ -526,10 +528,16 @@ pub(crate) fn run_headless_v14(ticket: &str) -> u8 {
 
 /// User-selected native tray. A local UI action authorizes only the fixed verified
 /// Studio binary; existing IPC commands and access checks stay unchanged.
-pub(crate) fn run_tray(ticket: &str, owner: u32, identity: &str, persistent: bool) -> u8 {
+pub(crate) fn run_tray(
+    ticket: &str,
+    owner: u32,
+    identity: &str,
+    persistent: bool,
+    isolated: bool,
+) -> u8 {
     if cfg!(target_pointer_width = "64") {
         let timed = (!persistent).then_some((Duration::from_secs(8 * 3600), 16_384));
-        transport(ticket, timed, Some((owner, identity))).unwrap_or(2)
+        transport(ticket, timed, Some((owner, identity, isolated))).unwrap_or(2)
     } else {
         2
     }

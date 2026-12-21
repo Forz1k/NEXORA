@@ -11,22 +11,24 @@ internal static class CareV9Tests
     static void Check(bool b,string msg){if(!b)throw new Exception(msg);}
     static readonly byte[] Key=Encoding.ASCII.GetBytes("1/0/http://127.0.0.1/nexora-test.png");
     static readonly byte[] FirefoxKey=Encoding.ASCII.GetBytes(":http://127.0.0.1/nexora-test.png");
-    internal static (string Name,byte[] Bytes) Chromium(){
-        var data=new byte[24+Key.Length+128+24+32+32+24];
+    internal static (string Name,byte[] Bytes) Chromium(byte[]? overrideKey=null){
+        var key=overrideKey??Key;
+        var data=new byte[24+key.Length+128+24+32+32+24];
         void U(int off,uint n)=>BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(off),n);
         void L(int off,ulong n)=>BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(off),n);
-        L(0,0xfcfb6d1ba7725c30);U(8,5);U(12,(uint)Key.Length);Key.CopyTo(data,24);
-        L(24+Key.Length+128,0xf4fa6f45970d41d8);
-        SHA256.HashData(Key).CopyTo(data,data.Length-56);
+        L(0,0xfcfb6d1ba7725c30);U(8,5);U(12,(uint)key.Length);key.CopyTo(data,24);
+        L(24+key.Length+128,0xf4fa6f45970d41d8);
+        SHA256.HashData(key).CopyTo(data,data.Length-56);
         L(data.Length-24,0xf4fa6f45970d41d8);U(data.Length-16,2);U(data.Length-8,32);
-        return (BinaryPrimitives.ReadUInt64LittleEndian(SHA1.HashData(Key)).ToString("x16")+"_0",data);
+        return (BinaryPrimitives.ReadUInt64LittleEndian(SHA1.HashData(key)).ToString("x16")+"_0",data);
     }
-    static (string Name,byte[] Bytes) Firefox(){
+    static (string Name,byte[] Bytes) Firefox(byte[]? overrideKey=null){
+        var key=overrideKey??FirefoxKey;
         var meta="response-head\0HTTP/1.1 200 OK\r\nCache-Control: max-age=60\0"u8.ToArray();
-        const int offset=100,h=106; var d=new byte[h+32+FirefoxKey.Length+1+meta.Length+4];
+        const int offset=100,h=106; var d=new byte[h+32+key.Length+1+meta.Length+4];
         void U(int at,uint n)=>BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(at),n);
-        U(h,3);U(h+24,(uint)FirefoxKey.Length);FirefoxKey.CopyTo(d,h+32);meta.CopyTo(d,h+33+FirefoxKey.Length);U(d.Length-4,offset);
-        return (Convert.ToHexString(SHA1.HashData(FirefoxKey)),d);
+        U(h,3);U(h+24,(uint)key.Length);key.CopyTo(d,h+32);meta.CopyTo(d,h+33+key.Length);U(d.Length-4,offset);
+        return (Convert.ToHexString(SHA1.HashData(key)),d);
     }
     static byte[] Vsix(){
         using var s=new MemoryStream();using(var z=new ZipArchive(s,ZipArchiveMode.Create,true)){
@@ -73,6 +75,27 @@ internal static class CareV9Tests
         Check(!Recognizes(Kind.FirefoxThumb,"holiday.png",Thumb()),"not a browser-generated thumbnail name");
         Check(!CareFormatsV9.VsixName("Cookies") && CareFormatsV9.DiagnosticPid("Session.v2",true)==null,"no state targets");
         Check(CareFormatsV9.Ids.Length==CareFormatsV9.Ids.Distinct().Count()&& CareFormatsV9.Ids.Length==8,"unique strategies");
+    }
+    static void NormalizedHTTP(){
+        var inputs=new (bool ff,string key,bool expected)[]{
+            (false,"1/0/https://example.test/asset",true),
+            (false,"1/0/_dk_https://example.test https://example.test:443/assets?q=one",true),
+            (false,"1/0/_dk_https://example.test http://127.0.0.1:1234 https://sub.example.test/f",true),
+            (true,":http://127.0.0.1:1298/nexora",true),
+            (true,"a,:http://127.0.0.1:1298/nexora",false),
+            (true,":file:///not-an-http-entry",false),
+            (false,"1/0/_dk_https://example.test invalid http://example.test/a",false),
+            (false,"1/0/https://reader@example.test/file",false),
+            (true,":http://127.0.0.1:0/nexora",false)};
+        foreach(var (ff,k,yes) in inputs){
+            var bytes=Encoding.ASCII.GetBytes(k);
+            var (name,data)=ff?Firefox(bytes):Chromium(bytes);
+            var kind=ff?Kind.FirefoxHttp:Kind.ChromiumHttp;
+            using var stream=new MemoryStream(data);
+            bool actual=CareFormatsV9.IsNormalizedHttp(kind,name,stream);
+            Check(actual==yes && stream.Position==0,"normalized HTTP policy or stream position");
+            Check(!actual || CareFormatsV9.Identifies(kind,name,stream),"normalized subset must not widen managed policy");
+        }
     }
     static void Native(string dir){
         string Add(string root,string relative,byte[] data){
@@ -167,8 +190,10 @@ internal static class CareV9Tests
     }
     internal static (string,Action<string>)[] All=>OperatingSystem.IsWindows()?[
         ("V9 executable cleanup validates eight distinct formats and rejects drift",_=>Shape()),
+        ("V19 normalized HTTP policy rejects other namespaces and respects V9",_=>NormalizedHTTP()),
         ("V10 shared fixture corpus verifies managed V9 diagnostics predicates",_=>DiagnosticParity()),
         ("V9 native apply on disposable profile preserves browser state and reports exclusions",Native)]:
         [("V9 executable cleanup validates eight distinct formats and rejects drift",_=>Shape()),
-         ("V10 shared fixture corpus verifies managed V9 diagnostics predicates",_=>DiagnosticParity())];
+         ("V19 normalized HTTP policy rejects other namespaces and respects V9",_=>NormalizedHTTP()),
+        ("V10 shared fixture corpus verifies managed V9 diagnostics predicates",_=>DiagnosticParity())];
 }

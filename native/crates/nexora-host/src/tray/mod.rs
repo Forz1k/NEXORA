@@ -1,10 +1,11 @@
 //! Optional native Windows tray for an already-known, pinned Studio package.
 //! Its menu is the only launch point. The named protocol remains read-only.
+mod desktop;
 mod package;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::io;
+use std::io::{self, Write};
 use std::mem::size_of;
 use std::process::Child;
 use std::ptr::{null, null_mut};
@@ -18,6 +19,12 @@ const NOTIFY: u32 = 0x8000 + 37;
 const CLOSE: u32 = 16;
 const OPEN_STUDIO: u32 = 1;
 const EXIT_RUNTIME: u32 = 2;
+const START_DESKTOP: u32 = 3;
+const RELOAD_DESKTOP: u32 = 4;
+const STOP_DESKTOP: u32 = 5;
+const GAME_ON: u32 = 6;
+const GAME_OFF: u32 = 7;
+const STOP_WORKER_TIMER: usize = 0x4e54;
 const RESTORE_TIMER: usize = 0x4e53;
 use crate::tray_retry::{ShellStep, shell_step};
 
@@ -147,12 +154,15 @@ struct Context {
     package: package::StudioPackage,
     startup: RefCell<Option<mpsc::SyncSender<usize>>>,
     child: RefCell<Option<Child>>,
+    desktop: RefCell<Option<desktop::Owned>>,
+    last_desktop_start: Cell<Option<Instant>>,
     last_open: Cell<Option<Instant>>,
     explorer: u32,
     restore_attempt: Cell<usize>,
     last_resume: Cell<Option<Instant>>,
     suspended: Cell<bool>,
     persistent: bool,
+    isolated: bool,
 }
 struct Signals {
     stop: Signal,
@@ -212,6 +222,7 @@ impl Context {
         self.cancel_restore(window);
         self.last_resume.set(None);
         self.suspended.set(true);
+        self.send_desktop(2);
         self.signals.icon_ready.store(false, Ordering::Release);
         self.signals.refresh.set();
     }
@@ -226,8 +237,42 @@ impl Context {
         }
         self.last_resume.set(Some(now));
         self.suspended.set(false);
+        self.send_desktop(3);
         self.signals.refresh.set();
         self.restore(window);
+    }
+    fn desktop_live(&self) -> bool {
+        let mut slot = self.desktop.borrow_mut();
+        if slot.as_mut().is_some_and(|owned| owned.finished()) {
+            slot.take();
+        }
+        slot.is_some()
+    }
+    fn start_desktop(&self) {
+        if !self.persistent
+            || !self.package.desktop_available()
+            || self.desktop_live()
+            || self
+                .last_desktop_start
+                .get()
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+        {
+            return;
+        }
+        self.last_desktop_start.set(Some(Instant::now()));
+        if let Ok(owned) = desktop::Owned::start(&self.package, self.isolated) {
+            *self.desktop.borrow_mut() = Some(owned);
+        }
+    }
+    fn send_desktop(&self, byte: u8) {
+        if let Some(owned) = self.desktop.borrow_mut().as_mut() {
+            owned.command(byte);
+        }
+    }
+    fn stop_desktop(&self) {
+        if let Some(owned) = self.desktop.borrow_mut().as_mut() {
+            owned.close_input();
+        }
     }
     fn launch(&self) {
         if self
@@ -247,7 +292,7 @@ impl Context {
             }
         }
         self.last_open.set(Some(Instant::now()));
-        if let Ok(child) = self.package.open_studio(self.persistent) {
+        if let Ok(child) = self.package.open_studio(self.persistent, self.isolated) {
             *self.child.borrow_mut() = Some(child);
         }
     }
@@ -284,7 +329,7 @@ fn icon(window: Raw, op: u32) -> bool {
     unsafe { Shell_NotifyIconW(op, &mut data) != 0 }
 }
 
-fn menu(window: Raw) -> u32 {
+fn menu(window: Raw, supported: bool, active: bool) -> u32 {
     // SAFETY: Win32 allocates a temporary menu, destroyed before returning.
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {
@@ -293,10 +338,36 @@ fn menu(window: Raw) -> u32 {
     let mut cursor = Point::default();
     let open = wide("Открыть Studio");
     let stop = wide("Завершить Rust Runtime");
+    let start_desktop = wide("Запустить рабочий стол");
+    let reload = wide("Перечитать настройки рабочего стола");
+    let stop_desktop = wide("Остановить рабочий стол");
+    let game_on = wide("Включить игровой режим рабочего стола");
+    let game_off = wide("Вернуть обычный режим рабочего стола");
+    let disabled = |available: bool| if available { 0 } else { 1 };
     // SAFETY: strings are nul-terminated, cursor is mutable local storage, no borrowed
     // mutable Rust state is held during the potentially reentrant window operations.
     let command = unsafe {
         if AppendMenuW(menu, 0, OPEN_STUDIO as usize, open.as_ptr()) == 0
+            || AppendMenuW(
+                menu,
+                disabled(supported && !active),
+                START_DESKTOP as usize,
+                start_desktop.as_ptr(),
+            ) == 0
+            || AppendMenuW(
+                menu,
+                disabled(supported && active),
+                RELOAD_DESKTOP as usize,
+                reload.as_ptr(),
+            ) == 0
+            || AppendMenuW(
+                menu,
+                disabled(supported && active),
+                STOP_DESKTOP as usize,
+                stop_desktop.as_ptr(),
+            ) == 0
+            || AppendMenuW(menu, disabled(active), GAME_ON as usize, game_on.as_ptr()) == 0
+            || AppendMenuW(menu, disabled(active), GAME_OFF as usize, game_off.as_ptr()) == 0
             || AppendMenuW(menu, 0, EXIT_RUNTIME as usize, stop.as_ptr()) == 0
             || GetCursorPos(&mut cursor) == 0
         {
@@ -333,9 +404,39 @@ unsafe extern "system" fn window_proc(
                 if click == 0x0202 {
                     context.launch();
                 } else if click == 0x0205 {
-                    match menu(window) {
+                    match menu(
+                        window,
+                        context.persistent && context.package.desktop_available(),
+                        context.desktop_live(),
+                    ) {
                         OPEN_STUDIO => context.launch(),
+                        START_DESKTOP => context.start_desktop(),
+                        RELOAD_DESKTOP => context.send_desktop(1),
+                        STOP_DESKTOP => {
+                            context.stop_desktop();
+                            // SAFETY: schedule one bounded check on our own window after graceful EOF.
+                            if unsafe { SetTimer(window, STOP_WORKER_TIMER, 1800, null_mut()) } == 0
+                            {
+                                context.desktop.borrow_mut().take();
+                            }
+                        }
+                        GAME_ON => context.send_desktop(4),
+                        GAME_OFF => context.send_desktop(5),
                         EXIT_RUNTIME => {
+                            // Only our originally spawned, still-owned Studio can receive this byte.
+                            // The desktop worker/QA Studio use their own Host fences. EOF alone
+                            // (crash, external stop, logoff) is never an instruction to close Studio.
+                            if context.persistent
+                                && !context.isolated
+                                && context.package.desktop_available()
+                                && let Some(mut input) = context
+                                    .child
+                                    .borrow_mut()
+                                    .as_mut()
+                                    .and_then(|c| c.stdin.take())
+                            {
+                                let _ = input.write_all(&[0x53]);
+                            }
                             // SAFETY: closing our own window using an asynchronous message avoids mutating within menu dispatch.
                             unsafe { PostMessageW(window, CLOSE, 0, 0) };
                         }
@@ -365,11 +466,25 @@ unsafe extern "system" fn window_proc(
                 context.resume(window);
                 Some(1)
             }
+            0x0113 if left == STOP_WORKER_TIMER => {
+                // SAFETY: single timer on our own HWND; do not retire a freshly re-started child.
+                unsafe { KillTimer(window, STOP_WORKER_TIMER) };
+                if context
+                    .desktop
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|c| c.stopping())
+                {
+                    context.desktop.borrow_mut().take();
+                }
+                Some(0)
+            }
             0x0113 if left == RESTORE_TIMER => {
                 context.check_icon(window);
                 Some(0)
             }
             CLOSE => {
+                context.stop_desktop();
                 context.signals.stop.set();
                 context.signals.icon_ready.store(false, Ordering::Release);
                 context.cancel_restore(window);
@@ -386,6 +501,7 @@ unsafe extern "system" fn window_proc(
                 Some(0)
             }
             m if m == context.explorer && m != 0 => {
+                context.send_desktop(6);
                 context.restore(window);
                 Some(0)
             }
@@ -405,7 +521,12 @@ pub(crate) struct Control {
     done: Receiver<()>,
 }
 impl Control {
-    pub(crate) fn launch(pid: u32, identity: &str, persistent: bool) -> io::Result<Self> {
+    pub(crate) fn launch(
+        pid: u32,
+        identity: &str,
+        persistent: bool,
+        isolated: bool,
+    ) -> io::Result<Self> {
         let studio = package::StudioPackage::from_parent(pid, identity)?;
         if size_of::<Icon>() != 976 || size_of::<Class>() != 72 || size_of::<Msg>() != 48 {
             return Err(io::ErrorKind::Unsupported.into());
@@ -421,7 +542,7 @@ impl Control {
         std::thread::Builder::new()
             .name("nexora-native-tray".into())
             .spawn(move || {
-                run(studio, worker, ready, persistent);
+                run(studio, worker, ready, persistent, isolated);
                 let _ = finished.send(());
             })?;
         let window = channel
@@ -464,6 +585,7 @@ fn run(
     signals: Arc<Signals>,
     ready: mpsc::SyncSender<usize>,
     persistent: bool,
+    isolated: bool,
 ) {
     let name = wide("NEXORA.NativeTray.V14");
     let restart = wide("TaskbarCreated");
@@ -518,12 +640,15 @@ fn run(
         package,
         startup: RefCell::new(Some(ready)),
         child: RefCell::new(None),
+        desktop: RefCell::new(None),
+        last_desktop_start: Cell::new(None),
         last_open: Cell::new(None),
         explorer,
         restore_attempt: Cell::new(0),
         last_resume: Cell::new(None),
         suspended: Cell::new(false),
         persistent,
+        isolated,
     });
     // SAFETY: keep this Box at stable address until HWND is fully destroyed.
     unsafe { SetWindowLongPtrW(window, -21, (&*state as *const Context).addr() as isize) };

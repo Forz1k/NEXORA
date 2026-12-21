@@ -68,7 +68,39 @@ internal static class CareFormatsV9
     }
     internal static bool MatchesDigest(CareRegistry.Kind kind, string name, string digest) =>
         kind != CareRegistry.Kind.GoBuild || name[..64].Equals(digest, StringComparison.OrdinalIgnoreCase);
-    static bool Chromium(string name, Stream f)
+    // Normalized diagnostic subset only. Never widens the V9 production predicates.
+    internal static bool IsNormalizedHttp(CareRegistry.Kind kind,string name,Stream f)
+    {
+        if(f.Length<100 || f.Length>MaxFile)return false;
+        f.Position=0;
+        try { return kind switch {CareRegistry.Kind.ChromiumHttp=>Chromium(name,f,true),
+                  CareRegistry.Kind.FirefoxHttp=>Firefox(name,f,true),_=>false}; }
+        finally {f.Position=0;}
+    }
+    private static bool NarrowHttpKey(byte[] key,bool firefox)
+    {
+        if (key.Any(c=>c<32 || c>126))return false;
+        string s=Encoding.ASCII.GetString(key);string prefix=firefox?":":"1/0/";
+        if(!s.StartsWith(prefix,StringComparison.Ordinal))return false;
+        s=s[prefix.Length..];
+        bool Url(string input,bool origin){
+            int start=input.StartsWith("https://",StringComparison.Ordinal)?8:input.StartsWith("http://",StringComparison.Ordinal)?7:0;
+            if(start==0)return false;
+            int slash=input.IndexOf('/',start);if(slash<0)slash=input.Length;
+            if((!origin && slash==input.Length) || (origin && slash!=input.Length) ||
+                input[slash..].Any(c=>c<33 || c>126 || c is '\\' or '#'))return false;
+            string[] hp=input[start..slash].Split(':');
+            if(hp.Length>2 || (hp.Length==2 && (hp[1].Length is <1 or >5 || !hp[1].All(char.IsAsciiDigit) ||
+               !ushort.TryParse(hp[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ushort port) || port==0)))return false;
+            return hp[0].Length is >=1 and <=253 && hp[0].Split('.').All(v=>v.Length is >=1 and <=63 && v[0]!='-' && v[^1]!='-' && v.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-'));
+        }
+        if(!firefox && s.StartsWith("_dk_",StringComparison.Ordinal)) {
+            var fields=s[4..].Split(' ',4);
+            return fields.Length is 2 or 3 && Url(fields[^1],false) && fields[..^1].All(f=>Url(f,true));
+        }
+        return Url(s,false);
+    }
+    static bool Chromium(string name, Stream f, bool narrow=false)
     {
         if (!Regex.IsMatch(name, @"\A[0-9a-f]{16}_0\z") || f.Length < 100) return false;
         Span<byte> h = stackalloc byte[24]; f.ReadExactly(h);
@@ -76,7 +108,7 @@ internal static class CareFormatsV9
         if (LE64(h) != 0xfcfb6d1ba7725c30 || LE(h[8..]) != 5 || LE(h[20..]) != 0 ||
             n is < 8 or > 4096 || 24L + n + 80 > f.Length) return false;
         var key = new byte[n]; f.ReadExactly(key);
-        if (!IsHttpKey(key, false) || name[..16] != LE64(SHA1.HashData(key)).ToString("x16")) return false;
+        if ((!IsHttpKey(key,false) || (narrow && !NarrowHttpKey(key,false))) || name[..16] != LE64(SHA1.HashData(key)).ToString("x16")) return false;
         f.Position = f.Length - 24; f.ReadExactly(h);
         uint size = LE(h[16..]);
         if (LE64(h) != 0xf4fa6f45970d41d8 || LE(h[8..]) is not (2 or 3) ||
@@ -87,7 +119,7 @@ internal static class CareFormatsV9
         f.Position = f.Length - 80 - size; f.ReadExactly(h);
         return LE64(h) == 0xf4fa6f45970d41d8 && LE(h[8..]) <= 1 && LE(h[20..]) == 0;
     }
-    static bool Firefox(string name, Stream f)
+    static bool Firefox(string name, Stream f, bool narrow=false)
     {
         if (!Regex.IsMatch(name, @"\A[0-9A-F]{40}\z")) return false;
         Span<byte> buf = stackalloc byte[32]; f.Position = f.Length - 4; f.ReadExactly(buf[..4]);
@@ -97,7 +129,7 @@ internal static class CareFormatsV9
         uint n = BE(buf[24..]);
         if (BE(buf) != 3 || BE(buf[28..]) != 0 || n is < 8 or > 4096 || hdr+32+n+1 >= f.Length-4) return false;
         var key = new byte[n]; f.ReadExactly(key);
-        if (f.ReadByte() != 0 || !IsHttpKey(key,true) || Convert.ToHexString(SHA1.HashData(key)) != name) return false;
+        if (f.ReadByte() != 0 || (!IsHttpKey(key,true) || (narrow && !NarrowHttpKey(key,true))) || Convert.ToHexString(SHA1.HashData(key)) != name) return false;
         // An ordinary HTTP response, not a local scheme / offline application record.
         var metadata = new byte[checked((int)(f.Length - 4 - f.Position))]; f.ReadExactly(metadata);
         return metadata.AsSpan().IndexOf("response-head\0HTTP/"u8) >= 0;

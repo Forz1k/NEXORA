@@ -93,6 +93,7 @@ public partial class MainWindow
             careBackend.Items.Add("Сверить форматы C# и Rust");
             careBackend.Items.Add("Сверить списки C# и Rust (без удаления)");
             careBackend.Items.Add("Проверить архив журнала NEXORA (без удаления)");
+            if(NativePilot.IsOwnedLabBuild)careBackend.Items.Add("Лаборатория: два одноразовых отчёта (не очистка компьютера)");
             careBackend.SelectedIndex = 0;
             System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
             careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
@@ -232,6 +233,16 @@ public partial class MainWindow
         };
         try
         {
+            if(mode==5 && NativePilot.IsOwnedLabBuild){
+                if(MessageBox.Show(this,"Создать в новом тестовом каталоге два синтетических отчёта (MSI и Java), удалить их и проверить сохранность контрольного файла? Реальные файлы не используются. Пустая папка лаборатории остаётся в Temp.",
+                    "Только лабораторные данные",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){
+                    CareReport.Text="Проверка отменена до создания файлов.";return;
+                }
+                cancel.Token.ThrowIfCancellationRequested();
+                CancelCacheCare.IsEnabled=false;
+                CareReport.Text=await Task.Run(NativePilot.RunConfirmedOwnedDiagnostics);
+                return;
+            }
             if (mode == 4)
             {
                 string profile = store.DirectoryPath;
@@ -254,7 +265,7 @@ public partial class MainWindow
             {
                 if (choices.Length != 1 || CareRegistry.NormalizedKind(choices[0]) is not { } normalizedKind)
                 {
-                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp), миниатюры Firefox.";
+                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp), миниатюры Firefox или HTTP-кэш Firefox / Chrome / Edge.";
                     return;
                 }
                 var progress = new Progress<NativePilot.ScanProgress>();
