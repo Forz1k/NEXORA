@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   push:
-    branches: [main]
+    branches: [main, feature/v22-installer-validation]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ jobs:
   verify:
     name: Windows x64 build, tests and installer
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     outputs:
       verification_artifact: ${{ steps.diagnostics-name.outputs.name }}
     defaults:
@@ -64,6 +64,39 @@ jobs:
         env:
           NEXORA_V18_APP_LOCAL_ARTIFACT: ${{ github.event.repository.private && github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository && 'hosted' || '' }}
         run: ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
+
+      - name: Build private native Runtime installer and check installed migration
+        if: github.repository == 'Forz1k/NEXORA' && github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/feature/v22-installer-validation') || (github.event_name == 'pull_request' && github.event.pull_request.number == 41 && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository))
+        run: |
+          $v = Join-Path $env:RUNNER_TEMP 'nexora-verification'
+          ./setup/Test-NexoraPrivateProfileCheckpoint.ps1 -OutputPath (Join-Path $v 'logs/private-profile-fixture.json')
+          ./setup/New-NexoraPrivateRuntimeInstaller.ps1 -VerificationRoot $v
+          $rc = Join-Path $v 'private-rc/delivery'
+          $p = Get-Content -Raw (Join-Path $rc 'BUILD_PROVENANCE.json') | ConvertFrom-Json
+          $old = Get-Content -Raw (Join-Path $v 'artifacts/build-info.json') | ConvertFrom-Json
+          $baseline = Join-Path $v ('artifacts/NEXORA-'+$old.productVersion+'-win-x64-setup.exe')
+          ./setup/Test-NexoraRuntimeInstallerMigration.ps1 -BaselineSetup $baseline -BaselineSha256 $old.installerSha256 -ReleaseDirectory $rc -ExpectedRcSha256 $p.installerSha256 -Evidence (Join-Path $v 'private-rc/evidence')
+
+      - name: Preserve private RC evidence
+        if: always() && github.repository == 'Forz1k/NEXORA' && github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/feature/v22-installer-validation') || (github.event_name == 'pull_request' && github.event.pull_request.number == 41 && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nexora-v22-installed-migration-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/nexora-verification/private-rc/evidence/*.json
+            ${{ runner.temp }}/nexora-verification/private-rc/evidence/*.log
+            ${{ runner.temp }}/nexora-verification/private-rc/delivery/BUILD_PROVENANCE.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Preserve private RC installer after migration checks
+        if: success() && github.repository == 'Forz1k/NEXORA' && github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/feature/v22-installer-validation') || (github.event_name == 'pull_request' && github.event.pull_request.number == 41 && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nexora-v22-private-installer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nexora-verification/private-rc/delivery/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Identify this verified build artifact
         id: diagnostics-name
