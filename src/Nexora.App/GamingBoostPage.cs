@@ -122,6 +122,31 @@ public partial class MainWindow
         ? gameLibrary.Games.Where(game => game.Auto).ToArray()
         : [];
 
+    private GameSessionRestrictions profileRestrictions;
+    private readonly CheckBox pauseProfileSampler = new() {
+        Content="Приостановить подробные замеры процессов",Margin=new(0,4,0,4) };
+    private readonly CheckBox ownOnlyProfile = new() {
+        Content="Только ресурсы NEXORA: не снижать приоритет фоновых приложений",Margin=new(0,4,0,4) };
+    private void EditProfileRestrictions(object sender,RoutedEventArgs args)
+    {
+        if (gameControlsSyncing || !CanEditGames || SelectedGame is not {} game) return;
+        ConfigureGameLibrary(gameLibrary.Put(game with {
+            PauseDetailedSampler=pauseProfileSampler.IsChecked==true,
+            OwnResourcesOnly=ownOnlyProfile.IsChecked==true
+        }),game.Executable);
+    }
+
+    private void RefreshProfileRestrictions(bool syncConsumers=true)
+    {
+        var next=gameBoost.OwnsSession ? gameTimeline.Restrictions(gameLibrary) : default;
+        if (profileRestrictions==next) return;
+        var previous=profileRestrictions;
+        profileRestrictions=next;
+        if (!syncConsumers) return; // SetGamingMode will reconcile both on transition.
+        if (previous.PauseDetailedSampler!=next.PauseDetailedSampler && monitor.IsChecked==true) SyncSampling();
+        if (previous.OwnResourcesOnly!=next.OwnResourcesOnly) SyncLease();
+    }
+
     private readonly TextBlock alternateGamePath = new() { TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,4) };
     private readonly Button chooseAlternateGame = new() { Content="Выбрать второй EXE…",Margin=new(0,0,6,0) };
     private readonly Button clearAlternateGame = new() { Content="Убрать второй EXE" };
@@ -149,6 +174,11 @@ public partial class MainWindow
         InstallNativeGameInspector(altPanel);
         var section=new Expander { Header="Другой исполняемый файл этой игры",Content=altPanel,Margin=new(0,6,0,2) };
         var editor=(StackPanel)GameAuto.Parent; editor.Children.Insert(editor.Children.IndexOf(GameAuto)+1,section);
+        var limits=new StackPanel();
+        limits.Children.Add(new TextBlock { Text="Действует при подтверждённом автозапуске. Пока идут несколько игр, сохраняются ограничения каждой. После игры мониторинг вернётся, только если он всё ещё включён.", TextWrapping=TextWrapping.Wrap });
+        limits.Children.Add(pauseProfileSampler); limits.Children.Add(ownOnlyProfile);
+        editor.Children.Insert(editor.Children.IndexOf(section)+1,new Expander { Header="Ограничения авто-режима",Content=limits,Margin=new(0,4,0,2) });
+        pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions;
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
         var historyPanel = (StackPanel)GameHistory.Parent;
@@ -193,6 +223,9 @@ public partial class MainWindow
             GameProfileName.IsEnabled = CanEditGames && game != null;
             GameProfileName.Text = game?.Name ?? "";
             UpdateAlternateGameControls();
+            pauseProfileSampler.IsEnabled=ownOnlyProfile.IsEnabled=CanEditGames && valid;
+            pauseProfileSampler.IsChecked=game?.PauseDetailedSampler==true;
+            ownOnlyProfile.IsChecked=game?.OwnResourcesOnly==true;
             alternateGamePath.Text=game?.AlternateExecutable is { } other ? Path.GetFileName(other) :
                 "Для вариантов запуска одной игры (например, DX11 и DX12). Не добавляй общий лаунчер.";
             alternateGamePath.ToolTip=game?.AlternateExecutable;
@@ -205,7 +238,9 @@ public partial class MainWindow
         }
         finally { gameControlsSyncing = false; }
 
-        if (ArmedGames.Length > 0)
+        bool hasArmed=ArmedGames.Length>0;
+        RefreshProfileRestrictions(syncConsumers:hasArmed || !gameBoost.OwnsSession || !gaming);
+        if (hasArmed)
         {
             if (!gameProbeTimer.IsEnabled)
             {
@@ -436,11 +471,14 @@ public partial class MainWindow
             var state = GameLibraryData.MergePresence(observation.Select(o=>o.Presence));
             var generations = observation.Where(o=>o.Presence==GamePresence.Running).Select(o=>o.Generation).ToArray();
             var action = gameBoost.ObserveMany(state,gaming,generations,consecutive);
+            bool activeAfter=action==GameBoostAction.Enter ||
+                (gaming && action is not (GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed));
+            var timeline = gameTimeline.Advance(observation,activeAfter && gameBoost.OwnsSession,consecutive,
+                DateTimeOffset.UtcNow,Stopwatch.GetTimestamp());
+            RefreshProfileRestrictions(syncConsumers:activeAfter==gaming);
             if (action == GameBoostAction.Enter) SetGamingMode(true);
             else if (action is GameBoostAction.Exit or GameBoostAction.ExitUnconfirmed) SetGamingMode(false);
 
-            var timeline = gameTimeline.Advance(observation,gaming && gameBoost.OwnsSession,consecutive,
-                DateTimeOffset.UtcNow,Stopwatch.GetTimestamp());
             SaveCompletedGameHistory(timeline.Finished);
             GameDetectionStatus.Text = action == GameBoostAction.ExitUnconfirmed
                 ? "Авто-режим приостановлен: запуск игр больше не подтверждается."

@@ -132,9 +132,14 @@ def compare(manifest_path):
     require(not str(manifest_path).startswith(("\\\\", "//")), "manifest must be local")
     manifest_path = manifest_path.resolve(strict=True)
     spec = json.loads(bounded_read(manifest_path, MAX_MANIFEST_BYTES), object_pairs_hook=strict_json)
-    require(type(spec) is dict and set(spec) ==
-            {"schema", "kind", "tool_version", "application", "scenario", "duration_s", "pairs"} and
-            type(spec["schema"]) is int and spec["schema"] == 1, "invalid manifest schema")
+    require(type(spec) is dict and type(spec.get("schema")) is int and spec["schema"] in (1, 2), "invalid manifest schema")
+    v16 = spec["schema"] == 2
+    fields = {"schema", "kind", "tool_version", "application", "scenario", "duration_s", "pairs"}
+    if v16:
+        fields.add("contrast")
+    require(set(spec) == fields, "invalid manifest schema")
+    if v16:
+        require(spec["contrast"] in ("AB","AC","BC","D0D"), "D requires the identical-load, no-optimization D0 control")
     require(spec["kind"] in ("synthetic", "external_capture"), "mark synthetic or external_capture explicitly")
     for field in ("tool_version", "application", "scenario"):
         value = spec[field]
@@ -150,17 +155,36 @@ def compare(manifest_path):
                 and pair["order"] in ("AB", "BA") for pair in pairs), "invalid pair")
     require({pair["order"] for pair in pairs} == {"AB", "BA"}, "both AB and BA order are required")
 
+    if v16:
+        require(len(pairs) >= 5 and all(p["order"] == ("AB" if i % 2 == 0 else "BA") for i,p in enumerate(pairs)),
+                "V16 requires at least five counterbalanced pairs")
+    expected_context = None
     seen = set()
     result_pairs = []
     for index, pair in enumerate(pairs, 1):
         results = {"pair": index, "order": pair["order"]}
         for side in ("baseline", "adaptive"):
             run = pair[side]
-            require(type(run) is dict and set(run) == {"csv", "pid", "swap_chain", "start_s"},
+            require(type(run) is dict and set(run) == ({"csv", "pid", "swap_chain", "start_s", "context"} if v16 else {"csv", "pid", "swap_chain", "start_s"}),
                     f"invalid run in pair {index}")
             require(type(run["pid"]) is int and 0 < run["pid"] <= 0xFFFFFFFF and
                     type(run["start_s"]) in (float, int) and 0 <= run["start_s"] <= 3600 and
                     type(run["swap_chain"]) is str, f"invalid capture selector in pair {index}")
+            if v16:
+                ctx = run["context"]
+                require(type(ctx) is dict and set(ctx) == {"mode","scene_sha256","load_binary_sha256","load_config_sha256"},
+                        "incomplete run context")
+                mode_pair = ("D0","D") if spec["contrast"] == "D0D" else tuple(spec["contrast"])
+                require(ctx["mode"] == mode_pair[0 if side == "baseline" else 1], "mode mismatch")
+                valid_hash = lambda h: type(h) is str and re.fullmatch(r"[a-f0-9]{64}",h) is not None
+                require(valid_hash(ctx["scene_sha256"]), "missing reproducible scene/settings id")
+                if spec["contrast"] == "D0D":
+                    require(valid_hash(ctx["load_binary_sha256"]) and valid_hash(ctx["load_config_sha256"]), "missing controlled-load identity")
+                else:
+                    require(ctx["load_binary_sha256"] is None and ctx["load_config_sha256"] is None, "unexpected load in unloaded contrast")
+                sample_context = (ctx["scene_sha256"],ctx["load_binary_sha256"],ctx["load_config_sha256"])
+                require(expected_context in (None,sample_context), "scene or controlled load changed between measured runs")
+                expected_context = sample_context
             try:
                 raw = bounded_read(checked_path(manifest_path.parent, run["csv"]), MAX_CSV_BYTES)
                 digest = hashlib.sha256(raw).digest()
@@ -168,16 +192,19 @@ def compare(manifest_path):
                 seen.add(digest)
                 results[side] = analyze(raw, application, run["pid"], swap_address(run["swap_chain"]),
                                         run["start_s"], duration)
+                if v16 and results[side]["samples"] < 5000:
+                    results[side]["low_0_1pct_fps"] = None  # need at least five slowest intervals
             except (OSError, InvalidBenchmark, csv.Error, UnicodeError) as error:
                 # OS errors can include real file names. Do not copy them into the report.
                 reason = str(error) if isinstance(error, InvalidBenchmark) else type(error).__name__
                 raise InvalidBenchmark(f"pair {index}, {side}: {reason}") from None
         a, b = results["baseline"], results["adaptive"]
-        results["delta_pct_adaptive_vs_baseline"] = {m: 100 * (b[m] / a[m] - 1) for m in METRICS}
+        results["delta_pct_adaptive_vs_baseline"] = {m: 100 * (b[m] / a[m] - 1) if b[m] is not None and a[m] is not None else None for m in METRICS}
         result_pairs.append(results)
 
     return {
-        "schema": 1,
+        "schema": spec["schema"],
+        **({"contrast":spec["contrast"],"controls":"operator-selected scene and load identity, not proof of equivalent in-game events; 0.1% Low requires >=5000 intervals in every run"} if v16 else {}),
         "kind": spec["kind"],
         "physical_validation": "not established by analyzer",
         "metric_source": "PresentMon v1 application Present() intervals, not display FPS",
@@ -185,14 +212,14 @@ def compare(manifest_path):
         "requested_duration_s": duration,
         "pairs": result_pairs,
         "median_paired_delta_pct": {
-            metric: statistics.median(pair["delta_pct_adaptive_vs_baseline"][metric] for pair in result_pairs)
+            metric: statistics.median(pair["delta_pct_adaptive_vs_baseline"][metric] for pair in result_pairs) if all(pair["delta_pct_adaptive_vs_baseline"][metric] is not None for pair in result_pairs) else None
             for metric in METRICS
         },
         "range_paired_delta_pct": {
             metric: [
                 min(pair["delta_pct_adaptive_vs_baseline"][metric] for pair in result_pairs),
                 max(pair["delta_pct_adaptive_vs_baseline"][metric] for pair in result_pairs)
-            ]
+            ] if all(pair["delta_pct_adaptive_vs_baseline"][metric] is not None for pair in result_pairs) else None
             for metric in METRICS
         },
     }

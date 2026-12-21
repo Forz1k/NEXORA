@@ -114,15 +114,7 @@ internal sealed partial class NativePilot
         string folder = Path.Combine(parent, "CrashDumps");
         string leaf = "Сбой игры " + new string('я', 180) + ".exe.481.dmp";
         string fixture = Path.Combine(folder, leaf);
-        byte[] bytes = new byte[432];
-        "MDMP"u8.CopyTo(bytes);
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4), 0xA793);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 3);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 32);
-        uint[] streams = [4, 112, 96, 6, 168, 208, 7, 56, 376];
-        for (int i = 0; i < streams.Length; i++)
-            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(32 + i * 4), streams[i]);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(96), 1);
+        byte[] bytes = OwnedDumpFixture();
 
         bool created = false;
         bool written = false;
@@ -153,4 +145,19 @@ internal sealed partial class NativePilot
             if (created) Directory.Delete(folder);
         }
     }
+    private static byte[] OwnedDumpFixture()
+    {
+        byte[] bytes = new byte[432];
+        "MDMP"u8.CopyTo(bytes);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4), 0xA793);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 32);
+        uint[] streams = [4, 112, 96, 6, 168, 208, 7, 56, 376];
+        for (int i = 0; i < streams.Length; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(32 + i * 4), streams[i]);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(96), 1);
+
+        return bytes;
+    }
+
 }

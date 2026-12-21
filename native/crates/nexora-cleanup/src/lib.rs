@@ -5,6 +5,8 @@
 mod asset_format;
 #[cfg(any(windows, test))]
 mod directory_record;
+#[cfg(test)]
+mod fixture_plan;
 mod format;
 mod preview_plan;
 #[cfg(windows)]
@@ -15,7 +17,7 @@ pub use asset_format::{
     validate_completed_msi_log, validate_firefox_thumbnail_png,
 };
 pub use format::{Format, validate_format};
-pub use preview_plan::{PREVIEW_NAME_LEN, PREVIEW_PLAN_BATCH, PreviewMeta, PreviewRow};
+pub use preview_plan::{PREVIEW_NAME_LEN, PREVIEW_PLAN_BATCH, PlanRule, PreviewMeta, PreviewRow};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 pub const MAX_ENTRIES: u32 = 4096;
@@ -176,6 +178,16 @@ impl ScanCursor {
         cutoff: u64,
         cancelled: &AtomicBool,
     ) -> Result<(ScanBatch, Vec<PreviewRow>), ScanError> {
+        self.next_rule_plan_batch(max_entries, cutoff, PlanRule::Video, cancelled)
+    }
+
+    pub fn next_rule_plan_batch(
+        &mut self,
+        max_entries: u32,
+        cutoff: u64,
+        rule: PlanRule,
+        cancelled: &AtomicBool,
+    ) -> Result<(ScanBatch, Vec<PreviewRow>), ScanError> {
         if !(1..=PREVIEW_PLAN_BATCH).contains(&max_entries)
             || cutoff == 0
             || cutoff > i64::MAX as u64
@@ -185,18 +197,26 @@ impl ScanCursor {
         #[cfg(windows)]
         {
             let mut rows = Vec::new();
-            let batch = self
-                .inner
-                .next_with(max_entries, cancelled, true, |name, meta| {
-                    if let Some(row) = preview_plan::normalized(name, meta, cutoff) {
-                        rows.push(row);
+            let batch = self.inner.next_with(
+                max_entries,
+                cancelled,
+                Some((rule, cutoff)),
+                |name, meta| {
+                    if rule == PlanRule::Video {
+                        // Preserve the V14/v1 coarse observation counters before age/size selection.
+                        if let Some(row) = preview_plan::normalized(name, meta, cutoff) {
+                            rows.push(row);
+                        }
+                    } else if let Some(name) = rule.leaf(name) {
+                        rows.push(PreviewRow { name, meta });
                     }
-                })?;
+                },
+            )?;
             Ok((batch, rows))
         }
         #[cfg(not(windows))]
         {
-            let _ = cancelled;
+            let _ = (cancelled, rule);
             Err(ScanError::Unsupported)
         }
     }

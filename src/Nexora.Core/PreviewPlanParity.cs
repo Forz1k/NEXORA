@@ -1,5 +1,11 @@
 namespace Nexora.Core;
 
+internal enum PreviewScanState { Complete, Partial, Cancelled }
+internal sealed record PreviewScanReport(PreviewScanState State,long Visited,long Selected,long Blocked,long Excluded)
+{
+    internal const int MaxEntries = 1_000_000; // global work bound; never a per-page stop
+}
+
 // Read-only normalized observations. Deliberately cannot be converted to PreparedPlan.
 internal sealed record PreviewPlanFact(string Name, uint Volume, ulong FileId, long Modified, long LogicalBytes);
 
@@ -20,7 +26,7 @@ internal sealed record PreviewPlanComparison(PreviewPlanState State, int OnlyMan
         int drift = left.Count(item => right.TryGetValue(item.Key, out var other) && item.Value != other);
         var state = !managed.Complete || !native.Complete || managed.Blocked != 0 || native.Blocked != 0 || ambiguous != 0
             ? PreviewPlanState.Incomplete
-            : onlyManaged + onlyNative + drift != 0 ? PreviewPlanState.Different : PreviewPlanState.Match;
+            : onlyManaged + onlyNative + drift != 0 || managed.Excluded != native.Excluded ? PreviewPlanState.Different : PreviewPlanState.Match;
         return new(state, onlyManaged, onlyNative, drift, ambiguous);
     }
 

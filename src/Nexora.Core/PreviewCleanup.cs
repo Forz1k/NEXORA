@@ -111,10 +111,8 @@ public sealed class PreviewCleanup
         Kind.Pip => Regex.IsMatch(name, @"\A[0-9a-f]{56}\.body\z") &&
             root.EndsWith(string.Join("\\",name.Take(5)), StringComparison.Ordinal),
         Kind.Code => name is "main.log" or "sharedprocess.log" or "telemetry.log" or "ptyhost.log",
-        Kind.Video => ValidName(name),
+        Kind.Video or Kind.Msi or Kind.Dump => IsNormalizedLeaf(kind,name),
         Kind.Level => name == "LOG.old",
-        Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
-        Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
         Kind.Npm => name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
             DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var stamp) &&
@@ -180,6 +178,12 @@ public sealed class PreviewCleanup
         name.EndsWith(".mp4", StringComparison.Ordinal) && name[40] == '-' &&
         Guid.TryParseExact(name.AsSpan(8, 32), "N", out _) && name[41..105].All(char.IsAsciiHexDigit);
 
+    internal static bool IsNormalizedLeaf(Kind kind,string name) => kind switch {
+        Kind.Video => ValidName(name),
+        Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
+        Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
+        _ => false
+    };
     internal static bool IsManaged(string name) => ValidName(name);
 
     public PreparedPlan Prepare(CancellationToken token) => Prepare(token, comparison: null);
@@ -198,13 +202,81 @@ public sealed class PreviewCleanup
 
     internal PreviewPlanView ObservePreviewPlan(long cutoff, CancellationToken token)
     {
-        if (kind != Kind.Video || cutoff <= 0) throw new InvalidOperationException("Preview metadata scope only.");
-        token.ThrowIfCancellationRequested();
-        if (!OperatingSystem.IsWindows() || !Directory.Exists(root)) return new([], false, 1, 0);
+        var items = new List<PreviewPlanFact>();
+        var report = ObservePlanPages(cutoff, token, items.AddRange);
+        return new(items, report.State == PreviewScanState.Complete, report.Blocked, report.Excluded);
+    }
+
+    // Streaming read-only path. Production Prepare/Apply and its confirmation budgets are unchanged.
+    internal PreviewScanReport ObservePlanPages(long cutoff, CancellationToken token,
+        Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null)
+    {
+        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump) || cutoff <= 0)
+            throw new InvalidOperationException("Unsupported normalized rule.");
         var audit = new PreviewAudit(cutoff);
-        var (items, _, truncated) = Scan(token, audit: audit);
-        return new(items.Select(x => new PreviewPlanFact(x.Name, x.Volume, x.Id, x.Modified, x.Size)).ToArray(),
-            !truncated, audit.Blocked, audit.Excluded);
+        var page = new List<PreviewPlanFact>(64);
+        int visited = 0, selected = 0;
+        var state = PreviewScanState.Complete;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!OperatingSystem.IsWindows()) return new(PreviewScanState.Partial, 0, 0, 1, 0);
+            WallpaperLibrary.RequireLocal(root, false);
+            using var scope = PinDirectories();
+            // Count all immediate entries, including directories; no recursion or implicit
+            // inaccessible-entry skipping. Same namespace denominator as native NTFS cursor.
+            foreach (var path in Directory.EnumerateFileSystemEntries(root))
+            {
+                token.ThrowIfCancellationRequested();
+                if (visited == PreviewScanReport.MaxEntries) { state = PreviewScanState.Partial; break; }
+                ++visited;
+                var name = Path.GetFileName(path);
+                if (Eligible(name))
+                {
+                    try
+                    {
+                        using var guard = RequireInactive();
+                        if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) audit.Excluded++;
+                        else
+                        {
+                            using var handle = Open(name, false);
+                            if (Inspect(handle, name, scope.Identity, audit) is { } item)
+                            {
+                                bool ok = true;
+                                if (kind != Kind.Video)
+                                {
+                                    using var input = new FileStream(handle, FileAccess.Read);
+                                    ok = CareFormatComparison.Recognized(kind, name, input);
+                                }
+                                if (ok)
+                                {
+                                    page.Add(new(item.Name, item.Volume, item.Id, item.Modified, item.Size));
+                                    selected++;
+                                }
+                                else audit.Excluded++;
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (Unavailable(ex)) { audit.Blocked++; }
+                }
+                else audit.Excluded++;
+                if (visited % 64 == 0) { Flush(); progress?.Invoke(visited); }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { state = PreviewScanState.Cancelled; }
+        catch (Exception ex) when (Unavailable(ex)) { audit.Blocked++; state = PreviewScanState.Partial; }
+        Flush();
+        if (token.IsCancellationRequested) state = PreviewScanState.Cancelled;
+        else if (audit.Blocked > 0) state = PreviewScanState.Partial;
+        progress?.Invoke(visited);
+        return new(state, visited, selected, audit.Blocked, audit.Excluded);
+        void Flush()
+        {
+            if (page.Count == 0) return;
+            var rows = page.ToArray();
+            page.Clear();
+            emit(rows);
+        }
     }
 
     internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;

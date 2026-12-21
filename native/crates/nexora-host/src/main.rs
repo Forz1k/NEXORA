@@ -8,6 +8,8 @@ mod named;
 mod runtime;
 #[cfg(windows)]
 mod tray;
+#[cfg(any(windows, test))]
+mod tray_retry;
 
 use std::io::{self, Read, Write};
 use std::process::ExitCode;

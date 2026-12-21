@@ -91,7 +91,7 @@ public partial class MainWindow
             careBackend.Items.Add("Обычный анализ (C#)");
             careBackend.Items.Add("Инвентаризация кэша (Rust)");
             careBackend.Items.Add("Сверить форматы C# и Rust");
-            careBackend.Items.Add("Сверить списки MP4 (без удаления)");
+            careBackend.Items.Add("Сверить списки C# и Rust (без удаления)");
             careBackend.SelectedIndex = 0;
             System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
             careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
@@ -235,21 +235,21 @@ public partial class MainWindow
             if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
             if (mode == 3)
             {
-                if (choices.Length != 1 || choices[0] != 0)
+                if (choices.Length != 1 || choices[0] is not (0 or 2 or 3))
                 {
-                    CareReport.Text = "Сверка списков работает только с локальными копиями MP4 NEXORA.";
+                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI или дампы приложений.";
                     return;
                 }
                 var progress = new Progress<NativePilot.ScanProgress>();
                 progress.ProgressChanged += (_, change) =>
                 {
                     if (ReferenceEquals(cacheCareOperation, cancel) && !cancel.IsCancellationRequested)
-                        CareReport.Text = $"Сверяем список MP4: просмотрено {change.Visited:N0}. Файлы не изменяются.";
+                        CareReport.Text = $"Сверяем списки кандидатов: просмотрено {change.Visited:N0}. Файлы не изменяются.";
                 };
                 try
                 {
                     string profile = store.DirectoryPath;
-                    var previewReport = await Task.Run(() => CompareOwnedPreviewPlans(profile, progress, cancel.Token));
+                    var previewReport = await Task.Run(() => CompareOwnedPreviewPlans(profile, choices[0], progress, cancel.Token));
                     cancel.Token.ThrowIfCancellationRequested();
                     CareReport.Text = previewReport;
                 }

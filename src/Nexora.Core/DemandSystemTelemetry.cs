@@ -26,6 +26,12 @@ public sealed class DemandSystemTelemetry(
 {
     private static readonly TimeSpan CacheAge = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan Refresh = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan GamingRefresh = TimeSpan.FromSeconds(3);
+    private bool economy;
+    // The game profile only narrows demand. No timer, additional collector, stale-data
+    // grace, or global power policy; an in-flight authorized reading is allowed to finish.
+    public void SetGamingCadence(bool active) { lock (gate) economy = active; }
+
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(8);
     private readonly object gate = new();
     private NativeSystemTelemetry? cached;
@@ -60,7 +66,7 @@ public sealed class DemandSystemTelemetry(
             long now = clock.GetTimestamp();
             bool usableClock = hadResult && now >= completedAt;
             var age = usableClock ? clock.GetElapsedTime(completedAt, now) : TimeSpan.Zero;
-            if (pending is null && (!usableClock || age >= (cached.HasValue ? Refresh : Retry)))
+            if (pending is null && (!usableClock || age >= (cached.HasValue ? (economy ? GamingRefresh : Refresh) : Retry)))
             {
                 var request = new CancellationTokenSource();
                 cancellation = request;

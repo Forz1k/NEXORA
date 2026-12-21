@@ -2,6 +2,8 @@ using Nexora.Core;
 
 if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9Tests.ApplyOwnedBrowserFixture(fixtureRoot,nonce);
 
+if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfileV16Checks.RunWorker(fixtureId,phase);
+
 var tests = new (string Name, Action<string> Run)[]
 {
     ("Process I/O computes both directions and preserves measured zero", _ =>
@@ -58,6 +60,16 @@ var tests = new (string Name, Action<string> Run)[]
         Check(Run(RecycleBinPlan.Cancelled, before with { Count = 3, Bytes = 200 }).Outcome ==
             RecycleBinOutcome.PartialOrChanged, "cancel after partial change");
         Check(Run(0, null).Outcome == RecycleBinOutcome.Unverified, "no refetch is not success");
+    }),
+    ("Desktop lock and sleep are independent holds; duplicate events do not restart work", _ =>
+    {
+        var holds = new DesktopActivityHolds();
+        Check(!holds.Held && !holds.SetSuspended(false), "unsolicited resume changed a clean session");
+        Check(holds.SetLocked(true) && !holds.SetLocked(true), "duplicate lock retriggered disposal");
+        Check(!holds.SetSuspended(true) && !holds.SetLocked(false) && holds.Held, "unlock overrode sleep");
+        Check(holds.SetSuspended(false) && !holds.Held, "final resume did not clear the hold");
+        Check(holds.SetSuspended(true) && !holds.SetLocked(true) && !holds.SetSuspended(false) &&
+            holds.Held && holds.SetLocked(false) && !holds.Held, "power resume overrode lock");
     }),
     ("Desktop geometry skips unchanged work-area reads while preserving an independent deadline", _ =>
     {
@@ -377,6 +389,9 @@ var tests = new (string Name, Action<string> Run)[]
         var restarted = new GameRecoveryEngine(dir, new SamplingCadence());
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
+    ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
+    ("Ambiguous recovery journals block writes without changing evidence",GameProfileV16Checks.RejectAmbiguousRecovery),
+    ("A restarted managed recovery engine resolves four abrupt child termination checkpoints",GameProfileV16Checks.CrashRecovery),
     ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
     ("Performance Center normalizes own-process CPU by available logical processors", _ =>
     {

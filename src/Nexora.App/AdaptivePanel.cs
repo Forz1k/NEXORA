@@ -118,6 +118,11 @@ public partial class MainWindow
     {
         StopSampling();
         if (monitor.IsChecked != true || readOnly || safeMode) return;
+        if (gaming && profileRestrictions.PauseDetailedSampler)
+        {
+            loadText.Text="Подробные замеры приостановлены игровым профилем.";
+            return;
+        }
         try
         {
             recovery = new(System.IO.Path.Combine(store.DirectoryPath, "monitor-recovery"), cadence);

@@ -135,6 +135,14 @@ if ($clean.status -cne 'EXITED' -or $clean.exitCode -ne 0 -or $clean.stderr.Trim
     $clean.stdout -cnotmatch 'changed_owned_payload_is_preserved_and_other_selection_proceeds \.\.\. ok') {
     throw 'The packaged Windows cleanup fixture did not prove real isolated execution.'
 }
+$cleanV16 = Invoke-NexoraQaChild -File $portableCleanup -Arguments @('windows::fixture_executor::v16_tests::','--test-threads=1') -TimeoutMilliseconds 20000
+$cleanV16.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-cleanup-owned-v16.log') -Encoding utf8
+$cleanV16.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-cleanup-owned-v16.stderr.txt') -Encoding utf8
+if ($cleanV16.status -cne 'EXITED' -or $cleanV16.exitCode -ne 0 -or $cleanV16.stderr.Trim() -or
+    $cleanV16.stdout -cnotmatch 'test result: ok\. 3 passed; 0 failed' -or
+    $cleanV16.stdout -cnotmatch 'competing_approvals_do_not_count_the_same_file_twice \.\.\. ok') {
+    throw 'The V16 owned executor proof did not complete.'
+}
 
 . (Join-Path $PSScriptRoot 'interactive-video-qa-v2/Test-NexoraQaHost.ps1')
 $hostRead = Invoke-NexoraQaHost -File $portableHost
@@ -189,20 +197,39 @@ try {
     $child = Start-Process -FilePath $exe -ArgumentList '--qa-native-v10' -PassThru -RedirectStandardOutput (Join-Path $LogDirectory 'native-pilot-stdout.log') -RedirectStandardError (Join-Path $LogDirectory 'native-pilot-stderr.log')
 } finally { $env:NEXORA_V15_SCAN_BENCH = $priorScanBench }
 try {
-    if (!$child.WaitForExit(60000)) { $child.Kill($true); throw 'Native pilot exceeded its bounded smoke window.' }
+    $scanDeadline=if ($env:NEXORA_V16_LARGE_FIXTURE -ceq 'hosted') { 1200000 } else { 360000 }
+    if (!$child.WaitForExit($scanDeadline)) { $child.Kill($true); throw 'Product scanner benchmark exceeded its bounded time budget.' }
     if ($child.ExitCode -ne 0) { throw "Managed-to-native Windows probe failed: $($child.ExitCode)" }
 } finally { $child.Dispose() }
-$scanMarker = 'NEXORA_V15_SCAN_BENCH '
+$scanMarker = 'NEXORA_V16_SCAN_BENCH '
 $scanLine = @(Get-Content -LiteralPath (Join-Path $LogDirectory 'native-pilot-stdout.log') |
     Where-Object { $_.StartsWith($scanMarker,[StringComparison]::Ordinal) })
 if ($scanLine.Count -ne 1) { throw 'Real product scanner plans did not emit unique evidence.' }
 $record = $scanLine[0].Substring($scanMarker.Length) | ConvertFrom-Json
-if ($record.schema -cne 'nexora.scanner-product-path.v15' -or $record.outcome -cne 'PASS' -or
-    $record.physicalAcceptance -ne $false -or $record.evidence.Count -ne 24) { throw 'Incomplete product scan benchmark.' }
+if ($record.schema -cne 'nexora.scanner-product-path.v16' -or $record.outcome -cne 'PASS' -or
+    $record.physicalAcceptance -ne $false) { throw 'Incomplete product scan benchmark.' }
+$expected = @{500=6; 520=6; 1000=6; 10000=4}
+if (@($record.evidence | Where-Object { $_.count -eq 100000 }).Count) { $expected[100000]=2 }
+elseif (@($record.notRun | Where-Object { $_.count -eq 100000 -and $_.reason }).Count -ne 1) { throw 'Missing 100k disposition.' }
+if ($record.evidence.Count -ne ($expected.Values | Measure-Object -Sum).Sum) { throw 'Wrong scanner trial count.' }
+foreach ($size in $expected.Keys) {
+    $rows = @($record.evidence | Where-Object { $_.count -eq $size })
+    if ($rows.Count -ne $expected[$size]) { throw 'Unexpected scenario repetitions.' }
+    for ($i=0; $i -lt $rows.Count; $i++) {
+        $r=$rows[$i]; $items=$size-$size/4; $order=if ($i%2) {'rust,csharp'} else {'csharp,rust'}
+        if ($r.trial -ne $i -or $r.outcome -cne 'Match' -or $r.order -cne $order -or $r.logicalBytes -ne $items*64 -or
+            $r.expectedFiles -ne $items -or $r.rust.Selected -ne $items -or $r.csharp.Selected -ne $items -or
+            $r.rust.Ns -le 0 -or $r.csharp.Ns -le 0 -or $r.rust.Pages -le 0 -or $r.csharp.Pages -le 0 -or
+            $r.rust.MaxPage -notin (1..64) -or $r.csharp.MaxPage -notin (1..64) -or
+            [long]$r.rust.Pages*$r.rust.MaxPage -lt $items -or [long]$r.csharp.Pages*$r.csharp.MaxPage -lt $items) {
+            throw 'Invalid, incomplete, duplicate, or unmatched scanner evidence.'
+        }
+    }
+}
 $record | Add-Member -NotePropertyName source -NotePropertyValue $PackageCommit
 $record | Add-Member -NotePropertyName buildSha256 -NotePropertyValue $sum
 $record | Add-Member -NotePropertyName studioSha256 -NotePropertyValue (Get-FileHash -LiteralPath (Join-Path $pilot 'Nexora.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
-$record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'product-scanner-v15-hosted.json') -Encoding utf8
+$record | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'product-scanner-v16-hosted.json') -Encoding utf8
 
 $installedHost = Join-Path $pilot 'native-runtime/nexora-host.exe'
 if ((Get-FileHash -LiteralPath $installedHost -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hostHash) {
@@ -235,6 +262,20 @@ if ($LASTEXITCODE -ne 0 -or $headlessArgs.SourceTree -cnotmatch '^[a-f0-9]{40}$'
 $headlessProof = & (Join-Path $PSScriptRoot 'native-pilot-bench/Read-NexoraRuntimeV14Transcript.ps1') -InputPath $headlessArgs.Output -ExpectedSourceCommit $PackageCommit -ExpectedSourceTree $headlessArgs.SourceTree -ExpectShortContract
 if ($headlessProof.status -cne 'PASS' -or $headlessProof.hour_completed) { throw 'Independent V14 short transcript verification failed.' }
 $headlessProof | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v14-short-verified.json') -Encoding utf8
+# Run the real packaged WPF client against its own isolated named Host. Not the older hour.
+$activeFixture = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v16-active-runtime') -TimeoutMilliseconds 85000 -CaptureProcessIdentity
+$activePath = Join-Path $LogDirectory 'native-runtime-v16-active.json'
+$activeFixture.stdout | Set-Content -LiteralPath $activePath -Encoding utf8
+$activeFixture.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v16-active.stderr.txt') -Encoding utf8
+if ($activeFixture.status -cne 'EXITED' -or $activeFixture.exitCode -ne 0 -or $activeFixture.stderr.Trim()) {
+    throw "Active Runtime workload failed: $($activeFixture.status), exit $($activeFixture.exitCode)."
+}
+$activeProof = & (Join-Path $PSScriptRoot 'native-pilot-bench/Read-NexoraRuntimeV16Active.ps1') -InputPath $activePath -ExpectedStudioPid $activeFixture.processId
+$activeProof.sourceCommit = $PackageCommit
+$activeProof.tree = $headlessArgs.SourceTree
+$activeProof.hostSha256 = $hostHash
+$activeProof.studioSha256 = $wpfLifecycleArgs.ExpectedStudioSha256
+$activeProof | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v16-active-verdict.json') -Encoding utf8
 # Only an actual hosted interactive shell can accept a real Shell_NotifyIcon fixture.
 # The portably packaged headless lifecycle has its own independent proof above.
 $tray = [ordered]@{status='NOT_RUN'; reason='No Explorer in the hosted test session'; source=$PackageCommit; scope='created shell icon and exact owned shutdown, not menu/reopen'}

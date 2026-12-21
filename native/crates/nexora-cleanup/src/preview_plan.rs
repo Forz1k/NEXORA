@@ -54,9 +54,91 @@ pub(super) fn preview_leaf(name: &[u16]) -> Option<[u8; PREVIEW_NAME_LEN]> {
     Some(ascii)
 }
 
+/// Read-only, fixed-scope V16 categories. All non-video rows also require structural validation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlanRule {
+    Video,
+    Msi,
+    Dump,
+}
+
+impl PlanRule {
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Video => "mp4-preview-cache",
+            Self::Msi => "Temp",
+            Self::Dump => "CrashDumps",
+        }
+    }
+    #[cfg(any(windows, test))]
+    pub(crate) fn leaf(self, units: &[u16]) -> Option<[u8; PREVIEW_NAME_LEN]> {
+        if self == Self::Video {
+            return preview_leaf(units);
+        }
+        if units.is_empty() || units.len() > PREVIEW_NAME_LEN || units.iter().any(|u| *u > 127) {
+            return None;
+        }
+        let mut bytes = [0; PREVIEW_NAME_LEN];
+        for (u, b) in units.iter().zip(&mut bytes) {
+            *b = *u as u8;
+        }
+        let name = std::str::from_utf8(&bytes[..units.len()]).ok()?;
+        let valid = match self {
+            Self::Msi => {
+                (11..=15).contains(&name.len())
+                    && name[..3].eq_ignore_ascii_case("MSI")
+                    && name[name.len() - 4..].eq_ignore_ascii_case(".log")
+                    && name.as_bytes()[3..name.len() - 4]
+                        .iter()
+                        .all(u8::is_ascii_hexdigit)
+            }
+            Self::Dump => name
+                .strip_suffix(".dmp")
+                .and_then(|n| n.rsplit_once(".exe."))
+                .is_some_and(|(stem, pid)| {
+                    (1..=90).contains(&stem.len())
+                        && stem
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+                        && (1..=10).contains(&pid.len())
+                        && !pid.starts_with('0')
+                        && pid.bytes().all(|b| b.is_ascii_digit())
+                }),
+            Self::Video => false,
+        };
+        valid.then_some(bytes)
+    }
+    #[cfg(windows)]
+    pub(crate) fn max_bytes(self) -> u64 {
+        match self {
+            Self::Video => MAX_SIZE,
+            Self::Msi => 2 * 1024 * 1024,
+            Self::Dump => 32 * 1024 * 1024,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_rule_leaves_are_narrow_and_padded() {
+        for (r, good, bad) in [
+            (PlanRule::Msi, "MSI001a.log", "MSI001a.log.backup"),
+            (
+                PlanRule::Dump,
+                "game.app.exe.10.dmp",
+                "game.app.exe.010.dmp",
+            ),
+        ] {
+            let units = good.encode_utf16().collect::<Vec<_>>();
+            let row = r.leaf(&units).unwrap();
+            assert_eq!(&row[..good.len()], good.as_bytes());
+            assert!(row[good.len()..].iter().all(|n| *n == 0));
+            assert!(r.leaf(&bad.encode_utf16().collect::<Vec<_>>()).is_none());
+        }
+    }
+
     #[test]
     fn exact_preview_name_size_cutoff_and_identity_are_preserved() {
         let good = format!("preview-{}-{}.mp4", "A".repeat(32), "b".repeat(64));

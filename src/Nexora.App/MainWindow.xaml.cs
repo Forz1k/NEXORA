@@ -148,7 +148,7 @@ public partial class MainWindow : Window
         dock?.Close();
         LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
-        if (desktopAllowed) SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
+        RemoveDesktopNotifications();
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
     }

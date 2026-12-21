@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -10,105 +11,110 @@ namespace Nexora.App;
 
 internal sealed partial class NativePilot
 {
-    // One scenario measures the complete real product plans. The second keeps the
-    // existing managed limit and explicitly demonstrates incomparable results.
+    // Bounded fixture oracle (one small tuple per ordinal, at most 100k). The
+    // observed providers only emit pages; enumeration order does not affect parity.
+    private readonly record struct FixtureIdentity(uint Volume, ulong Id, long Modified, long Bytes);
+    private sealed record PlanTrial(long Ns, long PrivateBytes, long WorkingSet, long CpuTicks,
+        long AllocatedManagedBytes, int Pages, int MaxPage, int Selected);
+
     private bool MeasurePreviewPlanFixture(string parent)
     {
-        const int trials = 12;
+        if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted") return false;
         var evidence = new List<object>();
-        byte[] bytes = new byte[64]; // Deterministic metadata-only cache stand-ins.
+        var notRun = new List<object>();
+        byte[] bytes = new byte[64]; // Synthetic owned metadata-only cache stand-ins.
         long cutoff = DateTime.UtcNow.AddDays(-7).ToFileTimeUtc();
         var lastWrite = DateTime.FromFileTimeUtc(cutoff).AddDays(-1);
         using var process = Process.GetCurrentProcess();
-        foreach (int count in new[] { 500, 520 })
+        static string Leaf(int i) => i % 4 == 0 ? $"защищён-{i}.bin" : $"preview-{i:x32}-{i:x64}.mp4";
+        foreach (int count in new[] { 500, 520, 1000, 10000, 100000 })
         {
-            // Put Unicode fixture contents in own root. Existing benchmark parent
-            // has already passed the fixed NTFS/no-reparse checks.
-            string child = Path.Combine(parent, "NEXORA-plan15-" + Guid.NewGuid().ToString("N") + " план");
-            string cache = Path.Combine(child, "mp4-preview-cache");
-            var ownedFiles = new List<string>(count);
-            var expected = new HashSet<string>(StringComparer.Ordinal);
-            bool childCreated = false, cacheCreated = false;
+            if (count == 100000 && (Environment.GetEnvironmentVariable("NEXORA_V16_LARGE_FIXTURE") != "hosted"
+                || new DriveInfo(Path.GetPathRoot(parent)!).AvailableFreeSpace < 3L * 1024 * 1024 * 1024))
+            {
+                notRun.Add(new { count, reason = "Requires explicit hosted extended job and >=3 GiB free" });
+                continue;
+            }
+            int trials = count <= 1000 ? 6 : count == 10000 ? 4 : 2;
+            string child = Directory.CreateTempSubdirectory("NEXORA-plan16-").FullName;
+            string cache = Path.Combine(child,"план","mp4-preview-cache");
+            string profile = Path.GetDirectoryName(cache)!;
+            int created = 0;
             try
             {
-                Directory.CreateDirectory(child);
-                childCreated = true;
                 Directory.CreateDirectory(cache);
-                cacheCreated = true;
                 for (int i = 0; i < count; ++i)
                 {
-                    bool eligible = i % 4 != 0;
-                    string leaf = eligible ? $"preview-{i:x32}-{i:x64}.mp4" : $"защищён-{i}.bin";
-                    string path = Path.Combine(cache, leaf);
+                    string path = Path.Combine(cache, Leaf(i));
                     using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
-                        ownedFiles.Add(path);
+                        created++;
                         stream.Write(bytes);
                     }
-                    File.SetLastWriteTimeUtc(path, lastWrite);
-                    if (eligible) _ = expected.Add(leaf);
+                    File.SetLastWriteTimeUtc(path,lastWrite);
                 }
-                (PreviewPlanView Plan, long Ns, long PrivateBytes, long WorkingSet, long CpuTicks) Observe(bool native)
+                (PlanTrial Metrics, FixtureIdentity[] Facts) Observe(bool native)
                 {
-                    process.Refresh();
-                    long cpu = process.TotalProcessorTime.Ticks;
-                    var watch = Stopwatch.StartNew();
-                    var plan = native ? ObservePreviewPlan(child, cutoff, CancellationToken.None) :
-                        new PreviewCleanup(child).ObservePreviewPlan(cutoff, CancellationToken.None);
-                    long ns = watch.Elapsed.Ticks * 100;
-                    process.Refresh();
-                    return (plan, ns, process.PrivateMemorySize64, process.WorkingSet64,
-                        process.TotalProcessorTime.Ticks - cpu);
-                }
-                // First pair warms the code/caches without entering timing summaries.
-                _ = Observe(false);
-                _ = Observe(true);
-                for (int trial = 0; trial < trials; ++trial)
-                {
-                    bool firstNative = trial % 2 == 1;
-                    var first = Observe(firstNative);
-                    var second = Observe(!firstNative);
-                    var m = firstNative ? second : first;
-                    var n = firstNative ? first : second;
-                    var result = PreviewPlanComparison.Compare(m.Plan, n.Plan);
-                    var names = new HashSet<string>();
-                    long nBytes = 0;
-                    foreach (var fact in n.Plan.Files)
+                    var facts = new FixtureIdentity[count];
+                    int pages = 0, selected = 0, maxPage = 0;
+                    void Sink(IReadOnlyList<PreviewPlanFact> page)
                     {
-                        if (fact.LogicalBytes != bytes.Length || !names.Add(fact.Name)) return false;
-                        nBytes += fact.LogicalBytes;
+                        if (page.Count == 0) throw new InvalidDataException("Empty data page");
+                        pages++; maxPage = Math.Max(maxPage,page.Count);
+                        foreach (var fact in page)
+                        {
+                            // Parse only 8 known ordinal digits then compare the entire leaf.
+                            if (fact.Name.Length != 109 || !int.TryParse(fact.Name.AsSpan(32,8),
+                                NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int i)
+                                || i < 0 || i >= count || i % 4 == 0 || fact.Name != Leaf(i) || facts[i].Id != 0
+                                || fact.FileId == 0 || fact.Modified <= 0 || fact.LogicalBytes != bytes.Length)
+                                throw new InvalidDataException("Invalid, duplicate or unowned fact");
+                            facts[i] = new(fact.Volume,fact.FileId,fact.Modified,fact.LogicalBytes);
+                            selected++;
+                        }
                     }
-                    if (!n.Plan.Complete || n.Plan.Blocked != 0 || !names.SetEquals(expected) ||
-                        n.Plan.Excluded != count / 4 || m.Plan.Blocked != 0 || m.Plan.Complete != (count == 500) ||
-                        (count == 500 && (result.State != PreviewPlanState.Match || m.Plan.Excluded != count / 4)) ||
-                        (count == 520 && result.State != PreviewPlanState.Incomplete)) return false;
-                    evidence.Add(new
-                    {
-                        trial, count, order = firstNative ? "rust,csharp" : "csharp,rust",
-                        outcome = result.State.ToString(),
-                        expectedFiles = expected.Count, logicalBytes = nBytes,
-                        csharp = new { m.Ns, m.PrivateBytes, m.WorkingSet, m.CpuTicks, selected = m.Plan.Files.Count },
-                        rust = new { n.Ns, n.PrivateBytes, n.WorkingSet, n.CpuTicks, selected = n.Plan.Files.Count }
+                    process.Refresh();
+                    long cpu = process.TotalProcessorTime.Ticks, allocated = GC.GetTotalAllocatedBytes();
+                    long stamp = Stopwatch.GetTimestamp();
+                    var report = native ? ObservePreviewPages(profile,cutoff,CancellationToken.None,Sink) :
+                        new PreviewCleanup(profile).ObservePlanPages(cutoff,CancellationToken.None,Sink);
+                    long ns = Stopwatch.GetElapsedTime(stamp).Ticks * 100;
+                    process.Refresh();
+                    if (report.State != PreviewScanState.Complete || report.Visited != count || report.Blocked != 0
+                        || report.Excluded != count / 4 || report.Selected != selected || selected != count - count / 4)
+                        throw new InvalidDataException("Incomplete planner output for owned immutable fixture");
+                    return (new(ns,process.PrivateMemorySize64,process.WorkingSet64,
+                        process.TotalProcessorTime.Ticks - cpu,GC.GetTotalAllocatedBytes()-allocated,
+                        pages,maxPage,selected),facts);
+                }
+                // Validate full metadata parity after every pair, including the unmeasured warmup.
+                for (int trial = -1; trial < trials; ++trial)
+                {
+                    bool nativeFirst = trial >= 0 && trial % 2 == 1;
+                    var first = Observe(nativeFirst); var second = Observe(!nativeFirst);
+                    if (!first.Facts.AsSpan().SequenceEqual(second.Facts)) return false;
+                    if (trial >= 0) evidence.Add(new {
+                        trial,count,order = nativeFirst ? "rust,csharp" : "csharp,rust",outcome = "Match",
+                        expectedFiles = first.Metrics.Selected,logicalBytes = (long)first.Metrics.Selected * bytes.Length,
+                        csharp = nativeFirst ? second.Metrics : first.Metrics,rust = nativeFirst ? first.Metrics : second.Metrics
                     });
                 }
-                foreach (string file in ownedFiles)
-                    if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) return false;
             }
             finally
             {
-                // Remove only the original fixture paths. No recursive deletion.
-                foreach (string path in ownedFiles) File.Delete(path);
-                if (cacheCreated) Directory.Delete(cache);
-                if (childCreated) Directory.Delete(child);
+                // Isolated CI directory only; never recursively delete extras.
+                for (int i = 0; i < created; i++) File.Delete(Path.Combine(cache,Leaf(i)));
+                if (Directory.Exists(cache)) Directory.Delete(cache);
+                if (Directory.Exists(profile)) Directory.Delete(profile);
+                Directory.Delete(child);
             }
         }
-
-        Console.WriteLine("NEXORA_V15_SCAN_BENCH " + JsonSerializer.Serialize(new
+        Console.WriteLine("NEXORA_V16_SCAN_BENCH " + JsonSerializer.Serialize(new
         {
-            schema = "nexora.scanner-product-path.v15",
-            scope = "MP4 cache metadata planning engines only; hosted Windows; owned immutable Unicode fixture; warmed AB/BA; excludes DLL verification/load and UI",
-            sampling = "process-wide snapshots, not per-backend peak; CPU ticks can be below timer resolution; no p99",
-            physicalAcceptance = false, outcome = "PASS", evidence
+            schema="nexora.scanner-product-path.v16",
+            scope="Both product MP4 normalized streaming providers + same exact fixture oracle, hosted Windows only; excludes packaging, cold caches, deletion and UI",
+            sampling="Process-wide end snapshots, not isolated peaks. Fixed oracle arrays same size for both; managed allocation excludes Rust allocations. Warm AB/BA; no tail percentiles.",
+            physicalAcceptance=false,outcome="PASS",evidence,notRun
         }));
         return true;
     }

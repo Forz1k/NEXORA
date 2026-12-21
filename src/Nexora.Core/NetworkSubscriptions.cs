@@ -35,6 +35,16 @@ public sealed class NetworkSubscriptions
     private static readonly TimeSpan UnavailableCadence = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ReadDeadline = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ReplayFreshness = TimeSpan.FromSeconds(6);
+    // After three distinct unchanged intervals, halve OS polling. A measured change,
+    // error delta or recovery immediately returns the next interval to normal.
+    internal static TimeSpan NextCadence(PassiveNetworkReading? previous, PassiveNetworkReading? current, ref int quiet)
+    {
+        bool unchanged = previous is not null && current is not null &&
+            current.MeasuredTimestamp > previous.MeasuredTimestamp && current.Counters == previous.Counters;
+        quiet = unchanged ? Math.Min(3, quiet + 1) : 0;
+        return current is null ? UnavailableCadence : quiet == 3 ? TimeSpan.FromSeconds(4) : RateCadence;
+    }
+
     private const int AdapterLimit = 8, ConsumerLimit = 8;
 
     public static NetworkSubscriptions Shared { get; } = new(
@@ -109,6 +119,8 @@ public sealed class NetworkSubscriptions
     private async Task Sample(Stream stream)
     {
         CancellationToken token = stream.Stop.Token;
+        int quiet = 0;
+        PassiveNetworkReading? previous = null;
         try
         {
             while (true)
@@ -137,7 +149,9 @@ public sealed class NetworkSubscriptions
                     foreach (var subscriber in stream.Subscribers) subscriber.Channel.Writer.TryWrite(item);
                 }
 
-                await delay(reading is null ? UnavailableCadence : RateCadence, token).ConfigureAwait(false);
+                var interval = NextCadence(previous, reading, ref quiet);
+                previous = reading;
+                await delay(interval, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

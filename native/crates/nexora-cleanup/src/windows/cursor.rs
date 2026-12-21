@@ -156,14 +156,14 @@ impl Cursor {
         budget: u32,
         cancelled: &AtomicBool,
     ) -> Result<ScanBatch, ScanError> {
-        self.next_with(budget, cancelled, false, |_, _| {})
+        self.next_with(budget, cancelled, None, |_, _| {})
     }
 
     pub(crate) fn next_with(
         &mut self,
         budget: u32,
         cancelled: &AtomicBool,
-        require_unnamed: bool,
+        rule: Option<(crate::PlanRule, u64)>,
         mut observed: impl FnMut(&[u16], PreviewMeta),
     ) -> Result<ScanBatch, ScanError> {
         if self.state != ScanState::More {
@@ -194,13 +194,11 @@ impl Cursor {
             // The owned preview audit is deliberately narrower than the generic
             // scanner. Unrelated names cannot make its parity inconclusive through
             // an otherwise unnecessary open or alternate-stream query.
-            if require_unnamed
-                && crate::preview_plan::preview_leaf(&entry.name[..entry.units]).is_none()
-            {
+            if rule.is_some_and(|(r, _)| r.leaf(&entry.name[..entry.units]).is_none()) {
                 self.stats.skipped_by_policy += 1;
                 continue;
             }
-            let outcome = self.classify(&entry, require_unnamed);
+            let outcome = self.classify(&entry, rule);
             match outcome {
                 EntryOutcome::File(meta) => {
                     let Some(total) = self.stats.logical_bytes.checked_add(meta.logical_bytes)
@@ -239,7 +237,7 @@ impl Cursor {
     fn classify(
         &mut self,
         entry: &directory_record::Record,
-        require_unnamed: bool,
+        rule: Option<(crate::PlanRule, u64)>,
     ) -> EntryOutcome {
         let name = &entry.name[..entry.units];
         let dir = entry.attrs & DIRECTORY != 0;
@@ -264,7 +262,7 @@ impl Cursor {
         } else {
             FILE_READ_ATTRIBUTES
         };
-        let handle = if require_unnamed && !dir {
+        let handle = if rule.is_some() && !dir {
             // Same exclusive read permissions as the managed diagnostic receipt
             // precheck, without writing or reading the payload.
             Handle::open_shared(&path, 0x8000_0000, 0)
@@ -297,14 +295,33 @@ impl Cursor {
             return EntryOutcome::Excluded;
         }
         let logical_bytes = u64::from(info.size_high) << 32 | u64::from(info.size_low);
-        if require_unnamed && !single_stream(&handle, logical_bytes) {
+        if rule.is_some() && !single_stream(&handle, logical_bytes) {
             // An unrecognized/unsupported stream query cannot be called a known policy match.
             return EntryOutcome::Unavailable;
+        }
+        let modified_100ns = u64::from(info.times[5]) << 32 | u64::from(info.times[4]);
+        if let Some((r, cutoff)) = rule.filter(|(r, _)| *r != crate::PlanRule::Video) {
+            if modified_100ns == 0
+                || modified_100ns >= cutoff
+                || !(64..=r.max_bytes()).contains(&logical_bytes)
+            {
+                return EntryOutcome::Excluded;
+            }
+            // Consume the verified original exclusive handle, not another path open.
+            match crate::asset_format::check_plan_payload(
+                r,
+                logical_bytes,
+                std::fs::File::from(handle.0),
+            ) {
+                Ok(true) => {}
+                Ok(false) => return EntryOutcome::Excluded,
+                Err(_) => return EntryOutcome::Unavailable,
+            }
         }
         EntryOutcome::File(PreviewMeta {
             volume: info.volume,
             file_id: file_id(&info),
-            modified_100ns: u64::from(info.times[5]) << 32 | u64::from(info.times[4]),
+            modified_100ns,
             logical_bytes,
         })
     }

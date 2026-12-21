@@ -15,6 +15,9 @@ internal static class NetworkDiagnosticsCases
                 Assert(NetworkBackgroundDownloads.Parse(bad,0).State=="unavailable","unexpected status");
             Assert(NetworkBackgroundDownloads.Parse("OBS 0 0 0 0",1).State=="unavailable","process failure reported as zero");
         }),
+        ("Network V16 joins only comparable TCP counter samples and rejects malformed owner tables", _ => TcpObservedTrafficChecks.LayoutAndCounters()),
+        ("Network V16 reduces polling only after distinct idle observations", _ => TcpObservedTrafficChecks.AdaptiveCadence()),
+        ("Network V16 authenticates x64 TCP topology on Windows; unsupported platforms report unavailable", _ => TcpObservedTrafficChecks.PlatformShape()),
         ("Network V15 shares live subscriptions, reports unavailable, and cancels last demand", _ => NetworkSubscriptionChecks.Lifecycle()),
         ("Network V15 subscriptions cap adapters and consumers without allocating unbounded queues", _ => NetworkSubscriptionChecks.Bounds()),
         ("Passive network consumers share a bounded single flight per exact adapter", _directory =>
@@ -98,6 +101,36 @@ internal static class NetworkDiagnosticsCases
                 "cached actual system result wasn't reused");
             broker.SelectProvider(null);
             Assert(broker.ReadOnDemand() is null && broker.Pending is null && reads == 1, "disabled provider kept sampling");
+        }),
+        ("Gaming cadence throttles shared demand without scheduling work or stretching freshness", _directory =>
+        {
+            var clock = new TrafficClock();
+            int reads = 0;
+            var broker = new DemandSystemTelemetry((_,_) =>
+            {
+                Interlocked.Increment(ref reads);
+                return Task.FromResult<NativeSystemTelemetry?>(new(clock.Milliseconds, null, (1024, 512)));
+            }, clock);
+            void Read() { broker.ReadOnDemand(); (broker.Pending ?? Task.CompletedTask).GetAwaiter().GetResult(); }
+            broker.SelectProvider("owned");
+            Read();
+            broker.SetGamingCadence(true);
+            clock.Milliseconds = 1500; Read();
+            clock.Milliseconds = 2999; Read();
+            Assert(reads == 1, "gaming reused no shared frame");
+            clock.Milliseconds = 3000; Read();
+            Assert(reads == 2, "gaming cadence never refreshed");
+            broker.SetGamingCadence(false);
+            clock.Milliseconds = 4499; Read();
+            clock.Milliseconds = 4500; Read();
+            Assert(reads == 3, "normal cadence not restored");
+            clock.Milliseconds = 9000;
+            broker.SetGamingCadence(true);
+            Assert(reads == 3 && broker.Pending is null, "profile switch sampled an idle host");
+            Assert(broker.ReadOnDemand() is null, "stale frame reused during game");
+            (broker.Pending ?? Task.CompletedTask).GetAwaiter().GetResult();
+            broker.SelectProvider(null); broker.SetGamingCadence(false); Read();
+            Assert(reads == 4, "disabled source was polled");
         }),
         ("Native system broker cannot reopen a disabled scope and backs off when unavailable", _directory =>
         {

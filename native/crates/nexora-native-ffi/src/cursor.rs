@@ -1,9 +1,11 @@
 use crate::{INVALID, OK, UNAVAILABLE, UNSUPPORTED, boundary, disjoint, region};
-use nexora_cleanup::{PREVIEW_PLAN_BATCH, ScanCursor, ScanCursorOptions, ScanError, ScanState};
+use nexora_cleanup::{
+    PREVIEW_PLAN_BATCH, PlanRule, ScanCursor, ScanCursorOptions, ScanError, ScanState,
+};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::slice;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,9 +17,23 @@ struct Session {
     scanner: Mutex<Option<ScanCursor>>,
     cancel: AtomicBool,
     opened: Instant,
-    preview_cutoff: Option<u64>,
+    last_page_ms: AtomicU64,
+    preview_cutoff: Option<(u64, PlanRule, bool)>,
 }
 
+impl Session {
+    fn expired(&self) -> bool {
+        let age = self.opened.elapsed();
+        if self.preview_cutoff.is_some_and(|(_, _, paged)| paged) {
+            age >= Duration::from_secs(15 * 60)
+                || (age.as_millis() as u64)
+                    .saturating_sub(self.last_page_ms.load(Ordering::Acquire))
+                    >= LIFETIME.as_millis() as u64
+        } else {
+            age >= LIFETIME
+        }
+    }
+}
 #[derive(Default)]
 struct Registry {
     last_id: u64,
@@ -33,7 +49,7 @@ impl OpeningSlot {
     fn reserve() -> Result<Self, i32> {
         let mut registry = SESSIONS.lock().map_err(|_| UNAVAILABLE)?;
         registry.sessions.retain(|_, session| {
-            let alive = session.opened.elapsed() < LIFETIME;
+            let alive = !session.expired();
             if !alive {
                 session.cancel.store(true, Ordering::Relaxed);
             }
@@ -113,7 +129,50 @@ pub unsafe extern "C" fn nexora_preview_plan_open_v1(
         return INVALID;
     }
     // SAFETY: this wrapper forwards its existing pointer contract unchanged.
-    unsafe { open_session(path, path_units, max_total_entries, 0, id_out, Some(cutoff)) }
+    unsafe {
+        open_session(
+            path,
+            path_units,
+            max_total_entries,
+            0,
+            id_out,
+            Some((cutoff, PlanRule::Video, false)),
+        )
+    }
+}
+
+/// Open a V16 bounded, read-only normalized cursor anchored to its category directory.
+/// # Safety
+/// Caller provides immutable UTF-16 input and a separate writable u64.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nexora_rule_plan_open_v2(
+    path: *const u16,
+    path_units: u32,
+    max_total_entries: u64,
+    cutoff: u64,
+    kind: u32,
+    id_out: *mut u64,
+) -> i32 {
+    let rule = match kind {
+        0 => PlanRule::Video,
+        2 => PlanRule::Msi,
+        3 => PlanRule::Dump,
+        _ => return INVALID,
+    };
+    if cutoff == 0 || cutoff > i64::MAX as u64 {
+        return INVALID;
+    }
+    // SAFETY: identical input and disjoint output contract as open_session.
+    unsafe {
+        open_session(
+            path,
+            path_units,
+            max_total_entries,
+            0,
+            id_out,
+            Some((cutoff, rule, true)),
+        )
+    }
 }
 
 unsafe fn open_session(
@@ -122,7 +181,7 @@ unsafe fn open_session(
     max_total_entries: u64,
     depth: u32,
     id_out: *mut u64,
-    preview_cutoff: Option<u64>,
+    preview_cutoff: Option<(u64, PlanRule, bool)>,
 ) -> i32 {
     boundary(|| {
         let n = path_units as usize;
@@ -144,11 +203,11 @@ unsafe fn open_session(
             return INVALID;
         };
         let root = Path::new(&text);
-        if preview_cutoff.is_some()
+        if let Some((_, rule, _)) = preview_cutoff
             && !root
                 .file_name()
                 .and_then(|leaf| leaf.to_str())
-                .is_some_and(|leaf| leaf.eq_ignore_ascii_case("mp4-preview-cache"))
+                .is_some_and(|leaf| leaf.eq_ignore_ascii_case(rule.folder()))
         {
             return INVALID;
         }
@@ -180,6 +239,7 @@ unsafe fn open_session(
                 scanner: Mutex::new(Some(scanner)),
                 cancel: AtomicBool::new(false),
                 opened: Instant::now(),
+                last_page_ms: AtomicU64::new(0),
                 preview_cutoff,
             }),
         );
@@ -221,7 +281,7 @@ pub unsafe extern "C" fn nexora_scan_next_v2(
         let Some(open) = scanner.as_mut() else {
             return INVALID;
         };
-        if session.opened.elapsed() >= LIFETIME {
+        if session.expired() {
             session.cancel.store(true, Ordering::Relaxed);
         }
         let batch = match open.next_batch(max_entries, &session.cancel) {
@@ -308,7 +368,7 @@ pub unsafe extern "C" fn nexora_preview_plan_next_v1(
             Ok(session) => session,
             Err(status) => return status,
         };
-        let Some(cutoff) = session.preview_cutoff else {
+        let Some((cutoff, rule, _)) = session.preview_cutoff else {
             return INVALID;
         };
         let Ok(mut scanner) = session.scanner.try_lock() else {
@@ -317,17 +377,17 @@ pub unsafe extern "C" fn nexora_preview_plan_next_v1(
         let Some(open) = scanner.as_mut() else {
             return INVALID;
         };
-        if session.opened.elapsed() >= LIFETIME {
+        if session.expired() {
             session.cancel.store(true, Ordering::Relaxed);
         }
-        let (batch, plan) = match open.next_preview_plan_batch(max_entries, cutoff, &session.cancel)
-        {
-            Ok(value) => value,
-            Err(e) => {
-                *scanner = None;
-                return error(e);
-            }
-        };
+        let (batch, plan) =
+            match open.next_rule_plan_batch(max_entries, cutoff, rule, &session.cancel) {
+                Ok(value) => value,
+                Err(e) => {
+                    *scanner = None;
+                    return error(e);
+                }
+            };
         let state = match batch.state {
             ScanState::More => 0,
             ScanState::Complete => 1,
@@ -337,6 +397,10 @@ pub unsafe extern "C" fn nexora_preview_plan_next_v1(
         if state != 0 {
             *scanner = None;
         }
+        session.last_page_ms.store(
+            session.opened.elapsed().as_millis() as u64,
+            Ordering::Release,
+        );
         if plan.len() > capacity as usize {
             return UNAVAILABLE;
         }

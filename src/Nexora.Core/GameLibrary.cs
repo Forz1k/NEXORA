@@ -5,6 +5,12 @@ namespace Nexora.Core;
 
 public sealed record GameProfile(string Name, string Executable, bool Auto = false, string? AlternateExecutable = null)
 {
+    // Per-profile restrictions on NEXORA only. Neither setting grants rights over another process.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PauseDetailedSampler { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OwnResourcesOnly { get; init; }
+
     internal IEnumerable<string> Paths()
     { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }
 }

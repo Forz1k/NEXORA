@@ -9,11 +9,15 @@ pub fn validate_completed_msi_log(data: &[u8]) -> bool {
     if !(64..=2 * MIB).contains(&data.len()) {
         return false;
     }
-    let unicode = data.starts_with(&[0xFF, 0xFE]);
-    if unicode && !data.len().is_multiple_of(2) {
+    let sample = data.len().min(MSI_SAMPLE);
+    msi_samples(&data[..sample], &data[data.len() - sample..], data.len())
+}
+
+fn msi_samples(first_sample: &[u8], last_sample: &[u8], length: usize) -> bool {
+    let unicode = first_sample.starts_with(&[0xFF, 0xFE]);
+    if unicode && !length.is_multiple_of(2) {
         return false;
     }
-    let sample = data.len().min(MSI_SAMPLE);
     let decode = |bytes: &[u8], strip_bom: bool| -> String {
         if unicode {
             let bytes = if strip_bom { &bytes[2..] } else { bytes };
@@ -31,7 +35,7 @@ pub fn validate_completed_msi_log(data: &[u8]) -> bool {
             bytes.iter().copied().map(char::from).collect()
         }
     };
-    let head = decode(&data[..sample], unicode);
+    let head = decode(first_sample, unicode);
     const START: &str = "=== Verbose logging started:";
     const BUILD: &str = " Build type:";
     const CALLER: &str = " Calling process:";
@@ -57,10 +61,7 @@ pub fn validate_completed_msi_log(data: &[u8]) -> bool {
     {
         return false;
     }
-    let tail = decode(
-        &data[data.len() - sample..],
-        unicode && sample == data.len(),
-    );
+    let tail = decode(last_sample, unicode && first_sample.len() == length);
     if tail.contains('\0') {
         return false;
     }
@@ -76,32 +77,48 @@ pub fn validate_completed_msi_log(data: &[u8]) -> bool {
 /// Parse only the directory and minimum structural fields needed by
 /// WindowsDiagnosticFiles.IsApplicationMiniDump. This is not a general dump validator.
 pub fn validate_application_minidump(data: &[u8]) -> bool {
+    let length = data.len() as u64;
+    minidump_fields(length, |offset, out| {
+        let start = offset as usize;
+        out.copy_from_slice(&data[start..start + out.len()]);
+        Ok(())
+    })
+    .unwrap_or(false)
+}
+
+fn minidump_fields(
+    file_length: u64,
+    mut read: impl FnMut(u64, &mut [u8]) -> std::io::Result<()>,
+) -> std::io::Result<bool> {
     const HEADER: u64 = 32;
     const ITEM: u64 = 12;
-    if !(64..=32 * MIB).contains(&data.len()) || !data.starts_with(b"MDMP") {
-        return false;
+    if !(64..=(32 * MIB) as u64).contains(&file_length) {
+        return Ok(false);
     }
-    let header = &data[..HEADER as usize];
+    let mut header = [0; HEADER as usize];
+    read(0, &mut header)?;
+    if !header.starts_with(b"MDMP") {
+        return Ok(false);
+    }
     let version = u16::from_le_bytes([header[4], header[5]]);
     let count = u64::from(le_u32(&header[8..]));
     let directory = u64::from(le_u32(&header[12..]));
     let flags = u64::from_le_bytes(header[24..32].try_into().unwrap());
     if version != 0xA793 || !(3..=256).contains(&count) || directory < HEADER || flags & !0x121 != 0
     {
-        return false;
+        return Ok(false);
     }
     let directory_end = directory + count * ITEM;
-    let file_length = data.len() as u64;
     if directory_end > file_length {
-        return false;
+        return Ok(false);
     }
     let mut system = false;
     let mut modules = false;
     let mut exception = false;
-    for item in data[directory as usize..directory_end as usize]
-        .as_chunks::<12>()
-        .0
-    {
+    let mut table = [0u8; 256 * ITEM as usize];
+    let entries = &mut table[..count as usize * ITEM as usize];
+    read(directory, entries)?;
+    for item in entries.as_chunks::<12>().0 {
         let kind = le_u32(item);
         let size = u64::from(le_u32(&item[4..]));
         let offset = u64::from(le_u32(&item[8..]));
@@ -115,35 +132,71 @@ pub fn validate_application_minidump(data: &[u8]) -> bool {
             || end > file_length
             || (offset < directory_end && end > directory)
         {
-            return false;
+            return Ok(false);
         }
         match kind {
             4 => {
                 if modules || size < 112 {
-                    return false;
+                    return Ok(false);
                 }
-                let count = u64::from(le_u32(&data[offset as usize..]));
+                let mut n = [0; 4];
+                read(offset, &mut n)?;
+                let count = u64::from(le_u32(&n));
                 if count == 0 || 4 + count * 108 > size {
-                    return false;
+                    return Ok(false);
                 }
                 modules = true;
             }
             6 => {
                 if exception || size < 168 {
-                    return false;
+                    return Ok(false);
                 }
                 exception = true;
             }
             7 => {
                 if system || size < 56 {
-                    return false;
+                    return Ok(false);
                 }
                 system = true;
             }
             _ => {}
         }
     }
-    system && modules && exception
+    Ok(system && modules && exception)
+}
+
+// Read at most 8 KiB for an installer log and 3,108 bytes for a dump. The caller
+// passes only a file derived from the verified exclusive handle; no payload is logged.
+#[cfg(any(windows, test))]
+pub(crate) fn check_plan_payload(
+    rule: crate::PlanRule,
+    file_length: u64,
+    mut input: impl std::io::Read + std::io::Seek,
+) -> std::io::Result<bool> {
+    let mut at = |offset, buf: &mut [u8]| {
+        input.seek(std::io::SeekFrom::Start(offset))?;
+        input.read_exact(buf)
+    };
+    match rule {
+        crate::PlanRule::Msi if (64..=(2 * MIB) as u64).contains(&file_length) => {
+            let len = (file_length as usize).min(MSI_SAMPLE);
+            let mut first = [0; MSI_SAMPLE];
+            at(0, &mut first[..len])?;
+            if len as u64 == file_length {
+                Ok(msi_samples(&first[..len], &first[..len], len))
+            } else {
+                let mut last = [0; MSI_SAMPLE];
+                at(file_length - len as u64, &mut last[..len])?;
+                Ok(msi_samples(
+                    &first[..len],
+                    &last[..len],
+                    file_length as usize,
+                ))
+            }
+        }
+        crate::PlanRule::Dump => minidump_fields(file_length, at),
+        _ => Ok(false),
+    }
 }
 
 fn le_u32(bytes: &[u8]) -> u32 {
@@ -328,10 +381,30 @@ mod tests {
             let format_index = match fields[1] {
                 "msi" => {
                     assert_eq!(validate_completed_msi_log(&data), want_accept, "{name}");
+                    assert_eq!(
+                        check_plan_payload(
+                            crate::PlanRule::Msi,
+                            data.len() as u64,
+                            std::io::Cursor::new(&data)
+                        )
+                        .unwrap(),
+                        want_accept,
+                        "{name}"
+                    );
                     0
                 }
                 "minidump" => {
                     assert_eq!(validate_application_minidump(&data), want_accept, "{name}");
+                    assert_eq!(
+                        check_plan_payload(
+                            crate::PlanRule::Dump,
+                            data.len() as u64,
+                            std::io::Cursor::new(&data)
+                        )
+                        .unwrap(),
+                        want_accept,
+                        "{name}"
+                    );
                     1
                 }
                 "png" => {

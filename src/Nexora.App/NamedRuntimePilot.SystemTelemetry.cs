@@ -17,11 +17,18 @@ internal static partial class NamedRuntimePilot
         if (IsPackaged) V14Readings.SelectProvider(ticket ?? StudioTicket);
     }
 
+    internal static void SetGamingCadence(bool active) => V14Readings.SetGamingCadence(active);
+
     internal static void DisableV14SystemReadings() => V14Readings.SelectProvider(null);
 
     internal static NativeSystemTelemetry? ReadV14SystemOnDemand() => V14Readings.ReadOnDemand();
 
-    private static async Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token)
+    private static Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token) =>
+        ReadExistingSystemAsync(ticket, token, null);
+
+    // QA additionally pins the process generation of its own disposable Host for every read.
+    private static async Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token,
+        (uint Pid, long Created)? expected)
     {
         // No process launch, new ticket, persistent connection or extra protocol operation.
         try
@@ -30,7 +37,8 @@ internal static partial class NamedRuntimePilot
             using var package = new VerifiedHost();
             token.ThrowIfCancellationRequested();
             using var channel = Channel.Open(package, ticket);
-            if (channel is null) return null;
+            if (channel is null || expected is {} identity &&
+                (channel.Pid != identity.Pid || channel.CreationFileTime() != identity.Created)) return null;
             ulong[] snapshot = await Snapshot(channel, token).ConfigureAwait(false);
             return NativeSystemTelemetry.FromSnapshot(snapshot);
         }

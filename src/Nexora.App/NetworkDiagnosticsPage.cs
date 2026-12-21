@@ -27,6 +27,9 @@ public partial class MainWindow
         Content = "Снимок сокетов по PID", HorizontalAlignment = HorizontalAlignment.Left,
         Margin = new(0, 10, 0, 4)
     };
+    private readonly Button readTcpTraffic = new() { Content = "Измерить TCP-трафик по PID", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
+    private readonly TextBlock tcpTrafficReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Только уже включённые счётчики Windows. UDP и короткие соединения не учитываются." };
+    private CancellationTokenSource? tcpRead;
     private readonly TextBlock socketsReport = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button monitorButton = new() { Content = "Начать мониторинг", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
     private readonly TextBlock monitorReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Выбери адаптер. Монитор читает счётчики без передачи пакетов." };
@@ -78,10 +81,13 @@ public partial class MainWindow
             panel.Children.Add(readSockets);
             panel.Children.Add(socketsReport);
             readSockets.Click += ReadSocketsClick;
+            panel.Children.Add(readTcpTraffic);
+            panel.Children.Add(tcpTrafficReport);
+            readTcpTraffic.Click += ReadTcpTrafficClick;
         }
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdateNetworkControls();
         StateChanged += (_, _) => UpdateNetworkControls();
-        Closed += (_, _) => { bitsRead?.Cancel(); monitoring?.Cancel(); networkMeasurement?.Cancel(); };
+        Closed += (_, _) => { tcpRead?.Cancel(); bitsRead?.Cancel(); monitoring?.Cancel(); networkMeasurement?.Cancel(); };
         UpdateNetworkControls();
     }
 
@@ -90,7 +96,8 @@ public partial class MainWindow
         if (NetworkMeasure is null) return;
         bool allow = canMeasureNetwork;
         bitsButton.IsEnabled=allow && bitsRead==null;
-        if (!allow){monitoring?.Cancel();bitsRead?.Cancel();}
+        readTcpTraffic.IsEnabled = allow && tcpRead is null;
+        if (!allow){monitoring?.Cancel();bitsRead?.Cancel();tcpRead?.Cancel();tcpTrafficReport.Text = ""; }
         monitorButton.Content = monitoring is null ? "Начать мониторинг" : "Остановить мониторинг";
         monitorButton.IsEnabled = allow && (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id is not null;
         readSockets.IsEnabled = allow && !readingSockets;
@@ -170,6 +177,16 @@ public partial class MainWindow
     // Called only by the hosted isolated WPF smoke. No network request, no personal profile.
     internal async Task VerifyNetworkMonitorV9Async(string directory)
     {
+        if (ProcessLoad.FormatGpu(null,75,100,null) is not { Usage:null,Vram:75 } ||
+            ProcessLoad.FormatGpu(0,101,100,60) is not { Usage:0,Vram:null } ||
+            ProcessLoad.FormatGpu(101,ulong.MaxValue,ulong.MaxValue,uint.MaxValue) is not { Usage:null,Vram:null })
+            throw new InvalidOperationException("GPU component availability cross-contaminated a different measurement.");
+        var empty = new ProcessLoad.Frame(1,default,null,new("GPU —",null,null),"—",new(),new(new(),0,2));
+        if (!ProcessLoad.Describe(empty,empty,TimeSpan.FromSeconds(2)).Contains("нет сопоставимых пар"))
+            throw new InvalidOperationException("Empty process/TCP view presented a measured rate.");
+        var noTcp = empty with { Rows = new() { [(123,456)] = new("fixture",TimeSpan.Zero,1024,null) } };
+        if (!ProcessLoad.Describe(noTcp,noTcp,TimeSpan.FromSeconds(2)).Contains("нет сопоставимых пар"))
+            throw new InvalidOperationException("Disabled EStats presented a measured rate.");
         DiagnosticsNav.IsChecked=true;
         monitorReport.BringIntoView(); UpdateLayout();
         if (!canMeasureNetwork || monitorButton.IsEnabled || monitoring!=null)
@@ -226,6 +243,33 @@ public partial class MainWindow
         }
         catch(OperationCanceledException) when(session.IsCancellationRequested){bitsReport.Text="Проверка отменена.";}
         finally{bitsRead=null;UpdateNetworkControls();}
+    }
+
+    private async void ReadTcpTrafficClick(object sender, RoutedEventArgs e)
+    {
+        if (!canMeasureNetwork || tcpRead is not null) return;
+        using var session = new CancellationTokenSource();
+        tcpRead = session;
+        UpdateNetworkControls();
+        tcpTrafficReport.Text = "Сопоставляем счётчики TCP в двух замерах…";
+        try
+        {
+            var token = session.Token;
+            var a = await Task.Run(() => TcpObservedTraffic.Capture(token), token);
+            await Task.Delay(TimeSpan.FromSeconds(2), token);
+            var b = await Task.Run(() => TcpObservedTraffic.Capture(token), token);
+            token.ThrowIfCancellationRequested();
+            var rates = TcpObservedTraffic.Compare(a,b,TimeProvider.System);
+            tcpTrafficReport.Text = rates.Count == 0
+                ? "Нет сопоставимых счётчиков. Это не означает, что трафика нет."
+                : string.Join("\n", rates.Values.OrderByDescending(x => x.SentPerSecond + x.ReceivedPerSecond).ThenBy(x => x.Pid).Take(12)
+                    .Select(x => $"PID {x.Pid}: ↓ {x.ReceivedPerSecond/1024:F1}  ↑ {x.SentPerSecond/1024:F1} КиБ/с · соединений: {x.Connections}"));
+            tcpTrafficReport.Text += $"\nTCP IPv4/IPv6: видимых установленных соединений в последнем снимке {b.VisibleEstablished}; " +
+                $"пар счётчиков {rates.Values.Sum(x => x.Connections)}. Семейств без полной таблицы: {b.UnavailableFamilies}/2. " +
+                "Показаны только наблюдавшиеся соединения, включая повторные передачи, без UDP. Это не весь трафик приложения.";
+        }
+        catch (OperationCanceledException) when (session.IsCancellationRequested) { }
+        finally { tcpRead = null; UpdateNetworkControls(); }
     }
 
     private async void ReadSocketsClick(object sender, RoutedEventArgs e)

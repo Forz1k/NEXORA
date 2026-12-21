@@ -11,7 +11,9 @@ public partial class MainWindow
 {
     private static readonly int[] QualitySizes = [720, 1080, 1440, 2160];
     private static readonly int[] QualityRates = [15, 24, 30, 60];
-    private bool desktopSessionLocked;
+    private readonly DesktopActivityHolds desktopActivity = new();
+    private bool desktopSessionLocked => desktopActivity.Held;
+    private bool desktopNotificationsActive;
 
     private WallpaperPlaybackLimits SelectedWallpaperLimits(StudioItem? item, string display)
     {
@@ -62,19 +64,46 @@ public partial class MainWindow
     private void RegisterWallpaperSessionNotifications()
     {
         if (!desktopAllowed) return;
-        try { SystemEvents.SessionSwitch += SystemWallpaperSessionChanged; }
+        try
+        {
+            SystemEvents.SessionSwitch += SystemWallpaperSessionChanged;
+            try { SystemEvents.PowerModeChanged += SystemDesktopPowerChanged; }
+            catch { SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged; throw; }
+            desktopNotificationsActive = true;
+        }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException)
         {
-            desktopAllowed = false;
+            desktopAllowed = desktopWidgetsReady = false;
+            DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = false;
             UpdateMediaControls();
             log.Write("live_wallpaper_session_notifications_unavailable");
         }
     }
 
+    private void RemoveDesktopNotifications()
+    {
+        if (!desktopNotificationsActive) return;
+        desktopNotificationsActive = false;
+        SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
+        SystemEvents.PowerModeChanged -= SystemDesktopPowerChanged;
+    }
+
+    private void SystemDesktopPowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume) || Dispatcher.HasShutdownStarted) return;
+        _ = Dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (desktopNotificationsActive) SetDesktopSuspended(e.Mode == PowerModes.Suspend);
+        }));
+    }
+
     private void SystemWallpaperSessionChanged(object sender, SessionSwitchEventArgs e)
     {
         if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) || Dispatcher.HasShutdownStarted) return;
-        _ = Dispatcher.BeginInvoke((Action)(() => SetWallpaperSessionLocked(e.Reason == SessionSwitchReason.SessionLock)));
+        _ = Dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (desktopNotificationsActive) SetWallpaperSessionLocked(e.Reason == SessionSwitchReason.SessionLock);
+        }));
     }
 
     private void VerifyWallpaperQualitySmoke()
@@ -124,7 +153,7 @@ public partial class MainWindow
         finally
         {
             EndAllBackgrounds();
-            desktopSessionLocked = false;
+            desktopActivity.SetLocked(false);
             choices = previousChoices;
             MediaGrid.ItemsSource = previousItems;
             GalleryScreen.Items.Remove(ecoScreen);
@@ -136,7 +165,28 @@ public partial class MainWindow
 
     private void SetWallpaperSessionLocked(bool locked)
     {
-        desktopSessionLocked = locked;
+        if (desktopActivity.SetLocked(locked)) ApplyDesktopActivityHold();
+    }
+
+    private void SetDesktopSuspended(bool suspended)
+    {
+        if (desktopActivity.SetSuspended(suspended)) ApplyDesktopActivityHold();
+    }
+
+    private void ApplyDesktopActivityHold()
+    {
+        var locked = desktopSessionLocked;
+        if (locked)
+        {
+            recoveryTimer.Stop();
+            var host = desktopWidgets;
+            desktopWidgets = null;
+            host?.Dispose(); // Stops the dispatcher timer and releases network demand.
+        }
+        else
+        {
+            ScheduleRecovery(); // Only a previously applied, still-current layout; never while gaming.
+        }
         foreach (var (display, session) in wallpaperSessions.Snapshot())
             SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
         if (locked)

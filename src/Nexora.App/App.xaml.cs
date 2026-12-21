@@ -38,6 +38,11 @@ public partial class App : Application
             _ = RunNamedRuntimeQa(() => NamedRuntimePilot.QaV14HeadlessPhase(e.Args));
             return;
         }
+        if (e.Args is ["--qa-native-v16-active-runtime"])
+        {
+            _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV16ActiveRuntime);
+            return;
+        }
         if (e.Args is ["--qa-native-v15-session-tray"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV15SessionTray);

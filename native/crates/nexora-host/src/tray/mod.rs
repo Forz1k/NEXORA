@@ -19,7 +19,7 @@ const CLOSE: u32 = 16;
 const OPEN_STUDIO: u32 = 1;
 const EXIT_RUNTIME: u32 = 2;
 const RESTORE_TIMER: usize = 0x4e53;
-const READD_RETRIES_MS: [u32; 3] = [250, 750, 2000];
+use crate::tray_retry::{ShellStep, shell_step};
 
 #[repr(C)]
 struct Class {
@@ -145,6 +145,7 @@ impl Drop for Signal {
 struct Context {
     signals: Arc<Signals>,
     package: package::StudioPackage,
+    startup: RefCell<Option<mpsc::SyncSender<usize>>>,
     child: RefCell<Option<Child>>,
     last_open: Cell<Option<Instant>>,
     explorer: u32,
@@ -179,12 +180,27 @@ impl Context {
         }
         let ready = icon(window, 1) || icon(window, 0);
         self.signals.icon_ready.store(ready, Ordering::Release);
-        if !ready {
-            let attempt = self.restore_attempt.get();
-            if let Some(&delay) = READD_RETRIES_MS.get(attempt) {
+        let attempt = self.restore_attempt.get();
+        let startup_failed = match shell_step(ready, attempt) {
+            ShellStep::Registered => self
+                .startup
+                .borrow_mut()
+                .take()
+                .is_some_and(|sender| sender.try_send(window.addr()).is_err()),
+            ShellStep::Retry(delay) => {
                 self.restore_attempt.set(attempt + 1);
-                // SAFETY: fixed finite UI retry; handlers kill it before acting, and it has no callback.
-                unsafe { SetTimer(window, RESTORE_TIMER, delay, null_mut()) };
+                // SAFETY: fixed finite UI retry; handlers kill it before acting; no callback.
+                unsafe { SetTimer(window, RESTORE_TIMER, delay, null_mut()) == 0 }
+            }
+            ShellStep::Unavailable => true,
+        };
+        if startup_failed {
+            // Drop an uncompleted one-shot handshake before closing a failed startup.
+            // A previously running tray instead stays event-driven until the next shell broadcast.
+            let unacknowledged = self.startup.borrow_mut().take().is_some();
+            if unacknowledged || ready {
+                // SAFETY: ask only our own hidden window to process a normal close.
+                unsafe { PostMessageW(window, CLOSE, 0, 0) };
             }
         }
     }
@@ -500,6 +516,7 @@ fn run(
     let state = Box::new(Context {
         signals,
         package,
+        startup: RefCell::new(Some(ready)),
         child: RefCell::new(None),
         last_open: Cell::new(None),
         explorer,
@@ -510,17 +527,9 @@ fn run(
     });
     // SAFETY: keep this Box at stable address until HWND is fully destroyed.
     unsafe { SetWindowLongPtrW(window, -21, (&*state as *const Context).addr() as isize) };
-    let registered = icon(window, 0);
-    state
-        .signals
-        .icon_ready
-        .store(registered, Ordering::Release);
-    if !registered || ready.send(window.addr()).is_err() {
-        icon(window, 2);
-        // SAFETY: this is the owned window and state is still live.
-        unsafe { DestroyWindow(window) };
-        return;
-    }
+    // Explorer may be rebuilding when the user explicitly starts the Runtime. Use
+    // the same bounded message-driven restore path before acknowledging readiness.
+    state.restore(window);
     let mut message = Msg {
         window: null_mut(),
         msg: 0,

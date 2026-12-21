@@ -1,0 +1,13 @@
+# V16 — active Runtime, not another idle soak
+
+Studio still defaults to the stable managed backend. When the user selects the native provider, the CPU/RAM projections share one on-demand request; Gaming Boost slows eligible reads from 1.5 s to 3 s. A profile change schedules nothing. Both modes retain the same 4 s freshness limit and 8 s retry on missing data. Dropping all demand stops reads. Closing Studio now disables its source only after the native icon and the current operation state allow it to exit; a failed check leaves the existing provider intact.
+
+The optional native tray uses finite, event-driven registration retries (250/750/2000 ms) if Explorer is briefly unavailable during startup, as well as on shell recreation. The startup handshake is acknowledged only after shell registration. Failure to acquire a timer or exhaustion before first registration aborts that attempt. No autostart, new pipe verbs, elevation, polling timer in normal idle state or switch to a new renderer.
+
+## Independent staged test
+
+Start the exact staged apphost with `--qa-native-v16-active-runtime`. The WPF executable starts its own uniquely named, hash-pinned headless Rust Host (never the installed tray). It verifies each connection's server generation and measures both OS process objects while idle and during normal, gaming cadence and return-to-normal phases. Both the real Studio/desktop CPU observation and RAM projection consume the broker. The request-based subscriptions use the existing bounded protocol. Out-of-date or missing values fail the run rather than becoming zero. It checks that actual readings slow in gaming cadence and resume normally, disconnects, and verifies that the exact original Host exits.
+
+`setup/Test-NexoraNativePilot.ps1` runs the fixture on the Windows build and writes `native-runtime-v16-active.json`, stderr and a source/tree/hash-bound independent verdict under its log directory. `setup/native-pilot-bench/Read-NexoraRuntimeV16Active.ps1` checks the externally observed Studio PID, monotonic chronology/counters, coverage, logical order, progression and shutdown. An incomplete transcript, nonzero exit or timeout cannot pass.
+
+This is a fixed short test of an active headless Host with a real WPF client process; it does not display windows or modify any Windows settings. Idle/active counters are raw observations of each specific PID; they do not prove battery savings, game FPS, leak freedom, or shell/render stability. Hardware GPU, visible tray menu clicks, Explorer restart, sleep/resume, live wallpaper/widgets on desktop and a real game require separate physical evidence and consent.

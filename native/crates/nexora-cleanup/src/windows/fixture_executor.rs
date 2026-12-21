@@ -5,6 +5,7 @@ use super::{
     GetDriveTypeW, Handle, MAX_DOS_UNITS, NORMAL, OPEN_REPARSE_POINT, REPARSE_OR_OFFLINE,
     RawHandle, ScanError, canonical_dos, cursor::single_stream, extended,
 };
+use crate::fixture_plan::{self, Approved, OwnedScope, Report};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -81,27 +82,6 @@ struct Seal {
     identity: Identity,
     modified: [u32; 2],
     bytes: Vec<u8>,
-}
-
-struct Approved {
-    scope: Identity,
-    rows: [(Slot, Option<Seal>); 2],
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Decision {
-    NotSelected,
-    CancelledBeforeMutation,
-    Changed,
-    Blocked,
-    DispositionUnconfirmed,
-    Removed,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Report {
-    decisions: [Decision; 2],
-    logical_bytes_removed: usize,
 }
 
 struct Generated {
@@ -363,82 +343,23 @@ impl Fixture {
         )
     }
 
-    fn approve(&self, slots: &[Slot]) -> io::Result<Approved> {
-        self.verify_root()?;
-        if slots.is_empty()
-            || slots.len() > 2
-            || slots.contains(&Slot::Preserved)
-            || (slots.len() == 2 && slots[0] == slots[1])
-        {
+    fn approve(&self, slots: &[Slot]) -> io::Result<Approved<Identity, Seal>> {
+        if slots.len() > 2 {
             return Err(unsafe_fixture());
         }
-        let mut entries = [(Slot::First, None), (Slot::Second, None)];
-        for slot in slots {
-            let s = self.take_snapshot(*slot)?;
-            if s.bytes != slot.initial() {
-                return Err(unsafe_fixture());
-            }
-            entries[*slot as usize].1 = Some(s);
+        let mut indices = [0; 2];
+        for (out, slot) in indices.iter_mut().zip(slots) {
+            *out = *slot as usize;
         }
-        Ok(Approved {
-            scope: self.identity,
-            rows: entries,
-        })
+        fixture_plan::approve(self, &indices[..slots.len()])
     }
 
-    fn apply(&mut self, plan: Approved, cancelled: &AtomicBool) -> io::Result<Report> {
-        self.verify_root()?;
-        if plan.scope != self.identity {
-            return Err(unsafe_fixture());
-        }
-        let mut result = Report {
-            decisions: [Decision::NotSelected; 2],
-            logical_bytes_removed: 0,
-        };
-        for (index, (slot, approval)) in plan.rows.into_iter().enumerate() {
-            let Some(approval) = approval else {
-                continue;
-            };
-            if cancelled.load(Ordering::Acquire) {
-                result.decisions[index] = Decision::CancelledBeforeMutation;
-                continue;
-            }
-            self.verify_root()?;
-            let observed = match self.take_snapshot(slot) {
-                Ok(snapshot) => snapshot,
-                Err(_) => {
-                    result.decisions[index] = Decision::Blocked;
-                    continue;
-                }
-            };
-            if observed != approval {
-                result.decisions[index] = Decision::Changed;
-                continue;
-            }
-            let generated = self.files[slot as usize]
-                .as_mut()
-                .ok_or_else(unsafe_fixture)?;
-            if cancelled.load(Ordering::Acquire) {
-                result.decisions[index] = Decision::CancelledBeforeMutation;
-                continue;
-            }
-            if dispose_owned(generated.handle()?).is_err() {
-                result.decisions[index] = Decision::Blocked;
-                continue;
-            }
-            // Only close the exact file generation marked above. Do not retry
-            // via pathname or equate setting disposition with a verified removal.
-            drop(generated.handle.take());
-            if fs::symlink_metadata(self.root.join(slot.leaf()))
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-            {
-                result.decisions[index] = Decision::Removed;
-                result.logical_bytes_removed += approval.bytes.len();
-            } else {
-                result.decisions[index] = Decision::DispositionUnconfirmed;
-            }
-        }
-        Ok(result)
+    fn apply(
+        &mut self,
+        plan: Approved<Identity, Seal>,
+        cancelled: &AtomicBool,
+    ) -> io::Result<Report> {
+        fixture_plan::apply(self, plan, || cancelled.load(Ordering::Acquire))
     }
 
     fn rewrite_owned(&self, slot: Slot, bytes: &[u8]) -> io::Result<()> {
@@ -449,6 +370,40 @@ impl Fixture {
         file.seek(SeekFrom::Start(0))?;
         file.write_all(bytes)?;
         file.sync_all()
+    }
+}
+
+impl OwnedScope for Fixture {
+    type Generation = Identity;
+    type Seal = Seal;
+
+    fn verified_generation(&self) -> io::Result<Identity> {
+        self.verify_root()?;
+        Ok(self.identity)
+    }
+
+    fn observe(&self, slot: usize) -> io::Result<Seal> {
+        self.take_snapshot(*KNOWN.get(slot).ok_or_else(unsafe_fixture)?)
+    }
+
+    fn approved_size(&self, slot: usize, seal: &Seal) -> Option<usize> {
+        KNOWN
+            .get(slot)
+            .filter(|s| **s != Slot::Preserved && s.initial() == seal.bytes)
+            .map(|_| seal.bytes.len())
+    }
+
+    fn remove_held(&mut self, slot: usize) -> io::Result<bool> {
+        let leaf = *KNOWN
+            .get(slot)
+            .filter(|s| **s != Slot::Preserved)
+            .ok_or_else(unsafe_fixture)?;
+        let generated = self.files[slot].as_mut().ok_or_else(unsafe_fixture)?;
+        dispose_owned(generated.handle()?)?;
+        // Never reopen the leaf for deletion. Count only confirmed disappearance.
+        drop(generated.handle.take());
+        Ok(fs::symlink_metadata(self.root.join(leaf.leaf()))
+            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
     }
 }
 
@@ -466,6 +421,7 @@ impl Drop for Fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture_plan::Decision;
 
     #[test]
     fn only_approved_owned_entry_removed_and_others_byte_exact() {
@@ -541,5 +497,54 @@ mod tests {
         info.attributes = NORMAL;
         info.size_low = MAX_PAYLOAD as u32 + 1;
         assert!(!allowed_file(&info));
+    }
+}
+
+#[cfg(test)]
+mod v16_tests {
+    use super::*;
+    use crate::fixture_plan::Decision;
+
+    #[test]
+    fn exclusive_fixture_guards_retain_paths_during_ordinary_rename_attempts() {
+        let mut f = Fixture::create().unwrap();
+        let approved = f.approve(&[Slot::First]).unwrap();
+        let leaf = f.root.join(Slot::First.leaf());
+        // These are normal operations only against the test's own disposable
+        // directory and file. No substitute handles are supplied to the adapter.
+        assert!(fs::rename(&leaf, f.root.join("unused-test-name.synthetic")).is_err());
+        assert!(fs::rename(&f.root, f.root.with_extension("unused-test-name")).is_err());
+        assert_eq!(
+            f.take_snapshot(Slot::First).unwrap().bytes,
+            Slot::First.initial()
+        );
+        let r = f.apply(approved, &AtomicBool::new(true)).unwrap();
+        assert_eq!(r.decisions[0], Decision::CancelledBeforeMutation);
+        assert_eq!(r.logical_bytes_removed, 0);
+    }
+
+    #[test]
+    fn competing_approvals_do_not_count_the_same_file_twice() {
+        let mut f = Fixture::create().unwrap();
+        let a = f.approve(&[Slot::First]).unwrap();
+        let b = f.approve(&[Slot::First]).unwrap();
+        let r = f.apply(a, &AtomicBool::new(false)).unwrap();
+        assert_eq!(r.decisions[0], Decision::Removed);
+        let r = f.apply(b, &AtomicBool::new(false)).unwrap();
+        assert_eq!(r.decisions[0], Decision::Blocked);
+        assert_eq!(r.logical_bytes_removed, 0);
+    }
+
+    #[test]
+    fn size_growth_is_excluded_without_blocking_a_separate_owned_item() {
+        let mut f = Fixture::create().unwrap();
+        let a = f.approve(&[Slot::First, Slot::Second]).unwrap();
+        let mut changed = Slot::First.initial().to_vec();
+        changed.extend_from_slice(b" +");
+        f.rewrite_owned(Slot::First, &changed).unwrap();
+        let r = f.apply(a, &AtomicBool::new(false)).unwrap();
+        assert_eq!(r.decisions, [Decision::Changed, Decision::Removed]);
+        assert_eq!(r.logical_bytes_removed, Slot::Second.initial().len());
+        assert_eq!(f.take_snapshot(Slot::First).unwrap().bytes, changed);
     }
 }

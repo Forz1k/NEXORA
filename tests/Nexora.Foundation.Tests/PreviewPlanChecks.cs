@@ -13,6 +13,28 @@ internal static class PreviewPlanChecks
             if (!condition) throw new InvalidDataException("A normalized preview plan hid a missing, changed, or ambiguous item.");
         }
 
+        // Force more than one spill/merge tier; compare opposite orders without retaining
+        // all rows in the product comparator. Size, identity and exclusion mismatches fail.
+        const int n=10000;
+        PreviewPlanFact At(int i) => new($"preview-{i:x32}-{i:x64}.mp4",19,(ulong)i+1,812,64);
+        foreach (int caseId in new[]{0,1,2,3,4,5})
+        {
+            using var index=new PagedPlanParity(CareRegistry.Kind.Video,CancellationToken.None);
+            const int page=64;
+            for(int offset=0;offset<n;offset+=page)
+            {
+                var left=Enumerable.Range(offset,Math.Min(page,n-offset)).Select(At).ToArray();
+                var right=Enumerable.Range(offset,Math.Min(page,n-offset)).Select(i=>At(n-i-1)).ToArray();
+                if(offset==0 && caseId==2)right[0]=right[0] with { LogicalBytes=65 };
+                if(offset==0 && caseId==3)right[0]=right[0] with { FileId=right[1].FileId };
+                index.Add(false,left);index.Add(true,right);
+            }
+            var m=new PreviewScanReport(PreviewScanState.Complete,n,n,0,0);
+            var r=caseId switch { 1=>m with {Visited=n+1,Excluded=1},4=>m with {State=PreviewScanState.Partial},
+                5=>m with {State=PreviewScanState.Cancelled}, _=>m };
+            var expected=caseId switch { 0=>PreviewPlanState.Match, 1 or 2=>PreviewPlanState.Different, _=>PreviewPlanState.Incomplete };
+            Expect(index.Finish(m,r).State==expected);
+        }
         Expect(PreviewPlanComparison.Compare(Full(first, second), Full(second, first)).State == PreviewPlanState.Match);
         Expect(PreviewPlanComparison.Compare(Full(first), Full(second)) is
             { State: PreviewPlanState.Different, OnlyManaged: 1, OnlyNative: 1 });

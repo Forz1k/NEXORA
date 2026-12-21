@@ -694,7 +694,6 @@ public partial class MainWindow
         {
             if (gaming || cacheCareBusy || diskScan is not null || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
             connect.IsEnabled = stop.IsEnabled = tray.IsEnabled = trayStop.IsEnabled = closeStudio.IsEnabled = false;
-            NamedRuntimePilot.SetSystemReadings(null);
             try
             {
                 bool ready = await Task.Run(() => NamedRuntimePilot.IsPersistentTrayReady(lifetime.Token));
@@ -706,7 +705,10 @@ public partial class MainWindow
                     return;
                 }
                 if (ready && System.Windows.Application.Current is App app)
+                {
+                    NamedRuntimePilot.SetSystemReadings(null);
                     app.ExitStudioKeepingNativeRuntime();
+                }
                 else note.Text = "Не удалось подтвердить отдельный Runtime со значком. Studio не закрыта.";
             }
             catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex))
