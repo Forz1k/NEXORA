@@ -96,7 +96,8 @@ def telemetry():
 def record(path, args, target, own, timeout, load):
     samples = []
     started = time.monotonic()
-    report = dict(args=args, samples=samples, timeout=timeout)
+    # Do not publish absolute tool/output paths (which may contain the Windows account name).
+    report = dict(schema="nexora.presentmon.sensor.v17", collect="v1_metrics/no_track_input", samples=samples, timeout=timeout)
     tool = None
     try:
         with path.with_suffix(".log").open("xb") as log:
@@ -124,7 +125,7 @@ def record(path, args, target, own, timeout, load):
             if tool.returncode or not path.exists():
                 raise RuntimeError(f"PresentMon failed ({tool.returncode})")
     except BaseException as error:
-        report["error"] = str(error)
+        report["error_type"] = type(error).__name__
         raise
     finally:
         if tool is not None:
