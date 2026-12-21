@@ -22,7 +22,11 @@ internal static partial class NamedRuntimePilot
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(55));
             await host.WaitForExitAsync(timeout.Token);
-            if (host.ExitCode != 0) return 1;
+            if (host.ExitCode != 0)
+            {
+                Console.Error.WriteLine(FormattableString.Invariant($"NEXORA local-tray owned exit: {host.ExitCode}"));
+                return 1;
+            }
             var observerProof = await QaV19OwnedGameObservation(verified);
             var crashProof = await QaV20OwnedDesktopHostCrash(verified);
             Console.WriteLine("NEXORA V18 proof: native owned launcher reopened the exact local CLR without inherited overrides.");

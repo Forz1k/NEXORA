@@ -270,67 +270,87 @@ impl Drop for Owned {
     }
 }
 
+// Keep failures private, bounded and attributable in the hosted receipt. No caller
+// paths or environment in these status codes; the actual gate remains fail-closed.
+fn qa_step<T>(step: u8, value: io::Result<T>) -> Result<T, u8> {
+    value.map_err(|error| {
+        step + match error.kind() {
+            io::ErrorKind::PermissionDenied => 1,
+            io::ErrorKind::TimedOut => 2,
+            io::ErrorKind::BrokenPipe | io::ErrorKind::UnexpectedEof => 3,
+            io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => 4,
+            _ => 5,
+        }
+    })
+}
+
 /// Actual owned app-local child, same frame codec/job/ack paths. It never uses the
 /// desktop, owner profile, telemetry, external processes or an open listener.
-pub(super) fn qa(package: &StudioPackage) -> io::Result<()> {
-    for count in [64, 128, 1000] {
-        let mut peer = Peer::new(package, false, true, || {})?;
+pub(super) fn qa(package: &StudioPackage) -> Result<(), u8> {
+    for (count, tier) in [(64, 10), (128, 40), (1000, 70)] {
+        let mut peer = qa_step(tier, Peer::new(package, false, true, || {}))?;
         let delay = Duration::from_secs(2);
-        peer.exchange(wire::START, 0, START_MAX)?;
+        qa_step(tier + 6, peer.exchange(wire::START, 0, START_MAX))?;
         for n in 0..count {
             let flags = if n % 2 == 0 {
                 wire::MANUAL_ON
             } else {
                 wire::MANUAL_OFF
             };
-            peer.exchange(wire::APPLY, flags, delay)?;
+            qa_step(tier + 12, peer.exchange(wire::APPLY, flags, delay))?;
             if n == 0 {
                 // Transport retries the one same completed request once. Child demands
                 // strict alternating hold/release, so a second application would fail.
                 let id = peer.wire.next - 1;
-                peer.wire.output.write_all(&wire::frame(
-                    wire::APPLY,
-                    flags,
-                    id,
-                    peer.wire.generation,
-                ))?;
+                qa_step(
+                    tier + 18,
+                    peer.wire.output.write_all(&wire::frame(
+                        wire::APPLY,
+                        flags,
+                        id,
+                        peer.wire.generation,
+                    )),
+                )?;
                 let expected =
                     wire::frame(wire::ACK | wire::APPLY, flags, id, peer.wire.generation);
                 if peer.wire.reply.recv_timeout(delay).ok() != Some(expected) {
-                    return Err(io::ErrorKind::InvalidData.into());
+                    return Err(tier + 24);
                 }
             }
         }
-        peer.exchange(wire::STOP, 0, delay)?;
+        // Separate STOP acknowledgement from the outcome of actual process exit.
+        if peer.exchange(wire::STOP, 0, delay).is_err() {
+            return Err(tier + 25);
+        }
         if !peer.complete() {
-            return Err(io::Error::other("owned STOP was not clean"));
+            return Err(tier + 26);
         }
     }
-    // A replacement is a different process generation. EOF restoration should be
-    // normal even after a hold and without sending STOP.
-    let mut eof = Peer::new(package, false, true, || {})?;
-    eof.exchange(wire::START, 0, START_MAX)?;
-    eof.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX)?;
+    let mut eof = qa_step(100, Peer::new(package, false, true, || {}))?;
+    qa_step(106, eof.exchange(wire::START, 0, START_MAX))?;
+    qa_step(112, eof.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX))?;
     if !eof.complete() {
-        return Err(io::Error::other("owned EOF was not clean"));
+        return Err(118);
     }
-    let mut malformed = Peer::new(package, false, true, || {})?;
-    malformed.exchange(wire::START, 0, START_MAX)?;
+    let mut malformed = qa_step(120, Peer::new(package, false, true, || {}))?;
+    qa_step(126, malformed.exchange(wire::START, 0, START_MAX))?;
     if malformed.exchange(wire::APPLY, 0, ACK_MAX).is_ok() {
-        return Err(io::ErrorKind::InvalidData.into()); // no empty command
+        return Err(132);
     }
     if malformed.complete() {
-        return Err(io::ErrorKind::InvalidData.into());
+        return Err(133);
     }
-    let mut dead = Peer::new(package, false, true, || {})?;
-    dead.exchange(wire::START, 0, START_MAX)?;
-    dead.child.kill()?;
-    if dead.child.wait()?.success() || dead.exchange(wire::STOP, 0, STOP_MAX).is_ok() {
-        return Err(io::ErrorKind::InvalidData.into());
+    let mut dead = qa_step(140, Peer::new(package, false, true, || {}))?;
+    qa_step(146, dead.exchange(wire::START, 0, START_MAX))?;
+    qa_step(152, dead.child.kill())?;
+    if qa_step(158, dead.child.wait())?.success() || dead.exchange(wire::STOP, 0, STOP_MAX).is_ok()
+    {
+        return Err(164);
     }
-    let mut owned = Peer::new(package, false, true, || {})?;
-    owned.exchange(wire::START, 0, START_MAX)?;
-    owned.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX)?;
+
+    let mut owned = qa_step(170, Peer::new(package, false, true, || {}))?;
+    qa_step(176, owned.exchange(wire::START, 0, START_MAX))?;
+    qa_step(182, owned.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX))?;
     // The parent's kernel lifetime guard is revoked, equivalent to closing the
     // last job reference. No arbitrary process is stopped and no remote teardown.
     let Peer {
@@ -338,12 +358,17 @@ pub(super) fn qa(package: &StudioPackage) -> io::Result<()> {
         wire: _held,
         job,
     } = owned;
+    if qa_step(188, child.try_wait())?.is_some() {
+        return Err(194);
+    }
     drop(job);
-    // SAFETY: wait boundedly on this same owned fixture process.
+    // SAFETY: wait boundedly on this same owned fixture process that was alive
+    // immediately before closing its job. Exit code on last-handle close is not
+    // a documented property of the Windows Job Objects contract.
     if unsafe { WaitForSingleObject(child.as_raw_handle(), 3000) } != 0
-        || child.try_wait()?.is_none_or(|status| status.success())
+        || qa_step(195, child.try_wait())?.is_none()
     {
-        return Err(io::Error::other("revoked owned job left a live child"));
+        return Err(201);
     }
     Ok(())
 }

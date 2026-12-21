@@ -27,7 +27,16 @@ internal static partial class NamedRuntimePilot
         };
         start.WorkingDirectory=Path.GetDirectoryName(exact.PathName)!;
         start.ArgumentList.Add("--care-scan-v20");
-        if(hostedFixture is not null)start.ArgumentList.Add("--hosted-fixture="+hostedFixture);
+        if(hostedFixture is not null)
+        {
+            // Hosted fixtures are created under .NET's expanded temp path. Prevent a
+            // Windows runner's short 8.3 TMP/TEMP spelling from reaching the NTFS
+            // cursor, whose pinned final-path checks correctly reject aliases.
+            string fixtureTemp=Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            start.Environment["TMP"]=fixtureTemp;
+            start.Environment["TEMP"]=fixtureTemp;
+            start.ArgumentList.Add("--hosted-fixture="+hostedFixture);
+        }
         using var worker=Process.Start(start)??throw new IOException("Scanner did not start.");
         using var command=worker.StandardInput.BaseStream;
         using var rows=worker.StandardOutput.BaseStream;

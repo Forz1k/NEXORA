@@ -683,36 +683,30 @@ fn run(
 
 // One-shot QA uses the identical pinned launch path, not Explorer/menu events or IPC.
 pub(crate) fn qa_reopen(pid: u32, identity: &str) -> u8 {
-    fn run(pid: u32, identity: &str) -> io::Result<bool> {
-        let package = package::StudioPackage::from_parent(pid, identity)?;
-        let mut child = package.qa_reopen()?;
+    fn run(pid: u32, identity: &str) -> Result<(), u8> {
+        let package = package::StudioPackage::from_parent(pid, identity).map_err(|_| 2u8)?;
+        let mut child = package.qa_reopen().map_err(|_| 3u8)?;
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
                     if !status.success() {
-                        return Ok(false);
+                        return Err(4);
                     }
-                    desktop::qa(&package)?;
-                    return Ok(true);
+                    return desktop::qa(&package);
                 }
                 Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(20))
                 }
                 _ => {
-                    // Only the child created above, via its retained process handle.
-                    child.kill().ok();
+                    child.kill().ok(); // exact owned original child only
                     child.wait().ok();
-                    return Ok(false);
+                    return Err(5);
                 }
             }
         }
     }
-    if run(pid, identity).unwrap_or(false) {
-        0
-    } else {
-        2
-    }
+    run(pid, identity).err().unwrap_or(0)
 }
 
 pub(crate) fn qa_desktop_crash(pid: u32, identity: &str) -> u8 {
