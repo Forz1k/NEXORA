@@ -5,6 +5,7 @@ import atexit
 import os
 import hashlib
 import csv
+import io
 import json
 import subprocess
 import stat
@@ -13,7 +14,7 @@ import uuid
 from pathlib import Path
 
 import psutil
-from analyze_presentmon import compare, analyze, swap_address
+from analyze_presentmon import compare, analyze, swap_address, bounded_read, MAX_CSV_BYTES
 
 LABELS = {"A": "NEXORA closed", "B": "ordinary profile", "C": "Gaming Boost",
           "D0": "ordinary profile + identical controlled background fixture",
@@ -57,12 +58,22 @@ class Sensors:
         if self.api.nvmlDeviceGetHandleByIndex_v2(0, ct.byref(self.device)):
             raise OSError("GPU unavailable")
 
+    def _value(self, name, dest, get_value, maximum, *indices):
+        # A legacy driver may omit an entry point or return NOT_AVAILABLE for just one field.
+        try:
+            if getattr(self.api, name)(self.device, *indices, ct.byref(dest)) != 0:
+                return None
+        except (AttributeError, OSError):
+            return None
+        value = get_value(dest)
+        return value if 0 <= value <= maximum else None
+
     def read(self):
-        util, mem, temp, clock = (ct.c_uint * 2)(), (ct.c_uint64 * 3)(), ct.c_uint(), ct.c_uint()
-        return [None if self.api.nvmlDeviceGetUtilizationRates(self.device, ct.byref(util)) else util[0],
-                None if self.api.nvmlDeviceGetMemoryInfo(self.device, ct.byref(mem)) else mem[2] // 1048576,
-                None if self.api.nvmlDeviceGetTemperature(self.device, 0, ct.byref(temp)) else temp.value,
-                None if self.api.nvmlDeviceGetClockInfo(self.device, 0, ct.byref(clock)) else clock.value]
+        util = self._value("nvmlDeviceGetUtilizationRates", (ct.c_uint * 2)(), lambda v: v[0], 100)
+        used = self._value("nvmlDeviceGetMemoryInfo", (ct.c_uint64 * 3)(), lambda m: m[2], 2**64 - 2)
+        temp = self._value("nvmlDeviceGetTemperature", ct.c_uint(), lambda v: v.value, 2**32 - 2, 0)
+        clock = self._value("nvmlDeviceGetClockInfo", ct.c_uint(), lambda v: v.value, 2**32 - 2, 0)
+        return [util, used // 1048576 if used is not None else None, temp, clock]
 
 
 try:
@@ -155,8 +166,9 @@ def capture(pid, mode, app, path, seconds, context, load, pins):
     record(path, args, target, own, seconds + 18, load)
     if {(p.pid,p.create_time()) for p in own} != {(p.pid,p.create_time()) for p in own_processes(pins)}:
         raise ValueError("NEXORA process generation changed during capture")
-    raw = path.read_bytes()
-    with path.open(encoding="utf-8-sig", newline="") as stream:
+    raw = bounded_read(path, MAX_CSV_BYTES)
+    # Analyze the same size-limited snapshot used to select the swap chain.
+    with io.StringIO(raw.decode("utf-8-sig"), newline="") as stream:
         chains = {r["SwapChainAddress"] for r in csv.DictReader(stream)
                   if r["ProcessID"] == str(pid) and float(r["TimeInSeconds"]) >= 3}
     if len(chains) != 1:
