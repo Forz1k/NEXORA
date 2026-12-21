@@ -198,6 +198,12 @@ Run 'dotnet' @('publish',$app,'-c','Release','--self-contained','false','-r','wi
     "-p:NexoraNativePilotFile=$dll","-p:NexoraNativePilotSha256=$sum",
     "-p:NexoraRuntimeHostFile=$portableHost","-p:NexoraRuntimeHostSha256=$hostHash","-p:SourceRevisionId=$PackageCommit",'-o',$pilot,'-warnaserror')
 $installedDll = Join-Path $pilot 'native-pilot/nexora_native_ffi.dll'
+# The separate app-local flavor is not substituted into prior results or their portable bundles.
+$portablePreset=Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraV18AppLocalTray.ps1'
+& $portablePreset -Application $app -NativeHost $portableHost -NativeDll $dll -BuildParent $target `
+    -PublishedNotices (Join-Path (Split-Path -Parent $LogDirectory) 'publish/notices') `
+    -LogDirectory $LogDirectory -SourceCommit $PackageCommit -SourceTree (git rev-parse "$PackageCommit^{tree}").Trim()
+
 if ((Get-FileHash -LiteralPath $installedDll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sum) { throw 'The optional managed pilot did not embed the tested Rust DLL.' }
 $exe = Join-Path $pilot 'Nexora.exe'
 $priorScanBench = $env:NEXORA_V15_SCAN_BENCH

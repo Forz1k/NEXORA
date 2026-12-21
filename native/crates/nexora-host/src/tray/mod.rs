@@ -555,6 +555,34 @@ fn run(
     state.signals.stop.set();
 }
 
+// One-shot QA uses the identical pinned launch path, not Explorer/menu events or IPC.
+pub(crate) fn qa_reopen(pid: u32, identity: &str) -> u8 {
+    fn run(pid: u32, identity: &str) -> io::Result<bool> {
+        let package = package::StudioPackage::from_parent(pid, identity)?;
+        let mut child = package.qa_reopen()?;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status.success()),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
+                _ => {
+                    // Only the child created above, via its retained process handle.
+                    child.kill().ok();
+                    child.wait().ok();
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    if run(pid, identity).unwrap_or(false) {
+        0
+    } else {
+        2
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

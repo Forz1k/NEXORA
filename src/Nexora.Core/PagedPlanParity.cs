@@ -8,11 +8,11 @@ namespace Nexora.Core;
 internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken token) : IDisposable
 {
     private sealed record Tagged(bool Native, PreviewPlanFact Fact);
-    private readonly Sort names = new((a,b) => StringComparer.OrdinalIgnoreCase.Compare(a.Fact.Name,b.Fact.Name),token);
+    private readonly Sort names = new((a,b) => StringComparer.OrdinalIgnoreCase.Compare(a.Fact.Name,b.Fact.Name),token, inMemoryOnly: kind == CareRegistry.Kind.FirefoxThumb);
     private readonly Sort ids = new((a,b) => {
         var c=a.Fact.Volume.CompareTo(b.Fact.Volume);
         return c!=0 ? c : a.Fact.FileId.CompareTo(b.Fact.FileId);
-    },token, identityOnly: true);
+    },token, identityOnly: true, inMemoryOnly: kind == CareRegistry.Kind.FirefoxThumb);
     private int invalid, leftRows, rightRows;
 
     internal void Add(bool native,IReadOnlyList<PreviewPlanFact> page)
@@ -21,7 +21,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
         foreach (var fact in page)
         {
             token.ThrowIfCancellationRequested();
-            if ((native ? ++rightRows : ++leftRows) > PreviewScanReport.MaxEntries)
+            if ((native ? ++rightRows : ++leftRows) > (kind == CareRegistry.Kind.FirefoxThumb ? CareRegistry.FirefoxThumbnailEntryLimit : PreviewScanReport.MaxEntries))
                 throw new InvalidDataException("Scanner exceeded its published work budget.");
             if (!PreviewCleanup.IsNormalizedLeaf(kind,fact.Name) || fact.FileId==0 ||
                 fact.Modified<=0 || fact.LogicalBytes is <64 or >Mp4PreviewProbe.MaxBytes)
@@ -46,6 +46,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
             }
             foreach (var row in sort.Ordered())
             {
+                token.ThrowIfCancellationRequested();
                 if (key is null || sort.CompareKey(key,row)!=0) { Emit(); m=null; n=null; key=row; }
                 if (row.Native) { if (n!=null) invalid++; n=row.Fact; }
                 else { if (m!=null) invalid++; m=row.Fact; }
@@ -62,7 +63,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
 
     public void Dispose() { names.Dispose(); ids.Dispose(); }
 
-    private sealed class Sort(Comparison<Tagged> compare, CancellationToken token, bool identityOnly=false) : IDisposable
+    private sealed class Sort(Comparison<Tagged> compare, CancellationToken token, bool identityOnly=false, bool inMemoryOnly=false) : IDisposable
     {
         private const int Chunk=1024;
         private readonly List<Tagged> buffer = new(Chunk);
@@ -73,7 +74,7 @@ internal sealed class PagedPlanParity(CareRegistry.Kind kind, CancellationToken 
         {
             if(finished) throw new InvalidOperationException();
             buffer.Add(row);
-            if(buffer.Count==Chunk) Flush();
+            if(!inMemoryOnly && buffer.Count==Chunk) Flush();
         }
         private void Flush()
         {

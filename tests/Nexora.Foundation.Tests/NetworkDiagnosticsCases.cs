@@ -15,6 +15,8 @@ internal static class NetworkDiagnosticsCases
                 Assert(NetworkBackgroundDownloads.Parse(bad,0).State=="unavailable","unexpected status");
             Assert(NetworkBackgroundDownloads.Parse("OBS 0 0 0 0",1).State=="unavailable","process failure reported as zero");
         }),
+        ("Network V18 TCP session retains partial coverage, missing windows and continuous exact connections", _ => TcpSessionHistoryChecks.Coverage()),
+        ("Network V18 TCP session bounds samples, wide sums and stale counter intervals", _ => TcpSessionHistoryChecks.WideByteCounts()),
         ("Network V17 distinguishes sustained paired TCP receive from bursts, missing data and PID reuse", _ => TcpObservedTrafficChecks.PersistentRx()),
         ("Network V16 joins only comparable TCP counter samples and rejects malformed owner tables", _ => TcpObservedTrafficChecks.LayoutAndCounters()),
         ("Network V16 reduces polling only after distinct idle observations", _ => TcpObservedTrafficChecks.AdaptiveCadence()),

@@ -10,6 +10,8 @@ public sealed record GameProfile(string Name, string Executable, bool Auto = fal
     public bool PauseDetailedSampler { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OwnResourcesOnly { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ForegroundOnly { get; init; }
 
     internal IEnumerable<string> Paths()
     { yield return Executable; if (AlternateExecutable is { } alternative) yield return alternative; }

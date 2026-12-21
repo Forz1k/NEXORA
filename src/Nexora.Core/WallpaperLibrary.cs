@@ -24,6 +24,11 @@ public sealed class WallpaperLibrary(string directory)
             throw new InvalidDataException("A local PNG file is required.");
         RequireLocal(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return ReadPngData(stream);
+    }
+
+    private static WallpaperPng ReadPngData(FileStream stream)
+    {
         if (stream.Length is < 57 or > MaxFileBytes) throw new InvalidDataException("PNG size is outside the limit.");
         var bytes = new byte[(int)stream.Length];
         stream.ReadExactly(bytes);
@@ -161,6 +166,30 @@ public sealed class WallpaperLibrary(string directory)
         if (!Convert.ToHexString(SHA256.HashData(png.Bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The local copy changed on disk.");
         return png;
+    }
+
+    // Keep write/delete sharing denied through the native consumer's read of the
+    // verified managed file. No untrusted source path is passed to the desktop.
+    public FileStream PinVerified(WallpaperEntry entry)
+    {
+        if (!TryName(entry.FileName, out string expected)) throw new InvalidDataException("Unknown wallpaper entry.");
+        string path = Path.Combine(root, entry.FileName);
+        RequireLocal(path);
+        if (OperatingSystem.IsWindows() && new DriveInfo(Path.GetPathRoot(path)!).DriveType != DriveType.Fixed)
+            throw new InvalidDataException("Applied wallpaper must reside on a fixed drive.");
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            var png = ReadPngData(stream);
+            if (!Convert.ToHexString(SHA256.HashData(png.Bytes)).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The local copy changed on disk.");
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
     }
 
     public void Remove(WallpaperEntry entry)

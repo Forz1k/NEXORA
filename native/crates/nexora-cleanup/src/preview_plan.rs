@@ -54,7 +54,7 @@ pub(super) fn preview_leaf(name: &[u16]) -> Option<[u8; PREVIEW_NAME_LEN]> {
     Some(ascii)
 }
 
-/// Read-only, fixed-scope V16 categories. All non-video rows also require structural validation.
+/// Read-only, fixed-scope native scanner categories. All non-video rows also require structural validation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlanRule {
     Video,
@@ -62,6 +62,7 @@ pub enum PlanRule {
     Dump,
     Msbuild,
     Hotspot,
+    FirefoxThumb,
 }
 
 impl PlanRule {
@@ -72,6 +73,7 @@ impl PlanRule {
             Self::Dump => "CrashDumps",
             Self::Hotspot => "Temp",
             Self::Msbuild => "MSBuildTemp",
+            Self::FirefoxThumb => "thumbnails",
         }
     }
     #[cfg(any(windows, test))]
@@ -112,6 +114,7 @@ impl PlanRule {
             Self::Msbuild => {
                 crate::format::report_pid(crate::Format::MsbuildFailure, name).is_some()
             }
+            Self::FirefoxThumb => crate::asset_format::firefox_thumbnail_name(name),
             Self::Video => false,
         };
         valid.then_some(bytes)
@@ -120,7 +123,7 @@ impl PlanRule {
     pub(crate) fn max_bytes(self) -> u64 {
         match self {
             Self::Video => MAX_SIZE,
-            Self::Msi => 2 * 1024 * 1024,
+            Self::Msi | Self::FirefoxThumb => 2 * 1024 * 1024,
             Self::Dump => 32 * 1024 * 1024,
             Self::Hotspot | Self::Msbuild => 4 * 1024 * 1024,
         }
@@ -134,6 +137,11 @@ mod tests {
     fn exact_rule_leaves_are_narrow_and_padded() {
         for (r, good, bad) in [
             (PlanRule::Msi, "MSI001a.log", "MSI001a.log.backup"),
+            (
+                PlanRule::FirefoxThumb,
+                "0123456789abcdef0123456789abcdef.png",
+                "0123456789abcdef0123456789abcdeF.png",
+            ),
             (PlanRule::Hotspot, "hs_err_pid123.log", "hs_err_pid0123.log"),
             (
                 PlanRule::Msbuild,

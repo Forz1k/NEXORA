@@ -99,6 +99,7 @@ pub(crate) struct Cursor {
     pending: Option<directory_record::Record>,
     stats: ScanProgress,
     state: ScanState,
+    thumbnail_bytes_left: u64,
 }
 
 impl Cursor {
@@ -148,6 +149,7 @@ impl Cursor {
                 ..ScanProgress::default()
             },
             state: ScanState::More,
+            thumbnail_bytes_left: 64 * 1024 * 1024,
         })
     }
 
@@ -306,6 +308,12 @@ impl Cursor {
                 || !(64..=r.max_bytes()).contains(&logical_bytes)
             {
                 return EntryOutcome::Excluded;
+            }
+            if r == crate::PlanRule::FirefoxThumb {
+                let Some(left) = self.thumbnail_bytes_left.checked_sub(logical_bytes) else {
+                    return EntryOutcome::Unavailable;
+                };
+                self.thumbnail_bytes_left = left;
             }
             // Consume the verified original exclusive handle, not another path open.
             match crate::asset_format::check_plan_payload(

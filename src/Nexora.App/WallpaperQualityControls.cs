@@ -195,5 +195,6 @@ public partial class MainWindow
             PauseGif();
         }
         UpdateMediaControls();
+        if (WallpaperPage.IsVisible) UpdateWallpaperActionButtons();
     }
 }

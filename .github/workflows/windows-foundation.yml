@@ -57,6 +57,8 @@ jobs:
           if ($errors.Count -gt 0) { $errors | Out-Host; throw 'Windows 10 acceptance script did not parse.' }
 
       - name: Build, test, install, launch and uninstall
+        env:
+          NEXORA_V18_APP_LOCAL_ARTIFACT: ${{ github.event.repository.private && github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository && 'hosted' || '' }}
         run: ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
 
       - name: Identify this verified build artifact
@@ -85,7 +87,7 @@ jobs:
 
   hosted-scanner-large:
     name: Optional extended NTFS plan parity (hosted)
-    if: github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && ((github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10') || (github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.base.ref == 'feature/native-rust-foundation-v10')) && github.event.pull_request.head.repo.full_name == github.repository
     needs: verify
     runs-on: windows-2025
     timeout-minutes: 30

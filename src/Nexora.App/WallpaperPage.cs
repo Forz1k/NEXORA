@@ -21,7 +21,13 @@ public partial class MainWindow
     private bool undoProblem;
     private bool offerManualWallpaperRecovery;
     private bool undoPending;
-    private readonly WallpaperTargetReader wallpaperDesktop = new();
+    // Single explicit COM operation, independently fenced from ExperimentalWallpaper
+    // (batch/experimental paths) and from the Explorer live wallpaper layer.
+    private bool StaticWallpaperContext => StaticWallpaperPolicy.AllowsContext(
+        desktopAllowed && desktopNotificationsActive, safeMode, readOnly, gaming, desktopSessionLocked,
+        System.Windows.Forms.SystemInformation.TerminalServerSession);
+    private WallpaperTargetReader StaticDesktop(WallpaperTarget[] topology) =>
+        new(allowMultiple: true, exactTopology: topology, requireFixedStatic: true);
     private WallpaperUndoStore DesktopUndo => wallpaperUndo ??= new(Path.Combine(store.DirectoryPath, "wallpaper-rollback"));
     private bool ExperimentalWallpaper => !safeMode && Application.Current is App { ExperimentalWallpaper: true };
     private int previewRevision;
@@ -211,6 +217,7 @@ public partial class MainWindow
             previewHeight = result.Height;
             UpdateWallpaperFrame();
             WallpaperDimensions.Text = $"{result.Width} × {result.Height} · PNG";
+            UpdateWallpaperActionButtons();
         }
         catch (Exception ex) when (IsWallpaperError(ex))
         {
@@ -352,11 +359,15 @@ public partial class MainWindow
             undoPending = false;
         }
         ReadBatchState();
-        bool oneDisplay = WallpaperTargetList.Items.Count == 2 && WallpaperTargetList.SelectedItem is WallpaperTarget { Width: > 0 };
-        WallpaperSystemPanel.Visibility = ExperimentalWallpaper || undoPending || undoProblem ? Visibility.Visible : Visibility.Collapsed;
-        WallpaperApply.IsEnabled = ExperimentalWallpaper && oneDisplay && !undoPending && !undoProblem &&
-            !batchPending && !batchBusy && !batchUnavailable && !importInProgress && WallpaperList.SelectedItem is WallpaperEntry;
-        WallpaperRestore.IsEnabled = ExperimentalWallpaper && undoPending && !undoProblem && !batchBusy;
+        bool exactDisplay = WallpaperTargetList.SelectedItem is WallpaperTarget selected &&
+            StaticWallpaperPolicy.AllowsTarget(selected.Id, wallpaperActiveTargets.Select(t => t.Id));
+        bool canEdit = StaticWallpaperContext && !batchBusy && !importInProgress;
+        bool canApply = canEdit && exactDisplay && !undoPending && !undoProblem && !batchPending &&
+            !batchUnavailable && wallpaperSessions.Snapshot().Length == 0;
+        bool canRestore = canEdit && undoPending && !undoProblem && wallpaperSessions.Snapshot().Length == 0;
+        WallpaperSystemPanel.Visibility = StaticWallpaperContext || undoPending || undoProblem ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperApply.IsEnabled = canApply && WallpaperList.SelectedItem is WallpaperEntry && WallpaperPreview?.Source is not null;
+        WallpaperRestore.IsEnabled = canRestore;
         WallpaperManualRestore.IsEnabled = WallpaperRestore.IsEnabled && offerManualWallpaperRecovery;
         WallpaperManualRestore.Visibility = WallpaperManualRestore.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         WallpaperRemove.IsEnabled = !safeMode && !importInProgress && !undoPending && !undoProblem &&
@@ -365,13 +376,17 @@ public partial class MainWindow
         UpdateBatchControls();
         WallpaperSystemStatus.Text = undoProblem ? "Сохранённое состояние не читается. Применение и удаление копий заблокированы." :
             undoPending ? "Сохранена копия для возврата. Сначала верни прежние обои." :
-            "Доступно только для одного локального экрана со статичными обоями. Способ размещения Windows не изменится.";
+            exactDisplay ? "Применение изменит только выбранный экран. Windows сохранит фон после закрытия NEXORA." :
+            "Выбери локальный экран и PNG. Режим размещения Windows не изменится.";
     }
 
     private void ApplyWallpaper(object sender, RoutedEventArgs e)
     {
-        if (!ExperimentalWallpaper || !WallpaperApply.IsEnabled || WallpaperList.SelectedItem is not WallpaperEntry entry ||
-            WallpaperTargetList.SelectedItem is not WallpaperTarget target || target.Id.Length == 0) return;
+        if (!StaticWallpaperContext || !WallpaperApply.IsEnabled || WallpaperList.SelectedItem is not WallpaperEntry entry ||
+            WallpaperTargetList.SelectedItem is not WallpaperTarget target ||
+            !StaticWallpaperPolicy.AllowsTarget(target.Id, wallpaperActiveTargets.Select(t => t.Id))) return;
+        var topology = wallpaperActiveTargets.ToArray();
+        var wallpaperDesktop = StaticDesktop(topology);
         string message;
         try
         {
@@ -380,11 +395,14 @@ public partial class MainWindow
                 WallpaperSystemStatus.Text = "Windows не предоставляет статичные обои, которые можно безопасно вернуть.";
                 return;
             }
-            if (MessageBox.Show(this, $"Установить «{entry.Title}» как обои Windows? Предыдущие обои будут сохранены для возврата.",
+            if (MessageBox.Show(this, $"Установить «{entry.Title}» как фон Windows?\n{target.Label}\nСнимок прежнего фона останется доступен после закрытия NEXORA.",
                 "Сменить обои Windows", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-            _ = WallLibrary.Read(entry);
-            var outcome = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).Apply(expected,
-                Path.Combine(store.DirectoryPath, "wallpapers", entry.FileName));
+            if (!StaticWallpaperContext || !WallpaperApply.IsEnabled || wallpaperSessions.Snapshot().Length != 0 ||
+                !topology.SequenceEqual(wallpaperActiveTargets) ||
+                WallpaperTargetList.SelectedItem is not WallpaperTarget confirmed || confirmed != target ||
+                WallpaperList.SelectedItem is not WallpaperEntry current || current != entry) return;
+            using var heldImage = WallLibrary.PinVerified(entry);
+            var outcome = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).Apply(expected, heldImage.Name);
             message = outcome switch
             {
                 WallpaperOperation.Applied => "Обои изменились. Прежние можно вернуть.",
@@ -405,13 +423,16 @@ public partial class MainWindow
 
     private void RestoreWallpaper(object sender, RoutedEventArgs e)
     {
-        if (!ExperimentalWallpaper || !WallpaperRestore.IsEnabled) return;
+        if (!StaticWallpaperContext || !WallpaperRestore.IsEnabled) return;
+        var topology = wallpaperActiveTargets.ToArray();
         if (MessageBox.Show(this, "Вернуть прежние обои Windows?", "Возврат обоев",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!StaticWallpaperContext || !WallpaperRestore.IsEnabled || wallpaperSessions.Snapshot().Length != 0 ||
+            !topology.SequenceEqual(wallpaperActiveTargets)) return;
         string message;
         try
         {
-            var outcome = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).Restore();
+            var outcome = new WallpaperTransaction(StaticDesktop(topology), DesktopUndo).Restore();
             offerManualWallpaperRecovery = outcome == WallpaperOperation.ExternalChange;
             message = outcome switch
             {
@@ -432,7 +453,9 @@ public partial class MainWindow
 
     private void ManualRestoreWallpaper(object sender, RoutedEventArgs e)
     {
-        if (!ExperimentalWallpaper || !WallpaperManualRestore.IsEnabled) return;
+        if (!StaticWallpaperContext || !WallpaperManualRestore.IsEnabled) return;
+        var topology = wallpaperActiveTargets.ToArray();
+        var wallpaperDesktop = StaticDesktop(topology);
         string message;
         try
         {
@@ -444,6 +467,8 @@ public partial class MainWindow
             }
             if (MessageBox.Show(this, "Windows показывает другой фон. Заменить его сохранённым снимком NEXORA?",
                 "Явное восстановление обоев", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (!StaticWallpaperContext || !WallpaperManualRestore.IsEnabled || wallpaperSessions.Snapshot().Length != 0 ||
+                !topology.SequenceEqual(wallpaperActiveTargets)) return;
             var result = new WallpaperTransaction(wallpaperDesktop, DesktopUndo).RestoreAfterConfirmation(current);
             if (result == WallpaperOperation.Restored) offerManualWallpaperRecovery = false;
             message = result == WallpaperOperation.Restored ? "Снимок обоев восстановлен." :
@@ -564,6 +589,20 @@ public partial class MainWindow
             UpdateWallpaperFrame();
             if (WallpaperPreview.Stretch != Stretch.UniformToFill || WallpaperFrame.Width >= WallpaperFrame.Height)
                 throw new InvalidOperationException("The selected target did not change the preview shape and fill mode.");
+            // Exercise the real handlers in the installed, isolated WPF smoke. A
+            // synthetic monitor and decoded PNG must not bypass the entry gate.
+            wallpaperActiveTargets = [portrait];
+            UpdateWallpaperActionButtons();
+            if (WallpaperSystemPanel.Visibility == Visibility.Visible || WallpaperApply.IsEnabled ||
+                WallpaperRestore.IsEnabled || WallpaperManualRestore.IsEnabled)
+                throw new InvalidOperationException("Safe smoke enabled system wallpaper actions.");
+            ApplyWallpaper(WallpaperApply, new RoutedEventArgs(Button.ClickEvent));
+            RestoreWallpaper(WallpaperRestore, new RoutedEventArgs(Button.ClickEvent));
+            ManualRestoreWallpaper(WallpaperManualRestore, new RoutedEventArgs(Button.ClickEvent));
+            if (Directory.Exists(Path.Combine(store.DirectoryPath, "wallpaper-rollback")))
+                throw new InvalidOperationException("Safe smoke touched system wallpaper recovery.");
+            log.Write("static_wallpaper_entry_fails_closed");
+
             wallpaperActiveTargets = [portrait, new("fixture-landscape", -1920, 0, 1920, 1080, "Тестовый экран 2")];
             WallpaperTargetList.ItemsSource = new[] { new WallpaperTarget(SpanTargetId, -1920, 0, 2820, 1600, "Тестовый макет") };
             WallpaperTargetList.SelectedIndex = 0;

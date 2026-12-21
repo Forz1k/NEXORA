@@ -27,6 +27,8 @@ public partial class App : Application
         if (e.Args is ["--qa-native-v11-portable"]) { Stop(NativePilot.RunPortableFixture()); return; }
         if (e.Args.FirstOrDefault() is "--qa-isolated-plan-v17" or "--qa-isolated-plan-worker-v17")
         { Stop(NativePilot.RunIsolatedPlanV17(e.Args)); return; }
+        if (e.Args.FirstOrDefault() == "--qa-plan-frame-v18")
+        { Stop(NativePilot.RunPlanFrameV18(e.Args)); return; }
         if (e.Args is ["--qa-native-v13-runtime"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.Qa);
@@ -54,6 +56,10 @@ public partial class App : Application
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV16ActiveRuntime);
             return;
         }
+        if (e.Args is ["--qa-v18-app-local-reopen"])
+        { _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV18AppLocalReopen); return; }
+        if (e.Args is ["--qa-v18-app-local-child"])
+        { Stop(NamedRuntimePilot.QaV18AppLocalChild()); return; }
         if (e.Args is ["--qa-native-v15-session-tray"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV15SessionTray);

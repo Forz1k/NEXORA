@@ -171,7 +171,7 @@ internal static partial class NamedRuntimePilot
         internal Process StartTray(string ticket, string identity, bool persistent = true) =>
             StartExact(ticket, persistent ? "--local-runtime-v15-session" : "--local-runtime-v14-tray", identity);
 
-        private Process StartExact(string ticket, string transport, string? studioIdentity = null)
+        internal Process StartExact(string ticket, string transport, string? studioIdentity = null)
         {
             if (!ValidTicket(ticket)) throw new ArgumentException("Unsupported Runtime channel key.");
             // x64-only IsPackaged, exact Win32 layouts. Starting a detached read-only
@@ -335,10 +335,10 @@ internal static partial class NamedRuntimePilot
         }
     }
 
-    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token, bool waitable = false)
+    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token, bool waitable = false, int connectSeconds = 6)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(6));
+        limit.CancelAfter(TimeSpan.FromSeconds(connectSeconds));
         while (true)
         {
             limit.Token.ThrowIfCancellationRequested();
@@ -374,23 +374,38 @@ internal static partial class NamedRuntimePilot
         if (!string.Equals(Environment.ProcessPath, launcher, StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("The native tray requires the packaged Studio apphost.");
         string[] leaves = ["Nexora.exe", "Nexora.dll", "Nexora.Core.dll", "Nexora.deps.json", "Nexora.runtimeconfig.json"];
-        Span<byte> package = stackalloc byte[160];
+        Span<byte> package = stackalloc byte[192];
         for (int i = 0; i < leaves.Length; i++)
+            PinStudioLaunchLeaf(directory, leaves[i], package.Slice(i * 32, 32), 16 * 1024 * 1024);
+        if (PortableRuntimeHash is { } anchor)
         {
-            string target = Path.Combine(directory, leaves[i]);
-            using var handle = CreateFileW(target, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
-            var actual = new StringBuilder(1024);
-            uint count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, actual, (uint)actual.Capacity, 0);
-            if (count == 0 || count >= actual.Capacity ||
-                !string.Equals(actual.ToString(), @"\\?\" + target, StringComparison.OrdinalIgnoreCase) ||
-                !GetFileInformationByHandleEx(handle, 9, out var file, 8) ||
-                (file.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-                throw new InvalidDataException("Could not pin the exact Studio launch payload.");
-            using var stream = new FileStream(handle, FileAccess.Read);
-            if (stream.Length is < 1 or > 16 * 1024 * 1024) throw new InvalidDataException("Studio package exceeds the launch proof bounds.");
-            SHA256.HashData(stream, package.Slice(i * 32, 32));
+            var runtime = package[160..];
+            PinStudioLaunchLeaf(directory, "nexora-app-local.sha256", runtime, 256 * 1024);
+            if (!CryptographicOperations.FixedTimeEquals(runtime, Convert.FromHexString(anchor)))
+                throw new InvalidDataException("App-local .NET manifest does not match the Studio build.");
+            return Convert.ToHexStringLower(SHA256.HashData(package));
         }
-        return Convert.ToHexStringLower(SHA256.HashData(package));
+        // Never start the optional resident tray on an unmanifested app-local CLR.
+        if (File.Exists(Path.Combine(directory, "hostfxr.dll")) ||
+            File.Exists(Path.Combine(directory, "nexora-app-local.sha256")))
+            throw new InvalidDataException("App-local .NET requires a verified portable tray build.");
+        return Convert.ToHexStringLower(SHA256.HashData(package[..160]));
+    }
+
+    private static void PinStudioLaunchLeaf(string directory, string leaf, Span<byte> digest, int maxLength)
+    {
+        string target = Path.Combine(directory, leaf);
+        using var handle = CreateFileW(target, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        var actual = new StringBuilder(1024);
+        uint count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, actual, (uint)actual.Capacity, 0);
+        if (count == 0 || count >= actual.Capacity ||
+            !string.Equals(actual.ToString(), @"\\?\" + target, StringComparison.OrdinalIgnoreCase) ||
+            !GetFileInformationByHandleEx(handle, 9, out var file, 8) ||
+            (file.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw new InvalidDataException("Could not pin the exact Studio launch payload.");
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length < 1 || stream.Length > maxLength) throw new InvalidDataException("Studio package exceeds the launch proof bounds.");
+        SHA256.HashData(stream, digest);
     }
 
     internal static async Task<bool> IsPersistentTrayReady(CancellationToken cancel)
@@ -414,7 +429,8 @@ internal static partial class NamedRuntimePilot
         bool accepted = false;
         try
         {
-            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: true).ConfigureAwait(false);
+            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: true,
+                connectSeconds: PortableRuntimeHash is null ? 6 : 25).ConfigureAwait(false);
             if (stop)
             {
                 await pipe.Hello(cancel).ConfigureAwait(false);

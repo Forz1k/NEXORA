@@ -29,7 +29,21 @@ public partial class MainWindow
     };
     private readonly Button readTcpTraffic = new() { Content = "Измерить TCP-трафик по PID", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
     private readonly TextBlock tcpTrafficReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Только уже включённые счётчики Windows. UDP и короткие соединения не учитываются." };
+    private readonly ComboBox tcpHistoryWindow = new()
+    {
+        ItemsSource = TcpSessionHistory.SupportedSeconds.Select(seconds => $"{seconds} с").ToArray(),
+        SelectedIndex = 0, MinWidth = 72, Margin = new(0,8,8,4)
+    };
+    private readonly Button readTcpHistory = new()
+    {
+        Content = "Записать историю TCP", Margin = new(0,8,0,4)
+    };
+    private readonly TextBlock tcpHistoryReport = new()
+    {
+        TextWrapping = TextWrapping.Wrap, Text = "История только в этом окне, без создания сетевого трафика."
+    };
     private CancellationTokenSource? tcpRead;
+    private bool tcpHistoryRunning;
     private readonly TextBlock socketsReport = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button monitorButton = new() { Content = "Начать мониторинг", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
     private readonly TextBlock monitorReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Выбери адаптер. Монитор читает счётчики без передачи пакетов." };
@@ -84,6 +98,13 @@ public partial class MainWindow
             panel.Children.Add(readTcpTraffic);
             panel.Children.Add(tcpTrafficReport);
             readTcpTraffic.Click += ReadTcpTrafficClick;
+            AutomationProperties.SetName(tcpHistoryWindow, "Длительность записи истории TCP");
+            var tcpHistoryControls = new WrapPanel();
+            tcpHistoryControls.Children.Add(tcpHistoryWindow);
+            tcpHistoryControls.Children.Add(readTcpHistory);
+            panel.Children.Add(tcpHistoryControls);
+            panel.Children.Add(tcpHistoryReport);
+            readTcpHistory.Click += ReadTcpHistoryClick;
         }
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdateNetworkControls();
         StateChanged += (_, _) => UpdateNetworkControls();
@@ -96,9 +117,17 @@ public partial class MainWindow
         if (NetworkMeasure is null) return;
         bool allow = canMeasureNetwork;
         bitsButton.IsEnabled=allow && bitsRead==null;
-        readTcpTraffic.IsEnabled = allow;
-        readTcpTraffic.Content = tcpRead is null ? "Измерить TCP-трафик по PID" : "Отменить замер TCP";
-        if (!allow){monitoring?.Cancel();bitsRead?.Cancel();tcpRead?.Cancel();tcpTrafficReport.Text = ""; }
+        readTcpTraffic.IsEnabled = allow && !tcpHistoryRunning && tcpRead is not { IsCancellationRequested: true };
+        readTcpTraffic.Content = tcpRead is null || tcpHistoryRunning ? "Измерить TCP-трафик по PID" : "Отменить замер TCP";
+        tcpHistoryWindow.IsEnabled = allow && tcpRead is null;
+        readTcpHistory.IsEnabled = allow && (tcpRead is null || tcpHistoryRunning && !tcpRead.IsCancellationRequested);
+        readTcpHistory.Content = tcpHistoryRunning ? "Отменить запись TCP" : "Записать историю TCP";
+        if (!allow)
+        {
+            monitoring?.Cancel(); bitsRead?.Cancel(); tcpRead?.Cancel();
+            tcpTrafficReport.Text = "";
+            tcpHistoryReport.Text = "";
+        }
         monitorButton.Content = monitoring is null ? "Начать мониторинг" : "Остановить мониторинг";
         monitorButton.IsEnabled = allow && (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id is not null;
         readSockets.IsEnabled = allow && !readingSockets;
@@ -194,6 +223,7 @@ public partial class MainWindow
         monitorReport.BringIntoView(); UpdateLayout();
         if (!canMeasureNetwork || monitorButton.IsEnabled || monitoring!=null)
             throw new InvalidOperationException("Unexpected initial monitoring state.");
+        VerifyTcpHistoryControls();
         ReadNetworkAdapters();
         if (networkAdapter.Items.Count>1)
         {
@@ -225,6 +255,32 @@ public partial class MainWindow
         }
     }
 
+    // Hosted contract only: no new network collection, no synthetic GUI is called a measurement.
+    private void VerifyTcpHistoryControls()
+    {
+        if (!readTcpHistory.IsEnabled || !tcpHistoryWindow.IsEnabled || tcpHistoryWindow.SelectedIndex != 0)
+            throw new InvalidOperationException("Explicit TCP history is not available on the Diagnostics page.");
+        using var fixture = new CancellationTokenSource();
+        tcpRead = fixture;
+        tcpHistoryRunning = true;
+        try
+        {
+            UpdateNetworkControls();
+            if (tcpHistoryWindow.IsEnabled || readTcpTraffic.IsEnabled || !readTcpHistory.IsEnabled)
+                throw new InvalidOperationException("TCP history permits a conflicting quick read or prevents manual stop.");
+            var blank = new TcpSessionHistory(5, TimeProvider.System);
+            var report = DescribeTcpHistory(blank, 5, "fixture");
+            if (!report.Contains("0/5") || !report.Contains("Сопоставленных счётчиков нет"))
+                throw new InvalidOperationException("TCP history reported unavailable counters as measured.");
+        }
+        finally
+        {
+            tcpRead = null;
+            tcpHistoryRunning = false;
+            UpdateNetworkControls();
+        }
+    }
+
     private async void ReadBitsClick(object sender,RoutedEventArgs e)
     {
         if(!canMeasureNetwork || bitsRead!=null)return;
@@ -250,7 +306,7 @@ public partial class MainWindow
 
     private async void ReadTcpTrafficClick(object sender, RoutedEventArgs e)
     {
-        if (tcpRead is not null) { tcpRead.Cancel(); return; }
+        if (tcpRead is not null) { if (!tcpHistoryRunning) tcpRead.Cancel(); return; }
         if (!canMeasureNetwork) return;
         using var session = new CancellationTokenSource();
         tcpRead = session;
@@ -292,6 +348,80 @@ public partial class MainWindow
         catch (OperationCanceledException) when (session.IsCancellationRequested)
         { if (canMeasureNetwork) tcpTrafficReport.Text = "Замер TCP отменён."; }
         finally { tcpRead = null; UpdateNetworkControls(); }
+    }
+
+    private async void ReadTcpHistoryClick(object sender, RoutedEventArgs e)
+    {
+        if (tcpRead is not null) { if (tcpHistoryRunning) { tcpRead.Cancel(); UpdateNetworkControls(); } return; }
+        if (!canMeasureNetwork || tcpHistoryWindow.SelectedIndex is < 0 ||
+            tcpHistoryWindow.SelectedIndex >= TcpSessionHistory.SupportedSeconds.Length) return;
+        int target = TcpSessionHistory.SupportedSeconds[tcpHistoryWindow.SelectedIndex];
+        int planned = target / TcpSessionHistory.CadenceSeconds;
+        var clock = TimeProvider.System;
+        var history = new TcpSessionHistory(planned, clock);
+        using var manual = new CancellationTokenSource();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(target + 12));
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(manual.Token, deadline.Token);
+        tcpRead = manual;
+        tcpHistoryRunning = true;
+        tcpTrafficReport.Text = "";
+        UpdateNetworkControls();
+        tcpHistoryReport.Text = $"Начинаем запись TCP на {target} с. Пакеты не отправляются.";
+        try
+        {
+            for (int i = 0; i <= planned; i++)
+            {
+                if (i > 0) await Task.Delay(TimeSpan.FromSeconds(TcpSessionHistory.CadenceSeconds), session.Token);
+                var (snapshot, at) = await Task.Run(() =>
+                {
+                    var value = TcpObservedTraffic.Capture(session.Token);
+                    return (value, clock.GetTimestamp());
+                }, session.Token);
+                session.Token.ThrowIfCancellationRequested();
+                history.Observe(snapshot, at);
+                if (i != planned)
+                    tcpHistoryReport.Text = $"Запись TCP: {i}/{planned} интервалов, сопоставлено {history.MeasuredIntervals}.";
+            }
+            tcpHistoryReport.Text = DescribeTcpHistory(history, planned, "Запись завершена.");
+        }
+        catch (OperationCanceledException) when (session.IsCancellationRequested)
+        {
+            if (canMeasureNetwork)
+                tcpHistoryReport.Text = manual.IsCancellationRequested ? "Запись TCP отменена. Данные не сохранены."
+                    : DescribeTcpHistory(history, planned, "Истёк срок записи. Результат неполный.");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or NotSupportedException or
+            System.Runtime.InteropServices.ExternalException)
+        {
+            if (canMeasureNetwork)
+                tcpHistoryReport.Text = DescribeTcpHistory(history, planned, "Источник счётчиков недоступен. Результат неполный.");
+        }
+        finally
+        {
+            tcpRead = null;
+            tcpHistoryRunning = false;
+            UpdateNetworkControls();
+        }
+    }
+
+    private static string DescribeTcpHistory(TcpSessionHistory history, int planned, string status)
+    {
+        static string Volume(UInt128 value) => (double)value < 1024 * 1024
+            ? $"{(double)value / 1024:F1} КиБ" : $"{(double)value / (1024 * 1024):F2} МиБ";
+        string text = $"{status} Интервалы со счётчиками: {history.MeasuredIntervals}/{planned}" +
+            $" · наблюдение {history.ObservedDuration.TotalSeconds:F1} с." +
+            $" Неполные таблицы IPv4/IPv6 в {history.Intervals.Count(x => x.UnavailableFamilies > 0)} инт.";
+        if (history.Received is not { } rx || history.Sent is not { } tx)
+            return text + "\nСопоставленных счётчиков нет. Это не означает, что трафика нет.";
+        text += $"\nПо сопоставленным соединениям: ↓ {Volume(rx)} · ↑ {Volume(tx)}. Возможны повторные передачи и локальные соединения. Не весь сетевой трафик; UDP не учитывается.";
+        var recent = history.Intervals.TakeLast(5);
+        text += "\nПоследние интервалы (приём; сопоставлено/видимы): " + string.Join(" · ", recent.Select(x =>
+            x.Received is { } bytes ? $"{Volume(bytes)} ({x.Matched}/{x.VisibleEstablished})" : "нет данных"));
+        var continuous = history.TopContinuousOwners();
+        if (continuous.Count > 0)
+            text += "\nНепрерывно наблюдавшиеся соединения, по объёму приёма:" +
+                string.Concat(continuous.Select(x => $"\nPID {x.Pid}: ↓ {Volume(x.Received)} · ↑ {Volume(x.Sent)} · соединений {x.Connections}"));
+        return text;
     }
 
     private async void ReadSocketsClick(object sender, RoutedEventArgs e)

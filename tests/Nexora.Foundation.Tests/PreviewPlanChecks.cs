@@ -14,8 +14,20 @@ internal static class PreviewPlanChecks
         }
 
         var allowed = Enumerable.Range(0,CareRegistry.Labels.Count).Select(CareRegistry.NormalizedKind).Where(k=>k.HasValue).ToArray();
-        Expect(allowed.SequenceEqual(new CareRegistry.Kind?[]{CareRegistry.Kind.Video,CareRegistry.Kind.Msi,CareRegistry.Kind.Dump,CareRegistry.Kind.MsbuildFailure,CareRegistry.Kind.JavaFatal}));
+        Expect(allowed.SequenceEqual(new CareRegistry.Kind?[]{CareRegistry.Kind.Video,CareRegistry.Kind.Msi,CareRegistry.Kind.Dump,CareRegistry.Kind.MsbuildFailure,CareRegistry.Kind.JavaFatal,CareRegistry.Kind.FirefoxThumb}));
         Expect(CareRegistry.NormalizedKind(-1) is null && CareRegistry.NormalizedKind(int.MaxValue) is null);
+        Expect(CareRegistry.IsCanonicalFirefoxProfile("x4yz0000.default-release") &&
+            !CareRegistry.IsCanonicalFirefoxProfile("X4yz0000.default") &&
+            !CareRegistry.IsCanonicalFirefoxProfile("x4yz0000.default.old"));
+        using (var thumbs = new PagedPlanParity(CareRegistry.Kind.FirefoxThumb,CancellationToken.None))
+        {
+            // Multiple chunks in other categories spill. Browser-derived names never do.
+            var rows=Enumerable.Range(1,2048).Select(i=>new PreviewPlanFact($"{i:x32}.png",9,(ulong)i,540,100)).ToArray();
+            foreach(var page in rows.Chunk(64)) thumbs.Add(false,page);
+            foreach(var page in rows.Reverse().Chunk(64)) thumbs.Add(true,page);
+            var report=new PreviewScanReport(PreviewScanState.Complete,rows.Length,rows.Length,0,0);
+            Expect(thumbs.Finish(report,report).State==PreviewPlanState.Match);
+        }
         // Force more than one spill/merge tier; compare opposite orders without retaining
         // all rows in the product comparator. Size, identity and exclusion mismatches fail.
         const int n=10000;

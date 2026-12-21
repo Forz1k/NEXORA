@@ -13,22 +13,34 @@ public sealed class GameBoostAutomation
 {
     private bool ownsSession, suppressUntilExit;
     private readonly HashSet<GameProcessGeneration> pending = [];
-    private int absentSamples, unconfirmedSamples;
+    private int absentSamples, unconfirmedSamples, suppressionAbsentSamples;
     internal bool OwnsSession => ownsSession;
 
     public GameBoostAction Observe(GamePresence presence, bool enabled, GameProcessGeneration generation = default,
         bool consecutive = true) => ObserveMany(presence, enabled, [generation], consecutive);
 
     internal GameBoostAction ObserveMany(GamePresence presence, bool enabled,
-        IReadOnlyList<GameProcessGeneration> generations, bool consecutive)
+        IReadOnlyList<GameProcessGeneration> generations, bool consecutive, GamePresence? actualProcessPresence = null)
     {
+        if (suppressUntilExit)
+        {
+            if (!consecutive) suppressionAbsentSamples = 0;
+            // A game that has lost focus did not exit. Only real process absence can
+            // release an explicit manual stop, even if its profile is foreground-only.
+            suppressionAbsentSamples = (actualProcessPresence ?? presence) == GamePresence.NotRunning
+                ? Math.Min(2,suppressionAbsentSamples + 1) : 0;
+            if (suppressionAbsentSamples < 2) return GameBoostAction.Nothing;
+            suppressUntilExit = false;
+            ResetEvidence();
+            return GameBoostAction.Nothing;
+        }
         if (!consecutive) { pending.Clear(); absentSamples = 0; }
         if (presence == GamePresence.Running && generations.Any(g => g.IsVerified))
         {
             absentSamples = unconfirmedSamples = 0;
             bool verifiedTwice = generations.Any(g => g.IsVerified && pending.Contains(g));
             pending.Clear();
-            if (enabled || suppressUntilExit) return GameBoostAction.Nothing;
+            if (enabled) return GameBoostAction.Nothing;
             if (!verifiedTwice)
             {
                 foreach (var generation in generations.Take(GameLibraryData.Limit).Where(g => g.IsVerified))
@@ -63,7 +75,7 @@ public sealed class GameBoostAutomation
     public void ResetEvidence()
     {
         pending.Clear();
-        absentSamples = unconfirmedSamples = 0;
+        absentSamples = unconfirmedSamples = suppressionAbsentSamples = 0;
     }
 
     public GameBoostAction Disarm(bool enabled)

@@ -407,6 +407,9 @@ var tests = new (string Name, Action<string> Run)[]
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
     ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
+    ("V18 foreground game profile opt-in persists without changing legacy profiles",GameFocusV18Checks.Persistence),
+    ("V18 foreground mode confirms identities, releases with hysteresis and composes overlapping profiles",GameFocusV18Checks.Eligibility),
+    ("V18 loss of foreground does not undo a manual stop or stop manual gameplay",GameFocusV18Checks.ManualStop),
     ("Ambiguous recovery journals block writes without changing evidence",GameProfileV16Checks.RejectAmbiguousRecovery),
     ("A restarted managed recovery engine resolves four abrupt child termination checkpoints",GameProfileV16Checks.CrashRecovery),
     ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
@@ -723,6 +726,69 @@ var tests = new (string Name, Action<string> Run)[]
         Check(Math.Abs(portrait.Width - 140.625) < 0.001 && Math.Abs(portrait.Height - 250) < 0.001, "Portrait frame cropped.");
         Check(WallpaperPreviewLayout.FitFrame(0, 1080, 400, 250) == (0d, 0d) &&
               WallpaperPreviewLayout.FitFrame(1920, 1080, double.NaN, 250) == (0d, 0d), "Invalid view bounds were not rejected.");
+    }),
+    ("Explicit static wallpaper refuses protected contexts, ambiguous displays and unsupported modes", _ =>
+    {
+        Check(StaticWallpaperPolicy.AllowsContext(true, false, false, false, false, false), "Interactive Windows was rejected.");
+        for (int blocked = 0; blocked < 6; blocked++)
+        {
+            var flags = new[] { true, false, false, false, false, false };
+            flags[blocked] = !flags[blocked];
+            Check(!StaticWallpaperPolicy.AllowsContext(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5]), "Forbidden session accepted.");
+        }
+        Check(StaticWallpaperPolicy.AllowsTarget("right", ["left", "right"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("", ["left", "right"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("@nexora-span", ["left", "right"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("left", ["left", "left"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("m1", Enumerable.Range(1, 9).Select(x => "m" + x)), "A target outside the exact allowlist was accepted.");
+        Check(StaticWallpaperPolicy.AllowsStaticMode(4, 1) &&
+            !StaticWallpaperPolicy.AllowsStaticMode(5, 1) && !StaticWallpaperPolicy.AllowsStaticMode(4, 0) &&
+            !StaticWallpaperPolicy.AllowsStaticMode(4, 3) && !StaticWallpaperPolicy.AllowsStaticMode(4, 5), "Nonstatic mode accepted.");
+    }),
+    ("Wallpaper retains only an applicable rollback when the final provider check fails", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo) { RejectAtWrite = true };
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Stale && undo.Read() is null &&
+            desktop.Writes == 0, "A final provider refusal caused a wallpaper change or stranded a journal.");
+        desktop.RejectAtWrite = false;
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Setup did not apply.");
+        desktop.RejectAtWrite = true;
+        Check(transaction.Restore() == WallpaperOperation.Stale && undo.Read() is not null &&
+            desktop.State.Path == intended && desktop.Writes == 1, "A failed safe restore lost recovery state.");
+    }),
+    ("A placement change while confirming static wallpaper is stale, not a system write", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo);
+        desktop.State = desktop.State with { Position = 3 };
+        var confirmed = desktop.State;
+        desktop.State = desktop.State with { Position = 4 };
+        Check(new WallpaperTransaction(desktop, undo).Apply(confirmed, intended) == WallpaperOperation.Stale &&
+            undo.Read() is null && desktop.Writes == 0, "An old positioning snapshot was not rejected.");
+    }),
+    ("Static wallpaper pins only a hash-verified original managed PNG", dir =>
+    {
+        string source = Path.Combine(dir, "image.png"), root = Path.Combine(dir, "library");
+        File.WriteAllBytes(source, MakePng());
+        var library = new WallpaperLibrary(root);
+        var entry = library.Add(source, WallpaperLibrary.ReadPng(source));
+        using (var held = library.PinVerified(entry))
+        {
+            Check(held.Name == Path.Combine(root, entry.FileName), "An unregistered source path was passed to Windows.");
+            if (OperatingSystem.IsWindows())
+                Throws<IOException>(() => File.WriteAllBytes(held.Name, MakePng(red: 36)));
+        }
+        File.WriteAllBytes(Path.Combine(root, entry.FileName), MakePng(red: 36));
+        Throws<InvalidDataException>(() => library.PinVerified(entry));
+        Throws<InvalidDataException>(() => library.PinVerified(entry with { FileName = "../image.png" }));
     }),
     ("Wallpaper saves a durable rollback before applying and restores the original", dir =>
     {
@@ -2663,10 +2729,18 @@ sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : I
 {
     public DesktopWallpaperState State { get; set; } = new("display-fixture", source, true);
     public bool FailAfterWrite { get; set; }
+    public bool RejectAtWrite { get; set; }
     public bool BackupExistedBeforeWrite { get; private set; }
     public int Writes { get; private set; }
 
     public DesktopWallpaperState? Read(string displayId) => displayId == State.DisplayId ? State : null;
+
+    public bool TrySet(DesktopWallpaperState expected, string localPath)
+    {
+        if (RejectAtWrite || !WallpaperTransaction.SameState(expected, Read(expected.DisplayId))) return false;
+        Set(expected.DisplayId, localPath);
+        return true;
+    }
 
     public void Set(string displayId, string localPath)
     {

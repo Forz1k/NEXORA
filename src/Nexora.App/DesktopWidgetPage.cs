@@ -131,7 +131,11 @@ public partial class MainWindow
         ProjectVideos.IsEnabled = !gaming && !videoOpening;
         GalleryAdd.IsEnabled = !gaming && importCancellation == null;
         UpdateMediaControls();
-        if (!gaming && WallpaperPage.IsVisible) ShowGallerySelection();
+        if (WallpaperPage.IsVisible)
+        {
+            if (!gaming) ShowGallerySelection();
+            UpdateWallpaperActionButtons();
+        }
         VideoChoose.IsEnabled = !gaming && !videoOpening;
         GamingStatus.Text = gaming ? "Игровой режим включён" : "Обычный режим. Предпросмотр и импорт запускаются вручную.";
         GamingButton.Content = gaming ? "Вернуть обычный режим" : "Включить игровой режим";

@@ -127,6 +127,22 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 
 fn main() -> ExitCode {
     let argv: Vec<_> = std::env::args_os().skip(1).take(5).collect();
+    if let [flag, fixture @ ..] = &argv[..]
+        && flag == "--qa-plan-pipe-v18"
+    {
+        return ExitCode::from(nexora_bench::run_scan_fixture(fixture, true));
+    }
+    #[cfg(windows)]
+    if let [flag, ticket, owner, identity] = &argv[..]
+        && flag == "--owned-v18-app-local-reopen"
+        && ticket
+            .to_str()
+            .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        && let (Some(owner), Some(identity)) = (owner.to_str(), identity.to_str())
+        && let Ok(owner) = owner.parse::<u32>()
+    {
+        return ExitCode::from(tray::qa_reopen(owner, identity));
+    }
     #[cfg(windows)]
     if let [flag, ticket] = &argv[..]
         && flag == "--local-runtime-v13"

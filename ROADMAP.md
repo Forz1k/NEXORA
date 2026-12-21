@@ -1,5 +1,12 @@
 # NEXORA roadmap
 
+## V18 acceptance lane
+
+Keep the V17 physical candidate immutable. Accept tray, desktop, runtime, scanner and gaming evidence
+independently. The experimental static desktop path is not a replacement for the existing video renderer;
+video/widget operation without Studio, Explorer/sleep recovery and game uplift require real hardware proof.
+The [four scanner lanes](docs/scanner-four-lanes-v18.md) compare whole plans without modifying system caches.
+
 ## V17 acceptance lane
 
 Keep V15 and V16 physical packages byte-for-byte unchanged. Run hardware evidence against the exact

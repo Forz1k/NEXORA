@@ -78,6 +78,15 @@ fn parse(corpus: &str) -> Result<Vec<Case<'_>>, &'static str> {
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if args
+        .next()
+        .is_some_and(|flag| flag == "--qa-plan-frame-v18")
+    {
+        std::process::exit(
+            nexora_bench::run_scan_fixture(&args.take(4).collect::<Vec<_>>(), false).into(),
+        );
+    }
     if let Err(e) = run() {
         eprintln!("{e}");
         std::process::exit(2);

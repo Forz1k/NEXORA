@@ -225,6 +225,7 @@ public partial class MainWindow
         {
             1 => "Читаем метаданные кэша NEXORA. Файлы не изменяются…",
             2 => "Сверяем форматы C# и Rust. Файлы не изменяются…",
+            3 => "Сверяем списки C# и Rust. Файлы не изменяются…",
             _ => TranslateStudio("Собираем план. Файлы не изменяются…")
         };
         try
@@ -237,7 +238,7 @@ public partial class MainWindow
             {
                 if (choices.Length != 1 || CareRegistry.NormalizedKind(choices[0]) is not { } normalizedKind)
                 {
-                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp).";
+                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp), миниатюры Firefox.";
                     return;
                 }
                 var progress = new Progress<NativePilot.ScanProgress>();

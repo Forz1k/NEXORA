@@ -17,6 +17,7 @@ version = "0.1.0"
 name = "nexora-host"
 version = "0.1.0"
 dependencies = [
+ "nexora-bench",
  "nexora-telemetry",
 ]
 

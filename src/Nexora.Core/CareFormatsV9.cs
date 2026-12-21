@@ -133,27 +133,49 @@ internal static class CareFormatsV9
             end.EndsWith("\nEND.",StringComparison.Ordinal);
     }
 
+    internal static bool IsThumbnailName(string name) => name.Length == 36 &&
+        name.EndsWith(".png", StringComparison.Ordinal) &&
+        name.AsSpan(0,32).IndexOfAnyExcept("0123456789abcdef") < 0;
+
     static bool Thumbnail(string name, Stream f) {
-        if(!Regex.IsMatch(name,@"\A[a-f0-9]{32}\.png\z") || f.Length>2*1024*1024)return false;
-        // Parse bounded image chunks, not their displayed pixels. Deliberately refuse metadata,
-        // animations, unknown extensions, trailers and user-authored text chunks.
-        var b=new byte[(int)f.Length];f.ReadExactly(b);
-        if(!b.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))return false;
-        int pos=8;bool data=false;
-        for(int chunk=0; chunk<128 && pos+12<=b.Length;chunk++){
-            uint len=BE(b.AsSpan(pos)); if(len>b.Length-pos-12)return false;
-            var payload=b.AsSpan(pos+8,(int)len);var tag=b.AsSpan(pos+4,4);
+        long length=f.Length;
+        if(!IsThumbnailName(name) || length>2*1024*1024)return false;
+        // Never decode page content or allocate proportional to the image payload.
+        Span<byte> header=stackalloc byte[8];
+        Span<byte> block=stackalloc byte[8192];
+        f.ReadExactly(header);
+        if(!header.SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))return false;
+        bool data=false;
+        for(int chunk=0;chunk<128 && length-f.Position>=12;chunk++) {
+            f.ReadExactly(header);
+            uint len=BE(header);
+            if(len>length-f.Position-4)return false;
+            var tag=header[4..];
+            bool idat=tag.SequenceEqual("IDAT"u8)&&len>0;
+            bool end=tag.SequenceEqual("IEND"u8);
+            if(chunk==0) {
+                if(!tag.SequenceEqual("IHDR"u8)||len!=13)return false;
+            } else if(end) {
+                if(len!=0 || !data || f.Position+4!=length)return false;
+            } else if(!idat && (data || !(tag.SequenceEqual("sRGB"u8)&&len==1 ||
+                 tag.SequenceEqual("gAMA"u8)&&len==4 || tag.SequenceEqual("cHRM"u8)&&len==32 ||
+                 tag.SequenceEqual("pHYs"u8)&&len==9)))return false;
+
             uint crc=0xffffffff;
-            foreach(byte v in b.AsSpan(pos+4,(int)len+4))crc=(crc>>8)^PngCrc[(crc^v)&255];
-            if((crc^0xffffffff)!=BE(b.AsSpan(pos+8+(int)len)))return false;
-            pos+=(int)len+12;
-            if(chunk==0){
-                if(!tag.SequenceEqual("IHDR"u8)||len!=13 || BE(payload) is <16 or >2048 || BE(payload[4..]) is <16 or >2048 ||
-                    payload[8]!=8 || payload[9] is not (2 or 6) || !payload[10..].SequenceEqual(new byte[]{0,0,0}))return false;
-            }else if(tag.SequenceEqual("IDAT"u8) && len>0) data=true;
-            else if(tag.SequenceEqual("IEND"u8))return len==0 && pos==b.Length && data;
-            else if(data || !(tag.SequenceEqual("sRGB"u8)&&len==1 || tag.SequenceEqual("gAMA"u8)&&len==4 ||
-                tag.SequenceEqual("cHRM"u8)&&len==32 || tag.SequenceEqual("pHYs"u8)&&len==9))return false;
+            foreach(byte value in tag)crc=(crc>>8)^PngCrc[(crc^value)&255];
+            for(uint left=len;left>0;) {
+                int count=(int)Math.Min(left,(uint)block.Length);
+                var sample=block[..count];
+                f.ReadExactly(sample);
+                foreach(byte value in sample)crc=(crc>>8)^PngCrc[(crc^value)&255];
+                left-=(uint)count;
+            }
+            if(chunk==0 && (BE(block) is <16 or >2048 || BE(block[4..]) is <16 or >2048 ||
+                 block[8]!=8 || block[9] is not (2 or 6) || !block[10..13].SequenceEqual(new byte[]{0,0,0})))return false;
+            f.ReadExactly(header[..4]);
+            if((crc^0xffffffff)!=BE(header))return false;
+            if(end)return true;
+            data|=idat;
         }
         return false;
     }

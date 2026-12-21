@@ -78,12 +78,46 @@ internal sealed partial class NativePilot
         return temp;
     }
 
-    private static IsolatedMetrics ObserveIsolatedPlanV17(string engine, string scope, int count, long cutoff)
+    internal static int RunPlanFrameV18(string[] args)
+    {
+        if (!IsPackaged || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) ||
+            RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
+            args is not ["--qa-plan-frame-v18", var engine, var scope, var count, var cutoff] ||
+            engine is not ("rust" or "csharp") || !IsolatedCountV17(count, out int n) || n == 500 ||
+            !long.TryParse(cutoff, NumberStyles.None, CultureInfo.InvariantCulture, out long age) || age <= 0)
+            return 2;
+        try
+        {
+            var frame = new byte[n * 28];
+            var result = ObserveIsolatedPlanV17(engine, scope, n, age, frame);
+            Span<byte> header = stackalloc byte[24];
+            "NXP18MAP"u8.CopyTo(header);
+            BinaryPrimitives.WriteInt64LittleEndian(header[8..], result.ElapsedNs);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[16..], (uint)n);
+            BinaryPrimitives.WriteUInt32LittleEndian(header[20..], (uint)result.Selected);
+            using var output = Console.OpenStandardOutput();
+            output.Write(header);
+            output.Write(frame);
+            output.Flush();
+            return 0;
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException
+            or ArgumentException or InvalidOperationException or NotSupportedException
+            or System.ComponentModel.Win32Exception or CryptographicException)
+        {
+            Console.Error.WriteLine("V18 owned plan failed: " + ex.GetType().Name);
+            return 1;
+        }
+    }
+
+    private static IsolatedMetrics ObserveIsolatedPlanV17(string engine, string scope, int count, long cutoff,
+        byte[]? frame = null)
     {
         string temp = BenchmarkTempV17();
         if (!Path.IsPathFullyQualified(scope) || Path.GetFullPath(scope) != scope ||
             !string.Equals(Path.GetDirectoryName(scope), temp, StringComparison.OrdinalIgnoreCase) ||
-            !Path.GetFileName(scope).StartsWith("NEXORA-plan17-", StringComparison.Ordinal))
+            !(frame is null ? Path.GetFileName(scope).StartsWith("NEXORA-plan17-", StringComparison.Ordinal)
+                : System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(scope), @"\ANEXORA-plan18-[a-f0-9]{32}\z")))
             throw new InvalidDataException("Not a direct benchmark fixture.");
         string profile = Path.Combine(scope, "самопроверка");
         string cache = Path.Combine(profile, "mp4-preview-cache");
@@ -124,13 +158,15 @@ internal sealed partial class NativePilot
             selected != count - count / 4) throw new InvalidDataException("Incomplete planner output.");
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Span<byte> record = stackalloc byte[28];
-        foreach (var f in proof)
+        for (int i = 0; i < proof.Length; ++i)
         {
+            var f = proof[i];
             BinaryPrimitives.WriteUInt32LittleEndian(record, f.Volume);
             BinaryPrimitives.WriteUInt64LittleEndian(record[4..], f.Id);
             BinaryPrimitives.WriteInt64LittleEndian(record[12..], f.Modified);
             BinaryPrimitives.WriteInt64LittleEndian(record[20..], f.Bytes);
-            digest.AppendData(record);
+            if (frame is null) digest.AppendData(record);
+            else record.CopyTo(frame.AsSpan(i * 28, 28));
         }
         return new(ns,cpuTicks,allocatedDelta,
             before && after && ioAfter.ReadBytes >= ioBefore.ReadBytes ? ioAfter.ReadBytes - ioBefore.ReadBytes : null,
