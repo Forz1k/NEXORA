@@ -27,7 +27,11 @@ DIGEST = GATE["DIGEST"]
 CORE = ("Nexora.exe", "Nexora.dll", "Nexora.Core.dll", "Nexora.deps.json", "Nexora.runtimeconfig.json",
         "en/Nexora.resources.dll", "native-pilot/nexora_native_ffi.dll", "native-runtime/nexora-host.exe")
 PROBES = ("gpu_snapshot.exe", "snapshot_series.exe", "nexora-bench.exe")
-RUNTIME_REQUIRED = {"runtime/dotnet.exe", "runtime/host/fxr/10.0.15/hostfxr.dll",
+RUNTIME_VERSION_MARKERS = {
+    "runtime/shared/Microsoft.NETCore.App/10.0.15/.version",
+    "runtime/shared/Microsoft.WindowsDesktop.App/10.0.15/.version",
+}
+RUNTIME_REQUIRED = RUNTIME_VERSION_MARKERS | {"runtime/dotnet.exe", "runtime/host/fxr/10.0.15/hostfxr.dll",
                     "runtime/shared/Microsoft.NETCore.App/10.0.15/coreclr.dll",
                     "runtime/shared/Microsoft.WindowsDesktop.App/10.0.15/PresentationFramework.dll",
                     "runtime/LICENSE.txt", "runtime/ThirdPartyNotices.txt", "runtime/pm261.exe",
@@ -70,6 +74,8 @@ def manifest(rows):
 
 
 def valid_name(name):
+    if name in RUNTIME_VERSION_MARKERS:
+        return True
     pieces = name.split("/")
     reserved = {"CON", "PRN", "NUL", "AUX"} | {f"{stem}{n}" for stem in ("COM", "LPT") for n in range(10)}
     return (len(name) <= 220 and len(pieces) <= 16 and

@@ -36,6 +36,16 @@ class V18PhysicalBundle(unittest.TestCase):
     def run_extended(self, expected, source=None):
         return PACKAGE["extended_receipt"](self.archive, expected, source or self.source, self.tree)
 
+    def test_only_exact_frozen_runtime_version_markers_allow_dot_leaf(self):
+        required = PACKAGE["RUNTIME_VERSION_MARKERS"]
+        self.assertEqual(len(required), 2)
+        for marker in required:
+            self.assertTrue(PACKAGE["valid_name"](marker))
+            self.assertIn(marker, PACKAGE["RUNTIME_REQUIRED"])
+            self.assertFalse(PACKAGE["valid_name"](marker.replace("10.0.15", "10.0.16")))
+        for invalid in ("runtime/.version", "app-local/.version", "../.version"):
+            self.assertFalse(PACKAGE["valid_name"](invalid))
+
     def test_extended_absent_remains_optional(self):
         self.assertIsNone(PACKAGE["extended_receipt"](None, None, self.source, self.tree))
 

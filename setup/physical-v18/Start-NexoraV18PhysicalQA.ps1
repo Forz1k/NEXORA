@@ -69,6 +69,7 @@ try {
         'candidate/Nexora.runtimeconfig.json','candidate/native-runtime/nexora-host.exe','candidate/native-pilot/nexora_native_ffi.dll',
         'runtime/dotnet.exe','runtime/host/fxr/10.0.15/hostfxr.dll','runtime/shared/Microsoft.NETCore.App/10.0.15/coreclr.dll',
         'runtime/shared/Microsoft.WindowsDesktop.App/10.0.15/PresentationFramework.dll','runtime/pm261.exe','runtime/PresentMon-LICENSE.txt',
+        'runtime/shared/Microsoft.NETCore.App/10.0.15/.version','runtime/shared/Microsoft.WindowsDesktop.App/10.0.15/.version',
         'runtime/ThirdPartyNotices.txt','runtime/LICENSE.txt','evidence/source-identity.json','evidence/BUILD_PROVENANCE.json',
         'evidence/native-pilot-proof.json','evidence/QA_GIT_PROVENANCE.json','lab/nexora-cleanup-owned-qa.exe','setup/native-pilot-bench/Invoke-NexoraQaChild.ps1',
         'setup/native-pilot-bench/Read-NexoraRuntimeV17Active.ps1','setup/gpu-v17/Read-NexoraGpuEngines.ps1',

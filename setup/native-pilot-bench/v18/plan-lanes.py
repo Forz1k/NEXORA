@@ -106,6 +106,31 @@ def process_totals(owned):
     return totals
 
 
+def windows_file_time(unix_ns):
+    ticks = unix_ns // 100 + 116444736000000000
+    if not 0 < ticks <= (1 << 64) - 1:
+        raise ValueError("fixture timestamp is outside FILETIME bounds")
+    return wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
+
+
+@lru_cache(maxsize=1)
+def file_time_api():
+    fn = ctypes.WinDLL("kernel32.dll", winmode=0x800).SetFileTime
+    fn.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 3)]
+    fn.restype = wintypes.BOOL
+    return fn
+
+
+def stamp_owned_fixture(file, unix_ns):
+    import msvcrt
+    # Change time on the same exclusive CREATE_NEW handle, never reopen a pathname.
+    file.flush()
+    stamp = windows_file_time(unix_ns)
+    handle = wintypes.HANDLE(msvcrt.get_osfhandle(file.fileno()))
+    if not file_time_api()(handle, None, ctypes.byref(stamp), ctypes.byref(stamp)):
+        raise OSError("owned fixture could not be timestamped")
+
+
 def resource_report(totals, preceding=None):
     def delta(key):
         end = totals[key]
@@ -198,7 +223,7 @@ def main():
         path = folder / leaf
         with path.open("xb") as file:
             file.write(bytes(64))
-        os.utime(path, ns=(now - 8 * day, now - 8 * day), follow_symlinks=False)
+            stamp_owned_fixture(file, now - 8 * day)
     args = [str(scope), str(a.count), str(cutoff)]
     commands = {
         "A": [a.studio, "--qa-plan-frame-v18", "csharp", *args],

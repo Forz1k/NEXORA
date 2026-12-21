@@ -36,6 +36,13 @@ class PlanLanes(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.verify(rows, 520, 100)
 
+    def test_win_filetime_encodes_same_epoch_and_cutoff_units(self):
+        stamp = MODULE.windows_file_time(123456700)
+        self.assertEqual(stamp.dwHighDateTime << 32 | stamp.dwLowDateTime, 116444736001234567)
+        for out_of_range in (-11644473600000000000, 2 ** 80):
+            with self.assertRaises(ValueError):
+                MODULE.windows_file_time(out_of_range)
+
     def test_resource_nulled_on_missing_or_decreasing_counter(self):
         before = {"peakWs": 100, "privateCommit": 80, "peakPrivateCommit": 90,
                   "cpu100ns": 10, "ioReadBytes": 40, "ioWriteBytes": None}
