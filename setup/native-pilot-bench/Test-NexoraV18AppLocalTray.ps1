@@ -37,11 +37,11 @@ $pins=[ordered]@{}
 $sentinels=@('DOTNET_NEXORA_V18_CANARY','COREHOST_NEXORA_V18_CANARY','CORECLR_NEXORA_V18_CANARY','COMPLUS_NEXORA_V18_CANARY','COR_NEXORA_V18_CANARY','DOTNET_ROOT','DOTNET_ROOT_X64')
 foreach ($n in $sentinels) {$pins[$n]=[Environment]::GetEnvironmentVariable($n);[Environment]::SetEnvironmentVariable($n,(Join-Path $base 'intentionally-absent'))}
 try {
-    $observed=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v18-app-local-reopen') -TimeoutMilliseconds 48000 -CaptureProcessIdentity
+    $observed=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v18-app-local-reopen') -TimeoutMilliseconds 94000 -CaptureProcessIdentity
     $observed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v18-app-local-positive.json') -Encoding utf8
     $proofLines=@($observed.stdout.Trim() -split '\r?\n')
     if ($observed.status -cne 'EXITED' -or $observed.exitCode -ne 0 -or $observed.stderr.Trim() -or
-        $proofLines.Count -ne 2 -or
+        $proofLines.Count -ne 4 -or
         $proofLines[0] -cne 'NEXORA V18 proof: native owned launcher reopened the exact local CLR without inherited overrides.') {
         throw 'Same-package reopen did not prove the actual local apphost/CLR under stripped overrides.'
     }
@@ -51,6 +51,21 @@ try {
         sourceCommit=$SourceCommit;sourceTree=$SourceTree;pid=[long]$auto.Groups['pid'].Value;creationFileTime=[long]$auto.Groups['generation'].Value;childExit=0;transitions=@('hold','release');
         nativeHostSha256=Get-NexoraQaSha256 $NativeHost;physicalAcceptance=$false} |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v19-auto-game-observer.json') -Encoding utf8
+    if ($proofLines[2] -cne 'NEXORA V20 desktop control: ACK 64/128/1000; STOP; EOF; owned worker/job failure; malformed frame rejected.') {
+        throw 'V20 private Desktop IPC fixture did not complete all required rounds.'
+    }
+    $crash=[regex]::Match($proofLines[3],'^NEXORA V20 owned crash: hostPid=(?<host>[1-9][0-9]{0,9}) hostGeneration=(?<hostTime>[1-9][0-9]{1,18}) hostExit=86 workerPid=(?<worker>[1-9][0-9]{0,9}) workerGeneration=(?<workerTime>[1-9][0-9]{1,18}) workerExited=1$')
+    if (!$crash.Success -or $crash.Groups['host'].Value -eq $crash.Groups['worker'].Value -or
+        [long]$crash.Groups['hostTime'].Value -ge [long]$crash.Groups['workerTime'].Value) {
+        throw 'Terminating the original disposable Host did not prove exit of its pinned active worker.'
+    }
+    [ordered]@{schema='nexora.desktop-control.v20';status='WINDOWS_VM_QA_PASSED';
+        scope='Rust Host and exact app-local managed worker control fixture; no desktop/profile/game'; sourceCommit=$SourceCommit;sourceTree=$SourceTree;
+        commandsAcknowledged=@(64,128,1000);repeatedHoldRelease=$true;newWorkerGenerations=$true;stop=$true;eof=$true;
+        ownedWorkerFailure=$true;ownedJobRevocation=$true;malformedFrameRejected=$true;physicalAcceptance=$false;
+        ownedHostCrash=[ordered]@{hostPid=[long]$crash.Groups['host'].Value;hostCreation=[long]$crash.Groups['hostTime'].Value;hostExit=86;
+            workerPid=[long]$crash.Groups['worker'].Value;workerCreation=[long]$crash.Groups['workerTime'].Value;workerExited=$true}} |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v20-desktop-control.json') -Encoding utf8
     $unlisted=Join-Path $final 'unexpected-runtime-v18.txt'
     [IO.File]::WriteAllText($unlisted,'Test-owned closure mutation, never loaded.')
     try {
@@ -83,8 +98,12 @@ foreach($file in @(Get-ChildItem -LiteralPath $final -File -Recurse)) {
     $relative = [IO.Path]::GetRelativePath($final, $file.FullName).Replace('\','/')
     $map[$relative] = Get-NexoraQaSha256 $file.FullName
 }
+$manifestFileRecords = @(Get-Content -LiteralPath $manifest | Select-Object -Skip 1).Count
+$packageDirectoryCount = @(Get-ChildItem -LiteralPath $final -Directory -Recurse).Count
 [ordered]@{schema='nexora.app-local.inventory.v19';sourceCommit=$SourceCommit;sourceTree=$SourceTree;
-    manifestSha256=$hash;files=$map;physicalAcceptance=$false;dotnetSdk=(& dotnet --version).Trim()} |
+    manifestSha256=$hash;files=$map;physicalAcceptance=$false;dotnetSdk=(& dotnet --version).Trim();
+    retainedPinPolicy=[ordered]@{manifestFileRecords=$manifestFileRecords; packageDirectories=$packageDirectoryCount;legacyLeaves=5;
+        manifestLeaf=1;ancestorDirectoryCount='installation-path dependent';intent='retains verified file and directory generations; not an observed process handle count'}} |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-v19-app-local-inventory.json') -Encoding utf8
 # Wrong package layout cannot activate a physical fixture or fall through into the real Studio.
 foreach ($invalid in @('--desktop-studio-v19-qa','--desktop-worker-v19-qa')) {

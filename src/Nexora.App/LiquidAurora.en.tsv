@@ -584,3 +584,21 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Добавлено в черновик: {0}. Чтобы применить изменения, сохрани список.	Added to draft: {0}. Save the playlist to apply the changes.
 Не поместилось: {0}. Максимум в списке: {1}.	Not added because the playlist is full: {0}. Maximum: {1}.
 На паузе в игровом режиме	Paused in Gaming Boost
+Обычный фон	Default background
+Полупрозрачный	Translucent
+Тёмный фон	Dark background
+Обычный шрифт	Default text size
+Мелкий шрифт	Smaller text
+Крупный шрифт	Larger text
+Переместить в угол…	Move to corner…
+Копировать виджет	Duplicate widget
+Удалить копию	Remove duplicate
+Открыть раскладку…	Open layout…
+Сохранить раскладку…	Save layout…
+Фон виджета	Widget background
+Шрифт виджета	Widget text size
+Привязать виджет к углу	Move widget to a corner
+Раскладка открыта для предпросмотра. Проверь выбранные мониторы и нажми «Применить к рабочему столу».	Preview only. Check the selected displays, then click Apply to desktop.
+Раскладка не открыта. Проверь размер файла и версию формата; текущие настройки не изменены.	Could not open the layout. Check its size and format version; current settings were not changed.
+Раскладка сохранена без личных заметок и системных показателей.	Layout saved without private notes or system measurements.
+Раскладка не записана. Проверь выбранные мониторы и задай новое имя файла.	Could not save the layout. Check the selected displays and choose a new filename.

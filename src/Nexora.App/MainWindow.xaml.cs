@@ -458,6 +458,8 @@ public partial class MainWindow : Window
             RefreshDesktopWidgetMonitor(DesktopNetworkMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopGpuMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopVramMonitor, displays);
+            foreach (var row in mapRows.Where(r => r.Slot != 0))
+                RefreshDesktopWidgetMonitor(row.Monitor, displays);
         }
         if (monitors.Length == 0)
         {

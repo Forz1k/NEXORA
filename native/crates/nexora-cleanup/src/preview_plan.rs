@@ -66,6 +66,7 @@ pub enum PlanRule {
     FirefoxHttp,
     FirefoxThumb,
     NexoraLogArchive,
+    NexoraImportStaging,
 }
 
 impl PlanRule {
@@ -80,6 +81,7 @@ impl PlanRule {
             Self::FirefoxHttp => "entries",
             Self::FirefoxThumb => "thumbnails",
             Self::NexoraLogArchive => "NEXORA",
+            Self::NexoraImportStaging => "wallpapers",
         }
     }
     #[cfg(any(windows, test))]
@@ -135,6 +137,14 @@ impl PlanRule {
             }
             Self::FirefoxThumb => crate::asset_format::firefox_thumbnail_name(name),
             Self::NexoraLogArchive => name == "nexora.log.1",
+            Self::NexoraImportStaging => name
+                .strip_prefix(".import-")
+                .and_then(|s| s.strip_suffix(".tmp"))
+                .is_some_and(|s| {
+                    s.len() == 32
+                        && s.bytes()
+                            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                }),
             Self::Video => false,
         };
         valid.then_some(bytes)
@@ -146,6 +156,7 @@ impl PlanRule {
             Self::Msi | Self::FirefoxThumb => 2 * 1024 * 1024,
             Self::ChromiumHttp | Self::FirefoxHttp | Self::Dump => 32 * 1024 * 1024,
             Self::NexoraLogArchive => crate::rotated_log::MAX_BYTES,
+            Self::NexoraImportStaging => 12 * 1024 * 1024,
             Self::Hotspot | Self::Msbuild => 4 * 1024 * 1024,
         }
     }

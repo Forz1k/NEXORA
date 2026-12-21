@@ -9,9 +9,6 @@ using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
 
-internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y, int Scale = 100,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Locked = false);
-
 public partial class MainWindow
 {
     private IDisposable? desktopWidgets;
@@ -166,13 +163,6 @@ public partial class MainWindow
     }
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
-    private const int LayoutLimit = 4096;
-    internal static readonly JsonSerializerOptions DesktopLayoutJson = new()
-    {
-        RespectRequiredConstructorParameters = true,
-        AllowDuplicateProperties = false,
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
-    };
     private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, "desktop-widgets-v1.json");
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
@@ -224,7 +214,7 @@ public partial class MainWindow
     private static void PopulateDesktopWidgetRow(string kind, CheckBox enabled, ComboBox monitor, Slider x, Slider y,
         DesktopWidgetPlacement[] saved)
     {
-        var row = saved.SingleOrDefault(p => p.Kind == kind);
+        var row = saved.SingleOrDefault(p => p.Kind == kind && p.Slot == 0);
         var all = Forms.Screen.AllScreens;
         monitor.Tag = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
@@ -247,7 +237,7 @@ public partial class MainWindow
     {
         var bytes = ReadDesktopWidgetFile();
         DesktopWidgetPlacement[] saved = bytes is null ? [] :
-            JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, DesktopLayoutJson)
+            JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, DesktopWidgetLayout.Json)
                 ?? throw new InvalidDataException("Empty desktop layout.");
         if (!ValidDesktopWidgetLayout(saved)) throw new InvalidDataException("Invalid desktop layout.");
         desktopWidgetSnapshot = bytes;
@@ -261,7 +251,7 @@ public partial class MainWindow
         try
         {
             using var stream = File.OpenRead(path);
-            if (stream.Length is <= 0 or > LayoutLimit) throw new InvalidDataException("Invalid layout length.");
+            if (stream.Length is <= 0 or > DesktopWidgetLayout.MaxBytes) throw new InvalidDataException("Invalid layout length.");
             byte[] data = new byte[(int)stream.Length];
             stream.ReadExactly(data);
             if (stream.ReadByte() != -1) throw new InvalidDataException("Layout changed during read.");
@@ -271,31 +261,18 @@ public partial class MainWindow
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    internal static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
-        items.Length <= 10 &&
-        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network" or "gpu" or "vram") && p.Scale is (80 or 100 or 125) &&
-            p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
-        items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
+    internal static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) => DesktopWidgetLayout.IsValid(items);
+
+    private DesktopWidgetPlacement[] DesktopWidgetDraft() => mapRows
+        .Where(r => r.Enabled.IsChecked == true)
+        .Select(r => new DesktopWidgetPlacement(r.Kind, r.Monitor.SelectedItem as string ?? "",
+            (int)r.X.Value, (int)r.Y.Value, WidgetScale(r.Key), IsWidgetPositionLocked(r.Key),
+            r.Slot, WidgetPanelStyle(r.Key), WidgetFontStyle(r.Key))).ToArray();
 
     private void ApplyDesktopWidgetLayout(object sender, RoutedEventArgs e)
     {
         if (!desktopWidgetsReady) return;
-        DesktopWidgetPlacement? Read(string kind, CheckBox enabled, ComboBox screen, Slider x, Slider y) =>
-            enabled.IsChecked != true ? null :
-                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value, WidgetScale(kind), IsWidgetPositionLocked(kind));
-        var next = new[]
-        {
-            Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
-            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY),
-            Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY),
-            Read("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY),
-            Read("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY),
-            Read("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY),
-            Read("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY),
-            Read("gpu", DesktopGpuCheck, DesktopGpuMonitor, DesktopGpuX, DesktopGpuY),
-            Read("vram", DesktopVramCheck, DesktopVramMonitor, DesktopVramX, DesktopVramY),
-            Read("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY)
-        }.OfType<DesktopWidgetPlacement>().ToArray();
+        var next = DesktopWidgetDraft();
         if (!ValidDesktopWidgetLayout(next))
         {
             DesktopWidgetStatus.Text = "Выбери подключённый монитор для каждого включённого виджета.";

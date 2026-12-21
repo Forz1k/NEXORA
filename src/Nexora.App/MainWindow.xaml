@@ -937,6 +937,25 @@
                                             <CheckBox x:Name="WidgetMapPositionLock" Content="Закрепить позицию" Margin="4,0,8,0" Checked="WidgetLockChanged" Unchecked="WidgetLockChanged"/>
                                             <CheckBox x:Name="WidgetMapSnap" Content="Сетка 5 %" IsChecked="True"/>
                                         </WrapPanel>
+                                        <WrapPanel Margin="0,6,0,2">
+                                            <ComboBox x:Name="WidgetMapPanel" Width="140" Margin="0,0,6,0" SelectionChanged="WidgetMapAppearanceChanged" AutomationProperties.Name="Фон виджета">
+                                                <ComboBoxItem Content="Обычный фон"/><ComboBoxItem Content="Полупрозрачный"/><ComboBoxItem Content="Тёмный фон"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="WidgetMapFont" Width="140" Margin="0,0,6,0" SelectionChanged="WidgetMapAppearanceChanged" AutomationProperties.Name="Шрифт виджета">
+                                                <ComboBoxItem Content="Обычный шрифт"/><ComboBoxItem Content="Мелкий шрифт"/><ComboBoxItem Content="Крупный шрифт"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="WidgetMapAnchor" Width="170" SelectionChanged="WidgetMapAnchorChanged" AutomationProperties.Name="Привязать виджет к углу">
+                                                <ComboBoxItem Content="Переместить в угол…"/><ComboBoxItem Content="Слева сверху"/><ComboBoxItem Content="Справа сверху"/>
+                                                <ComboBoxItem Content="Слева снизу"/><ComboBoxItem Content="Справа снизу"/>
+                                            </ComboBox>
+                                        </WrapPanel>
+                                        <WrapPanel Margin="0,4,0,2">
+                                            <Button x:Name="WidgetMapClone" Content="Копировать виджет" Margin="0,0,6,4" Click="CloneDesktopWidget"/>
+                                            <Button x:Name="WidgetMapRemove" Content="Удалить копию" Margin="0,0,6,4" Click="RemoveDesktopWidgetCopy"/>
+                                            <Button Content="Открыть раскладку…" Margin="0,0,6,4" Click="ImportDesktopWidgetDraft"/>
+                                            <Button Content="Сохранить раскладку…" Margin="0,0,0,4" Click="ExportDesktopWidgetDraft"/>
+                                        </WrapPanel>
+                                        <StackPanel x:Name="WidgetMapCopies"/>
                                         <TextBlock x:Name="WidgetMapCaption" Foreground="{DynamicResource Muted}" Margin="0,5" TextWrapping="Wrap"/>
                                         <Canvas x:Name="WidgetMap" Height="155" MaxWidth="580" HorizontalAlignment="Stretch" ClipToBounds="True"
                                                 Background="{DynamicResource Elevated}" SizeChanged="WidgetMapChanged"/>

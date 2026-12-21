@@ -1,3 +1,4 @@
+using Nexora.Core;
 using System;
 using System.IO;
 using System.Linq;
@@ -38,7 +39,7 @@ internal static class DesktopWorkerWidgetSettings
             if (marker == null || marker.AsSpan().SequenceEqual(Disabled)) return [];
             var bytes = MainWindow.ReadWidgetLayoutBytes(At(root, Layout));
             if (bytes is null || !marker.AsSpan().SequenceEqual(Bind(bytes))) return [];
-            var rows = JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, MainWindow.DesktopLayoutJson);
+            var rows = JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, DesktopWidgetLayout.Json);
             return rows is not null && MainWindow.ValidDesktopWidgetLayout(rows) ? rows : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)

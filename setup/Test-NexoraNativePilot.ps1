@@ -250,6 +250,12 @@ $installedHost = Join-Path $pilot 'native-runtime/nexora-host.exe'
 if ((Get-FileHash -LiteralPath $installedHost -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hostHash) {
     throw 'The packaged named Runtime is not the exact tested Host.'
 }
+$careV20=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v20-care-worker') -TimeoutMilliseconds 180000
+$careV20.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-care-worker-v20.log') -Encoding utf8
+if ($careV20.status -cne 'EXITED' -or $careV20.exitCode -ne 0 -or $careV20.stderr.Trim() -or
+    $careV20.stdout.Trim() -cne 'NEXORA_V20_CARE Worker=standalone transport=stdio-v1 importedPng=1 excluded=3 selected=7500 visited=10000 preview=40 readOnly=true cancellation=after-first-batch unavailable=reported') {
+    throw 'The packaged System Care Worker did not complete the exact read-only fixture.'
+}
 $typedLab=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v19-owned-diagnostics','--confirm-two-generated-files') -TimeoutMilliseconds 20000
 $typedLab.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-owned-diagnostics-v19.log') -Encoding utf8
 if ($typedLab.status -cne 'EXITED' -or $typedLab.exitCode -ne 0 -or $typedLab.stderr.Trim() -or

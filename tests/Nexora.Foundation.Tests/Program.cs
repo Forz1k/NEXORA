@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nexora.Core;
 
 if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9Tests.ApplyOwnedBrowserFixture(fixtureRoot,nonce);
@@ -6,6 +7,28 @@ if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfile
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Classic wallpaper attachment fails closed for ambiguous, foreign or occupied layers", _ =>
+    {
+        Check(WallpaperLayerPolicy.Select([], out int chosen) == WallpaperLayerState.NoLowerWorkerW && chosen == -1, "no layer allowed attachment");
+        Check(WallpaperLayerPolicy.Select([WallpaperLayerState.Ready], out chosen) == WallpaperLayerState.Ready && chosen == 0, "valid classic layer rejected");
+        Check(WallpaperLayerPolicy.Select([WallpaperLayerState.HiddenWorkerW, WallpaperLayerState.MonitorOutsideWorkerW,
+            WallpaperLayerState.Ready], out chosen) == WallpaperLayerState.Ready && chosen == 2, "did not recognize sole valid lower layer after irrelevant candidates");
+        Check(WallpaperLayerPolicy.Select([WallpaperLayerState.Ready, WallpaperLayerState.Ready],
+            out chosen) == WallpaperLayerState.MultipleWorkerW && chosen == -1, "ambiguity accepted");
+        foreach (var why in new[] { WallpaperLayerState.ForeignWorkerW, WallpaperLayerState.UnsafeWorkerW,
+            WallpaperLayerState.OccupiedWorkerW, WallpaperLayerState.TopologyChanged })
+            Check(WallpaperLayerPolicy.Select([WallpaperLayerState.Ready, why], out chosen) == why && chosen == -1, "unsafe fallback");
+        var tooMany = Enumerable.Repeat(WallpaperLayerState.HiddenWorkerW, WallpaperLayerPolicy.CandidateLimit + 1).ToArray();
+        Check(WallpaperLayerPolicy.Select(tooMany, out chosen) == WallpaperLayerState.EnumerationLimit && chosen == -1, "enumeration exceeded cap");
+    }),
+    ("Preparing the classic wallpaper layer is allowed only for a verified missing Progman sibling", _ =>
+    {
+        foreach (var state in Enum.GetValues<WallpaperLayerState>())
+            Check(WallpaperLayerPolicy.MayRequest(state, "Progman") == (state == WallpaperLayerState.NoLowerWorkerW),
+                "not a missing classic Progman layer");
+        foreach (var root in new[] { "WorkerW", "SHELLDLL_DefView", "progman", "none", "" })
+            Check(!WallpaperLayerPolicy.MayRequest(WallpaperLayerState.NoLowerWorkerW, root), "unsupported root for mutation accepted");
+    }),
     ("Process I/O computes both directions and preserves measured zero", _ =>
     {
         var before = new ProcessIoCounters(5_000, 6_000);
@@ -115,6 +138,34 @@ var tests = new (string Name, Action<string> Run)[]
             "a hidden board scheduled live polling");
         Check(D(false,-1,-1) == 5000 && D(true,geometry:-100) == 50, "invalid samples caused busy waiting");
         g.Invalidate(); Check(g.Remaining(200) == 0, "display invalidation was cached");
+    }),
+    ("Desktop widget templates preserve independent copies and enforce a bounded known-only schema", _ =>
+    {
+        var v1 = """[{"Kind":"clock","Display":"test-1","X":0,"Y":50,"Scale":80,"Locked":true}]""";
+        var legacy = JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(v1, DesktopWidgetLayout.Json)!;
+        Check(DesktopWidgetLayout.IsValid(legacy) && legacy[0].Slot==0 && legacy[0].Panel==0 &&
+            legacy[0].Font==0 && JsonSerializer.Serialize(legacy)==v1, "legacy layout did not roundtrip");
+        DesktopWidgetPlacement[] configured = [legacy[0], legacy[0] with { Display = "test-2", X = 100, Y = 100, Slot = 1, Panel = 1, Font = 2 }];
+        Check(DesktopWidgetLayout.Import(DesktopWidgetLayout.Export(configured)).SequenceEqual(configured),
+            "lost independent appearance or anchor");
+        Check(!DesktopWidgetLayout.IsValid([configured[0], configured[0] with { Display="test-2" }]) &&
+            !DesktopWidgetLayout.IsValid([configured[0] with { Font=3 }]) &&
+            !DesktopWidgetLayout.IsValid([configured[0] with { Display="test\n2" }]) &&
+            !DesktopWidgetLayout.IsValid([.. Enumerable.Range(0,11).Select(i => configured[0] with { Slot=i })]),
+            "duplicate identity or invalid/unbounded appearance");
+        foreach (var bad in new[]
+        {
+            """{"Schema":2,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0,"Note":"unexpected"}]}""",
+            """{"Schema":1,"Schema":1,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"note","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"clock","Display":"a","Y":0}]}""",
+            new string(' ', DesktopWidgetLayout.MaxBytes+1)
+        })
+        {
+            try { DesktopWidgetLayout.Import(System.Text.Encoding.UTF8.GetBytes(bad)); throw new InvalidOperationException("Invalid template accepted"); }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException) {}
+        }
     }),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>
     {
@@ -407,6 +458,9 @@ var tests = new (string Name, Action<string> Run)[]
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
     ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
+    ("V20 desktop runtime composes gaming, sleep and session holds without early restore", DesktopRuntimeHoldsV20Checks.ComposedTriggers),
+    ("V20 desktop runtime suppresses any restore on worker teardown", DesktopRuntimeHoldsV20Checks.StopDoesNotRestore),
+    ("V20 coalesced desktop control frames cannot transiently wake the desktop", DesktopRuntimeHoldsV20Checks.CoalescedFrames),
     ("V19 independent desktop gaming requires the current opted-in generation", DesktopGameHoldV19Checks.ScopedAndFresh),
     ("V19 desktop gaming restores only its own hold after all games exit", DesktopGameHoldV19Checks.RestoreAndOverride),
     ("V19 uncertain or oversized desktop game profiles cannot keep renderers paused", DesktopGameHoldV19Checks.ErrorRecovery),
@@ -2575,7 +2629,7 @@ var tests = new (string Name, Action<string> Run)[]
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
 tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
-tests = [.. tests, .. CareV9Tests.All];
+tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];
 
 var failures = 0;
 try

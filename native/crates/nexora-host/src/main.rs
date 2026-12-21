@@ -1,8 +1,12 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 //! One owned child with inherited stdin/stdout only. No listener or autostart.
 
+mod care_worker;
 #[cfg(any(windows, test))]
 mod lease;
+
+#[cfg(any(windows, test))]
+mod desktop_control;
 #[cfg(windows)]
 mod named;
 mod runtime;
@@ -127,10 +131,28 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 
 fn main() -> ExitCode {
     let argv: Vec<_> = std::env::args_os().skip(1).take(5).collect();
+    if argv.first().is_some_and(|s| s == "--care-scan-v20") {
+        return ExitCode::from(match &argv[..] {
+            [_] => care_worker::run(None),
+            [_, test] => test
+                .to_str()
+                .and_then(|v| v.strip_prefix("--hosted-fixture="))
+                .map_or(2, |f| care_worker::run(Some(f))),
+            _ => 2,
+        });
+    }
     if let [flag, fixture @ ..] = &argv[..]
         && flag == "--qa-plan-pipe-v18"
     {
         return ExitCode::from(nexora_bench::run_scan_fixture(fixture, true));
+    }
+    #[cfg(windows)]
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-v20-desktop-control-crash"
+        && let (Some(owner), Some(identity)) = (owner.to_str(), identity.to_str())
+        && let Ok(owner) = owner.parse::<u32>()
+    {
+        return ExitCode::from(tray::qa_desktop_crash(owner, identity));
     }
     #[cfg(windows)]
     if let [flag, ticket, owner, identity] = &argv[..]

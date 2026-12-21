@@ -1,4 +1,5 @@
 using System;
+using Nexora.Core;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -49,17 +50,25 @@ internal static class DesktopWorkerWidgetQa
             worker.SetHeld(false);
             if (!worker.Attached || lastHost?.VerifiedChildren() != 6 || creates != 2)
                 throw new InvalidOperationException("Final release did not restore the board.");
+            var combined = new DesktopRuntimeHoldsV20(worker.SetHeld);
+            combined.SetSuspended(true);
+            combined.Batch(() => { combined.SetSuspended(false); combined.SetGaming(true); });
+            if (worker.Attached || lastHost?.VerifiedChildren() != 0 || !worker.HasConfiguration || creates != 2)
+                throw new InvalidOperationException("Trading suspension for gaming flashed a real widget renderer.");
+            combined.SetGaming(false);
+            if (!worker.Attached || lastHost?.VerifiedChildren() != 6 || creates != 3)
+                throw new InvalidOperationException("Final combined release did not restore exactly one widget board.");
             File.WriteAllText(layout, "[]");
-            if (worker.ApplyConfigured() || lastHost?.VerifiedChildren() != 0 || creates != 2)
+            if (worker.ApplyConfigured() || lastHost?.VerifiedChildren() != 0 || creates != 3)
                 throw new InvalidOperationException("Altered layout accepted or old children retained.");
             File.WriteAllBytes(layout, bytes);
             File.WriteAllText(marker, new string('x', 300));
-            if (worker.ApplyConfigured() || creates != 2) throw new InvalidOperationException("Oversized marker accepted.");
+            if (worker.ApplyConfigured() || creates != 3) throw new InvalidOperationException("Oversized marker accepted.");
             DesktopWorkerWidgetSettings.Save(root, bytes);
             worker.SetGaming(true);
             DesktopWorkerWidgetSettings.Save(root, null);
             worker.SetGaming(false);
-            if (worker.Attached || creates != 2 || !File.ReadAllBytes(layout).SequenceEqual(bytes))
+            if (worker.Attached || creates != 3 || !File.ReadAllBytes(layout).SequenceEqual(bytes))
                 throw new InvalidOperationException("Revoked board resumed or lost settings.");
         }
         finally
@@ -67,5 +76,9 @@ internal static class DesktopWorkerWidgetQa
             // Fixed new fixture only, no recursive deletion.
             File.Delete(marker); File.Delete(layout); Directory.Delete(root);
         }
+        var (before,after) = DesktopWidgetHost.VerifyStableCost(surface,display);
+        using var output = new FileStream(Path.Combine(qaRoot,"v20-widget-cost-hosted.json"),FileMode.CreateNew,FileAccess.Write);
+        JsonSerializer.Serialize(output,new { schema="nexora.widget-cost.v20", mode="hosted-owned-hwnd",
+            measuredUtc=DateTime.UtcNow, before, after, physical=false, details="25 explicit stable observations; not a duration/power benchmark" });
     }
 }

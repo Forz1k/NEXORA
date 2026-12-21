@@ -36,6 +36,22 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def allowed_stable_sdk(config, found):
+    """The validated hosted inventory must still match found exactly (not just feature band)."""
+    declared = config.get("version")
+    stable = re.compile(r"(?:0|[1-9][0-9]{0,2})\.(?:0|[1-9][0-9]{0,2})\.[1-9][0-9]{2}")
+    if not isinstance(declared, str) or not isinstance(found, str) or not (
+        stable.fullmatch(declared) and stable.fullmatch(found)
+    ):
+        return False
+    if declared == found:
+        return True
+    if config.get("rollForward") != "latestPatch":
+        return False
+    want, have = (tuple(map(int, v.split("."))) for v in (declared, found))
+    return want[:2] == have[:2] and want[2] // 100 == have[2] // 100 and want[2] <= have[2]
+
+
 def assemble(repo, artifact, artifact_sha256, base, source, tested, output, sdk, packages, feed):
     exact = GATE["verify"](repo, artifact, artifact_sha256, base, source, tested)
     REQUIRE(not output.exists() and output.parent.is_dir(), "Output must be a fresh private directory")
@@ -57,7 +73,8 @@ def assemble(repo, artifact, artifact_sha256, base, source, tested, output, sdk,
                 REQUIRE(entry.isdir() or entry.isfile(), "Only tracked ordinary source files may enter this build")
                 archive.extract(entry, src, filter="data")
         version = sp.check_output([sdk, "--version"], cwd=src, env=env, text=True).strip()
-        REQUIRE(version == json.loads((src/"global.json").read_text())["sdk"]["version"], "SDK must exactly match global.json")
+        config = json.loads((src/"global.json").read_text())["sdk"]
+        REQUIRE(allowed_stable_sdk(config, version), "SDK must match the stable global.json policy")
         with ZipFile(artifact) as z:
             p = GATE["read_receipt"](z, "BUILD_PROVENANCE.json")
             proof = GATE["read_receipt"](z, "native-pilot-proof.json")
@@ -149,7 +166,8 @@ def assemble(repo, artifact, artifact_sha256, base, source, tested, output, sdk,
         record = {"schema":"nexora.app-local.private.v19","sourceCommit":source,"sourceTree":exact["sourceTree"],
                   "testedHostedCommit":tested,"manifestSha256":sha(final/MAN["MANIFEST"]),"files":rows,
                   "origin":"private Linux cross-publish, Windows x64, verified exact hosted native binaries",
-                  "privateBuildSdk":version,"runtimePackVersion":pack_version,"packSha256":pack_hashes,
+                  "privateBuildSdk":version,"declaredSdk":config["version"],"sdkRollForward":config.get("rollForward"),
+                  "runtimePackVersion":pack_version,"packSha256":pack_hashes,
                   "hostedArtifactSha256":artifact_sha256,"hostedInventoryDifferences":delta,
                   "equalsHostedAppLocalBytes":not delta,"privateCandidateExecution":"NOT_RUN",
                   "physicalAcceptance":False}

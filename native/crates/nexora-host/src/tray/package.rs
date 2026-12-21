@@ -325,11 +325,13 @@ impl StudioPackage {
         self.app_local.is_some()
     }
 
-    pub(super) fn desktop(&self, isolated: bool) -> io::Result<Child> {
+    pub(super) fn desktop(&self, isolated: bool, diagnostic: bool) -> io::Result<Child> {
         if !self.desktop_available() {
             return Err(invalid());
         }
-        self.open_exact(Some(if isolated {
+        self.open_exact(Some(if diagnostic {
+            "--qa-v20-desktop-control-child"
+        } else if isolated {
             "--desktop-worker-v19-qa"
         } else {
             "--desktop-worker-v19"
@@ -348,7 +350,11 @@ impl StudioPackage {
             .stdin(
                 if matches!(
                     reason,
-                    Some("--desktop-worker-v19" | "--desktop-worker-v19-qa")
+                    Some(
+                        "--desktop-worker-v19"
+                            | "--desktop-worker-v19-qa"
+                            | "--qa-v20-desktop-control-child"
+                    )
                 ) || (reason == Some("--runtime-v15-reopened") && self.app_local.is_some())
                 {
                     Stdio::piped()
@@ -356,7 +362,20 @@ impl StudioPackage {
                     Stdio::null()
                 },
             )
-            .stdout(Stdio::null())
+            .stdout(
+                if matches!(
+                    reason,
+                    Some(
+                        "--desktop-worker-v19"
+                            | "--desktop-worker-v19-qa"
+                            | "--qa-v20-desktop-control-child"
+                    )
+                ) {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                },
+            )
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000);
         // No instructions from the pipe, caller, registry or terminal; remove runtime

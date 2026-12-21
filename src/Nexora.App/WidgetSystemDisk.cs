@@ -21,10 +21,17 @@ public partial class MainWindow
         if (!force && now < nextDiskUpdate) return;
         nextDiskUpdate = now + 30_000;
 
-        WidgetDisk.Text = ReadSystemDiskLabel();
+        WidgetDisk.Text = DesktopWidgetDisk.Shared.Get().Value;
     }
 
-    internal static string ReadSystemDiskLabel()
+}
+
+internal static class DesktopWidgetDisk
+{
+    internal static readonly WidgetResourceSnapshot<string> Shared = new(ReadSystemDiskLabel,
+        () => Environment.TickCount64, 30_000);
+
+    private static string ReadSystemDiskLabel()
     {
         string label = WidgetDiskLabel.Unavailable;
         try

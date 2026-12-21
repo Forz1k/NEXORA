@@ -6,5 +6,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+nexora-cleanup = { path = "../nexora-cleanup" }
 nexora-bench = { path = "../nexora-bench" }
 nexora-telemetry = { path = "../nexora-telemetry" }

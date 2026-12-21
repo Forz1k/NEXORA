@@ -243,7 +243,7 @@ impl Context {
     }
     fn desktop_live(&self) -> bool {
         let mut slot = self.desktop.borrow_mut();
-        if slot.as_mut().is_some_and(|owned| owned.finished()) {
+        if slot.as_ref().is_some_and(|owned| owned.finished()) {
             slot.take();
         }
         slot.is_some()
@@ -260,17 +260,18 @@ impl Context {
             return;
         }
         self.last_desktop_start.set(Some(Instant::now()));
-        if let Ok(owned) = desktop::Owned::start(&self.package, self.isolated) {
+        if let Ok(owned) = desktop::Owned::start(&self.package, self.isolated, self.suspended.get())
+        {
             *self.desktop.borrow_mut() = Some(owned);
         }
     }
     fn send_desktop(&self, byte: u8) {
-        if let Some(owned) = self.desktop.borrow_mut().as_mut() {
+        if let Some(owned) = self.desktop.borrow().as_ref() {
             owned.command(byte);
         }
     }
     fn stop_desktop(&self) {
-        if let Some(owned) = self.desktop.borrow_mut().as_mut() {
+        if let Some(owned) = self.desktop.borrow().as_ref() {
             owned.close_input();
         }
     }
@@ -688,7 +689,13 @@ pub(crate) fn qa_reopen(pid: u32, identity: &str) -> u8 {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             match child.try_wait() {
-                Ok(Some(status)) => return Ok(status.success()),
+                Ok(Some(status)) => {
+                    if !status.success() {
+                        return Ok(false);
+                    }
+                    desktop::qa(&package)?;
+                    return Ok(true);
+                }
                 Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(20))
                 }
@@ -705,6 +712,21 @@ pub(crate) fn qa_reopen(pid: u32, identity: &str) -> u8 {
         0
     } else {
         2
+    }
+}
+
+pub(crate) fn qa_desktop_crash(pid: u32, identity: &str) -> u8 {
+    if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+        || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
+        || std::env::var("RUNNER_OS").as_deref() != Ok("Windows")
+    {
+        return 2;
+    }
+    match package::StudioPackage::from_parent(pid, identity)
+        .and_then(|package| desktop::qa_crash(&package))
+    {
+        Ok(()) => 0,
+        Err(_) => 2,
     }
 }
 

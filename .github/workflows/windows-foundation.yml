@@ -53,7 +53,7 @@ jobs:
 
       - name: Parse Windows 10 and prepared physical acceptance scripts
         run: |
-          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1','setup/physical-v19/Start-NexoraV19DesktopQA.ps1','setup/physical-v19/Get-NexoraV19DesktopSnapshot.ps1')) {
+          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1','setup/physical-v19/Start-NexoraV19DesktopQA.ps1','setup/physical-v19/Get-NexoraV19DesktopSnapshot.ps1','setup/physical-v20/Measure-NexoraV20Desktop.ps1','setup/physical-v20/Start-NexoraV20DesktopQA.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null

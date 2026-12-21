@@ -235,6 +235,19 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' native_process_io_hosted_verified$')) {
                     throw 'No installed native process I/O counter proof.'
                 }
+                $widgetCost = Join-Path $localFixture 'v20-widget-cost-hosted.json'
+                if (!(Test-Path -LiteralPath $widgetCost -PathType Leaf) -or
+                    (Get-Item -LiteralPath $widgetCost).Length -gt 8192) { throw 'No installed owned-widget resource counters.' }
+                $w = Get-Content -Raw -LiteralPath $widgetCost | ConvertFrom-Json
+                if ($w.schema -cne 'nexora.widget-cost.v20' -or $w.mode -cne 'hosted-owned-hwnd' -or
+                    $w.physical -ne $false -or $w.after.Children -ne 5 -or $w.after.PixelArea -le 0 -or
+                    ($w.after.Ticks - $w.before.Ticks) -ne 25 -or ($w.after.SampleCycles - $w.before.SampleCycles) -ne 25 -or
+                    ($w.after.ReusedLabelPairs - $w.before.ReusedLabelPairs) -ne 75 -or
+                    $w.after.LabelWrites -ne $w.before.LabelWrites -or $w.after.WorkAreaReads -ne $w.before.WorkAreaReads -or
+                    $w.after.SharedSystemRequests -ne 0 -or $w.after.GpuRequests -ne 0 -or $w.after.NetworkRequests -ne 0) {
+                    throw 'Owned widget cadence/label counters did not verify.'
+                }
+                Copy-Item -LiteralPath $widgetCost -Destination $logs
                 $networkProof = @(Get-Content -LiteralPath $localLog | Where-Object { $_ -match ' network_monitor_v9_hosted_(verified|unavailable)$' })
                 if ($networkProof.Count -ne 1) { throw 'No distinct installed network monitoring outcome.' }
                 $networkImage = if ($networkProof[0].EndsWith('_verified')) { 'network-v9-monitor.png' } else { 'network-v9-adapter-unavailable.png' }

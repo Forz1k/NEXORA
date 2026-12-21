@@ -16,81 +16,76 @@ internal static class DesktopWorkerV19
 {
     internal static async Task<int> Run()
     {
-        if (!NamedRuntimePilot.HasDesktopWorkerPackage || !Console.IsInputRedirected) return 2;
+        if (!NamedRuntimePilot.HasDesktopWorkerPackage || !Console.IsInputRedirected || !Console.IsOutputRedirected) return 2;
         uint parent = ReadParent();
         if (parent == 0) return 2;
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var fence = await NamedRuntimePilot.AcquireDesktopOwner(parent, limit.Token);
         if (fence is null) return 2;
-        using var input = Console.OpenStandardInput();
-        var byteBuffer = new byte[1];
-        // Console pipes can be synchronous on Windows. The blocking read lives off the STA;
-        // read exactly one byte at a time; EOF means restore & exit, including Host loss.
-        Task<int> Read() => Task.Run(() => input.Read(byteBuffer, 0, 1) == 1 ? byteBuffer[0] : -1);
-        if (await Read().WaitAsync(limit.Token) != 0x19 || fence.Stopped.IsCancellationRequested) return 2;
+        using var channel = new DesktopControlV20();
+        using var start = CancellationTokenSource.CreateLinkedTokenSource(fence.Stopped, limit.Token);
+        var opening = await channel.ReadOpening(start.Token);
         string profile = DesktopQaProfileV19.Profile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NEXORA");
         NamedRuntimePilot.SetSystemReadings(NamedRuntimePilot.TrayTicket);
+        DesktopControlV20.Frame? stop;
         try
         {
             using var wallpaper = new DesktopWorkerWallpaper(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
             using var widgets = new DesktopWorkerWidgets(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
-            bool playing = false, suspended = false, locked = false, stopping = false;
-            void UpdateHold()
+            var holds = new Nexora.Core.DesktopRuntimeHoldsV20(held =>
             {
-                wallpaper.SetGameMode(playing);
-                wallpaper.SetPaused(suspended || locked);
-                widgets.SetHeld(playing || suspended || locked);
-                NamedRuntimePilot.SetGamingCadence(playing || suspended || locked);
-            }
+                wallpaper.SetPaused(held);
+                widgets.SetHeld(held);
+                NamedRuntimePilot.SetGamingCadence(held);
+            });
             void SessionChanged(object sender, SessionSwitchEventArgs e)
             {
                 if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)) return;
-                Application.Current.Dispatcher.BeginInvoke((Action)(() =>
-                {
-                    if (stopping) return;
-                    locked = e.Reason == SessionSwitchReason.SessionLock;
-                    UpdateHold();
-                }));
+                Application.Current.Dispatcher.BeginInvoke((Action)(() => holds.SetLocked(e.Reason == SessionSwitchReason.SessionLock)));
             }
-            using var observer = new DesktopGameObserverV19(profile, held => { if (!stopping) { playing = held; UpdateHold(); } });
+            using var observer = new DesktopGameObserverV19(profile, holds.SetGaming);
             async Task<bool> Reload()
             {
-                // Both modules dispose their own old selection. A malformed module fails
-                // closed; no attempts to repair or delete owner data on the worker's behalf.
                 bool visual = await wallpaper.ApplyConfiguredAsync();
                 bool panels = widgets.ApplyConfigured();
-                UpdateHold();
                 return visual || panels || wallpaper.HasConfiguration || widgets.HasConfiguration;
             }
             try
             {
                 SystemEvents.SessionSwitch += SessionChanged;
+                holds.SetSuspended((opening.Flags & DesktopControlV20.Suspended) != 0);
                 if (!await Reload()) return 3;
                 observer.Start();
-                while (!fence.Stopped.IsCancellationRequested)
+                fence.Stopped.ThrowIfCancellationRequested();
+                channel.Reply(opening);
+                stop = await channel.Serve(async flags =>
                 {
-                    int command = await Read().WaitAsync(fence.Stopped);
-                    switch (command)
+                    holds.Batch(() =>
                     {
-                        case -1: return 0;
-                        case 1: if (!await Reload()) return 0; break;
-                        case 2: suspended = true; UpdateHold(); break;
-                        case 3: suspended = false; UpdateHold(); break;
-                        case 4: observer.SetManual(true); break;
-                        case 5: observer.SetManual(false); break;
-                        case 6: wallpaper.RefreshTopology(); widgets.RefreshTopology(); break;
-                        default: return 2;
+                        if ((flags & DesktopControlV20.Power) != 0)
+                            holds.SetSuspended((flags & DesktopControlV20.Suspended) != 0);
+                        if ((flags & (DesktopControlV20.ManualOn | DesktopControlV20.ManualOff)) != 0)
+                            observer.SetManual((flags & DesktopControlV20.ManualOn) != 0);
+                    });
+                    if ((flags & DesktopControlV20.Reload) != 0 && !await Reload()) return false;
+                    if ((flags & DesktopControlV20.Topology) != 0)
+                    {
+                        wallpaper.RefreshTopology();
+                        widgets.RefreshTopology();
                     }
-                }
-                return 0;
-            } finally { stopping = true; SystemEvents.SessionSwitch -= SessionChanged; }
+                    return true;
+                }, fence.Stopped);
+            }
+            finally { holds.Stop(); SystemEvents.SessionSwitch -= SessionChanged; }
         }
         catch (OperationCanceledException) when (fence.Stopped.IsCancellationRequested) { return 0; }
         finally
         {
-            NamedRuntimePilot.SetGamingCadence(false);
             NamedRuntimePilot.SetSystemReadings(null);
+            NamedRuntimePilot.SetGamingCadence(false);
         }
+        if (stop is { } request) channel.Reply(request);
+        return 0;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

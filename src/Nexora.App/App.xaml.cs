@@ -20,7 +20,19 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The independent worker never creates Studio or consumes its style dictionary.
+        // Leave the theme available before every legacy/App.Startup handler as before.
+        if (e.Args is not (["--desktop-worker-v19"] or ["--desktop-worker-v19-qa"]))
+            Resources.MergedDictionaries.Add(new ResourceDictionary
+                { Source = new Uri("/Nexora;component/Themes/LiquidAurora.xaml", UriKind.Relative) });
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() is "--qa-v20-wallpaper-layer" or "--qa-v20-prepare-wallpaper-layer")
+        {
+            bool prepare = e.Args is ["--qa-v20-prepare-wallpaper-layer", "--confirm-explorer-layer-secondary"];
+            if ((!prepare && e.Args is not ["--qa-v20-wallpaper-layer"]) || !DesktopQaProfileV19.TryBind()) { Stop(2); return; }
+            Stop(DesktopWallpaperLayerQaV20.Run(prepare));
+            return;
+        }
         if (e.Args.FirstOrDefault() == "--qa-v19-prepare-wallpaper-secondary")
         {
             Stop(e.Args.Length == 1 && DesktopQaProfileV19.TryBind()
@@ -48,6 +60,7 @@ public partial class App : Application
         }
         if (e.Args.Length > 0 && e.Args[0] == "--qa-v17-gpu-snapshot")
         { Stop(e.Args.Length == 1 ? ProcessLoad.WriteGpuSnapshot() : 2); return; }
+        if (e.Args is ["--qa-v20-care-worker"]) { Stop(NamedRuntimePilot.CheckCareWorkerHostedV20()); return; }
         if (e.Args.FirstOrDefault()=="--qa-v19-owned-diagnostics")
         {Stop(e.Args is ["--qa-v19-owned-diagnostics","--confirm-two-generated-files"] ? NativePilot.CheckOwnedLabHosted() : 2); return;}
         if (e.Args is ["--qa-native-v10"]) { Stop(NativePilot.RunHostedFixture()); return; }
@@ -85,6 +98,8 @@ public partial class App : Application
         }
         if (e.Args is ["--qa-v18-app-local-reopen"])
         { _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV18AppLocalReopen); return; }
+        if (e.Args is ["--qa-v20-desktop-control-child"])
+        { _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV20DesktopControlChild); return; }
         if (e.Args is ["--qa-v18-app-local-child"])
         { Stop(NamedRuntimePilot.QaV18AppLocalChild()); return; }
         if (e.Args is ["--qa-native-v15-session-tray"])

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — V20 integration candidate
+
+- Verify an existing Explorer-owned layer below icons, report rejected topologies, and allow one separately approved layer-preparation attempt in a disposable secondary-monitor scenario. No automatic shell preparation, Explorer restart, or overlay over icons.
+- Replace the desktop worker's 63-command lifetime limit with a bounded versioned request/acknowledgment flow on a private inherited channel; do not replay work on an old generation.
+- Combine independent gaming, session and power holds without a transient resume when their reasons change. Share widget sampling and style resources, support declarative board presets and layout files, and avoid loading Studio styles in the worker.
+- Offer a one-shot native read-only System Care scan with bounded pages, progress and cancellation. The managed cleanup path is unchanged. Record the upgrade, hosted integration and actual physical renderer evidence as separate checks.
+
 ## Unreleased — V19 functional integration candidate
 
 - The app-local Native Tray can start, reload and stop a separate, opt-in desktop worker; it does not start with Windows. Studio stays WPF, and the worker reuses the established WPF rendering surfaces without loading the Studio window.

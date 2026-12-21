@@ -38,6 +38,10 @@ public sealed class StaticBackdropRefresh
         return Inspect(path) == stamp;
     }
 
+    internal bool SameSnapshot(StaticBackdropRefresh other) => position == other.position && stamp == other.stamp &&
+        DisplayId == other.DisplayId && string.Equals(Path, other.Path, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
     private static FileStamp? Inspect(string path)
     {
         try

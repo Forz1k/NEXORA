@@ -1,11 +1,15 @@
 //! An explicitly started, verified app-local desktop child. No command strings, paths,
 //! restart timer, shell, system service or executable supplied through the named protocol.
 use super::package::StudioPackage;
+use crate::desktop_control as wire;
 use std::ffi::c_void;
-use std::io::{self, Write};
-use std::os::windows::io::AsRawHandle;
-use std::process::Child;
+use std::io::{self, Read, Write};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::process::{Child, ChildStdin};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 type Raw = *mut c_void;
 #[repr(C)]
@@ -38,9 +42,15 @@ unsafe extern "system" {
     -> i32;
     fn AssignProcessToJobObject(job: Raw, process: Raw) -> i32;
     fn WaitForSingleObject(handle: Raw, timeout: u32) -> u32;
-    fn CloseHandle(handle: Raw) -> i32;
+    fn GetProcessTimes(
+        process: Raw,
+        creation: *mut [u32; 2],
+        exit: *mut [u32; 2],
+        kernel: *mut [u32; 2],
+        user: *mut [u32; 2],
+    ) -> i32;
 }
-struct Job(Raw);
+struct Job(OwnedHandle);
 impl Job {
     fn new() -> io::Result<Self> {
         if size_of::<ExtendedLimits>() != 144 || std::mem::offset_of!(BasicLimits, flags) != 16 {
@@ -51,7 +61,7 @@ impl Job {
         if raw.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let job = Self(raw);
+        let job = Self(unsafe { OwnedHandle::from_raw_handle(raw) }); // SAFETY: sole owner of the newly created valid HANDLE.
         let mut limits = ExtendedLimits::default();
         limits.basic.flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         // SAFETY: class 9 expects this initialized x64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION.
@@ -63,80 +73,304 @@ impl Job {
         Ok(job)
     }
 }
-impl Drop for Job {
-    fn drop(&mut self) {
-        // SAFETY: only this RAII owner holds the non-inheritable job handle.
-        unsafe { CloseHandle(self.0) };
+
+const ACK_MAX: Duration = Duration::from_secs(8);
+const START_MAX: Duration = Duration::from_secs(14);
+const STOP_MAX: Duration = Duration::from_millis(1200);
+const RATE: Duration = Duration::from_millis(34);
+
+struct Peer {
+    child: Child,
+    wire: wire::Session<ChildStdin>,
+    job: Option<Job>, // Hosted fixture owns it here; interactive owner retains it outside the broker.
+}
+impl Peer {
+    fn new(
+        package: &StudioPackage,
+        isolated: bool,
+        diagnostic: bool,
+        on_lost: impl FnOnce() + Send + 'static,
+    ) -> io::Result<Self> {
+        let job = Job::new()?;
+        let mut child = package.desktop(isolated, diagnostic)?;
+        // SAFETY: both owned handles are valid. No START until the original child is assigned.
+        if unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) } == 0 {
+            let error = io::Error::last_os_error();
+            drop(child.stdin.take()); // never send the startup frame
+            let _ = child.kill();
+            return Err(error);
+        }
+        let mut times = [[0u32; 2]; 4];
+        let [create, exit, kernel, user] = &mut times;
+        // SAFETY: GetProcessTimes receives 4 writable FILETIME buffers (two aligned DWORDs each).
+        if unsafe { GetProcessTimes(child.as_raw_handle(), create, exit, kernel, user) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let generation = (u64::from(create[1]) << 32) | u64::from(create[0]);
+        if generation == 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let output = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let mut input = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+        let (sender, reply) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("desktop-ack".into())
+            .spawn(move || {
+                loop {
+                    let mut bytes = [0; wire::FRAME];
+                    if input.read_exact(&mut bytes).is_err() || sender.try_send(bytes).is_err() {
+                        break;
+                    }
+                }
+                drop(sender);
+                on_lost();
+            })?;
+        Ok(Self {
+            child,
+            wire: wire::Session {
+                output,
+                reply,
+                generation,
+                next: 1,
+            },
+            job: Some(job),
+        })
+    }
+    fn exchange(&mut self, kind: u8, flags: u16, timeout: Duration) -> io::Result<()> {
+        self.wire.exchange(kind, flags, timeout)
+    }
+    fn complete(self) -> bool {
+        let Self {
+            mut child,
+            wire,
+            job: _job,
+        } = self;
+        drop(wire);
+        // SAFETY: only the original process object. Post-STOP WPF teardown is bounded.
+        if unsafe { WaitForSingleObject(child.as_raw_handle(), STOP_MAX.as_millis() as u32) } != 0 {
+            let _ = child.kill(); // exact owned process, never an arbitrary PID
+            return false;
+        }
+        child
+            .try_wait()
+            .is_ok_and(|status| status.is_some_and(|s| s.success()))
     }
 }
 
 pub(super) struct Owned {
-    child: Child,
+    pending: Arc<Mutex<wire::Pending>>,
+    wake: mpsc::SyncSender<()>,
+    complete: mpsc::Receiver<()>,
+    done: Arc<AtomicBool>,
+    // UI owner, not the broker. STOP can revoke the child even if a command
+    // currently has a long startup timeout and stdout never answers.
     _job: Job,
-    sent: u16,
 }
 impl Owned {
-    pub(super) fn start(package: &StudioPackage, isolated: bool) -> io::Result<Self> {
-        let job = Job::new()?;
-        let mut child = package.desktop(isolated)?;
-        // No app settings may be read or applied by child until the start byte is sent AFTER assignment.
-        // SAFETY: both handles are live and owned here. Only this just-created process is assigned.
-        if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) } == 0 {
-            let error = io::Error::last_os_error();
-            drop(child.stdin.take()); // child sees EOF and rejects startup
-            let _ = child.kill();
-            return Err(error);
-        }
-        let mut owned = Self {
-            child,
+    pub(super) fn start(
+        package: &StudioPackage,
+        isolated: bool,
+        suspended: bool,
+    ) -> io::Result<Self> {
+        let pending = Arc::new(Mutex::new(wire::Pending::default()));
+        let done = Arc::new(AtomicBool::new(false));
+        let broken = Arc::new(AtomicBool::new(false));
+        let (wake, ready) = mpsc::sync_channel(1);
+        let (signal, complete) = mpsc::sync_channel(1);
+        let read_done = broken.clone();
+        let wake_on_exit = wake.clone();
+        let mut peer = Peer::new(package, isolated, false, move || {
+            read_done.store(true, Ordering::Release);
+            let _ = wake_on_exit.try_send(());
+        })?;
+        let job = peer.job.take().ok_or(io::ErrorKind::InvalidData)?;
+        let state = pending.clone();
+        let completed = done.clone();
+        std::thread::Builder::new()
+            .name("desktop-control".into())
+            .spawn(move || {
+                let start = wire::POWER | if suspended { wire::SUSPENDED } else { 0 };
+                if peer.exchange(wire::START, start, START_MAX).is_ok() {
+                    let mut last = Instant::now();
+                    while ready.recv().is_ok() && !broken.load(Ordering::Acquire) {
+                        // Coalesce bursts into one latest value per state domain, plus reload
+                        // and topology bits. No sleep/poll when idle; max 30 applied frames/sec.
+                        std::thread::sleep(RATE.saturating_sub(last.elapsed()));
+                        let next = state.lock().ok().and_then(|mut slot| slot.take());
+                        if let Some((kind, flags)) = next {
+                            let timeout = if kind == wire::STOP {
+                                STOP_MAX
+                            } else {
+                                ACK_MAX
+                            };
+                            if peer.exchange(kind, flags, timeout).is_err() {
+                                break;
+                            }
+                            if kind == wire::STOP {
+                                let _ = peer.complete();
+                                completed.store(true, Ordering::Release);
+                                let _ = signal.try_send(());
+                                return;
+                            }
+                            last = Instant::now();
+                        }
+                    }
+                }
+                // EOF/disconnected/wrong ACK/timeout: never reopen another process or
+                // retry an unacknowledged side effect. Release input, then bound old child.
+                let _ = peer.complete();
+                completed.store(true, Ordering::Release);
+                let _ = signal.try_send(());
+            })?;
+        Ok(Self {
+            pending,
+            wake,
+            complete,
+            done,
             _job: job,
-            sent: 0,
-        };
-        owned
-            .child
-            .stdin
-            .as_mut()
-            .ok_or(io::ErrorKind::BrokenPipe)?
-            .write_all(&[0x19])?;
-        Ok(owned)
+        })
     }
-    pub(super) fn finished(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(Some(_)))
+    pub(super) fn finished(&self) -> bool {
+        self.done.load(Ordering::Acquire)
     }
-    pub(super) fn command(&mut self, byte: u8) {
-        // Even a frozen worker can never fill its stdin: fewer than 65 total host bytes
-        // per generation, below the private Windows pipe quota. At the bound close for
-        // orderly reconfiguration; an explicit fresh start is required.
-        if self.sent >= 63 || !matches!(byte, 1..=6) {
-            self.close_input();
-            return;
-        }
-        if let Some(writer) = self.child.stdin.as_mut() {
-            self.sent += 1;
-            if writer.write_all(&[byte]).is_err() {
-                self.close_input();
+    pub(super) fn command(&self, byte: u8) {
+        if let Ok(mut next) = self.pending.lock() {
+            if next.stop {
+                return;
             }
+            match byte {
+                1 => next.reload = true,
+                2 => next.power = Some(true),
+                3 => next.power = Some(false),
+                4 => next.manual = Some(true),
+                5 => next.manual = Some(false),
+                6 => next.topology = true,
+                _ => return,
+            }
+            let _ = self.wake.try_send(());
         }
     }
     pub(super) fn stopping(&self) -> bool {
-        self.child.stdin.is_none()
+        self.pending.lock().map_or(true, |s| s.stop)
     }
-    pub(super) fn close_input(&mut self) {
-        drop(self.child.stdin.take());
+    pub(super) fn close_input(&self) {
+        if let Ok(mut next) = self.pending.lock() {
+            next.stop = true;
+            let _ = self.wake.try_send(());
+        }
     }
 }
 impl Drop for Owned {
     fn drop(&mut self) {
         self.close_input();
-        if self.finished() {
-            return;
+        if !self.finished() {
+            // Wind down exact owned rendering and subscriptions before Host ends.
+            let _ = self.complete.recv_timeout(Duration::from_millis(1700));
         }
-        // One bounded, event-driven wait, not polling. Graceful cleanup of windows and
-        // GPU resources first; on a hung process closing our dedicated job is the fallback.
-        // SAFETY: wait only for this retained original child's handle.
-        unsafe { WaitForSingleObject(self.child.as_raw_handle(), 1200) };
     }
 }
+
+/// Actual owned app-local child, same frame codec/job/ack paths. It never uses the
+/// desktop, owner profile, telemetry, external processes or an open listener.
+pub(super) fn qa(package: &StudioPackage) -> io::Result<()> {
+    for count in [64, 128, 1000] {
+        let mut peer = Peer::new(package, false, true, || {})?;
+        let delay = Duration::from_secs(2);
+        peer.exchange(wire::START, 0, START_MAX)?;
+        for n in 0..count {
+            let flags = if n % 2 == 0 {
+                wire::MANUAL_ON
+            } else {
+                wire::MANUAL_OFF
+            };
+            peer.exchange(wire::APPLY, flags, delay)?;
+            if n == 0 {
+                // Transport retries the one same completed request once. Child demands
+                // strict alternating hold/release, so a second application would fail.
+                let id = peer.wire.next - 1;
+                peer.wire.output.write_all(&wire::frame(
+                    wire::APPLY,
+                    flags,
+                    id,
+                    peer.wire.generation,
+                ))?;
+                let expected =
+                    wire::frame(wire::ACK | wire::APPLY, flags, id, peer.wire.generation);
+                if peer.wire.reply.recv_timeout(delay).ok() != Some(expected) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+            }
+        }
+        peer.exchange(wire::STOP, 0, delay)?;
+        if !peer.complete() {
+            return Err(io::Error::other("owned STOP was not clean"));
+        }
+    }
+    // A replacement is a different process generation. EOF restoration should be
+    // normal even after a hold and without sending STOP.
+    let mut eof = Peer::new(package, false, true, || {})?;
+    eof.exchange(wire::START, 0, START_MAX)?;
+    eof.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX)?;
+    if !eof.complete() {
+        return Err(io::Error::other("owned EOF was not clean"));
+    }
+    let mut malformed = Peer::new(package, false, true, || {})?;
+    malformed.exchange(wire::START, 0, START_MAX)?;
+    if malformed.exchange(wire::APPLY, 0, ACK_MAX).is_ok() {
+        return Err(io::ErrorKind::InvalidData.into()); // no empty command
+    }
+    if malformed.complete() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut dead = Peer::new(package, false, true, || {})?;
+    dead.exchange(wire::START, 0, START_MAX)?;
+    dead.child.kill()?;
+    if dead.child.wait()?.success() || dead.exchange(wire::STOP, 0, STOP_MAX).is_ok() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut owned = Peer::new(package, false, true, || {})?;
+    owned.exchange(wire::START, 0, START_MAX)?;
+    owned.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX)?;
+    // The parent's kernel lifetime guard is revoked, equivalent to closing the
+    // last job reference. No arbitrary process is stopped and no remote teardown.
+    let Peer {
+        mut child,
+        wire: _held,
+        job,
+    } = owned;
+    drop(job);
+    // SAFETY: wait boundedly on this same owned fixture process.
+    if unsafe { WaitForSingleObject(child.as_raw_handle(), 3000) } != 0
+        || child.try_wait()?.is_none_or(|status| status.success())
+    {
+        return Err(io::Error::other("revoked owned job left a live child"));
+    }
+    Ok(())
+}
+
+/// GitHub-owned disposable parent only. Forward the already acknowledged worker
+/// generation to the original QA launcher, then wait for its process-exit probe.
+pub(super) fn qa_crash(package: &StudioPackage) -> io::Result<()> {
+    let mut peer = Peer::new(package, false, true, || {})?;
+    peer.exchange(wire::START, 0, START_MAX)?;
+    peer.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX)?;
+    let mut report = [0u8; 20];
+    report[..8].copy_from_slice(b"NXV20CR1");
+    report[8..12].copy_from_slice(&peer.child.id().to_le_bytes());
+    report[12..20].copy_from_slice(&peer.wire.generation.to_le_bytes());
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(&report)?;
+    stdout.flush()?;
+    // Only the original verify-and-launch parent holds stdin, and never sends any
+    // instructions. EOF still bounds scope if the tester itself disappears.
+    let mut unexpected = [0];
+    if io::stdin().read(&mut unexpected)? != 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let _ = peer.complete();
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

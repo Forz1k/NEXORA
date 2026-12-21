@@ -327,6 +327,7 @@ impl Cursor {
                 crate::PlanRule::FirefoxThumb
                     | crate::PlanRule::FirefoxHttp
                     | crate::PlanRule::ChromiumHttp
+                    | crate::PlanRule::NexoraImportStaging
             ) {
                 let Some(left) = self.thumbnail_bytes_left.checked_sub(logical_bytes) else {
                     return EntryOutcome::Unavailable;

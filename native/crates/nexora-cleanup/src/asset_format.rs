@@ -203,6 +203,11 @@ pub(crate) fn check_plan_payload(
         crate::PlanRule::NexoraLogArchive => {
             crate::rotated_log::complete_archive(file_length, input)
         }
+        crate::PlanRule::NexoraImportStaging if (64..=12 * MIB as u64).contains(&file_length) => {
+            let mut data = vec![0; file_length as usize];
+            at(0, &mut data)?;
+            Ok(inspect_wallpaper_png(&data).is_some())
+        }
         crate::PlanRule::FirefoxThumb => {
             if rule.leaf(leaf).is_none() {
                 return Ok(false);
@@ -511,6 +516,40 @@ mod tests {
             assert!(!validate_application_minidump(&bytes));
             assert_eq!(inspect_wallpaper_png(&bytes), None);
         }
+    }
+
+    #[test]
+    fn unfinished_wallpaper_import_plan_accepts_only_exact_name_and_complete_png() {
+        let rule = crate::PlanRule::NexoraImportStaging;
+        let leaf: Vec<u16> = ".import-00000000000000000000000000000001.tmp"
+            .encode_utf16()
+            .collect();
+        assert!(rule.leaf(&leaf).is_some());
+        for excluded in [
+            ".import-0000000000000000000000000000000G.tmp",
+            "wall-test.png",
+            ".pending-123.tmp",
+        ] {
+            assert!(
+                rule.leaf(&excluded.encode_utf16().collect::<Vec<_>>())
+                    .is_none()
+            );
+        }
+        let mut png = Vec::new();
+        const FIXTURE: [u8; 83] = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 32, 0, 0, 0, 32,
+            8, 6, 0, 0, 0, 115, 122, 122, 244, 0, 0, 0, 26, 73, 68, 65, 84, 120, 156, 237, 193, 1,
+            1, 0, 0, 0, 130, 32, 255, 175, 110, 72, 64, 1, 0, 0, 0, 239, 6, 16, 32, 0, 1, 25, 67,
+            52, 238, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ];
+        png.extend_from_slice(&FIXTURE);
+        let probe = |data: &[u8]| {
+            check_plan_payload(rule, &leaf, data.len() as u64, std::io::Cursor::new(data)).unwrap()
+        };
+        assert!(probe(&png));
+        png[70] ^= 1;
+        assert!(!probe(&png));
+        assert!(!probe(&png[..48]));
     }
 
     #[test]

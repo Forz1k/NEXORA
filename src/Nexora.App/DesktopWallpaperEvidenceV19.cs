@@ -22,6 +22,13 @@ internal sealed class DesktopWallpaperEvidenceV19(string profileRoot, string vid
     private readonly long[] ticks = new long[12], frames = new long[12];
     private readonly long[] elapsed = new long[12];
     private int attempts, count, events;
+    private object? currentAttachment;
+    private bool ownedPlacementVerified;
+    internal void SetAttachment(DesktopWallpaperLayer.Observation layer, bool placementVerified = false)
+    {
+        currentAttachment = layer.Evidence;
+        ownedPlacementVerified = placementVerified;
+    }
     private long nextSample, lastFrame;
     internal bool Done => count >= 12 || attempts >= 36 || capture.ElapsedMilliseconds >= 18000;
     internal void Record(string state, bool attached, long commits, long loops, string presentation)
@@ -31,7 +38,7 @@ internal sealed class DesktopWallpaperEvidenceV19(string profileRoot, string vid
         {
             using var f = Create($"{run}-{events++:00}-state.json");
             JsonSerializer.Serialize(f, new { schema=1, scope="owned_video_surface_secondary_only",
-                state, attached, commits, loops, presentation, elapsedMs=clock.ElapsedMilliseconds,
+                state, attached, ownedPlacementVerified, layer = currentAttachment, commits, loops, presentation, elapsedMs=clock.ElapsedMilliseconds,
                 processId=Environment.ProcessId, videoSha256=videoHash, framesWritten=count,
                 frameNumbers=frames[..count], captureUtcTicks=ticks[..count], captureElapsedMs=elapsed[..count],
                 hardwareDecodeVerified=false, fullDesktopCaptured=false });
@@ -48,7 +55,7 @@ internal sealed class DesktopWallpaperEvidenceV19(string profileRoot, string vid
         if (!capture.IsRunning) capture.Start();
         if (capture.ElapsedMilliseconds < nextSample) return;
         attempts++;
-        nextSample = capture.ElapsedMilliseconds + 315;
+        nextSample = capture.ElapsedMilliseconds + 1250;
         lastFrame = committedFrame;
         try
         {
