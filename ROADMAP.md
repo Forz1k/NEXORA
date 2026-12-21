@@ -1,5 +1,13 @@
 # NEXORA roadmap
 
+## V17 acceptance lane
+
+Keep V15 and V16 physical packages byte-for-byte unchanged. Run hardware evidence against the exact
+candidate; a physical integrity pass does not imply any findings about Runtime, shell integration, FPS
+or cleanup execution. Browser HTTP and shader-cache normalization, external-process EcoQoS, desktop
+Explorer/sleep/DPI behavior and real GPU/framerate attribution remain gated by dedicated evidence.
+Use [separate-process scanner QA](docs/NEXORA_V17_ISOLATED_SCANNER.md) for paired resource measurements.
+
 ## Wallpaper Studio V2
 P0: validate the new gallery and chosen-display playback on physical Windows 10, including focus and shell loss. P1: independent simultaneous display hosts, project selection before import, widget generalization, reversible Gaming Boost and tightly scoped System Care. P2: playlists, isolated Web and performance measurements. P3: native scenes and authoring. P4: Workshop. RGB remains frozen.
 
@@ -82,3 +90,6 @@ See [V8 acceptance boundaries](docs/QA_V8_SCOPE.md). Keep the existing drafts un
 Сценарии очистки, внешнего управления приоритетом, пассивного сетевого мониторинга, коллекций обоев и настольных виджетов вынесены в [границы V9](docs/QA_V9_SCOPE.md). Перед выпуском нужны результаты независимой приёмки и физического стенда. RGB и смена движка по умолчанию не входят в V9.
 
 V10: passive one-interface network widget and bulk collection renaming. Preserve the desktop-host and renderer version gates. Validate real Win10 desktop placement and NIC counter refresh independently of isolated hosted screenshots.
+
+### V10 · нативный пилот (отдельный черновик)
+[Поэтапная миграция](RUST_MIGRATION_ROADMAP.md) оставляет WPF и рабочую C# очистку на месте. Проверяем выключенный по умолчанию Rust путь с ограниченным C ABI, read-only NTFS метаданными, телеметрией и сопоставимыми Release-валидаторами. Основной видеодвижок и постоянный запуск не меняются.

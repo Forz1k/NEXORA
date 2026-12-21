@@ -19,4 +19,24 @@
     <Resource Include="Assets/liquid-aurora-wallpaper.png" />
     <EmbeddedResource Include="LiquidAurora.en.tsv" LogicalName="Nexora.App.LiquidAurora.en.tsv" />
   </ItemGroup>
+  <ItemGroup Condition="'$(NexoraNativePilotFile)' != '' and '$(NexoraNativePilotSha256)' != ''">
+    <AssemblyMetadata Include="NexoraNativePilotSha256" Value="$(NexoraNativePilotSha256)" />
+    <Content Include="$(NexoraNativePilotFile)" Link="native-pilot/nexora_native_ffi.dll"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' != ''">
+    <AssemblyMetadata Include="NexoraRuntimeHostSha256" Value="$(NexoraRuntimeHostSha256)" />
+    <Content Include="$(NexoraRuntimeHostFile)" Link="native-runtime/nexora-host.exe"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateNexoraRuntimeHostProperties" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraRuntimeHostFile)' == '' and '$(NexoraRuntimeHostSha256)' != '') or
+                     ('$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' == '')"
+           Text="A named Runtime pilot requires the exact trusted Host file and SHA-256 digest." />
+  </Target>
+  <Target Name="ValidateNexoraPilotProperties" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraNativePilotFile)' == '' and '$(NexoraNativePilotSha256)' != '') or
+                     ('$(NexoraNativePilotFile)' != '' and '$(NexoraNativePilotSha256)' == '')"
+           Text="A native pilot build requires both the explicit DLL file and a build-pinned digest." />
+  </Target>
 </Project>

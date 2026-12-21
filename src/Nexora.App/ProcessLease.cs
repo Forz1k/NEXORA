@@ -323,7 +323,7 @@ public partial class MainWindow
     {
         var card = new StackPanel();
         card.Children.Add(new TextBlock { Text="Фоновые приложения",FontSize=17,FontWeight=FontWeights.SemiBold });
-        card.Children.Add(new TextBlock { Text="В игровом режиме можно по одному выбрать до четырёх фоновых процессов из поддерживаемых установок Program Files. Только выбранный PID: обычный → ниже обычного. Не выбирай приложение во время звонка, воспроизведения или важной загрузки.",TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,8) });
+        card.Children.Add(new TextBlock { Text="В игровом режиме можно по одному выбрать до четырёх фоновых процессов из поддерживаемых установок Program Files. Только выбранный PID: обычный → ниже обычного. Не выбирай приложение во время звонка, воспроизведения или важной загрузки. Если подключён отдельный Runtime, его выход также завершит это разрешение.",TextWrapping=TextWrapping.Wrap,Margin=new(0,5,0,8) });
         var row=new WrapPanel();
         var find=new Button { Content="Найти процессы", Margin=new(6,0,6,0), IsEnabled=!safeMode&&!readOnly };
         row.Children.Add(backgroundChoice);row.Children.Add(find);row.Children.Add(leaseButton);
@@ -376,12 +376,21 @@ public partial class MainWindow
             intent=LeaseLedger.Acquire(choice.Id,choice.Born,Path.GetFileNameWithoutExtension(choice.Image).ToLowerInvariant());
             var ticket=intent.Ticket;
             item=new(ticket,choice.Image); priorityGuards.Add(ticket.Operation,item);
+            var hostLifetime=NamedRuntimePilot.SelectedHostLifetime;
+            if (hostLifetime.IsCancellationRequested) { outcome=PriorityPhase.NotApplied; return; }
+            using var stopOnHostExit=hostLifetime.Register(() => {
+                // The Dispatcher alone owns UI/guard state. No native call or arbitrary process access.
+                if (!Dispatcher.HasShutdownStarted) _=Dispatcher.InvokeAsync(() => {
+                    if (!leaseClosing && priorityGuards.TryGetValue(ticket.Operation,out var stillActive) && !stillActive.Ending)
+                        RequestEnd(stillActive);
+                });
+            });
             using var guard=ProcessLease.Start(choice,intent.Gate.SafeFileHandle);
             item.Guard=guard; RenderLeaseRows(); SyncLease();
             try
             {
                 var response=await guard.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
-                if (response=="ready" && gaming && !profileRestrictions.OwnResourcesOnly && !leaseClosing && !item.Ending &&
+                if (response=="ready" && !hostLifetime.IsCancellationRequested && gaming && !profileRestrictions.OwnResourcesOnly && !leaseClosing && !item.Ending &&
                     !gameLibrary.ContainsExecutable(choice.Image))
                 {
                     await guard.StandardInput.WriteLineAsync("apply");

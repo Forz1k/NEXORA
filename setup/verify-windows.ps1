@@ -43,26 +43,13 @@ Start-Transcript -LiteralPath (Join-Path $logs 'verify.log') | Out-Null
 Push-Location $root
 try {
     $project = 'src/Nexora.App/Nexora.App.csproj'
-    $checkedOutCommit = (git rev-parse HEAD | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $checkedOutCommit -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the tested commit.' }
-    $checkedOutTree = (git rev-parse 'HEAD^{tree}' | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $checkedOutTree -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the tested tree.' }
-    $sourceHead = $checkedOutCommit
-    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
-        $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
-        $sourceHead = $event.pull_request.head.sha
-        if ($sourceHead -notmatch '^[a-f0-9]{40}$') { throw 'Cannot identify the source commit from the PR event.' }
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        & (Join-Path $PSScriptRoot 'Test-NexoraSourceIdentity.ps1')
     }
-    [ordered]@{
-        schemaVersion = 1
-        sourceCommit = $sourceHead
-        testedCommit = $checkedOutCommit
-        testedTree = $checkedOutTree
-        # The shallow PR merge checkout need not contain the source tree. QA compares against the exact source SHA separately.
-        sourceTreeVerifiedByCheckout = ($sourceHead -ceq $checkedOutCommit)
-        environment = if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { 'github-hosted-windows' } else { 'local-windows' }
-        physicalAcceptance = $false
-    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logs 'source-identity.json') -Encoding utf8
+    $sourceIdentity = & (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root
+    $checkedOutCommit = $sourceIdentity.testedCommit
+    $sourceHead = $sourceIdentity.sourceCommit
+    $sourceIdentity | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $logs 'source-identity.json') -Encoding utf8
     $testProject = 'tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj'
     $version = (dotnet msbuild $project -nologo -getProperty:Version | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') {
@@ -88,6 +75,16 @@ try {
                     Write-Host "Disposable $browser lifecycle was not available; see the report."
                 } elseif ($browserExit -ne 0 -or $outcome -cne 'WINDOWS_VM_QA_PASSED') {
                     throw "Disposable $browser cache lifecycle did not pass."
+                }
+                $ownedBlockfileReport = Join-Path $logs ('browser-v12-blockfile-' + $browser.ToLowerInvariant() + '.json')
+                & python -B 'tests/system-care/real-browser.py' --browser $browser --out $ownedBlockfileReport --owned-blockfile-fixture
+                $ownedBlockfileExit = $LASTEXITCODE
+                if (!(Test-Path -LiteralPath $ownedBlockfileReport -PathType Leaf)) { throw "No disposable Blockfile evidence for $browser." }
+                $ownedBlockfileOutcome = (Get-Content -LiteralPath $ownedBlockfileReport -Raw | ConvertFrom-Json).status
+                if ($ownedBlockfileExit -eq 2 -and $ownedBlockfileOutcome -ceq 'BLOCKED') {
+                    Write-Host "Disposable $browser Blockfile test was not available; see the report."
+                } elseif ($ownedBlockfileExit -ne 0 -or $ownedBlockfileOutcome -cne 'WINDOWS_VM_BLOCKFILE_FIXTURE_PASSED') {
+                    throw "Disposable $browser Blockfile isolation did not pass."
                 }
             }
         } finally { Remove-Item Env:NEXORA_DISPOSABLE_BROWSER_QA }
@@ -419,6 +416,11 @@ try {
     Invoke-Tool dotnet @('build', $qaProject, '-c', 'Release', '-m:1', '--disable-build-servers', "-p:NexoraAppProject=$qaAppProject", "-p:SourceRevisionId=$checkedOutCommit", '-warnaserror')
     Invoke-Tool dotnet @('run', '--project', $qaTests, '-c', 'Release')
 
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+        & (Join-Path $PSScriptRoot 'Test-NexoraNativePilot.ps1') -LogDirectory $logs -SourceCommit $checkedOutCommit -PackageCommit $sourceHead
+        # The GUI labs record their own per-backend acceptance independently.
+        & (Join-Path $PSScriptRoot 'Test-NexoraGuiResearchV14.ps1') -LogDirectory $logs -Commit $sourceHead
+    }
     Write-Host ('Private package evidence: ' + ($evidence | ConvertTo-Json -Compress))
 } finally {
     Pop-Location

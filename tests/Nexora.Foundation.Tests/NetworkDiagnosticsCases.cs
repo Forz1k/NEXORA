@@ -15,6 +15,172 @@ internal static class NetworkDiagnosticsCases
                 Assert(NetworkBackgroundDownloads.Parse(bad,0).State=="unavailable","unexpected status");
             Assert(NetworkBackgroundDownloads.Parse("OBS 0 0 0 0",1).State=="unavailable","process failure reported as zero");
         }),
+        ("Network V17 distinguishes sustained paired TCP receive from bursts, missing data and PID reuse", _ => TcpObservedTrafficChecks.PersistentRx()),
+        ("Network V16 joins only comparable TCP counter samples and rejects malformed owner tables", _ => TcpObservedTrafficChecks.LayoutAndCounters()),
+        ("Network V16 reduces polling only after distinct idle observations", _ => TcpObservedTrafficChecks.AdaptiveCadence()),
+        ("Network V16 authenticates x64 TCP topology on Windows; unsupported platforms report unavailable", _ => TcpObservedTrafficChecks.PlatformShape()),
+        ("Network V15 shares live subscriptions, reports unavailable, and cancels last demand", _ => NetworkSubscriptionChecks.Lifecycle()),
+        ("Network V15 subscriptions cap adapters and consumers without allocating unbounded queues", _ => NetworkSubscriptionChecks.Bounds()),
+        ("Passive network consumers share a bounded single flight per exact adapter", _directory =>
+        {
+            var clock = new TrafficClock();
+            var sampler = new NetworkPassiveSampler(clock);
+            using var release = new ManualResetEventSlim();
+            int reads = 0;
+            NetworkMonitorHistory.Snapshot? Reading(string id)
+            {
+                Interlocked.Increment(ref reads);
+                if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Test gate");
+                return new(id, 50, 20, null, null);
+            }
+            var first = sampler.Request("selected", () => Reading("selected"));
+            var same = sampler.Request("selected", () => throw new InvalidOperationException("Duplicate kernel read"));
+            Assert(ReferenceEquals(first,same), "desktop and monitor should share the same operation");
+            Task<PassiveNetworkReading?>[] more = Enumerable.Range(1,7)
+                .Select(i => sampler.Request("other-" + i, () => Reading("other-" + i))).ToArray();
+            Assert(sampler.Request("too-many", () => throw new InvalidOperationException("Unbounded read")).Result is null,
+                "busy keys should not allocate an unbounded queue");
+            release.Set();
+            Assert(Task.WhenAll(more.Append(first)).Wait(TimeSpan.FromSeconds(6)) && reads == 8,
+                "bounded adapter reads did not finish exactly once");
+            clock.Milliseconds = 400;
+            var cached = sampler.Request("selected", () => throw new InvalidOperationException("Unneeded refresh")).Result;
+            Assert(cached is { MeasuredTimestamp: 0, Counters.AdapterId: "selected" } && reads == 8,
+                "consumer time replaced the actual snapshot time");
+            clock.Milliseconds = 1000;
+            Assert(sampler.Request("selected", () => Reading("wrong")).Result is null &&
+                sampler.Request("other-1", () => Reading("other-1")).Result is { Counters.AdapterId: "other-1" } && reads == 10,
+                "stale or cross-adapter sample was accepted");
+        }),
+        ("Passive adapter averages are time-weighted; shared acquisition is not a new interval", _directory =>
+        {
+            var clock = new TrafficClock();
+            var history = new NetworkMonitorHistory();
+            var sample = new NetworkMonitorHistory.Snapshot("only", 0, 0, null, null);
+            history.Observe(sample, 0, clock);
+            history.Observe(sample with { Received = 1_000_000, Sent = 250_000 }, 1000, clock);
+            var third = sample with { Received = 2_000_000, Sent = 250_000 };
+            history.Observe(third, 5000, clock);
+            Assert(history.Observe(third, 5000, clock) is null && history.Points.Count == 2,
+                "duplicate physical reading cleared or extended history");
+            Assert(history.Aggregate() is { AverageRxMbps:3.2, AverageTxMbps:.4, PeakRxMbps:8, PeakTxMbps:2 } roll &&
+                roll.Observed == TimeSpan.FromSeconds(5), "unweighted rate or consumer timestamp");
+            history.Observe(third with { AdapterId = "changed" }, 6000, clock);
+            Assert(history.Aggregate() is null, "old adapter history was reused");
+        }),
+        ("Runtime telemetry is opt-in, shared on demand, and only contains system fields", _directory =>
+        {
+            var clock = new TrafficClock();
+            ulong[] packet = new ulong[22];
+            packet[0] = 0x1ff; packet[1] = 10_000_000;
+            packet[2] = 4; packet[3] = 50; packet[4] = 150; packet[5] = 75;
+            packet[6] = 1000; packet[7] = 400; packet[9] = 99999;
+            var reading = NativeSystemTelemetry.FromSnapshot(packet);
+            Assert(reading is { SampleMillis:1000, Memory: { Total:1000, Available:400 } },
+                "system memory confused with the native host working set");
+            Assert(reading is { Cpu: not null }, "system CPU counters not decoded");
+            packet[0] = 1 << 8;
+            Assert(NativeSystemTelemetry.FromSnapshot(packet) is null, "host-only metrics masqueraded as system metrics");
+            packet[0] = 0x7f; packet[7] = 1001;
+            Assert(NativeSystemTelemetry.FromSnapshot(packet) is { Memory:null, Cpu:not null }, "invalid physical RAM was exposed");
+            var gate = new TaskCompletionSource<NativeSystemTelemetry?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int reads = 0;
+            var broker = new DemandSystemTelemetry(async (ticket, stop) =>
+            {
+                Assert(ticket == "opted-in", "global provider was selected");
+                Interlocked.Increment(ref reads);
+                return await gate.Task.WaitAsync(stop);
+            }, clock);
+            broker.SelectProvider("opted-in");
+            Assert(broker.Pending is null && reads == 0, "selection began automatic sampling");
+            Assert(broker.ReadOnDemand() is null, "unmeasured reading was synthesized");
+            Task original = broker.Pending ?? throw new InvalidOperationException("no demand job");
+            broker.ReadOnDemand();
+            Assert(ReferenceEquals(original, broker.Pending), "widgets started a duplicate read");
+            gate.SetResult(reading);
+            Assert(original.Wait(TimeSpan.FromSeconds(5)) && broker.ReadOnDemand() == reading && reads == 1,
+                "cached actual system result wasn't reused");
+            broker.SelectProvider(null);
+            Assert(broker.ReadOnDemand() is null && broker.Pending is null && reads == 1, "disabled provider kept sampling");
+        }),
+        ("Gaming cadence throttles shared demand without scheduling work or stretching freshness", _directory =>
+        {
+            var clock = new TrafficClock();
+            int reads = 0;
+            var broker = new DemandSystemTelemetry((_,_) =>
+            {
+                Interlocked.Increment(ref reads);
+                return Task.FromResult<NativeSystemTelemetry?>(new(clock.Milliseconds, null, (1024, 512)));
+            }, clock);
+            void Read() { broker.ReadOnDemand(); (broker.Pending ?? Task.CompletedTask).GetAwaiter().GetResult(); }
+            broker.SelectProvider("owned");
+            Read();
+            broker.SetGamingCadence(true);
+            clock.Milliseconds = 1500; Read();
+            clock.Milliseconds = 2999; Read();
+            Assert(reads == 1, "gaming reused no shared frame");
+            clock.Milliseconds = 3000; Read();
+            Assert(reads == 2, "gaming cadence never refreshed");
+            broker.SetGamingCadence(false);
+            clock.Milliseconds = 4499; Read();
+            clock.Milliseconds = 4500; Read();
+            Assert(reads == 3, "normal cadence not restored");
+            clock.Milliseconds = 9000;
+            broker.SetGamingCadence(true);
+            Assert(reads == 3 && broker.Pending is null, "profile switch sampled an idle host");
+            Assert(broker.ReadOnDemand() is null, "stale frame reused during game");
+            (broker.Pending ?? Task.CompletedTask).GetAwaiter().GetResult();
+            broker.SelectProvider(null); broker.SetGamingCadence(false); Read();
+            Assert(reads == 4, "disabled source was polled");
+        }),
+        ("Native system broker cannot reopen a disabled scope and backs off when unavailable", _directory =>
+        {
+            var clock = new TrafficClock();
+            int reads = 0;
+            var failure = new DemandSystemTelemetry((_,_) =>
+            {
+                Interlocked.Increment(ref reads);
+                return Task.FromResult<NativeSystemTelemetry?>(null);
+            },clock);
+            failure.SelectProvider("opted");
+            failure.ReadOnDemand();
+            (failure.Pending ?? Task.CompletedTask).GetAwaiter().GetResult();
+            clock.Milliseconds = 7999;
+            Assert(failure.ReadOnDemand() is null && failure.Pending is null && reads == 1, "fast failure loop");
+            clock.Milliseconds++;
+            failure.ReadOnDemand();
+            (failure.Pending ?? Task.CompletedTask).GetAwaiter().GetResult();
+            Assert(reads == 2, "retry was not demand-driven");
+
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finished = new TaskCompletionSource<NativeSystemTelemetry?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var broker = new DemandSystemTelemetry(async (_, token) =>
+            {
+                using var observed = token.Register(() => cancelled.TrySetResult());
+                started.SetResult();
+                return await finished.Task; // Simulates a completed OS read racing cancellation.
+            }, clock);
+            broker.SelectProvider("old");
+            broker.ReadOnDemand();
+            Assert(started.Task.Wait(TimeSpan.FromSeconds(5)), "could not start scoped read");
+            var owned = broker.Pending ?? throw new InvalidOperationException("missing scoped task");
+            broker.SelectProvider(null);
+            Assert(cancelled.Task.Wait(TimeSpan.FromSeconds(5)), "scope did not cancel its read");
+            finished.SetResult(new(1,null,(1024,512)));
+            Assert(owned.Wait(TimeSpan.FromSeconds(5)) && broker.ReadOnDemand() is null && broker.Pending is null,
+                "late cancelled read was resurrected");
+        }),
+        ("Local and Native Host clock origins never form a CPU pair", _directory =>
+        {
+            var obs = new WidgetCpuObservation();
+            Assert(obs.Observe(new(1000,new SystemCpuCounters(0,100,100))) is null,"first measurement borrowed stale state");
+            Assert(obs.Observe(new(1000,new SystemCpuCounters(0,200,100),FromNativeRuntime:true)) is null,
+                "equal timestamp from another clock origin reused rate");
+            Assert(obs.Observe(new(2000,new SystemCpuCounters(20,250,150),FromNativeRuntime:true)) is > 0,
+                "consecutive host readings did not produce CPU usage");
+            Assert(obs.Observe(new(2500,new SystemCpuCounters(20,300,200))) is null, "host-to-Studio fallback blended clocks");
+        }),
         ("Passive adapter history: actual rates, bounded history, no stale gaps, null errors are not zero", _directory =>
         {
             var clock = new TrafficClock();

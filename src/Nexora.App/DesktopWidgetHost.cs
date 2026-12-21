@@ -264,25 +264,78 @@ internal sealed class DesktopWidgetHost : IDisposable
     private long nextDiskSample;
     private readonly WidgetCpuObservation cpu = new();
     private WidgetNetworkSample? lastNetwork;
+    private PassiveNetworkSubscription? networkSubscription;
+    private string? subscribedAdapter;
+    private long lastNetworkSequence;
     private int networkGeneration;
     private bool networkInFlight;
     private bool networkHidden;
 
-    private async void RefreshNetwork(TextBlock value, TextBlock detail)
+    private void ReleaseNetworkSampling()
+    {
+        networkGeneration++;
+        networkSubscription?.Dispose();
+        networkSubscription = null;
+        subscribedAdapter = null;
+        lastNetwork = null;
+        lastNetworkSequence = 0;
+    }
+
+    private void RenderNetwork(DesktopNetworkReading? reading, WidgetNetworkRate? rate)
+    {
+        foreach (var item in labels.Where(x => x.Kind == "network"))
+            DesktopNetworkBadge.Render(item.Value, item.Detail, reading, rate);
+    }
+
+    private async void RefreshNetwork()
     {
         if (networkInFlight) return;
         int issued = networkGeneration;
         networkInFlight = true;
         try
         {
-            var reading = await DesktopNetworkBadge.RequestSample();
+            // Bound this widget's wait, not the shared route read. If Windows is slow,
+            // another refresh still joins the same in-flight route request.
+            var adapter = await DesktopNetworkBadge.RequestRoute().WaitAsync(TimeSpan.FromSeconds(2));
             if (disposed || issued != networkGeneration || !IsWindowVisible(parent)) return;
-            // Another consumer can reuse this snapshot; it must not reset an already shown rate.
-            if (lastNetwork is { } previous && reading?.Sample == previous) return;
-            var rate = lastNetwork is { } before && reading is { } after
+            if (adapter is null)
+            {
+                if (networkSubscription is not null) ReleaseNetworkSampling();
+                RenderNetwork(null, null);
+                return;
+            }
+            if (networkSubscription is null || networkSubscription.IsCompleted || subscribedAdapter != adapter.Id)
+            {
+                ReleaseNetworkSampling();
+                networkSubscription = NetworkSubscriptions.Shared.TrySubscribe(adapter.Id);
+                subscribedAdapter = adapter.Id;
+                RenderNetwork(null, null);
+            }
+            if (networkSubscription is null || !networkSubscription.TryRead(out var update))
+            {
+                if (lastNetwork is { } previous && Environment.TickCount64 - previous.Tick > 7500)
+                {
+                    lastNetwork = null;
+                    RenderNetwork(null, null);
+                }
+                return;
+            }
+            var reading = update.Reading is { } current &&
+                Environment.TickCount64 - current.MeasuredMilliseconds is >= 0 and <= 7500
+                ? DesktopNetworkBadge.ReadBadge(adapter, current) : (DesktopNetworkReading?)null;
+            var rate = update.IsAdjacentTo(lastNetworkSequence) && lastNetwork is { } before && reading is { } after
                 ? WidgetNetworkRate.FromSamples(before, after.Sample) : null;
+            lastNetworkSequence = update.Sequence;
             lastNetwork = reading?.Sample;
-            DesktopNetworkBadge.Render(value, detail, reading, rate);
+            RenderNetwork(reading, rate);
+        }
+        catch (TimeoutException)
+        {
+            if (!disposed && issued == networkGeneration)
+            {
+                ReleaseNetworkSampling();
+                if (IsWindowVisible(parent)) RenderNetwork(null, null);
+            }
         }
         finally { networkInFlight = false; }
     }
@@ -304,7 +357,6 @@ internal sealed class DesktopWidgetHost : IDisposable
             if (kind == "network")
             {
                 if (value.Text.Length == 0) DesktopNetworkBadge.Render(value, detail, null, null);
-                RefreshNetwork(value, detail);
                 continue;
             }
             if (kind == "cpu")
@@ -346,6 +398,7 @@ internal sealed class DesktopWidgetHost : IDisposable
             SetLabel(value, next);
             SetLabel(detail, date);
         }
+        if (labels.Any(x => x.Kind == "network")) RefreshNetwork();
     }
 
     // Called on the Studio dispatcher by display-change notifications and explicit refresh.
@@ -391,8 +444,7 @@ internal sealed class DesktopWidgetHost : IDisposable
                 if (!networkHidden)
                 {
                     networkHidden = true;
-                    networkGeneration++;
-                    lastNetwork = null;
+                    ReleaseNetworkSampling();
                     cpu.Reset();
                     foreach (var item in labels.Where(x => x.Kind == "network"))
                         DesktopNetworkBadge.Render(item.Value, item.Detail, null, null);
@@ -563,6 +615,7 @@ internal sealed class DesktopWidgetHost : IDisposable
         timer.Tick -= CheckAndRefresh;
         foreach (var source in sources) source.Dispose();
         sources.Clear();
+        ReleaseNetworkSampling();
         labels.Clear();
     }
 

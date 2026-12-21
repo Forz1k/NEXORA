@@ -109,10 +109,22 @@ internal static class CareFormatsV9
     static bool Diagnostic(string name,Stream f,bool msbuild) {
         string? pid=DiagnosticPid(name,msbuild);
         if(pid==null || f.Length>4*1024*1024)return false;
-        var head=new byte[(int)Math.Min(4096,f.Length)]; f.ReadExactly(head);
+#if NEXORA_BENCH_STACK_BUFFERS
+        // Opt-in comparison leg only. The same bytes and decoding are used;
+        // at most 4096+96 bytes of stack, no data-dependent unbounded allocation.
+        Span<byte> head = stackalloc byte[(int)Math.Min(4096,f.Length)];
+#else
+        var head=new byte[(int)Math.Min(4096,f.Length)];
+#endif
+        f.ReadExactly(head);
         string first=Encoding.UTF8.GetString(head).TrimStart('\ufeff').Replace("\r\n","\n",StringComparison.Ordinal);
         f.Position=f.Length-Math.Min(f.Length,96);
-        var tail=new byte[f.Length-f.Position];f.ReadExactly(tail);
+#if NEXORA_BENCH_STACK_BUFFERS
+        Span<byte> tail=stackalloc byte[(int)(f.Length-f.Position)];
+#else
+        var tail=new byte[f.Length-f.Position];
+#endif
+        f.ReadExactly(tail);
         string end=Encoding.UTF8.GetString(tail).TrimEnd('\r','\n');
         return msbuild ? first.StartsWith($"UNHANDLED EXCEPTIONS FROM PROCESS {pid}:\n=====================\n", StringComparison.Ordinal) &&
             first.Contains("Exception", StringComparison.Ordinal) && end.EndsWith("\n===================",StringComparison.Ordinal) :

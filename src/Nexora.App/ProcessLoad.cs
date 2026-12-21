@@ -12,61 +12,13 @@ internal sealed class ProcessLoad
 {
     internal record Sample(string Name, TimeSpan Cpu, long Ram, ulong? Io);
     internal record Frame(long Time, WidgetResourceObservation<SystemCpuCounters?> Cpu, double? Free, Graphics Gpu, string Power,
-        Dictionary<(int Pid, long Born), Sample> Rows, Dictionary<SocketId, TrafficBytes> Traffic);
-    internal readonly record struct SocketId(int Pid, int Family, string Endpoints);
-    internal readonly record struct TrafficBytes(ulong Sent, ulong Received);
+        Dictionary<(int Pid, long Born), Sample> Rows, TcpObservedTraffic.Snapshot Traffic);
     [StructLayout(LayoutKind.Sequential)]
     private struct Io { public ulong Reads, Writes, Other, ReadBytes, WriteBytes, OtherBytes; }
     [DllImport("kernel32.dll")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint rights, bool inherit, int pid);
     [DllImport("kernel32.dll")] private static extern bool GetProcessIoCounters(Microsoft.Win32.SafeHandles.SafeProcessHandle process, out Io data);
-    [DllImport("iphlpapi.dll")] private static extern uint GetExtendedTcpTable(IntPtr buffer, ref int size,
-        bool order, int family, int table, int reserved);
-    [DllImport("iphlpapi.dll")] private static extern uint GetPerTcpConnectionEStats(IntPtr row, int type,
-        out byte enabled, int version, int rwSize, IntPtr ros, int rosVersion, int rosSize,
-        [Out] byte[] values, int rodVersion, int rodSize);
     [DllImport("powrprof.dll")] private static extern uint PowerGetActiveScheme(IntPtr key, out IntPtr scheme);
     [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr pointer);
-
-    [DllImport("iphlpapi.dll")] private static extern uint GetPerTcp6ConnectionEStats(byte[] row, int type,
-        out byte enabled, int version, int rwSize, IntPtr ros, int rosVersion, int rosSize,
-        [Out] byte[] values, int rodVersion, int rodSize);
-
-    // Query existing counters only. TCP6 owner rows put state last, TCP6ROW puts it first.
-    private static Dictionary<SocketId, TrafficBytes> Tcp()
-    {
-        var result = new Dictionary<SocketId, TrafficBytes>();
-        foreach (int family in new[]{2,23})
-        {
-            int size = 0, stride = family == 2 ? 24 : 56;
-            if (GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 5, 0) != 122 || size is < 4 or > 1048576) continue;
-            var buffer = Marshal.AllocHGlobal(size);
-            try
-            {
-                if (GetExtendedTcpTable(buffer,ref size,false,family,5,0)!=0) continue;
-                int count = Math.Min(1024, Math.Min((size-4)/stride, Marshal.ReadInt32(buffer)));
-                var data = new byte[96];
-                var row6 = new byte[52];
-                row6[0] = 5;
-                for (int i=0; i<count; i++)
-                {
-                    var row = buffer + 4 + stride*i;
-                    if (Marshal.ReadInt32(row,family==2?0:48)!=5) continue;
-                    if (family==23) Marshal.Copy(row,row6,4,48);
-                    byte enabled;
-                    uint status = family==2 ?
-                        GetPerTcpConnectionEStats(row,1,out enabled,0,1,IntPtr.Zero,0,0,data,0,data.Length) :
-                        GetPerTcp6ConnectionEStats(row6,1,out enabled,0,1,IntPtr.Zero,0,0,data,0,data.Length);
-                    if (status!=0 || enabled!=1) continue;
-                    var endpoints=new byte[stride-8];
-                    Marshal.Copy(row+(family==2?4:0),endpoints,0,endpoints.Length);
-                    result[new(Marshal.ReadInt32(row,stride-4),family,Convert.ToHexString(endpoints))] =
-                        new(BitConverter.ToUInt64(data,0),BitConverter.ToUInt64(data,16));
-                }
-            }
-            finally { Marshal.FreeHGlobal(buffer); }
-        }
-        return result;
-    }
 
     private static string Power()
     {
@@ -100,11 +52,13 @@ internal sealed class ProcessLoad
         }
         var ram = ReadOnlySystemCounters.Memory();
         return new(Stopwatch.GetTimestamp(), ReadOnlySystemCounters.Cpu(),
-            ram is { } m ? 100d * m.Available / m.Total : null, Nvidia(), Power(), rows, Tcp());
+            ram is { } m ? 100d * m.Available / m.Total : null, Nvidia(), Power(), rows, TcpObservedTraffic.Capture());
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Memory { public ulong Total, Free, Used; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Utilization { public uint Gpu, Memory; }
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlInit_v2();
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -112,11 +66,51 @@ internal sealed class ProcessLoad
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out Memory info);
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    private static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out ulong rates);
+    private static extern int nvmlDeviceGetUtilizationRates(IntPtr device, out Utilization rates);
+    [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetTemperature(IntPtr device, uint sensor, out uint degreesC);
+    // nvmlClockType_t: graphics domain = 0, memory domain = 2. Current MHz,
+    // not requested/max/boost clocks and not p-state, load or thermal throttling.
+    private enum ClockDomain : int { Graphics = 0, Memory = 2 }
+    [DllImport("nvml.dll", ExactSpelling = true), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetClockInfo(IntPtr device, ClockDomain domain, out uint mhz);
+
+    private static uint? ClockMHz(IntPtr device, ClockDomain domain)
+    {
+        try
+        {
+            return nvmlDeviceGetClockInfo(device, domain, out uint value) == 0 ? ValidClockMHz(value) : null;
+        }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    private static uint? ValidClockMHz(uint? value) => value is > 0 and < uint.MaxValue ? value : null;
+
     [DllImport("nvml.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlShutdown();
 
-    internal record Graphics(string Text, double? Usage, double? Vram);
+    internal record Graphics(string Text, double? Usage, double? Vram, uint? GraphicsMHz = null,
+        uint? MemoryMHz = null, ulong? UsedBytes = null, ulong? CapacityBytes = null, uint? TemperatureC = null);
+
+    // One opt-in product read, with no process table, settings, network, profile or UI.
+    // stdout is the caller-owned QA pipe. An unsupported field stays JSON null.
+    internal static int WriteGpuSnapshot()
+    {
+        var started = DateTimeOffset.UtcNow;
+        Graphics g = Nvidia();
+        bool available = g.Usage.HasValue || g.UsedBytes.HasValue || g.TemperatureC.HasValue ||
+            g.GraphicsMHz.HasValue || g.MemoryMHz.HasValue;
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            schema = "nexora.vendor-gpu.v17", startedUtc = started, endedUtc = DateTimeOffset.UtcNow,
+            status = available ? "MEASURED_FIELDS" : "NOT_AVAILABLE", source = "NVML", adapter = "NVML ordinal 0",
+            scope = "Device-global. Not individual GPU engines, per-process memory, or DXGI budget.",
+            utilizationPercent = g.Usage, vramUsedBytes = g.UsedBytes, vramCapacityBytes = g.CapacityBytes,
+            temperatureC = g.TemperatureC, graphicsMHz = g.GraphicsMHz, memoryMHz = g.MemoryMHz
+        }));
+        return 0; // command completed; NOT_AVAILABLE is explicitly NOT a hardware acceptance pass.
+    }
+
 
     private static Graphics Nvidia()
     {
@@ -125,15 +119,40 @@ internal sealed class ProcessLoad
             if (nvmlInit_v2() == 0)
             try
             {
-                if (nvmlDeviceGetHandleByIndex_v2(0, out var device) == 0 &&
-                    nvmlDeviceGetMemoryInfo(device, out var mem) == 0 &&
-                    nvmlDeviceGetUtilizationRates(device, out var rates) == 0)
-                    return new($"GPU 0  {(uint)rates}%   ·   VRAM  {mem.Used >> 20}/{mem.Total >> 20} MiB", (uint)rates, mem.Total == 0 ? null : 100d*mem.Used/mem.Total);
+                if (nvmlDeviceGetHandleByIndex_v2(0, out var device) == 0 && device != IntPtr.Zero)
+                {
+                    uint? gpu = null, temperature = null;
+                    ulong? used = null, total = null;
+                    // These read-only queries can be supported independently on a device.
+                    // A missing entry point in a legacy driver affects only its own field.
+                    try { if (nvmlDeviceGetUtilizationRates(device,out var util)==0) gpu=util.Gpu; }
+                    catch (EntryPointNotFoundException) { }
+                    try { if (nvmlDeviceGetMemoryInfo(device,out var mem)==0) { used=mem.Used; total=mem.Total; } }
+                    catch (EntryPointNotFoundException) { }
+                    try { if (nvmlDeviceGetTemperature(device,0,out uint c)==0) temperature=c; }
+                    catch (EntryPointNotFoundException) { }
+                    return FormatGpu(gpu,used,total,temperature,ClockMHz(device, ClockDomain.Graphics),ClockMHz(device, ClockDomain.Memory));
+                }
             }
             finally { nvmlShutdown(); }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
         return new("GPU / VRAM  —", null, null);
+    }
+
+    internal static Graphics FormatGpu(uint? gpu, ulong? used, ulong? total, uint? temperature, uint? graphicsMHz = null, uint? memoryMHz = null)
+    {
+        double? load = gpu is <= 100 ? gpu.Value : null;
+        bool validMemory = total is > 0 and < ulong.MaxValue && used.HasValue && used.Value <= total.Value;
+        double? allocated = validMemory ? 100d*used!.Value/total!.Value : null;
+        string memory = validMemory ? $"{used!.Value >> 20}/{total!.Value >> 20} МиБ" : "—";
+        string heat = temperature is {} degrees && degrees != uint.MaxValue ? $"{degrees} °C" : "—";
+        graphicsMHz = ValidClockMHz(graphicsMHz);
+        memoryMHz = ValidClockMHz(memoryMHz);
+        static string Clock(uint? value) => value.HasValue ? $"{value.Value} МГц" : "—";
+        return new($"NVIDIA NVML #0: GPU {(load.HasValue ? $"{load:F0}%" : "—")}   ·   VRAM занято {memory}   ·   GPU {heat}" +
+            $"\nЧастоты сейчас: графика {Clock(graphicsMHz)} · память {Clock(memoryMHz)}", load, allocated, graphicsMHz, memoryMHz,
+            validMemory ? used : null, validMemory ? total : null, temperature is < uint.MaxValue ? temperature : null);
     }
 
     private static string Category(string name) => name.ToLowerInvariant() switch
@@ -148,31 +167,25 @@ internal sealed class ProcessLoad
 
     internal static string Describe(Frame previous, Frame current, TimeSpan elapsed)
     {
+        var tcp = TcpObservedTraffic.Compare(previous.Traffic, current.Traffic, TimeProvider.System);
         var rates = current.Rows.Where(x => previous.Rows.ContainsKey(x.Key)).Select(x =>
         {
             var old = previous.Rows[x.Key];
             var cpu = ProcessCpuRate.FromSamples(old.Cpu, x.Value.Cpu, elapsed, Environment.ProcessorCount);
             double? io = old.Io is ulong a && x.Value.Io is ulong b && b >= a ? (b-a)/elapsed.TotalSeconds/1048576 : null;
-            double sent=0, received=0;
-            foreach (var (socket, value) in current.Traffic)
-            {
-                if (socket.Pid!=x.Key.Pid || !previous.Traffic.TryGetValue(socket,out var prior) ||
-                    value.Sent<prior.Sent || value.Received<prior.Received) continue;
-                sent+=value.Sent-prior.Sent;
-                received+=value.Received-prior.Received;
-            }
-            double scale=1024*elapsed.TotalSeconds;
-            return (x.Key.Pid,x.Value.Name,cpu,x.Value.Ram,io,net:sent+received,up:sent/scale,down:received/scale);
+            bool matched = tcp.TryGetValue(x.Key.Pid, out var transfer);
+            return (x.Key.Pid,x.Value.Name,cpu,x.Value.Ram,io,matched,transfer);
         }).ToList();
         string top = string.Join("\n", rates.OrderByDescending(x => x.cpu).Take(3).Select(x =>
             $"{x.Name}    {x.cpu:F1}% CPU    {x.Ram >> 20} MiB    {(x.io is double n ? $"{n:F1} MiB/s I/O" : "I/O —")}"));
-        var memory = rates.MaxBy(x => x.Ram);
+        var memory = rates.OrderByDescending(x => x.Ram).FirstOrDefault();
         var self = rates.FirstOrDefault(x => x.Pid == Environment.ProcessId);
         if (memory.Ram > 0) top += $"\nЛидер RAM   {memory.Name}   {memory.Ram >> 20} MiB";
         if (self.cpu.HasValue) top += $"\nNEXORA   {self.cpu:F2}% CPU   {self.Ram >> 20} MiB";
-        var transfer = rates.MaxBy(x => x.net);
-        string network = transfer.net > 0 ? $"{transfer.Name} ({Category(transfer.Name)})  PID {transfer.Pid}   ↓ {transfer.down:F1}   ↑ {transfer.up:F1} КиБ/с" :
-            current.Traffic.Count == 0 ? "нет доступных счётчиков" : "нет подтверждённого трафика";
+        var leader = rates.Where(x => x.matched).OrderByDescending(x => x.transfer.SentPerSecond + x.transfer.ReceivedPerSecond).FirstOrDefault();
+        string network = leader.matched
+            ? $"{leader.Name} ({Category(leader.Name)})  PID {leader.Pid}: ↓ {leader.transfer.ReceivedPerSecond / 1024:F1}   ↑ {leader.transfer.SentPerSecond / 1024:F1} КиБ/с; сопоставлено соединений: {leader.transfer.Connections}"
+            : "нет сопоставимых пар включённых счётчиков; это не нулевая скорость";
         return $"{current.Gpu.Text}   ·   Питание: {current.Power}\n{top}\nTCP IPv4/IPv6 · доступные соединения ·  {network}";
     }
 }

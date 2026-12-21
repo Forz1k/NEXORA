@@ -1,5 +1,3 @@
-using System.Net.NetworkInformation;
-
 namespace Nexora.Core;
 
 /// <summary>Passive interface telemetry. Only identifiers of explicitly selected interfaces are used; no sockets opened.</summary>
@@ -13,29 +11,32 @@ public sealed class NetworkMonitorHistory
     public const int Limit = 30;
     public IReadOnlyList<Point> Points => points.ToArray();
 
-    public static Snapshot? Read(string id)
+    public static Snapshot? Read(string id) => NetworkPassiveSampler.ReadNow(id);
+
+    public sealed record Summary(TimeSpan Observed, double AverageRxMbps, double AverageTxMbps, double PeakRxMbps, double PeakTxMbps);
+
+    public Summary? Aggregate()
     {
-        try
+        double seconds = 0, rx = 0, tx = 0, maxRx = 0, maxTx = 0;
+        foreach (var point in points)
         {
-            var adapter = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(a => a.Id == id && a.OperationalStatus == OperationalStatus.Up);
-            if (adapter is null) return null;
-            var stats = adapter.GetIPStatistics();
-            static long? Optional(Func<long> read)
-            {
-                try { var n = read(); return n >= 0 ? n : null; }
-                catch (Exception ex) when (Unavailable(ex)) { return null; }
-            }
-            return new(id, stats.BytesReceived, stats.BytesSent,
-                Optional(() => stats.IncomingPacketsWithErrors), Optional(() => stats.OutgoingPacketsWithErrors));
+            var duration = point.Window.TotalSeconds;
+            seconds += duration;
+            rx += point.RxMbps * duration;
+            tx += point.TxMbps * duration;
+            maxRx = Math.Max(maxRx, point.RxMbps);
+            maxTx = Math.Max(maxTx, point.TxMbps);
         }
-        catch (Exception ex) when (Unavailable(ex)) { return null; }
+        return seconds > 0 ? new(TimeSpan.FromSeconds(seconds), rx / seconds, tx / seconds, maxRx, maxTx) : null;
     }
 
-    private static bool Unavailable(Exception ex) => ex is NetworkInformationException or NotSupportedException or UnauthorizedAccessException;
     public Point? Observe(Snapshot? current, long now, TimeProvider clock)
     {
         var before = previous;
         var elapsed = clock.GetElapsedTime(timestamp, now);
+        // Two callers may share one physical read. Never treat a repeated timestamp
+        // as a new idle interval, and do not clear the last valid history because of it.
+        if (before is not null && current is not null && current == before && timestamp == now) return null;
         previous = current; timestamp = now;
         if (current is null || current.Received < 0 || current.Sent < 0) { previous = null; points.Clear(); return null; }
         if (before is null || current.AdapterId != before.AdapterId || current.Received < before.Received || current.Sent < before.Sent ||

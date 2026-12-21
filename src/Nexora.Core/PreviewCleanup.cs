@@ -111,10 +111,8 @@ public sealed class PreviewCleanup
         Kind.Pip => Regex.IsMatch(name, @"\A[0-9a-f]{56}\.body\z") &&
             root.EndsWith(string.Join("\\",name.Take(5)), StringComparison.Ordinal),
         Kind.Code => name is "main.log" or "sharedprocess.log" or "telemetry.log" or "ptyhost.log",
-        Kind.Video => ValidName(name),
+        Kind.Video or Kind.Msi or Kind.Dump => IsNormalizedLeaf(kind,name),
         Kind.Level => name == "LOG.old",
-        Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
-        Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
         Kind.Npm => name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
             DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var stamp) &&
@@ -122,9 +120,9 @@ public sealed class PreviewCleanup
         _ => false
     };
 
-    private string? LogReceipt(string name, Stream input, CancellationToken token)
+    private string? LogReceipt(string name, Stream input, CancellationToken token, CareFormatComparison? comparison = null)
     {
-        bool recognized = CareFormatsV9.IsNew(kind) ? CareFormatsV9.Identifies(kind, name, input) : CareRegistry.Header(kind, input);
+        bool recognized = comparison?.Observe(kind, name, input, token) ?? CareFormatComparison.Recognized(kind, name, input);
         if(!recognized)return null;
         if(kind == Kind.NpmTarball) {
             string key=Path.GetFileName(Path.GetDirectoryName(root))+Path.GetFileName(root)+name;
@@ -180,22 +178,122 @@ public sealed class PreviewCleanup
         name.EndsWith(".mp4", StringComparison.Ordinal) && name[40] == '-' &&
         Guid.TryParseExact(name.AsSpan(8, 32), "N", out _) && name[41..105].All(char.IsAsciiHexDigit);
 
+    internal static bool IsNormalizedLeaf(Kind kind,string name) => kind switch {
+        Kind.Video => ValidName(name),
+        Kind.MsbuildFailure => CareFormatsV9.DiagnosticPid(name,true) != null,
+        Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false) != null,
+        Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
+        Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
+        _ => false
+    };
     internal static bool IsManaged(string name) => ValidName(name);
 
-    public PreparedPlan Prepare(CancellationToken token)
+    public PreparedPlan Prepare(CancellationToken token) => Prepare(token, comparison: null);
+
+    internal PreparedPlan Prepare(CancellationToken token, CareFormatComparison? comparison)
     {
-        var (items, scanned, truncated) = Scan(token);
+        var (items, scanned, truncated) = Scan(token, comparison);
         return new PreparedPlan(this, items, scanned, truncated);
+    }
+
+    private sealed class PreviewAudit(long cutoff)
+    {
+        internal readonly long Cutoff = cutoff;
+        internal long Blocked, Excluded;
+    }
+
+    internal PreviewPlanView ObservePreviewPlan(long cutoff, CancellationToken token)
+    {
+        var items = new List<PreviewPlanFact>();
+        var report = ObservePlanPages(cutoff, token, items.AddRange);
+        return new(items, report.State == PreviewScanState.Complete, report.Blocked, report.Excluded);
+    }
+
+    // Streaming read-only path. Production Prepare/Apply and its confirmation budgets are unchanged.
+    internal PreviewScanReport ObservePlanPages(long cutoff, CancellationToken token,
+        Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null)
+    {
+        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal) || cutoff <= 0)
+            throw new InvalidOperationException("Unsupported normalized rule.");
+        var audit = new PreviewAudit(cutoff);
+        var page = new List<PreviewPlanFact>(64);
+        int visited = 0, selected = 0;
+        var state = PreviewScanState.Complete;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!OperatingSystem.IsWindows()) return new(PreviewScanState.Partial, 0, 0, 1, 0);
+            WallpaperLibrary.RequireLocal(root, false);
+            using var scope = PinDirectories();
+            // Count all immediate entries, including directories; no recursion or implicit
+            // inaccessible-entry skipping. Same namespace denominator as native NTFS cursor.
+            foreach (var path in Directory.EnumerateFileSystemEntries(root))
+            {
+                token.ThrowIfCancellationRequested();
+                if (visited == PreviewScanReport.MaxEntries) { state = PreviewScanState.Partial; break; }
+                ++visited;
+                var name = Path.GetFileName(path);
+                if (Eligible(name))
+                {
+                    try
+                    {
+                        using var guard = RequireInactive();
+                        if ((File.GetAttributes(path) & FileAttributes.Directory) != 0) audit.Excluded++;
+                        else
+                        {
+                            using var handle = Open(name, false);
+                            if (Inspect(handle, name, scope.Identity, audit) is { } item)
+                            {
+                                bool ok = true;
+                                if (kind != Kind.Video)
+                                {
+                                    using var input = new FileStream(handle, FileAccess.Read);
+                                    ok = CareFormatComparison.Recognized(kind, name, input);
+                                }
+                                if (ok)
+                                {
+                                    page.Add(new(item.Name, item.Volume, item.Id, item.Modified, item.Size));
+                                    selected++;
+                                }
+                                else audit.Excluded++;
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (Unavailable(ex)) { audit.Blocked++; }
+                }
+                else audit.Excluded++;
+                if (visited % 64 == 0) { Flush(); progress?.Invoke(visited); }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { state = PreviewScanState.Cancelled; }
+        catch (Exception ex) when (Unavailable(ex)) { audit.Blocked++; state = PreviewScanState.Partial; }
+        Flush();
+        if (token.IsCancellationRequested) state = PreviewScanState.Cancelled;
+        else if (audit.Blocked > 0) state = PreviewScanState.Partial;
+        progress?.Invoke(visited);
+        return new(state, visited, selected, audit.Blocked, audit.Excluded);
+        void Flush()
+        {
+            if (page.Count == 0) return;
+            var rows = page.ToArray();
+            page.Clear();
+            emit(rows);
+        }
     }
 
     internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;
 
-    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token)
+    private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token, CareFormatComparison? comparison = null, PreviewAudit? audit = null)
     {
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) return ([], 0, false);
         WallpaperLibrary.RequireLocal(root, false);
-        if (!Directory.Exists(root)) return ([], 0, false);
+        if (!Directory.Exists(root))
+        {
+            if (audit is null) return ([], 0, false);
+            audit.Blocked++;
+            return ([], 0, true);
+        }
         using var scope = PinDirectories();
         var candidates = new List<Candidate>();
         int scanned = 0;
@@ -206,23 +304,48 @@ public sealed class PreviewCleanup
             scanned++;
             if(budget != null)budget.RemainingFiles--;
             string name = Path.GetFileName(path);
-            if (!Eligible(name)) continue;
+            bool eligible = Eligible(name);
+            bool observeOnly = !eligible && comparison is not null && kind == Kind.Dump &&
+                CareFormatComparison.IsObservationOnlyDumpLeaf(name);
+            if (!eligible && !observeOnly)
+            {
+                if (audit is not null) audit.Excluded++;
+                continue;
+            }
+            bool beganFormat = false;
             try
             {
                 using var guard = RequireInactive();
-                using var handle = Open(name, false);
-                if (Inspect(handle, name, scope.Identity) is not { } item) continue;
+                using var handle = Open(name, false, observeOnly);
+                if (Inspect(handle, name, scope.Identity, audit) is not { } item)
+                {
+                    comparison?.NoteInaccessible(kind, observeOnly, precheck: true);
+                    continue;
+                }
+                if (observeOnly)
+                {
+                    using var read = new FileStream(handle, FileAccess.Read);
+                    beganFormat = true;
+                    _ = comparison!.Observe(kind, name, read, token, observationOnly: true);
+                    continue; // Never issue a receipt or add to the C# approved list.
+                }
                 if (kind != Kind.Video)
                 {
                     if (budget!=null && !budget.TrySpend(item.Size)) return (candidates.ToArray(),scanned,true);
                     using var stream = new FileStream(handle, FileAccess.Read);
-                    if (!Standalone(name) || LogReceipt(name, stream, token) is not string hash) continue;
+                    if (!Standalone(name)) continue;
+                    beganFormat = comparison is not null && CareFormatComparison.Supports(kind);
+                    if (LogReceipt(name, stream, token, comparison) is not string hash) continue;
                     item = item with { Receipt = hash };
                 }
                 candidates.Add(item);
                 if(budget!=null)budget.RemainingCandidates--;
             }
-            catch (Exception ex) when (Unavailable(ex)) { }
+            catch (Exception ex) when (Unavailable(ex))
+            {
+                if (!beganFormat) comparison?.NoteInaccessible(kind, observeOnly);
+                if (audit is not null) audit.Blocked++;
+            }
         }
         return (candidates.ToArray(), scanned, false);
     }
@@ -230,9 +353,11 @@ public sealed class PreviewCleanup
     private static bool Unavailable(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException;
 
-    private SafeFileHandle Open(string name, bool remove)
+    private SafeFileHandle Open(string name, bool remove, bool observeOnly = false)
     {
-        if (!Eligible(name)) throw new InvalidDataException();
+        if (!Eligible(name) &&
+            (remove || !observeOnly || kind != Kind.Dump || !CareFormatComparison.IsObservationOnlyDumpLeaf(name)))
+            throw new InvalidDataException();
         var path = Path.Combine(root, name);
         WallpaperLibrary.RequireLocal(path);
         // OPEN_EXISTING, no sharing, FILE_FLAG_OPEN_REPARSE_POINT, optional DELETE access.
@@ -286,21 +411,45 @@ public sealed class PreviewCleanup
 
     private static bool MatchesPath(SafeFileHandle h, string path)
     {
-        var actual = new StringBuilder(32768);
-        uint length = GetFinalPathNameByHandleW(h, actual, (uint)actual.Capacity, 0);
-        return length > 0 && length < actual.Capacity &&
-            string.Equals(actual.ToString(), NativePath(path), StringComparison.OrdinalIgnoreCase);
+        // Exact equality requires the same UTF-16 length. Windows returns a required
+        // size including NUL when the buffer is too short; that cannot be a match.
+        // Never allocate 32K characters per leaf on ordinary short paths.
+        string expected = NativePath(path);
+        if (expected.Length >= 32768) return false;
+        int capacity = expected.Length + 1;
+        var actual = new StringBuilder(capacity);
+        uint length = GetFinalPathNameByHandleW(h, actual, (uint)capacity, 0);
+        return length == expected.Length && length > 0 &&
+            string.Equals(actual.ToString(), expected, StringComparison.OrdinalIgnoreCase);
     }
 
-    private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory)
+    private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory, PreviewAudit? audit = null)
     {
-        if (!MatchesPath(h, Path.Combine(root, name)) ||
-            !GetFileInformationByHandle(h, out var info) || info.Links != 1 || info.Volume != directory.Volume ||
-            (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
-            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes ||
-            ((kind is Kind.Msi or Kind.Dump || CareFormatsV9.IsNew(kind)) && !HasOnlyUnnamedStream(h, info.SizeLow))) return null;
+        if (!MatchesPath(h, Path.Combine(root, name)) || !GetFileInformationByHandle(h, out var info) ||
+            info.Volume != directory.Volume)
+        {
+            if (audit is not null) audit.Blocked++;
+            return null;
+        }
+        if (info.Links != 1 || (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
+            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes)
+        {
+            if (audit is not null) audit.Excluded++;
+            return null;
+        }
+        if ((audit is not null || kind is Kind.Msi or Kind.Dump || CareFormatsV9.IsNew(kind)) &&
+            !HasOnlyUnnamedStream(h, info.SizeLow))
+        {
+            if (audit is not null) audit.Blocked++;
+            return null;
+        }
         long modified = (long)info.WriteHigh << 32 | info.WriteLow;
-        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc()) return null;
+        long cutoff = audit?.Cutoff ?? DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc();
+        if (modified <= 0 || modified >= cutoff)
+        {
+            if (audit is not null) audit.Excluded++;
+            return null;
+        }
         return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
     }
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased — V17 experimental candidate
+
+- Extend read-only normalized cleanup plans to completed HotSpot and MSBuild diagnostic logs; show their logical volume without offering Rust deletion on user data.
+- Exercise full MP4 plan parity in separately owned worker processes, distinguish peak working set and sampled private memory from cumulative CLR allocations, and retain ordered paired results.
+- Add an opt-in EcoQoS trial for the newly spawned, controlled background Host only. Existing third-party and gaming-process restrictions are unchanged.
+- Improve active Runtime QA with sustained demand, idle, gaming pacing, reconnect and exact-owned exit checks. A short run is not an hourly result.
+- Add independent NVML graphics and memory clocks and three-snapshot, matched-connection TCP receive diagnosis. This is not whole-system per-process or UDP accounting.
+- Add a WebView-owned visual capture path for the isolated Tauri GUI benchmark. WPF remains the product default.
+
+## Unreleased — V12 Native Runtime and physical QA
+
+- System Care can compare supported C# and Rust format checks on the same inspected input. C# is still the default, with no Rust deletion executor.
+- Add an explicitly owned, bounded Native Host session with demand-based telemetry and typed subscriptions; no permanent background or named IPC listener.
+- Expand passive system, process and interface counters. Unsupported values remain unavailable; do not infer per-PID traffic, GPU or VRAM.
+- Persist completed Gaming Boost history as replay-safe pending operations. Share managed CPU/RAM samples and add collection items to unsaved wallpaper playlists.
+- Add Runner V6 with an independent manifest verifier, native runtime and optional paired physical validator benchmark. Regular PowerShell launch requires no separate developer toolchain.
+- Probe Blockfile HTTP-cache isolation only in disposable hosted browser profiles; no new cleanup action is enabled for personal profiles.
+
+## Unreleased — V11 Native System Care
+
+- Optional System Care inventory and comparison use a bounded, resumable NTFS metadata cursor. C# is still the default and sole deletion engine; a failed explicit Rust inventory does not expose a deletion plan.
+- Add native format-parity implementations for MSI logs, Minidump and wallpaper PNG; V11 ships these as internal checks, not as replacements for current production predicates.
+- Coalesce native read-only Host and desktop widget sampling; select the widget interface using passive Windows routing data.
+- Preserve overlapping game history on recoverable writes while Studio remains open, and separate verified process generations. Do not change power or process policy.
+- Deliver an opt-in Runner V5 with exact-source evidence, discrete failure/skip states, supported timeouts and a sequential isolated suite.
+- Scope benchmark evidence by platform and workload. No Rust deletion, persistent Host, release merge, or general performance claim.
+
 - V4 QA: Report cleanup plan totals, add Windows Storage and native socket diagnostics, classify measured bottleneck signals, and preserve verified capture tool identity.
 
 ## Unreleased — Advanced Cleanup & Adaptive Game Mode

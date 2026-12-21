@@ -79,6 +79,8 @@ public partial class MainWindow : Window
         InitializeCareCategories();
         InitializeAdaptive();
         InitializePerformanceCenter();
+        AddNativePilotDiagnostics();
+        AddNamedRuntimePilotControls();
         InitializeNetworkDiagnostics();
         if (safeMode)
         {

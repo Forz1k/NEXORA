@@ -171,6 +171,7 @@ public partial class MainWindow
         altPanel.Children.Add(alternateGamePath);
         var buttons=new WrapPanel(); buttons.Children.Add(chooseAlternateGame); buttons.Children.Add(clearAlternateGame);
         altPanel.Children.Add(buttons);
+        InstallNativeGameInspector(altPanel);
         var section=new Expander { Header="Другой исполняемый файл этой игры",Content=altPanel,Margin=new(0,6,0,2) };
         var editor=(StackPanel)GameAuto.Parent; editor.Children.Insert(editor.Children.IndexOf(GameAuto)+1,section);
         var limits=new StackPanel();

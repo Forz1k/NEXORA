@@ -108,6 +108,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
+        NamedRuntimePilot.SetGamingCadence(enable);
         ApplyGameOwnedPlaylistHold();
         if (!gaming) EndLease();
         SyncLease();

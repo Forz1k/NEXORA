@@ -5,11 +5,13 @@ separate test account/VM with explicit approval. Unsupported backend is BLOCKED,
 import argparse, contextlib, http.server, json, os, pathlib, re, secrets, shutil, socket, subprocess, sys
 import tempfile, threading, time, urllib.parse, uuid
 from http import HTTPStatus
+from browser_cache_evidence import inspect_closed_cache, move_owned_blockfile_cache
 
 ap=argparse.ArgumentParser()
 ap.add_argument('--browser',choices=['Chrome','Edge'],default='Chrome')
 ap.add_argument('--dotnet',default='dotnet')
 ap.add_argument('--out',required=True)
+ap.add_argument('--owned-blockfile-fixture',action='store_true')
 args=ap.parse_args()
 out=pathlib.Path(args.out)
 result={'schema':1,'scenario':'actual-browser-http-cache','browser':args.browser,'scope':'disposable localhost profile; never production','status':'BLOCKED'}
@@ -22,6 +24,12 @@ def finish(status,reason):
 
 if sys.platform!='win32':finish('BLOCKED','requires isolated Windows host')
 if os.environ.get('NEXORA_DISPOSABLE_BROWSER_QA')!='1':finish('BLOCKED','disposable account/VM not confirmed')
+if args.owned_blockfile_fixture:
+    result['scenario']='actual-disposable-blockfile-unit-isolation'
+    result['productCleanerChanged']=False
+    if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted':
+        finish('BLOCKED','Blockfile experiment is exclusive to a disposable hosted runner')
+
 repo=pathlib.Path(__file__).resolve().parents[2]
 testdll=repo/'tests/Nexora.Foundation.Tests/bin/Release/net10.0/Nexora.Foundation.Tests.dll'
 if not testdll.is_file():finish('BLOCKED','Release test assembly not built')
@@ -97,10 +105,27 @@ try:
             except subprocess.TimeoutExpired:finish('BLOCKED','browser did not exit after bounded disposable visit')
             result.setdefault('visits',[]).append({'stage':stage,'ownedSentinels':dict(report),'httpFetches':http_count})
             if p.returncode!=0 or not gate.is_set() or not report or not all(report.values()):
-                finish('FAILED' if stage=='after' else 'BLOCKED','cache setup / owned browser state did not verify: '+stage)
+                finish('FAILED' if stage in ('after','rebuilt-warm') else 'BLOCKED','cache setup / owned browser state did not verify: '+stage)
         visit('first');before=http_count;visit('warm')
         if http_count!=before or before!=1:finish('BLOCKED','browser did not serve the second visit from its HTTP cache')
         root=profile/'Default'/'Cache'/'Cache_Data'
+        result['backendEvidence']=inspect_closed_cache(root)
+        layout=result['backendEvidence']['layout']
+        if args.owned_blockfile_fixture:
+            if layout != 'chromium-blockfile-signature':
+                finish('BLOCKED','single Blockfile family not positively identified')
+            result['cacheMove']={'method':'fixture-only whole HTTP cache rename; no internal block editing',
+                                 'ordinaryFiles':move_owned_blockfile_cache(folder,root,nonce)}
+            visit('after')
+            if http_count!=before+1:finish('FAILED','asset was not fetched again exactly once')
+            if not root.is_dir():finish('FAILED','browser did not rebuild the owned cache directory')
+            visit('rebuilt-warm')
+            if http_count!=before+1:finish('FAILED','rebuilt browser cache did not serve a warm visit')
+            result['notVerified']=['real sign-in','extensions','browser UI preferences/history/bookmarks','production deletion']
+            server.shutdown()
+            finish('WINDOWS_VM_BLOCKFILE_FIXTURE_PASSED','HTTP refetch and rebuilt warm cache verified; synthetic state persisted')
+        if layout in ('chromium-blockfile-signature','mixed-signals'):
+            finish('BLOCKED','observed blockfile header signatures; standalone-entry cleanup has not been approved for this backend')
         if not root.is_dir():finish('BLOCKED','expected Simple cache directory absent')
         eligible=0
         # Only age exact standalone entries containing our own bounded origin/key tag, rather than broadening the production age rule.
@@ -119,7 +144,7 @@ try:
         server.shutdown()
         finish('WINDOWS_VM_QA_PASSED','first/warm/apply/reopen; HTTP refetch and five independent browser state checks observed')
 except (OSError,ValueError,subprocess.TimeoutExpired) as e:
-    finish('BLOCKED','fixture environment unavailable: '+type(e).__name__)
+    finish('FAILED' if 'cacheMove' in result else 'BLOCKED','fixture environment unavailable: '+type(e).__name__)
 finally:
     if folder.exists() and folder.parent.resolve()==pathlib.Path(tempfile.gettempdir()).resolve() and not folder.is_symlink() and (folder/'fixture.txt').is_file():
         try:

@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -14,6 +16,12 @@ public partial class MainWindow
         FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,10), Text = "— МиБ"
     };
     private readonly System.Windows.Controls.WrapPanel careOptions = new();
+    private readonly System.Windows.Controls.ComboBox careBackend = new()
+    {
+        Name = "SystemCareScanBackend", HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new(0,0,0,8), MinWidth = 205,
+        ToolTip = "Инвентаризация Rust ограничена кэшем NEXORA. Сверка форматов нескольких категорий не создаёт разрешения на удаление."
+    };
     private readonly System.Windows.Controls.WrapPanel careAdvanced = new();
     private readonly System.Windows.Controls.Expander careAdvancedGroup = new() {
         Header="Расширенная очистка · выбери вручную", Margin=new(0,0,0,8), IsExpanded=false
@@ -78,6 +86,17 @@ public partial class MainWindow
         AddBin(panel);
         careSize.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Accent");
         panel.Children.Insert(2, careSize);
+        if (!safeMode && !readOnly && NativePilot.IsPackaged)
+        {
+            careBackend.Items.Add("Обычный анализ (C#)");
+            careBackend.Items.Add("Инвентаризация кэша (Rust)");
+            careBackend.Items.Add("Сверить форматы C# и Rust");
+            careBackend.Items.Add("Сверить списки C# и Rust (без удаления)");
+            careBackend.SelectedIndex = 0;
+            System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
+            careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
+            panel.Children.Insert(3, careBackend);
+        }
         nativeStorage.IsEnabled = !safeMode && !readOnly && !gaming;
         nativeStorage.Click += OpenNativeStorage;
         CachePlanItems.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Ground");
@@ -103,6 +122,7 @@ public partial class MainWindow
         careProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         careProgress.IsIndeterminate = busy;
         careOptions.IsEnabled = !busy && !gaming && !safeMode;
+        careBackend.IsEnabled = !busy && !gaming && !safeMode && !readOnly;
         nativeStorage.IsEnabled = !busy && !gaming && !safeMode && !readOnly;
         PermitCache.IsEnabled = !busy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
         CacheAnalysis.IsEnabled = !busy && !safeMode && !gaming;
@@ -200,22 +220,102 @@ public partial class MainWindow
         using var cancel = new CancellationTokenSource();
         cacheCareOperation = cancel;
         SetCacheCareBusy(true);
-        CareReport.Text = TranslateStudio("Собираем план. Файлы не изменяются…");
+        int mode = !readOnly && NativePilot.IsPackaged ? Math.Max(0, careBackend.SelectedIndex) : 0;
+        CareReport.Text = mode switch
+        {
+            1 => "Читаем метаданные кэша NEXORA. Файлы не изменяются…",
+            2 => "Сверяем форматы C# и Rust. Файлы не изменяются…",
+            _ => TranslateStudio("Собираем план. Файлы не изменяются…")
+        };
         try
         {
             var choices = careOptions.Children.OfType<System.Windows.Controls.Border>().Concat(careAdvanced.Children.OfType<System.Windows.Controls.Border>())
                 .Select(tile => (System.Windows.Controls.CheckBox)tile.Child)
                 .Where(x => x.IsChecked == true).Select(x => (int)x.Tag).ToArray();
             if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
-            var result = await Task.Run(() => CareRegistry.Prepare(store.DirectoryPath, choices, cancel.Token));
+            if (mode == 3)
+            {
+                if (choices.Length != 1 || CareRegistry.NormalizedKind(choices[0]) is not { } normalizedKind)
+                {
+                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp).";
+                    return;
+                }
+                var progress = new Progress<NativePilot.ScanProgress>();
+                progress.ProgressChanged += (_, change) =>
+                {
+                    if (ReferenceEquals(cacheCareOperation, cancel) && !cancel.IsCancellationRequested)
+                        CareReport.Text = $"Сверяем списки кандидатов: просмотрено {change.Visited:N0}. Файлы не изменяются.";
+                };
+                try
+                {
+                    string profile = store.DirectoryPath;
+                    var previewReport = await Task.Run(() => CompareOwnedPreviewPlans(profile, normalizedKind, progress, cancel.Token));
+                    cancel.Token.ThrowIfCancellationRequested();
+                    CareReport.Text = previewReport;
+                }
+                catch (Exception ex) when (NativePilot.IsUnavailable(ex) || ex is System.Security.SecurityException)
+                {
+                    CareReport.Text = "Сверка списков недоступна на этом каталоге. Удаление недоступно.";
+                }
+                return;
+            }
+            if (mode == 1)
+            {
+                if (choices.Length != 1 || choices[0] != 0)
+                {
+                    CareReport.Text = "Инвентаризация Rust работает только с кэшем NEXORA. Для других категорий выбери C# или сверку форматов.";
+                    return;
+                }
+                var updates = new Progress<NativePilot.ScanProgress>();
+                updates.ProgressChanged += (_, value) =>
+                {
+                    if (ReferenceEquals(cacheCareOperation, cancel) && !cancel.IsCancellationRequested)
+                        CareReport.Text = $"Читаем кэш NEXORA: просмотрено {value.Visited:N0}. Файлы не изменяются.";
+                };
+                try
+                {
+                    var scanned = await Task.Run(() => ScanOwnedCache(updates, cancel.Token));
+                    cancel.Token.ThrowIfCancellationRequested();
+                    CareReport.Text = FormatNativeCareProgress(scanned.result, scanned.elapsed) + "\nПлан удаления не создавался.";
+                }
+                catch (Exception ex) when (NativePilot.IsUnavailable(ex) || ex is System.Security.SecurityException)
+                {
+                    CareReport.Text = "Инвентаризация Rust недоступна. План удаления не создан. Для штатного анализа выбери C#.";
+                }
+                return;
+            }
+
+            var managed = await Task.Run(() =>
+            {
+                NativePilot? pilot = null;
+                try
+                {
+                    if (mode == 2)
+                    {
+                        try { pilot = NativePilot.OpenPackaged(); }
+                        catch (Exception ex) when (NativePilot.IsUnavailable(ex) || ex is System.Security.SecurityException) { }
+                    }
+                    CareFormatComparison? comparison = pilot?.CanValidateAssets == true
+                        ? new(pilot.CompareCareFormat)
+                        : null;
+                    var plan = CareRegistry.Prepare(store.DirectoryPath, choices, cancel.Token, comparison);
+                    return (plan, counts: comparison?.Counts);
+                }
+                finally { pilot?.Dispose(); }
+            });
+            var result = managed.plan;
             cancel.Token.ThrowIfCancellationRequested();
-            cachePlan = result;
-            careSize.Text = $"{CareVolume(result.LogicalBytes)}   ·   Файлов в плане  {result.Count:N0}";
-            CachePlanItems.ItemsSource = result.Files.Select(x => new PlanRow(x.Id, x.LogicalBytes)).ToArray();
-            CareReport.Text = string.Format(TranslateStudio("Файлов в плане: {0}   ·   Объём: {1:N0} байт   ·   Пропущено: {2}. Ничего не удалено."),
-                result.Count, result.LogicalBytes, result.Scanned - result.Count) +
+            cachePlan = mode == 2 ? null : result;
+            careSize.Text = mode == 2
+                ? $"{CareVolume(result.LogicalBytes)}   ·   Кандидатов C#  {result.Count:N0}"
+                : $"{CareVolume(result.LogicalBytes)}   ·   Файлов в плане  {result.Count:N0}";
+            CachePlanItems.ItemsSource = mode == 2 ? null : result.Files.Select(x => new PlanRow(x.Id, x.LogicalBytes)).ToArray();
+            CareReport.Text = (mode == 2
+                ? $"Кандидатов C#: {result.Count:N0}. План удаления недоступен в режиме сверки."
+                : string.Format(TranslateStudio("Файлов в плане: {0}   ·   Объём: {1:N0} байт   ·   Пропущено: {2}. Ничего не удалено."),
+                    result.Count, result.LogicalBytes, result.Scanned - result.Count)) +
                 (result.Truncated ? " " + TranslateStudio("Проверены первые 512 файлов.") : "") +
-                (result.Count > 0 ? " " + TranslateStudio("Перед удалением сверим содержимое и пропустим всё, что изменилось.") : "");
+                (result.Count > 0 && mode != 2 ? " " + TranslateStudio("Перед удалением сверим содержимое и пропустим всё, что изменилось.") : "");
             foreach (var category in result.Categories.Where(x => x.Files > 0 || x.Limited))
             {
                 string kind = category.Index ==22 ? "эскизы могут оставаться пустыми до повторного открытия страниц" :
@@ -230,6 +330,7 @@ public partial class MainWindow
             }
             if (result.Notices.Count > 0) CareReport.Text += Environment.NewLine + string.Join(Environment.NewLine, result.Notices);
             CareReport.Text += "\nПропускаем свежие, занятые, связанные и неподтверждённые файлы. Размер логический.";
+            if (mode == 2) CareReport.Text += "\n\n" + FormatCareParity(managed.counts);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -238,6 +339,61 @@ public partial class MainWindow
         catch (Exception ex) when (IsWallpaperError(ex)) { CareReport.Text = TranslateStudio("Кэш недоступен."); }
         finally { cacheCareOperation = null; SetCacheCareBusy(false); }
     }
+    private static string FormatCareParity(System.Collections.Generic.IReadOnlyList<CareFormatComparison.RuleCounts>? counts)
+    {
+        const string boundary = " Сверка проверяет только формат на одинаковых байтах. Удаление в этом режиме недоступно.";
+        if (counts is null)
+            return "Проверка Rust недоступна; показан результат C#." + boundary;
+        if (counts.Count == 0)
+            return "Нет подходящих файлов для сверки. Поддерживаются MSI, минидампы, MSBuild, HotSpot и миниатюры Firefox." + boundary;
+        return string.Join(Environment.NewLine, counts.Select(item =>
+        {
+            string label = item.Rule switch
+            {
+                CareRegistry.Kind.Msi => "MSI",
+                CareRegistry.Kind.Dump => "Минидампы",
+                CareRegistry.Kind.MsbuildFailure => "MSBuild",
+                CareRegistry.Kind.JavaFatal => "HotSpot",
+                _ => "Миниатюры Firefox"
+            };
+            string details = item.Unavailable == 0 ? "" : $" Границы формата: {item.InputBounds:N0}; " +
+                $"лимит сверки: {item.BudgetReached:N0}; не прошли предварительные условия: {item.PrecheckUnverified:N0}; " +
+                $"не получен снимок: {item.SnapshotUnavailable:N0}; Rust недоступен: {item.NativeUnavailable:N0}.";
+            string observation = item.ObservationOnly == 0 ? "" :
+                $" Отдельные имена вне правил удаления: {item.ObservationOnly:N0}; эти файлы не входят в план.";
+            return $"{label}: сверено {item.Compared:N0}, расхождений {item.Mismatches:N0}, пропущено в сверке {item.Unavailable:N0}." +
+                details + observation;
+        })) + boundary;
+    }
+
+    private (NativePilot.ScanProgress result, TimeSpan elapsed) ScanOwnedCache(
+        IProgress<NativePilot.ScanProgress> progress, CancellationToken token)
+    {
+        string path = Path.Combine(store.DirectoryPath, "mp4-preview-cache");
+        using var pilot = NativePilot.OpenPackaged();
+        var clock = Stopwatch.StartNew();
+        var nextProgress = TimeSpan.Zero;
+        var result = pilot.ScanDirectoryBatches(path, 256, 1_000_000, 16, token, value =>
+        {
+            if (value.State == NativePilot.ScanState.More && clock.Elapsed >= nextProgress)
+            {
+                progress.Report(value);
+                nextProgress = clock.Elapsed + TimeSpan.FromMilliseconds(200);
+            }
+        });
+        return (result, clock.Elapsed);
+    }
+
+    private static string FormatNativeCareProgress(NativePilot.ScanProgress view, TimeSpan elapsed)
+    {
+        bool incomplete = view.State != NativePilot.ScanState.Complete ||
+                          view.Inaccessible != 0 || view.EnumerationErrors != 0;
+        return $"Rust: {view.Eligible:N0} файлов, {view.LogicalBytes:N0} логических байт, {elapsed.TotalMilliseconds:N0} мс. " +
+            $"Пропущено по правилам: {view.Skipped:N0}; недоступно: {view.Inaccessible:N0}; " +
+            $"ошибок перечисления: {view.EnumerationErrors:N0}." +
+            (incomplete ? " Показан частичный результат." : "");
+    }
+
     private async void AnalyzeCleanupCategory(object sender, RoutedEventArgs e)
     {
         if (cacheCareBusy || diskScan != null || safeMode || gaming || !SystemCarePage.IsVisible) return;

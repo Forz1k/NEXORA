@@ -129,6 +129,14 @@ var tests = new (string Name, Action<string> Run)[]
         var first = samples.Read();
         Interlocked.Exchange(ref now, 3000);
         Check(ReferenceEquals(first, samples.Read()), "started another worker while the first was pending");
+        try
+        {
+            first.WaitAsync(TimeSpan.Zero).GetAwaiter().GetResult();
+            throw new InvalidOperationException("the subscriber's bounded wait unexpectedly completed");
+        }
+        catch (TimeoutException) { }
+        Check(!first.IsCompleted && ReferenceEquals(first, samples.Read()),
+            "a subscriber's timeout cancelled or restarted the shared read");
         continueRead.Set();
         Check(first.GetAwaiter().GetResult() == 1, "first read failed");
         Interlocked.Exchange(ref now, 4999);
@@ -352,6 +360,7 @@ var tests = new (string Name, Action<string> Run)[]
         Check(result.Removed==1 && result.Skipped==1 && File.Exists(Path.Combine(feed,"nupkg_demo.1.dat")),"revalidation");
         Throws<InvalidOperationException>(()=>plan.Apply(default,new HashSet<string>()));
     }),
+    ("Normalized preview plans compare names and identity without hiding uncertainty", _ => PreviewPlanChecks.Check()),
     ("Windows diagnostic parsers reject incomplete and out-of-scope data", _ => WindowsDiagnosticFileChecks.Signatures()),
     ("Native Windows diagnostic plan preserves unrelated and changed files", WindowsDiagnosticFileChecks.NativePlan),
     ("npm receipts reject changed bytes, fresh logs, substitutes and replay", dir =>
