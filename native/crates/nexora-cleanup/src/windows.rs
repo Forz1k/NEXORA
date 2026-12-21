@@ -7,9 +7,12 @@ use std::path::Path;
 use std::ptr;
 
 mod cursor;
-#[cfg(test)]
+#[cfg(any(test, feature = "owned-lab"))]
 mod fixture_executor;
+pub(crate) mod http_cache;
 pub(super) use cursor::Cursor;
+#[cfg(feature = "owned-lab")]
+pub use fixture_executor::run_owned_diagnostics;
 
 const MAX_DOS_UNITS: usize = 4096;
 const MAX_COMPONENTS: usize = 64;

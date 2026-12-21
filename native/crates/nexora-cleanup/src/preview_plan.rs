@@ -54,7 +54,7 @@ pub(super) fn preview_leaf(name: &[u16]) -> Option<[u8; PREVIEW_NAME_LEN]> {
     Some(ascii)
 }
 
-/// Read-only, fixed-scope V16 categories. All non-video rows also require structural validation.
+/// Read-only, fixed-scope native scanner categories. All non-video rows also require structural validation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlanRule {
     Video,
@@ -62,6 +62,11 @@ pub enum PlanRule {
     Dump,
     Msbuild,
     Hotspot,
+    ChromiumHttp,
+    FirefoxHttp,
+    FirefoxThumb,
+    NexoraLogArchive,
+    NexoraImportStaging,
 }
 
 impl PlanRule {
@@ -72,6 +77,11 @@ impl PlanRule {
             Self::Dump => "CrashDumps",
             Self::Hotspot => "Temp",
             Self::Msbuild => "MSBuildTemp",
+            Self::ChromiumHttp => "Cache_Data",
+            Self::FirefoxHttp => "entries",
+            Self::FirefoxThumb => "thumbnails",
+            Self::NexoraLogArchive => "NEXORA",
+            Self::NexoraImportStaging => "wallpapers",
         }
     }
     #[cfg(any(windows, test))]
@@ -112,6 +122,29 @@ impl PlanRule {
             Self::Msbuild => {
                 crate::format::report_pid(crate::Format::MsbuildFailure, name).is_some()
             }
+            Self::FirefoxHttp => {
+                name.len() == 40
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+            }
+            Self::ChromiumHttp => {
+                name.len() == 18
+                    && name.ends_with("_0")
+                    && name.as_bytes()[..16]
+                        .iter()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+            }
+            Self::FirefoxThumb => crate::asset_format::firefox_thumbnail_name(name),
+            Self::NexoraLogArchive => name == "nexora.log.1",
+            Self::NexoraImportStaging => name
+                .strip_prefix(".import-")
+                .and_then(|s| s.strip_suffix(".tmp"))
+                .is_some_and(|s| {
+                    s.len() == 32
+                        && s.bytes()
+                            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                }),
             Self::Video => false,
         };
         valid.then_some(bytes)
@@ -120,8 +153,10 @@ impl PlanRule {
     pub(crate) fn max_bytes(self) -> u64 {
         match self {
             Self::Video => MAX_SIZE,
-            Self::Msi => 2 * 1024 * 1024,
-            Self::Dump => 32 * 1024 * 1024,
+            Self::Msi | Self::FirefoxThumb => 2 * 1024 * 1024,
+            Self::ChromiumHttp | Self::FirefoxHttp | Self::Dump => 32 * 1024 * 1024,
+            Self::NexoraLogArchive => crate::rotated_log::MAX_BYTES,
+            Self::NexoraImportStaging => 12 * 1024 * 1024,
             Self::Hotspot | Self::Msbuild => 4 * 1024 * 1024,
         }
     }
@@ -134,6 +169,12 @@ mod tests {
     fn exact_rule_leaves_are_narrow_and_padded() {
         for (r, good, bad) in [
             (PlanRule::Msi, "MSI001a.log", "MSI001a.log.backup"),
+            (PlanRule::NexoraLogArchive, "nexora.log.1", "nexora.log"),
+            (
+                PlanRule::FirefoxThumb,
+                "0123456789abcdef0123456789abcdef.png",
+                "0123456789abcdef0123456789abcdeF.png",
+            ),
             (PlanRule::Hotspot, "hs_err_pid123.log", "hs_err_pid0123.log"),
             (
                 PlanRule::Msbuild,

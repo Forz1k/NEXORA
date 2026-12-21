@@ -9,7 +9,8 @@ namespace Nexora.App;
 internal sealed record WallpaperTarget(string Id, int X, int Y, int Width, int Height, string Label);
 
 /// <summary>Target discovery and explicitly requested static wallpaper on a verified local topology.</summary>
-internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallpaperBatchDesktop
+internal sealed class WallpaperTargetReader(bool allowMultiple = false, WallpaperTarget[]? exactTopology = null,
+    bool requireFixedStatic = false) : IWallpaperBatchDesktop
 {
     private const int EFail = unchecked((int)0x80004005);
 
@@ -26,6 +27,24 @@ internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallp
         Marshal.ThrowExceptionForHR(service.SetWallpaper(displayId, localPath));
         return true;
     });
+
+    public bool TrySet(DesktopWallpaperState expected, string localPath) => WithDesktop(service =>
+    {
+        if (!WallpaperTransaction.SameState(expected, ReadState(service, expected.DisplayId))) return false;
+        if (requireFixedStatic && !IsFixedLocalFile(localPath)) return false;
+        // Never pass null/empty monitor ID: per-display SetWallpaper only. Windows
+        // does not expose an atomic compare-and-set, so make this the final COM-side
+        // check and keep the original durable snapshot until post-verification.
+        Marshal.ThrowExceptionForHR(service.SetWallpaper(expected.DisplayId, localPath));
+        return true;
+    });
+
+    private static bool IsFixedLocalFile(string path)
+    {
+        var root = System.IO.Path.GetPathRoot(path);
+        return root is { Length: 3 } && root[1] == ':' &&
+            new System.IO.DriveInfo(root).DriveType == System.IO.DriveType.Fixed;
+    }
 
     internal sealed record LiveBackdrop(WallpaperTarget[] Topology, StaticBackdropRefresh Image);
 
@@ -60,18 +79,20 @@ internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallp
     {
         var active = ListActive(service);
         if ((!allowMultiple && active.Length != 1) || active.Length > 8 || !active.Any(t => t.Id == id) ||
+            (exactTopology is not null && !active.SequenceEqual(exactTopology)) ||
             System.Windows.Forms.SystemInformation.TerminalServerSession)
             return null;
         Marshal.ThrowExceptionForHR(service.GetPosition(out int position));
         Marshal.ThrowExceptionForHR(service.GetStatus(out uint status));
-        if (position is < 0 or >= 5 || (status & 6u) != 0)
+        if (requireFixedStatic ? !StaticWallpaperPolicy.AllowsStaticMode(position, status) : position is < 0 or >= 5 || (status & 6u) != 0)
             return new(id, null, false);
         IntPtr value = IntPtr.Zero;
         try
         {
             Marshal.ThrowExceptionForHR(service.GetWallpaper(id, out value));
             string? path = Marshal.PtrToStringUni(value);
-            return new(id, path, !string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path));
+            return new(id, path, !string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path) &&
+                (!requireFixedStatic || IsFixedLocalFile(path)), requireFixedStatic ? position : null);
         }
         finally { if (value != IntPtr.Zero) Marshal.FreeCoTaskMem(value); }
     }

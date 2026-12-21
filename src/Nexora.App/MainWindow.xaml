@@ -445,6 +445,10 @@
                                         <CheckBox x:Name="ReleaseOnGame" Content="В игре выгружать MP4" ToolTip="После игры ролик запускается с начала. Без галочки сохраняется пауза."/>
                                         <CheckBox x:Name="LimitVideo" Content="До 30 кадров/с" ToolTip="Ограничивает вывод, декодирование продолжается."/>
                                         <ComboBox x:Name="GalleryScreen" SelectionChanged="ChangeScreen" AutomationProperties.Name="Монитор"/>
+                                        <TextBlock Text="Рабочий стол без Studio" FontWeight="SemiBold" Margin="0,10,0,2"/>
+                                        <Button x:Name="WorkerWallpaperSave" Content="Сохранить MP4 для фонового режима" Click="ConfigureWorkerWallpaper" IsEnabled="False"/>
+                                        <Button x:Name="WorkerWallpaperDisable" Content="Отключить фоновое видео" Click="DisableWorkerWallpaper" IsEnabled="False" Margin="0,3,0,0"/>
+                                        <TextBlock x:Name="WorkerWallpaperInfo" Text="Сначала выбери локальный MP4 и экран. Запуск и остановка доступны в нативном трее." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,4"/>
                                         <TextBlock Text="Масштаб" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
                                         <ComboBox x:Name="MediaFit" SelectionChanged="EditMedia" AutomationProperties.Name="Масштаб">
                                             <ComboBoxItem Content="Заполнить"/><ComboBoxItem Content="Вписать"/><ComboBoxItem Content="Растянуть"/>
@@ -768,11 +772,11 @@
                     </Border>
                     <Border x:Name="WallpaperSystemPanel" Style="{StaticResource Card}" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock Text="Применение в Windows · эксперимент" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Статичный фон Windows" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="WallpaperSystemStatus" Foreground="{DynamicResource Muted}"
                                        AutomationProperties.LiveSetting="Polite" Margin="0,5,0,8"/>
                             <WrapPanel>
-                                <Button x:Name="WallpaperApply" Content="Применить изображение" Click="ApplyWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
+                                <Button x:Name="WallpaperApply" Content="Установить PNG на выбранный экран" Click="ApplyWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
                                 <Button x:Name="WallpaperRestore" Content="Вернуть прежние обои" Click="RestoreWallpaper" IsEnabled="False" Margin="0,0,8,8"/>
                                 <Button x:Name="WallpaperManualRestore" Content="Восстановить снимок вручную" Click="ManualRestoreWallpaper"
                                         Visibility="Collapsed" IsEnabled="False" Margin="0,0,8,8"/>
@@ -798,7 +802,7 @@
                     <Border Style="{StaticResource Card}" Padding="15,12" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Рабочий стол Windows" FontSize="21" FontWeight="SemiBold"/>
-                            <TextBlock Text="Часы, календарь, диск, CPU, память, время работы, системная сводка и скорость сети. Виджеты не перехватывают мышь."
+                            <TextBlock Text="Часы, календарь, диск, CPU, память, время работы, системная сводка, скорость сети, GPU и VRAM. Виджеты не перехватывают мышь."
                                        Foreground="{DynamicResource Muted}" Margin="0,3,0,9"/>
                             <StackPanel x:Name="DesktopWidgetControls">
                                 <CheckBox x:Name="DesktopClockCheck" Content="Часы" Margin="0,3,0,4"/>
@@ -897,6 +901,30 @@
                                             AutomationProperties.Name="Вертикальная позиция Скорость сети" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopNetworkY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
+                                <CheckBox x:Name="DesktopGpuCheck" Content="Загрузка GPU" ToolTip="Данные NVIDIA NVML по устройству №0. Если показания недоступны, отобразится прочерк." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopGpuMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор Загрузка GPU"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopGpuX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция: Загрузка GPU" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopGpuX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopGpuY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="55" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция: Загрузка GPU" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopGpuY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+                                <CheckBox x:Name="DesktopVramCheck" Content="Видеопамять" ToolTip="Данные NVIDIA NVML по устройству №0. Если показания недоступны, отобразится прочерк." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopVramMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор Видеопамять"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopVramX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция: Видеопамять" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopVramX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopVramY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="76" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция: Видеопамять" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopVramY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
                                 <Expander x:Name="WidgetMapEditor" Header="Редактор рабочего стола" Margin="0,6,0,10">
                                     <StackPanel>
                                         <TextBlock Text="Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения."
@@ -906,18 +934,43 @@
                                             <ComboBox x:Name="WidgetMapScale" Width="90" Margin="6,0" SelectionChanged="WidgetScaleChanged" AutomationProperties.Name="Размер виджета">
                                                 <ComboBoxItem Content="80 %"/><ComboBoxItem Content="100 %"/><ComboBoxItem Content="125 %"/>
                                             </ComboBox>
+                                            <CheckBox x:Name="WidgetMapPositionLock" Content="Закрепить позицию" Margin="4,0,8,0" Checked="WidgetLockChanged" Unchecked="WidgetLockChanged"/>
                                             <CheckBox x:Name="WidgetMapSnap" Content="Сетка 5 %" IsChecked="True"/>
                                         </WrapPanel>
+                                        <WrapPanel Margin="0,6,0,2">
+                                            <ComboBox x:Name="WidgetMapPanel" Width="140" Margin="0,0,6,0" SelectionChanged="WidgetMapAppearanceChanged" AutomationProperties.Name="Фон виджета">
+                                                <ComboBoxItem Content="Обычный фон"/><ComboBoxItem Content="Полупрозрачный"/><ComboBoxItem Content="Тёмный фон"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="WidgetMapFont" Width="140" Margin="0,0,6,0" SelectionChanged="WidgetMapAppearanceChanged" AutomationProperties.Name="Шрифт виджета">
+                                                <ComboBoxItem Content="Обычный шрифт"/><ComboBoxItem Content="Мелкий шрифт"/><ComboBoxItem Content="Крупный шрифт"/>
+                                            </ComboBox>
+                                            <ComboBox x:Name="WidgetMapAnchor" Width="170" SelectionChanged="WidgetMapAnchorChanged" AutomationProperties.Name="Привязать виджет к углу">
+                                                <ComboBoxItem Content="Переместить в угол…"/><ComboBoxItem Content="Слева сверху"/><ComboBoxItem Content="Справа сверху"/>
+                                                <ComboBoxItem Content="Слева снизу"/><ComboBoxItem Content="Справа снизу"/>
+                                            </ComboBox>
+                                        </WrapPanel>
+                                        <WrapPanel Margin="0,4,0,2">
+                                            <Button x:Name="WidgetMapClone" Content="Копировать виджет" Margin="0,0,6,4" Click="CloneDesktopWidget"/>
+                                            <Button x:Name="WidgetMapRemove" Content="Удалить копию" Margin="0,0,6,4" Click="RemoveDesktopWidgetCopy"/>
+                                            <Button Content="Открыть раскладку…" Margin="0,0,6,4" Click="ImportDesktopWidgetDraft"/>
+                                            <Button Content="Сохранить раскладку…" Margin="0,0,0,4" Click="ExportDesktopWidgetDraft"/>
+                                        </WrapPanel>
+                                        <StackPanel x:Name="WidgetMapCopies"/>
                                         <TextBlock x:Name="WidgetMapCaption" Foreground="{DynamicResource Muted}" Margin="0,5" TextWrapping="Wrap"/>
                                         <Canvas x:Name="WidgetMap" Height="155" MaxWidth="580" HorizontalAlignment="Stretch" ClipToBounds="True"
                                                 Background="{DynamicResource Elevated}" SizeChanged="WidgetMapChanged"/>
                                     </StackPanel>
                                 </Expander>
                                 <WrapPanel>
+                                    <CheckBox x:Name="DesktopWidgetIndependent" Content="Оставлять виджеты после закрытия Studio" IsEnabled="False"
+                                              ToolTip="Требуется полная переносимая сборка и явный запуск рабочего стола из нативного трея." Margin="0,0,10,5"/>
                                     <Button x:Name="DesktopWidgetApply" Content="Применить к рабочему столу" Click="ApplyDesktopWidgetLayout" Margin="0,0,6,5"/>
                                     <Button x:Name="DesktopWidgetHide" Content="Скрыть виджеты" Click="HideDesktopWidgets" Margin="0,0,6,5"/>
                                 </WrapPanel>
                             </StackPanel>
+                            <Button Content="Сохранить копию для V19…" Click="ExportDesktopWidgetRollback"
+                                    HorizontalAlignment="Left" Margin="0,3,0,6"
+                                    ToolTip="Сохраняет неизменённую совместимую раскладку в новый файл. Не меняет рабочий стол или параметры запуска."/>
                             <TextBlock x:Name="DesktopWidgetStatus" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
                                        AutomationProperties.LiveSetting="Polite" Text="Сохранённая раскладка не включается автоматически."/>
                         </StackPanel>

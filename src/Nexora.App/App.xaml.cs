@@ -20,13 +20,55 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The independent worker never creates Studio or consumes its style dictionary.
+        // Leave the theme available before every legacy/App.Startup handler as before.
+        if (e.Args is not (["--desktop-worker-v19"] or ["--desktop-worker-v19-qa"]))
+            Resources.MergedDictionaries.Add(new ResourceDictionary
+                { Source = new Uri("/Nexora;component/Themes/LiquidAurora.xaml", UriKind.Relative) });
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() is "--qa-v20-wallpaper-layer" or "--qa-v20-prepare-wallpaper-layer")
+        {
+            bool prepare = e.Args is ["--qa-v20-prepare-wallpaper-layer", "--confirm-explorer-layer-secondary"];
+            if ((!prepare && e.Args is not ["--qa-v20-wallpaper-layer"]) || !DesktopQaProfileV19.TryBind()) { Stop(2); return; }
+            Stop(DesktopWallpaperLayerQaV20.Run(prepare));
+            return;
+        }
+        if (e.Args.FirstOrDefault() == "--qa-v19-prepare-wallpaper-secondary")
+        {
+            Stop(e.Args.Length == 1 && DesktopQaProfileV19.TryBind()
+                ? DesktopWallpaperFixtureV19.Prepare(DesktopQaProfileV19.Profile!, DesktopWorkerWidgets.PrepareSecondaryQa) : 2);
+            return;
+        }
+        if (e.Args.FirstOrDefault() is "--desktop-studio-v19-qa" or "--desktop-worker-v19-qa")
+        {
+            if (e.Args.Length != 1 || !DesktopQaProfileV19.TryBind()) { Stop(2); return; }
+            if (e.Args[0] == "--desktop-studio-v19-qa") { DesktopQaProfileV19.OpenStudio(this); return; }
+        }
+        if (e.Args.FirstOrDefault() is "--desktop-worker-v19" or "--desktop-worker-v19-qa")
+        {
+            if (e.Args.Length != 1) { Stop(2); return; }
+            _ = RunNamedRuntimeQa(DesktopWorkerV19.Run);
+            return;
+        }
+        if (e.Args.Contains("--qa-v18-static-wallpaper-secondary"))
+        {
+            if (e.Args is not ["--qa-v18-static-wallpaper-secondary", "--data-dir", var qaRoot,
+                "--confirm-second-monitor-static-change", "--capture-synthetic-sample"])
+            { Stop(2); return; }
+            RunV18StaticWallpaperSecondary(qaRoot);
+            return;
+        }
         if (e.Args.Length > 0 && e.Args[0] == "--qa-v17-gpu-snapshot")
         { Stop(e.Args.Length == 1 ? ProcessLoad.WriteGpuSnapshot() : 2); return; }
+        if (e.Args is ["--qa-v20-care-worker"]) { Stop(NamedRuntimePilot.CheckCareWorkerHostedV20()); return; }
+        if (e.Args.FirstOrDefault()=="--qa-v19-owned-diagnostics")
+        {Stop(e.Args is ["--qa-v19-owned-diagnostics","--confirm-two-generated-files"] ? NativePilot.CheckOwnedLabHosted() : 2); return;}
         if (e.Args is ["--qa-native-v10"]) { Stop(NativePilot.RunHostedFixture()); return; }
         if (e.Args is ["--qa-native-v11-portable"]) { Stop(NativePilot.RunPortableFixture()); return; }
         if (e.Args.FirstOrDefault() is "--qa-isolated-plan-v17" or "--qa-isolated-plan-worker-v17")
         { Stop(NativePilot.RunIsolatedPlanV17(e.Args)); return; }
+        if (e.Args.FirstOrDefault() == "--qa-plan-frame-v18")
+        { Stop(NativePilot.RunPlanFrameV18(e.Args)); return; }
         if (e.Args is ["--qa-native-v13-runtime"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.Qa);
@@ -54,6 +96,12 @@ public partial class App : Application
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV16ActiveRuntime);
             return;
         }
+        if (e.Args is ["--qa-v18-app-local-reopen"])
+        { _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV18AppLocalReopen); return; }
+        if (e.Args is ["--qa-v20-desktop-control-child"])
+        { _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV20DesktopControlChild); return; }
+        if (e.Args is ["--qa-v18-app-local-child"])
+        { Stop(NamedRuntimePilot.QaV18AppLocalChild()); return; }
         if (e.Args is ["--qa-native-v15-session-tray"])
         {
             _ = RunNamedRuntimeQa(NamedRuntimePilot.QaV15SessionTray);
@@ -258,7 +306,10 @@ public partial class App : Application
                 window.TrayAvailable = tray is not null;
             }
             if (e.Args is ["--runtime-v15-reopened"])
+            {
                 _ = window.AdoptExistingTrayAfterExplicitReopen();
+                _ = window.ObserveVerifiedTrayCloseV19();
+            }
             if (smoke || !e.Args.Contains("--tray") || tray is null) window.Show();
         }
         catch (Exception ex)
@@ -307,6 +358,7 @@ public partial class App : Application
         if (ownsMutex) mutex?.ReleaseMutex();
         mutex?.Dispose();
         FrameReader.Shutdown();
+        DesktopQaProfileV19.Release();
         base.OnExit(e);
     }
 

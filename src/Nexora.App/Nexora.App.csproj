@@ -24,11 +24,30 @@
     <Content Include="$(NexoraNativePilotFile)" Link="native-pilot/nexora_native_ffi.dll"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(NexoraOwnedLabBuild)' == 'true' and '$(NexoraNativePilotFile)' != '' and '$(NexoraNativePilotSha256)' != ''">
+    <AssemblyMetadata Include="NexoraOwnedLabBuild" Value="v19" />
+  </ItemGroup>
   <ItemGroup Condition="'$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' != ''">
     <AssemblyMetadata Include="NexoraRuntimeHostSha256" Value="$(NexoraRuntimeHostSha256)" />
     <Content Include="$(NexoraRuntimeHostFile)" Link="native-runtime/nexora-host.exe"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The optional portable runtime is verified by both the launch app and Rust Host. -->
+  <PropertyGroup Condition="'$(NexoraPortableRuntimeSha256)' != ''">
+    <AppHostDotNetSearch>AppLocal</AppHostDotNetSearch>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NexoraPortableRuntimeSha256)' != ''">
+    <AssemblyMetadata Include="NexoraPortableRuntimeSha256" Value="$(NexoraPortableRuntimeSha256)" />
+    <Content Include="$(NexoraPortableRuntimeManifest)" Link="nexora-app-local.sha256"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateNexoraPortableRuntime" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraPortableRuntimeManifest)' == '' and '$(NexoraPortableRuntimeSha256)' != '') or ('$(NexoraPortableRuntimeManifest)' != '' and '$(NexoraPortableRuntimeSha256)' == '')"
+           Text="A portable native tray requires the manifest and its independently computed hash." />
+    <Error Condition="'$(NexoraPortableRuntimeSha256)' != '' and ('$(RuntimeIdentifier)' != 'win-x64' or
+                     '$(SelfContained)' != 'true' or '$(PublishSingleFile)' == 'true' or '$(NexoraRuntimeHostFile)' == '')"
+           Text="The app-local tray requires non-bundled, self-contained Windows x64 and its verified Rust Host." />
+  </Target>
   <Target Name="ValidateNexoraRuntimeHostProperties" BeforeTargets="PrepareForBuild">
     <Error Condition="('$(NexoraRuntimeHostFile)' == '' and '$(NexoraRuntimeHostSha256)' != '') or
                      ('$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' == '')"

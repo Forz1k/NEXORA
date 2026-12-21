@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Nexora.Core;
 
-public sealed record DesktopWallpaperState(string DisplayId, string? Path, bool IsRestorable);
+public sealed record DesktopWallpaperState(string DisplayId, string? Path, bool IsRestorable, int? Position = null);
 public sealed record WallpaperUndoRecord(int Version, string DisplayId, string PreviousPath, string PreviousSha256,
     string BackupName, string AppliedPath, string? AppliedSha256 = null);
 
@@ -11,6 +11,14 @@ public interface IWallpaperDesktop
 {
     DesktopWallpaperState? Read(string displayId);
     void Set(string displayId, string localPath);
+    // The Windows adapter overrides this to narrow the race with a final same-COM
+    // session check. IDesktopWallpaper itself cannot provide atomic compare-and-set.
+    bool TrySet(DesktopWallpaperState expected, string localPath)
+    {
+        if (!WallpaperTransaction.SameState(expected, Read(expected.DisplayId))) return false;
+        Set(expected.DisplayId, localPath);
+        return true;
+    }
 }
 
 public enum WallpaperOperation
@@ -35,9 +43,13 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
             return WallpaperOperation.Stale;
         }
 
-        desktop.Set(expected.DisplayId, record.AppliedPath);
+        if (!desktop.TrySet(expected, record.AppliedPath))
+        {
+            undo.Finish(record, keepBackup: false);
+            return WallpaperOperation.Stale;
+        }
         var actual = desktop.Read(expected.DisplayId);
-        return actual is { IsRestorable: true } && Same(actual.Path, record.AppliedPath) && undo.AppliedUnchanged(record)
+        return SameState(expected with { Path = record.AppliedPath }, actual) && undo.AppliedUnchanged(record)
             ? WallpaperOperation.Applied : WallpaperOperation.PendingRecovery;
     }
 
@@ -59,7 +71,7 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
             return WallpaperOperation.Restored;
         }
         if (!Same(actual.Path, record.AppliedPath)) return WallpaperOperation.ExternalChange;
-        return WriteRestore(record, actual, backup, requireAppliedHash: true);
+        return WriteRestore(record, actual, requireAppliedHash: true);
     }
 
     /// <summary>Separate user command: restore a known snapshot only after acknowledging the current wallpaper.</summary>
@@ -70,27 +82,30 @@ public sealed class WallpaperTransaction(IWallpaperDesktop desktop, WallpaperUnd
         if (!acknowledged.IsRestorable || acknowledged.DisplayId != record.DisplayId)
             return WallpaperOperation.Unsupported;
         if (!SameState(acknowledged, desktop.Read(record.DisplayId))) return WallpaperOperation.Stale;
-        return WriteRestore(record, acknowledged, undo.GetVerifiedBackup(record));
+        return WriteRestore(record, acknowledged);
     }
 
-    private WallpaperOperation WriteRestore(WallpaperUndoRecord record, DesktopWallpaperState actual, string backup,
+    private WallpaperOperation WriteRestore(WallpaperUndoRecord record, DesktopWallpaperState actual,
         bool requireAppliedHash = false)
     {
-        bool originalIsValid = undo.OriginalUnchanged(record);
-        string restorePath = originalIsValid ? record.PreviousPath : backup;
-        // Re-check the current wallpaper immediately before the write.
-        if (!SameState(actual, desktop.Read(record.DisplayId))) return WallpaperOperation.Stale;
-        if (requireAppliedHash && !undo.AppliedUnchanged(record)) return WallpaperOperation.ExternalChange;
-        desktop.Set(record.DisplayId, restorePath);
-        var verified = desktop.Read(record.DisplayId);
-        if (verified is not { IsRestorable: true } || !Same(verified.Path, restorePath))
-            return WallpaperOperation.PendingRecovery;
-        undo.Finish(record, keepBackup: !originalIsValid);
+        bool usingBackup;
+        using (var held = undo.PinVerifiedRestore(record, out usingBackup))
+        {
+            // Keep the hashed source read-only until Windows confirms the assignment.
+            string restorePath = held.Name;
+            if (!SameState(actual, desktop.Read(record.DisplayId))) return WallpaperOperation.Stale;
+            if (requireAppliedHash && !undo.AppliedUnchanged(record)) return WallpaperOperation.ExternalChange;
+            if (!desktop.TrySet(actual, restorePath)) return WallpaperOperation.Stale;
+            if (!SameState(actual with { Path = restorePath }, desktop.Read(record.DisplayId)))
+                return WallpaperOperation.PendingRecovery;
+        }
+        undo.Finish(record, keepBackup: usingBackup);
         return WallpaperOperation.Restored;
     }
 
-    private static bool SameState(DesktopWallpaperState a, DesktopWallpaperState? b) =>
-        b is { IsRestorable: true } && a.DisplayId.Equals(b.DisplayId, StringComparison.Ordinal) && Same(a.Path, b.Path);
+    public static bool SameState(DesktopWallpaperState a, DesktopWallpaperState? b) =>
+        b is { IsRestorable: true } && a.DisplayId.Equals(b.DisplayId, StringComparison.Ordinal) &&
+        (a.Position is null || a.Position == b.Position) && Same(a.Path, b.Path);
 
     private static bool Same(string? a, string? b) =>
         string.Equals(a, b, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
@@ -172,6 +187,45 @@ public sealed class WallpaperUndoStore(string directory)
         return backup;
     }
 
+    // Returns a live read handle through the actual native call and readback.
+    // Always verify the backup as well: an edited journal/copy must not be used.
+    public FileStream PinVerifiedRestore(WallpaperUndoRecord record, out bool usingBackup)
+    {
+        FileStream backup = Pin(BackupPath(record.BackupName), record.PreviousSha256)
+            ?? throw new InvalidDataException("The rollback image is damaged.");
+        try
+        {
+            FileStream? original = Pin(record.PreviousPath, record.PreviousSha256);
+            usingBackup = original is null;
+            if (original is null) return backup;
+            backup.Dispose();
+            return original;
+        }
+        catch
+        {
+            backup.Dispose();
+            throw;
+        }
+    }
+
+    private static FileStream? Pin(string path, string expected)
+    {
+        FileStream? opened = null;
+        try
+        {
+            WallpaperLibrary.RequireLocal(path);
+            opened = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (Hash(ReadBounded(opened, MaxBackupBytes)) != expected)
+                throw new InvalidDataException("The rollback image changed.");
+            return opened;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            opened?.Dispose();
+            return null;
+        }
+    }
+
     public void Finish(WallpaperUndoRecord record, bool keepBackup)
     {
         if (Read() != record) throw new InvalidOperationException("The wallpaper undo journal changed.");
@@ -201,6 +255,11 @@ public sealed class WallpaperUndoStore(string directory)
     {
         WallpaperLibrary.RequireLocal(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return ReadBounded(stream, max);
+    }
+
+    private static byte[] ReadBounded(FileStream stream, int max)
+    {
         long length = stream.Length;
         if (length <= 0 || length > max) throw new InvalidDataException("File size is outside the rollback limit.");
         var data = new byte[(int)length];

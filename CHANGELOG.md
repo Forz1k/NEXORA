@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased — V21 physical-acceptance candidate
+
+- Keep the V20 candidate and physical receipts frozen. V21 physical packages verify the unchanged V20 baseline; the V21 binaries are identified by their own source, tree, Programs archive and embedded manifest, independently of the inherited runner protocol.
+- Document normal-session sampling, independent resume evidence, and an uninterrupted final trace requirement. A remote transport interruption or a return of widgets with video still hidden is not a successful integrated soak.
+
+## Unreleased — V20 integration candidate
+
+- Verify an existing Explorer-owned layer below icons, report rejected topologies, and allow one separately approved layer-preparation attempt in a disposable secondary-monitor scenario. No automatic shell preparation, Explorer restart, or overlay over icons.
+- Replace the desktop worker's 63-command lifetime limit with a bounded versioned request/acknowledgment flow on a private inherited channel; do not replay work on an old generation.
+- Combine independent gaming, session and power holds without a transient resume when their reasons change. Share widget sampling and style resources, support declarative board presets and layout files, and avoid loading Studio styles in the worker.
+- Offer a one-shot native read-only System Care scan with bounded pages, progress and cancellation. The managed cleanup path is unchanged. Record the upgrade, hosted integration and actual physical renderer evidence as separate checks.
+
+## Unreleased — V19 functional integration candidate
+
+- The app-local Native Tray can start, reload and stop a separate, opt-in desktop worker; it does not start with Windows. Studio stays WPF, and the worker reuses the established WPF rendering surfaces without loading the Studio window.
+- Add an imported, silent MP4 selection for a verified display and a single renderer for selected desktop widgets. Scope reattachment to the saved display identity; release owned resources during play holds and stop if the desktop cannot be verified.
+- Watch explicitly configured games independently of Studio and pause only the product's own desktop modules. Manual holds are available in the native menu; no new policy writes to Windows or third-party processes.
+- Diagnose a short benchmark frame by lane, request, process generation and actual exit; keep binary data checking and exact C#/Rust plan parity. Frozen V18 evidence is unchanged.
+- Verify and stage an isolated portable physical candidate without launching it. Synthetic test media and application-owned frame capture are distinct from real desktop composition and are never full desktop recordings.
+
+## Unreleased — V18 experimental candidate
+
+- Compare the same complete normalized preview plan across managed, FFI, Rust worker and Native Host paths.
+- Add optional read-only plan comparisons for Firefox thumbnails and the archived NEXORA diagnostic log. The production managed executor is unchanged.
+- Add optional foreground-only gaming profiles, a shared CPU/RAM-only mode and a bounded passive TCP recording view.
+- Add reversible per-monitor static wallpaper controls and coalesced recovery checks for already enabled desktop widgets.
+- Verify a separate opt-in app-local Studio build for tray reopening. WPF remains the production GUI; egui and Tauri studies are archived.
+
 ## Unreleased — V17 experimental candidate
 
 - Extend read-only normalized cleanup plans to completed HotSpot and MSBuild diagnostic logs; show their logical volume without offering Rust deletion on user data.

@@ -24,7 +24,7 @@ internal static class CareFormatsV9
         "Firefox · миниатюры посещённых страниц · 30 дней"
     ];
     internal static readonly string[] Ids = ["chromium.http.simple.v5", "firefox.http.cache2.v3", "vscode.downloaded-vsix", "go.build-output.sha256","msbuild.crash-report","hotspot.fatal-report","npm.content-v2.tarball","firefox.pagethumbs.png"];
-    internal static bool IsNew(CareRegistry.Kind k) => k >= CareRegistry.Kind.ChromiumHttp;
+    internal static bool IsNew(CareRegistry.Kind k) => k is >= CareRegistry.Kind.ChromiumHttp and <= CareRegistry.Kind.FirefoxThumb;
     static uint LE(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadUInt32LittleEndian(b);
     static uint BE(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadUInt32BigEndian(b);
     static ulong LE64(ReadOnlySpan<byte> b) => BinaryPrimitives.ReadUInt64LittleEndian(b);
@@ -68,7 +68,39 @@ internal static class CareFormatsV9
     }
     internal static bool MatchesDigest(CareRegistry.Kind kind, string name, string digest) =>
         kind != CareRegistry.Kind.GoBuild || name[..64].Equals(digest, StringComparison.OrdinalIgnoreCase);
-    static bool Chromium(string name, Stream f)
+    // Normalized diagnostic subset only. Never widens the V9 production predicates.
+    internal static bool IsNormalizedHttp(CareRegistry.Kind kind,string name,Stream f)
+    {
+        if(f.Length<100 || f.Length>MaxFile)return false;
+        f.Position=0;
+        try { return kind switch {CareRegistry.Kind.ChromiumHttp=>Chromium(name,f,true),
+                  CareRegistry.Kind.FirefoxHttp=>Firefox(name,f,true),_=>false}; }
+        finally {f.Position=0;}
+    }
+    private static bool NarrowHttpKey(byte[] key,bool firefox)
+    {
+        if (key.Any(c=>c<32 || c>126))return false;
+        string s=Encoding.ASCII.GetString(key);string prefix=firefox?":":"1/0/";
+        if(!s.StartsWith(prefix,StringComparison.Ordinal))return false;
+        s=s[prefix.Length..];
+        bool Url(string input,bool origin){
+            int start=input.StartsWith("https://",StringComparison.Ordinal)?8:input.StartsWith("http://",StringComparison.Ordinal)?7:0;
+            if(start==0)return false;
+            int slash=input.IndexOf('/',start);if(slash<0)slash=input.Length;
+            if((!origin && slash==input.Length) || (origin && slash!=input.Length) ||
+                input[slash..].Any(c=>c<33 || c>126 || c is '\\' or '#'))return false;
+            string[] hp=input[start..slash].Split(':');
+            if(hp.Length>2 || (hp.Length==2 && (hp[1].Length is <1 or >5 || !hp[1].All(char.IsAsciiDigit) ||
+               !ushort.TryParse(hp[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ushort port) || port==0)))return false;
+            return hp[0].Length is >=1 and <=253 && hp[0].Split('.').All(v=>v.Length is >=1 and <=63 && v[0]!='-' && v[^1]!='-' && v.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-'));
+        }
+        if(!firefox && s.StartsWith("_dk_",StringComparison.Ordinal)) {
+            var fields=s[4..].Split(' ',4);
+            return fields.Length is 2 or 3 && Url(fields[^1],false) && fields[..^1].All(f=>Url(f,true));
+        }
+        return Url(s,false);
+    }
+    static bool Chromium(string name, Stream f, bool narrow=false)
     {
         if (!Regex.IsMatch(name, @"\A[0-9a-f]{16}_0\z") || f.Length < 100) return false;
         Span<byte> h = stackalloc byte[24]; f.ReadExactly(h);
@@ -76,7 +108,7 @@ internal static class CareFormatsV9
         if (LE64(h) != 0xfcfb6d1ba7725c30 || LE(h[8..]) != 5 || LE(h[20..]) != 0 ||
             n is < 8 or > 4096 || 24L + n + 80 > f.Length) return false;
         var key = new byte[n]; f.ReadExactly(key);
-        if (!IsHttpKey(key, false) || name[..16] != LE64(SHA1.HashData(key)).ToString("x16")) return false;
+        if ((!IsHttpKey(key,false) || (narrow && !NarrowHttpKey(key,false))) || name[..16] != LE64(SHA1.HashData(key)).ToString("x16")) return false;
         f.Position = f.Length - 24; f.ReadExactly(h);
         uint size = LE(h[16..]);
         if (LE64(h) != 0xf4fa6f45970d41d8 || LE(h[8..]) is not (2 or 3) ||
@@ -87,7 +119,7 @@ internal static class CareFormatsV9
         f.Position = f.Length - 80 - size; f.ReadExactly(h);
         return LE64(h) == 0xf4fa6f45970d41d8 && LE(h[8..]) <= 1 && LE(h[20..]) == 0;
     }
-    static bool Firefox(string name, Stream f)
+    static bool Firefox(string name, Stream f, bool narrow=false)
     {
         if (!Regex.IsMatch(name, @"\A[0-9A-F]{40}\z")) return false;
         Span<byte> buf = stackalloc byte[32]; f.Position = f.Length - 4; f.ReadExactly(buf[..4]);
@@ -97,7 +129,7 @@ internal static class CareFormatsV9
         uint n = BE(buf[24..]);
         if (BE(buf) != 3 || BE(buf[28..]) != 0 || n is < 8 or > 4096 || hdr+32+n+1 >= f.Length-4) return false;
         var key = new byte[n]; f.ReadExactly(key);
-        if (f.ReadByte() != 0 || !IsHttpKey(key,true) || Convert.ToHexString(SHA1.HashData(key)) != name) return false;
+        if (f.ReadByte() != 0 || (!IsHttpKey(key,true) || (narrow && !NarrowHttpKey(key,true))) || Convert.ToHexString(SHA1.HashData(key)) != name) return false;
         // An ordinary HTTP response, not a local scheme / offline application record.
         var metadata = new byte[checked((int)(f.Length - 4 - f.Position))]; f.ReadExactly(metadata);
         return metadata.AsSpan().IndexOf("response-head\0HTTP/"u8) >= 0;
@@ -133,27 +165,49 @@ internal static class CareFormatsV9
             end.EndsWith("\nEND.",StringComparison.Ordinal);
     }
 
+    internal static bool IsThumbnailName(string name) => name.Length == 36 &&
+        name.EndsWith(".png", StringComparison.Ordinal) &&
+        name.AsSpan(0,32).IndexOfAnyExcept("0123456789abcdef") < 0;
+
     static bool Thumbnail(string name, Stream f) {
-        if(!Regex.IsMatch(name,@"\A[a-f0-9]{32}\.png\z") || f.Length>2*1024*1024)return false;
-        // Parse bounded image chunks, not their displayed pixels. Deliberately refuse metadata,
-        // animations, unknown extensions, trailers and user-authored text chunks.
-        var b=new byte[(int)f.Length];f.ReadExactly(b);
-        if(!b.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))return false;
-        int pos=8;bool data=false;
-        for(int chunk=0; chunk<128 && pos+12<=b.Length;chunk++){
-            uint len=BE(b.AsSpan(pos)); if(len>b.Length-pos-12)return false;
-            var payload=b.AsSpan(pos+8,(int)len);var tag=b.AsSpan(pos+4,4);
+        long length=f.Length;
+        if(!IsThumbnailName(name) || length>2*1024*1024)return false;
+        // Never decode page content or allocate proportional to the image payload.
+        Span<byte> header=stackalloc byte[8];
+        Span<byte> block=stackalloc byte[8192];
+        f.ReadExactly(header);
+        if(!header.SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))return false;
+        bool data=false;
+        for(int chunk=0;chunk<128 && length-f.Position>=12;chunk++) {
+            f.ReadExactly(header);
+            uint len=BE(header);
+            if(len>length-f.Position-4)return false;
+            var tag=header[4..];
+            bool idat=tag.SequenceEqual("IDAT"u8)&&len>0;
+            bool end=tag.SequenceEqual("IEND"u8);
+            if(chunk==0) {
+                if(!tag.SequenceEqual("IHDR"u8)||len!=13)return false;
+            } else if(end) {
+                if(len!=0 || !data || f.Position+4!=length)return false;
+            } else if(!idat && (data || !(tag.SequenceEqual("sRGB"u8)&&len==1 ||
+                 tag.SequenceEqual("gAMA"u8)&&len==4 || tag.SequenceEqual("cHRM"u8)&&len==32 ||
+                 tag.SequenceEqual("pHYs"u8)&&len==9)))return false;
+
             uint crc=0xffffffff;
-            foreach(byte v in b.AsSpan(pos+4,(int)len+4))crc=(crc>>8)^PngCrc[(crc^v)&255];
-            if((crc^0xffffffff)!=BE(b.AsSpan(pos+8+(int)len)))return false;
-            pos+=(int)len+12;
-            if(chunk==0){
-                if(!tag.SequenceEqual("IHDR"u8)||len!=13 || BE(payload) is <16 or >2048 || BE(payload[4..]) is <16 or >2048 ||
-                    payload[8]!=8 || payload[9] is not (2 or 6) || !payload[10..].SequenceEqual(new byte[]{0,0,0}))return false;
-            }else if(tag.SequenceEqual("IDAT"u8) && len>0) data=true;
-            else if(tag.SequenceEqual("IEND"u8))return len==0 && pos==b.Length && data;
-            else if(data || !(tag.SequenceEqual("sRGB"u8)&&len==1 || tag.SequenceEqual("gAMA"u8)&&len==4 ||
-                tag.SequenceEqual("cHRM"u8)&&len==32 || tag.SequenceEqual("pHYs"u8)&&len==9))return false;
+            foreach(byte value in tag)crc=(crc>>8)^PngCrc[(crc^value)&255];
+            for(uint left=len;left>0;) {
+                int count=(int)Math.Min(left,(uint)block.Length);
+                var sample=block[..count];
+                f.ReadExactly(sample);
+                foreach(byte value in sample)crc=(crc>>8)^PngCrc[(crc^value)&255];
+                left-=(uint)count;
+            }
+            if(chunk==0 && (BE(block) is <16 or >2048 || BE(block[4..]) is <16 or >2048 ||
+                 block[8]!=8 || block[9] is not (2 or 6) || !block[10..13].SequenceEqual(new byte[]{0,0,0})))return false;
+            f.ReadExactly(header[..4]);
+            if((crc^0xffffffff)!=BE(header))return false;
+            if(end)return true;
+            data|=idat;
         }
         return false;
     }

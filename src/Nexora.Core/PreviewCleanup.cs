@@ -80,6 +80,8 @@ public sealed class PreviewCleanup
             Kind.MsbuildFailure when store != null && Regex.IsMatch(store,@"\ATemp\\MSBuildTemp[\p{L}\p{Nd}_. -]{0,80}\z") => store,
             Kind.JavaFatal when store=="Temp" => store,
             Kind.FirefoxThumb when store=="thumbnails" => store,
+            Kind.NexoraLogArchive when string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(profile)),
+                "NEXORA",StringComparison.OrdinalIgnoreCase) => "",
             Kind.NpmTarball when store != null && Regex.IsMatch(store,@"\Anpm-cache\\_cacache\\content-v2\\sha512(\\[a-f0-9]{2}){2}\z") => store,
             Kind.NuGet when store == CareRegistry.NuGetFeed => store,
             Kind.Pip when store != null && Regex.IsMatch(store, @"\Apip\\Cache\\http-v2(\\[a-f0-9]){5}\z") => store,
@@ -104,7 +106,7 @@ public sealed class PreviewCleanup
         Kind.MsbuildFailure => CareFormatsV9.DiagnosticPid(name,true)!=null,
         Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false)!=null,
         Kind.NpmTarball => Regex.IsMatch(name, @"\A[a-f0-9]{124}\z"),
-        Kind.FirefoxThumb => Regex.IsMatch(name,@"\A[a-f0-9]{32}\.png\z"),
+        Kind.FirefoxThumb or Kind.NexoraLogArchive => IsNormalizedLeaf(kind,name),
         Kind.Vsix => CareFormatsV9.VsixName(name),
         Kind.GoBuild => Regex.IsMatch(name, @"\A[0-9a-f]{64}-d\z") && Path.GetFileName(root)==name[..2],
         Kind.NuGet => Regex.IsMatch(name, @"\A(service_index|repository_signatures_5\.0\.0|(?:list|nupkg)_[a-z0-9._-]{1,160})\.dat\z"),
@@ -184,6 +186,10 @@ public sealed class PreviewCleanup
         Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false) != null,
         Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
         Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
+        Kind.FirefoxHttp => name.Length==40 && name.All(c=>char.IsAsciiDigit(c) || c is >= 'A' and <= 'F'),
+        Kind.ChromiumHttp => name.Length==18 && name.EndsWith("_0",StringComparison.Ordinal) && name[..16].All(c=>char.IsAsciiDigit(c) || c is >= 'a' and <= 'f'),
+        Kind.FirefoxThumb => CareFormatsV9.IsThumbnailName(name),
+        Kind.NexoraLogArchive => name == CareArchiveObservation.Leaf,
         _ => false
     };
     internal static bool IsManaged(string name) => ValidName(name);
@@ -192,6 +198,7 @@ public sealed class PreviewCleanup
 
     internal PreparedPlan Prepare(CancellationToken token, CareFormatComparison? comparison)
     {
+        if(kind==Kind.NexoraLogArchive)throw new InvalidOperationException("Archive observer has no cleanup receipt.");
         var (items, scanned, truncated) = Scan(token, comparison);
         return new PreparedPlan(this, items, scanned, truncated);
     }
@@ -200,6 +207,7 @@ public sealed class PreviewCleanup
     {
         internal readonly long Cutoff = cutoff;
         internal long Blocked, Excluded;
+        internal long ThumbnailBytesLeft = 64 * 1024 * 1024;
     }
 
     internal PreviewPlanView ObservePreviewPlan(long cutoff, CancellationToken token)
@@ -211,9 +219,12 @@ public sealed class PreviewCleanup
 
     // Streaming read-only path. Production Prepare/Apply and its confirmation budgets are unchanged.
     internal PreviewScanReport ObservePlanPages(long cutoff, CancellationToken token,
-        Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null)
+        Action<IReadOnlyList<PreviewPlanFact>> emit, Action<int>? progress = null, int limit = PreviewScanReport.MaxEntries)
     {
-        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal) || cutoff <= 0)
+        if (kind is not (Kind.Video or Kind.Msi or Kind.Dump or Kind.MsbuildFailure or Kind.JavaFatal or Kind.ChromiumHttp or Kind.FirefoxHttp or Kind.FirefoxThumb or Kind.NexoraLogArchive) || cutoff <= 0 ||
+            limit is < 1 or > PreviewScanReport.MaxEntries ||
+            CareRegistry.BrowserPlan(kind) && limit > CareRegistry.FirefoxThumbnailEntryLimit ||
+            kind == Kind.NexoraLogArchive && limit > CareArchiveObservation.EntryLimit)
             throw new InvalidOperationException("Unsupported normalized rule.");
         var audit = new PreviewAudit(cutoff);
         var page = new List<PreviewPlanFact>(64);
@@ -230,7 +241,7 @@ public sealed class PreviewCleanup
             foreach (var path in Directory.EnumerateFileSystemEntries(root))
             {
                 token.ThrowIfCancellationRequested();
-                if (visited == PreviewScanReport.MaxEntries) { state = PreviewScanState.Partial; break; }
+                if (visited == limit) { state = PreviewScanState.Partial; break; }
                 ++visited;
                 var name = Path.GetFileName(path);
                 if (Eligible(name))
@@ -245,17 +256,30 @@ public sealed class PreviewCleanup
                             if (Inspect(handle, name, scope.Identity, audit) is { } item)
                             {
                                 bool ok = true;
-                                if (kind != Kind.Video)
+                                if ((kind is Kind.ChromiumHttp or Kind.FirefoxHttp) && (item.Size > CareFormatsV9.MaxFile || !Standalone(name)) ||
+                                    kind == Kind.FirefoxThumb && item.Size > 2 * 1024 * 1024 ||
+                                    kind == Kind.NexoraLogArchive && item.Size is < CareArchiveObservation.MinBytes or > CareArchiveObservation.MaxBytes)
                                 {
+                                    audit.Excluded++; ok = false;
+                                }
+                                else if (CareRegistry.BrowserPlan(kind) && item.Size > audit.ThumbnailBytesLeft)
+                                {
+                                    audit.Blocked++; ok = false;
+                                }
+                                else if (kind != Kind.Video)
+                                {
+                                    if (CareRegistry.BrowserPlan(kind)) audit.ThumbnailBytesLeft -= item.Size;
                                     using var input = new FileStream(handle, FileAccess.Read);
-                                    ok = CareFormatComparison.Recognized(kind, name, input);
+                                    ok = kind is Kind.FirefoxHttp or Kind.ChromiumHttp ? CareFormatsV9.IsNormalizedHttp(kind, name, input) :
+                                        kind == Kind.NexoraLogArchive ? CareArchiveObservation.Complete(input) :
+                                        CareFormatComparison.Recognized(kind, name, input);
+                                    if (!ok) audit.Excluded++;
                                 }
                                 if (ok)
                                 {
                                     page.Add(new(item.Name, item.Volume, item.Id, item.Modified, item.Size));
                                     selected++;
                                 }
-                                else audit.Excluded++;
                             }
                         }
                     }
@@ -281,7 +305,8 @@ public sealed class PreviewCleanup
         }
     }
 
-    internal Candidate[] Plan(CancellationToken token) => Scan(token).Items;
+    internal Candidate[] Plan(CancellationToken token) => kind == Kind.NexoraLogArchive
+        ? throw new InvalidOperationException("Archive observer has no cleanup receipt.") : Scan(token).Items;
 
     private (Candidate[] Items, int Scanned, bool Truncated) Scan(CancellationToken token, CareFormatComparison? comparison = null, PreviewAudit? audit = null)
     {
@@ -369,10 +394,27 @@ public sealed class PreviewCleanup
     // Hold each directory without FILE_SHARE_DELETE, root to leaf, until the
     // exclusive file handle is closed. Refuse aliases/reparse points rather than
     // trying to normalize them into an approved deletion scope.
-    private DirectoryScope PinDirectories()
+    private DirectoryScope PinDirectories() => PinDirectories(root, observation: false)!;
+
+    internal static IDisposable? PinForObservation(string path) => PinDirectories(Path.GetFullPath(path), observation: true);
+
+    internal static bool HasOrdinaryProfileMarker(string profileDirectory, bool chromium=false)
+    {
+        using var parent = PinForObservation(profileDirectory);
+        if (parent is null) return false;
+        string path = Path.Combine(profileDirectory, chromium ? "Preferences" : "prefs.js");
+        using var handle=CreateFileW(NativePath(path),0x80,1,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+        if (handle.IsInvalid) return false;
+        return MatchesPath(handle,path) && GetFileInformationByHandle(handle,out var item) &&
+            (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline)) == 0 &&
+            item.Links == 1;
+    }
+
+    private static DirectoryScope? PinDirectories(string root, bool observation)
     {
         string drive = Path.GetPathRoot(root) ?? "";
-        if (drive.Length != 3 || new DriveInfo(drive).DriveType != DriveType.Fixed)
+        if (drive.Length != 3 || new DriveInfo(drive).DriveType != DriveType.Fixed ||
+            observation && !new DriveInfo(drive).DriveFormat.Equals("NTFS",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("A fixed local drive is required.");
         var chain = new Stack<string>();
         for (string? part = root; part is not null && part != drive; part = Path.GetDirectoryName(part))
@@ -382,8 +424,10 @@ public sealed class PreviewCleanup
         {
             foreach (var path in chain)
             {
-                var h = CreateFileW(NativePath(path), 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                var h = CreateFileW(NativePath(path), 0x80, observation ? 1u : 3u, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                int error=Marshal.GetLastPInvokeError();
                 scope.Handles.Add(h);
+                if(observation && h.IsInvalid && error is 2 or 3) { scope.Dispose(); return null; }
                 if (h.IsInvalid || !MatchesPath(h, path) || !GetFileInformationByHandle(h, out var item) ||
                     (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline)) != FileAttributes.Directory)
                     throw new InvalidDataException("Cleanup directory changed or is not accessible.");
@@ -467,6 +511,7 @@ public sealed class PreviewCleanup
 
     internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token, bool reportCancellation = false)
     {
+        if(kind==Kind.NexoraLogArchive)throw new InvalidOperationException("Archive observer cannot delete.");
         int removed = 0, skipped = 0;
         long bytes = 0;
         foreach (var item in plan)
@@ -523,7 +568,7 @@ public sealed class PreviewCleanup
         public uint Volume, SizeHigh, SizeLow, Links, IdHigh, IdLow;
     }
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder buffer, uint size, uint flags);

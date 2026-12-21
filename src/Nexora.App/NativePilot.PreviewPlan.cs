@@ -45,18 +45,20 @@ internal sealed partial class NativePilot
 
     internal PreviewScanReport ObservePreviewPages(string profile, long cutoff, CancellationToken token,
         Action<IReadOnlyList<PreviewPlanFact>> emit, Action<ScanProgress>? progress=null,
-        CareRegistry.Kind kind=CareRegistry.Kind.Video) => WithModule(() =>
+        CareRegistry.Kind kind=CareRegistry.Kind.Video, int limit=PlanLimit) => WithModule(() =>
     {
         if (ruleOpen is not { } open || previewNext is not { } next ||
             cancelScan is not { } cancel || closeScan is not { } close ||
-            cutoff <= 0 || Marshal.SizeOf<PreviewPlanProgress>() != PlanStatusSize)
+            cutoff <= 0 || limit is < 1 or > PlanLimit || Marshal.SizeOf<PreviewPlanProgress>() != PlanStatusSize)
             throw new NotSupportedException("Normalized probe unavailable.");
         var folder = kind switch { CareRegistry.Kind.Video => "mp4-preview-cache", CareRegistry.Kind.Msi => "Temp",
             CareRegistry.Kind.Dump => "CrashDumps", CareRegistry.Kind.JavaFatal => "Temp",
-            CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
+            CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails",
+            CareRegistry.Kind.ChromiumHttp => @"Cache\Cache_Data", CareRegistry.Kind.FirefoxHttp => @"cache2\entries",
+            CareRegistry.Kind.NexoraLogArchive => "", _ => throw new ArgumentOutOfRangeException(nameof(kind)) };
         string path = Path.Combine(profile, folder);
         if (token.IsCancellationRequested) return new PreviewScanReport(PreviewScanState.Cancelled,0,0,0,0);
-        if (open(path, (uint)path.Length, PlanLimit, (ulong)cutoff, (uint)kind, out ulong id) != 0 || id == 0)
+        if (open(path, (uint)path.Length, (ulong)limit, (ulong)cutoff, (uint)kind, out ulong id) != 0 || id == 0)
             return new PreviewScanReport(PreviewScanState.Partial,0,0,1,0);
         try
         {
@@ -73,7 +75,7 @@ internal sealed partial class NativePilot
                     throw new InvalidDataException("Could not read the normalized preview batch.");
                 ScanProgress stats = batch.Summary;
                 if (stats.Size != 64 || (uint)stats.State > (uint)ScanState.Cancelled ||
-                    stats.Visited > PlanLimit || stats.Visited < previous || stats.Visited - previous > PlanBatch ||
+                    stats.Visited > (ulong)limit || stats.Visited < previous || stats.Visited - previous > PlanBatch ||
                     (stats.State == ScanState.More && stats.Visited == previous) ||
                     stats.Directories != 1 || stats.EnumerationErrors > 1 ||
                     stats.Eligible < previousEligible || stats.Skipped < previousSkipped || stats.Inaccessible < previousInaccessible ||
@@ -97,7 +99,9 @@ internal sealed partial class NativePilot
                         throw new InvalidDataException("Invalid bounded name.");
                     string name = Encoding.ASCII.GetString(encoded[..units]);
                     if (fileId == 0 || !PreviewCleanup.IsNormalizedLeaf(kind,name) || when == 0 || when >= (ulong)cutoff ||
-                        size is < 64 or > Mp4PreviewProbe.MaxBytes ||
+                        size < 64 || size > (kind == CareRegistry.Kind.FirefoxThumb ? 2UL * 1024 * 1024 : Mp4PreviewProbe.MaxBytes) ||
+                        ((kind is CareRegistry.Kind.ChromiumHttp or CareRegistry.Kind.FirefoxHttp) && size > CareFormatsV9.MaxFile) ||
+                        (kind == CareRegistry.Kind.NexoraLogArchive && size is < CareArchiveObservation.MinBytes or > CareArchiveObservation.MaxBytes) ||
                         BinaryPrimitives.ReadUInt32LittleEndian(row[28..]) != 0 || row[141..].IndexOfAnyExcept((byte)0) >= 0)
                         throw new InvalidDataException("Invalid normalized preview row.");
                     rows[i]=new PreviewPlanFact(name, volume, fileId, (long)when, (long)size);
@@ -153,7 +157,7 @@ internal sealed partial class NativePilot
                 Directory.Delete(folder,false);
             }
         }
-        if (!CompareV17Diagnostics(parent)) return false;
+        if (!CompareV17Diagnostics(parent) || !CompareV18ThumbnailFixture(parent) || !CompareV18ArchiveFixture(parent)) return false;
         Console.WriteLine("NEXORA Care V16: full normalized MSI and application dump plans agree; malformed, fresh, unrelated leaves preserved.");
         return true;
     }
@@ -264,6 +268,10 @@ public partial class MainWindow
     private static string CompareOwnedPreviewPlans(string profile, CareRegistry.Kind kind,
         IProgress<NativePilot.ScanProgress> progress, CancellationToken token)
     {
+        if (kind is CareRegistry.Kind.FirefoxHttp or CareRegistry.Kind.ChromiumHttp)
+            return CompareBrowserHttp(kind,progress,token);
+        if (kind == CareRegistry.Kind.FirefoxThumb)
+            return CompareFirefoxThumbnails(progress,token);
         bool video = kind == CareRegistry.Kind.Video;
         long cutoff = DateTime.UtcNow.AddDays(video ? -7 : -30).ToFileTimeUtc();
         string parent = video ? profile : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -283,7 +291,8 @@ public partial class MainWindow
             lastUpdate=now;
             progress.Report(stats);
         }
-        string? storeFolder=kind switch { CareRegistry.Kind.JavaFatal => "Temp", CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", _ => null };
+        string? storeFolder=kind switch { CareRegistry.Kind.JavaFatal => "Temp", CareRegistry.Kind.MsbuildFailure => @"Temp\MSBuildTemp", CareRegistry.Kind.FirefoxThumb => "thumbnails",
+            CareRegistry.Kind.NexoraLogArchive => "", _ => null };
         long logicalBytes = 0;
         var managed = new PreviewCleanup(parent,kind,process,storeFolder).ObservePlanPages(cutoff,token,p => {
             compare.Add(false,p);

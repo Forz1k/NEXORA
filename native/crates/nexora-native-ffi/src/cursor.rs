@@ -159,6 +159,10 @@ pub unsafe extern "C" fn nexora_rule_plan_open_v2(
         3 => PlanRule::Dump,
         12 => PlanRule::Msbuild,
         13 => PlanRule::Hotspot,
+        8 => PlanRule::ChromiumHttp,
+        9 => PlanRule::FirefoxHttp,
+        15 => PlanRule::FirefoxThumb,
+        16 => PlanRule::NexoraLogArchive,
         _ => return INVALID,
     };
     if cutoff == 0 || cutoff > i64::MAX as u64 {
@@ -175,6 +179,77 @@ pub unsafe extern "C" fn nexora_rule_plan_open_v2(
             Some((cutoff, rule, true)),
         )
     }
+}
+
+fn firefox_thumbnails_root(root: &Path) -> bool {
+    let mut ancestors = root.ancestors().skip(1);
+    let Some(profile) = ancestors
+        .next()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+    else {
+        return false;
+    };
+    let Some((id, suffix)) = profile.split_once('.') else {
+        return false;
+    };
+    id.len() == 8
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && (1..=60).contains(&suffix.len())
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && ["Profiles", "Firefox", "Mozilla"]
+            .into_iter()
+            .all(|expected| {
+                ancestors
+                    .next()
+                    .and_then(Path::file_name)
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(expected))
+            })
+}
+
+fn browser_http_root(root: &Path, rule: PlanRule) -> bool {
+    let Some(parent) = root.parent() else {
+        return false;
+    };
+    if rule == PlanRule::FirefoxHttp {
+        return parent
+            .file_name()
+            .and_then(|v| v.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("cache2"))
+            && firefox_thumbnails_root(parent);
+    }
+    let mut names = parent.ancestors().filter_map(|p| p.file_name()?.to_str());
+    if !names
+        .next()
+        .is_some_and(|v| v.eq_ignore_ascii_case("Cache"))
+    {
+        return false;
+    }
+    let Some(profile) = names.next() else {
+        return false;
+    };
+    let allowed = profile == "Default"
+        || profile.strip_prefix("Profile ").is_some_and(|v| {
+            (1..=5).contains(&v.len())
+                && !v.starts_with('0')
+                && v.bytes().all(|b| b.is_ascii_digit())
+        });
+    if !allowed
+        || !names
+            .next()
+            .is_some_and(|v| v.eq_ignore_ascii_case("User Data"))
+    {
+        return false;
+    }
+    matches!(
+        (names.next(), names.next()),
+        (Some("Chrome"), Some("Google")) | (Some("Edge"), Some("Microsoft"))
+    )
 }
 
 unsafe fn open_session(
@@ -220,6 +295,22 @@ unsafe fn open_session(
                 .and_then(Path::file_name)
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.eq_ignore_ascii_case("Temp"))
+        {
+            return INVALID;
+        }
+        if preview_cutoff.is_some_and(|(_, rule, _)| rule == PlanRule::FirefoxThumb)
+            && (max_total_entries > 8192 || !firefox_thumbnails_root(root))
+        {
+            return INVALID;
+        }
+        if preview_cutoff.is_some_and(|(_, rule, _)| rule == PlanRule::NexoraLogArchive)
+            && max_total_entries > 4096
+        {
+            return INVALID;
+        }
+        if let Some((_, rule @ (PlanRule::ChromiumHttp | PlanRule::FirefoxHttp), _)) =
+            preview_cutoff
+            && (max_total_entries > 8192 || !browser_http_root(root, rule))
         {
             return INVALID;
         }
@@ -485,6 +576,40 @@ pub extern "C" fn nexora_scan_close_v2(id: u64) -> i32 {
 mod tests {
     use super::*;
     use std::mem::offset_of;
+
+    #[test]
+    fn firefox_scope_requires_canonical_product_and_profile_suffix() {
+        for (root, wanted) in [
+            (
+                "test/Mozilla/Firefox/Profiles/abcd1234.default-release/thumbnails",
+                true,
+            ),
+            (
+                "test/Mozilla/Chromium/Profiles/abcd1234.default-release/thumbnails",
+                false,
+            ),
+            ("test/Profiles/abcd1234.default-release/thumbnails", false),
+            (
+                "test/Mozilla/Firefox/Profiles/ABcd1234.default-release/thumbnails",
+                false,
+            ),
+            (
+                "test/Mozilla/Firefox/Profiles/abcd1234.default.release/thumbnails",
+                false,
+            ),
+        ] {
+            assert_eq!(firefox_thumbnails_root(Path::new(root)), wanted, "{root}");
+        }
+        let leaf: Vec<u16> = "test/Mozilla/Firefox/Profiles/abcd1234.default/thumbnails"
+            .encode_utf16()
+            .collect();
+        let mut output = 431u64;
+        // SAFETY: both owned buffers are disjoint, initialized and live for the call.
+        let result = unsafe {
+            nexora_rule_plan_open_v2(leaf.as_ptr(), leaf.len() as u32, 8193, 1, 15, &mut output)
+        };
+        assert_eq!((result, output), (INVALID, 431));
+    }
 
     #[test]
     fn cursor_summary_layout_matches_managed_and_header() {

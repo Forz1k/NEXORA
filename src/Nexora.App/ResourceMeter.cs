@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
+using Nexora.Core;
 
 namespace Nexora.App;
 
@@ -65,7 +66,28 @@ internal sealed class ResourceMeter : IDisposable
         }
     }
 
-    internal Task<(ProcessLoad.Frame Frame, Data Data)> Sample(bool reduce) => Task.Factory.StartNew(() =>
+    private static (ProcessLoad.Frame Frame,Data Data) ReadCpuRamSummary()
+    {
+        // Reuse the demand broker once. Do not query PDH, the process table,
+        // per-process I/O, TCP EStats, NVML or the power policy in this scope.
+        var shared=NamedRuntimePilot.ReadV14SystemOnDemand();
+        var ram=ReadOnlySystemCounters.Memory(shared);
+        return (new(System.Diagnostics.Stopwatch.GetTimestamp(),ReadOnlySystemCounters.Cpu(shared),
+            ram is { } m ? 100d*m.Available/m.Total : null,new("GPU / VRAM —",null,null),"—",[],new(new(),0,0)),
+            new(null,null,null,null,null,null,"сводка"));
+    }
+
+    internal Task<(ProcessLoad.Frame Frame, Data Data)> Sample(bool reduce,GameSamplerScope scope=GameSamplerScope.Full)
+    {
+        if (scope==GameSamplerScope.Paused) throw new InvalidOperationException("Paused sampler cannot dispatch work.");
+        return Task.Factory.StartNew(() =>
+        {
+            if (scope==GameSamplerScope.CpuRam) return ReadCpuRamSummary();
+            return ReadFullSample(reduce);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    private (ProcessLoad.Frame Frame,Data Data) ReadFullSample(bool reduce)
     {
         var thread = Thread.CurrentThread;
         var original = thread.Priority;
@@ -85,7 +107,7 @@ internal sealed class ResourceMeter : IDisposable
         {
             if (changed && thread.Priority == ThreadPriority.BelowNormal) thread.Priority = original;
         }
-    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
 
     public void Dispose()
     {

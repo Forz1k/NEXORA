@@ -11,7 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-foundation-${{ github.workflow }}-${{ github.ref }}
+  # Retain exact diagnostic evidence for differing candidate trees in PR #41.
+  # Duplicate jobs for the same head still cancel; other branches are unchanged.
+  group: windows-foundation-${{ github.workflow }}-${{ github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,14 +51,18 @@ jobs:
           python -m unittest discover -s tests/benchmark -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Parse Windows 10 acceptance script
+      - name: Parse Windows 10 and prepared physical acceptance scripts
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/accept-win10.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { $errors | Out-Host; throw 'Windows 10 acceptance script did not parse.' }
+          foreach ($script in @('setup/accept-win10.ps1','setup/physical-v18/Start-NexoraV18PhysicalQA.ps1','setup/physical-v19/Start-NexoraV19DesktopQA.ps1','setup/physical-v19/Get-NexoraV19DesktopSnapshot.ps1','setup/physical-v20/Measure-NexoraV20Desktop.ps1','setup/physical-v20/Start-NexoraV20DesktopQA.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { $errors | Out-Host; throw "Acceptance script did not parse: $script" }
+          }
 
       - name: Build, test, install, launch and uninstall
+        env:
+          NEXORA_V18_APP_LOCAL_ARTIFACT: ${{ github.event.repository.private && github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository && 'hosted' || '' }}
         run: ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
 
       - name: Identify this verified build artifact
@@ -85,7 +91,7 @@ jobs:
 
   hosted-scanner-large:
     name: Optional extended NTFS plan parity (hosted)
-    if: github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && ((github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10') || (github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.base.ref == 'feature/native-rust-foundation-v10')) && github.event.pull_request.head.repo.full_name == github.repository
     needs: verify
     runs-on: windows-2025
     timeout-minutes: 30

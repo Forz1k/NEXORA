@@ -15,6 +15,8 @@ internal static class NetworkDiagnosticsCases
                 Assert(NetworkBackgroundDownloads.Parse(bad,0).State=="unavailable","unexpected status");
             Assert(NetworkBackgroundDownloads.Parse("OBS 0 0 0 0",1).State=="unavailable","process failure reported as zero");
         }),
+        ("Network V18 TCP session retains partial coverage, missing windows and continuous exact connections", _ => TcpSessionHistoryChecks.Coverage()),
+        ("Network V18 TCP session bounds samples, wide sums and stale counter intervals", _ => TcpSessionHistoryChecks.WideByteCounts()),
         ("Network V17 distinguishes sustained paired TCP receive from bursts, missing data and PID reuse", _ => TcpObservedTrafficChecks.PersistentRx()),
         ("Network V16 joins only comparable TCP counter samples and rejects malformed owner tables", _ => TcpObservedTrafficChecks.LayoutAndCounters()),
         ("Network V16 reduces polling only after distinct idle observations", _ => TcpObservedTrafficChecks.AdaptiveCadence()),
@@ -174,12 +176,42 @@ internal static class NetworkDiagnosticsCases
         ("Local and Native Host clock origins never form a CPU pair", _directory =>
         {
             var obs = new WidgetCpuObservation();
+            var host = new NativeTelemetryGeneration(12, 1000);
             Assert(obs.Observe(new(1000,new SystemCpuCounters(0,100,100))) is null,"first measurement borrowed stale state");
-            Assert(obs.Observe(new(1000,new SystemCpuCounters(0,200,100),FromNativeRuntime:true)) is null,
+            Assert(obs.Observe(new(1000,new SystemCpuCounters(0,200,100),true,host)) is null,
                 "equal timestamp from another clock origin reused rate");
-            Assert(obs.Observe(new(2000,new SystemCpuCounters(20,250,150),FromNativeRuntime:true)) is > 0,
+            Assert(obs.Observe(new(2000,new SystemCpuCounters(20,250,150),true,host)) is > 0,
                 "consecutive host readings did not produce CPU usage");
             Assert(obs.Observe(new(2500,new SystemCpuCounters(20,300,200))) is null, "host-to-Studio fallback blended clocks");
+        }),
+        ("V18 shared telemetry independently validates source age and rebaselines reused Host PID generations", _ =>
+        {
+            Assert(NativeSystemTelemetry.IsFreshQpc(10_000, 139_990, 10_000), "fresh QPC at 3999 ms rejected");
+            Assert(!NativeSystemTelemetry.IsFreshQpc(10_000, 140_000, 10_000), "expired frame became fresh at receipt");
+            Assert(!NativeSystemTelemetry.IsFreshQpc(10_001, 100_000, 10_000) &&
+                   !NativeSystemTelemetry.IsFreshQpc(0, 100_000, 10_000) &&
+                   !NativeSystemTelemetry.IsFreshQpc(1, long.MaxValue, 0), "invalid or future QPC accepted");
+            Assert(NativeSystemTelemetry.IsFreshQpc(long.MaxValue, long.MaxValue, 1_000), "QPC scaling overflowed");
+
+            var first = new WidgetResourceObservation<SystemCpuCounters?>(1000, new SystemCpuCounters(10,50,100),
+                true, new(13, 101));
+            var second = first with { Tick = 2000, Value = new SystemCpuCounters(20,80,150) };
+            var restarted = second with { Tick = 3000, Value = new SystemCpuCounters(30,120,190),
+                ProcessGeneration = new(13, 102) }; // same PID, different Windows creation time
+            var later = restarted with { Tick = 4000, Value = new SystemCpuCounters(40,150,230) };
+            var local = later with { Tick = 5000, Value = new SystemCpuCounters(50,200,250), FromNativeRuntime = false,
+                ProcessGeneration = null };
+            var unknown = later with { ProcessGeneration = null };
+            var obs = new WidgetCpuObservation();
+            Assert(obs.Observe(first) is null && obs.Observe(second) is > 0 &&
+                   obs.Observe(second) is > 0 && obs.Observe(second with { Value = null }) is null,
+                "duplicate freshness or contradictory repeated counter");
+            Assert(WidgetCpuObservation.PairedRate(second, restarted) is null &&
+                   WidgetCpuObservation.PairedRate(restarted, later) is > 0 && obs.Observe(restarted) is null &&
+                   obs.Observe(later) is > 0, "reused Host PID was paired, or did not rebaseline");
+            Assert(WidgetCpuObservation.PairedRate(later, local) is null &&
+                   WidgetCpuObservation.PairedRate(later, unknown) is null && obs.Observe(local) is null,
+                "fallback or unpinned native generations were paired");
         }),
         ("Passive adapter history: actual rates, bounded history, no stale gaps, null errors are not zero", _directory =>
         {

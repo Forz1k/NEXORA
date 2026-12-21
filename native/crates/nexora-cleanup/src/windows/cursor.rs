@@ -99,6 +99,7 @@ pub(crate) struct Cursor {
     pending: Option<directory_record::Record>,
     stats: ScanProgress,
     state: ScanState,
+    thumbnail_bytes_left: u64,
 }
 
 impl Cursor {
@@ -148,6 +149,7 @@ impl Cursor {
                 ..ScanProgress::default()
             },
             state: ScanState::More,
+            thumbnail_bytes_left: 64 * 1024 * 1024,
         })
     }
 
@@ -306,6 +308,31 @@ impl Cursor {
                 || !(64..=r.max_bytes()).contains(&logical_bytes)
             {
                 return EntryOutcome::Excluded;
+            }
+            if r == crate::PlanRule::ChromiumHttp {
+                use std::os::windows::ffi::OsStringExt;
+                // Refuse multi-stream and sparse Simple Cache entries; never open sidecar contents.
+                let mut side = path[..path.len() - 1].to_vec();
+                for suffix in *b"1s" {
+                    *side.last_mut().expect("bounded verified name") = u16::from(suffix);
+                    match std::fs::symlink_metadata(std::ffi::OsString::from_wide(&side)) {
+                        Ok(_) => return EntryOutcome::Excluded,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                        Err(_) => return EntryOutcome::Unavailable,
+                    }
+                }
+            }
+            if matches!(
+                r,
+                crate::PlanRule::FirefoxThumb
+                    | crate::PlanRule::FirefoxHttp
+                    | crate::PlanRule::ChromiumHttp
+                    | crate::PlanRule::NexoraImportStaging
+            ) {
+                let Some(left) = self.thumbnail_bytes_left.checked_sub(logical_bytes) else {
+                    return EntryOutcome::Unavailable;
+                };
+                self.thumbnail_bytes_left = left;
             }
             // Consume the verified original exclusive handle, not another path open.
             match crate::asset_format::check_plan_payload(

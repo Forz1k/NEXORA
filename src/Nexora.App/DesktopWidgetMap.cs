@@ -15,14 +15,21 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private sealed record MapRow(string Key, CheckBox Enabled, ComboBox Monitor, Slider X, Slider Y)
+    private sealed record MapRow(string Kind, CheckBox Enabled, ComboBox Monitor, Slider X, Slider Y, int Slot = 0)
     {
+        public string Key => Slot == 0 ? Kind : Kind + ":" + Slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public override string ToString() => Enabled.Content?.ToString() ?? Key;
     }
     private MapRow[] mapRows = [];
-    private readonly Dictionary<string,int> widgetScales = new();
+    private readonly Dictionary<string,int> widgetScales = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,int> widgetPanels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string,int> widgetFonts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> lockedWidgets = new(StringComparer.Ordinal);
+    private bool IsWidgetPositionLocked(string key) => lockedWidgets.Contains(key);
     private bool mapSync, mapDragging;
-    private int WidgetScale(string key) => widgetScales.TryGetValue(key, out int value) ? value : 100;
+    private int WidgetScale(string key) => widgetScales.GetValueOrDefault(key, 100);
+    private int WidgetPanelStyle(string key) => widgetPanels.GetValueOrDefault(key);
+    private int WidgetFontStyle(string key) => widgetFonts.GetValueOrDefault(key);
 
     private void InitializeWidgetMap(DesktopWidgetPlacement[] saved)
     {
@@ -34,20 +41,21 @@ public partial class MainWindow
             new("ram",DesktopRamCheck,DesktopRamMonitor,DesktopRamX,DesktopRamY),
             new("uptime",DesktopUptimeCheck,DesktopUptimeMonitor,DesktopUptimeX,DesktopUptimeY),
             new("summary",DesktopSummaryCheck,DesktopSummaryMonitor,DesktopSummaryX,DesktopSummaryY),
+            new("gpu",DesktopGpuCheck,DesktopGpuMonitor,DesktopGpuX,DesktopGpuY),
+            new("vram",DesktopVramCheck,DesktopVramMonitor,DesktopVramX,DesktopVramY),
             new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY)
         ];
-        foreach (var p in saved) widgetScales[p.Kind] = p.Scale;
-        WidgetMapTarget.ItemsSource = mapRows;
-        WidgetMapTarget.SelectedIndex = 0;
-        foreach (var r in mapRows)
-        {
-            r.Enabled.Checked += WidgetMapChanged;
-            r.Enabled.Unchecked += WidgetMapChanged;
-            r.Monitor.SelectionChanged += WidgetMapChanged;
-            r.X.ValueChanged += WidgetMapChanged;
-            r.Y.ValueChanged += WidgetMapChanged;
-        }
-        RenderWidgetMap();
+        foreach (var r in mapRows) WatchMapRow(r);
+        LoadMapDraft(saved);
+    }
+
+    private void WatchMapRow(MapRow row)
+    {
+        row.Enabled.Checked += WidgetMapChanged;
+        row.Enabled.Unchecked += WidgetMapChanged;
+        row.Monitor.SelectionChanged += WidgetMapChanged;
+        row.X.ValueChanged += WidgetMapChanged;
+        row.Y.ValueChanged += WidgetMapChanged;
     }
 
     // Hosted acceptance uses an isolated profile and the application's actual controls.
@@ -88,6 +96,38 @@ public partial class MainWindow
             throw new InvalidOperationException("V10 Network card could not preview on an isolated desktop map.");
         CaptureWindow(Path.Combine(directory,"studio-v10-network-widget.png"));
         network.Enabled.IsChecked=false;
+        var gpu = mapRows.Single(r => r.Key == "gpu");
+        var vram = mapRows.Single(r => r.Key == "vram");
+        WidgetMapTarget.SelectedItem = gpu;
+        gpu.Enabled.IsChecked = true;
+        vram.Enabled.IsChecked = true;
+        WidgetMapPositionLock.IsChecked = true;
+        UpdateLayout();
+        if (gpu.X.IsEnabled || gpu.Y.IsEnabled || gpu.Monitor.IsEnabled || WidgetMapScale.IsEnabled ||
+            WidgetMap.Children.OfType<Thumb>().Any() || !vram.X.IsEnabled || desktopWidgets != null)
+            throw new InvalidOperationException("GPU card lock moved, disabled a sibling or applied to Explorer.");
+        WidgetMapPositionLock.IsChecked = false;
+        UpdateLayout();
+        if (!gpu.X.IsEnabled || !gpu.Y.IsEnabled || !WidgetMapScale.IsEnabled ||
+            WidgetMap.Children.OfType<Thumb>().Count() != 1)
+            throw new InvalidOperationException("Editor did not restore the GPU control handles.");
+        WidgetMapPanel.SelectedIndex = 1;
+        WidgetMapFont.SelectedIndex = 2;
+        WidgetMapClone.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (WidgetMapTarget.SelectedItem is not MapRow copy || copy.Kind != "gpu" || copy.Slot != 1 ||
+            WidgetPanelStyle(copy.Key) != 1 || WidgetFontStyle(copy.Key) != 2 || copy.X.Value == gpu.X.Value)
+            throw new InvalidOperationException("Widget copy did not preserve independently editable appearance and placement.");
+        WidgetMapAnchor.SelectedIndex = 4;
+        if (copy.X.Value != 100 || copy.Y.Value != 100 ||
+            DesktopWidgetLayout.Import(DesktopWidgetLayout.Export(DesktopWidgetDraft())).Count(x => x.Kind == "gpu") != 2 ||
+            DesktopWidgetApply.IsEnabled || desktopWidgets != null || File.Exists(DesktopWidgetFile))
+            throw new InvalidOperationException("Imported template shape, anchors or preview isolation failed.");
+        WidgetMapRemove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (mapRows.Any(r => r.Slot > 0) || WidgetPanelStyle(gpu.Key) != 1 || WidgetFontStyle(gpu.Key) != 2)
+            throw new InvalidOperationException("Removing a copy changed the base widget or retained duplicate state.");
+        WidgetMapPanel.SelectedIndex = WidgetMapFont.SelectedIndex = 0;
+        gpu.Enabled.IsChecked = false;
+        vram.Enabled.IsChecked = false;
         WidgetMapEditor.IsExpanded=false;
         WallpaperNav.IsChecked=true;
         var previous=catalogItems;
@@ -187,13 +227,37 @@ public partial class MainWindow
         RenderWidgetMap();
     }
 
+    private void WidgetLockChanged(object sender, RoutedEventArgs e)
+    {
+        if (mapSync || WidgetMapTarget?.SelectedItem is not MapRow active) return;
+        if (WidgetMapPositionLock.IsChecked == true) lockedWidgets.Add(active.Key);
+        else lockedWidgets.Remove(active.Key);
+        RenderWidgetMap();
+    }
+
     private void RenderWidgetMap()
     {
         if (mapSync || mapDragging || WidgetMap == null || WidgetMapTarget?.SelectedItem is not MapRow active) return;
         mapSync = true;
         try
         {
+            foreach (var r in mapRows)
+            {
+                bool edit = !IsWidgetPositionLocked(r.Key);
+                r.X.IsEnabled = r.Y.IsEnabled = r.Monitor.IsEnabled = edit;
+            }
+            WidgetMapPositionLock.IsChecked = IsWidgetPositionLocked(active.Key);
+            WidgetMapScale.IsEnabled = !IsWidgetPositionLocked(active.Key);
             WidgetMapScale.SelectedIndex = WidgetScale(active.Key) switch { 80 => 0, 125 => 2, _ => 1 };
+            WidgetMapPanel.SelectedIndex = WidgetPanelStyle(active.Key);
+            WidgetMapFont.SelectedIndex = WidgetFontStyle(active.Key);
+            WidgetMapClone.IsEnabled = mapRows.Count(r => r.Enabled.IsChecked == true) < DesktopWidgetLayout.MaxCards &&
+                mapRows.Count(r => r.Slot != 0) < DesktopWidgetLayout.MaxCards - 1 &&
+                active.Monitor.SelectedItem is string;
+            WidgetMapRemove.IsEnabled = active.Slot != 0;
+            WidgetMapAnchor.IsEnabled = !IsWidgetPositionLocked(active.Key);
+            foreach (var item in WidgetMapCopies.Children.OfType<WrapPanel>())
+                item.Visibility = Equals(item.Tag, active.Key) ? Visibility.Visible : Visibility.Collapsed;
             string? screen = active.Monitor.SelectedItem as string;
             WidgetMapCaption.Text = screen == null ? TranslateStudio("Монитор не подключён.") :
                 screen + "   ·   " + TranslateStudio("Схема размещения, без применения");
@@ -204,7 +268,7 @@ public partial class MainWindow
                 double factor = WidgetScale(r.Key)/100d;
                 double w = Math.Min(WidgetMap.ActualWidth, 100*factor), h = 25*factor;
                 string fullName = TranslateStudio(r.ToString());
-                string shortName = r.Key switch
+                string shortName = (r.Slot == 0 ? r.Kind : string.Empty) switch
                 {
                     "disk" => TranslateStudio("Диск"),
                     "uptime" => TranslateStudio("Аптайм"),
@@ -214,15 +278,18 @@ public partial class MainWindow
                 };
                 var text = new TextBlock { Text = shortName, TextTrimming = TextTrimming.CharacterEllipsis,
                     Margin = new Thickness(4,1,2,1), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-                text.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
+                if (WidgetPanelStyle(r.Key) == 0) text.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
+                else text.Foreground = DesktopWidgetPalette.Ink;
+                if (WidgetFontStyle(r.Key) != 0) text.FontSize = WidgetFontStyle(r.Key) == 1 ? 10 : 14;
                 var tile = new Border { Child=text, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
                     CornerRadius=new CornerRadius(4), ToolTip=fullName };
-                tile.SetResourceReference(Border.BackgroundProperty,"Panel");
+                if (WidgetPanelStyle(r.Key) == 0) tile.SetResourceReference(Border.BackgroundProperty,"Panel");
+                else tile.Background = DesktopWidgetPalette.Panel(WidgetPanelStyle(r.Key));
                 tile.SetResourceReference(Border.BorderBrushProperty,r==active ? "Accent" : "Divider");
                 double x=(WidgetMap.ActualWidth-w)*r.X.Value/100, y=(WidgetMap.ActualHeight-h)*r.Y.Value/100;
                 void Position(UIElement element,double left,double top) { Canvas.SetLeft(element,left); Canvas.SetTop(element,top); }
                 WidgetMap.Children.Add(tile); Position(tile,x,y);
-                if (r!=active) continue;
+                if (r!=active || IsWidgetPositionLocked(r.Key)) continue;
                 var thumb = new Thumb { Width=w, Height=h, Opacity=0, Cursor=Cursors.SizeAll, Focusable=false,
                     ToolTip=fullName + "\n" + TranslateStudio("Перетащи на схеме. Точное положение можно задать стрелками на ползунках.") };
                 WidgetMap.Children.Add(thumb); Position(thumb,x,y);

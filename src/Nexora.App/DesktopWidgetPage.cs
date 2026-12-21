@@ -9,8 +9,6 @@ using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
 
-internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y, int Scale = 100);
-
 public partial class MainWindow
 {
     private IDisposable? desktopWidgets;
@@ -131,7 +129,11 @@ public partial class MainWindow
         ProjectVideos.IsEnabled = !gaming && !videoOpening;
         GalleryAdd.IsEnabled = !gaming && importCancellation == null;
         UpdateMediaControls();
-        if (!gaming && WallpaperPage.IsVisible) ShowGallerySelection();
+        if (WallpaperPage.IsVisible)
+        {
+            if (!gaming) ShowGallerySelection();
+            UpdateWallpaperActionButtons();
+        }
         VideoChoose.IsEnabled = !gaming && !videoOpening;
         GamingStatus.Text = gaming ? "Игровой режим включён" : "Обычный режим. Предпросмотр и импорт запускаются вручную.";
         GamingButton.Content = gaming ? "Вернуть обычный режим" : "Включить игровой режим";
@@ -161,14 +163,7 @@ public partial class MainWindow
     }
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
-    private const int LayoutLimit = 4096;
-    private static readonly JsonSerializerOptions DesktopLayoutJson = new()
-    {
-        RespectRequiredConstructorParameters = true,
-        AllowDuplicateProperties = false,
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
-    };
-    private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, "desktop-widgets-v1.json");
+    private string DesktopWidgetFile => Path.Combine(store.DirectoryPath, DesktopWidgetRollback.LayoutName);
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
@@ -191,6 +186,8 @@ public partial class MainWindow
         try
         {
             var saved = LoadDesktopWidgetLayout();
+            DesktopWidgetIndependent.IsEnabled = !isolatedQa && NamedRuntimePilot.HasV19WidgetPackage;
+            DesktopWidgetIndependent.IsChecked = DesktopWorkerWidgetSettings.Enabled(store.DirectoryPath);
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
             PopulateDesktopWidgetRow("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY, saved);
@@ -198,6 +195,8 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY, saved);
             PopulateDesktopWidgetRow("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY, saved);
             PopulateDesktopWidgetRow("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY, saved);
+            PopulateDesktopWidgetRow("gpu", DesktopGpuCheck, DesktopGpuMonitor, DesktopGpuX, DesktopGpuY, saved);
+            PopulateDesktopWidgetRow("vram", DesktopVramCheck, DesktopVramMonitor, DesktopVramX, DesktopVramY, saved);
             PopulateDesktopWidgetRow("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY, saved);
             InitializeWidgetMap(saved);
             desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
@@ -215,7 +214,7 @@ public partial class MainWindow
     private static void PopulateDesktopWidgetRow(string kind, CheckBox enabled, ComboBox monitor, Slider x, Slider y,
         DesktopWidgetPlacement[] saved)
     {
-        var row = saved.SingleOrDefault(p => p.Kind == kind);
+        var row = saved.SingleOrDefault(p => p.Kind == kind && p.Slot == 0);
         var all = Forms.Screen.AllScreens;
         monitor.Tag = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
@@ -238,19 +237,21 @@ public partial class MainWindow
     {
         var bytes = ReadDesktopWidgetFile();
         DesktopWidgetPlacement[] saved = bytes is null ? [] :
-            JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, DesktopLayoutJson)
+            JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(bytes, DesktopWidgetLayout.Json)
                 ?? throw new InvalidDataException("Empty desktop layout.");
         if (!ValidDesktopWidgetLayout(saved)) throw new InvalidDataException("Invalid desktop layout.");
         desktopWidgetSnapshot = bytes;
         return saved;
     }
 
-    private byte[]? ReadDesktopWidgetFile()
+    private byte[]? ReadDesktopWidgetFile() => ReadWidgetLayoutBytes(DesktopWidgetFile);
+
+    internal static byte[]? ReadWidgetLayoutBytes(string path)
     {
         try
         {
-            using var stream = File.OpenRead(DesktopWidgetFile);
-            if (stream.Length is <= 0 or > LayoutLimit) throw new InvalidDataException("Invalid layout length.");
+            using var stream = File.OpenRead(path);
+            if (stream.Length is <= 0 or > DesktopWidgetLayout.MaxBytes) throw new InvalidDataException("Invalid layout length.");
             byte[] data = new byte[(int)stream.Length];
             stream.ReadExactly(data);
             if (stream.ReadByte() != -1) throw new InvalidDataException("Layout changed during read.");
@@ -260,29 +261,18 @@ public partial class MainWindow
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    private static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
-        items.Length <= 8 &&
-        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network") && p.Scale is (80 or 100 or 125) &&
-            p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
-        items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
+    internal static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) => DesktopWidgetLayout.IsValid(items);
+
+    private DesktopWidgetPlacement[] DesktopWidgetDraft() => mapRows
+        .Where(r => r.Enabled.IsChecked == true)
+        .Select(r => new DesktopWidgetPlacement(r.Kind, r.Monitor.SelectedItem as string ?? "",
+            (int)r.X.Value, (int)r.Y.Value, WidgetScale(r.Key), IsWidgetPositionLocked(r.Key),
+            r.Slot, WidgetPanelStyle(r.Key), WidgetFontStyle(r.Key))).ToArray();
 
     private void ApplyDesktopWidgetLayout(object sender, RoutedEventArgs e)
     {
         if (!desktopWidgetsReady) return;
-        DesktopWidgetPlacement? Read(string kind, CheckBox enabled, ComboBox screen, Slider x, Slider y) =>
-            enabled.IsChecked != true ? null :
-                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value, WidgetScale(kind));
-        var next = new[]
-        {
-            Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
-            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY),
-            Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY),
-            Read("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY),
-            Read("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY),
-            Read("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY),
-            Read("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY),
-            Read("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY)
-        }.OfType<DesktopWidgetPlacement>().ToArray();
+        var next = DesktopWidgetDraft();
         if (!ValidDesktopWidgetLayout(next))
         {
             DesktopWidgetStatus.Text = "Выбери подключённый монитор для каждого включённого виджета.";
@@ -299,6 +289,27 @@ public partial class MainWindow
             if (desktopSessionLocked)
             {
                 DesktopWidgetStatus.Text = "Раскладка не применена: сеанс приостановлен.";
+                return;
+            }
+            bool independent = DesktopWidgetIndependent.IsEnabled && DesktopWidgetIndependent.IsChecked == true;
+            if (independent)
+            {
+                SaveDesktopWidgetLayout(next);
+                DesktopWorkerWidgetSettings.Save(store.DirectoryPath, next.Length == 0 ? null : desktopWidgetSnapshot);
+                // The worker is the sole owner in this mode. Studio cannot recreate a duplicate
+                // renderer during subsequent lock/unlock, gaming or display changes.
+                recoveryTimer.Stop();
+                activeLayout = [];
+                desktopWidgets?.Dispose();
+                desktopWidgets = null;
+                DesktopWidgetStatus.Text = "Раскладка сохранена для Runtime. В нативном трее выбери «Запустить рабочий стол» или «Перечитать настройки рабочего стола».";
+                return;
+            }
+            if (DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath) &&
+                DesktopWorkerWidgetSettings.Enabled(store.DirectoryPath))
+            {
+                DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
+                DesktopWidgetStatus.Text = "Фоновый режим выключен в настройках. В трее перечитай настройки, затем примени виджеты в Studio.";
                 return;
             }
             DesktopWidgetHost? candidate = next.Length == 0 ? null : CreateDesktopHost(next);
@@ -340,6 +351,13 @@ public partial class MainWindow
             (current is not null && !current.SequenceEqual(desktopWidgetSnapshot!)))
             throw new IOException("Desktop layout changed externally.");
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(next);
+        if (data.Length > DesktopWidgetLayout.MaxBytes) throw new InvalidDataException("Invalid layout length.");
+        DesktopWidgetRollback.PreserveBeforeWrite(store.DirectoryPath, current, data);
+        // Keep the existing stale-draft fence across the additional disk IO.
+        var afterSnapshot = ReadDesktopWidgetFile();
+        if ((current is null) != (afterSnapshot is null) ||
+            (current is not null && !current.SequenceEqual(afterSnapshot!)))
+            throw new IOException("Desktop layout changed while preserving its prior version.");
         var temporary = DesktopWidgetFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -364,6 +382,18 @@ public partial class MainWindow
         recoveryTimer.Stop();
         desktopWidgets?.Dispose();
         desktopWidgets = null;
-        DesktopWidgetStatus.Text = "Виджеты скрыты. Раскладка сохранена.";
+        try
+        {
+            if (DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+            {
+                DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
+                DesktopWidgetIndependent.IsChecked = false;
+                DesktopWidgetStatus.Text = "Фоновая раскладка отключена. Для уже работающего Desktop Runtime выбери в трее «Перечитать настройки рабочего стола».";
+                return;
+            }
+            DesktopWidgetStatus.Text = "Виджеты скрыты. Раскладка сохранена.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { DesktopWidgetStatus.Text = "Не удалось отключить фоновую раскладку. Можно остановить рабочий стол через нативный трей."; }
     }
 }

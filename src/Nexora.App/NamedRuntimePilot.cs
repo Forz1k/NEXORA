@@ -29,7 +29,7 @@ internal static partial class NamedRuntimePilot
     internal static bool IsPackaged => HostHash is { Length: 64 } && HostHash.All(char.IsAsciiHexDigit) &&
         OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && RuntimeInformation.ProcessArchitecture == Architecture.X64;
     internal static string StudioTicket => HostHash![..32].ToLowerInvariant();
-    internal static string TrayTicket => HostHash![32..].ToLowerInvariant();
+    internal static string TrayTicket => DesktopQaProfileV19.Ticket ?? HostHash![32..].ToLowerInvariant();
     static partial void OnSystemReadingsActivated(string ticket);
     static partial void OnSystemReadingsDisabled();
 
@@ -149,7 +149,7 @@ internal static partial class NamedRuntimePilot
             catch { Dispose(); throw; }
         }
 
-        private static void RequireExact(SafeFileHandle handle, string expected, bool directory)
+        internal static void RequireExact(SafeFileHandle handle, string expected, bool directory)
         {
             var name = new StringBuilder(1024);
             var count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, name, (uint)name.Capacity, 0);
@@ -169,9 +169,9 @@ internal static partial class NamedRuntimePilot
             StartExact(ticket, v14Headless ? "--local-runtime-v14-headless" : "--local-runtime-v13");
 
         internal Process StartTray(string ticket, string identity, bool persistent = true) =>
-            StartExact(ticket, persistent ? "--local-runtime-v15-session" : "--local-runtime-v14-tray", identity);
+            StartExact(ticket, DesktopQaProfileV19.Isolated ? "--local-runtime-v19-desktop-qa" : persistent ? "--local-runtime-v15-session" : "--local-runtime-v14-tray", identity);
 
-        private Process StartExact(string ticket, string transport, string? studioIdentity = null)
+        internal Process StartExact(string ticket, string transport, string? studioIdentity = null)
         {
             if (!ValidTicket(ticket)) throw new ArgumentException("Unsupported Runtime channel key.");
             // x64-only IsPackaged, exact Win32 layouts. Starting a detached read-only
@@ -335,10 +335,10 @@ internal static partial class NamedRuntimePilot
         }
     }
 
-    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token, bool waitable = false)
+    private static async Task<Channel> WaitConnect(VerifiedHost scoped, string ticket, CancellationToken token, bool waitable = false, int connectSeconds = 6)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromSeconds(6));
+        limit.CancelAfter(TimeSpan.FromSeconds(connectSeconds));
         while (true)
         {
             limit.Token.ThrowIfCancellationRequested();
@@ -374,23 +374,38 @@ internal static partial class NamedRuntimePilot
         if (!string.Equals(Environment.ProcessPath, launcher, StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("The native tray requires the packaged Studio apphost.");
         string[] leaves = ["Nexora.exe", "Nexora.dll", "Nexora.Core.dll", "Nexora.deps.json", "Nexora.runtimeconfig.json"];
-        Span<byte> package = stackalloc byte[160];
+        Span<byte> package = stackalloc byte[192];
         for (int i = 0; i < leaves.Length; i++)
+            PinStudioLaunchLeaf(directory, leaves[i], package.Slice(i * 32, 32), 16 * 1024 * 1024);
+        if (PortableRuntimeHash is { } anchor)
         {
-            string target = Path.Combine(directory, leaves[i]);
-            using var handle = CreateFileW(target, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
-            var actual = new StringBuilder(1024);
-            uint count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, actual, (uint)actual.Capacity, 0);
-            if (count == 0 || count >= actual.Capacity ||
-                !string.Equals(actual.ToString(), @"\\?\" + target, StringComparison.OrdinalIgnoreCase) ||
-                !GetFileInformationByHandleEx(handle, 9, out var file, 8) ||
-                (file.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-                throw new InvalidDataException("Could not pin the exact Studio launch payload.");
-            using var stream = new FileStream(handle, FileAccess.Read);
-            if (stream.Length is < 1 or > 16 * 1024 * 1024) throw new InvalidDataException("Studio package exceeds the launch proof bounds.");
-            SHA256.HashData(stream, package.Slice(i * 32, 32));
+            var runtime = package[160..];
+            PinStudioLaunchLeaf(directory, "nexora-app-local.sha256", runtime, 256 * 1024);
+            if (!CryptographicOperations.FixedTimeEquals(runtime, Convert.FromHexString(anchor)))
+                throw new InvalidDataException("App-local .NET manifest does not match the Studio build.");
+            return Convert.ToHexStringLower(SHA256.HashData(package));
         }
-        return Convert.ToHexStringLower(SHA256.HashData(package));
+        // Never start the optional resident tray on an unmanifested app-local CLR.
+        if (File.Exists(Path.Combine(directory, "hostfxr.dll")) ||
+            File.Exists(Path.Combine(directory, "nexora-app-local.sha256")))
+            throw new InvalidDataException("App-local .NET requires a verified portable tray build.");
+        return Convert.ToHexStringLower(SHA256.HashData(package[..160]));
+    }
+
+    private static void PinStudioLaunchLeaf(string directory, string leaf, Span<byte> digest, int maxLength)
+    {
+        string target = Path.Combine(directory, leaf);
+        using var handle = CreateFileW(target, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        var actual = new StringBuilder(1024);
+        uint count = handle.IsInvalid ? 0u : GetFinalPathNameByHandleW(handle, actual, (uint)actual.Capacity, 0);
+        if (count == 0 || count >= actual.Capacity ||
+            !string.Equals(actual.ToString(), @"\\?\" + target, StringComparison.OrdinalIgnoreCase) ||
+            !GetFileInformationByHandleEx(handle, 9, out var file, 8) ||
+            (file.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw new InvalidDataException("Could not pin the exact Studio launch payload.");
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length < 1 || stream.Length > maxLength) throw new InvalidDataException("Studio package exceeds the launch proof bounds.");
+        SHA256.HashData(stream, digest);
     }
 
     internal static async Task<bool> IsPersistentTrayReady(CancellationToken cancel)
@@ -414,7 +429,8 @@ internal static partial class NamedRuntimePilot
         bool accepted = false;
         try
         {
-            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: true).ConfigureAwait(false);
+            using var pipe = initial ?? await WaitConnect(scoped, ticket, cancel, waitable: true,
+                connectSeconds: PortableRuntimeHash is null ? 6 : 25).ConfigureAwait(false);
             if (stop)
             {
                 await pipe.Hello(cancel).ConfigureAwait(false);
@@ -427,7 +443,7 @@ internal static partial class NamedRuntimePilot
                 throw new InvalidDataException("Persistent Runtime or its notification icon is not ready.");
             if (owned is not null && pipe.Pid != (uint)owned.Id)
                 throw new UnauthorizedAccessException("The newly selected tray endpoint was already in use.");
-            ReplaceFence(pipe.WatchExit());
+            SelectTrayFence(pipe.WatchExit());
             accepted = true; // Explicit opt-in owner, fully authenticated and queried.
             string ws = (data[0] & (1ul << 8)) == 0 ? "WS недоступен" : $"WS Host: {data[9] / 1048576d:F2} МиБ";
             return $"Нативный значок Rust активен (PID {pipe.Pid}). {ws}. Runtime остаётся до выхода из него или завершения сеанса Windows.";
@@ -676,14 +692,19 @@ public partial class MainWindow
         var connect = new Button { Content = "Проверить отдельный Runtime Rust", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 8, 0, 0) };
         var eco = new Button { Content = "Запустить новый фоновый Host с EcoQoS", ToolTip="Только Windows 11+ при подтверждённой поддержке. Влияет только на отдельный временный процесс телеметрии NEXORA, не на игру или Studio.", HorizontalAlignment=HorizontalAlignment.Left, Margin=new(0,4,0,0) };
         var stop = new Button { Content = "Остановить отдельный Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
-        var tray = new Button { Content = "Запустить отдельный Rust Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var tray = new Button { Content = "Запустить нативный значок NEXORA", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
         var trayStop = new Button { Content = "Остановить Runtime с нативным значком", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
-        var closeStudio = new Button { Content = "Закрыть Studio, оставив Rust Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        var closeStudio = new Button { Content = "Завершить Studio, оставив Runtime", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 0) };
+        const string desktopInstructions = "Настрой обои и виджеты в Studio, затем в нативном трее выбери «Запустить рабочий стол». После изменения настроек выбери «Перечитать настройки». Кнопка завершения Studio закрывает её процесс; обычное закрытие окна может свернуть Studio в трей.";
+        var desktopHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 2),
+            Text = NamedRuntimePilot.HasDesktopWorkerPackage ? desktopInstructions :
+                "Для независимых обоев, виджетов и повторного открытия Studio через нативный трей нужна отдельная app-local сборка." };
         var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0, 4, 0, 4),
-            Text = "Эксперимент. Только чтение телеметрии; обои, виджеты и команды Windows не переносятся. Перед обновлением или удалением этой тестовой сборки останови Runtime." };
+            Text = "Runtime не запускается автоматически. Перед обновлением или удалением этой тестовой сборки останови Runtime." };
         panel.Children.Add(connect);
         panel.Children.Add(eco);
         panel.Children.Add(stop);
+        panel.Children.Add(desktopHint);
         panel.Children.Add(tray);
         panel.Children.Add(trayStop);
         panel.Children.Add(closeStudio);

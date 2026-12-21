@@ -98,7 +98,7 @@ $env:CARGO_TARGET_DIR = $portable
 $priorRustFlags = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
 try {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
-    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--package','nexora-native-ffi','--target',$triple)
+    Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked','--package','nexora-bench','--package','nexora-host','--package','nexora-native-ffi','--features','nexora-native-ffi/owned-lab','--target',$triple)
     Run 'cargo' @("+$version",'build','--manifest-path',"$nativeSource/Cargo.toml",'--release','--offline','--locked',
         '--package','nexora-telemetry','--example','snapshot_series','--example','gpu_snapshot','--target',$triple)
     # Cargo identifies the exact stand-alone test executable; no wildcard picks
@@ -195,9 +195,15 @@ $gpu.stdout.Trim() | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-g
 $app = (Resolve-Path (Join-Path $PSScriptRoot '../src/Nexora.App/Nexora.App.csproj')).Path
 $pilot = Join-Path $target 'studio'
 Run 'dotnet' @('publish',$app,'-c','Release','--self-contained','false','-r','win-x64','-m:1','--disable-build-servers',
-    "-p:NexoraNativePilotFile=$dll","-p:NexoraNativePilotSha256=$sum",
+    "-p:NexoraNativePilotFile=$dll","-p:NexoraNativePilotSha256=$sum","-p:NexoraOwnedLabBuild=true",
     "-p:NexoraRuntimeHostFile=$portableHost","-p:NexoraRuntimeHostSha256=$hostHash","-p:SourceRevisionId=$PackageCommit",'-o',$pilot,'-warnaserror')
 $installedDll = Join-Path $pilot 'native-pilot/nexora_native_ffi.dll'
+# The separate app-local flavor is not substituted into prior results or their portable bundles.
+$portablePreset=Join-Path $PSScriptRoot 'native-pilot-bench/Test-NexoraV18AppLocalTray.ps1'
+& $portablePreset -Application $app -NativeHost $portableHost -NativeDll $dll -BuildParent $target `
+    -PublishedNotices (Join-Path (Split-Path -Parent $LogDirectory) 'publish/notices') `
+    -LogDirectory $LogDirectory -SourceCommit $PackageCommit -SourceTree (git rev-parse "$PackageCommit^{tree}").Trim()
+
 if ((Get-FileHash -LiteralPath $installedDll -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sum) { throw 'The optional managed pilot did not embed the tested Rust DLL.' }
 $exe = Join-Path $pilot 'Nexora.exe'
 $priorScanBench = $env:NEXORA_V15_SCAN_BENCH
@@ -244,6 +250,19 @@ $installedHost = Join-Path $pilot 'native-runtime/nexora-host.exe'
 if ((Get-FileHash -LiteralPath $installedHost -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hostHash) {
     throw 'The packaged named Runtime is not the exact tested Host.'
 }
+$careV20=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v20-care-worker') -TimeoutMilliseconds 180000
+$careV20.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-care-worker-v20.log') -Encoding utf8
+if ($careV20.status -cne 'EXITED' -or $careV20.exitCode -ne 0 -or $careV20.stderr.Trim() -or
+    $careV20.stdout.Trim() -cne 'NEXORA_V20_CARE Worker=standalone transport=stdio-v1 importedPng=1 excluded=3 selected=7500 visited=10000 preview=40 readOnly=true cancellation=after-first-batch unavailable=reported') {
+    throw 'The packaged System Care Worker did not complete the exact read-only fixture.'
+}
+$typedLab=Invoke-NexoraQaChild -File $exe -Arguments @('--qa-v19-owned-diagnostics','--confirm-two-generated-files') -TimeoutMilliseconds 20000
+$typedLab.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-owned-diagnostics-v19.log') -Encoding utf8
+if ($typedLab.status -cne 'EXITED' -or $typedLab.exitCode -ne 0 -or $typedLab.stderr.Trim() -or
+    $typedLab.stdout.Trim() -cnotmatch '(?m)^NEXORA_V19_OWNED_LAB selected=2 removed=2 preserved=1 emptyDirectoryRetained=1 logicalBytes=[1-9][0-9]{1,3}$') {
+    throw 'The packaged System Care lab did not confirm both actual diagnostic dispositions.'
+}
+
 $named = Invoke-NexoraQaChild -File $exe -Arguments @('--qa-native-v13-runtime') -TimeoutMilliseconds 30000
 $named.stdout | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v13-stdout.log') -Encoding utf8
 $named.stderr | Set-Content -LiteralPath (Join-Path $LogDirectory 'native-runtime-v13-stderr.log') -Encoding utf8

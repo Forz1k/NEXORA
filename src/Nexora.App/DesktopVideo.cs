@@ -62,6 +62,7 @@ public partial class MainWindow
 
     private void RefreshWallpaperSessionControls()
     {
+        UpdateWorkerWallpaperControls();
         var session = SelectedWallpaperSession;
         StopDesktopVideo.IsEnabled = session != null || playlistRuns.ContainsKey(ScreenName);
         PauseDesktop.IsEnabled = session is { Visible: true } && (session.Movie != null || session.Animation != null);
@@ -319,7 +320,7 @@ public partial class MainWindow
         return await session.Startup.Task;
     }
 
-    private static bool FullScreenForeground(string display)
+    internal static bool FullScreenForeground(string display)
     {
         var handle = GetPlaybackForegroundWindow();
         if (handle == IntPtr.Zero) return true;

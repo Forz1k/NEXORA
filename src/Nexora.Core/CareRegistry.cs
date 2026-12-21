@@ -81,7 +81,7 @@ public static class CareRegistry
             RegexOptions.CultureInvariant);
     }
 
-    internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code, ChromiumHttp, FirefoxHttp, Vsix, GoBuild, MsbuildFailure, JavaFatal, NpmTarball, FirefoxThumb }
+    internal enum Kind { Video, Npm, Msi, Dump, Level, NuGet, Pip, Code, ChromiumHttp, FirefoxHttp, Vsix, GoBuild, MsbuildFailure, JavaFatal, NpmTarball, FirefoxThumb, NexoraLogArchive }
     // CheckBox tags index the catalogue (including product rows), not the Kind enum.
     internal static Kind? NormalizedKind(int category)
     {
@@ -89,8 +89,52 @@ public static class CareRegistry
         int first = 7 + Products.Length;
         if (category < first || category >= Labels.Count) return null;
         var kind = (Kind)((int)Kind.ChromiumHttp + category - first);
-        return kind is Kind.MsbuildFailure or Kind.JavaFatal ? kind : null;
+        return kind is Kind.ChromiumHttp or Kind.FirefoxHttp or Kind.MsbuildFailure or Kind.JavaFatal or Kind.FirefoxThumb ? kind : null;
     }
+    internal static bool BrowserPlan(Kind kind) => kind is Kind.ChromiumHttp or Kind.FirefoxHttp or Kind.FirefoxThumb;
+    private const string FirefoxProfilePath = @"Mozilla\Firefox\Profiles";
+    internal const int FirefoxThumbnailEntryLimit = 8192;
+    private const int FirefoxProfileLookahead = 256;
+    private const int FirefoxProfileLimit = 16;
+    internal sealed record ThumbnailProfiles(IReadOnlyList<string> Roots, int Unverified, bool Limited);
+
+    internal static bool IsCanonicalFirefoxProfile(string name) =>
+        Regex.IsMatch(name, @"\A[a-z0-9]{8}\.[a-zA-Z0-9_-]{1,60}\z", RegexOptions.CultureInvariant);
+
+    // Probe metadata only; prefs.js is never opened. Custom, redirected and linked
+    // locations do not authorize a thumbnail scan. No profile names appear in reports.
+    internal static ThumbnailProfiles FindThumbnailProfiles(string local, string roaming, CancellationToken token, bool http=false)
+    {
+        if (!Path.IsPathFullyQualified(local) || !Path.IsPathFullyQualified(roaming)) throw new InvalidDataException();
+        string localProfiles = Path.Combine(local, FirefoxProfilePath);
+        token.ThrowIfCancellationRequested();
+        using var localScope=PreviewCleanup.PinForObservation(localProfiles);
+        var roots = new List<string>(FirefoxProfileLimit);
+        int entries = 0, unverified = 0;
+        bool limited = false;
+        if (localScope is null) return new(roots, 0, false);
+        foreach (string profile in Directory.EnumerateFileSystemEntries(localProfiles))
+        {
+            token.ThrowIfCancellationRequested();
+            if (++entries > FirefoxProfileLookahead) { limited = true; break; }
+            string name = Path.GetFileName(profile);
+            if (!IsCanonicalFirefoxProfile(name)) continue;
+            try
+            {
+                using var thumbnails=PreviewCleanup.PinForObservation(Path.Combine(profile,http ? @"cache2\entries" : "thumbnails"));
+                if (thumbnails is null) continue;
+                if (!PreviewCleanup.HasOrdinaryProfileMarker(Path.Combine(roaming,FirefoxProfilePath,name)))
+                { unverified++; continue; }
+                if (roots.Count == FirefoxProfileLimit) { limited = true; break; }
+                roots.Add(profile);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Security.SecurityException)
+            { unverified++; }
+        }
+        return new(roots, unverified, limited);
+
+    }
+
     internal const string NuGetFeed = @"NuGet\v3-cache\670c1461c29885f9aa22c281d8b7da90845b38e4$ps_api.nuget.org_v3_index.json";
     internal const string PipRoot = @"pip\Cache\http-v2";
     internal const string CodeRoot = @"Code\logs";
@@ -171,14 +215,14 @@ public static class CareRegistry
             }
         }
         if(kind is Kind.FirefoxHttp or Kind.FirefoxThumb) {
-            const string sub=@"Mozilla\Firefox\Profiles";
+            const string sub=FirefoxProfilePath;
             string home=Path.Combine(local,sub);
             WallpaperLibrary.RequireLocal(home,false);
             if(!Directory.Exists(home)) return;
             foreach(var p in Directory.EnumerateDirectories(home).Take(256)) {
                 if(!More()) break;
                 string n=Path.GetFileName(p);
-                if(!Regex.IsMatch(n,@"\A[a-z0-9]{8}\.[a-zA-Z0-9_-]{1,60}\z")) continue;
+                if(!IsCanonicalFirefoxProfile(n)) continue;
                 string userPrefs=Path.Combine(roaming,sub,n,"prefs.js");
                 WallpaperLibrary.RequireLocal(userPrefs,false);
                 if(!File.Exists(userPrefs))continue;

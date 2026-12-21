@@ -1,0 +1,13 @@
+# NEXORA V21 private physical-QA candidate
+
+Not a public release or a physical PASS. Do not mix receipts from V20 and V21. V20 remains an independent frozen baseline, referenced in BUILD_IDENTITY.json but not copied into this ZIP.
+
+1. Independently compare the outer ZIP SHA-256 before extraction into a fresh user folder.
+2. Use the existing, source-pinned **runner protocol edition 20** with `NEXORA_V21_Programs.zip` and every new V21 source/tree/ZIP/size/manifest pin from `BUILD_IDENTITY.json`. The app and source identity are V21; the runner protocol, stage marker and command-line names were deliberately not renamed. Using the old V20 Programs or a historical stage does not qualify.
+3. Follow V20_RUNNER_GUIDE.md only for the exact consented scope. Test the prepared layer read-only before starting, use the fixed own-surface synthetic fixture and do not request another shell action just because the version changed.
+4. To retest the delayed resume, record initial visible motion and five widgets with Studio closed, hold until actual release, then resume twice. Keep the same original Host and Worker generations. Record measured time to first newly committed frame and verified visible owned video window. If timeout or no visible recovery, preserve the original desktop and the diagnostic checkpoint; do not retry indefinitely or permit an overlay.
+5. For a full 15-minute test, use a stable, separate normal x64 Windows PowerShell console owned by the active session. Do not depend on a foreground remote tool invocation remaining connected. A truncated trace without the final summary is incomplete, and two traces may not be spliced into one pass. Before repeating any prolonged run, confirm the applicable time budget and conditions. Stop only the exact stage via the actual native tray after the sampler closes.
+6. Confirm same-display restoration and absence of the exact scoped processes. Do not capture the user's screen; the only supported image export is the explicitly opted-in, application-owned test surface. A device video-engine counter and an owned HWND are complementary evidence, not exclusive proof of the decoder or real composition.
+7. For downgrade, preserve the verified legacy layout where available and keep current new layout files separately. Never silently remove, project or coerce new widgets or style fields. No implicit runtime opt-in, auto-start, installation or registry changes are part of this package.
+
+Known V20 baseline: real short desktop playback and widgets, two supervised pause cycles, a later delayed video-only resume, and a 900-second sampler interrupted at 635.008 seconds. None of those results is promoted to a V21 pass.

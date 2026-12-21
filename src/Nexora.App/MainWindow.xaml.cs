@@ -104,6 +104,7 @@ public partial class MainWindow : Window
         ResizeLayout();
         SystemEvents.DisplaySettingsChanged += SystemDisplaysChanged;
         RegisterWallpaperSessionNotifications();
+        InitializeDesktopWidgetShellNotifications();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
     }
 
@@ -128,7 +129,7 @@ public partial class MainWindow : Window
 
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
-        if (Application.Current is App { Exiting: false } && TrayAvailable)
+        if (Application.Current is App { Exiting: false } && TrayAvailable && !UseNativeClose)
         {
             e.Cancel = true;
             Hide();
@@ -455,6 +456,10 @@ public partial class MainWindow : Window
             RefreshDesktopWidgetMonitor(DesktopUptimeMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopSummaryMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopNetworkMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopGpuMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopVramMonitor, displays);
+            foreach (var row in mapRows.Where(r => r.Slot != 0))
+                RefreshDesktopWidgetMonitor(row.Monitor, displays);
         }
         if (monitors.Length == 0)
         {

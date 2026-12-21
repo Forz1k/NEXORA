@@ -76,6 +76,9 @@ public partial class App
                         phase = "gaming-profile-restrictions";
                         window.VerifyHostedGameProfileRestrictions();
                         proof.Write("gaming_profile_restrictions_hosted_verified");
+                        phase = "desktop-worker-gaming";
+                        await DesktopGameObserverV19Qa.Verify(target);
+                        proof.Write("desktop_worker_game_watcher_and_manual_release_verified");
                         phase = "desktop-widget-position-keys";
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
@@ -100,6 +103,9 @@ public partial class App
                         phase = "desktop-widget-child-windows";
                         DesktopWidgetHost.VerifyHostedChildWindows(window);
                         proof.Write("desktop_widget_child_windows_verified");
+                        phase = "v19-owned-widget-worker";
+                        DesktopWorkerWidgetQa.Verify(window, target);
+                        proof.Write("v19_widget_worker_owned_surface_holds_and_config_verified");
                         phase = "studio-design";
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");
@@ -294,7 +300,9 @@ public partial class MainWindow
 
     internal void VerifyDesktopWidgetLayoutFiles()
     {
-        if (File.Exists(DesktopWidgetFile)) throw new IOException("Fixture layout already exists.");
+        string legacyCopy = Path.Combine(store.DirectoryPath,DesktopWidgetRollback.SnapshotName);
+        if (File.Exists(DesktopWidgetFile) || File.Exists(legacyCopy) || DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+            throw new IOException("Fixture layout already exists.");
         const string clock = """{"Kind":"clock","Display":"test-display","X":0,"Y":100}""";
         try
         {
@@ -307,6 +315,16 @@ public partial class MainWindow
             var valid = LoadDesktopWidgetLayout();
             if (!valid.SequenceEqual(original))
                 throw new InvalidOperationException("Widget placement did not round-trip.");
+
+            var prior = File.ReadAllBytes(DesktopWidgetFile);
+            DesktopWidgetPlacement[] expanded = [.. original.Take(1), original[1] with { Panel=2, Font=1 },
+                original[1] with { Slot=1, X=50 }];
+            SaveDesktopWidgetLayout(expanded);
+            var active = LoadDesktopWidgetLayout();
+            var exported = DesktopWidgetRollback.ReadExportCopy(store.DirectoryPath);
+            if (!active.SequenceEqual(expanded) || exported?.Source != DesktopWidgetRollback.CopySource.FrozenRollback ||
+                !exported.Bytes.SequenceEqual(prior) || DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+                throw new InvalidOperationException("V19 rollback copy lost bytes or modified the V20 layout/runtime consent.");
 
             foreach (var invalid in new[] {
                 clock.Replace("\"X\":0,", ""), clock.Replace(",\"Y\":100", ""),
@@ -332,7 +350,7 @@ public partial class MainWindow
                     throw new InvalidOperationException("External widget data changed.");
             }
         }
-        finally { File.Delete(DesktopWidgetFile); }
+        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); }
     }
 
     internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)

@@ -2,8 +2,24 @@ using System.Diagnostics;
 
 namespace Nexora.Core;
 
-internal readonly record struct GameProfileObservation(GameProfile Profile, GamePresence Presence, GameProcessGeneration Generation);
-internal readonly record struct GameSessionRestrictions(bool PauseDetailedSampler,bool OwnResourcesOnly);
+internal enum GameFocusState { Unknown, Background, Foreground }
+internal readonly record struct GameProfileObservation(GameProfile Profile, GamePresence Presence,
+    GameProcessGeneration Generation, GameFocusState Focus = GameFocusState.Unknown)
+{
+    internal GamePresence Eligible => !Profile.ForegroundOnly || Presence != GamePresence.Running
+        ? Presence : Focus switch {
+            GameFocusState.Foreground => GamePresence.Running,
+            GameFocusState.Background => GamePresence.NotRunning,
+            _ => GamePresence.Unknown,
+        };
+}
+internal enum GameSamplerScope { Full, CpuRam, Paused }
+internal readonly record struct GameSessionRestrictions(bool PauseDetailedSampler,bool OwnResourcesOnly,bool CpuRamSummary=false)
+{
+    internal GameSamplerScope SamplerScope(bool gaming) => !gaming ? GameSamplerScope.Full :
+        PauseDetailedSampler ? GameSamplerScope.Paused :
+        CpuRamSummary ? GameSamplerScope.CpuRam : GameSamplerScope.Full;
+}
 internal readonly record struct TimelineUpdate(string[] Active, GameSessionEntry[] Finished);
 
 /// <summary>Independent profiles share one Studio boost, not one process identity or one duration.</summary>
@@ -23,7 +39,8 @@ internal sealed class GameProfileTimeline
     // Key by executable, not display name: different games may intentionally share a title.
     internal GameSessionRestrictions Restrictions(GameLibraryData library) => new(
         library.Games.Any(g => g.Auto && g.PauseDetailedSampler && IsActive(g)),
-        library.Games.Any(g => g.Auto && g.OwnResourcesOnly && IsActive(g)));
+        library.Games.Any(g => g.Auto && g.OwnResourcesOnly && IsActive(g)),
+        library.Games.Any(g => g.Auto && g.CpuRamSummary && IsActive(g)));
 
     private bool IsActive(GameProfile game) => slots.TryGetValue(game.Executable,out var slot) && slot.Active;
 
@@ -42,7 +59,7 @@ internal sealed class GameProfileTimeline
         {
             var game = observed.Profile;
             if (!slots.TryGetValue(game.Executable,out var slot)) slots[game.Executable] = slot = new();
-            var action = slot.Probe.Observe(observed.Presence,slot.Active,observed.Generation,consecutive);
+            var action = slot.Probe.Observe(observed.Eligible,slot.Active,observed.Generation,consecutive);
             // The profile can stay active while its recording changes process generation.
             // One ambiguous/transient switch is not enough to end or create a history entry.
             if (action == GameBoostAction.Enter)
@@ -56,7 +73,7 @@ internal sealed class GameProfileTimeline
                 slot.Generation = default;
             }
 
-            if (slot.Active && observed.Presence == GamePresence.Running && observed.Generation.IsVerified &&
+            if (slot.Active && observed.Eligible == GamePresence.Running && observed.Generation.IsVerified &&
                 observed.Generation != slot.Generation)
             {
                 if (consecutive && slot.PendingReplacement is { } prior && prior.Generation == observed.Generation)

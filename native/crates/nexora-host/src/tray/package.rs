@@ -1,4 +1,5 @@
 //! Constrain tray launch to the already-running Studio's verified package.
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsString, c_void};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -18,6 +19,11 @@ const FILES: [&str; 5] = [
     "Nexora.runtimeconfig.json",
 ];
 const MAX_FILE: u64 = 16 * 1024 * 1024;
+const MANIFEST: &str = "nexora-app-local.sha256";
+const MAX_MANIFEST: u64 = 256 * 1024;
+const MAX_APP_LOCAL_FILE: u64 = 64 * 1024 * 1024;
+const MAX_TOTAL: u64 = 384 * 1024 * 1024;
+const MAX_LEAVES: usize = 1024;
 
 #[repr(C)]
 struct ProcessEntry {
@@ -166,7 +172,7 @@ fn running_parent_image(parent: &Kernel) -> io::Result<PathBuf> {
     }
     Ok(PathBuf::from(OsString::from_wide(&path[..count as usize])))
 }
-fn pin(path: &Path, directory: bool) -> io::Result<File> {
+fn pin(path: &Path, directory: bool, max: u64) -> io::Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .access_mode(if directory { 0x80 } else { 0x8000_0000 })
@@ -176,7 +182,7 @@ fn pin(path: &Path, directory: bool) -> io::Result<File> {
     let meta = file.metadata()?;
     if meta.file_attributes() & 0x400 != 0
         || meta.is_dir() != directory
-        || (!directory && (!meta.is_file() || meta.len() == 0 || meta.len() > MAX_FILE))
+        || (!directory && (!meta.is_file() || meta.len() == 0 || meta.len() > max))
     {
         return Err(invalid());
     }
@@ -188,6 +194,7 @@ pub(super) struct StudioPackage {
     folder: PathBuf,
     // Preserve the verified exact file generation and ancestor paths until the Host exits.
     _pinned: Vec<File>,
+    app_local: Option<BTreeSet<String>>,
 }
 impl StudioPackage {
     pub(super) fn from_parent(pid: u32, hex: &str) -> io::Result<Self> {
@@ -245,21 +252,40 @@ impl StudioPackage {
         for directory in chain {
             // Path roots remain stable while mounted; drive-root opening is not needed.
             if directory.parent().is_some() {
-                pins.push(pin(directory, true)?);
+                pins.push(pin(directory, true, 0)?);
             }
         }
         let sha = Hash::open()?;
-        let mut source_identity = [0; 160];
-        for (index, leaf) in FILES.iter().enumerate() {
-            let file = pin(&folder.join(leaf), false)?;
+        let mut source_identity = Vec::with_capacity(192);
+        for leaf in FILES {
+            let file = pin(&folder.join(leaf), false, MAX_FILE)?;
             let mut contents = Vec::new();
             (&file).take(MAX_FILE + 1).read_to_end(&mut contents)?;
             if contents.len() as u64 > MAX_FILE {
                 return Err(invalid());
             }
-            source_identity[32 * index..32 * (index + 1)].copy_from_slice(&sha.digest(&contents)?);
+            source_identity.extend(sha.digest(&contents)?);
             pins.push(file);
         }
+        let manifest = match pin(&folder.join(MANIFEST), false, MAX_MANIFEST) {
+            Ok(file) => {
+                let mut bytes = Vec::new();
+                (&file).take(MAX_MANIFEST + 1).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > MAX_MANIFEST {
+                    return Err(invalid());
+                }
+                source_identity.extend(sha.digest(&bytes)?);
+                pins.push(file);
+                Some(bytes)
+            }
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound
+                    && !folder.join("hostfxr.dll").try_exists()? =>
+            {
+                None
+            }
+            Err(e) => return Err(e),
+        };
         let result = sha.digest(&source_identity)?;
         for (i, chunk) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             let digit = |b| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
@@ -267,19 +293,89 @@ impl StudioPackage {
                 return Err(invalid());
             }
         }
+        let app_local = manifest
+            .map(|bytes| pin_app_local(&folder, &sha, &bytes, &mut pins))
+            .transpose()?;
         Ok(Self {
             exe,
             folder,
             _pinned: pins,
+            app_local,
         })
     }
 
-    pub(super) fn open_studio(&self, persistent: bool) -> io::Result<Child> {
+    pub(super) fn open_studio(&self, persistent: bool, isolated: bool) -> io::Result<Child> {
+        self.open_exact(if isolated {
+            Some("--desktop-studio-v19-qa")
+        } else if persistent {
+            Some("--runtime-v15-reopened")
+        } else {
+            None
+        })
+    }
+
+    pub(super) fn qa_reopen(&self) -> io::Result<Child> {
+        if self.app_local.is_none() {
+            return Err(invalid());
+        }
+        self.open_exact(Some("--qa-v18-app-local-child"))
+    }
+
+    pub(super) fn desktop_available(&self) -> bool {
+        self.app_local.is_some()
+    }
+
+    pub(super) fn desktop(&self, isolated: bool, diagnostic: bool) -> io::Result<Child> {
+        if !self.desktop_available() {
+            return Err(invalid());
+        }
+        self.open_exact(Some(if diagnostic {
+            "--qa-v20-desktop-control-child"
+        } else if isolated {
+            "--desktop-worker-v19-qa"
+        } else {
+            "--desktop-worker-v19"
+        }))
+    }
+
+    fn open_exact(&self, reason: Option<&str>) -> io::Result<Child> {
+        // No rehash needed: verified leaves stay held with sharing limited to readers.
+        // Rechecking the closed tree prevents treating new unmanifested modules as part of the package.
+        if let Some(expected) = &self.app_local {
+            verify_app_local_tree(&self.folder, expected)?;
+        }
         let mut command = Command::new(&self.exe);
         command
             .current_dir(&self.folder)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdin(
+                if matches!(
+                    reason,
+                    Some(
+                        "--desktop-worker-v19"
+                            | "--desktop-worker-v19-qa"
+                            | "--qa-v20-desktop-control-child"
+                    )
+                ) || (reason == Some("--runtime-v15-reopened") && self.app_local.is_some())
+                {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                },
+            )
+            .stdout(
+                if matches!(
+                    reason,
+                    Some(
+                        "--desktop-worker-v19"
+                            | "--desktop-worker-v19-qa"
+                            | "--qa-v20-desktop-control-child"
+                    )
+                ) {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                },
+            )
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000);
         // No instructions from the pipe, caller, registry or terminal; remove runtime
@@ -295,10 +391,173 @@ impl StudioPackage {
                 command.env_remove(name);
             }
         }
-        if persistent {
-            // Fixed launch reason, never arguments supplied by the named protocol.
-            command.arg("--runtime-v15-reopened");
+        // Fixed launch reason, never arguments supplied by the named protocol.
+        if let Some(reason) = reason {
+            command.arg(reason);
         }
         command.spawn()
     }
+}
+
+fn hex_digest(raw: &str) -> Option<[u8; 32]> {
+    if raw.len() != 64
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    let val = |b| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
+    let mut result = [0; 32];
+    for (out, pair) in result.iter_mut().zip(raw.as_bytes().as_chunks::<2>().0) {
+        *out = (val(pair[0]) << 4) + val(pair[1]);
+    }
+    Some(result)
+}
+
+fn allowed_leaf(path: &str) -> bool {
+    path.len() <= 240
+        && path.split('/').all(|part| {
+            let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+            !part.is_empty()
+                && part.len() <= 100
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                && !matches!(stem.as_str(), "CON" | "NUL" | "PRN" | "AUX")
+                && !(stem.len() == 4
+                    && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                    && stem.as_bytes()[3].is_ascii_digit())
+        })
+}
+
+fn verify_app_local_tree(folder: &Path, leaves: &BTreeSet<String>) -> io::Result<()> {
+    let mut dirs = BTreeSet::new();
+    for file in leaves {
+        for (i, _) in file.match_indices('/') {
+            dirs.insert(&file[..i]);
+        }
+    }
+    // Stop immediately at an out-of-scope entry; no unbounded recursion.
+    let mut queue = vec![(String::new(), folder.to_owned())];
+    let mut found = 0;
+    while let Some((relative, directory)) = queue.pop() {
+        for e in directory.read_dir()? {
+            let item = e?;
+            let component = item.file_name().into_string().map_err(|_| invalid())?;
+            if !allowed_leaf(&component) || component.contains('/') {
+                return Err(invalid());
+            }
+            let name = if relative.is_empty() {
+                component
+            } else {
+                format!("{relative}/{component}")
+            };
+            let kind = item.file_type()?;
+            if item.metadata()?.file_attributes() & 0x400 != 0 {
+                return Err(invalid());
+            }
+            if kind.is_dir() {
+                if !dirs.remove(name.as_str()) {
+                    return Err(invalid());
+                }
+                queue.push((name, item.path()));
+            } else if kind.is_file() && leaves.contains(&name) {
+                found += 1;
+            } else {
+                return Err(invalid());
+            }
+        }
+    }
+    if found != leaves.len() || !dirs.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn pin_app_local(
+    folder: &Path,
+    sha: &Hash,
+    manifest: &[u8],
+    pins: &mut Vec<File>,
+) -> io::Result<BTreeSet<String>> {
+    let manifest = std::str::from_utf8(manifest).map_err(|_| invalid())?;
+    if !manifest.ends_with('\n') {
+        return Err(invalid());
+    }
+    let mut lines = manifest.split_terminator('\n');
+    if lines.next() != Some("NEXORA-APP-LOCAL-V1") {
+        return Err(invalid());
+    }
+    let mut leaves: BTreeSet<String> = FILES
+        .into_iter()
+        .chain([MANIFEST])
+        .map(str::to_owned)
+        .collect();
+    let mut case: HashSet<_> = leaves
+        .iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect();
+    let mut entries = Vec::new();
+    let mut previous = "";
+    for line in lines {
+        let (token, file) = line.split_once("  ").ok_or_else(invalid)?;
+        let expected = hex_digest(token).ok_or_else(invalid)?;
+        if !allowed_leaf(file)
+            || !case.insert(file.to_ascii_lowercase())
+            || file <= previous
+            || entries.len() >= MAX_LEAVES
+        {
+            return Err(invalid());
+        }
+        previous = file;
+        leaves.insert(file.to_owned());
+        entries.push((file, expected));
+    }
+    if ![
+        "hostfxr.dll",
+        "hostpolicy.dll",
+        "coreclr.dll",
+        "PresentationFramework.dll",
+        "native-runtime/nexora-host.exe",
+    ]
+    .into_iter()
+    .all(|file| leaves.contains(file))
+    {
+        return Err(invalid());
+    }
+    let mut directories = HashSet::new();
+    for (relative, _) in &entries {
+        for (at, _) in relative.match_indices('/') {
+            let dir = &relative[..at];
+            if directories.insert(dir) {
+                if directories.len() > 128 || dir.matches('/').count() >= 4 {
+                    return Err(invalid());
+                }
+                pins.push(pin(&folder.join(dir), true, 0)?);
+            }
+        }
+    }
+    verify_app_local_tree(folder, &leaves)?;
+    let mut total = 0u64;
+    let mut buffer = Vec::new();
+    for (relative, expected) in entries {
+        let file = pin(&folder.join(relative), false, MAX_APP_LOCAL_FILE)?;
+        buffer.clear();
+        (&file)
+            .take(MAX_APP_LOCAL_FILE + 1)
+            .read_to_end(&mut buffer)?;
+        total += buffer.len() as u64;
+        if total > MAX_TOTAL
+            || buffer.len() as u64 > MAX_APP_LOCAL_FILE
+            || sha.digest(&buffer)? != expected
+        {
+            return Err(invalid());
+        }
+        pins.push(file);
+    }
+    verify_app_local_tree(folder, &leaves)?;
+    Ok(leaves)
 }

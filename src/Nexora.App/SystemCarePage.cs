@@ -16,6 +16,7 @@ public partial class MainWindow
         FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,10), Text = "— МиБ"
     };
     private readonly System.Windows.Controls.WrapPanel careOptions = new();
+    private int careWorkerMode=-1, careStagingMode=-1;
     private readonly System.Windows.Controls.ComboBox careBackend = new()
     {
         Name = "SystemCareScanBackend", HorizontalAlignment = HorizontalAlignment.Left,
@@ -92,6 +93,12 @@ public partial class MainWindow
             careBackend.Items.Add("Инвентаризация кэша (Rust)");
             careBackend.Items.Add("Сверить форматы C# и Rust");
             careBackend.Items.Add("Сверить списки C# и Rust (без удаления)");
+            careBackend.Items.Add("Проверить архив журнала NEXORA (без удаления)");
+            if(NativePilot.IsOwnedLabBuild)careBackend.Items.Add("Лаборатория: два одноразовых отчёта (не очистка компьютера)");
+            if(NamedRuntimePilot.IsPackaged){
+                careWorkerMode=careBackend.Items.Add("Rust Worker · отдельный процесс, без удаления");
+                careStagingMode=careBackend.Items.Add("Rust Worker · незавершённый импорт обоев, без удаления");
+            }
             careBackend.SelectedIndex = 0;
             System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
             careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
@@ -225,19 +232,59 @@ public partial class MainWindow
         {
             1 => "Читаем метаданные кэша NEXORA. Файлы не изменяются…",
             2 => "Сверяем форматы C# и Rust. Файлы не изменяются…",
+            3 => "Сверяем списки C# и Rust. Файлы не изменяются…",
+            4 => "Проверяем только архив журнала NEXORA. Файлы не изменяются…",
+            _ when mode==careWorkerMode || mode==careStagingMode => "Запускаем отдельный Rust-процесс. Файлы не изменяются…",
             _ => TranslateStudio("Собираем план. Файлы не изменяются…")
         };
         try
         {
+            if(mode==careStagingMode){
+                await RunSystemCareWorkerV20(7,cancel);
+                return;
+            }
+            if(mode==5 && NativePilot.IsOwnedLabBuild){
+                if(MessageBox.Show(this,"Создать в новом тестовом каталоге два синтетических отчёта (MSI и Java), удалить их и проверить сохранность контрольного файла? Реальные файлы не используются. Пустая папка лаборатории остаётся в Temp.",
+                    "Только лабораторные данные",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){
+                    CareReport.Text="Проверка отменена до создания файлов.";return;
+                }
+                cancel.Token.ThrowIfCancellationRequested();
+                CancelCacheCare.IsEnabled=false;
+                CareReport.Text=await Task.Run(NativePilot.RunConfirmedOwnedDiagnostics);
+                return;
+            }
+            if (mode == 4)
+            {
+                string profile = store.DirectoryPath;
+                try
+                {
+                    CareReport.Text = await Task.Run(() => CompareOwnedLogArchive(profile,cancel.Token));
+                    cancel.Token.ThrowIfCancellationRequested();
+                }
+                catch (Exception ex) when (NativePilot.IsUnavailable(ex) || ex is System.Security.SecurityException)
+                {
+                    CareReport.Text = "Архив не удалось проверить. Активный журнал не читался; удаление недоступно.";
+                }
+                return;
+            }
             var choices = careOptions.Children.OfType<System.Windows.Controls.Border>().Concat(careAdvanced.Children.OfType<System.Windows.Controls.Border>())
                 .Select(tile => (System.Windows.Controls.CheckBox)tile.Child)
                 .Where(x => x.IsChecked == true).Select(x => (int)x.Tag).ToArray();
             if (choices.Length == 0) { CareReport.Text = "Выбери категорию."; return; }
+            if(mode==careWorkerMode){
+                var rule=choices.Length==1?CareRegistry.NormalizedKind(choices[0]) switch{
+                    CareRegistry.Kind.Video=>1, CareRegistry.Kind.Msi=>2, CareRegistry.Kind.Dump=>3,
+                    CareRegistry.Kind.JavaFatal=>4, CareRegistry.Kind.MsbuildFailure=>5, _=>0
+                }:0;
+                if(rule==0){CareReport.Text="Выбери одну категорию: копии MP4, журналы MSI, дампы приложений, отчёты Java или MSBuild.";return;}
+                await RunSystemCareWorkerV20((byte)rule,cancel);
+                return;
+            }
             if (mode == 3)
             {
                 if (choices.Length != 1 || CareRegistry.NormalizedKind(choices[0]) is not { } normalizedKind)
                 {
-                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp).";
+                    CareReport.Text = "Для сверки выбери одну категорию: копии MP4, завершённые журналы MSI, дампы приложений, отчёты Java или MSBuild (Temp/MSBuildTemp), миниатюры Firefox или HTTP-кэш Firefox / Chrome / Edge.";
                     return;
                 }
                 var progress = new Progress<NativePilot.ScanProgress>();

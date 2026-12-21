@@ -1,8 +1,21 @@
 namespace Nexora.Core;
 
+/// <summary>Identity of the verified running peer, never persisted or displayed.</summary>
+public readonly record struct NativeTelemetryGeneration(uint ProcessId, long CreationFileTime);
+
 /// <summary>System-wide NX12 values only: never hosts an own-process or GPU-memory value.</summary>
-public readonly record struct NativeSystemTelemetry(long SampleMillis, SystemCpuCounters? Cpu, (ulong Total, ulong Available)? Memory)
+public readonly record struct NativeSystemTelemetry(long SampleMillis, SystemCpuCounters? Cpu,
+    (ulong Total, ulong Available)? Memory, NativeTelemetryGeneration? ProcessGeneration = null)
 {
+    internal static bool IsFreshQpc(long sampleMillis, long systemTicks, long ticksPerSecond)
+    {
+        if (sampleMillis <= 0 || systemTicks <= 0 || ticksPerSecond <= 0) return false;
+        // The Windows Host also records system-wide QPC normalized to 100ns.
+        // Match its floor-to-ms and keep the arithmetic safe for long-uptime values.
+        Int128 elapsed = (Int128)systemTicks * 1000 / ticksPerSecond - sampleMillis;
+        return elapsed >= 0 && elapsed < 4000;
+    }
+
     internal static NativeSystemTelemetry? FromSnapshot(ulong[] values)
     {
         if (values.Length != 22 || (values[0] >> 21) != 0 || !HasField(0) ||

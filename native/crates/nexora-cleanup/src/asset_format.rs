@@ -195,7 +195,25 @@ pub(crate) fn check_plan_payload(
                 ))
             }
         }
+        #[cfg(windows)]
+        crate::PlanRule::FirefoxHttp | crate::PlanRule::ChromiumHttp => {
+            crate::windows::http_cache::matches(rule, leaf, file_length, input)
+        }
         crate::PlanRule::Dump => minidump_fields(file_length, at),
+        crate::PlanRule::NexoraLogArchive => {
+            crate::rotated_log::complete_archive(file_length, input)
+        }
+        crate::PlanRule::NexoraImportStaging if (64..=12 * MIB as u64).contains(&file_length) => {
+            let mut data = vec![0; file_length as usize];
+            at(0, &mut data)?;
+            Ok(inspect_wallpaper_png(&data).is_some())
+        }
+        crate::PlanRule::FirefoxThumb => {
+            if rule.leaf(leaf).is_none() {
+                return Ok(false);
+            }
+            firefox_thumbnail_chunks(file_length, input)
+        }
         crate::PlanRule::Msbuild | crate::PlanRule::Hotspot
             if (64..=4 * MIB as u64).contains(&file_length) =>
         {
@@ -307,60 +325,88 @@ pub fn inspect_wallpaper_png(data: &[u8]) -> Option<WallpaperPngInfo> {
     None
 }
 
+pub(crate) fn firefox_thumbnail_name(name: &str) -> bool {
+    name.strip_suffix(".png").is_some_and(|stem| {
+        stem.len() == 32 && stem.bytes().all(|n| matches!(n, b'a'..=b'f' | b'0'..=b'9'))
+    })
+}
+
 /// The existing Firefox thumbnail cleanup predicate is narrower than
 /// WallpaperLibrary's general PNG preflight. Keep its file-name and chunk rules separate.
 pub fn validate_firefox_thumbnail_png(name: &str, data: &[u8]) -> bool {
-    let Some(stem) = name.strip_suffix(".png") else {
-        return false;
-    };
-    if stem.len() != 32
-        || !stem.bytes().all(|n| matches!(n, b'a'..=b'f' | b'0'..=b'9'))
-        || !(64..=2 * MIB).contains(&data.len())
-        || !data.starts_with(b"\x89PNG\r\n\x1A\n")
-    {
-        return false;
+    firefox_thumbnail_name(name)
+        && firefox_thumbnail_chunks(data.len() as u64, data).unwrap_or(false)
+}
+
+fn firefox_thumbnail_chunks(length: u64, mut input: impl std::io::Read) -> std::io::Result<bool> {
+    if !(64..=(2 * MIB) as u64).contains(&length) {
+        return Ok(false);
     }
-    let mut at = 8;
-    let mut image_data = false;
+    let mut header = [0; 8];
+    input.read_exact(&mut header)?;
+    if &header != b"\x89PNG\r\n\x1A\n" {
+        return Ok(false);
+    }
+    let mut offset = 8;
+    let mut buffer = [0; 8192];
+    let mut seen_data = false;
     for chunk in 0..128 {
-        if data.len() - at < 12 {
-            return false;
+        if length - offset < 12 {
+            return Ok(false);
         }
-        let len = be_u32(&data[at..]) as usize;
-        if len > data.len() - at - 12 {
-            return false;
+        input.read_exact(&mut header)?;
+        let len = be_u32(&header) as usize;
+        let kind = &header[4..];
+        if len as u64 > length - offset - 12 {
+            return Ok(false);
         }
-        let kind = &data[at + 4..at + 8];
-        let payload = &data[at + 8..at + 8 + len];
-        if crc32(&data[at + 4..at + 8 + len]) != be_u32(&data[at + 8 + len..]) {
-            return false;
-        }
-        at += 12 + len;
-        if chunk == 0 {
-            if kind != b"IHDR"
-                || len != 13
-                || !(16..=2048).contains(&be_u32(payload))
-                || !(16..=2048).contains(&be_u32(&payload[4..]))
-                || payload[8] != 8
-                || !matches!(payload[9], 2 | 6)
-                || payload[10..] != [0, 0, 0]
-            {
-                return false;
+        let allowed = if chunk == 0 {
+            kind == b"IHDR" && len == 13
+        } else {
+            match kind {
+                b"IDAT" => len > 0,
+                b"IEND" => len == 0 && seen_data && offset + 12 == length,
+                _ => {
+                    !seen_data
+                        && matches!(
+                            (kind, len),
+                            (b"sRGB", 1) | (b"gAMA", 4) | (b"cHRM", 32) | (b"pHYs", 9)
+                        )
+                }
             }
-        } else if kind == b"IDAT" && len > 0 {
-            image_data = true;
-        } else if kind == b"IEND" {
-            return len == 0 && at == data.len() && image_data;
-        } else if image_data
-            || !matches!(
-                (kind, len),
-                (b"sRGB", 1) | (b"gAMA", 4) | (b"cHRM", 32) | (b"pHYs", 9)
-            )
+        };
+        if !allowed {
+            return Ok(false);
+        }
+        let mut crc = update_crc(u32::MAX, kind);
+        let mut left = len;
+        while left > 0 {
+            let count = left.min(buffer.len());
+            input.read_exact(&mut buffer[..count])?;
+            crc = update_crc(crc, &buffer[..count]);
+            left -= count;
+        }
+        if chunk == 0
+            && (!(16..=2048).contains(&be_u32(&buffer[..13]))
+                || !(16..=2048).contains(&be_u32(&buffer[4..13]))
+                || buffer[8] != 8
+                || !matches!(buffer[9], 2 | 6)
+                || buffer[10..13] != [0, 0, 0])
         {
-            return false;
+            return Ok(false);
+        }
+        let ends = kind == b"IEND";
+        seen_data |= kind == b"IDAT";
+        input.read_exact(&mut header[..4])?;
+        if !crc != be_u32(&header) {
+            return Ok(false);
+        }
+        offset += 12 + len as u64;
+        if ends {
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 
 const CRC_TABLE: [u32; 256] = {
@@ -380,11 +426,14 @@ const CRC_TABLE: [u32; 256] = {
 };
 
 fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
+    !update_crc(u32::MAX, bytes)
+}
+
+fn update_crc(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc = (crc >> 8) ^ CRC_TABLE[((crc ^ u32::from(byte)) & 0xFF) as usize];
     }
-    !crc
+    crc
 }
 
 #[cfg(test)]
@@ -467,6 +516,78 @@ mod tests {
             assert!(!validate_application_minidump(&bytes));
             assert_eq!(inspect_wallpaper_png(&bytes), None);
         }
+    }
+
+    #[test]
+    fn unfinished_wallpaper_import_plan_accepts_only_exact_name_and_complete_png() {
+        let rule = crate::PlanRule::NexoraImportStaging;
+        let leaf: Vec<u16> = ".import-00000000000000000000000000000001.tmp"
+            .encode_utf16()
+            .collect();
+        assert!(rule.leaf(&leaf).is_some());
+        for excluded in [
+            ".import-0000000000000000000000000000000G.tmp",
+            "wall-test.png",
+            ".pending-123.tmp",
+        ] {
+            assert!(
+                rule.leaf(&excluded.encode_utf16().collect::<Vec<_>>())
+                    .is_none()
+            );
+        }
+        let mut png = Vec::new();
+        const FIXTURE: [u8; 83] = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 32, 0, 0, 0, 32,
+            8, 6, 0, 0, 0, 115, 122, 122, 244, 0, 0, 0, 26, 73, 68, 65, 84, 120, 156, 237, 193, 1,
+            1, 0, 0, 0, 130, 32, 255, 175, 110, 72, 64, 1, 0, 0, 0, 239, 6, 16, 32, 0, 1, 25, 67,
+            52, 238, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ];
+        png.extend_from_slice(&FIXTURE);
+        let probe = |data: &[u8]| {
+            check_plan_payload(rule, &leaf, data.len() as u64, std::io::Cursor::new(data)).unwrap()
+        };
+        assert!(probe(&png));
+        png[70] ^= 1;
+        assert!(!probe(&png));
+        assert!(!probe(&png[..48]));
+    }
+
+    #[test]
+    fn firefox_thumbnail_slices_validate_bounded_chunks_and_final_crc() {
+        const NAME: &str = "0123456789abcdef0123456789abcdef.png";
+        fn append(out: &mut Vec<u8>, kind: &[u8; 4], bytes: &[u8]) {
+            out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+            let start = out.len();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(bytes);
+            out.extend_from_slice(&crc32(&out[start..]).to_be_bytes());
+        }
+        let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+        append(
+            &mut image,
+            b"IHDR",
+            &[0, 0, 0, 32, 0, 0, 0, 32, 8, 6, 0, 0, 0],
+        );
+        append(&mut image, b"IDAT", &[17; 8221]); // Structural fixture; pixels are never decoded.
+        append(&mut image, b"IEND", &[]);
+        let leaf: Vec<u16> = NAME.encode_utf16().collect();
+        let probe = |data: &[u8]| {
+            check_plan_payload(
+                crate::PlanRule::FirefoxThumb,
+                &leaf,
+                data.len() as u64,
+                std::io::Cursor::new(data),
+            )
+            .unwrap()
+        };
+        assert!(probe(&image));
+        assert!(validate_firefox_thumbnail_png(NAME, &image));
+        image[400] ^= 1;
+        assert!(!probe(&image));
+        image[400] ^= 1;
+        image.push(0);
+        assert!(!probe(&image));
+        assert!(!validate_firefox_thumbnail_png("ordinary.png", &image));
     }
 
     #[test]

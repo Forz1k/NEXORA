@@ -1,8 +1,12 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 //! One owned child with inherited stdin/stdout only. No listener or autostart.
 
+mod care_worker;
 #[cfg(any(windows, test))]
 mod lease;
+
+#[cfg(any(windows, test))]
+mod desktop_control;
 #[cfg(windows)]
 mod named;
 mod runtime;
@@ -127,6 +131,40 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 
 fn main() -> ExitCode {
     let argv: Vec<_> = std::env::args_os().skip(1).take(5).collect();
+    if argv.first().is_some_and(|s| s == "--care-scan-v20") {
+        return ExitCode::from(match &argv[..] {
+            [_] => care_worker::run(None),
+            [_, test] => test
+                .to_str()
+                .and_then(|v| v.strip_prefix("--hosted-fixture="))
+                .map_or(2, |f| care_worker::run(Some(f))),
+            _ => 2,
+        });
+    }
+    if let [flag, fixture @ ..] = &argv[..]
+        && flag == "--qa-plan-pipe-v18"
+    {
+        return ExitCode::from(nexora_bench::run_scan_fixture(fixture, true));
+    }
+    #[cfg(windows)]
+    if let [flag, owner, identity] = &argv[..]
+        && flag == "--owned-v20-desktop-control-crash"
+        && let (Some(owner), Some(identity)) = (owner.to_str(), identity.to_str())
+        && let Ok(owner) = owner.parse::<u32>()
+    {
+        return ExitCode::from(tray::qa_desktop_crash(owner, identity));
+    }
+    #[cfg(windows)]
+    if let [flag, ticket, owner, identity] = &argv[..]
+        && flag == "--owned-v18-app-local-reopen"
+        && ticket
+            .to_str()
+            .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        && let (Some(owner), Some(identity)) = (owner.to_str(), identity.to_str())
+        && let Ok(owner) = owner.parse::<u32>()
+    {
+        return ExitCode::from(tray::qa_reopen(owner, identity));
+    }
     #[cfg(windows)]
     if let [flag, ticket] = &argv[..]
         && flag == "--local-runtime-v13"
@@ -141,13 +179,18 @@ fn main() -> ExitCode {
     }
     #[cfg(windows)]
     if let [flag, ticket, owner, identity] = &argv[..]
-        && (flag == "--local-runtime-v14-tray" || flag == "--local-runtime-v15-session")
+        && (flag == "--local-runtime-v14-tray"
+            || flag == "--local-runtime-v15-session"
+            || flag == "--local-runtime-v19-desktop-qa")
         && let (Some(ticket), Some(owner), Some(identity)) =
             (ticket.to_str(), owner.to_str(), identity.to_str())
         && let Ok(owner) = owner.parse::<u32>()
     {
-        let persistent = flag == "--local-runtime-v15-session";
-        return ExitCode::from(named::run_tray(ticket, owner, identity, persistent));
+        let isolated = flag == "--local-runtime-v19-desktop-qa";
+        let persistent = flag == "--local-runtime-v15-session" || isolated;
+        return ExitCode::from(named::run_tray(
+            ticket, owner, identity, persistent, isolated,
+        ));
     }
     let mut arguments = argv.into_iter();
     match (arguments.next(), arguments.next()) {

@@ -1,6 +1,7 @@
 namespace Nexora.Core;
 
-public readonly record struct WidgetResourceObservation<T>(long Tick, T Value, bool FromNativeRuntime = false);
+public readonly record struct WidgetResourceObservation<T>(long Tick, T Value, bool FromNativeRuntime = false,
+    NativeTelemetryGeneration? ProcessGeneration = null);
 
 // For tiny synchronous kernel reads only. Demand-driven, no timer or retained history.
 public sealed class WidgetResourceSnapshot<T>(Func<T> read, Func<long> monotonicMilliseconds, int maxAgeMs)
@@ -30,12 +31,22 @@ public sealed class WidgetCpuObservation
 
     public double? Observe(WidgetResourceObservation<SystemCpuCounters?> current)
     {
-        if (previous is {} before && before.Tick == current.Tick && before.FromNativeRuntime == current.FromNativeRuntime) return rate;
-        rate = previous is { Value: {} old } saved && current.Value is {} now &&
-               current.FromNativeRuntime == saved.FromNativeRuntime && current.Tick >= saved.Tick && current.Tick - saved.Tick is >= 500 and <= 8000
-            ? SystemCpuRate.FromSamples(old, now, TimeSpan.FromMilliseconds(current.Tick - saved.Tick)) : null;
+        if (previous is {} before && before == current) return rate;
+        rate = previous is {} saved ? PairedRate(saved, current) : null;
         previous = current;
         return rate;
+    }
+
+    internal static double? PairedRate(WidgetResourceObservation<SystemCpuCounters?> before,
+        WidgetResourceObservation<SystemCpuCounters?> after)
+    {
+        if (before.FromNativeRuntime != after.FromNativeRuntime ||
+            (after.FromNativeRuntime && (after.ProcessGeneration is null || before.ProcessGeneration != after.ProcessGeneration)) ||
+            before.Value is not { } old || after.Value is not { } now)
+            return null;
+        Int128 elapsed = (Int128)after.Tick - before.Tick;
+        return elapsed >= 500 && elapsed <= 8000
+            ? SystemCpuRate.FromSamples(old, now, TimeSpan.FromMilliseconds((long)elapsed)) : null;
     }
 
     public void Reset() { previous = null; rate = null; }

@@ -549,6 +549,12 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Сводка CPU и RAM	CPU and RAM summary
 Виджет для размещения	Widget to position
 Размер виджета	Widget size
+Закрепить позицию	Lock position
+Загрузка GPU	GPU utilization
+Видеопамять	Video memory
+Оставлять виджеты после закрытия Studio	Keep widgets after closing Studio
+Требуется полная переносимая сборка и явный запуск рабочего стола из нативного трея.	Requires the complete portable package and an explicit desktop launch from the native tray.
+Данные NVIDIA NVML по устройству №0. Если показания недоступны, отобразится прочерк.	NVIDIA device 0 via NVML. An unavailable reading appears as a dash.
 Сетка 5 %	Snap to 5% grid
 Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения.	Choose a widget and drag the card. Changes appear on the desktop only after Apply.
 Схема размещения, без применения	Placement preview, not applied
@@ -557,7 +563,7 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime and compact system summary. Positions are relative to the available display area. Widgets are click-through.
 Диск	Disk
 Аптайм	Uptime
-Часы, календарь, диск, CPU, память, время работы, системная сводка и скорость сети. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime, system summary and network rate. Widgets are click-through.
+Часы, календарь, диск, CPU, память, время работы, системная сводка, скорость сети, GPU и VRAM. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime, system summary, network rate, GPU and VRAM. Widgets are click-through.
 Скорость сети	Network rate
 Один активный адаптер Ethernet или Wi-Fi. Трафик не генерируется.	One active Ethernet or Wi-Fi adapter. Does not generate traffic.
 Монитор для Скорость сети	Network rate monitor
@@ -578,3 +584,27 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Добавлено в черновик: {0}. Чтобы применить изменения, сохрани список.	Added to draft: {0}. Save the playlist to apply the changes.
 Не поместилось: {0}. Максимум в списке: {1}.	Not added because the playlist is full: {0}. Maximum: {1}.
 На паузе в игровом режиме	Paused in Gaming Boost
+Обычный фон	Default background
+Полупрозрачный	Translucent
+Тёмный фон	Dark background
+Обычный шрифт	Default text size
+Мелкий шрифт	Smaller text
+Крупный шрифт	Larger text
+Переместить в угол…	Move to corner…
+Копировать виджет	Duplicate widget
+Удалить копию	Remove duplicate
+Открыть раскладку…	Open layout…
+Сохранить раскладку…	Save layout…
+Фон виджета	Widget background
+Шрифт виджета	Widget text size
+Привязать виджет к углу	Move widget to a corner
+Раскладка открыта для предпросмотра. Проверь выбранные мониторы и нажми «Применить к рабочему столу».	Preview only. Check the selected displays, then click Apply to desktop.
+Раскладка не открыта. Проверь размер файла и версию формата; текущие настройки не изменены.	Could not open the layout. Check its size and format version; current settings were not changed.
+Раскладка сохранена без личных заметок и системных показателей.	Layout saved without private notes or system measurements.
+Раскладка не записана. Проверь выбранные мониторы и задай новое имя файла.	Could not save the layout. Check the selected displays and choose a new filename.
+Сохранить копию для V19…	Save a V19 copy…
+Сохраняет неизменённую совместимую раскладку в новый файл. Не меняет рабочий стол или параметры запуска.	Saves an unchanged compatible layout to a new file. Does not change the desktop or startup settings.
+Совместимая копия V19 не найдена. Текущая раскладка не изменена.	A V19-compatible copy was not found. The current layout is unchanged.
+Сохранена исходная раскладка V19. Текущая раскладка и фоновый режим не изменены.	Saved the original V19 layout. The current layout and background mode are unchanged.
+Сохранена совместимая текущая раскладка. Рабочий стол и фоновый режим не изменены.	Saved the current compatible layout. The desktop and background mode are unchanged.
+Копия V19 не сохранена. Выбери новый файл вне папки профиля NEXORA.	The V19 copy was not saved. Choose a new file outside the NEXORA profile folder.

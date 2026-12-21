@@ -50,9 +50,12 @@ internal sealed class ProcessLoad
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException) { }
         }
-        var ram = ReadOnlySystemCounters.Memory();
-        return new(Stopwatch.GetTimestamp(), ReadOnlySystemCounters.Cpu(),
-            ram is { } m ? 100d * m.Available / m.Total : null, Nvidia(), Power(), rows, TcpObservedTraffic.Capture());
+        // CPU and RAM consume the same demand result, never two cache generations
+        // if a request completes or the opt-in Host scope changes between checks.
+        var shared = NamedRuntimePilot.ReadV14SystemOnDemand();
+        var ram = ReadOnlySystemCounters.Memory(shared);
+        return new(Stopwatch.GetTimestamp(), ReadOnlySystemCounters.Cpu(shared),
+            ram is { } m ? 100d * m.Available / m.Total : null, SharedGpu.Read().GetAwaiter().GetResult().Value, Power(), rows, TcpObservedTraffic.Capture());
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -111,6 +114,12 @@ internal sealed class ProcessLoad
         return 0; // command completed; NOT_AVAILABLE is explicitly NOT a hardware acceptance pass.
     }
 
+
+    // Driver initialization and queries are never performed by the widget UI thread.
+    // The Studio process table and all visible GPU/VRAM cards in this process share one job.
+    // No subscriber, no timer. A stuck vendor call cannot queue additional vendor reads.
+    internal static readonly WidgetSampleBroker<WidgetResourceObservation<Graphics>> SharedGpu =
+        new(() => { var value = Nvidia(); return new(Environment.TickCount64, value); }, () => Environment.TickCount64, intervalMilliseconds: 3000);
 
     private static Graphics Nvidia()
     {

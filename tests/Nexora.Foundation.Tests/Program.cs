@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nexora.Core;
 
 if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9Tests.ApplyOwnedBrowserFixture(fixtureRoot,nonce);
@@ -6,6 +7,28 @@ if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfile
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Classic wallpaper attachment fails closed for ambiguous, foreign or occupied layers", _ =>
+    {
+        Check(WallpaperLayerPolicy.Select([], out int chosen) == WallpaperLayerState.NoLowerWorkerW && chosen == -1, "no layer allowed attachment");
+        Check(WallpaperLayerPolicy.Select([WallpaperLayerState.Ready], out chosen) == WallpaperLayerState.Ready && chosen == 0, "valid classic layer rejected");
+        Check(WallpaperLayerPolicy.Select([WallpaperLayerState.HiddenWorkerW, WallpaperLayerState.MonitorOutsideWorkerW,
+            WallpaperLayerState.Ready], out chosen) == WallpaperLayerState.Ready && chosen == 2, "did not recognize sole valid lower layer after irrelevant candidates");
+        Check(WallpaperLayerPolicy.Select([WallpaperLayerState.Ready, WallpaperLayerState.Ready],
+            out chosen) == WallpaperLayerState.MultipleWorkerW && chosen == -1, "ambiguity accepted");
+        foreach (var why in new[] { WallpaperLayerState.ForeignWorkerW, WallpaperLayerState.UnsafeWorkerW,
+            WallpaperLayerState.OccupiedWorkerW, WallpaperLayerState.TopologyChanged })
+            Check(WallpaperLayerPolicy.Select([WallpaperLayerState.Ready, why], out chosen) == why && chosen == -1, "unsafe fallback");
+        var tooMany = Enumerable.Repeat(WallpaperLayerState.HiddenWorkerW, WallpaperLayerPolicy.CandidateLimit + 1).ToArray();
+        Check(WallpaperLayerPolicy.Select(tooMany, out chosen) == WallpaperLayerState.EnumerationLimit && chosen == -1, "enumeration exceeded cap");
+    }),
+    ("Preparing the classic wallpaper layer is allowed only for a verified missing Progman sibling", _ =>
+    {
+        foreach (var state in Enum.GetValues<WallpaperLayerState>())
+            Check(WallpaperLayerPolicy.MayRequest(state, "Progman") == (state == WallpaperLayerState.NoLowerWorkerW),
+                "not a missing classic Progman layer");
+        foreach (var root in new[] { "WorkerW", "SHELLDLL_DefView", "progman", "none", "" })
+            Check(!WallpaperLayerPolicy.MayRequest(WallpaperLayerState.NoLowerWorkerW, root), "unsupported root for mutation accepted");
+    }),
     ("Process I/O computes both directions and preserves measured zero", _ =>
     {
         var before = new ProcessIoCounters(5_000, 6_000);
@@ -116,6 +139,36 @@ var tests = new (string Name, Action<string> Run)[]
         Check(D(false,-1,-1) == 5000 && D(true,geometry:-100) == 50, "invalid samples caused busy waiting");
         g.Invalidate(); Check(g.Remaining(200) == 0, "display invalidation was cached");
     }),
+    ("Desktop widget templates preserve independent copies and enforce a bounded known-only schema", _ =>
+    {
+        var v1 = """[{"Kind":"clock","Display":"test-1","X":0,"Y":50,"Scale":80,"Locked":true}]""";
+        var legacy = JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(v1, DesktopWidgetLayout.Json)!;
+        Check(DesktopWidgetLayout.IsValid(legacy) && legacy[0].Slot==0 && legacy[0].Panel==0 &&
+            legacy[0].Font==0 && JsonSerializer.Serialize(legacy)==v1, "legacy layout did not roundtrip");
+        DesktopWidgetPlacement[] configured = [legacy[0], legacy[0] with { Display = "test-2", X = 100, Y = 100, Slot = 1, Panel = 1, Font = 2 }];
+        Check(DesktopWidgetLayout.Import(DesktopWidgetLayout.Export(configured)).SequenceEqual(configured),
+            "lost independent appearance or anchor");
+        Check(!DesktopWidgetLayout.IsValid([configured[0], configured[0] with { Display="test-2" }]) &&
+            !DesktopWidgetLayout.IsValid([configured[0] with { Font=3 }]) &&
+            !DesktopWidgetLayout.IsValid([configured[0] with { Display="test\n2" }]) &&
+            !DesktopWidgetLayout.IsValid([.. Enumerable.Range(0,11).Select(i => configured[0] with { Slot=i })]),
+            "duplicate identity or invalid/unbounded appearance");
+        foreach (var bad in new[]
+        {
+            """{"Schema":2,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0,"Note":"unexpected"}]}""",
+            """{"Schema":1,"Schema":1,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"note","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"clock","Display":"a","Y":0}]}""",
+            new string(' ', DesktopWidgetLayout.MaxBytes+1)
+        })
+        {
+            try { DesktopWidgetLayout.Import(System.Text.Encoding.UTF8.GetBytes(bad)); throw new InvalidOperationException("Invalid template accepted"); }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException) {}
+        }
+    }),
+    ("Desktop rollback preserves the exact first V19 layout, never silently downgrades or opts in", root =>
+        DesktopWidgetRollbackTests.Verify(root)),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>
     {
         using var continueRead = new ManualResetEventSlim(false);
@@ -407,6 +460,16 @@ var tests = new (string Name, Action<string> Run)[]
         Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
     }),
     ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
+    ("V20 desktop runtime composes gaming, sleep and session holds without early restore", DesktopRuntimeHoldsV20Checks.ComposedTriggers),
+    ("V20 desktop runtime suppresses any restore on worker teardown", DesktopRuntimeHoldsV20Checks.StopDoesNotRestore),
+    ("V20 coalesced desktop control frames cannot transiently wake the desktop", DesktopRuntimeHoldsV20Checks.CoalescedFrames),
+    ("V19 independent desktop gaming requires the current opted-in generation", DesktopGameHoldV19Checks.ScopedAndFresh),
+    ("V19 desktop gaming restores only its own hold after all games exit", DesktopGameHoldV19Checks.RestoreAndOverride),
+    ("V19 uncertain or oversized desktop game profiles cannot keep renderers paused", DesktopGameHoldV19Checks.ErrorRecovery),
+    ("V18 foreground game profile opt-in persists without changing legacy profiles",GameFocusV18Checks.Persistence),
+    ("V18 foreground mode confirms identities, releases with hysteresis and composes overlapping profiles",GameFocusV18Checks.Eligibility),
+    ("V18 loss of foreground does not undo a manual stop or stop manual gameplay",GameFocusV18Checks.ManualStop),
+    ("V18 per-game summary and pause compose and release independently",GameFocusV18Checks.OverlappingSamplerScopes),
     ("Ambiguous recovery journals block writes without changing evidence",GameProfileV16Checks.RejectAmbiguousRecovery),
     ("A restarted managed recovery engine resolves four abrupt child termination checkpoints",GameProfileV16Checks.CrashRecovery),
     ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
@@ -723,6 +786,86 @@ var tests = new (string Name, Action<string> Run)[]
         Check(Math.Abs(portrait.Width - 140.625) < 0.001 && Math.Abs(portrait.Height - 250) < 0.001, "Portrait frame cropped.");
         Check(WallpaperPreviewLayout.FitFrame(0, 1080, 400, 250) == (0d, 0d) &&
               WallpaperPreviewLayout.FitFrame(1920, 1080, double.NaN, 250) == (0d, 0d), "Invalid view bounds were not rejected.");
+    }),
+    ("TaskbarCreated can revalidate an applied widget layout only once per bounded burst", _ =>
+    {
+        const int known = 0xC253;
+        const int unknown = 0xC254;
+        var pulse = new DesktopWidgetShellPulse();
+        Check(!pulse.TryQueue(0, 0, 10, true, false) && !pulse.TryQueue(known, unknown, 10, true, false),
+            "An unregistered/other shell message was accepted.");
+        Check(!pulse.TryQueue(known, known, 10, false, false) && !pulse.TryQueue(known, known, 10, true, true),
+            "A prohibited or already-queued layout woke the host.");
+        Check(pulse.TryQueue(known, known, 10, true, false) &&
+            !pulse.TryQueue(known, known, 100, true, false) &&
+            !pulse.TryQueue(known, known, 3, true, false) &&
+            pulse.TryQueue(known, known, 1260, true, false),
+            "An Explorer hint was not coalesced or a subsequent distinct hint was suppressed.");
+        int runtimeDelay = DesktopWidgetShellPulse.DelayMilliseconds;
+        Check(runtimeDelay is > 0 and <= 250, "Widget recovery used a slow or unbounded retry.");
+    }),
+    ("Explicit static wallpaper refuses protected contexts, ambiguous displays and unsupported modes", _ =>
+    {
+        Check(StaticWallpaperPolicy.AllowsContext(true, false, false, false, false, false), "Interactive Windows was rejected.");
+        for (int blocked = 0; blocked < 6; blocked++)
+        {
+            var flags = new[] { true, false, false, false, false, false };
+            flags[blocked] = !flags[blocked];
+            Check(!StaticWallpaperPolicy.AllowsContext(flags[0], flags[1], flags[2], flags[3], flags[4], flags[5]), "Forbidden session accepted.");
+        }
+        Check(StaticWallpaperPolicy.AllowsTarget("right", ["left", "right"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("", ["left", "right"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("@nexora-span", ["left", "right"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("left", ["left", "left"]) &&
+            !StaticWallpaperPolicy.AllowsTarget("m1", Enumerable.Range(1, 9).Select(x => "m" + x)), "A target outside the exact allowlist was accepted.");
+        Check(StaticWallpaperPolicy.AllowsStaticMode(4, 1) &&
+            !StaticWallpaperPolicy.AllowsStaticMode(5, 1) && !StaticWallpaperPolicy.AllowsStaticMode(4, 0) &&
+            !StaticWallpaperPolicy.AllowsStaticMode(4, 3) && !StaticWallpaperPolicy.AllowsStaticMode(4, 5), "Nonstatic mode accepted.");
+    }),
+    ("Wallpaper retains only an applicable rollback when the final provider check fails", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo) { RejectAtWrite = true };
+        var transaction = new WallpaperTransaction(desktop, undo);
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Stale && undo.Read() is null &&
+            desktop.Writes == 0, "A final provider refusal caused a wallpaper change or stranded a journal.");
+        desktop.RejectAtWrite = false;
+        Check(transaction.Apply(desktop.State, intended) == WallpaperOperation.Applied, "Setup did not apply.");
+        desktop.RejectAtWrite = true;
+        Check(transaction.Restore() == WallpaperOperation.Stale && undo.Read() is not null &&
+            desktop.State.Path == intended && desktop.Writes == 1, "A failed safe restore lost recovery state.");
+    }),
+    ("A placement change while confirming static wallpaper is stale, not a system write", dir =>
+    {
+        string previous = Path.Combine(dir, "current.png"), intended = Path.Combine(dir, "new.png");
+        File.WriteAllBytes(previous, MakePng());
+        File.WriteAllBytes(intended, MakePng(red: 72));
+        var undo = new WallpaperUndoStore(Path.Combine(dir, "rollback"));
+        var desktop = new WallpaperDesktopFixture(previous, undo);
+        desktop.State = desktop.State with { Position = 3 };
+        var confirmed = desktop.State;
+        desktop.State = desktop.State with { Position = 4 };
+        Check(new WallpaperTransaction(desktop, undo).Apply(confirmed, intended) == WallpaperOperation.Stale &&
+            undo.Read() is null && desktop.Writes == 0, "An old positioning snapshot was not rejected.");
+    }),
+    ("Static wallpaper pins only a hash-verified original managed PNG", dir =>
+    {
+        string source = Path.Combine(dir, "image.png"), root = Path.Combine(dir, "library");
+        File.WriteAllBytes(source, MakePng());
+        var library = new WallpaperLibrary(root);
+        var entry = library.Add(source, WallpaperLibrary.ReadPng(source));
+        using (var held = library.PinVerified(entry))
+        {
+            Check(held.Name == Path.Combine(root, entry.FileName), "An unregistered source path was passed to Windows.");
+            if (OperatingSystem.IsWindows())
+                Throws<IOException>(() => File.WriteAllBytes(held.Name, MakePng(red: 36)));
+        }
+        File.WriteAllBytes(Path.Combine(root, entry.FileName), MakePng(red: 36));
+        Throws<InvalidDataException>(() => library.PinVerified(entry));
+        Throws<InvalidDataException>(() => library.PinVerified(entry with { FileName = "../image.png" }));
     }),
     ("Wallpaper saves a durable rollback before applying and restores the original", dir =>
     {
@@ -2486,8 +2629,10 @@ var tests = new (string Name, Action<string> Run)[]
 };
 
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
+tests = [.. tests, ("Wallpaper resume stays hidden to a fresh commit and bounds single-reader recovery", _ => DesktopWallpaperResumeChecks.Verify())];
+tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
-tests = [.. tests, .. CareV9Tests.All];
+tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];
 
 var failures = 0;
 try
@@ -2663,10 +2808,18 @@ sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : I
 {
     public DesktopWallpaperState State { get; set; } = new("display-fixture", source, true);
     public bool FailAfterWrite { get; set; }
+    public bool RejectAtWrite { get; set; }
     public bool BackupExistedBeforeWrite { get; private set; }
     public int Writes { get; private set; }
 
     public DesktopWallpaperState? Read(string displayId) => displayId == State.DisplayId ? State : null;
+
+    public bool TrySet(DesktopWallpaperState expected, string localPath)
+    {
+        if (RejectAtWrite || !WallpaperTransaction.SameState(expected, Read(expected.DisplayId))) return false;
+        Set(expected.DisplayId, localPath);
+        return true;
+    }
 
     public void Set(string displayId, string localPath)
     {
