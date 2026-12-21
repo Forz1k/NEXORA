@@ -42,6 +42,19 @@ foreach ($item in Get-ChildItem -LiteralPath $bin -Force -Recurse) {
 $studio='managed-wpf-probe/Nexora.exe'
 if (!$index.ContainsKey($studio)) { throw 'The verified apphost is not present.' }
 
+# V18 compares complete plan bytes across fresh managed, fresh FFI,
+# fresh standalone Rust and a reused Host on the same owned fixture.
+$worker = 'nexora-bench.exe'
+$hostImage = 'nexora-host.exe'
+if (!$index.ContainsKey($worker) -or !$index.ContainsKey($hostImage)) {
+    throw 'The verified native worker or Host is missing.'
+}
+& python -B (Join-Path $PSScriptRoot 'native-pilot-bench/v18/plan-lanes.py') `
+    --studio (Join-Path $bin $studio) --rust (Join-Path $bin $worker) `
+    --host (Join-Path $bin $hostImage) --source $ExpectedHead --tree $tree `
+    --output (Join-Path $Output 'native-scanner-four-lanes-v18.json')
+if ($LASTEXITCODE -ne 0) { throw 'The V18 four-lane fixture failed.' }
+
 $receipt=[ordered]@{
     schema='nexora.scanner-hosted-large-receipt.v16'
     source=$ExpectedHead; testedCommit=$tested; tree=$tree; appHostSha256=$index[$studio]
@@ -119,16 +132,3 @@ for ($i=0; $i -lt 6; $i++) {
   scope='Windows GitHub-hosted, warmed NTFS, separate fresh managed and Rust-through-FFI workers'
   physicalAcceptance=$false; pairs=$v17pairs
 } | ConvertTo-Json -Depth 14 | Set-Content -LiteralPath (Join-Path $Output 'native-scanner-isolated-hosted-v17.json') -Encoding utf8
-
-# V18 compares complete plan bytes across fresh managed, fresh FFI,
-# fresh standalone Rust and a reused Host on the same owned fixture.
-$worker = 'nexora-bench.exe'
-$hostImage = 'nexora-host.exe'
-if (!$index.ContainsKey($worker) -or !$index.ContainsKey($hostImage)) {
-    throw 'The verified native worker or Host is missing.'
-}
-& python -B (Join-Path $PSScriptRoot 'native-pilot-bench/v18/plan-lanes.py') `
-    --studio (Join-Path $bin $studio) --rust (Join-Path $bin $worker) `
-    --host (Join-Path $bin $hostImage) --source $ExpectedHead --tree $tree `
-    --output (Join-Path $Output 'native-scanner-four-lanes-v18.json')
-if ($LASTEXITCODE -ne 0) { throw 'The V18 four-lane fixture failed.' }

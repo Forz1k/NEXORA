@@ -55,3 +55,63 @@ class PlanLanes(unittest.TestCase):
         fresh = MODULE.resource_report(after)
         self.assertEqual(fresh["cpuTime100ns"], 15)
         self.assertEqual(fresh["ioWriteTransferBytes"], 12)
+
+class WireIntegration(unittest.TestCase):
+    @staticmethod
+    def owned(code, round_index=3, timeout=5):
+        import sys
+        return MODULE.Child([sys.executable, "-I", "-c", code], 520, 1, "B", round_index, timeout)
+
+    def test_fragmented_reads_do_not_imply_end_of_frame(self):
+        class Fragment(io.BytesIO):
+            def read1(self, size): return super().read(min(5, size))
+        rows = valid_rows()
+        stats = {}
+        self.assertEqual(MODULE.frame(Fragment(MODULE.HEADER.pack(b"NXP18MAP", 7, 520, 390) + rows),
+                                     520, stats), (7, rows))
+        self.assertEqual(stats, {"headerBytes": 24, "payloadBytes": 520 * 28})
+
+    def test_partial_header_and_large_stderr_exit_with_evidence(self):
+        code = ("import sys; sys.stderr.buffer.write(b'V18 owned plan failed: InvalidDataException/temp_root\\n'"
+                "+ b'x'*200000); sys.stderr.buffer.flush(); sys.stdout.buffer.write(b'NXP'); sys.exit(7)")
+        with self.assertRaises(MODULE.WorkerFault) as raised:
+            with self.owned(code) as child:
+                child.receive()
+        r = raised.exception.receipt
+        self.assertEqual((r["lane"], r["round"], r["request"], r["error"], r["headerBytes"],
+                          r["exitBeforeCleanup"], r["finalExit"]), ("B",3,4,"eof_header",3,7,7))
+        self.assertGreater(r["pid"],0)
+        self.assertGreater(r["stderrBytes"], 200000)
+        self.assertTrue(r["stderrTruncated"])
+        self.assertIn("V18 owned plan failed: InvalidDataException/temp_root",r["stderr"])
+        self.assertLess(len(str(r["stderr"])), 160)
+
+    def test_timeout_keeps_observed_partial_bytes_and_separates_kill_from_crash(self):
+        code = "import sys,time; sys.stdout.buffer.write(b'H'); sys.stdout.buffer.flush(); time.sleep(20)"
+        with self.assertRaises(MODULE.WorkerFault) as raised:
+            with self.owned(code, timeout=1.5) as child:
+                child.receive()
+        r = raised.exception.receipt
+        self.assertEqual((r["error"],r["headerBytes"],r["exitBeforeCleanup"],r["processOutcome"]),
+                         ("response_timeout",1,None,"still_running"))
+        self.assertTrue(r["controllerKilled"])
+        self.assertIsNotNone(r["finalExit"])
+
+    def test_malformed_header_and_natural_eof_do_not_count_as_crashes(self):
+        for code, fault, n in [("pass", "eof_header", 0),
+                ("import sys; sys.stdout.buffer.write(b'x'*24)", "malformed_header", 24)]:
+            with self.subTest(fault=fault), self.assertRaises(MODULE.WorkerFault) as raised:
+                with self.owned(code) as child:
+                    child.receive()
+            self.assertEqual(raised.exception.receipt["error"],fault)
+            self.assertEqual(raised.exception.receipt["headerBytes"],n)
+
+    def test_preflight_valid_frame_with_nonzero_exit_is_not_a_pass(self):
+        code = ("import sys,struct; sys.stdout.buffer.write(struct.pack('<8sQII',b'NXP18MAP',1,520,390)"
+                "+ bytes(520*28)); sys.exit(4)")
+        with self.assertRaises(MODULE.WorkerFault) as raised:
+            with self.owned(code) as child:
+                child.receive()
+                child.finish()
+        r = raised.exception.receipt
+        self.assertEqual((r["error"],r["exitBeforeCleanup"],r["payloadBytes"]),("nonzero_exit",4,520*28))

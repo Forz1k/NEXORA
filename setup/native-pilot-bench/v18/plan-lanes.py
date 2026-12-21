@@ -12,6 +12,8 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
+import sys
 import struct
 import subprocess
 import tempfile
@@ -25,18 +27,34 @@ MAX_ROWS = 100_000
 TIMEOUT = 180
 ROUNDS = 8
 
-def frame(reader, count):
-    header = reader.read(HEADER.size)
-    if len(header) != HEADER.size:
-        raise ValueError("missing frame")
+class FrameFault(ValueError):
+    def __init__(self, kind):
+        super().__init__(kind)
+        self.kind = kind
+
+
+def frame(reader, count, progress=None):
+    if not 1 <= count <= MAX_ROWS:
+        raise FrameFault("invalid_request_size")
+    stats = {} if progress is None else progress
+    def exact(size, key, eof):
+        out = bytearray()
+        stats[key] = 0
+        # A pipe read is allowed to be shorter than requested. read1() also lets the
+        # controller observe genuinely partial headers on a stalled live process.
+        read = getattr(reader, "read1", reader.read)
+        while len(out) < size:
+            part = read(min(size - len(out), 65536))
+            if not part:
+                raise FrameFault(eof)
+            out.extend(part)
+            stats[key] = len(out)
+        return bytes(out)
+    header = exact(HEADER.size, "headerBytes", "eof_header")
     magic, scan_ns, slots, selected = HEADER.unpack(header)
-    if (magic != b"NXP18MAP" or scan_ns == 0 or slots != count
-            or not 1 <= count <= MAX_ROWS or selected != count * 3 // 4):
-        raise ValueError("invalid bounded frame header")
-    rows = reader.read(count * ROW.size)
-    if len(rows) != slots * ROW.size:
-        raise ValueError("incomplete frame payload")
-    return scan_ns, rows
+    if magic != b"NXP18MAP" or scan_ns == 0 or slots != count or selected != count * 3 // 4:
+        raise FrameFault("malformed_header")
+    return scan_ns, exact(count * ROW.size, "payloadBytes", "eof_payload")
 
 def verify(rows, count, cutoff):
     ids = set()
@@ -83,7 +101,7 @@ def process_api():
 
 
 def process_totals(owned):
-    totals = dict(peakWs=None, privateCommit=None, peakPrivateCommit=None, cpu100ns=None,
+    totals = dict(createdFileTime=None, peakWs=None, privateCommit=None, peakPrivateCommit=None, cpu100ns=None,
                   ioReadBytes=None, ioWriteBytes=None)
     # Popen retains this kernel handle; a PID re-open could measure a replacement process.
     if os.name != "nt" or not hasattr(owned, "_handle"):
@@ -100,6 +118,7 @@ def process_totals(owned):
             totals.update(ioReadBytes=queries.read_bytes, ioWriteBytes=queries.write_bytes)
         created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
         if times(handle, *(ctypes.byref(x) for x in (created, exited, kernel, user))):
+            totals["createdFileTime"] = (created.dwHighDateTime << 32) + created.dwLowDateTime
             totals["cpu100ns"] = sum((x.dwHighDateTime << 32) + x.dwLowDateTime for x in (kernel, user))
     except (OSError, AttributeError, TypeError, ValueError):
         pass
@@ -144,60 +163,143 @@ def resource_report(totals, preceding=None):
                 interval="fresh process until reply" if preceding is None else "resident host; request to reply")
 
 
+# Never retain an arbitrary command line, owner data or environment. Only these
+# fixture-owned diagnostics can appear verbatim in an exported failure receipt.
+STDERR_CAP = 4096
+SAFE_LINE = re.compile(r"(?:V18 owned plan failed: [A-Za-z0-9_]{1,70}(?:/[a-z_]{1,40})?|"
+                       r"V18 owned plan fixture: [a-z ]{1,80})\Z")
+
+
+def bounded_stderr(data):
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    return [s if SAFE_LINE.fullmatch(s) else "[unrecognized diagnostic redacted]" for s in lines[:12]]
+
+
+class PlanMismatch(ValueError):
+    def __init__(self, receipt):
+        super().__init__("plan verification failed in lane {lane} round {round}".format(**receipt))
+        self.receipt = receipt
+
+
+class WorkerFault(ValueError):
+    def __init__(self, receipt):
+        super().__init__("lane {lane} round {round}: {error}".format(**receipt))
+        self.receipt = receipt
+
+
 class Child:
-    def __init__(self, argv, count, frames):
-        start = time.perf_counter_ns()
+    def __init__(self, argv, count, frames, lane, round_index=0, timeout=TIMEOUT):
+        self.started_ns = time.perf_counter_ns()
         self.process = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), text=False,
         )
-        self.started_ns = start
-        self.responses = queue.Queue(1)
-        self.finished = threading.Event()
+        self.lane, self.round, self.timeout = lane, round_index, timeout
+        self.request = round_index + 1
+        self.frames = [dict(headerBytes=0, payloadBytes=0) for _ in range(frames)]
+        self.generation = process_totals(self.process)["createdFileTime"]
+        self.responses = queue.Queue(maxsize=frames + 1)
         self.error = None
+        self.err_count = 0
+        self.err_prefix = bytearray()
+        self.finished = threading.Event()
+        self.streams = (self.process.stdin, self.process.stdout, self.process.stderr)
+        def drain_err():
+            while True:
+                block = self.process.stderr.read1(8192)
+                if not block:
+                    return
+                self.err_count += len(block)
+                self.err_prefix.extend(block[:max(0, STDERR_CAP - len(self.err_prefix))])
         def read():
             try:
-                for _ in range(frames):
-                    scan_ns, data = frame(self.process.stdout, count)
-                    self.responses.put((scan_ns, data, time.perf_counter_ns()), timeout=TIMEOUT)
+                for progress in self.frames:
+                    scan_ns, data = frame(self.process.stdout, count, progress)
+                    self.responses.put_nowait((scan_ns, data, time.perf_counter_ns()))
                 if self.process.stdout.read(1):
-                    raise ValueError("extra payload")
-            except Exception as exc:
+                    raise FrameFault("trailing_stdout")
+            except (FrameFault, OSError) as exc:
                 self.error = exc
-                try:
-                    self.responses.put_nowait(exc)
-                except queue.Full:
-                    pass
+                self.responses.put_nowait(exc)
             finally:
                 self.finished.set()
-        threading.Thread(target=read, daemon=True).start()
+        self.err_thread = threading.Thread(target=drain_err, daemon=True)
+        self.out_thread = threading.Thread(target=read, daemon=True)
+        self.err_thread.start()
+        self.out_thread.start()
 
     def __enter__(self):
         return self
 
     def send(self, sequence):
-        self.process.stdin.write(bytes([sequence]))
-        self.process.stdin.flush()
+        self.request, self.round = sequence, sequence - 1
+        try:
+            self.process.stdin.write(bytes([sequence]))
+            self.process.stdin.flush()
+        except (BrokenPipeError, OSError) as exc:
+            raise FrameFault("request_pipe_closed") from exc
 
     def receive(self):
-        value = self.responses.get(timeout=TIMEOUT)
+        try:
+            value = self.responses.get(timeout=self.timeout)
+        except queue.Empty as exc:
+            raise FrameFault("response_timeout") from exc
         if isinstance(value, Exception):
             raise value
         return value
 
     def finish(self):
         self.process.stdin.close()
-        if self.process.wait(timeout=8) != 0:
-            raise ValueError("planner worker failed")
-        if not self.finished.wait(3) or self.error or self.process.stderr.read(1):
-            raise ValueError("unexpected trailing data")
+        try:
+            rc = self.process.wait(timeout=8)
+        except subprocess.TimeoutExpired as exc:
+            raise FrameFault("exit_timeout") from exc
+        self.err_thread.join(3)
+        if rc != 0:
+            raise FrameFault("nonzero_exit")
+        if not self.finished.wait(3) or self.err_thread.is_alive():
+            raise FrameFault("stream_close_timeout")
+        if self.error:
+            raise self.error
+        if self.err_count:
+            raise FrameFault("unexpected_stderr")
 
     def __exit__(self, typ, val, tb):
+        # Record natural exit first. A timeout followed by controller kill isn't
+        # a worker crash. Wait briefly on EOF for the original process exit.
+        rc = self.process.poll()
+        if rc is None and isinstance(val, FrameFault) and val.kind.startswith("eof_"):
+            try:
+                rc = self.process.wait(timeout=.5)
+            except subprocess.TimeoutExpired:
+                pass
+        killed = False
         if self.process.poll() is None:
             self.process.kill()
-            self.process.wait(timeout=3)
-        for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
-            stream.close()
+            killed = True
+        try:
+            final = self.process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            final = None
+        self.err_thread.join(3)
+        self.out_thread.join(3)
+        for stream in self.streams:
+            try:
+                stream.close()
+            except (BrokenPipeError, OSError):
+                pass
+        if val is not None and isinstance(val, (FrameFault, OSError)):
+            i = self.round if len(self.frames) > 1 else 0
+            stats = self.frames[min(i, len(self.frames) - 1)]
+            condition = ("still_running" if rc is None else "normal_exit" if rc == 0 else
+                         "crash" if rc < 0 or (os.name == "nt" and rc >= 0xC0000000) else "nonzero_exit")
+            raise WorkerFault(dict(lane=self.lane, round=self.round, request=self.request,
+                pid=self.process.pid, createdFileTime=self.generation,
+                error=getattr(val, "kind", type(val).__name__), **stats, processOutcome=condition,
+                exitBeforeCleanup=rc, controllerKilled=killed, finalExit=final,
+                stderrBytes=self.err_count, stderr=bounded_stderr(self.err_prefix),
+                stderrTruncated=self.err_count > STDERR_CAP)) from val
+
 
 def main():
     arg = argparse.ArgumentParser(description=__doc__)
@@ -210,7 +312,20 @@ def main():
     for identity in (a.source, a.tree):
         if len(identity) != 40 or any(c not in "0123456789abcdef" for c in identity):
             arg.error("exact commit and tree required")
-    root = Path(tempfile.gettempdir()).resolve(strict=True)
+    # All four workers authorize a direct child of the Windows API TEMP root.
+    # resolve() expands 8.3 aliases; do not silently substitute the long spelling
+    # for the native spelling checked by .NET/Rust. Verify identity before use.
+    kernel = ctypes.WinDLL("kernel32.dll", winmode=0x800)
+    gettemp = getattr(kernel, "GetTempPath2W", kernel.GetTempPathW)
+    gettemp.argtypes = [wintypes.DWORD, wintypes.LPWSTR]
+    gettemp.restype = wintypes.DWORD
+    buf = ctypes.create_unicode_buffer(32768)
+    used = gettemp(len(buf), buf)
+    if not 0 < used < len(buf):
+        raise OSError("Windows TEMP root unavailable")
+    root = Path(buf.value)
+    if not root.is_absolute() or not root.samefile(Path(tempfile.gettempdir())):
+        raise ValueError("fixture TEMP roots disagree")
     scope = root / ("NEXORA-plan18-" + uuid.uuid4().hex)
     scope.mkdir()
     folder = scope / "самопроверка" / "mp4-preview-cache"
@@ -233,8 +348,24 @@ def main():
     }
     # Rotation balances each lane's position. The warm-up is excluded.
     orders = ["ABCD", "BCDA", "CDAB", "DABC"] * (ROUNDS // 4)
-    results, expected = [], None
-    with Child(commands["D"], a.count, ROUNDS + 1) as host:
+    results = []
+    # Round zero gates measurements. Each fresh variant must produce a complete
+    # validated frame before any of the eight rotated rounds can count.
+    try:
+        run_lanes(a, commands, cutoff, orders, results)
+    except (WorkerFault, PlanMismatch) as exc:
+        with Path(a.output).open("x", encoding="utf-8") as file:
+            json.dump(dict(schema="nexora.scanner-four-lanes.v19.failure", status="FAILED",
+                sourceCommit=a.source, tree=a.tree, physicalAcceptance=False, count=a.count,
+                completedMeasuredRows=len(results), failure=exc.receipt), file, indent=2)
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+def run_lanes(a, commands, cutoff, orders, results):
+    expected = None
+    with Child(commands["D"], a.count, ROUNDS + 1, "D") as host:
         for index, order in enumerate(["ABCD", *orders]):
             for tag in order:
                 if tag == "D":
@@ -243,24 +374,34 @@ def main():
                     host.send(index + 1)
                     scan_ns, rows, read_ns = host.receive()
                     resources = resource_report(process_totals(host.process), prior)
+                    fresh_complete_ns = None
+                    child_id = (host.process.pid, host.generation)
                 else:
-                    with Child(commands[tag], a.count, 1) as child:
+                    with Child(commands[tag], a.count, 1, tag, index) as child:
                         before = child.started_ns
                         scan_ns, rows, read_ns = child.receive()
                         resources = resource_report(process_totals(child.process))
                         child.finish()
+                        fresh_complete_ns = time.perf_counter_ns() - before
+                        child_id = (child.process.pid, child.generation)
                 verify_at = time.perf_counter_ns()
-                digest = verify(rows, a.count, cutoff)
+                try:
+                    digest = verify(rows, a.count, cutoff)
+                    if expected is not None and rows != expected:
+                        raise ValueError("full normalized byte plans differ")
+                except ValueError as exc:
+                    raise PlanMismatch(dict(lane=tag, round=index, request=index + 1,
+                        pid=child_id[0], createdFileTime=child_id[1], error="parity",
+                        reason=str(exc), headerBytes=HEADER.size, payloadBytes=len(rows))) from exc
                 verified_at = time.perf_counter_ns()
                 if expected is None:
                     expected = rows
-                if rows != expected:
-                    raise ValueError("full normalized byte plans differ")
                 if index:
                     results.append(dict(lane=tag, round=index, order=order, count=a.count,
                                         scanNs=scan_ns, requestToCompleteFrameNs=read_ns-before,
                                         verifyNs=verified_at-verify_at, payloadBytes=len(rows), planSha256=digest,
-                                        resources=resources))
+                                        resources=resources, pid=child_id[0], createdFileTime=child_id[1],
+                                        freshProcessToExitNs=fresh_complete_ns))
         host.finish()
     with Path(a.output).open("x", encoding="utf-8") as file:
         json.dump(dict(schema="nexora.scanner-four-lanes.v18", status="PASS", data=results,
@@ -273,4 +414,4 @@ def main():
         file.write("\n")
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

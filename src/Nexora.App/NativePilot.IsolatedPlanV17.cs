@@ -101,11 +101,21 @@ internal sealed partial class NativePilot
             output.Flush();
             return 0;
         }
-        catch (Exception ex) when (ex is IOException or OperationCanceledException or UnauthorizedAccessException
+        catch (Exception ex) when (ex is InvalidDataException or IOException or OperationCanceledException or UnauthorizedAccessException
             or ArgumentException or InvalidOperationException or NotSupportedException
             or System.ComponentModel.Win32Exception or CryptographicException)
         {
-            Console.Error.WriteLine("V18 owned plan failed: " + ex.GetType().Name);
+            string stage = ex.Message switch
+            {
+                "Not a direct benchmark fixture." => "temp_root",
+                "Unsafe fixture directory." => "fixture_directory",
+                "Unexpected file in owned fixture." => "entry_identity",
+                "Incomplete planner output." => "incomplete_plan",
+                "A fixed NTFS fixture volume is required." => "fixture_volume",
+                "The temp directory chain must be direct." => "temp_ancestry",
+                _ => "other"
+            };
+            Console.Error.WriteLine("V18 owned plan failed: " + ex.GetType().Name + "/" + stage);
             return 1;
         }
     }
