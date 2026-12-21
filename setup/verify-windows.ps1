@@ -220,6 +220,9 @@ try {
             try {
                 Invoke-CheckedProcess $exe ('--qa-local-features-hosted --data-dir "{0}"' -f $localFixture) 35
                 $localLog = Join-Path $localFixture 'nexora.log'
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' gaming_profile_restrictions_hosted_verified$')) {
+                    throw 'No installed per-game sampler and external action gate proof.'
+                }
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' local_features_hosted_verified$')) {
                     throw 'No installed local profile and Workshop proof.'
                 }

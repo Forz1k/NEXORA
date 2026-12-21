@@ -1,0 +1,5 @@
+# V16: inactive desktop sessions
+
+Windows session-lock and system-suspend notifications now stop the owned desktop widget host, including its dispatcher timer and network demand. Overlapping signals must both clear before any recovery is scheduled. Wallpaper sessions share the same effective hold and retain manual pause and per-display playback limits. No power configuration is changed. The existing bounded recovery path checks persisted layout contents and monitor identity before reattaching; hiding widgets cancels the in-memory intent. Game mode cannot be overridden by unlock/resume. These changes do not implement an independent native renderer or change WPF, codecs or shell ownership.
+
+Foundation tests cover both event orders, duplicates and idle entry. The isolated Windows local-features fixture drives the actual application event handlers with a disposable owned test host, including a manual hide during a hold; it does not put Windows to sleep. Real lock, resume, Explorer, displays, DPI and power effects need separate interactive acceptance.

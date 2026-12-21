@@ -3,6 +3,7 @@ using System.Diagnostics;
 namespace Nexora.Core;
 
 internal readonly record struct GameProfileObservation(GameProfile Profile, GamePresence Presence, GameProcessGeneration Generation);
+internal readonly record struct GameSessionRestrictions(bool PauseDetailedSampler,bool OwnResourcesOnly);
 internal readonly record struct TimelineUpdate(string[] Active, GameSessionEntry[] Finished);
 
 /// <summary>Independent profiles share one Studio boost, not one process identity or one duration.</summary>
@@ -18,6 +19,13 @@ internal sealed class GameProfileTimeline
     }
 
     private readonly Dictionary<string,Slot> slots = new(StringComparer.OrdinalIgnoreCase);
+
+    // Key by executable, not display name: different games may intentionally share a title.
+    internal GameSessionRestrictions Restrictions(GameLibraryData library) => new(
+        library.Games.Any(g => g.Auto && g.PauseDetailedSampler && IsActive(g)),
+        library.Games.Any(g => g.Auto && g.OwnResourcesOnly && IsActive(g)));
+
+    private bool IsActive(GameProfile game) => slots.TryGetValue(game.Executable,out var slot) && slot.Active;
 
     internal TimelineUpdate Advance(IReadOnlyList<GameProfileObservation> observations, bool recording,
         bool consecutive, DateTimeOffset now, long tick)

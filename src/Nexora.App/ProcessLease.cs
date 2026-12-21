@@ -360,7 +360,7 @@ public partial class MainWindow
         if (!safeMode&&!readOnly) RenderLeaseRows(reconcile:true);
     }
 
-    private bool MayStart(ProcessLease.Choice choice) => !leaseClosing && gaming && !safeMode && !readOnly &&
+    private bool MayStart(ProcessLease.Choice choice) => !leaseClosing && gaming && !profileRestrictions.OwnResourcesOnly && !safeMode && !readOnly &&
         priorityGuards.Count<PriorityLeaseLedger.Limit &&
         !priorityGuards.Values.Any(x=>x.Ticket.Pid==choice.Id && x.Ticket.Born==choice.Born) &&
         !gameLibrary.ContainsExecutable(choice.Image);
@@ -381,7 +381,7 @@ public partial class MainWindow
             try
             {
                 var response=await guard.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
-                if (response=="ready" && gaming && !leaseClosing && !item.Ending &&
+                if (response=="ready" && gaming && !profileRestrictions.OwnResourcesOnly && !leaseClosing && !item.Ending &&
                     !gameLibrary.ContainsExecutable(choice.Image))
                 {
                     await guard.StandardInput.WriteLineAsync("apply");
@@ -459,17 +459,22 @@ public partial class MainWindow
         catch (Exception ex) when (LeaseError(ex))
         { leaseStatus.Text="Журнал восстановления недоступен. Новые изменения без сохранённого намерения не выполняются."; }
     }
+    private const string ProfileLeaseMessage="Авто-профиль разрешает только ресурсы NEXORA. Новые внешние изменения заблокированы; активным наблюдателям отправлена команда возврата.";
     private void SyncLease()
     {
         UpdateAlternateGameControls();
         bool updated=false;
         foreach (var item in priorityGuards.Values)
         {
-            if (item.Ending || !gameLibrary.ContainsExecutable(item.Image)) continue;
+            if (item.Ending || (!profileRestrictions.OwnResourcesOnly && !gameLibrary.ContainsExecutable(item.Image))) continue;
             RequestEnd(item); updated=true;
         }
         if (updated) RenderLeaseRows();
-        backgroundChoice.IsEnabled=!safeMode&&!readOnly;
+        if (profileRestrictions.OwnResourcesOnly)
+            leaseStatus.Text=ProfileLeaseMessage;
+        else if (leaseStatus.Text==ProfileLeaseMessage)
+            leaseStatus.Text="Ограничение авто-профиля снято. Снижение приоритета требует нового выбора процесса.";
+        backgroundChoice.IsEnabled=!safeMode&&!readOnly&&!profileRestrictions.OwnResourcesOnly;
         leaseButton.IsEnabled=backgroundChoice.SelectedItem is ProcessLease.Choice choice && MayStart(choice);
     }
     private void RequestEnd(RunningPriority item)

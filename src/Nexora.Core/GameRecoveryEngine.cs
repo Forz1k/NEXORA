@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nexora.Core;
 
@@ -28,6 +29,9 @@ internal sealed record GameJournal(int Version, GameJournalEntry[] Entries, Game
 /// <summary>One protected local directory per user/backend. No runtime backend registers itself.</summary>
 public sealed class GameRecoveryEngine(string directory, IGameSettingBackend backend)
 {
+    private static readonly JsonSerializerOptions JournalFormat=new() {
+        AllowDuplicateProperties=false, RespectRequiredConstructorParameters=true,
+        UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow };
     private const int MaxEntries = 32, MaxOwners = 16, MaxHistory = 40, MaxJournalBytes = 131072;
     private readonly string root = Path.GetFullPath(directory);
     private string JournalPath => Path.Combine(root, "game-recovery.json");
@@ -216,7 +220,9 @@ public sealed class GameRecoveryEngine(string directory, IGameSettingBackend bac
         var bytes = new byte[(int)f.Length];
         f.ReadExactly(bytes);
         if (f.ReadByte() != -1) throw new InvalidDataException("Game recovery journal grew during read.");
-        var journal = JsonSerializer.Deserialize<GameJournal>(bytes);
+        GameJournal? journal;
+        try { journal=JsonSerializer.Deserialize<GameJournal>(bytes,JournalFormat); }
+        catch(JsonException error) { throw new InvalidDataException("Malformed or unsupported game recovery journal.",error); }
         if (journal is not { Version: 1, Entries: { Length: <= MaxEntries }, History: { Length: <= MaxHistory } } ||
             journal.Entries.Any(e => e is null || !ValidId(e.Capability) ||
                 e.Original is null || e.Applied is null || !ValidValue(e.Original.Value) || !ValidValue(e.Applied.Value) ||
@@ -228,7 +234,7 @@ public sealed class GameRecoveryEngine(string directory, IGameSettingBackend bac
                     : e.Owners.Length == 0 || e.RestoreStamp != Guid.Empty) ||
                 (e.Phase == GameJournalPhase.Prepared && e.Owners.Length != 1)) ||
             journal.Entries.Select(e => e.Capability).Distinct(StringComparer.Ordinal).Count() != journal.Entries.Length ||
-            journal.History.Any(e => e is null || !ValidId(e.Capability) ||
+            journal.History.Any(e => e is null || !ValidId(e.Capability) || e.Time==default ||
                 e.Outcome is not (GameRecoveryOutcome.Applied or GameRecoveryOutcome.Released or GameRecoveryOutcome.ExternalChange)))
             throw new InvalidDataException("Invalid game recovery journal.");
         return journal;
