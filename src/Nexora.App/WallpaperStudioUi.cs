@@ -14,8 +14,8 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private const int WallpaperStudioThumbnailSide = 224;
-    private const int WallpaperStudioCacheEntries = 24;
+    private const int WallpaperStudioThumbnailSide = 320;
+    private const int WallpaperStudioCacheEntries = 64;
     private readonly HashSet<Image> wallpaperStudioImages = new();
     private readonly Dictionary<WallpaperEntry, BitmapSource?> wallpaperStudioCache = new();
     private readonly Queue<WallpaperEntry> wallpaperStudioCacheOrder = new();
@@ -42,8 +42,15 @@ public partial class MainWindow
         image.Tag = null;
     }
 
-    private void WallpaperStudioThumbnailContextChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+    private void WallpaperStudioThumbnailContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is Image image && e.Property == DataContextProperty)
+        {
+            image.Source = null;
+            image.Tag = null;
+        }
         QueueWallpaperStudioThumbnails();
+    }
 
     private void WallpaperStudioGalleryScrolled(object sender, ScrollChangedEventArgs e) =>
         QueueWallpaperStudioThumbnails();
@@ -62,18 +69,37 @@ public partial class MainWindow
         // itself holds only small frozen thumbnails and reuses them when scrolling back.
         var viewport = WallpaperPage.IsVisible && !safeMode && WallpaperListViewToggle.IsChecked != true
             ? FindWallpaperStudioViewport(WallpaperList) : null;
+        var mediaViewport = MediaGrid.IsVisible && !safeMode ? FindWallpaperStudioViewport(MediaGrid) : null;
         WallpaperEntry? pending = null;
         foreach (var image in wallpaperStudioImages.ToArray())
         {
-            if (viewport is null || image.DataContext is not WallpaperEntry entry ||
-                !WallpaperStudioTileInView(image, viewport))
+            var card = image.DataContext as GalleryCard;
+            var target = card == null ? viewport : mediaViewport;
+            var entry = card?.Item.Picture ?? image.DataContext as WallpaperEntry;
+            if (card != null && entry == null)
             {
+                if (!Equals(image.Tag, card.Item.Key))
+                {
+                    image.Source = null;
+                    image.Tag = card.Item.Key;
+                }
+                if (target != null && image.Parent is FrameworkElement tile && WallpaperStudioTileInView(tile, target))
+                {
+                    if (card.Item.Animation != null) await LoadGifTile(image, card);
+                    else if (card.Item.Video != null) _ = LoadVideoPoster(image, card);
+                }
+                else image.Source = null;
+                continue;
+            }
+            if (target is null || entry == null || !WallpaperStudioTileInView(card != null && image.Parent is FrameworkElement container ? container : image, target))
+            {
+                if (card != null && target != null && image.Tag is WallpaperEntry retained && retained == entry && wallpaperStudioCache.ContainsKey(retained)) continue;
                 if (image.Source is not null) image.Source = null;
                 if (image.Tag is not null) image.Tag = null;
                 continue;
             }
 
-            if (image.Tag is WallpaperEntry rendered && rendered != entry)
+            if (image.Tag is string || image.Tag is WallpaperEntry rendered && rendered != entry)
             {
                 image.Source = null;
                 image.Tag = null;
@@ -145,7 +171,7 @@ public partial class MainWindow
         return null;
     }
 
-    private static bool WallpaperStudioTileInView(Image image, FrameworkElement viewport)
+    private static bool WallpaperStudioTileInView(FrameworkElement image, FrameworkElement viewport)
     {
         if (!image.IsLoaded || !image.IsVisible || image.ActualWidth <= 0 || image.ActualHeight <= 0 ||
             viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return false;
@@ -153,7 +179,7 @@ public partial class MainWindow
         {
             Rect bounds = image.TransformToAncestor(viewport).TransformBounds(
                 new Rect(0, 0, image.ActualWidth, image.ActualHeight));
-            return bounds.IntersectsWith(new Rect(0, 0, viewport.ActualWidth, viewport.ActualHeight));
+            return bounds.IntersectsWith(new Rect(0, -180, viewport.ActualWidth, viewport.ActualHeight + 360));
         }
         catch (InvalidOperationException)
         {

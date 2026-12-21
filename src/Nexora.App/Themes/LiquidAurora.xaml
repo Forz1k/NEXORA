@@ -173,7 +173,7 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ScrollBar">
-                                <Grid Background="Transparent" Margin="2,2,2,2">
+                                <Grid Background="Transparent" Margin="4,2,3,2">
                                     <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True"
                                            Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                                            ViewportSize="{TemplateBinding ViewportSize}"

@@ -27,6 +27,35 @@ internal sealed class WallpaperTargetReader(bool allowMultiple = false) : IWallp
         return true;
     });
 
+    internal sealed record LiveBackdrop(WallpaperTarget[] Topology, StaticBackdropRefresh Image);
+
+    internal LiveBackdrop? CaptureLiveBackdrop(System.Drawing.Rectangle screen) => WithDesktop(service =>
+    {
+        var topology = ListActive(service);
+        var target = topology.SingleOrDefault(x => x.X == screen.X && x.Y == screen.Y &&
+            x.Width == screen.Width && x.Height == screen.Height);
+        if (target is null) return null;
+        var state = ReadState(service, target.Id);
+        Marshal.ThrowExceptionForHR(service.GetPosition(out int position));
+        Marshal.ThrowExceptionForHR(service.GetStatus(out uint status));
+        return StaticBackdropRefresh.Capture(state, position, status) is { } image ? new LiveBackdrop(topology, image) : null;
+    });
+
+    internal bool RefreshLiveBackdrop(LiveBackdrop snapshot, Func<bool> sameShell) => WithDesktop(service =>
+    {
+        if (!sameShell() || !snapshot.Topology.SequenceEqual(ListActive(service))) return false;
+        var state = ReadState(service, snapshot.Image.DisplayId);
+        Marshal.ThrowExceptionForHR(service.GetPosition(out int position));
+        Marshal.ThrowExceptionForHR(service.GetStatus(out uint status));
+        if (!snapshot.Image.Matches(state, position, status) || !sameShell()) return false;
+        // IDesktopWallpaper has no atomic compare-and-set. Recheck the assignment in the same COM
+        // session before setting only that same path on only this display.
+        if (!snapshot.Image.Matches(ReadState(service, snapshot.Image.DisplayId), position, status) || !sameShell())
+            return false;
+        Marshal.ThrowExceptionForHR(service.SetWallpaper(snapshot.Image.DisplayId, snapshot.Image.Path));
+        return string.Equals(ReadState(service, snapshot.Image.DisplayId)?.Path, snapshot.Image.Path, StringComparison.OrdinalIgnoreCase);
+    });
+
     private DesktopWallpaperState? ReadState(IDesktopWallpaper service, string id)
     {
         var active = ListActive(service);

@@ -76,6 +76,10 @@ public partial class App
                         phase = "desktop-widget-position-keys";
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
+                        phase = "wallpaper-and-widget-v9";
+                        await window.VerifyV9StudioWorkflows(target);
+                        proof.Write("studio_v9_collections_editor_verified");
+                        proof.Write("studio_v10_rename_network_editor_verified");
                         phase = "desktop-widget-displays";
                         window.VerifyDesktopWidgetDisplayChanges();
                         proof.Write("desktop_widget_display_choices_verified");
@@ -223,7 +227,53 @@ public partial class MainWindow
                 !LoadDesktopWidgetLayout().SequenceEqual(next))
                 throw new InvalidOperationException("Successful replacement did not switch widget ownership.");
 
+            DesktopHostRetired(active);
+            if (!ReferenceEquals(desktopWidgets, replacement) || recoveryTimer.IsEnabled || !replacement.CanWrite)
+                throw new InvalidOperationException("A stale host retirement replaced active widgets or queued recovery.");
+
+            // Exercise the product lock/suspend handlers; no actual power/session event is issued.
+            var beforeHold = File.ReadAllBytes(DesktopWidgetFile);
+            SetDesktopSuspended(true);
+            SetWallpaperSessionLocked(true);
+            SetDesktopSuspended(false);
+            if (desktopWidgets is not null || replacement.CanWrite || recoveryTimer.IsEnabled ||
+                !desktopSessionLocked || !activeLayout.SequenceEqual(next))
+                throw new InvalidOperationException("Widget activity survived a hold or lost the applied layout.");
+            // Temporarily arm the existing recovery scheduler but never yield to its dispatcher.
+            // No Explorer lookup or real desktop HWND creation in this fixture.
+            var wasReady = desktopWidgetsReady;
+            var wasGaming = gaming;
+            try
+            {
+                desktopWidgetsReady = true;
+                gaming = true;
+                SetWallpaperSessionLocked(false);
+                if (recoveryTimer.IsEnabled) throw new InvalidOperationException("Unlock overrode game mode.");
+                gaming = false;
+                SetDesktopSuspended(true);
+                SetWallpaperSessionLocked(true);
+                SetDesktopSuspended(false);
+                if (recoveryTimer.IsEnabled) throw new InvalidOperationException("Partial resume scheduled work.");
+                SetWallpaperSessionLocked(false);
+                if (!recoveryTimer.IsEnabled) throw new InvalidOperationException("Last hold did not schedule recovery.");
+                SetWallpaperSessionLocked(true);
+                if (recoveryTimer.IsEnabled) throw new InvalidOperationException("Relock did not cancel pending recovery.");
+            }
+            finally
+            {
+                recoveryTimer.Stop();
+                gaming = wasGaming;
+                desktopWidgetsReady = wasReady;
+            }
+            // A user hide is final for this session, even when Resume arrives later.
+            HideDesktopWidgets(this, new RoutedEventArgs());
+            SetWallpaperSessionLocked(false);
+            if (desktopSessionLocked || desktopWidgets is not null || recoveryTimer.IsEnabled ||
+                activeLayout.Length != 0 || !File.ReadAllBytes(DesktopWidgetFile).SequenceEqual(beforeHold))
+                throw new InvalidOperationException("Unlock undid a user hide or rewrote the saved layout.");
+
             CommitDesktopWidgetLayout([], null);
+            DesktopHostRetired(replacement);
             if (replacement.CanWrite || desktopWidgets is not null || LoadDesktopWidgetLayout().Length != 0)
                 throw new InvalidOperationException("Clearing the layout left active widgets.");
         }
@@ -242,10 +292,12 @@ public partial class MainWindow
         {
             var empty = LoadDesktopWidgetLayout();
             if (empty.Length != 0) throw new InvalidOperationException("Unexpected initial layout.");
-            DesktopWidgetPlacement[] original = [new("clock", "test-display", 0, 100)];
+            File.WriteAllText(DesktopWidgetFile, "[" + clock + "]");
+            if (LoadDesktopWidgetLayout().Single().Scale != 100) throw new InvalidOperationException("V8 size changed.");
+            DesktopWidgetPlacement[] original = [new("summary", "test-display", 0, 100, 125), new("network", "test-display", 100, 50, 80)];
             SaveDesktopWidgetLayout(original);
             var valid = LoadDesktopWidgetLayout();
-            if (valid.Length != 1 || valid[0] != original[0])
+            if (!valid.SequenceEqual(original))
                 throw new InvalidOperationException("Widget placement did not round-trip.");
 
             foreach (var invalid in new[] {

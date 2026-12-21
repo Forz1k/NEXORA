@@ -34,8 +34,10 @@ public partial class MainWindow
         {
             (WallpaperNav, WallpaperPage, "wallpapers"), (WidgetsNav, WidgetsPage, "widgets"),
             (EffectsNav, EffectsPage, "effects"), (LooksNav, LooksPage, "appearance"),
+            (GamingNav, GamingPage, "gaming-boost"),
             (ModesNav, ModesPage, "profiles"), (RgbNav, RgbPage, "rgb"),
             (WorkshopNav, WorkshopPage, "workshop"), (CustomizerNav, CustomizerPage, "dock"),
+            (SystemCareNav, SystemCarePage, "system-care"),
             (SettingsNav, SettingsPage, "settings"), (DiagnosticsNav, DiagnosticsPage, "diagnostics")
         })
         {

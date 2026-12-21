@@ -1,5 +1,15 @@
 # NEXORA roadmap
 
+## Wallpaper Studio V2
+P0: validate the new gallery and chosen-display playback on physical Windows 10, including focus and shell loss. P1: independent simultaneous display hosts, project selection before import, widget generalization, reversible Gaming Boost and tightly scoped System Care. P2: playlists, isolated Web and performance measurements. P3: native scenes and authoring. P4: Workshop. RGB remains frozen.
+
+## Product evolution (supersedes the ordering below)
+- P0: integrate on the reviewed Studio chain, stabilize Desktop Runtime, wallpaper playback, local project compatibility and desktop widgets. Require Win10 client proof before enabling a default.
+- P1: reversible Gaming Boost, System Care and measured Performance Center. No external actions without an explicit allowlist, prior-state journal, conflict-aware recovery and failure tests.
+- P2: isolated Web compatibility, Scene Studio, Widget Creator, scene/Rainmeter research and Smart Modes.
+- P3: Customizer, Dock, Workshop. P4: RGB frozen pending explicit authorization.
+- Historical version numbers and release gates below remain in force. See [integration notes](docs/evolution.md).
+
 Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milestones are ordered and unshipped until their acceptance gates are met. Preserve offline operation and no-account use for local features. Each stage requires a focused PR, changelog, actual Windows validation, installer/artefact evidence as applicable, successful CI and a verified merge. Private tags only until the owner authorizes public distribution.
 
 | Version | Scope | Acceptance beyond compilation |
@@ -35,3 +45,23 @@ Desktop widget persistence requires explicit coordinates, including zero, and pr
 - [ ] Client Windows 10 mixed DPI, accessibility and performance on the physical machine remain separate. Windows 11 deferred.
 
 Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
+
+### Studio V3 follow-up
+Independent display sessions now have automated checks for isolation and Studio Stop. Verify actual concurrent playback, mixed DPI and display disconnect on Windows 10. Large libraries now use a virtualizing grid with automated checks up to 5,000 metadata entries. Physical scrolling/DPI acceptance, cold starts with real media and sustained playback measurements remain open. System Care now requires a one-shot preview plan for verified local MP4 cache copies; disk analysis and additional categories remain open.
+
+Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.
+
+V4 QA gates: sustained desktop and dual-display stability, Windows-safe high-value cleanup rules, PID byte rates, and paired games with an approved ETW capture. Not release-ready.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+
+V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
+
+V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
+Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+V10: passive one-interface network widget and bulk collection renaming. Preserve the desktop-host and renderer version gates. Validate real Win10 desktop placement and NIC counter refresh independently of isolated hosted screenshots.

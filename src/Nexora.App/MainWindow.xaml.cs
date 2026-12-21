@@ -59,14 +59,24 @@ public partial class MainWindow : Window
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         InitializeGifPreview();
         InitializeVideoPreview();
+        SizeChanged += (_, _) => FitGallery();
+        GalleryAdd.IsEnabled = ShowHidden.IsEnabled = !safeMode && !readOnly;
+        desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
+        PrepareWindowsLayer.IsEnabled = desktopAllowed;
+        Closed += (_, _) => shellPreparation?.Cancel();
+        playlistTimer.Tick += PollWallpaperPlaylists;
+        Closed += (_, _) => StopAllPlaylists();
+        Closed += (_, _) => EndAllBackgrounds();
+        Closed += (_, _) => { DiscardCacheCarePlan(); CancelDiskScan(); };
         InitializePlaybackGuard();
         InitializeWidgets();
         InitializeDesktopWidgetPage(isolatedQa);
+        InitializeGamingBoost();
         InitializeEffects();
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
-        ReadDiagnostics();
+        InitializePerformanceCenter();
         if (safeMode)
         {
             StartupHelp.Text = "В безопасном режиме настройки не записываются, автозапуск не изменяется.";
@@ -88,6 +98,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => ResizeLayout();
         ResizeLayout();
         SystemEvents.DisplaySettingsChanged += SystemDisplaysChanged;
+        RegisterWallpaperSessionNotifications();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
     }
 
@@ -122,12 +133,17 @@ public partial class MainWindow : Window
     private void WindowClosed(object? sender, EventArgs e)
     {
         StopStudioMotion();
-        desktopWidgets?.Dispose();
+        desktopWidgetsReady = false;
+        recoveryTimer.Stop();
+        var widgets = desktopWidgets;
+        desktopWidgets = null;
+        widgets?.Dispose();
         wallpaperTopologyRetry?.Stop();
         dockRetry?.Stop();
         dock?.Close();
         LeaveRgbPage();
         SystemEvents.DisplaySettingsChanged -= SystemDisplaysChanged;
+        RemoveDesktopNotifications();
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (Application.Current is App { Exiting: false }) Application.Current.Shutdown();
     }
@@ -137,6 +153,8 @@ public partial class MainWindow : Window
         {
             FitToWorkArea(center: false);
             RefreshMonitors();
+            (desktopWidgets as DesktopWidgetHost)?.RequestGeometryRefresh();
+            ScheduleRecovery();
             if (WallpaperPage.IsVisible) RefreshWallpaperTargets();
             RefreshDock();
         }));
@@ -197,7 +215,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("gaming", "gaming", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -209,9 +227,11 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, WidgetsNav) ? "widgets" :
             ReferenceEquals(sender, EffectsNav) ? "effects" :
             ReferenceEquals(sender, ModesNav) ? "modes" :
+            ReferenceEquals(sender, GamingNav) ? "gaming" :
             ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
             ReferenceEquals(sender, CustomizerNav) ? "dock" :
+            ReferenceEquals(sender, SystemCareNav) ? "system-care" :
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
@@ -221,24 +241,30 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Рабочий стол", "Твоя персонализация Windows в одном месте."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
-            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
+            ("wallpaper", WallpaperPage, "Wallpaper Studio", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
-            ("modes", ModesPage, "Режимы", "Офлайн-предпросмотр профилей и правил."),
+            ("modes", ModesPage, "Режимы", "Локальные профили внешнего вида."),
+            ("gaming", GamingPage, "Gaming Boost", "Управление нагрузкой NEXORA во время игры."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
             ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
             ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
+            ("system-care", SystemCarePage, "System Care", "Хранилище NEXORA: анализ и безопасная очистка."),
             ("settings", SettingsPage, "Настройки", "Язык, плавность интерфейса и запуск приложения."),
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
+        if (routeId == "system-care") { SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
+        else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
+        PageTitle.FontSize = routeId == "wallpaper" ? 27 : 36;
+        PageSubtitle.Visibility = routeId == "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
         if (routeId == "overview") RefreshStudioFacts();
-        if (routeId == "diagnostics") ReadDiagnostics();
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
+        if (routeId == "gaming") SyncGameBoost();
         if (routeId == "rgb") RenderRgbPalette();
         if (routeId == "widgets") OpenWidgets();
         UpdateClockTimer();
@@ -251,10 +277,12 @@ public partial class MainWindow : Window
         if (routeId == "wallpaper")
         {
             ReloadWallpapers();
+            LoadGallery();
             RefreshWallpaperTargets();
         }
         else
         {
+            ++mediaVersion;
             ClearGif();
             ClearVideo();
         }
@@ -266,8 +294,13 @@ public partial class MainWindow : Window
 
     private void OpenStudioEffects(object sender, RoutedEventArgs e) => EffectsNav.IsChecked = true;
     private void OpenLooks(object sender, RoutedEventArgs e) => LooksNav.IsChecked = true;
-    private void RefreshDisplays(object sender, RoutedEventArgs e) => RefreshMonitors();
-    private void RefreshDiagnostics(object sender, RoutedEventArgs e) => ReadDiagnostics();
+    private void RefreshDisplays(object sender, RoutedEventArgs e)
+    {
+        RefreshMonitors();
+        (desktopWidgets as DesktopWidgetHost)?.RequestGeometryRefresh();
+        ScheduleRecovery();
+    }
+    private void RefreshDiagnostics(object sender, RoutedEventArgs e) => RefreshPerformanceCounters();
     private void OpenDataFolder(object sender, RoutedEventArgs e)
     {
         try
@@ -405,11 +438,18 @@ public partial class MainWindow : Window
         DisplayMap.Children.Clear();
         MonitorList.Children.Clear();
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
+        if (WallpaperPage.IsVisible && !safeMode) { RefreshGalleryScreens(); RefreshPlaylistDisplays(); }
         if (desktopWidgetsReady)
         {
             var displays = monitors.Select(screen => screen.DeviceName).ToArray();
             RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
             RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopDiskMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopCpuMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopRamMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopUptimeMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopSummaryMonitor, displays);
+            RefreshDesktopWidgetMonitor(DesktopNetworkMonitor, displays);
         }
         if (monitors.Length == 0)
         {
@@ -457,12 +497,6 @@ public partial class MainWindow : Window
         MonitorList.Children.OfType<Button>().FirstOrDefault(button => (string?)button.Tag == selected)?.Focus();
     }
 
-    private void ReadDiagnostics()
-    {
-        using var process = Process.GetCurrentProcess();
-        DiagnosticsValue.Text = $"Рабочий набор: {process.WorkingSet64 / (1024d * 1024):F1} МБ · CPU с запуска: {process.TotalProcessorTime.TotalSeconds:F2} с";
-    }
-
     private void CaptureWindow(string path)
     {
         UpdateLayout();
@@ -495,7 +529,27 @@ public partial class MainWindow : Window
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
         SmokeWallpaper(store.DirectoryPath);
         VerifyWallpaperGifQa();
-        _ = VerifiedWallpaperVideoFixture();
+        var fixture = VerifiedWallpaperVideoFixture();
+        if (StartDesktopVideo.IsEnabled || PrepareWindowsLayer.IsEnabled || ImportProjects.IsEnabled ||
+            GamingButton.IsEnabled || GameAuto.IsEnabled || GameChoose.IsEnabled || LauncherScan.IsEnabled || LauncherUse.IsEnabled || desktopAllowed)
+            throw new InvalidOperationException("Safe mode allowed desktop changes.");
+        var project = Directory.CreateDirectory(Path.Combine(store.DirectoryPath, "qa-project-" + Guid.NewGuid().ToString("N")));
+        File.WriteAllBytes(Path.Combine(project.FullName, "sample.mp4"), fixture.Bytes);
+        File.WriteAllText(Path.Combine(project.FullName, "project.json"),
+            """{"type":"video","title":"Тестовый клип","file":"sample.mp4"}""");
+        var qaLibrary = new WallpaperProjects(project.FullName);
+        ProjectReport.Text = qaLibrary.Import(project.FullName, default).Single();
+        ProjectVideos.ItemsSource = qaLibrary.List();
+        if (GalleryAdd.IsEnabled || MediaGrid.Items.Count != 0)
+            throw new InvalidOperationException("Safe mode exposed gallery writes or local media.");
+        if (ProjectVideos.Items.Count != 1) throw new InvalidOperationException("Test project missing.");
+        ProjectVideos.SelectedIndex = 0;
+        UpdateLayout();
+        PageScroll.ScrollToTop();
+        UpdateLayout();
+        CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-video.png"));
+        ProjectVideos.ItemsSource = null;
+        ProjectReport.Text = "";
         WidgetsNav.IsChecked = true;
         if (!widgetClockTimer.IsEnabled) throw new InvalidOperationException("Widget sampling did not start upon navigation.");
         if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
@@ -534,10 +588,19 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Workshop did not occupy the registered integration route.");
         VerifyWorkshopOfflineSmoke();
         RunDockControlSmoke();
+        VerifyWallpaperSessionsSmoke();
+        VerifyGalleryVirtualizationSmoke();
+        VerifyWallpaperQualitySmoke();
+        VerifyPlaylistEditorSmoke();
+        SystemCareNav.IsChecked = true;
+        if (!SystemCarePage.IsVisible || DiskScanStart.IsEnabled || DiskScanCancel.IsEnabled)
+            throw new InvalidOperationException("System Care analyzer exposed background operations in safe mode.");
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");
-        if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text))
+        if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text) ||
+            string.IsNullOrEmpty(DiagnosticsCpu.Text) || string.IsNullOrEmpty(DiagnosticsDisk.Text) ||
+            performanceTimer is not { IsEnabled: false })
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");

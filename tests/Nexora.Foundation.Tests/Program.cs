@@ -2,6 +2,247 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Desktop lock and sleep are independent holds; duplicate events do not restart work", _ =>
+    {
+        var holds = new DesktopActivityHolds();
+        Check(!holds.Held && !holds.SetSuspended(false), "unsolicited resume changed a clean session");
+        Check(holds.SetLocked(true) && !holds.SetLocked(true), "duplicate lock retriggered disposal");
+        Check(!holds.SetSuspended(true) && !holds.SetLocked(false) && holds.Held, "unlock overrode sleep");
+        Check(holds.SetSuspended(false) && !holds.Held, "final resume did not clear the hold");
+        Check(holds.SetSuspended(true) && !holds.SetLocked(true) && !holds.SetSuspended(false) &&
+            holds.Held && holds.SetLocked(false) && !holds.Held, "power resume overrode lock");
+    }),
+    ("Desktop geometry skips unchanged work-area reads while preserving an independent deadline", _ =>
+    {
+        DesktopWidgetGeometryStamp stamp = new(-900, 0, 900, 600, 96);
+        var cadence = new DesktopWidgetGeometryCadence();
+        Check(cadence.NeedsWorkArea(stamp, 1000), "initial work area was assumed");
+        cadence.Record(stamp, 1000);
+        Check(!cadence.NeedsWorkArea(stamp, 1001) && !cadence.NeedsWorkArea(stamp, 5999) &&
+            cadence.NeedsWorkArea(stamp, 6000), "work-area confirmation did not have a bounded deadline");
+        Check(cadence.NeedsWorkArea(stamp with { X = 0 }, 1001) &&
+            cadence.NeedsWorkArea(stamp with { Width = 899 }, 1001) &&
+            cadence.NeedsWorkArea(stamp with { Dpi = 144 }, 1001) &&
+            cadence.NeedsWorkArea(stamp, 999), "changed geometry or a backwards clock was cached");
+        cadence.Invalidate();
+        Check(cadence.NeedsWorkArea(stamp, 1001), "explicit display/visibility invalidation was ignored");
+    }),
+    ("Desktop widget recovery is bounded and needs a missing host with an explicitly applied layout", _ =>
+    {
+        int[] expected = [500, 1000, 2000, 4000, 8000, 15000];
+        for (int i = 0; i < expected.Length; i++)
+            Check(DesktopWidgetRecovery.NextDelay(i) == TimeSpan.FromMilliseconds(expected[i]), "unexpected retry backoff");
+        Check(DesktopWidgetRecovery.NextDelay(-1) is null && DesktopWidgetRecovery.NextDelay(6) is null &&
+            DesktopWidgetRecovery.NextDelay(int.MaxValue) is null, "retry budget did not stop");
+        Check(DesktopWidgetRecovery.MayRetry(true, false, true, false), "missing eligible host did not recover");
+        Check(!DesktopWidgetRecovery.MayRetry(false, false, true, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, true, true, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, false, false, false) &&
+            !DesktopWidgetRecovery.MayRetry(true, false, true, true), "quiet mode or a superseded request retried");
+    }),
+    ("Quiet desktop widgets follow minute boundaries while respecting geometry and live subscriptions", _ =>
+    {
+        var g = new DesktopWidgetGeometryCadence();
+        Check(g.Remaining(100) == 0, "assumed geometry known");
+        g.Record(new(0,0,1024,720,96), 100);
+        Check(g.Remaining(99) == 0 && g.Remaining(100) == 5000 && g.Remaining(4900) == 200 &&
+            g.Remaining(5200) == 0, "geometry deadline drifted");
+        int D(bool live, int? wall = null, long? up = null, int geometry = 5000) =>
+            DesktopWidgetTickPolicy.Delay(true, live, wall, up, geometry);
+        Check(D(false) == 5000 && D(true) == 1000 && D(false,58000) == 2000 &&
+            D(false,10000,119800) == 200 && D(false,59999) == 50 && D(true,geometry:90) == 90,
+            "quiet or metric boards ignored an applicable deadline");
+        Check(DesktopWidgetTickPolicy.Delay(false,true,59999,59999,0) == 5000,
+            "a hidden board scheduled live polling");
+        Check(D(false,-1,-1) == 5000 && D(true,geometry:-100) == 50, "invalid samples caused busy waiting");
+        g.Invalidate(); Check(g.Remaining(200) == 0, "display invalidation was cached");
+    }),
+    ("Desktop sampler shares one pending read and does not poll without demand", _ =>
+    {
+        using var continueRead = new ManualResetEventSlim(false);
+        long now = 0;
+        int reads = 0;
+        var samples = new WidgetSampleBroker<int>(() =>
+        {
+            if (!continueRead.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            return Interlocked.Increment(ref reads);
+        }, () => Interlocked.Read(ref now), 2000);
+        var first = samples.Read();
+        Interlocked.Exchange(ref now, 3000);
+        Check(ReferenceEquals(first, samples.Read()), "started another worker while the first was pending");
+        continueRead.Set();
+        Check(first.GetAwaiter().GetResult() == 1, "first read failed");
+        Interlocked.Exchange(ref now, 4999);
+        Check(ReferenceEquals(first, samples.Read()), "ignored elapsed time since completion");
+        Interlocked.Exchange(ref now, 5000);
+        Check(reads == 1 && samples.Read().GetAwaiter().GetResult() == 2, "fresh sample was not demand-driven");
+    }),
+    ("Studio and desktop CPU readings reuse one timestamped snapshot without resetting the displayed rate", _ =>
+    {
+        long tick = 1000;
+        int reads = 0;
+        SystemCpuCounters? next = new(0, 0, 0);
+        var shared = new WidgetResourceSnapshot<SystemCpuCounters?>(() => { reads++; return next; }, () => tick, 750);
+        var studio = new WidgetCpuObservation();
+        var desktop = new WidgetCpuObservation();
+        Check(studio.Observe(shared.Get()) is null && desktop.Observe(shared.Get()) is null && reads == 1,
+            "a second consumer queried the provider, or start displayed unmeasured zero");
+        tick += 750;
+        next = new(30, 50, 10);
+        Check(studio.Observe(shared.Get()) == 50 && desktop.Observe(shared.Get()) == 50 && reads == 2,
+            "paired observations did not share the interval");
+        tick += 10;
+        Check(studio.Observe(shared.Get()) == 50 && reads == 2, "cached sample reset a valid reading");
+        desktop.Reset();
+        Check(desktop.Observe(shared.Get()) is null, "hidden consumer inherited another consumer's rate");
+        tick += 8250;
+        next = null;
+        Check(studio.Observe(shared.Get()) is null && desktop.Observe(shared.Get()) is null && reads == 3,
+            "unavailable sample did not invalidate both consumers");
+    }),
+    ("Desktop rates require a matching Windows route in the same address family", _ =>
+    {
+        var path = new WidgetNetworkRoute(8, 11);
+        Check(path.MatchesIPv4(8) && path.MatchesIPv6(11) && !path.MatchesIPv4(11) &&
+            !path.MatchesIPv6(8) && !path.MatchesIPv6(null), "matched a wrong family or an adapter with no route");
+        var offline = new WidgetNetworkRoute(0, 0);
+        Check(offline.Unavailable && !offline.MatchesIPv4(0), "offline route treated as reachable");
+    }),
+    ("Concurrent gallery saves reject a stale snapshot and do not erase an independent edit", dir =>
+    {
+        var a = new StudioLibrary(dir);
+        var b = new StudioLibrary(dir);
+        a.SaveChoices(new() { ["wall"] = new(Collection:"До"), ["other"] = new() });
+        var before = a.ReadChoices();
+        var edit = b.ReadChoices();
+        edit["other"] = edit["other"] with { Favorite = true };
+        Check(b.TrySaveChoices(before, edit), "independent edit did not commit");
+        var rename = WallpaperCollections.Rename(before, "До", "После", out _)!;
+        Check(!a.TrySaveChoices(before, rename), "stale rename committed");
+        var fresh = a.ReadChoices();
+        Check(fresh["wall"].Collection == "До" && fresh["other"].Favorite, "stale rename overwrote an independent edit");
+        var updated = WallpaperCollections.Rename(fresh, "До", "После", out _)!;
+        using (File.Open(Path.Combine(dir, "gallery-v1.json.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Throws<IOException>(() => a.TrySaveChoices(fresh, updated));
+        Check(a.TrySaveChoices(fresh, updated), "guard did not release for a fresh rename");
+        var result = b.ReadChoices();
+        Check(result["wall"].Collection == "После" && result["other"].Favorite, "fresh rename lost an independent edit");
+    }),
+    ("Desktop network rate distinguishes verified zero, interface rollover and unmeasured samples", _ =>
+    {
+        var before = new WidgetNetworkSample("if1", 500L, 400L, 300L);
+        var after = before with { Received = 5500L, Sent = 2400L, Tick = 2300L };
+        Check(WidgetNetworkRate.FromSamples(before, after) == new WidgetNetworkRate(2500, 1000), "wrong rates or units");
+        Check(WidgetNetworkRate.FromSamples(before, before with { Tick = 1300L }) == new WidgetNetworkRate(0, 0), "verified idle is zero");
+        Check(WidgetNetworkRate.FromSamples(before, after with { InterfaceId = "if2" }) is null, "interface changed");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Sent = 399L }) is null, "counter reset");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Tick = 8010L }) is null, "suspended or stale sample");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Tick = 549L }) is null, "sample too short");
+        Check(WidgetNetworkRate.FromSamples(before, after with { Tick = -1 }) is null, "timestamp invalid");
+    }),
+    ("Playlist collection additions preserve the draft, skip hidden items and repeats, and report capacity", _ =>
+    {
+        StudioItem Item(string key, string title) => new(key, title, "PNG", 20);
+        StudioItem[] catalog = [Item("later", "Zulu"), Item("new", "Alpha"), Item("new", "Alpha"),
+            Item("before", "Alpha"), Item("hidden", "Aardvark"), Item("elsewhere", "Aardvark"),
+            Item("../bad\u0001", "Aardvark"), Item("missing", "Aardvark")];
+        Dictionary<string, StudioChoice> choices = new()
+        {
+            ["later"] = new(Collection:"Лес"), ["new"] = new(Collection:"лес"), ["before"] = new(Collection:"Лес"),
+            ["hidden"] = new(Collection:"Лес", Hidden:true), ["elsewhere"] = new(Collection:"Город"),
+            ["../bad\u0001"] = new(Collection:"Лес")
+        };
+        string[] fullish = [.. Enumerable.Range(1, WallpaperPlaylistStore.MaxEntries - 2).Select(i => i.ToString()), "before"];
+        var batch = WallpaperPlaylistDraft.AddCollection(catalog, choices, "ЛЕС", fullish);
+        Check(batch.Additions.SequenceEqual(["new"]) && batch.Remaining == 1 && fullish[^1] == "before",
+            "selection, ordering, cap result or original draft changed");
+        Check(WallpaperPlaylistDraft.AddCollection(catalog, choices, "Лес", ["before", "new", "later"])
+            is { Additions.Length: 0, Remaining: 0 }, "duplicate batch was not a no-op");
+        Check(WallpaperPlaylistDraft.AddCollection(catalog, choices, "", []) is { Additions.Length: 0 },
+            "an unselected collection was treated as all media");
+    }),
+    ("Wallpaper collection rename preserves hidden, unrelated and per-display choices", _ =>
+    {
+        Dictionary<string, StudioChoice> choices = new()
+        {
+            ["a.png"] = new(Favorite: true, Collection: "Лес"),
+            ["b.gif"] = new(Hidden: true, Collection: "лес"),
+            ["c.mp4"] = new(Collection: "Город"),
+            ["a.png@display"] = new(Fit: 1, Speed: 0.75),
+        };
+        var next = WallpaperCollections.Rename(choices, "Лес", "  Роща  ", out string renamed);
+        Check(next != null && renamed == "Роща" && next["a.png"] == (choices["a.png"] with { Collection = renamed }) &&
+            next["b.gif"] == (choices["b.gif"] with { Collection = renamed }) &&
+            next["c.mp4"] == choices["c.mp4"] && next["a.png@display"] == choices["a.png@display"], "rename changed other settings");
+        Check(choices["a.png"].Collection == "Лес", "rename mutated the source dictionary");
+        Check(WallpaperCollections.Rename(choices,"Лес","лЕс",out _)?.Count == choices.Count, "case-only rename rejected");
+        Check(WallpaperCollections.Rename(choices,"Лес","город",out _) == null, "existing label merged without consent");
+        Check(WallpaperCollections.Rename(choices,"Лес","../path",out _) == null, "unsafe label accepted");
+        Check(WallpaperCollections.Rename(choices,"Лес","",out _) == null, "rename cleared a label");
+    }),
+    ("Late video frames refresh periodically without replaying every missed frame", _ =>
+    {
+        long late = TimeSpan.FromMilliseconds(130).Ticks;
+        Check(VideoFrameAdmission.ShouldCommit(true,late,TimeSpan.Zero),"first frame");
+        Check(!VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(99)),"rate limit while late");
+        Check(VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(100)),"refresh under overload");
+        Check(VideoFrameAdmission.ShouldCommit(false,-1,TimeSpan.Zero),"normal cadence not capped");
+    }),
+    ("Performance Center normalizes own-process CPU by available logical processors", _ =>
+    {
+        var before = TimeSpan.FromSeconds(10);
+        Check(ProcessCpuRate.FromSamples(before, before + TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), 8) == 12.5,
+            "one busy logical processor must be one eighth of an eight-processor capacity");
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(2), 8) == 0,
+            "no CPU time accrued must report zero");
+        Check(ProcessCpuRate.FromSamples(before, before + TimeSpan.FromSeconds(2.01), TimeSpan.FromSeconds(2), 1) == 100,
+            "counter granularity must not report over capacity");
+    }),
+    ("Performance Center rejects stale, short, reset, and invalid CPU samples", _ =>
+    {
+        var before = TimeSpan.FromSeconds(10);
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromMilliseconds(249), 8) is null,
+            "insufficient sampling interval was accepted");
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(9), 8) is null,
+            "stale sampling interval was accepted");
+        Check(ProcessCpuRate.FromSamples(before, TimeSpan.Zero, TimeSpan.FromSeconds(2), 8) is null,
+            "reset counter was accepted");
+        Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(2), 0) is null,
+            "invalid processor count was accepted");
+    }),
+    ("Wallpaper sessions keep display B running when A stops and discard stale callbacks", _ =>
+    {
+        var active = new WallpaperSessions<object>();
+        object a = new(), b = new(), newA = new();
+        Check(active.TryAdd("DISPLAY1", a) && active.TryAdd("DISPLAY2", b), "two independent reservations failed");
+        Check(!active.TryAdd("DISPLAY1", newA) && !active.TryAdd("", newA), "invalid or occupied target accepted");
+        Check(active.Remove("DISPLAY1", a) && active.IsCurrent("DISPLAY2", b), "stopping A removed B");
+        Check(active.TryAdd("DISPLAY1", newA) && !active.Remove("DISPLAY1", a) && active.IsCurrent("DISPLAY1", newA),
+            "old callback removed a replacement");
+        var snapshot = active.Snapshot();
+        foreach (var (display, value) in snapshot) Check(active.Remove(display, value), "shutdown skipped a display");
+        Check(active.Snapshot().Length == 0, "shutdown left reservations");
+    }),
+    ("Wallpaper sessions limit concurrent decodes before allocating resources", _ =>
+    {
+        var active = new WallpaperSessions<object>();
+        for (int i = 0; i < WallpaperSessions<object>.Limit; i++) Check(active.TryAdd(i.ToString(), new object()), "premature cap");
+        Check(!active.HasCapacity && !active.TryAdd("overflow", new object()), "capacity can be exceeded");
+    }),
+    ("Wallpaper layer accepts only non-overlapping registered siblings", _ =>
+    {
+        System.Drawing.Rectangle left = new(-1920, 0, 1920, 1080), right = new(0, 0, 2560, 1440),
+            overlap = new(-5, 0, 200, 200), moved = new(1, 0, 2560, 1440);
+        HashSet<nint> known = [1, 2];
+        Check(WallpaperLayerOccupancy.Allows(0, right, known, [(1, left)]), "adjacent display was rejected");
+        Check(WallpaperLayerOccupancy.Allows(2, right, known, [(1, left), (2, right)]), "registered layers rejected");
+        Check(!WallpaperLayerOccupancy.Allows(2, right, known, [(1, left)]), "lost child accepted");
+        Check(!WallpaperLayerOccupancy.Allows(2, right, known, [(1, left), (2, moved)]), "stale geometry accepted");
+        Check(!WallpaperLayerOccupancy.Allows(0, right, known, [(1, overlap)]), "overlap accepted");
+        Check(!WallpaperLayerOccupancy.Allows(0, right, known, [(3, left)]), "foreign child accepted");
+        Check(!WallpaperLayerOccupancy.Allows(0, right, known, [(1, left), (1, left)]), "duplicate child accepted");
+        Check(WallpaperLayerOccupancy.Allows(2, right, known, [(2, right)]), "removed sibling invalidated another display");
+    }),
     ("Wallpaper preview navigation is limited to visible matches and wraps safely", _ =>
     {
         WallpaperEntry a = new("a.png", "Лес", 1), b = new("b.png", "Город", 1), c = new("c.png", "Снег", 1);
@@ -376,6 +617,428 @@ var tests = new (string Name, Action<string> Run)[]
         Check(GifPreviewProbe.Parse(MakeGif(120)).FrameMilliseconds.Length == 120, "Valid boundary was rejected.");
         Throws<InvalidDataException>(() => GifPreviewProbe.Parse(MakeGif(121)));
     }),
+    ("Quick clean checks identity, locks, digest and scope on synthetic data", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var cleanup = new PreviewCleanup(dir);
+        string MakeOld()
+        {
+            string file = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-9));
+            return file;
+        }
+        var good = MakeOld();
+        var changed = MakeOld();
+        var locked = MakeOld();
+        var replaced = MakeOld();
+        var personal = Path.Combine(Path.GetDirectoryName(good)!, "family.mp4");
+        File.Copy(good, personal);
+        var plan = cleanup.Plan(default);
+        Check(plan.Length == 4 && File.Exists(good), "dry run");
+        Throws<OperationCanceledException>(() => cleanup.Execute(plan, new CancellationToken(true)));
+        var timestamp = File.GetLastWriteTimeUtc(changed);
+        byte[] bytes = File.ReadAllBytes(changed);
+        bytes[38] ^= 1;
+        File.WriteAllBytes(changed,bytes);
+        File.SetLastWriteTimeUtc(changed,timestamp);
+        File.Move(replaced,replaced+".saved");
+        File.Copy(replaced+".saved",replaced);
+        using var guard = File.Open(locked,FileMode.Open,FileAccess.Read,FileShare.None);
+        var result = cleanup.Execute(plan,default);
+        Check(result.Removed == 1 && result.Skipped == 3 && !File.Exists(good) &&
+            File.Exists(personal) && File.Exists(changed) && File.Exists(locked) && File.Exists(replaced), "unexpected cleanup");
+    }),
+    ("Cleanup history reads only bounded aggregate events from the current and rotated logs", dir =>
+    {
+        var log = new LocalLog(dir);
+        string previous = Path.Combine(dir, "nexora.log.1");
+        File.WriteAllText(previous, $"{DateTimeOffset.UtcNow:O} preview_cache_clean_completed_2_1_100\n");
+        log.Write("preview_cache_clean_cancelled_1_3_77");
+        log.Write("preview_cache_clean_completed_513_0_80");
+        log.Write("unrelated_diagnostic_that_should_not_appear");
+        log.Write("preview_cache_clean_completed_0_0_900");
+        log.Write("preview_cache_clean_failed");
+        var history = log.ReadCleanupHistory();
+        Check(history.Length == 3 && history[0].Outcome == "failed" &&
+              history[1].Outcome == "cancelled" && history[1].Removed == 1 && history[1].LogicalBytes == 77 &&
+              history[2].Removed == 2 && history[2].Skipped == 1, "history included private/invalid rows or lost rotation");
+        for (int i = 0; i < 22; i++) log.Write("preview_cache_clean_completed_1_0_1");
+        Check(log.ReadCleanupHistory().Length == 20, "history exceeded bound");
+    }),
+    ("Disk analyzer reports logical sizes without reading contents or crossing file links", dir =>
+    {
+        string selected = Directory.CreateDirectory(Path.Combine(dir, "scan")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(selected, "Videos")).FullName;
+        string other = Directory.CreateDirectory(Path.Combine(dir, "outside")).FullName;
+        string a = Path.Combine(folder, "a.bin"), b = Path.Combine(selected, "b.bin");
+        File.WriteAllBytes(a, new byte[381]);
+        File.WriteAllBytes(b, new byte[24]);
+        File.WriteAllBytes(Path.Combine(other, "untouched.bin"), new byte[1200]);
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(Path.Combine(selected, "shortcut"), other);
+            File.CreateSymbolicLink(Path.Combine(selected, "linked.bin"), Path.Combine(other, "untouched.bin"));
+        }
+        var result = DiskUsageScan.Scan(selected, default);
+        Check(result.Files == 2 && result.Folders == 1 && result.Bytes == 405 && !result.Limited,
+            "scan sizes or scope wrong");
+        Check(result.LargestFolders[0] == new DiskUsageEntry("Videos", 381) &&
+              result.LargestFiles[0] == new DiskUsageEntry(Path.Combine("Videos", "a.bin"), 381),
+            "largest results are not ranked or expose an absolute path");
+        Check(OperatingSystem.IsWindows() || result.Skipped == 2, "link exclusion not counted");
+        Check(DiskUsageScan.Scan(selected, default, entryLimit: 1).Limited, "entry bound was not reported");
+        string one = Directory.CreateDirectory(Path.Combine(dir, "one-entry")).FullName;
+        File.WriteAllBytes(Path.Combine(one, "single.bin"), new byte[1]);
+        Check(!DiskUsageScan.Scan(one, default, entryLimit: 1).Limited, "exact entry limit was reported as partial");
+        Throws<OperationCanceledException>(() => DiskUsageScan.Scan(selected, new CancellationToken(true)));
+        Check(File.ReadAllBytes(a).Length == 381 && File.ReadAllBytes(b).Length == 24 &&
+              File.ReadAllBytes(Path.Combine(other, "untouched.bin")).Length == 1200, "analysis changed a file");
+    }),
+    ("Prepared cleanup skips new copies and cannot be applied twice", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string Add()
+        {
+            var path = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-9));
+            return path;
+        }
+        var original = Add();
+        var cleanup = new PreviewCleanup(dir);
+        var plan = cleanup.Prepare(default);
+        Check(plan.Count == 1 && plan.Scanned == 1 && plan.LogicalBytes == new FileInfo(original).Length &&
+              File.Exists(original), "plan changed data or showed wrong totals");
+        var late = Add();
+        var result = plan.Apply(default);
+        Check(result.Removed == 1 && !result.Cancelled && File.Exists(late) && !File.Exists(original),
+            "apply swept newly appeared files or missed the approved file");
+        Throws<InvalidOperationException>(() => plan.Apply(default));
+        var cancel = cleanup.Prepare(default).Apply(new CancellationToken(true));
+        Check(cancel.Cancelled && cancel.Removed == 0 && File.Exists(late), "cancelled cleanup changed a file");
+    }),
+    ("Collections survive restart and filter without touching video or monitor settings", dir =>
+    {
+        var index = new StudioLibrary(dir);
+        var items = new[] {new StudioItem("a","Fire","MP4",20), new StudioItem("b","Forest","PNG",12),
+            new StudioItem("c","Old","PNG",15)};
+        index.SaveChoices(new() { ["a"] = new(Favorite:true,Collection:"Ночь"), ["b"] = new(Collection:"ночь"),
+            ["c"] = new(Hidden:true,Collection:"Hidden"), ["a|monitor"] = new(Fit:2, Speed:1.5) });
+        var saved = new StudioLibrary(dir).ReadChoices();
+        Check(WallpaperCollections.Names(items,saved).SequenceEqual(["Ночь"]), "hidden/duplicate labels");
+        Check(WallpaperCollections.Includes(items[0],saved["a"],"ночь","НоЧ") &&
+            !WallpaperCollections.Includes(items[0],saved["a"],"День","Fire"), "collection/search interaction");
+        saved["a"] = saved["a"] with { Collection = "" };
+        index.SaveChoices(saved);
+        Check(index.ReadChoices()["a"].Favorite && index.ReadChoices()["a|monitor"].Speed == 1.5, "unrelated preferences lost");
+    }),
+    ("Invalid collection edit leaves prior library untouched", dir =>
+    {
+        var index = new StudioLibrary(dir);
+        index.SaveChoices(new() { ["wall"] = new(Collection:"До") });
+        foreach (var bad in new [] { "../unsafe", new string('x',33), "a\u202eb", "a\nb", "  space " })
+            Throws<InvalidDataException>(() => index.SaveChoices(new() { ["wall"] = new(Collection:bad) }));
+        Check(index.ReadChoices()["wall"].Collection=="До","failed edit mutated preferences");
+    }),
+    ("Desktop layout map clamps, snaps and rejects unmeasured geometry", _ =>
+    {
+        Check(WidgetMapGeometry.Percent(-10,300,100,true)==0 && WidgetMapGeometry.Percent(305,300,100,true)==100,
+            "unbounded drag");
+        Check(WidgetMapGeometry.Percent(113,300,100,true)==55 && WidgetMapGeometry.Percent(113,300,100,false)==57,
+            "edge or snap wrong");
+        Check(WidgetMapGeometry.Percent(0,100,100,false)==null && WidgetMapGeometry.Percent(double.NaN,300,100,true)==null,
+            "invalid geometry accepted");
+    }),
+    ("Video project accepts bounded local media subfolders, rejects private/system or escaping paths",dir =>
+    {
+        string source = Directory.CreateDirectory(Path.Combine(dir,"project")).FullName;
+        string clips = Directory.CreateDirectory(Path.Combine(source,"media","клипы")).FullName;
+        File.WriteAllBytes(Path.Combine(clips,"day.mp4"),MakeMp4Structure());
+        var library = new WallpaperProjects(dir);
+        string Import(string f) {
+            File.WriteAllText(Path.Combine(source,"project.json"),System.Text.Json.JsonSerializer.Serialize(new {type="video",file=f}));
+            return library.Import(source, default).Single();
+        }
+        foreach (var bad in new[] {"media/../file.mp4","/clip.mp4","media//day.mp4","NUL/clip.mp4",
+            "CONIN$/clip.mp4","LPT¹/clip.mp4","data./file.mp4","a/b/c/d/e.mp4","file:stream.mp4"})
+            Check(Import(bad).Contains("заблокирован"),"unsafe path was accepted");
+        Check(Import("media/клипы/day.mp4").Contains("добавлено") && library.List().Length==1,"nested project not imported");
+        Check(Import(@"media\клипы\day.mp4").Contains("дубликат"),"Windows path separator mismatch");
+    }),
+    ("Unified library preserves GIF copies and rejects replacement", dir =>
+    {
+        var catalog = new StudioLibrary(dir);
+        string path = Path.Combine(dir, "cloud.gif");
+        File.WriteAllBytes(path, MakeGif(2));
+        Throws<InvalidDataException>(() => catalog.AddGif(path, _ => throw new InvalidDataException()));
+        Check(catalog.List([], []).Length == 0, "rejected GIF published");
+        Check(catalog.AddGif(path) && !catalog.AddGif(path), "GIF duplicate");
+        var entry = catalog.List([], []).Single();
+        Check(entry.Matches("CLOUD") && entry.Matches("gif") && entry.Animation != path, "GIF catalog entry");
+        Check(StudioLibrary.ReadAnimation(entry.Animation!).FrameMilliseconds.Length == 2, "GIF read");
+        File.WriteAllBytes(entry.Animation!, MakeGif(3));
+        Throws<InvalidDataException>(() => StudioLibrary.ReadAnimation(entry.Animation!));
+        Check(File.ReadAllBytes(path).SequenceEqual(MakeGif(2)), "source modified");
+    }),
+    ("Studio choices persist separately per screen and reject invalid settings", dir =>
+    {
+        var catalog = new StudioLibrary(dir);
+        catalog.SaveChoices(new() { ["id"] = new(Favorite:true), ["id|display"] = new(Fit:2, Speed:1.75) });
+        var data = new StudioLibrary(dir).ReadChoices();
+        Check(data["id"].Favorite && data["id|display"].Fit == 2 && data["id|display"].Speed == 1.75, "choices");
+        File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"x":{"Speed":7}}""");
+        Throws<InvalidDataException>(() => catalog.ReadChoices());
+    }),
+    ("Launcher manifest hints stay advisory, bounded and reject traversal", dir =>
+    {
+        string steam = Directory.CreateDirectory(Path.Combine(dir, "steamapps")).FullName;
+        string epic = Directory.CreateDirectory(Path.Combine(dir, "epic")).FullName;
+        string gog = Directory.CreateDirectory(Path.Combine(dir, "gog")).FullName;
+        File.WriteAllText(Path.Combine(steam, "appmanifest_100.acf"), """
+            "AppState"
+            {
+                "name" "Steam example"
+                "installdir" "SteamExample"
+            }
+            """);
+        File.WriteAllText(Path.Combine(steam, "appmanifest_200.acf"), """
+            "AppState"
+            {
+                "name" "Do not follow"
+                "installdir" "..\Other"
+            }
+            """);
+        var steamHint = LauncherGameHints.Scan(steam, GameLauncher.Steam).Single();
+        Check(steamHint.Name == "Steam example" && steamHint.Folder == Path.Combine(steam, "common", "SteamExample") &&
+              steamHint.Executable == null, "an ambiguous Steam executable was guessed");
+        File.WriteAllText(Path.Combine(epic, "game.item"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            DisplayName = "Epic example", InstallLocation = Path.Combine(dir, "installed"), LaunchExecutable = @"bin\game.exe"
+        }));
+        File.WriteAllText(Path.Combine(epic, "corrupt.item"), "{invalid");
+        var epicHint = LauncherGameHints.Scan(epic, GameLauncher.Epic).Single();
+        Check(epicHint.Executable == Path.Combine(dir, "installed", "bin", "game.exe"), "Epic relative manifest path mismatch");
+        File.WriteAllText(Path.Combine(gog, "goggame-1.info"), """
+            {"name":"GOG example","playTasks":[{"type":"File","isPrimary":true,"path":"game.exe"}]}
+            """);
+        File.WriteAllText(Path.Combine(gog, "goggame-2.info"), """
+            {"name":"Unsafe","playTasks":[{"type":"File","isPrimary":true,"path":"../other.exe"}]}
+            """);
+        var gogHints = LauncherGameHints.Scan(gog, GameLauncher.Gog);
+        Check(gogHints.Single(x => x.Name == "GOG example").Executable == Path.Combine(gog, "game.exe") &&
+              gogHints.Single(x => x.Name == "Unsafe").Executable == null, "GOG hint escaped its manifest directory");
+    }),
+    ("Gaming library keeps separate opt-in flags and bounded private history", dir =>
+    {
+        var store = new GameLibraryStore(dir);
+        Check(store.Load() == null, "an absent library blocked migration");
+        var first = new GameProfile("First", @"D:\Games\One\same.exe", true);
+        var second = new GameProfile("Second", @"D:\Games\Two\same.exe");
+        var data = new GameLibraryData([], []).Put(first).Put(second);
+        data = data.Put(first with { Name = "Renamed", Executable = first.Executable.ToUpperInvariant() });
+        Check(data.Games.Length == 2 && data.Games[0].Auto && !data.Games[1].Auto &&
+              data.Games[1].Executable == second.Executable, "individual path settings were confused");
+        var date = DateTimeOffset.UtcNow;
+        for (int i = 0; i < 50; i++) data = data.Record(new("Renamed", date, i));
+        store.Save(data);
+        var read = store.Load()!;
+        Check(read.History.Length == GameLibraryData.HistoryLimit && read.History[0].Seconds == 49 &&
+              read.Remove(second.Executable).Games.Single().Name == "Renamed", "history, deletion or label mismatch");
+        Throws<InvalidDataException>(() => store.Save(read with { Games = [first, first] }));
+        Check(store.Load()!.Games.Length == 2, "invalid save overwrote game library");
+    }),
+    ("Multiple opted-in games preserve automatic boost during overlap and uncertain identity", _ =>
+    {
+        var automation = new GameBoostAutomation();
+        Check(automation.Observe(GameLibraryData.MergePresence([GamePresence.Running, GamePresence.NotRunning]), false) == GameBoostAction.Enter &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Running]), true) == GameBoostAction.Nothing &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Unknown]), true) == GameBoostAction.Nothing &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Nothing &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Exit,
+              "boost stopped while an approved game was running or state was uncertain");
+    }),
+    ("Wallpaper playlists persist independently per monitor and reject stale identities", dir =>
+    {
+        var store = new WallpaperPlaylistStore(dir);
+        var data = store.Load();
+        Check(data.Lists.Length == 0 && data.Displays.Count == 0, "missing profile not empty");
+        string longKey = new('x', 130);
+        var first = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Первый", 10, true, ["b", "a", longKey]);
+        var second = new WallpaperPlaylist(Guid.NewGuid().ToString("N"), "Второй", 86400, false, ["c"]);
+        var example = new WallpaperPlaylistData([first, second], new()
+        {
+            ["display-one"] = new(first.Id, "b"),
+            ["display-two"] = new(second.Id, "c")
+        });
+        store.Save(example);
+        var restored = store.Load();
+        Check(restored.Displays["display-one"].LastKey == "b" && restored.Displays["display-two"].PlaylistId == second.Id &&
+              restored.Lists[0].Shuffle && restored.Lists[0].Seconds == 10 && restored.Lists[0].Keys.SequenceEqual(["b", "a", longKey]),
+            "scope, cursor or order lost");
+        var path = Path.Combine(dir, "wallpaper-playlists-v1.json");
+        var before = File.ReadAllBytes(path);
+        Throws<InvalidDataException>(() => store.Save(example with { Lists = [first with { Keys = ["a", "a"] }, second] }));
+        Throws<InvalidDataException>(() => store.Save(example with { Lists = [first] }));
+        Throws<InvalidDataException>(() => store.Save(example with { Lists = [first with { Seconds = 1 }, second] }));
+        Check(File.ReadAllBytes(path).SequenceEqual(before), "invalid change overwrote last saved lists");
+    }),
+    ("Wallpaper playlists skip rejected entries, resume cursor and shuffle without immediate repetition", _ =>
+    {
+        var rejected = new HashSet<string> { "b" };
+        var order = new WallpaperPlaylistOrder(["a", "b", "c"], false);
+        Check(order.Next("a", rejected, false).SequenceEqual(["c"]) &&
+              order.Next("c", rejected, true).SequenceEqual(["c", "a"]) &&
+              !order.Next("a", new HashSet<string> { "b", "c" }, false).Any(), "ordered traversal ignored skips or cursor");
+        var shuffled = new WallpaperPlaylistOrder(["a", "b", "c", "d"], true, new Random(11));
+        string initial = "a", last = initial;
+        var bag = new HashSet<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            string key = shuffled.Next(last, new HashSet<string>(), false).First();
+            Check(key != last && bag.Add(key), "item repeated before consuming its round");
+            last = key;
+        }
+        Check(!bag.Contains(initial) && shuffled.Next(last, new HashSet<string>(), false).First() != last, "shuffle repeated the current item");
+    }),
+    ("Wallpaper playlist intervals pause without catch-up after lock or fullscreen", _ =>
+    {
+        var clock = new WallpaperPlaylistClock(10);
+        clock.Reset(1000, false);
+        Check(!clock.Advance(4000, false) && !clock.Advance(5000, true), "interval elapsed too soon");
+        Check(!clock.Advance(50_000, true) && !clock.Advance(60_000, false), "suspended time advanced playlist");
+        Check(!clock.Advance(66_999, false) && clock.Advance(67_000, false) && !clock.Advance(80_000, false),
+            "clock did not retain remaining time or fired twice");
+    }),
+    ("Wallpaper profiles enforce geometry and peak source cadence without reducing Ultra compatibility", _ =>
+    {
+        var eco = WallpaperPlaybackLimits.For(WallpaperQuality.Eco);
+        var balanced = WallpaperPlaybackLimits.For(WallpaperQuality.Balanced);
+        var quality = WallpaperPlaybackLimits.For(WallpaperQuality.Quality);
+        var ultra = WallpaperPlaybackLimits.For(WallpaperQuality.Ultra);
+        var custom = WallpaperPlaybackLimits.For(WallpaperQuality.Custom, 1080, 24);
+        Check(eco.AllowsVideo(new(720, 1280, 1, 30, 30)) && eco.GifFps == 15 &&
+              !eco.AllowsVideo(new(1280, 720, 1, 29, 60)) && !eco.AllowsGeometry(1920, 1080),
+            "Eco accepted a fast cadence or oversized source and rejected valid portrait");
+        Check(balanced.AllowsVideo(new(1920, 1080, 1, 29.97, 30)) && !balanced.AllowsGeometry(2560, 1440),
+            "Balanced cap did not hold");
+        Check(quality.AllowsVideo(new(2560, 1440, 1, 59.94, 60)) && quality.GifFps == 30 &&
+              !quality.AllowsGeometry(3840, 2160), "Quality cap did not hold");
+        Check(ultra.AllowsGeometry(3840, 2160) && ultra.AllowsGeometry(2880, 2880) &&
+              !ultra.AllowsGeometry(3840, 2161), "Ultra changed the established pixel budget");
+        Check(custom.AllowsVideo(new(1080, 1920, 1, 20, 24)) && custom.GifFps == 24 &&
+              !custom.AllowsVideo(new(1920, 1080, 1, 30, 30)) && !custom.AllowsVideo(new(1920, 1080, 1, 1, double.NaN)),
+            "Custom rate did not hold");
+        Throws<ArgumentOutOfRangeException>(() => WallpaperPlaybackLimits.For(WallpaperQuality.Custom, 1600, 120));
+        using var sample = new MemoryStream(MakeMp4Structure());
+        var metadata = Mp4PreviewProbe.Inspect(sample);
+        Check(metadata.PeakFps == 30 && metadata.AverageFps == 30 && sample.Position == 0,
+            "streaming probe failed to report source cadence");
+        using var variable = new MemoryStream(MakeMp4Structure(mixedCadence: true));
+        var mixed = Mp4PreviewProbe.Inspect(variable);
+        Check(mixed.AverageFps == 30 && mixed.PeakFps == 60 &&
+              !balanced.AllowsVideo(mixed) && ultra.AllowsVideo(mixed),
+            "average rate hid faster samples from the profile");
+    }),
+    ("Wallpaper profiles preserve old preferences and are scoped by wallpaper and monitor", dir =>
+    {
+        var library = new StudioLibrary(dir);
+        File.WriteAllText(Path.Combine(dir, "gallery-v1.json"), """{"wall|one":{"Fit":2,"Speed":1.5}}""");
+        var choices = library.ReadChoices();
+        Check(choices["wall|one"] == new StudioChoice(Fit:2, Speed:1.5), "legacy preferences changed");
+        choices["wall|one"] = choices["wall|one"] with { Quality = WallpaperQuality.Eco };
+        choices["wall|two"] = new(Quality: WallpaperQuality.Custom, CustomSize: 1440, CustomRate: 24);
+        library.SaveChoices(choices);
+        var read = library.ReadChoices();
+        Check(read["wall|one"].Quality == WallpaperQuality.Eco && read["wall|one"].Speed == 1.5 &&
+              read["wall|two"] == choices["wall|two"], "settings were overwritten across monitors");
+        Throws<InvalidDataException>(() => library.SaveChoices(new() { ["invalid"] = new(CustomRate: 120) }));
+        Check(library.ReadChoices()["wall|two"] == choices["wall|two"], "invalid save overwrote stored preferences");
+    }),
+    ("Wallpaper lock, fullscreen and Gaming Boost never override manual pause", _ =>
+    {
+        for (int mask = 0; mask < 16; mask++)
+            Check(WallpaperPlaybackLimits.ShouldPause((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0) ==
+                  (mask != 0), "pause reasons did not compose");
+    }),
+    ("Streaming UHD bounds reject excessive resolution and input size", dir =>
+    {
+        var data = MakeMp4Structure();
+        int offset = data.AsSpan().IndexOf("avc1"u8) + 28;
+        void Geometry(ushort width, ushort height)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(offset), width);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(offset+2), height);
+        }
+        foreach (var width in new ushort[]{2560,3840})
+        {
+            Geometry(width,(ushort)(width*9/16));
+            using var input = new MemoryStream(data);
+            Check(Mp4PreviewProbe.Inspect(input).Width == width && input.Position == 0, "resolution");
+        }
+        Geometry(3840,2161);
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(data));
+        using var huge = File.Create(Path.Combine(dir,"too-large.mp4"));
+        huge.SetLength(Mp4PreviewProbe.MaxBytes+1L);
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Inspect(huge));
+    }),
+    ("MP4 extended duration boundary and standalone import", dir =>
+    {
+        var media = MakeMp4Structure(seconds: 180);
+        Check(Mp4PreviewProbe.Parse(media).Seconds == 180, "180 seconds rejected");
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(seconds:181)));
+        var path = Path.Combine(dir, "standalone.mp4");
+        File.WriteAllBytes(path,media);
+        var library = new WallpaperProjects(dir);
+        library.ImportVideo(path, default);
+        Check(library.List().Single().Info.Title == "standalone", "missing video");
+    }),
+    ("Local project import persists metadata, deduplicates content and preserves sources", dir =>
+    {
+        string source = Directory.CreateDirectory(Path.Combine(dir, "431960", "123")).FullName;
+        var library = new WallpaperProjects(dir);
+        string video = Path.Combine(source, "clip.mp4");
+        var data = MakeMp4Structure();
+        File.WriteAllBytes(video, data);
+        File.WriteAllText(Path.Combine(source, "project.json"),
+            """{"type":"Video","file":"clip.mp4","title":"Forest","author":"A","description":"D"}""");
+        library.Import(Path.Combine(dir, "431960"), default);
+        Check(library.Import(source, default).Single().Contains("дубликат"), "duplicate accepted");
+        var item = new WallpaperProjects(dir).List().Single();
+        Check(item.Info == new ProjectInfo("Forest", "A", "D") && item.Path != video &&
+            File.ReadAllBytes(item.Path).SequenceEqual(data) && File.ReadAllBytes(video).SequenceEqual(data), "copy mismatch");
+    }),
+    ("Unsupported content, traversal, missing and duplicate keys never create media", dir =>
+    {
+        string source = Directory.CreateDirectory(Path.Combine(dir, "project")).FullName;
+        File.WriteAllBytes(Path.Combine(dir, "outside.mp4"), MakeMp4Structure());
+        var library = new WallpaperProjects(dir);
+        foreach (var json in new[] {
+            """{"type":"video","file":"../outside.mp4"}""", """{"type":"web","file":"index.html"}""",
+            """{"type":"scene","file":"scene.pkg"}""", """{"type":"video","file":"clip.exe"}""",
+            """{"type":"video"}""", """{"type":"video","type":"web"}""", "{" })
+        {
+            File.WriteAllText(Path.Combine(source, "project.json"), json);
+            Check(library.Import(source, default).Length == 1 && library.List().Length == 0, "unsafe import");
+        }
+        Throws<OperationCanceledException>(() => library.Import(source, new CancellationToken(true)));
+    }),
+    ("System Care dry run excludes locked, recent and unknown files and preserves bytes", dir =>
+    {
+        string root = Directory.CreateDirectory(Path.Combine(dir, "mp4-preview-cache")).FullName;
+        string Add(bool old)
+        {
+            string path = Path.Combine(root, $"preview-{Guid.NewGuid():N}.mp4");
+            File.WriteAllBytes(path, new byte[123]);
+            if (old) File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-10));
+            return path;
+        }
+        string eligible = Add(true);
+        Add(false);
+        File.WriteAllText(Path.Combine(root, "personal.txt"), "keep");
+        using var locked = File.Open(Add(true), FileMode.Open, FileAccess.Read, FileShare.None);
+        Check(SystemCare.AnalyzePreviewCache(dir, default) == new CacheEstimate(1, 123, 3, false), "dry run mismatch");
+        Check(File.ReadAllBytes(eligible).Length == 123 && Directory.GetFiles(root).Length == 4, "dry run mutated data");
+        Throws<OperationCanceledException>(() => SystemCare.AnalyzePreviewCache(dir, new CancellationToken(true)));
+    }),
     ("MP4 preflight recognizes bounded local AVC structure and makes a separate preview copy", dir =>
     {
         string source = Path.Combine(dir, "test.mp4");
@@ -393,7 +1056,7 @@ var tests = new (string Name, Action<string> Run)[]
     {
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(external: true)));
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(wrongOffset: true)));
-        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 500)));
+        Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure(delta: 499)));
         Throws<InvalidDataException>(() => Mp4PreviewProbe.Parse(MakeMp4Structure()[..^1]));
     }),
     ("Playback window handles midnight, exact boundaries and invalid times", unusedDirectory =>
@@ -490,6 +1153,82 @@ var tests = new (string Name, Action<string> Run)[]
         var store = new WallpaperAssignmentStore(dir);
         Throws<InvalidDataException>(() => store.Set("display-A", null));
         Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
+    }),
+    ("Game Boost enters only on a verified running game and exits on two misses", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        Check(boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, false) == GameBoostAction.Nothing,
+            "Unverified activity started gaming mode.");
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
+            boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing, "Activation was not one-shot.");
+        Check(boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Exit,
+            "Uncertain identity was mistaken for a confirmed exit.");
+    }),
+    ("Game Boost does not undo a manual session or early user stop", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        boost.OnManualToggle(false);
+        Check(boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing,
+            "An automatic observer took over a user-started session.");
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Verified game was ignored.");
+        boost.OnManualToggle(true);
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing, "Automatic mode fought a manual stop.");
+        boost.Observe(GamePresence.NotRunning, false);
+        boost.Observe(GamePresence.NotRunning, false);
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Next game launch was not detected.");
+    }),
+    ("Disarming Game Boost stops only an auto-started session", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        Check(boost.Disarm(true) == GameBoostAction.Nothing, "Disarm stopped a manual session.");
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
+            boost.Disarm(true) == GameBoostAction.Exit && boost.Disarm(true) == GameBoostAction.Nothing,
+            "Disarm did not release its own session exactly once.");
+    }),
+    ("Live wallpaper refresh accepts only an unchanged local static backdrop", dir =>
+    {
+        string path = Path.Combine(dir, "current.png");
+        File.WriteAllBytes(path, MakePng(red: 51));
+        var state = new DesktopWallpaperState("display-A", path, true);
+        var backdrop = StaticBackdropRefresh.Capture(state, 4, 1)!;
+        Check(backdrop is not null && backdrop.Matches(state, 4, 1) &&
+            backdrop.DisplayId == state.DisplayId && backdrop.Path == path, "Valid static wallpaper was not accepted.");
+        Check(StaticBackdropRefresh.Capture(state, 5, 1) is null && StaticBackdropRefresh.Capture(state, 4, 0) is null &&
+            StaticBackdropRefresh.Capture(state, 4, 3) is null && StaticBackdropRefresh.Capture(state, 4, 5) is null &&
+            StaticBackdropRefresh.Capture(state with { IsRestorable = false }, 4, 1) is null,
+            "Span, hidden, slideshow, disabled or unsupported background was eligible.");
+    }),
+    ("Live wallpaper refresh does not overwrite new assignments or modes", dir =>
+    {
+        string path = Path.Combine(dir, "before.png"), other = Path.Combine(dir, "after.png");
+        File.WriteAllBytes(path, MakePng(red: 51));
+        File.WriteAllBytes(other, MakePng(red: 82));
+        var state = new DesktopWallpaperState("display-A", path, true);
+        var backdrop = StaticBackdropRefresh.Capture(state, 4, 1)!;
+        Check(!backdrop.Matches(state with { Path = other }, 4, 1) &&
+            !backdrop.Matches(state with { DisplayId = "display-B" }, 4, 1) &&
+            !backdrop.Matches(state, 2, 1) && !backdrop.Matches(state, 4, 3) &&
+            !backdrop.Matches(null, 4, 1), "An external reassignment, display or mode change was accepted.");
+    }),
+    ("Live wallpaper refresh declines missing and replaced originals", dir =>
+    {
+        string path = Path.Combine(dir, "current.png");
+        var state = new DesktopWallpaperState("display-A", path, true);
+        Check(StaticBackdropRefresh.Capture(state, 4, 1) is null, "A missing pre-test wallpaper was accepted.");
+        File.WriteAllBytes(path, MakePng(red: 51));
+        var backdrop = StaticBackdropRefresh.Capture(state, 4, 1)!;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+        Check(!backdrop.Matches(state, 4, 1), "An in-place edited wallpaper was accepted.");
+        File.Delete(path);
+        Check(!backdrop.Matches(state, 4, 1), "A removed original was accepted.");
     }),
     ("Multi-screen wallpaper saves every changed baseline before the first write", dir =>
     {
@@ -1452,10 +2191,10 @@ static byte[] MakeGif(int frames)
 }
 
 // Structural fixture, deliberately not a decodable H.264 video.
-static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false)
+static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wrongOffset = false, uint seconds = 1, bool mixedCadence = false)
 {
     byte[] ftyp = Box("ftyp", "isom"u8.ToArray(), Word(0), "isom"u8.ToArray());
-    byte[] mdat = Box("mdat", new byte[60]);
+    byte[] mdat = Box("mdat", new byte[60 * seconds]);
     uint offset = wrongOffset ? 3u : (uint)ftyp.Length + 8;
     var description = new byte[78];
     description[7] = 1;
@@ -1463,14 +2202,16 @@ static byte[] MakeMp4Structure(uint delta = 1000, bool external = false, bool wr
     System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(description.AsSpan(26), 360);
     byte[] video = Box("avc1", description, Box("avcC", [1, 100, 0, 31, 255, 225, 0]));
     byte[] reference = external ? Box("url ", Word(0), "https://invalid.example/"u8.ToArray()) : Box("url ", Word(1));
-    byte[] timing = Box("stts", Word(0), Word(1), Word(30), Word(delta));
+    byte[] timing = mixedCadence
+        ? Box("stts", Word(0), Word(2), Word(15 * seconds), Word(500), Word(15 * seconds), Word(1500))
+        : Box("stts", Word(0), Word(1), Word(30 * seconds), Word(delta));
     byte[] samples = Box("stbl", Box("stsd", Word(0), Word(1), video), timing,
-        Box("stsz", Word(0), Word(2), Word(30)), Box("stco", Word(0), Word(1), Word(offset)),
-        Box("stsc", Word(0), Word(1), Word(1), Word(30), Word(1)));
+        Box("stsz", Word(0), Word(2), Word(30 * seconds)), Box("stco", Word(0), Word(1), Word(offset)),
+        Box("stsc", Word(0), Word(1), Word(1), Word(30 * seconds), Word(1)));
     byte[] minf = Box("minf", Box("dinf", Box("dref", Word(0), Word(1), reference)), samples);
-    byte[] mdia = Box("mdia", Box("mdhd", new byte[12], Word(30000), Word(30000)),
+    byte[] mdia = Box("mdia", Box("mdhd", new byte[12], Word(30000), Word(30000 * seconds)),
         Box("hdlr", new byte[8], "vide"u8.ToArray()), minf);
-    byte[] moov = Box("moov", Box("mvhd", new byte[12], Word(30000), Word(30000)), Box("trak", mdia));
+    byte[] moov = Box("moov", Box("mvhd", new byte[12], Word(30000), Word(30000 * seconds)), Box("trak", mdia));
     return [.. ftyp, .. mdat, .. moov];
 
     static byte[] Box(string type, params byte[][] pieces) => [

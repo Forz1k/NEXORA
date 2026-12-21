@@ -1,5 +1,18 @@
 # Changelog
 
+- V4 QA: Refresh the video bitmap periodically under decode overload and measure presentation without replacing the decoder.
+
+## Unreleased — Wallpaper Studio
+
+- Verify GIF decoder compatibility before publishing a copy. Accept complete opaque frames via WIC when GDI+ exposes only the first frame.
+- Unified gallery for local PNG, decoded JPEG copies, GIF and silent H.264. Filtering, favorites, inspector, drag and drop, per-display settings and reversible hiding.
+- Bounded streaming MP4 inspection and copy, up to 180 seconds. Opt-in single-display PNG, GIF or video layer on eligible Windows 10 desktops.
+- Add a system disk desktop card, Gaming Boost session timing and a restricted cleaner for verified preview copies.
+
+## Unreleased — product evolution
+- Import local silent MP4 projects and try primary-screen playback on an available Windows 10 desktop layer.
+- Retry active widget layouts after host changes. Add manual gaming controls and read-only MP4 cache analysis.
+
 ## Unreleased — Desktop widgets
 
 - Set precise and coarse keyboard steps for both widget positions.
@@ -28,3 +41,17 @@
 - Added validated versioned preferences, atomic write and a last-known-good backup.
 - Prepared an Inno Setup per-user package and private Windows CI with build, test, install, launch and uninstall gates.
 - Nothing has been tagged, merged or released. Native Windows acceptance remains required.
+
+## Wallpaper Studio V3 preview
+Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PNG entries and streamed silent AVC up to 256 MiB / UHD60 (decoder dependent).
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+
+V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
+
+V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
+Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.

@@ -8,7 +8,7 @@ public sealed record Mp4PreviewSource(byte[] Bytes, int Width, int Height, doubl
 /// <summary>Conservative preflight for a local, self-contained, silent AVC MP4 preview.</summary>
 public static class Mp4PreviewProbe
 {
-    private const int MaxBytes = 64 * 1024 * 1024;
+    public const int MaxBytes = 256 * 1024 * 1024;
 
     public static Mp4PreviewSource Read(string path)
     {
@@ -17,24 +17,82 @@ public static class Mp4PreviewProbe
         WallpaperLibrary.RequireLocal(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         long length = stream.Length;
-        if (length is < 64 or > MaxBytes) throw new InvalidDataException("MP4 size is outside the preview limit.");
+        if (length is < 64 or > 64 * 1024 * 1024) throw new InvalidDataException("MP4 size is outside the preview limit.");
         var bytes = new byte[(int)length];
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new InvalidDataException("MP4 changed while it was read.");
         return Parse(bytes);
     }
 
-    public static Mp4PreviewSource Parse(byte[] bytes) => new Parser(bytes).Read();
+    public static Mp4PreviewSource Parse(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes, writable: false);
+        var info = Inspect(stream);
+        return new(bytes, info.Width, info.Height, info.Seconds, info.AverageFps);
+    }
+
+    internal static void RequireSpace(string directory, long size)
+    {
+        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(directory))!);
+        if (drive.AvailableFreeSpace < size + 64L * 1024 * 1024)
+            throw new IOException("Insufficient disk space for video copy.");
+    }
+
+    public static FileStream OpenVerified(string path, bool requireFinalPath = false)
+    {
+        if (!Path.IsPathFullyQualified(path) || !Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A local MP4 is required.");
+        WallpaperLibrary.RequireLocal(path);
+        var file = File.OpenRead(path);
+        try
+        {
+            if (requireFinalPath) WindowsLocalReadPath.Check(file, path);
+            Inspect(file);
+            return file;
+        }
+        catch { file.Dispose(); throw; }
+    }
+
+    public sealed record Metadata(int Width, int Height, double Seconds, double AverageFps, double PeakFps);
+
+    public static Metadata Inspect(Stream stream)
+    {
+        if (!stream.CanSeek || stream.Length is < 64 or > MaxBytes) throw new InvalidDataException("MP4 size limit.");
+        try { return new Parser(new Window(stream)).Read(); }
+        finally { stream.Position = 0; }
+    }
+
+    // Only metadata is parsed. Skip mdat payloads and keep a single bounded window.
+    private sealed class Window(Stream stream)
+    {
+        private readonly byte[] buffer = new byte[32768];
+        private int start = -1, available;
+        public int Length { get; } = checked((int)stream.Length);
+        public byte this[int index] => AsSpan(index, 1)[0];
+
+        public ReadOnlySpan<byte> AsSpan(int offset, int count)
+        {
+            if (offset < 0 || count < 0 || offset > Length - count || count > buffer.Length)
+                throw new InvalidDataException("Invalid MP4 offset.");
+            if (start < 0 || offset < start || offset + count > start + available)
+            {
+                stream.Position = start = offset;
+                available = Math.Min(Length - offset, buffer.Length);
+                stream.ReadExactly(buffer.AsSpan(0, available));
+            }
+            return buffer.AsSpan(offset - start, count);
+        }
+    }
 
     private readonly record struct Atom(string Type, int Body, int End)
     {
         public int Length => End - Body;
     }
 
-    private sealed class Parser(byte[] data)
+    private sealed class Parser(Window data)
     {
         private int atomCount;
-        internal Mp4PreviewSource Read()
+        internal Metadata Read()
         {
             if (data.Length is < 64 or > MaxBytes) throw Invalid("MP4 size is outside the preview limit.");
             var top = Atoms(0, data.Length);
@@ -56,7 +114,7 @@ public static class Mp4PreviewProbe
                 throw Invalid("Unsupported MP4 movie structure.");
             var clock = TimeScale(One(movie, "mvhd"));
             double duration = (double)clock.Ticks / clock.Scale;
-            if (duration is <= 0 or > 60) throw Invalid("MP4 must be at most 60 seconds.");
+            if (duration is <= 0 or > 180) throw Invalid("MP4 must be at most 180 seconds.");
 
             // This prototype intentionally accepts exactly one video track and no other media tracks.
             var track = Children(One(movie, "trak"));
@@ -70,7 +128,7 @@ public static class Mp4PreviewProbe
             if (handler.Length < 12 || Text(handler.Body + 8) != "vide")
                 throw Invalid("One video track without audio or other tracks is required.");
             var mediaClock = TimeScale(One(media, "mdhd"));
-            if ((double)mediaClock.Ticks / mediaClock.Scale is <= 0 or > 60)
+            if ((double)mediaClock.Ticks / mediaClock.Scale is <= 0 or > 180)
                 throw Invalid("MP4 media duration is outside the preview limit.");
 
             var info = Children(One(media, "minf"));
@@ -96,9 +154,9 @@ public static class Mp4PreviewProbe
                 throw Invalid("An AVC/H.264 MP4 sample entry is required.");
             var codec = samples[0];
             int width = U16(codec.Body + 24), height = U16(codec.Body + 26);
-            if (U16(codec.Body + 6) != 1 || width is < 1 or > 1920 || height is < 1 or > 1920 ||
-                (long)width * height > 2_073_600)
-                throw Invalid("MP4 exceeds the 1080p preview budget or uses another data reference.");
+            if (U16(codec.Body + 6) != 1 || width is < 1 or > 3840 || height is < 1 or > 3840 ||
+                (long)width * height > 8_294_400)
+                throw Invalid("MP4 exceeds the 4K preview budget or uses another data reference.");
             var settings = Atoms(codec.Body + 78, codec.End);
             if (settings.Any(a => a.Type is not ("avcC" or "pasp" or "colr" or "clap" or "btrt" or "fiel")) || One(settings, "avcC").Length < 7)
                 throw Invalid("Unsupported AVC decoder configuration.");
@@ -107,20 +165,22 @@ public static class Mp4PreviewProbe
             if (timing.Length < 16 || U32(timing.Body) != 0)
                 throw Invalid("MP4 frame timing is missing.");
             uint rows = U32(timing.Body + 4);
-            if (rows is < 1 or > 1800 || timing.Length != 8 + 8L * rows)
+            if (rows is < 1 or > 10800 || timing.Length != 8 + 8L * rows)
                 throw Invalid("MP4 frame timing exceeds the preview limit.");
             long ticks = 0, frames = 0;
+            uint shortestFrame = uint.MaxValue;
             for (int offset = timing.Body + 8; offset < timing.End; offset += 8)
             {
                 uint count = U32(offset), delta = U32(offset + 4);
-                if (count is 0 or > 1800 || delta == 0 || 30L * delta < mediaClock.Scale)
-                    throw Invalid("MP4 frame rate exceeds 30 FPS or has invalid timing.");
+                if (count is 0 or > 10800 || delta == 0 || 60L * delta < mediaClock.Scale)
+                    throw Invalid("MP4 frame rate exceeds 60 FPS or has invalid timing.");
+                shortestFrame = Math.Min(shortestFrame, delta);
                 frames += count;
                 ticks += (long)count * delta;
-                if (frames > 1800 || ticks > 60L * mediaClock.Scale) throw Invalid("MP4 frame budget exceeded.");
+                if (frames > 10800 || ticks > 180L * mediaClock.Scale) throw Invalid("MP4 frame budget exceeded.");
             }
             VerifyChunkRanges(table, mediaData, (int)frames);
-            return new(data, width, height, duration, (double)frames * mediaClock.Scale / ticks);
+            return new(width, height, duration, (double)frames * mediaClock.Scale / ticks, (double)mediaClock.Scale / shortestFrame);
         }
 
         private void VerifyEdits(Atom edit)
@@ -242,7 +302,7 @@ public static class Mp4PreviewProbe
             return list;
         }
 
-        private string Text(int offset) => Encoding.ASCII.GetString(data, offset, 4);
+        private string Text(int offset) => Encoding.ASCII.GetString(data.AsSpan(offset, 4));
         private uint U32(int offset) => BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset, 4));
         private ushort U16(int offset) => BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(offset, 2));
         private static InvalidDataException Invalid(string reason) => new(reason);

@@ -194,7 +194,10 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
                     throw 'No installed studio layout and motion proof.'
                 }
-                foreach ($image in @('studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_v10_rename_network_editor_verified$')) {
+                    throw 'No installed collection rename and network widget editor proof.'
+                }
+                foreach ($image in @('studio-v10-network-widget.png','studio-v10-wallpaper-rename.png','studio-v9-widget-editor.png','studio-v9-wallpaper-collection.png','studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
                     $frame = Join-Path $localFixture $image
                     if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
                         throw "No installed Studio screenshot: $image."
@@ -320,6 +323,9 @@ try {
             throw 'Runner source SHA does not match the extracted Git commit.'
         }
         $expectedSource = $env:GITHUB_SHA
+    }
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:RUNNER_OS -eq 'Windows') {
+        & (Join-Path $PSScriptRoot 'Test-NativeWidgetOffscreen.ps1') -LogDirectory $logs
     }
     $evidence = & (Join-Path $PSScriptRoot 'Test-NexoraArtifact.ps1') -PackageDirectory $artifacts -ExpectedCommit $expectedSource -ExpectedVersion $version -CheckWindowsSignature
     $evidence | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $logs 'artifact-evidence.json')

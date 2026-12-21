@@ -1,5 +1,11 @@
 # NEXORA architecture
 
+## Studio library and ownership
+StudioLibrary joins existing PNG entries, content-addressed video projects and verified GIF copies. Preferences are stored atomically in gallery-v1.json. A per-display key separates fit and speed from global favorites and hiding. JPEG is normalized to validated PNG. The MP4 metadata reader uses a 32 KiB seek window and streams copies and hashes. The UI limits poster decoding to a single player. The DesktopWidgetHost layer selector takes an explicit display ID, still requiring an empty existing shell layer. PreviewCleanup only marks an exclusively held, checked file handle for deletion. See docs/evolution.md for the current gate.
+
+## Desktop evolution
+Core reads bounded local project metadata and validates media. Studio publishes a directory per content hash, separate from ephemeral preview files. A user action creates a passive WPF child on an existing Explorer layer. No shell reconfiguration or static wallpaper writes. The in-process renderer shares Studio lifetime, including tray operation. Renderer isolation remains open. Gaming state controls owned resources only. System Care currently supplies estimates with no deletion capability. See [runtime boundaries](docs/evolution.md).
+
 ## ADR-001: Windows-native shell; portable core
 Use C#/.NET 10 LTS and WPF for 0.1. WinUI 3 offers first-class Fluent controls and backdrops but couples the shell to Windows App SDK lifecycle/deployment from day one. WPF offers mature XAML, data binding, Windows Forms tray interoperability and native window handles. Use the documented DWM backdrop only on eligible Windows 11 builds with an opaque fallback for unsupported configurations, high contrast and reduced transparency. Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Core appearance and user actions do not require Mica or Acrylic; Win10 uses the always-available WPF palette. Older Windows 10 builds are not in the support matrix. Test compatibility does not extend Microsoft's OS lifecycle. [Support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) · [Windows App SDK](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/) · [DWM backdrops](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type)
 

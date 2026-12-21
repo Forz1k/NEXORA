@@ -73,7 +73,7 @@
 Воспроизвести	Play
 Пауза	Pause
 Предпросмотр MP4 · эксперимент	MP4 preview · experimental
-Локальный H.264 без звуковой дорожки: до 60 секунд, 1080p и 30 кадров/с.	Local H.264 with no audio: up to 60 seconds, 1080p, and 30 fps.
+Локальный H.264 без звуковой дорожки: до 180 секунд, 4K и 60 кадров/с.	Local H.264 with no audio: up to 180 seconds, 4K, and 60 fps.
 Открыть MP4	Open MP4
 Предпросмотр MP4	MP4 preview
 Применение в Windows · эксперимент	Apply to Windows · experimental
@@ -421,3 +421,149 @@ GIF содержит один кадр.	The GIF contains one frame.
 Этот GIF не удалось открыть. Возможно, файл повреждён или слишком велик для предпросмотра.	Could not open this GIF. It may be damaged or too large to preview.
 Открой локальный GIF. После выхода из раздела предпросмотр сбрасывается.	Open a local GIF. The preview resets when you leave this section.
 вне группы	outside group
+Библиотека	Library
+★  Избранное	★  Favorites
+Импорт	Import
+Параметры	Inspector
+Назад к обоям	Back to wallpapers
+Показать параметры	Show inspector
+Скрыть параметры	Hide inspector
+Ширина панели параметров	Inspector width
+＋  Добавить обои	＋  Add wallpapers
+Поиск обоев	Search wallpapers
+Все типы	All types
+По названию	Name
+По размеру	Size
+По типу	Type
+ПРЕДПРОСМОТР	PREVIEW
+Выбери обои	Select a wallpaper
+Избранное	Favorites
+Установить обои	Set wallpaper
+Просмотр	Preview
+Скрыть	Hide
+Монитор	Display
+Масштаб	Scaling
+Заполнить	Fill
+Вписать	Fit
+Растянуть	Stretch
+Скорость видео	Video speed
+Убрать обои	Stop wallpaper
+Дополнительные инструменты и расписание	More tools and schedule
+Импорт обоев	Import wallpapers
+Импортировать обои Wallpaper Engine	Import Wallpaper Engine projects
+Вернуть скрытые	Restore hidden
+Рабочий стол Windows без изменений	Windows desktop unchanged
+PNG, JPEG, GIF и MP4. Перетащи файлы в галерею или выбери их на диске.	PNG, JPEG, GIF and MP4. Drop files into the gallery or choose them on disk.
+Перетащи сюда обои или добавь файлы с диска	Drop wallpapers here or add files from disk
+Нет подходящих обоев	No matching wallpapers
+Добавлено	Added
+Остановлено	Stopped
+Дубликаты	Duplicates
+Ошибки	Errors
+Файл повреждён или недоступен	File damaged or unavailable
+Системный диск	System drive
+Игровой режим	Gaming mode
+Включить игровой режим	Enable gaming mode
+Вернуть обычный режим	Exit gaming mode
+System Care · анализ кэша MP4	System Care · inspect MP4 cache
+Выбери проект или папку 431960. Совместимые MP4 копируются в библиотеку Studio. До 48 роликов по 256 МиБ.	Select a project or the 431960 folder. Studio copies compatible MP4 files, up to 48 clips of 256 MiB each.
+Быстрая очистка	Quick clean
+Удалять проверенные копии MP4 старше 7 дней	Remove verified MP4 cache copies older than seven days
+Игровой режим и локальные профили.	Gaming mode and local profiles.
+Экспериментальный слой за значками Windows	Experimental layer behind desktop icons
+Доступно в обычном сеансе Windows 10 22H2	Available in a standard Windows 10 22H2 session
+Сбросить параметры	Reset settings
+Продолжить	Resume
+Хранилище NEXORA: анализ и безопасная очистка.	NEXORA storage: analysis and safe cleanup.
+Кэш предпросмотра MP4	MP4 preview cache
+Оригиналы видео, библиотека обоев и другие файлы не затрагиваются.	Original videos, the wallpaper library, and other files are not changed.
+Оценить без удаления	Estimate without deleting
+Разрешаю удалить проверенные копии кэша старше 7 дней	Allow removal of verified cache copies older than seven days
+Очистить кэш	Clean cache
+Очистка необратима. Каждый файл проходит отдельную проверку безопасности.	Cleanup cannot be undone. Each file is checked individually.
+Проверяем кэш перед очисткой…	Checking the cache before cleanup…
+Удалено копий: {0}. Пропущено: {1}. Размер файлов: {2:N0} байт.	Copies deleted: {0}. Skipped: {1}. File sizes: {2:N0} bytes.
+Не удалось проверить кэш.	Could not check the cache.
+Оцениваем размер кэша…	Estimating cache size…
+Старые копии: {0}, {1:N0} байт. Пропущено: {2}. Ничего не удалено.	Old copies: {0}, {1:N0} bytes. Skipped: {2}. Nothing deleted.
+Проверены первые 512 файлов.	The first 512 files were checked.
+Файлов, допустимых к удалению, может быть меньше.	Fewer files may be eligible for deletion.
+Кэш недоступен.	The cache is unavailable.
+После остановки NEXORA обновит ту же картинку Windows, если фон не менялся.	On stop, NEXORA refreshes the same Windows image only if the background is unchanged.
+Живые обои не запущены: текущий фон нельзя безопасно восстановить.	Live wallpaper did not start: the current Windows background cannot be restored safely.
+Обои остановлены. Фон или экран изменился, Windows не перенастроена.	Wallpaper stopped. The background or display changed; Windows settings were left alone.
+Обои остановлены, но Windows не обновила фон.	Wallpaper stopped, but Windows did not refresh the background.
+Подготовить слой Windows	Prepare Windows desktop layer
+Нужно только если Explorer не предоставил слой за ярлыками.	Only needed if Explorer did not provide a layer behind the icons.
+Сначала выбери монитор.	Select a monitor first.
+Слой Windows готов. Теперь можно установить обои.	The Windows desktop layer is ready. You can apply the wallpaper.
+Запрос к Windows уже выполнялся. Автоматического повтора нет.	Windows was already asked once. There is no automatic retry.
+Не удалось подтвердить подходящий рабочий стол Explorer. Доступен предпросмотр.	Could not verify a suitable Explorer desktop. Preview is still available.
+NEXORA один раз попросит Explorer подготовить слой за ярлыками. Windows может перестроить слои рабочего стола. Explorer не будет перезапущен, видео не запустится само. Продолжить?	NEXORA will ask Explorer once for a layer behind the icons. Windows may rearrange its desktop layers. Explorer will not restart, and video will not start automatically. Continue?
+Проверяем слой рабочего стола Windows…	Checking the Windows desktop layer…
+Windows не предоставила свободный слой. Доступен предпросмотр.	Windows did not provide an available desktop layer. Preview is still available.
+Нет слоя за ярлыками. Попробуй «Подготовить слой Windows».	No layer behind the icons. Try Prepare Windows desktop layer.
+Локальные профили внешнего вида.	Local appearance profiles.
+Управление нагрузкой NEXORA во время игры.	Manage NEXORA resource use during games.
+Запуск вместе с игрой	Start with a game
+Выбери EXE игры, не лаунчер. NEXORA проверяет только этот путь и возвращает обычный режим после выхода.	Choose the game's EXE, not its launcher. NEXORA checks only that path and restores normal mode after exit.
+Игра не выбрана.	No game selected.
+Выбрать EXE	Choose EXE
+Убрать игру	Forget game
+Включать игровой режим автоматически	Enable gaming mode automatically
+Ожидаем запуск выбранной игры.	Waiting for the selected game to start.
+Автоматический режим выключен.	Automatic mode is off.
+Выбрать исполняемый файл игры	Choose the game executable
+Выбери существующий EXE на локальном диске.	Choose an existing EXE on a local drive.
+Выбранная игра запущена.	The selected game is running.
+Windows не подтвердила состояние игры.	Windows could not verify game status.
+Только процесс NEXORA. Нагрузка CPU — доля доступных ему логических процессоров.	NEXORA process only. CPU load is its share of the logical processors available to it.
+Память NEXORA	NEXORA memory
+Свободно на диске профиля	Free space on the profile drive
+Показан весь том, не размер файлов NEXORA. Диск обновляется при открытии или по кнопке.	This is volume capacity, not NEXORA file size. Drive data refreshes on open or on demand.
+{0:F1} из {1:F1} ГиБ доступны	{0:F1} of {1:F1} GiB available
+Ожидает второго замера	Waiting for the next sample
+Рабочий набор: {0:F1} МиБ · частная память: {1:F1} МиБ	Working set: {0:F1} MiB · private memory: {1:F1} MiB
+CPU с запуска: {0:F2} с	CPU time since launch: {0:F2} s
+Недоступно	Unavailable
+Все коллекции	All collections
+Коллекция	Collection
+Коллекция обоев	Wallpaper collection
+Название коллекции	Collection name
+Фильтр по коллекции	Filter by collection
+Пустое название убирает обои из коллекции	An empty name removes this wallpaper from its collection
+Название: до 32 букв, цифр, пробелов, дефисов или подчёркиваний.	Use up to 32 letters, digits, spaces, hyphens or underscores.
+Выбранный монитор отключён. Подключи его или выбери другой.	The selected display was disconnected. Reconnect it or select another.
+Редактор рабочего стола	Desktop layout editor
+Сводка CPU и RAM	CPU and RAM summary
+Виджет для размещения	Widget to position
+Размер виджета	Widget size
+Сетка 5 %	Snap to 5% grid
+Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения.	Choose a widget and drag the card. Changes appear on the desktop only after Apply.
+Схема размещения, без применения	Placement preview, not applied
+Монитор не подключён.	Display disconnected.
+Перетащи на схеме. Точное положение можно задать стрелками на ползунках.	Drag in the layout. Use the sliders’ arrow keys for precise placement.
+Часы, календарь, диск, CPU, память, время работы и компактная системная сводка. Позиция задаётся в процентах от доступной области экрана. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime and compact system summary. Positions are relative to the available display area. Widgets are click-through.
+Диск	Disk
+Аптайм	Uptime
+Часы, календарь, диск, CPU, память, время работы, системная сводка и скорость сети. Виджеты не перехватывают мышь.	Clock, calendar, drive, CPU, RAM, uptime, system summary and network rate. Widgets are click-through.
+Скорость сети	Network rate
+Один активный адаптер Ethernet или Wi-Fi. Трафик не генерируется.	One active Ethernet or Wi-Fi adapter. Does not generate traffic.
+Монитор для Скорость сети	Network rate monitor
+Горизонтальная позиция Скорость сети	Horizontal network rate position
+Вертикальная позиция Скорость сети	Vertical network rate position
+Переименовать коллекцию	Rename collection
+Новое название коллекции	New collection name
+Отмена	Cancel
+Библиотека изменилась вне Studio. Открой её заново.	The library changed outside Studio. Reopen it.
+Укажи новое свободное название коллекции.	Enter an unused new collection name.
+Не удалось переименовать коллекцию.	Could not rename the collection.
+Сеть	Network
+Добавить коллекцию	Add collection
+Коллекция для плейлиста	Playlist source collection
+В черновик попадут доступные обои коллекции без повторов. Список не сохранится автоматически.	Add visible wallpapers without repeats; changes are not saved automatically.
+В библиотеке пока нет коллекций с доступными обоями.	No collections contain available wallpapers yet.
+Новых доступных обоев в коллекции нет.	The collection has no new available wallpapers.
+Добавлено в черновик: {0}. Чтобы применить изменения, сохрани список.	Added to draft: {0}. Save the playlist to apply the changes.
+Не поместилось: {0}. Максимум в списке: {1}.	Not added because the playlist is full: {0}. Maximum: {1}.
+На паузе в игровом режиме	Paused in Gaming Boost

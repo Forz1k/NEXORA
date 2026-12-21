@@ -4,15 +4,137 @@ using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using Nexora.Core;
 using Forms = System.Windows.Forms;
 
 namespace Nexora.App;
 
-internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y);
+internal sealed record DesktopWidgetPlacement(string Kind, string Display, int X, int Y, int Scale = 100);
 
 public partial class MainWindow
 {
     private IDisposable? desktopWidgets;
+    private DesktopWidgetPlacement[] activeLayout = [];
+    private readonly System.Windows.Threading.DispatcherTimer recoveryTimer = new()
+        { Interval = TimeSpan.FromSeconds(2) };
+    private int attempts;
+    private bool gaming;
+    private readonly System.Diagnostics.Stopwatch gameTime = new();
+    private readonly System.Windows.Threading.DispatcherTimer gameMeter = new()
+        { Interval = TimeSpan.FromSeconds(2) };
+
+    private void ReportGaming()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        GamingStatus.Text = $"{TranslateStudio("Игровой режим")}   ·   {gameTime.Elapsed:hh\\:mm\\:ss}   ·   Studio {process.WorkingSet64 / 1048576d:0} MiB";
+    }
+
+    private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout)
+    {
+        DesktopWidgetHost? candidate = null;
+        candidate = new(layout, () => DesktopHostRetired(candidate));
+        return candidate;
+    }
+
+    private void DesktopHostRetired(IDisposable? retired)
+    {
+        if (retired is null || !ReferenceEquals(desktopWidgets, retired)) return;
+        desktopWidgets = null;
+        DesktopWidgetStatus.Text = "Ожидаем рабочий стол и выбранные экраны…";
+        ScheduleRecovery();
+    }
+
+    private bool CanRecoverDesktop => DesktopWidgetRecovery.MayRetry(
+        desktopWidgetsReady && !safeMode && !readOnly && !desktopSessionLocked, gaming, activeLayout.Length > 0, desktopWidgets != null);
+
+    private bool RetryDesktop()
+    {
+        if (!CanRecoverDesktop || DesktopWidgetRecovery.NextDelay(attempts) is not { } delay) return false;
+        attempts++;
+        recoveryTimer.Interval = delay;
+        recoveryTimer.Start();
+        return true;
+    }
+
+    private void ScheduleRecovery()
+    {
+        if (recoveryTimer.IsEnabled || !CanRecoverDesktop) return;
+        attempts = 0;
+        RetryDesktop();
+    }
+
+    private void RecoverDesktop()
+    {
+        recoveryTimer.Stop();
+        if (!CanRecoverDesktop) return;
+        try
+        {
+            if (ReadDesktopWidgetFile() is not { } current || desktopWidgetSnapshot is null ||
+                !current.SequenceEqual(desktopWidgetSnapshot))
+            {
+                activeLayout = [];
+                DesktopWidgetStatus.Text = "Раскладка изменилась вне Studio. Автовосстановление отменено.";
+                return;
+            }
+            desktopWidgets = CreateDesktopHost(activeLayout);
+            DesktopWidgetStatus.Text = "Виджеты восстановлены на выбранных экранах.";
+        }
+        catch (Exception ex) when (IsWallpaperError(ex) || ex is System.ComponentModel.Win32Exception)
+        {
+            if (!RetryDesktop())
+                DesktopWidgetStatus.Text = "Экран или рабочий стол недоступен. Подключи монитор или примени раскладку заново.";
+        }
+    }
+
+    private void ToggleGaming(object sender, RoutedEventArgs e)
+    {
+        if (!GamingButton.IsEnabled) return;
+        gameBoost.OnManualToggle(gaming);
+        SetGamingMode(!gaming);
+    }
+
+    private void SetGamingMode(bool enable)
+    {
+        if (!GamingButton.IsEnabled || gaming == enable) return;
+        gaming = enable;
+        UpdatePerformanceSampling();
+        if (gaming) { importCancellation?.Cancel(); DiscardCacheCarePlan(); CancelDiskScan(); }
+        SetCacheCareBusy(cacheCareBusy);
+        foreach (var (display, session) in wallpaperSessions.Snapshot())
+            SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
+        ImportProjects.IsEnabled = !gaming && importCancellation == null;
+        ProjectVideos.IsEnabled = !gaming && !videoOpening;
+        GalleryAdd.IsEnabled = !gaming && importCancellation == null;
+        UpdateMediaControls();
+        if (!gaming && WallpaperPage.IsVisible) ShowGallerySelection();
+        VideoChoose.IsEnabled = !gaming && !videoOpening;
+        GamingStatus.Text = gaming ? "Игровой режим включён" : "Обычный режим. Предпросмотр и импорт запускаются вручную.";
+        GamingButton.Content = gaming ? "Вернуть обычный режим" : "Включить игровой режим";
+        if (gaming)
+        {
+            gameTime.Restart();
+            gameMeter.Start();
+            ReportGaming();
+            log.Write("gaming_owned_pause");
+            recoveryTimer.Stop();
+            desktopWidgets?.Dispose();
+            desktopWidgets = null;
+            PauseGif();
+            ClearVideo();
+            DesktopWidgetStatus.Text = "Игровой режим. Виджеты и предпросмотр приостановлены. Программы и службы не изменены.";
+        }
+        else
+        {
+            DesktopWidgetStatus.Text = "Обычный режим. Предпросмотр запускается вручную.";
+            gameMeter.Stop();
+            gameTime.Stop();
+            FinishGameHistory();
+            GamingStatus.Text += $"   ·   {gameTime.Elapsed:hh\\:mm\\:ss}";
+            log.Write("gaming_owned_resume_requested");
+            attempts = 0;
+            RecoverDesktop();
+        }
+    }
     private byte[]? desktopWidgetSnapshot;
     private bool desktopWidgetsReady;
     private const int LayoutLimit = 4096;
@@ -26,11 +148,13 @@ public partial class MainWindow
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
-        if (safeMode || readOnly || isolatedQa ||
-            Environment.OSVersion.Version is not { Major: 10, Build: 19045 })
+        gameMeter.Tick += (_, _) => { if (GamingPage.IsVisible && IsVisible) ReportGaming(); };
+        Closed += (_, _) => gameMeter.Stop();
+        GamingButton.IsEnabled = desktopAllowed;
+        if (safeMode || readOnly)
         {
             DesktopWidgetControls.IsEnabled = false;
-            DesktopWidgetStatus.Text = "Этот режим доступен только в обычном сеансе Windows 10 22H2.";
+            DesktopWidgetStatus.Text = "Редактор недоступен в режиме без записи.";
             return;
         }
 
@@ -39,7 +163,17 @@ public partial class MainWindow
             var saved = LoadDesktopWidgetLayout();
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
-            desktopWidgetsReady = true;
+            PopulateDesktopWidgetRow("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY, saved);
+            PopulateDesktopWidgetRow("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY, saved);
+            PopulateDesktopWidgetRow("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY, saved);
+            PopulateDesktopWidgetRow("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY, saved);
+            PopulateDesktopWidgetRow("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY, saved);
+            PopulateDesktopWidgetRow("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY, saved);
+            InitializeWidgetMap(saved);
+            desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
+            DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = desktopWidgetsReady;
+            if (desktopWidgetsReady) recoveryTimer.Tick += (_, _) => RecoverDesktop();
+            else DesktopWidgetStatus.Text = "Доступен предпросмотр. Применение к рабочему столу требует обычного сеанса Windows 10 22H2.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -56,8 +190,8 @@ public partial class MainWindow
         monitor.Tag = row?.Display ?? all.FirstOrDefault(s => s.Primary)?.DeviceName;
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
         enabled.IsChecked = row is not null;
-        x.Value = row?.X ?? 90;
-        y.Value = row?.Y ?? (kind == "clock" ? 9 : 32);
+        x.Value = row?.X ?? (kind is "cpu" or "ram" or "uptime" or "summary" or "network" ? 10 : 90);
+        y.Value = row?.Y ?? (kind is "clock" or "cpu" ? 9 : kind is "disk" or "uptime" ? 55 : kind == "summary" ? 76 : kind == "network" ? 50 : 32);
     }
 
     private static void RefreshDesktopWidgetMonitor(ComboBox monitor, string[] displays)
@@ -97,8 +231,8 @@ public partial class MainWindow
     }
 
     private static bool ValidDesktopWidgetLayout(DesktopWidgetPlacement[] items) =>
-        items.Length <= 2 &&
-        items.All(p => p is not null && p.Kind is ("clock" or "calendar") &&
+        items.Length <= 8 &&
+        items.All(p => p is not null && p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network") && p.Scale is (80 or 100 or 125) &&
             p.Display is { Length: > 0 and <= 128 } && p.X is >= 0 and <= 100 && p.Y is >= 0 and <= 100) &&
         items.Select(p => p.Kind).Distinct(StringComparer.Ordinal).Count() == items.Length;
 
@@ -107,11 +241,17 @@ public partial class MainWindow
         if (!desktopWidgetsReady) return;
         DesktopWidgetPlacement? Read(string kind, CheckBox enabled, ComboBox screen, Slider x, Slider y) =>
             enabled.IsChecked != true ? null :
-                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value);
+                new(kind, screen.SelectedItem as string ?? "", (int)x.Value, (int)y.Value, WidgetScale(kind));
         var next = new[]
         {
             Read("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY),
-            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY)
+            Read("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY),
+            Read("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY),
+            Read("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY),
+            Read("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY),
+            Read("uptime", DesktopUptimeCheck, DesktopUptimeMonitor, DesktopUptimeX, DesktopUptimeY),
+            Read("summary", DesktopSummaryCheck, DesktopSummaryMonitor, DesktopSummaryX, DesktopSummaryY),
+            Read("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY)
         }.OfType<DesktopWidgetPlacement>().ToArray();
         if (!ValidDesktopWidgetLayout(next))
         {
@@ -121,11 +261,17 @@ public partial class MainWindow
 
         try
         {
-            DesktopWidgetHost? candidate = next.Length == 0 ? null : new DesktopWidgetHost(next, () =>
+            if (gaming)
             {
-                desktopWidgets = null;
-                DesktopWidgetStatus.Text = "Рабочий стол или экран изменился. Виджеты скрыты; раскладка сохранена.";
-            });
+                DesktopWidgetStatus.Text = "Перед применением верни обычный режим.";
+                return;
+            }
+            if (desktopSessionLocked)
+            {
+                DesktopWidgetStatus.Text = "Раскладка не применена: сеанс приостановлен.";
+                return;
+            }
+            DesktopWidgetHost? candidate = next.Length == 0 ? null : CreateDesktopHost(next);
             CommitDesktopWidgetLayout(next, candidate);
             DesktopWidgetStatus.Text = next.Length == 0 ? "Виджеты убраны с рабочего стола."
                 : $"На рабочем столе: {next.Length}. Раскладка сохранена.";
@@ -150,6 +296,8 @@ public partial class MainWindow
         }
 
         var previous = desktopWidgets;
+        recoveryTimer.Stop();
+        activeLayout = next;
         desktopWidgets = candidate;
         previous?.Dispose();
     }
@@ -182,6 +330,8 @@ public partial class MainWindow
 
     private void HideDesktopWidgets(object sender, RoutedEventArgs e)
     {
+        activeLayout = [];
+        recoveryTimer.Stop();
         desktopWidgets?.Dispose();
         desktopWidgets = null;
         DesktopWidgetStatus.Text = "Виджеты скрыты. Раскладка сохранена.";

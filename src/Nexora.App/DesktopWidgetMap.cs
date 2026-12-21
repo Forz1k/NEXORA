@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private sealed record MapRow(string Key, CheckBox Enabled, ComboBox Monitor, Slider X, Slider Y)
+    {
+        public override string ToString() => Enabled.Content?.ToString() ?? Key;
+    }
+    private MapRow[] mapRows = [];
+    private readonly Dictionary<string,int> widgetScales = new();
+    private bool mapSync, mapDragging;
+    private int WidgetScale(string key) => widgetScales.TryGetValue(key, out int value) ? value : 100;
+
+    private void InitializeWidgetMap(DesktopWidgetPlacement[] saved)
+    {
+        mapRows = [
+            new("clock",DesktopClockCheck,DesktopClockMonitor,DesktopClockX,DesktopClockY),
+            new("calendar",DesktopCalendarCheck,DesktopCalendarMonitor,DesktopCalendarX,DesktopCalendarY),
+            new("disk",DesktopDiskCheck,DesktopDiskMonitor,DesktopDiskX,DesktopDiskY),
+            new("cpu",DesktopCpuCheck,DesktopCpuMonitor,DesktopCpuX,DesktopCpuY),
+            new("ram",DesktopRamCheck,DesktopRamMonitor,DesktopRamX,DesktopRamY),
+            new("uptime",DesktopUptimeCheck,DesktopUptimeMonitor,DesktopUptimeX,DesktopUptimeY),
+            new("summary",DesktopSummaryCheck,DesktopSummaryMonitor,DesktopSummaryX,DesktopSummaryY),
+            new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY)
+        ];
+        foreach (var p in saved) widgetScales[p.Kind] = p.Scale;
+        WidgetMapTarget.ItemsSource = mapRows;
+        WidgetMapTarget.SelectedIndex = 0;
+        foreach (var r in mapRows)
+        {
+            r.Enabled.Checked += WidgetMapChanged;
+            r.Enabled.Unchecked += WidgetMapChanged;
+            r.Monitor.SelectionChanged += WidgetMapChanged;
+            r.X.ValueChanged += WidgetMapChanged;
+            r.Y.ValueChanged += WidgetMapChanged;
+        }
+        RenderWidgetMap();
+    }
+
+    // Hosted acceptance uses an isolated profile and the application's actual controls.
+    // It never enables Apply or creates an Explorer child.
+    internal async Task VerifyV9StudioWorkflows(string directory)
+    {
+        if (safeMode || readOnly || desktopWidgetsReady || desktopWidgets != null || File.Exists(DesktopWidgetFile))
+            throw new InvalidOperationException("V9 Studio QA requires an isolated writable profile.");
+        WidgetsNav.IsChecked=true;
+        WidgetMapEditor.IsExpanded=true;
+        WidgetMapEditor.BringIntoView();
+        UpdateLayout();
+        var summary=mapRows.Single(r => r.Key=="summary");
+        WidgetMapTarget.SelectedItem=summary;
+        summary.Enabled.IsChecked=true;
+        WidgetMapScale.SelectedIndex=2;
+        summary.X.Value=35;
+        summary.Y.Value=65;
+        UpdateLayout();
+        if (WidgetScale("summary")!=125 || DesktopWidgetApply.IsEnabled || WidgetMap.Children.OfType<Thumb>().Count()!=1 ||
+            File.Exists(DesktopWidgetFile) || desktopWidgets!=null)
+            throw new InvalidOperationException("Widget preview did not remain isolated.");
+        var tile = WidgetMap.Children.OfType<Border>().Single();
+        if (tile.Child is not TextBlock label || label.Text != "CPU + RAM" ||
+            label.Foreground is not SolidColorBrush ink || tile.Background is not SolidColorBrush panel ||
+            StudioContrast(ink.Color, panel.Color) < 4.5)
+            throw new InvalidOperationException("Widget preview text is not legible on its tile.");
+        CaptureWindow(Path.Combine(directory,"studio-v9-widget-editor.png"));
+        WidgetMapScale.SelectedIndex=1;
+        summary.Enabled.IsChecked=false;
+        var network=mapRows.Single(r => r.Key=="network");
+        WidgetMapTarget.SelectedItem=network;
+        network.Enabled.IsChecked=true;
+        UpdateLayout();
+        var networkTile = WidgetMap.Children.OfType<Border>().Single();
+        if (networkTile.Child is not TextBlock caption || caption.Text != TranslateStudio("Сеть") ||
+            DesktopWidgetApply.IsEnabled || DesktopWidgetHide.IsEnabled || desktopWidgets!=null)
+            throw new InvalidOperationException("V10 Network card could not preview on an isolated desktop map.");
+        CaptureWindow(Path.Combine(directory,"studio-v10-network-widget.png"));
+        network.Enabled.IsChecked=false;
+        WidgetMapEditor.IsExpanded=false;
+        WallpaperNav.IsChecked=true;
+        var previous=catalogItems;
+        var oldChoices=choices;
+        var savedChoices=Catalog.ReadChoices();
+        if (savedChoices.Count!=0 || previous.Length!=0) throw new InvalidOperationException("Nonempty QA catalog.");
+        var imported = new List<WallpaperEntry>();
+        try
+        {
+            foreach (var (title, offset) in new[] {("Образец А",0),("Образец Б",100)})
+            {
+                const int w=128,h=80;
+                byte[] pixels=new byte[w*h*4];
+                for(int y=0;y<h;y++) for(int x=0;x<w;x++)
+                {
+                    int i=(y*w+x)*4;
+                    pixels[i]=(byte)(100+x);
+                    pixels[i+1]=(byte)(40+y);
+                    pixels[i+2]=(byte)(75+offset+x/2);
+                    pixels[i+3]=255;
+                }
+                var bmp=BitmapSource.Create(w,h,96,96,PixelFormats.Bgra32,null,pixels,w*4);
+                var encoder=new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bmp));
+                using var output=new MemoryStream();
+                encoder.Save(output);
+                var row=WallLibrary.Import(title+".png",new WallpaperPng(output.ToArray(),w,h));
+                if (!row.Added) throw new InvalidOperationException("A fresh fixture collided with an imported image.");
+                imported.Add(row.Entry);
+            }
+            ReloadWallpapers();
+            LoadGallery();
+            MediaGrid.SelectedIndex=0;
+            MediaCollectionName.Text="Проверка";
+            SaveMediaCollection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            GalleryCollection.SelectedIndex=1;
+            if (Catalog.ReadChoices().Values.Count(c=>c.Collection=="Проверка")!=1 || MediaGrid.Items.Count!=1 ||
+                SelectedMedia?.Key!=imported[0].FileName) throw new InvalidOperationException("Collection assignment/filter failed.");
+            for(int i=0;i<20 && MediaStill.Source==null;i++) await Task.Delay(50);
+            if(MediaStill.Source==null) throw new InvalidOperationException("New collection did not display its real imported PNG.");
+            UpdateLayout();
+            CaptureWindow(Path.Combine(directory,"studio-v9-wallpaper-collection.png"));
+
+            // Rename through the visible UI; preserve both the filtered selection and the imported assets.
+            if (!OpenCollectionRename.IsEnabled) throw new InvalidOperationException("V10 collection rename was not offered.");
+            OpenCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CollectionRenameName.Text="../unsafe";
+            CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (string.IsNullOrEmpty(CollectionRenameError.Text) ||
+                Catalog.ReadChoices().GetValueOrDefault(imported[0].FileName)?.Collection != "Проверка")
+                throw new InvalidOperationException("An invalid collection rename reached storage.");
+            CollectionRenameName.Text="Архив проверки";
+            CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (SelectedGalleryCollection != "Архив проверки" || MediaGrid.Items.Count != 1 ||
+                SelectedMedia?.Key != imported[0].FileName || Catalog.ReadChoices().GetValueOrDefault(imported[0].FileName)?.Collection != "Архив проверки" ||
+                CollectionRenameEditor.Visibility != Visibility.Collapsed || imported.Any(row => WallLibrary.Read(row).Bytes.Length == 0))
+                throw new InvalidOperationException("Collection rename changed the selection, asset or committed metadata.");
+            UpdateLayout();
+            CaptureWindow(Path.Combine(directory,"studio-v10-wallpaper-rename.png"));
+
+            // Add through the same collection button as the editor, without writing the draft.
+            OpenPlaylistPanel(PlaylistTab, new RoutedEventArgs());
+            NewPlaylist(PlaylistNew, new RoutedEventArgs());
+            PlaylistName.Text="Черновик проверки";
+            PlaylistCollection.SelectedItem="Архив проверки";
+            if (!PlaylistAddCollection.IsEnabled) throw new InvalidOperationException("Collection fill was not offered.");
+            PlaylistAddCollection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PlaylistAddCollection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            GalleryTab(AllMedia, new RoutedEventArgs());
+            OpenPlaylistPanel(PlaylistTab, new RoutedEventArgs());
+            if (!playlistDraft.SequenceEqual(new[] { imported[0].FileName }) ||
+                PlaylistName.Text!="Черновик проверки" || PlaylistStart.IsEnabled || playlistRuns.Count!=0 ||
+                File.Exists(Path.Combine(store.DirectoryPath,"wallpaper-playlists-v1.json")))
+                throw new InvalidOperationException("Collection fill did not stay unique and unsaved while switching tabs.");
+            UpdateLayout();
+            CaptureWindow(Path.Combine(directory,"studio-v12-wallpaper-playlist.png"));
+            LoadPlaylistEditor(null);
+            GalleryTab(AllMedia, new RoutedEventArgs());
+        }
+        finally
+        {
+            foreach (var row in imported) WallLibrary.Remove(row);
+            ReloadWallpapers();
+            Catalog.SaveChoices(savedChoices);
+            choices=oldChoices;
+            catalogItems=previous;
+            RefreshGalleryCollections();
+            FilterGallery();
+        }
+    }
+
+    private void WidgetMapChanged(object sender, RoutedEventArgs e) => RenderWidgetMap();
+    private void WidgetScaleChanged(object sender, RoutedEventArgs e)
+    {
+        if (mapSync || WidgetMapTarget?.SelectedItem is not MapRow row || WidgetMapScale.SelectedIndex < 0) return;
+        widgetScales[row.Key] = WidgetMapScale.SelectedIndex switch { 0 => 80, 2 => 125, _ => 100 };
+        RenderWidgetMap();
+    }
+
+    private void RenderWidgetMap()
+    {
+        if (mapSync || mapDragging || WidgetMap == null || WidgetMapTarget?.SelectedItem is not MapRow active) return;
+        mapSync = true;
+        try
+        {
+            WidgetMapScale.SelectedIndex = WidgetScale(active.Key) switch { 80 => 0, 125 => 2, _ => 1 };
+            string? screen = active.Monitor.SelectedItem as string;
+            WidgetMapCaption.Text = screen == null ? TranslateStudio("Монитор не подключён.") :
+                screen + "   ·   " + TranslateStudio("Схема размещения, без применения");
+            WidgetMap.Children.Clear();
+            if (screen == null || WidgetMap.ActualWidth <= 0) return;
+            foreach (var r in mapRows.Where(r => r != active && r.Enabled.IsChecked == true && Equals(r.Monitor.SelectedItem,screen)).Append(active))
+            {
+                double factor = WidgetScale(r.Key)/100d;
+                double w = Math.Min(WidgetMap.ActualWidth, 100*factor), h = 25*factor;
+                string fullName = TranslateStudio(r.ToString());
+                string shortName = r.Key switch
+                {
+                    "disk" => TranslateStudio("Диск"),
+                    "uptime" => TranslateStudio("Аптайм"),
+                    "summary" => "CPU + RAM",
+                    "network" => TranslateStudio("Сеть"),
+                    _ => fullName
+                };
+                var text = new TextBlock { Text = shortName, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(4,1,2,1), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+                text.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
+                var tile = new Border { Child=text, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
+                    CornerRadius=new CornerRadius(4), ToolTip=fullName };
+                tile.SetResourceReference(Border.BackgroundProperty,"Panel");
+                tile.SetResourceReference(Border.BorderBrushProperty,r==active ? "Accent" : "Divider");
+                double x=(WidgetMap.ActualWidth-w)*r.X.Value/100, y=(WidgetMap.ActualHeight-h)*r.Y.Value/100;
+                void Position(UIElement element,double left,double top) { Canvas.SetLeft(element,left); Canvas.SetTop(element,top); }
+                WidgetMap.Children.Add(tile); Position(tile,x,y);
+                if (r!=active) continue;
+                var thumb = new Thumb { Width=w, Height=h, Opacity=0, Cursor=Cursors.SizeAll, Focusable=false,
+                    ToolTip=fullName + "\n" + TranslateStudio("Перетащи на схеме. Точное положение можно задать стрелками на ползунках.") };
+                WidgetMap.Children.Add(thumb); Position(thumb,x,y);
+                Point initial=default, last=default;
+                thumb.DragStarted += (_,_) => { mapDragging=true; initial=Mouse.GetPosition(WidgetMap); last=initial; };
+                thumb.DragDelta += (_,_) =>
+                {
+                    last=Mouse.GetPosition(WidgetMap);
+                    bool snap=WidgetMapSnap.IsChecked==true;
+                    if (WidgetMapGeometry.Percent(x+last.X-initial.X,WidgetMap.ActualWidth,w,snap) is not int px ||
+                        WidgetMapGeometry.Percent(y+last.Y-initial.Y,WidgetMap.ActualHeight,h,snap) is not int py) return;
+                    double left=(WidgetMap.ActualWidth-w)*px/100, top=(WidgetMap.ActualHeight-h)*py/100;
+                    Position(tile,left,top); Position(thumb,left,top);
+                };
+                thumb.DragCompleted += (_,ev) =>
+                {
+                    mapDragging=false;
+                    if (!ev.Canceled && Equals(r.Monitor.SelectedItem,screen))
+                    {
+                        bool snap=WidgetMapSnap.IsChecked==true;
+                        if (WidgetMapGeometry.Percent(Canvas.GetLeft(tile), WidgetMap.ActualWidth,w,snap) is int px &&
+                            WidgetMapGeometry.Percent(Canvas.GetTop(tile), WidgetMap.ActualHeight,h,snap) is int py)
+                        { mapSync=true; try { r.X.Value=px; r.Y.Value=py; } finally { mapSync=false; } }
+                    }
+                    RenderWidgetMap();
+                };
+            }
+        }
+        finally { mapSync=false; }
+    }
+}
