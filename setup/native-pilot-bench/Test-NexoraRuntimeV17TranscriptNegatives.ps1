@@ -11,7 +11,19 @@ if ($valid.status -cne 'PASS' -or $valid.case -cne 'short') { throw 'Expected va
 $tmp=[IO.Path]::GetTempFileName()
 try {
     $passed=0
-    foreach($case in @('truncated','otherPid','badExit','missingExit','invalidSystemRam','pretendHour','releaseWork','counterRollback','duplicate','wrongGeneration')) {
+    $expected=[ordered]@{
+        truncated='Final owned Host shutdown proof missing.'
+        otherPid='Runtime scope mismatch.'
+        badExit='No clean exit for the expected Studio process.'
+        missingExit=$null
+        invalidSystemRam='Invalid measured system RAM.'
+        pretendHour='Runtime scope mismatch.'
+        releaseWork='Idle source work or cached data exposed after detach.'
+        counterRollback='Process CPU rolled back.'
+        duplicate='Missing, unordered or discontinuous Runtime samples.'
+        wrongGeneration='Final owned Host shutdown proof missing.'
+    }
+    foreach($case in $expected.Keys) {
         $copy=[string[]]$lines.Clone(); $exit=0; $studio=$ExpectedStudioPid; $hour=$false
         switch ($case) {
             'truncated' { $copy=$copy[0..($copy.Length-2)] }
@@ -42,8 +54,21 @@ try {
         }
         [IO.File]::WriteAllLines($tmp,[string[]]$copy)
         $rejected=$false
-        try { $null=& $v -InputPath $tmp -ExpectedStudioPid $studio -ExitCode $exit -Hour:$hour } catch { $rejected=$true }
-        if (!$rejected) { throw "Accepted invalid $case." }; $passed++
+        try { $null=& $v -InputPath $tmp -ExpectedStudioPid $studio -ExitCode $exit -Hour:$hour }
+        catch {
+            if ($case -ceq 'missingExit') {
+                $rejected=$_.Exception -is [Management.Automation.ParameterBindingException]
+            } else {
+                $rejected=$_.Exception.Message -ceq $expected[$case]
+            }
+            if (!$rejected) { throw "Unexpected rejection for ${case}: $($_.Exception.Message)" }
+        }
+        if (!$rejected) { throw "Accepted invalid $case." }
+        # The invalid-input path must close its handle synchronously, including
+        # start-of-stream rejection. Do not mask a leak with retries or GC.
+        $exclusive=[IO.File]::Open($tmp,'Open','ReadWrite','None')
+        $exclusive.Dispose()
+        $passed++
     }
     [ordered]@{validation='inert mutations of verified short evidence'; cases=$passed; status='PASS'}
 } finally { [IO.File]::Delete($tmp) }
