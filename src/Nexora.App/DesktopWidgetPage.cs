@@ -45,7 +45,7 @@ public partial class MainWindow
     }
 
     private bool CanRecoverDesktop => DesktopWidgetRecovery.MayRetry(
-        desktopWidgetsReady && !safeMode && !readOnly, gaming, activeLayout.Length > 0, desktopWidgets != null);
+        desktopWidgetsReady && !safeMode && !readOnly && !desktopSessionLocked, gaming, activeLayout.Length > 0, desktopWidgets != null);
 
     private bool RetryDesktop()
     {
@@ -264,6 +264,11 @@ public partial class MainWindow
             if (gaming)
             {
                 DesktopWidgetStatus.Text = "Перед применением верни обычный режим.";
+                return;
+            }
+            if (desktopSessionLocked)
+            {
+                DesktopWidgetStatus.Text = "Раскладка не применена: сеанс приостановлен.";
                 return;
             }
             DesktopWidgetHost? candidate = next.Length == 0 ? null : CreateDesktopHost(next);

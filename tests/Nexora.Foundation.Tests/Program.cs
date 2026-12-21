@@ -2,6 +2,16 @@ using Nexora.Core;
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Desktop lock and sleep are independent holds; duplicate events do not restart work", _ =>
+    {
+        var holds = new DesktopActivityHolds();
+        Check(!holds.Held && !holds.SetSuspended(false), "unsolicited resume changed a clean session");
+        Check(holds.SetLocked(true) && !holds.SetLocked(true), "duplicate lock retriggered disposal");
+        Check(!holds.SetSuspended(true) && !holds.SetLocked(false) && holds.Held, "unlock overrode sleep");
+        Check(holds.SetSuspended(false) && !holds.Held, "final resume did not clear the hold");
+        Check(holds.SetSuspended(true) && !holds.SetLocked(true) && !holds.SetSuspended(false) &&
+            holds.Held && holds.SetLocked(false) && !holds.Held, "power resume overrode lock");
+    }),
     ("Desktop geometry skips unchanged work-area reads while preserving an independent deadline", _ =>
     {
         DesktopWidgetGeometryStamp stamp = new(-900, 0, 900, 600, 96);
