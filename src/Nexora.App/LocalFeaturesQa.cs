@@ -73,12 +73,20 @@ public partial class App
                     }
                     if (hosted)
                     {
+                        phase = "gaming-profile-restrictions";
+                        window.VerifyHostedGameProfileRestrictions();
+                        proof.Write("gaming_profile_restrictions_hosted_verified");
                         phase = "desktop-widget-position-keys";
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
                         phase = "wallpaper-and-widget-v9";
                         await window.VerifyV9StudioWorkflows(target);
                         proof.Write("studio_v9_collections_editor_verified");
+                        phase = "network-monitor-v9";
+                        await window.VerifyNetworkMonitorV9Async(target);
+                        proof.Write(File.Exists(Path.Combine(target, "network-v9-monitor.png"))
+                            ? "network_monitor_v9_hosted_verified" : "network_monitor_v9_hosted_unavailable");
+
                         proof.Write("studio_v10_rename_network_editor_verified");
                         phase = "desktop-widget-displays";
                         window.VerifyDesktopWidgetDisplayChanges();

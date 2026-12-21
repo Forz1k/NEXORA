@@ -1,0 +1,8 @@
+# Security review: Advanced Cleanup & Adaptive Game Mode
+
+- Application is expected to run without elevation. No shell command, uploaded rule interpreter, service control, registry edit, driver, process injection or security-setting hooks were added here. No personal data needs to be sent to a service. Read-only diagnostics use explicit user scope.
+- Deletion: never on a system/third-party category, no pattern from a user or JSON. Require source-generated receipt, age, allowed attributes, one link, same directory identity and exclusive file descriptor; scope held until descriptor release. Replaced names/contents, other volumes, reparse leaves and ancestors, unsupported mode and active readers fail closed. No overwrite of unknown user settings. Diagnostic log is aggregate, without filename or path.
+- Disk/shared folder analysis is logically read-only and bounded; do not treat it as a file identity oracle or use discovered paths as a deletion plan. Preview details are shown only in the open Studio; they are not sent or written into logs.
+- Recovery is separate from irreversible file disposition. Journal alone does not make an OS interface safely restorable. Before enabling any OS adapter, require version-aware conditional restore, strict resource scope and tests for outside changes, partial apply, conflicts and crash recovery.
+- Network ICMP results and static rules do not justify TCP/reset, NIC, services, QoS or security edits. No change during a game.
+- Outstanding: hosted Windows and physical evidence for directory sharing/pinning, platform quality, selected real gaming telemetry, lost power, and conflicts from non-synthetic actors. No security or OS-wide claims from synthetic pass counts.

@@ -95,8 +95,22 @@ public partial class MainWindow
         await LoadVideo(dialog.FileName);
     }
 
+    // Bound repeated native opens if decoder resources accumulate. Never kill a process to recover.
+    private bool DecoderBudgetAvailable()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        if (process.HandleCount < 5000) return true;
+        log.Write("native_video_handle_budget_exceeded");
+        return false;
+    }
+
     private async Task LoadVideo(string path)
     {
+        if (!DecoderBudgetAvailable())
+        {
+            VideoStatus.Text = "Открытие видео приостановлено из-за числа дескрипторов. Перезапусти NEXORA.";
+            return;
+        }
         ProjectVideos.IsEnabled = false;
         videoOpening = true;
         ClearVideo();

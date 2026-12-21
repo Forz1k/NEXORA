@@ -29,6 +29,15 @@ public partial class MainWindow
         GamingStatus.Text = $"{TranslateStudio("Игровой режим")}   ·   {gameTime.Elapsed:hh\\:mm\\:ss}   ·   Studio {process.WorkingSet64 / 1048576d:0} MiB";
     }
 
+    private void UpdateVisibleGameMeter()
+    {
+        if (gaming && GamingPage.IsVisible && IsVisible && WindowState != WindowState.Minimized)
+        {
+            if (!gameMeter.IsEnabled) { ReportGaming(); gameMeter.Start(); }
+        }
+        else gameMeter.Stop();
+    }
+
     private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout)
     {
         DesktopWidgetHost? candidate = null;
@@ -89,7 +98,9 @@ public partial class MainWindow
     private void ToggleGaming(object sender, RoutedEventArgs e)
     {
         if (!GamingButton.IsEnabled) return;
+        InvalidateGameProbe();
         gameBoost.OnManualToggle(gaming);
+        RefreshProfileRestrictions(syncConsumers:false);
         SetGamingMode(!gaming);
     }
 
@@ -97,8 +108,21 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
+        ApplyGameOwnedPlaylistHold();
+        if (!gaming) EndLease();
+        SyncLease();
+        if (monitor.IsChecked == true) SyncSampling();
         UpdatePerformanceSampling();
-        if (gaming) { importCancellation?.Cancel(); DiscardCacheCarePlan(); CancelDiskScan(); }
+        UpdateNetworkControls();
+        if (gaming)
+        {
+            importCancellation?.Cancel();
+            DiscardCacheCarePlan();
+            CancelDiskScan();
+            StopStudioMotion();
+            StopEffects();
+        }
+        RefreshEffects();
         SetCacheCareBusy(cacheCareBusy);
         foreach (var (display, session) in wallpaperSessions.Snapshot())
             SetBackgroundPause(display, session, DesktopWallpaperHold(display, session));
@@ -113,15 +137,14 @@ public partial class MainWindow
         if (gaming)
         {
             gameTime.Restart();
-            gameMeter.Start();
-            ReportGaming();
+            UpdateVisibleGameMeter();
             log.Write("gaming_owned_pause");
             recoveryTimer.Stop();
             desktopWidgets?.Dispose();
             desktopWidgets = null;
             PauseGif();
             ClearVideo();
-            DesktopWidgetStatus.Text = "Игровой режим. Виджеты и предпросмотр приостановлены. Программы и службы не изменены.";
+            DesktopWidgetStatus.Text = "Игровой режим. Виджеты, предпросмотр и автопереключение обоев приостановлены. Состояние приоритета смотри в Gaming Boost.";
         }
         else
         {
@@ -148,7 +171,13 @@ public partial class MainWindow
 
     private void InitializeDesktopWidgetPage(bool isolatedQa)
     {
-        gameMeter.Tick += (_, _) => { if (GamingPage.IsVisible && IsVisible) ReportGaming(); };
+        gameMeter.Tick += (_, _) =>
+        {
+            if (gaming && GamingPage.IsVisible && IsVisible && WindowState != WindowState.Minimized) ReportGaming();
+            else gameMeter.Stop();
+        };
+        GamingPage.IsVisibleChanged += (_, _) => UpdateVisibleGameMeter();
+        StateChanged += (_, _) => UpdateVisibleGameMeter();
         Closed += (_, _) => gameMeter.Stop();
         GamingButton.IsEnabled = desktopAllowed;
         if (safeMode || readOnly)

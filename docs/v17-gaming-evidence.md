@@ -1,0 +1,5 @@
+# V17: paired game-frame evidence
+
+The existing V16 candidate's capture + paired analyzer contracts are now also used on this product branch. A/B, A/C, B/C and D0/D are the only allowed new contrasts: same scene/profile and, for D versus D0, the same controlled load binary/configuration digest. At least five alternating pairs are required. Schema 1 remains readable for historical evidence, not sufficient for a V17 physical conclusion. The analyzer is SELECTED-application/PID/swapchain scoped, checks window coverage, and reports application present intervals (not display refreshes). Manual scene consistency is not proven solely by a digest.
+
+New measurements: p50 interval; counts strictly longer than 50 ms and than 100 ms; number of presents reported dropped by PresentMon. Dropped is null when that optional column is absent. The V16+ 0.1% tail result is null below 5,000 intervals. A missed monitor refresh and PresentMon's Dropped flag are not interchangeable. CPU, GPU and other sensors should be captured separately where available. Unit tests use generated CSV and do not provide physical FPS or evidence of any gain.

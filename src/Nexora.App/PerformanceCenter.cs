@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using Nexora.Core;
@@ -11,8 +12,50 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeProcessIo
+    {
+        public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessIoCounters(IntPtr process, out NativeProcessIo counters);
+
+    private (long Time, ProcessIoCounters Counters)? lastProcessIo;
+    // Called only by VerifyStudioDesignAsync after it checks the hosted Windows guard.
+    private void VerifyHostedProcessTransfers(string directory)
+    {
+        if (Marshal.SizeOf<NativeProcessIo>() != 48 ||
+            Marshal.OffsetOf<NativeProcessIo>(nameof(NativeProcessIo.ReadBytes)).ToInt32() != 24 ||
+            !GetProcessIoCounters(GetCurrentProcess(), out var before))
+            throw new InvalidOperationException("Native process I/O accounting is unavailable.");
+        string fixture = Path.Combine(directory, "nexora-io-qa-fixture.bin");
+        byte[] scratch = new byte[128 * 1024];
+        using (var stream = new FileStream(fixture, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+            1, FileOptions.DeleteOnClose))
+        {
+            stream.Write(scratch);
+            stream.Flush();
+            stream.Position = 0;
+            stream.ReadExactly(scratch);
+        }
+        if (!GetProcessIoCounters(GetCurrentProcess(), out var after) ||
+            after.ReadBytes < before.ReadBytes || after.WriteBytes < before.WriteBytes ||
+            after.ReadBytes - before.ReadBytes < (ulong)scratch.Length ||
+            after.WriteBytes - before.WriteBytes < (ulong)scratch.Length)
+            throw new InvalidOperationException("Windows process I/O counters did not account for the owned fixture.");
+        log.Write("native_process_io_hosted_verified");
+    }
+
     private DispatcherTimer? performanceTimer;
     private (long Time, TimeSpan Cpu)? lastPerformanceSample;
+    private readonly WidgetCpuObservation hardwareCpuObservation = new();
+    private long? lastHardwareTick;
+    private readonly ResourcePressure cpuPressure = new(), memoryPressure = new();
 
     private void InitializePerformanceCenter()
     {
@@ -20,7 +63,7 @@ public partial class MainWindow
         {
             Interval = TimeSpan.FromSeconds(2)
         };
-        timer.Tick += (_, _) => ReadPerformanceProcess();
+        timer.Tick += (_, _) => { ReadPerformanceProcess(); ReadHardwareCounters(); };
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdatePerformanceSampling();
         StateChanged += (_, _) => UpdatePerformanceSampling();
         Closed += (_, _) => timer.Stop();
@@ -33,17 +76,59 @@ public partial class MainWindow
         {
             performanceTimer.Stop();
             lastPerformanceSample = null;
+            lastProcessIo = null;
+            ResetHardwareCounters();
             return;
         }
 
         RefreshPerformanceCounters();
         if (!safeMode && !readOnly && !gaming) performanceTimer.Start();
-        else performanceTimer.Stop();
+        else { performanceTimer.Stop(); ResetHardwareCounters(); }
+    }
+
+    private void ResetHardwareCounters()
+    {
+        trend.Points.Clear();
+        hardwareCpuObservation.Reset();
+        lastHardwareTick = null;
+        cpuPressure.Observe(null, false, default);
+        memoryPressure.Observe(null, true, default);
+        DiagnosticsHardware.Text = "Системные показатели измеряются только на открытой вкладке, вне игрового и безопасного режимов.";
+    }
+
+    private void ReadHardwareCounters()
+    {
+        // This visible report never changes scheduling, power, device or application state.
+        if (safeMode || readOnly || gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+        { ResetHardwareCounters(); return; }
+        long now = Stopwatch.GetTimestamp();
+        TimeSpan elapsed = lastHardwareTick is long previousTick ? Stopwatch.GetElapsedTime(previousTick, now) : default;
+        // A manual refresh cannot manufacture additional consecutive samples.
+        if (lastHardwareTick is not null && elapsed < TimeSpan.FromMilliseconds(500)) return;
+        lastHardwareTick = now;
+        double? cpu = hardwareCpuObservation.Observe(ReadOnlySystemCounters.Cpu());
+        var memory = ReadOnlySystemCounters.Memory();
+        double? available = memory is { } m ? 100d * m.Available / m.Total : null;
+        static string Status(PressureStatus status) => status switch
+        {
+            PressureStatus.Sustained => " · держится выше порога нагрузки",
+            PressureStatus.Unknown => "",
+            _ => ""
+        };
+        Plot(cpu);
+        var cpuStatus = cpuPressure.Observe(cpu, false, elapsed);
+        var ramStatus = memoryPressure.Observe(available, true, elapsed);
+        string cpuText = cpu is double load ? $"{load:F1}%{Status(cpuStatus)}" : "нет пары замеров";
+        string ramText = memory is { } memoryValue && available is double percent ?
+            $"доступно {memoryValue.Available / 1073741824d:F2} ГиБ из {memoryValue.Total / 1073741824d:F2} ({percent:F1}%)" +
+            (ramStatus == PressureStatus.Sustained ? " · мало доступной памяти несколько замеров подряд" : "") : "нет данных";
+        DiagnosticsHardware.Text = $"Загрузка CPU группы Windows: {cpuText}.\nОперативная память Windows: {ramText}.";
     }
 
     private void RefreshPerformanceCounters()
     {
         ReadPerformanceProcess();
+        ReadHardwareCounters();
         // This is volume capacity, not a recursive scan or NEXORA's disk I/O.
         var unavailable = TranslateStudio("Недоступно");
         try
@@ -73,8 +158,37 @@ public partial class MainWindow
         }
     }
 
+    private void ReadProcessTransfers(long now)
+    {
+        if (safeMode || readOnly || gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+        {
+            lastProcessIo = null;
+            DiagnosticsIo.Text = TranslateStudio("Недоступно");
+            return;
+        }
+
+        var previous = lastProcessIo;
+        var elapsed = previous is { } sample ? Stopwatch.GetElapsedTime(sample.Time, now) : default;
+        if (previous is not null && elapsed < TimeSpan.FromMilliseconds(500)) return;
+        if (!GetProcessIoCounters(GetCurrentProcess(), out var counters))
+        {
+            lastProcessIo = null;
+            DiagnosticsIo.Text = TranslateStudio("Недоступно");
+            return;
+        }
+
+        var current = new ProcessIoCounters(counters.ReadBytes, counters.WriteBytes);
+        lastProcessIo = (now, current);
+        var measured = previous is { } before ? ProcessIoRate.Between(before.Counters, current, elapsed) : null;
+        DiagnosticsIo.Text = measured is { } rate ? string.Format(CultureInfo.CurrentCulture,
+            TranslateStudio("Чтение: {0:F1} КиБ/с · запись: {1:F1} КиБ/с"),
+            rate.ReadBytesPerSecond / 1024, rate.WrittenBytesPerSecond / 1024)
+            : TranslateStudio("Ожидает второго замера");
+    }
+
     private void ReadPerformanceProcess()
     {
+        ReadProcessTransfers(Stopwatch.GetTimestamp());
         var unavailable = TranslateStudio("Недоступно");
         try
         {

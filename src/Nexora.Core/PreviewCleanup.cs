@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using Kind = Nexora.Core.CareRegistry.Kind;
+using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,10 +9,22 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Nexora.Core;
 
-// Only our v2 cache names are eligible. Older copies lack a content receipt.
-public sealed class PreviewCleanup(string profile)
+internal sealed class CareScanBudget
 {
-    internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume);
+    internal int RemainingFiles=4096, RemainingCandidates=512;
+    internal bool Exhausted => RemainingFiles==0 || RemainingCandidates==0 || remaining==0;
+
+    private long remaining=128L*1024*1024;
+    internal bool TrySpend(long bytes) {
+        if(bytes<0 || bytes>remaining){remaining=0;return false;}
+        remaining-=bytes;return true;
+    }
+}
+public sealed class PreviewCleanup
+{
+    internal sealed record Candidate(string Name, long Size, long Modified, ulong Id, uint Volume, DirectoryIdentity Root, string? Receipt = null);
+    internal readonly record struct DirectoryIdentity(uint Volume, ulong Id);
+    public sealed record PreviewItem(string Id, long LogicalBytes);
     public sealed record Result(int Removed, int Skipped, long LogicalBytes, bool Cancelled = false);
 
     // Contains exactly the file identities seen before confirmation. It has no public
@@ -18,28 +34,146 @@ public sealed class PreviewCleanup(string profile)
         private readonly PreviewCleanup owner;
         private Candidate[]? items;
         public int Count { get; }
+        public IReadOnlyList<PreviewItem> Files { get; }
         public long LogicalBytes { get; }
         public int Scanned { get; }
         public bool Truncated { get; }
 
+        internal string? VolumeRoot => Path.GetPathRoot(owner.root);
         internal PreparedPlan(PreviewCleanup owner, Candidate[] items, int scanned, bool truncated)
         {
             this.owner = owner;
             this.items = items;
             Count = items.Length;
+            Files = Array.AsReadOnly(items.Select(item => new PreviewItem(item.Name, item.Size)).ToArray());
             LogicalBytes = items.Sum(item => item.Size);
             Scanned = scanned;
             Truncated = truncated;
         }
 
-        public Result Apply(CancellationToken token)
+        public Result Apply(CancellationToken token, IReadOnlySet<string>? excludedNames = null)
         {
             var approved = Interlocked.Exchange(ref items, null) ??
                 throw new InvalidOperationException("The cleanup plan has already been used.");
-            return owner.Execute(approved, token, reportCancellation: true);
+            var selected = excludedNames is null ? approved : approved.Where(item => !excludedNames.Contains(item.Name)).ToArray();
+            return owner.Execute(selected, token, reportCancellation: true);
         }
     }
-    private readonly string root = Path.Combine(Path.GetFullPath(profile), "mp4-preview-cache");
+    private readonly string root;
+    private readonly Kind kind;
+    private readonly CareScanBudget? budget;
+    private readonly string? process;
+    public PreviewCleanup(string profile) : this(profile, Kind.Video, null) { }
+    internal PreviewCleanup(string profile, bool npm) : this(profile, npm ? Kind.Npm : Kind.Video, null) { }
+    internal PreviewCleanup(string profile, Kind rule, string? image, string? store = null, CareScanBudget? budget=null)
+    {
+        if (!Path.IsPathFullyQualified(profile) && rule != Kind.Video) throw new InvalidDataException();
+        this.budget=budget;
+        kind = rule;
+        process = image;
+        string folder = rule switch
+        {
+            Kind.ChromiumHttp when store == @"Cache\Cache_Data" => store,
+            Kind.FirefoxHttp when store == @"cache2\entries" => store,
+            Kind.Vsix when store == @"Code\CachedExtensionVSIXs" => store,
+            Kind.GoBuild when store != null && Regex.IsMatch(store, @"\Ago-build\\[0-9a-f]{2}\z") => store,
+            Kind.MsbuildFailure when store != null && Regex.IsMatch(store,@"\ATemp\\MSBuildTemp[\p{L}\p{Nd}_. -]{0,80}\z") => store,
+            Kind.JavaFatal when store=="Temp" => store,
+            Kind.FirefoxThumb when store=="thumbnails" => store,
+            Kind.NpmTarball when store != null && Regex.IsMatch(store,@"\Anpm-cache\\_cacache\\content-v2\\sha512(\\[a-f0-9]{2}){2}\z") => store,
+            Kind.NuGet when store == CareRegistry.NuGetFeed => store,
+            Kind.Pip when store != null && Regex.IsMatch(store, @"\Apip\\Cache\\http-v2(\\[a-f0-9]){5}\z") => store,
+            Kind.Code when store != null && Regex.IsMatch(store, @"\ACode\\logs\\20\d{6}T\d{6}\z") => store,
+            Kind.Video => "mp4-preview-cache",
+            Kind.Npm => @"npm-cache\_logs",
+            Kind.Msi => "Temp",
+            Kind.Dump => "CrashDumps",
+            Kind.Level when store != null && CareRegistry.Stores.Contains(store) => store,
+            _ => throw new InvalidDataException()
+        };
+        root = Path.Combine(Path.GetFullPath(profile), folder);
+    }
+
+    public static PreviewCleanup NpmLogs() =>
+        new(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), true);
+
+    private bool Eligible(string name) => kind switch
+    {
+        Kind.ChromiumHttp => Regex.IsMatch(name, @"\A[0-9a-f]{16}_0\z"),
+        Kind.FirefoxHttp => Regex.IsMatch(name, @"\A[0-9A-F]{40}\z"),
+        Kind.MsbuildFailure => CareFormatsV9.DiagnosticPid(name,true)!=null,
+        Kind.JavaFatal => CareFormatsV9.DiagnosticPid(name,false)!=null,
+        Kind.NpmTarball => Regex.IsMatch(name, @"\A[a-f0-9]{124}\z"),
+        Kind.FirefoxThumb => Regex.IsMatch(name,@"\A[a-f0-9]{32}\.png\z"),
+        Kind.Vsix => CareFormatsV9.VsixName(name),
+        Kind.GoBuild => Regex.IsMatch(name, @"\A[0-9a-f]{64}-d\z") && Path.GetFileName(root)==name[..2],
+        Kind.NuGet => Regex.IsMatch(name, @"\A(service_index|repository_signatures_5\.0\.0|(?:list|nupkg)_[a-z0-9._-]{1,160})\.dat\z"),
+        Kind.Pip => Regex.IsMatch(name, @"\A[0-9a-f]{56}\.body\z") &&
+            root.EndsWith(string.Join("\\",name.Take(5)), StringComparison.Ordinal),
+        Kind.Code => name is "main.log" or "sharedprocess.log" or "telemetry.log" or "ptyhost.log",
+        Kind.Video => ValidName(name),
+        Kind.Level => name == "LOG.old",
+        Kind.Msi => name.All(char.IsAscii) && Regex.IsMatch(name, @"\AMSI[0-9a-f]{4,8}\.log\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase),
+        Kind.Dump => Regex.IsMatch(name, @"\A[A-Za-z0-9_.-]{1,90}\.exe\.[1-9][0-9]{0,9}\.dmp\z"),
+        Kind.Npm => name.Length == 36 && name.EndsWith("-debug-0.log", StringComparison.Ordinal) &&
+            DateTime.TryParseExact(name[..24], "yyyy-MM-dd'T'HH_mm_ss_fff'Z'",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var stamp) &&
+            stamp < DateTime.UtcNow.AddDays(-30),
+        _ => false
+    };
+
+    private string? LogReceipt(string name, Stream input, CancellationToken token)
+    {
+        bool recognized = CareFormatsV9.IsNew(kind) ? CareFormatsV9.Identifies(kind, name, input) : CareRegistry.Header(kind, input);
+        if(!recognized)return null;
+        if(kind == Kind.NpmTarball) {
+            string key=Path.GetFileName(Path.GetDirectoryName(root))+Path.GetFileName(root)+name;
+            if(!key.Equals(Digest(input,token,HashAlgorithmName.SHA512),StringComparison.OrdinalIgnoreCase))return null;
+            input.Position=0;
+        }
+        string digest=Digest(input,token);
+        return CareFormatsV9.MatchesDigest(kind,name,digest)?digest:null;
+    }
+
+    private bool Standalone(string name)
+    {
+        if(kind!=Kind.ChromiumHttp)return true;
+        // Don't detach a side stream or sparse ranges. Refuse on access errors, not File.Exists(false).
+        foreach(string suffix in new[]{"_1","_s"}) {
+            try { File.GetAttributes(Path.Combine(root,name[..16]+suffix)); return false; }
+            catch(FileNotFoundException) {}
+        }
+        return true;
+    }
+
+    private bool IsInactive() => process == null || CareRegistry.Closed(process) && (kind switch
+    {
+        Kind.Dump => CareRegistry.Closed("WerFaultSecure"),
+        Kind.NuGet => CareRegistry.Closed("nuget") && CareRegistry.Closed("devenv") && CareRegistry.Closed("MSBuild"),
+        Kind.MsbuildFailure => CareRegistry.Closed("dotnet") && CareRegistry.Closed("devenv"),
+        Kind.JavaFatal => CareRegistry.Closed("javaw"),
+        Kind.GoBuild => CareRegistry.Closed("compile") && CareRegistry.Closed("link"),
+        Kind.Pip => CareRegistry.Closed("pip") && CareRegistry.Closed("pythonw"),
+        _ => true
+    });
+
+    private FileStream? RequireInactive()
+    {
+        if (!IsInactive()) throw new IOException("Application running or unavailable");
+        if (kind != Kind.Level) return null;
+        string path = Path.Combine(root, "LOCK");
+        WallpaperLibrary.RequireLocal(path);
+        if (!File.Exists(Path.Combine(root,"CURRENT"))) throw new InvalidDataException("Unknown store");
+        var handle = CreateFileW(NativePath(path), 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        try
+        {
+            if (handle.IsInvalid || !MatchesPath(handle, path) || !GetFileInformationByHandle(handle, out var info) ||
+                info.Links != 1 || (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0)
+                throw new IOException("Busy or unsafe store");
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch { handle.Dispose(); throw; }
+    }
 
     private static bool ValidName(string name) =>
         name.Length == 109 && name.StartsWith("preview-", StringComparison.Ordinal) &&
@@ -62,19 +196,31 @@ public sealed class PreviewCleanup(string profile)
         if (!OperatingSystem.IsWindows()) return ([], 0, false);
         WallpaperLibrary.RequireLocal(root, false);
         if (!Directory.Exists(root)) return ([], 0, false);
+        using var scope = PinDirectories();
         var candidates = new List<Candidate>();
         int scanned = 0;
         foreach (var path in Directory.EnumerateFiles(root))
         {
             token.ThrowIfCancellationRequested();
-            if (scanned == 512) return (candidates.ToArray(), scanned, true);
+            if (scanned == 512 || budget?.Exhausted == true) return (candidates.ToArray(), scanned, true);
             scanned++;
+            if(budget != null)budget.RemainingFiles--;
             string name = Path.GetFileName(path);
-            if (!ValidName(name)) continue;
+            if (!Eligible(name)) continue;
             try
             {
+                using var guard = RequireInactive();
                 using var handle = Open(name, false);
-                if (Inspect(handle, name) is { } item) candidates.Add(item);
+                if (Inspect(handle, name, scope.Identity) is not { } item) continue;
+                if (kind != Kind.Video)
+                {
+                    if (budget!=null && !budget.TrySpend(item.Size)) return (candidates.ToArray(),scanned,true);
+                    using var stream = new FileStream(handle, FileAccess.Read);
+                    if (!Standalone(name) || LogReceipt(name, stream, token) is not string hash) continue;
+                    item = item with { Receipt = hash };
+                }
+                candidates.Add(item);
+                if(budget!=null)budget.RemainingCandidates--;
             }
             catch (Exception ex) when (Unavailable(ex)) { }
         }
@@ -86,31 +232,89 @@ public sealed class PreviewCleanup(string profile)
 
     private SafeFileHandle Open(string name, bool remove)
     {
-        if (!ValidName(name)) throw new InvalidDataException();
+        if (!Eligible(name)) throw new InvalidDataException();
         var path = Path.Combine(root, name);
         WallpaperLibrary.RequireLocal(path);
         // OPEN_EXISTING, no sharing, FILE_FLAG_OPEN_REPARSE_POINT, optional DELETE access.
-        var h = CreateFileW(path, remove ? 0x80010000u : 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        var h = CreateFileW(NativePath(path), remove ? 0x80010000u : 0x80000000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
         if (h.IsInvalid) { h.Dispose(); throw new IOException(); }
         return h;
     }
 
-    private Candidate? Inspect(SafeFileHandle h, string name)
+    // Hold each directory without FILE_SHARE_DELETE, root to leaf, until the
+    // exclusive file handle is closed. Refuse aliases/reparse points rather than
+    // trying to normalize them into an approved deletion scope.
+    private DirectoryScope PinDirectories()
     {
-        var path = Path.Combine(root, name);
-        var actual = new StringBuilder(32768);
-        uint length = GetFinalPathNameByHandleW(h, actual, (uint)actual.Capacity, 0);
-        if (length == 0 || length >= actual.Capacity ||
-            !string.Equals(actual.ToString(), @"\\?\" + path, StringComparison.OrdinalIgnoreCase) ||
-            !GetFileInformationByHandle(h, out var info) || info.Links != 1 ||
-            (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
-            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes) return null;
-        long modified = (long)info.WriteHigh << 32 | info.WriteLow;
-        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(-7).ToFileTimeUtc()) return null;
-        return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume);
+        string drive = Path.GetPathRoot(root) ?? "";
+        if (drive.Length != 3 || new DriveInfo(drive).DriveType != DriveType.Fixed)
+            throw new InvalidDataException("A fixed local drive is required.");
+        var chain = new Stack<string>();
+        for (string? part = root; part is not null && part != drive; part = Path.GetDirectoryName(part))
+            chain.Push(part);
+        var scope = new DirectoryScope();
+        try
+        {
+            foreach (var path in chain)
+            {
+                var h = CreateFileW(NativePath(path), 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                scope.Handles.Add(h);
+                if (h.IsInvalid || !MatchesPath(h, path) || !GetFileInformationByHandle(h, out var item) ||
+                    (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline)) != FileAttributes.Directory)
+                    throw new InvalidDataException("Cleanup directory changed or is not accessible.");
+                scope.Identity = new(item.Volume, (ulong)item.IdHigh << 32 | item.IdLow);
+            }
+            return scope;
+        }
+        catch { scope.Dispose(); throw; }
     }
 
-    public Result Run(CancellationToken token) => Execute(Plan(token), token);
+    private sealed class DirectoryScope : IDisposable
+    {
+        internal readonly List<SafeFileHandle> Handles = [];
+        internal DirectoryIdentity Identity;
+        public void Dispose()
+        {
+            for (int i = Handles.Count - 1; i >= 0; i--) Handles[i].Dispose();
+        }
+    }
+
+    // The managed checks above already restricted these canonical paths to a local drive.
+    // Use the extended DOS form for Win32 I/O as well as comparison: content-addressed
+    // cache entries can exceed MAX_PATH without containing any overlong component.
+    private static string NativePath(string localPath) => @"\\?\" + localPath;
+
+    private static bool MatchesPath(SafeFileHandle h, string path)
+    {
+        var actual = new StringBuilder(32768);
+        uint length = GetFinalPathNameByHandleW(h, actual, (uint)actual.Capacity, 0);
+        return length > 0 && length < actual.Capacity &&
+            string.Equals(actual.ToString(), NativePath(path), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Candidate? Inspect(SafeFileHandle h, string name, DirectoryIdentity directory)
+    {
+        if (!MatchesPath(h, Path.Combine(root, name)) ||
+            !GetFileInformationByHandle(h, out var info) || info.Links != 1 || info.Volume != directory.Volume ||
+            (info.Attributes & ~(FileAttributes.Archive | FileAttributes.Normal)) != 0 ||
+            info.SizeHigh != 0 || info.SizeLow is < 64 or > Mp4PreviewProbe.MaxBytes ||
+            ((kind is Kind.Msi or Kind.Dump || CareFormatsV9.IsNew(kind)) && !HasOnlyUnnamedStream(h, info.SizeLow))) return null;
+        long modified = (long)info.WriteHigh << 32 | info.WriteLow;
+        if (modified <= 0 || modified >= DateTime.UtcNow.AddDays(kind != Kind.Video ? -30 : -7).ToFileTimeUtc()) return null;
+        return new(name, info.SizeLow, modified, ((ulong)info.IdHigh << 32) | info.IdLow, info.Volume, directory);
+    }
+
+    private static bool HasOnlyUnnamedStream(SafeFileHandle h, long expectedSize)
+    {
+        const int fileStreamInfo = 7, headerSize = 24;
+        var data = new byte[128];
+        if (!GetFileInformationByHandleEx(h, fileStreamInfo, data, (uint)data.Length) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(data) != 0 ||
+            BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(8)) != expectedSize) return false;
+        uint nameLength = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
+        return nameLength == 0 || nameLength == 14 &&
+            data.AsSpan(headerSize, (int)nameLength).SequenceEqual(":\0:\0$\0D\0A\0T\0A\0"u8);
+    }
 
     internal Result Execute(IEnumerable<Candidate> plan, CancellationToken token, bool reportCancellation = false)
     {
@@ -122,22 +326,44 @@ public sealed class PreviewCleanup(string profile)
             token.ThrowIfCancellationRequested();
             try
             {
+                using var scope = PinDirectories();
+                if (scope.Identity != item.Root) { skipped++; continue; }
+                using var guard = RequireInactive();
                 using var handle = Open(item.Name, true);
-                if (Inspect(handle, item.Name) != item) { skipped++; continue; }
+                if (Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null })) { skipped++; continue; }
                 using var input = new FileStream(handle, FileAccess.Read);
-                Mp4PreviewProbe.Inspect(input);
-                var digest = Convert.ToHexString(SHA256.HashData(input));
+                if (kind == Kind.Video) Mp4PreviewProbe.Inspect(input);
+                var digest = kind != Kind.Video ? LogReceipt(item.Name, input, token) : Digest(input, token);
                 if (reportCancellation && token.IsCancellationRequested) return new(removed, skipped, bytes, true);
                 token.ThrowIfCancellationRequested();
                 int delete = 1;
-                if (digest != item.Name[41..105] || Inspect(handle, item.Name) != item ||
+                if (!IsInactive() || !Standalone(item.Name) || digest == null || digest != (kind != Kind.Video ? item.Receipt : item.Name[41..105]) || Inspect(handle, item.Name, scope.Identity) != (item with { Receipt = null }) ||
                     !SetFileInformationByHandle(handle, 4, ref delete, sizeof(int))) { skipped++; continue; }
                 removed++;
                 bytes += item.Size;
             }
+            catch (OperationCanceledException) when (reportCancellation && token.IsCancellationRequested)
+            { return new(removed, skipped, bytes, true); }
             catch (Exception ex) when (Unavailable(ex)) { skipped++; }
         }
         return new(removed, skipped, bytes);
+    }
+
+    private static string Digest(Stream input, CancellationToken token, HashAlgorithmName? algorithm=null)
+    {
+        using var hash = IncrementalHash.CreateHash(algorithm??HashAlgorithmName.SHA256);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                int read = input.Read(chunk, 0, 65536);
+                if (read == 0) return Convert.ToHexString(hash.GetHashAndReset());
+                hash.AppendData(chunk.AsSpan(0, read));
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(chunk, clearArray: true); }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -154,6 +380,8 @@ public sealed class PreviewCleanup(string profile)
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder buffer, uint size, uint flags);
     [DllImport("kernel32.dll")]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInfoNative info);
+    [DllImport("kernel32.dll")]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, [Out] byte[] buffer, uint size);
     [DllImport("kernel32.dll")]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, ref int value, int size);
 }

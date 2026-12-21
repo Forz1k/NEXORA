@@ -76,7 +76,10 @@ public partial class MainWindow : Window
         SyncControls();
         ApplyTheme();
         RefreshMonitors();
+        InitializeCareCategories();
+        InitializeAdaptive();
         InitializePerformanceCenter();
+        InitializeNetworkDiagnostics();
         if (safeMode)
         {
             StartupHelp.Text = "В безопасном режиме настройки не записываются, автозапуск не изменяется.";
@@ -593,14 +596,15 @@ public partial class MainWindow : Window
         VerifyWallpaperQualitySmoke();
         VerifyPlaylistEditorSmoke();
         SystemCareNav.IsChecked = true;
-        if (!SystemCarePage.IsVisible || DiskScanStart.IsEnabled || DiskScanCancel.IsEnabled)
+        if (!SystemCarePage.IsVisible || DiskScanStart.IsEnabled || DiskScanCancel.IsEnabled ||
+            CacheAnalysis.IsEnabled || QuickClean.IsEnabled || DeepAudit.IsEnabled || GameAudit.IsEnabled)
             throw new InvalidOperationException("System Care analyzer exposed background operations in safe mode.");
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop remained open on the Dock route.");
         DiagnosticsNav.IsChecked = true;
         if (WorkshopPage.IsVisible) throw new InvalidOperationException("Workshop did not release its route.");
         if (DiagnosticsPage.Visibility != Visibility.Visible || string.IsNullOrEmpty(DiagnosticsValue.Text) ||
             string.IsNullOrEmpty(DiagnosticsCpu.Text) || string.IsNullOrEmpty(DiagnosticsDisk.Text) ||
-            performanceTimer is not { IsEnabled: false })
+            performanceTimer is not { IsEnabled: false } || NetworkMeasure.IsEnabled || NetworkCancel.IsEnabled)
             throw new InvalidOperationException("Diagnostics failed.");
         store.Save(prefs);
         if (store.Load().Value != prefs) throw new InvalidOperationException("Preferences round-trip failed.");

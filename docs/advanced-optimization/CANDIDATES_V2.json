@@ -1,0 +1,1905 @@
+{
+ "attribution": "Index adapted from MoscaDotTo/Winapp2, CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ • abbreviated paths, classification added. Never interpret as commands.",
+ "rules": [
+  {
+   "id": 1,
+   "product": "npm",
+   "category": "npm-cache/_logs • debug-0.log",
+   "source": "https://docs.npmjs.com/cli/v12/using-npm/logging/",
+   "mode": "preview+delete",
+   "risk": "утрата диагностики",
+   "conditions": "Windows LocalAppData, имя и mtime старше 30 суток, сигнатура, 64 B–2 MiB, эксклюзивный доступ, план, согласие, SHA-256",
+   "test": "Foundation Windows • замена, срок, повтор, удаление синтетического файла"
+  },
+  {
+   "id": 2,
+   "product": "NEXORA",
+   "category": "MP4 previews v2",
+   "source": "src/Nexora.Core/PreviewCleanup.cs",
+   "mode": "preview+delete",
+   "risk": "пересоздание копии",
+   "conditions": "старше 7 суток, MP4, SHA-256, согласие, один план",
+   "test": "Foundation Windows • synthetic"
+  },
+  {
+   "id": 3,
+   "product": "windows-user-temp",
+   "category": "LocalAppData/Temp",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 4,
+   "product": "windows-wer-archive",
+   "category": "LocalAppData/Microsoft/Windows/WER/ReportArchive",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 5,
+   "product": "crash-dumps",
+   "category": "LocalAppData/CrashDumps",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 6,
+   "product": "chrome-cache",
+   "category": "LocalAppData/Google/Chrome/User Data/Default/Cache/Cache_Data",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 7,
+   "product": "edge-cache",
+   "category": "LocalAppData/Microsoft/Edge/User Data/Default/Cache/Cache_Data",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 8,
+   "product": "brave-cache",
+   "category": "LocalAppData/BraveSoftware/Brave-Browser/User Data/Default/Cache/Cache_Data",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 9,
+   "product": "yandex-cache",
+   "category": "LocalAppData/Yandex/YandexBrowser/User Data/Default/Cache/Cache_Data",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 10,
+   "product": "opera-cache",
+   "category": "LocalAppData/Opera Software/Opera Stable/Cache/Cache_Data",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 11,
+   "product": "opera-gx-cache",
+   "category": "LocalAppData/Opera Software/Opera GX Stable/Cache/Cache_Data",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 12,
+   "product": "epic-logs",
+   "category": "LocalAppData/EpicGamesLauncher/Saved/Logs",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 13,
+   "product": "pip-http",
+   "category": "LocalAppData/pip/Cache/http-v2",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 14,
+   "product": "nuget-http",
+   "category": "LocalAppData/NuGet/v3-cache",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 15,
+   "product": "directx-user-shader-cache",
+   "category": "LocalAppData/D3DSCache",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 16,
+   "product": "nvidia-user-dx-cache",
+   "category": "LocalAppData/NVIDIA/DXCache",
+   "source": "src/Nexora.Core/CleanupAudit.cs",
+   "mode": "audit",
+   "risk": "неполный размер",
+   "conditions": "Windows, до 4096 записей, без удаления",
+   "test": "Foundation • ограничение области, без проверки установки продукта"
+  },
+  {
+   "id": 17,
+   "product": "Windows",
+   "category": "Delivery Optimization",
+   "source": "https://learn.microsoft.com/en-us/powershell/module/deliveryoptimization/delete-deliveryoptimizationcache",
+   "mode": "manual",
+   "risk": "повторная загрузка или потеря данных диагностики",
+   "conditions": "только штатное управление Windows, без ручного удаления",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 18,
+   "product": "Windows",
+   "category": "WinSxS",
+   "source": "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder",
+   "mode": "manual",
+   "risk": "повторная загрузка или потеря данных диагностики",
+   "conditions": "только штатное управление Windows, без ручного удаления",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 19,
+   "product": "Windows",
+   "category": "WER",
+   "source": "https://learn.microsoft.com/en-us/windows/win32/wer/windows-error-reporting",
+   "mode": "manual",
+   "risk": "повторная загрузка или потеря данных диагностики",
+   "conditions": "только штатное управление Windows, без ручного удаления",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 20,
+   "product": "Windows",
+   "category": "LocalDumps",
+   "source": "https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps",
+   "mode": "manual",
+   "risk": "повторная загрузка или потеря данных диагностики",
+   "conditions": "только штатное управление Windows, без ручного удаления",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 21,
+   "product": "Windows",
+   "category": "Storage Sense",
+   "source": "https://learn.microsoft.com/en-us/windows/configuration/storage/storage-sense",
+   "mode": "manual",
+   "risk": "повторная загрузка или потеря данных диагностики",
+   "conditions": "только штатное управление Windows, без ручного удаления",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 22,
+   "product": "pip",
+   "category": "wheel cache",
+   "source": "https://pip.pypa.io/en/stable/cli/pip_cache/",
+   "mode": "manual",
+   "risk": "повторная загрузка, сброс сеанса",
+   "conditions": "после завершения клиента и сборок, штатная инструкция",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 23,
+   "product": "NuGet",
+   "category": "temp",
+   "source": "https://learn.microsoft.com/en-us/nuget/reference/cli-reference/cli-ref-locals",
+   "mode": "manual",
+   "risk": "повторная загрузка, сброс сеанса",
+   "conditions": "после завершения клиента и сборок, штатная инструкция",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 24,
+   "product": "Epic Games Launcher",
+   "category": "webcache",
+   "source": "https://www.epicgames.com/help/c-32735058/c-36403860/pc-a20673770",
+   "mode": "manual",
+   "risk": "повторная загрузка, сброс сеанса",
+   "conditions": "после завершения клиента и сборок, штатная инструкция",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 25,
+   "product": "Google Chrome Caches",
+   "category": "cache • Chrome*/User Data • Module Info Cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L41",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 26,
+   "product": "Google Chrome Caches",
+   "category": "cache • */*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L43",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 27,
+   "product": "Google Chrome Caches",
+   "category": "log • */Search Logos • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L52",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 28,
+   "product": "Google Chrome Caches",
+   "category": "cache • Shared Dictionary/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L54",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 29,
+   "product": "Microsoft Edge Caches",
+   "category": "cache • Edge*/User Data • Module Info Cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L247",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 30,
+   "product": "Microsoft Edge Caches",
+   "category": "cache • */*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L249",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 31,
+   "product": "Microsoft Edge Caches",
+   "category": "cache • Shared Dictionary/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L262",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 32,
+   "product": "Microsoft Edge Caches",
+   "category": "cache • User Data/*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L266",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 33,
+   "product": "Brave Caches",
+   "category": "cache • Brave-Browser*/User Data • Module Info Cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L667",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 34,
+   "product": "Brave Caches",
+   "category": "cache • */*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L669",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 35,
+   "product": "Brave Caches",
+   "category": "cache • Shared Dictionary/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L679",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 36,
+   "product": "Brave Caches",
+   "category": "cache • User Data/*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L682",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 37,
+   "product": "Opera Caches",
+   "category": "cache • Opera Software/Opera* • Module Info Cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L868",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 38,
+   "product": "Opera Caches",
+   "category": "cache • Opera*/* • *.ldb;CURRENT;LOCK;MANIFEST-*;ServerCertificate;suggestions_cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L869",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 39,
+   "product": "Opera Caches",
+   "category": "cache • */*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L870",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 40,
+   "product": "Opera Caches",
+   "category": "cache • Shared Dictionary/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L881",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 41,
+   "product": "Mozilla Firefox Caches",
+   "category": "shader • */shader-cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L1069",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 42,
+   "product": "Mozilla Firefox Caches",
+   "category": "cache • */*cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L1071",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 43,
+   "product": "Mozilla Firefox Caches",
+   "category": "cache • Profiles/* • *.corrupt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L1074",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 44,
+   "product": "Mozilla Firefox Caches",
+   "category": "cache • Profiles/* • AlternateServices.txt;cert9.db;ClientAuthRememberList.txt;notific",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L1075",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 45,
+   "product": "Adobe Acrobat",
+   "category": "cache • Security/CRLCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L2929",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 46,
+   "product": "Adobe Acrobat",
+   "category": "log • %LocalAppData% • oobelibMkey.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L2931",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 47,
+   "product": "Adobe Acrobat",
+   "category": "cache • *DC/Cache • *.lst",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L2933",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 48,
+   "product": "Adobe Acrobat",
+   "category": "cache • Acrobat/11.0 • UserCache.bin",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L2934",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 49,
+   "product": "Adobe Creative Cloud",
+   "category": "log • */logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3136",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 50,
+   "product": "Adobe Creative Cloud",
+   "category": "log • */clientLogs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3137",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 51,
+   "product": "Adobe Creative Cloud",
+   "category": "log • dynamiclinkmediaserver/* • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3140",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 52,
+   "product": "Adobe Creative Cloud",
+   "category": "log • ExtensibilityLibrary/Log • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3142",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 53,
+   "product": "Adobe Photoshop",
+   "category": "cache • Adobe Photoshop*/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3332",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 54,
+   "product": "Adobe Photoshop",
+   "category": "log • Adobe Photoshop*/Adobe Photoshop*Settings • PSErrorLog.txt;sniffer-*.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3333",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 55,
+   "product": "Adobe Photoshop",
+   "category": "crash • Adobe Photoshop*Settings/CrashLogs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3334",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 56,
+   "product": "Adobe Photoshop",
+   "category": "cache • Adobe Photoshop*Settings/web-cache-temp • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L3335",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 57,
+   "product": "AMD",
+   "category": "cache • cache/qmlcache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L4064",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 58,
+   "product": "AMD",
+   "category": "cache • AMD/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L4065",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 59,
+   "product": "AMD",
+   "category": "log • AMD/cn • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L4066",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 60,
+   "product": "AMD",
+   "category": "log • AMD/Fuel • ClientProxyLog*.*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L4067",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 61,
+   "product": "Battle.net",
+   "category": "cache • %LocalAppData%/Battle.net • CachedData.db",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L7591",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 62,
+   "product": "Battle.net",
+   "category": "cache • Battle.net/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L7592",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 63,
+   "product": "Battle.net",
+   "category": "cache • BrowserCaches/common • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L7593",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 64,
+   "product": "Battle.net",
+   "category": "log • Battle.net/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L7595",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 65,
+   "product": "Discord",
+   "category": "log • %AppData%/BetterDiscord • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12067",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 66,
+   "product": "Discord",
+   "category": "temp • BetterDiscord/temp • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12068",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 67,
+   "product": "Discord",
+   "category": "log • %AppData%/Discord* • *-journal;*.old;*.tmp;LOG;modules.log;Network Persistent State;Qu",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12069",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 68,
+   "product": "Discord",
+   "category": "cache • Discord*/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12070",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 69,
+   "product": "EA App",
+   "category": "cache • EA Core/Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12973",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 70,
+   "product": "EA App",
+   "category": "cache • EADesktop/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12974",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 71,
+   "product": "EA App",
+   "category": "cache • Default/*cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12976",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 72,
+   "product": "EA App",
+   "category": "cache • cache/qmlcache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L12978",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 73,
+   "product": "Epic Games Launcher",
+   "category": "log • EpicGames/eosoverlay • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L13517",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 74,
+   "product": "Epic Games Launcher",
+   "category": "cache • eosoverlay/BrowserCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L13518",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 75,
+   "product": "Epic Games Launcher",
+   "category": "log • EpicOnlineServicesHost/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L13522",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 76,
+   "product": "Epic Games Launcher",
+   "category": "log • InstallHelper/*Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L13523",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 77,
+   "product": "GOG Galaxy",
+   "category": "crash • Galaxy/crashdumps • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L15768",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 78,
+   "product": "GOG Galaxy",
+   "category": "cache • Galaxy/jump-list-cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L15769",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 79,
+   "product": "GOG Galaxy",
+   "category": "log • Galaxy/logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L15770",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 80,
+   "product": "GOG Galaxy",
+   "category": "temp • temp/desktop-galaxy-updater • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L15771",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 81,
+   "product": "Intel Application Optimization",
+   "category": "log • Intel/ApplicationOptimization • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17526",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 82,
+   "product": "Intel Driver & Support Assistant",
+   "category": "log • DSA/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17532",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 83,
+   "product": "Intel Driver & Support Assistant",
+   "category": "temp • SUR/IDSA • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17533",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 84,
+   "product": "Intel Extreme Tuning Utility",
+   "category": "log • Intel Extreme Tuning Utility/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17538",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 85,
+   "product": "Intel Graphics Command Center",
+   "category": "cache • AppUp.IntelGraphicsExperience_8j3eq9eme6ctt/LocalCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17544",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 86,
+   "product": "Intel Graphics Command Center",
+   "category": "log • AppUp.IntelGraphicsExperience_8j3eq9eme6ctt/LocalState • gcc*_log_*.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17545",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 87,
+   "product": "Intel Graphics Command Center",
+   "category": "cache • Games2/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17546",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 88,
+   "product": "Intel Graphics Command Center",
+   "category": "log • LocalState/MetroLogs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17547",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 89,
+   "product": "Intel Graphics Driver",
+   "category": "log • Intel/GCC • *log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17557",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 90,
+   "product": "Intel Graphics Driver",
+   "category": "temp • Intel/GCC • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17561",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 91,
+   "product": "Intel Graphics Driver",
+   "category": "log • Intel/GCC • *log*.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17563",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 92,
+   "product": "Intel Graphics Software",
+   "category": "cache • EBWebView/*cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17568",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 93,
+   "product": "Intel Graphics Software",
+   "category": "crash • EBWebView/Crashpad • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17569",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 94,
+   "product": "Intel Graphics Software",
+   "category": "cache • Default/*cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17570",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 95,
+   "product": "Intel Shader Cache",
+   "category": "shader • Intel/ShaderCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17586",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 96,
+   "product": "Intel System Usage Report Service",
+   "category": "temp • QUEENCREEK/collected_data • *.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17594",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 97,
+   "product": "Intel System Usage Report Service",
+   "category": "log • collected_data/DebugLogs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17595",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 98,
+   "product": "Intel System Usage Report Service",
+   "category": "temp • QUEENCREEK/intermediate_data • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17596",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 99,
+   "product": "Intel System Usage Report Service",
+   "category": "log • Updater/AppData • *.bak;*.log;last_cfu.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17599",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 100,
+   "product": "Intel Thunderbolt Control Center",
+   "category": "cache • AppUp.ThunderboltControlCenter_8j3eq9eme6ctt/LocalCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17608",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 101,
+   "product": "Intel Thunderbolt Control Center",
+   "category": "log • AppUp.ThunderboltControlCenter_8j3eq9eme6ctt/Settings • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17609",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 102,
+   "product": "Intel Thunderbolt Control Center",
+   "category": "log • SystemAppData/Helium • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17610",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 103,
+   "product": "Intel Thunderbolt Control Center",
+   "category": "temp • AppUp.ThunderboltControlCenter_8j3eq9eme6ctt/TempState • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17611",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 104,
+   "product": "Intel Unison",
+   "category": "log • AppUp.IntelTechnologyMDE_8j3eq9eme6ctt/AC • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17617",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 105,
+   "product": "Intel Unison",
+   "category": "log • AppUp.IntelTechnologyMDE_8j3eq9eme6ctt/LocalCache • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17618",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 106,
+   "product": "Intel Unison",
+   "category": "log • AppUp.IntelTechnologyMDE_8j3eq9eme6ctt/LocalState • bg_cache.bin",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17619",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 107,
+   "product": "Intel Unison",
+   "category": "log • LocalState/BlobCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17620",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 108,
+   "product": "Intel Update Manager",
+   "category": "log • Intel(R) Update Manager/AppData • ium.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17628",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 109,
+   "product": "Intel Wireless Wi-Fi Drivers",
+   "category": "crash • Wireless/CrashDumps • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17633",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 110,
+   "product": "Intel Wireless Wi-Fi Drivers",
+   "category": "cache • RivetNetworks/ImageCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17634",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 111,
+   "product": "Intel Wireless Wi-Fi Drivers",
+   "category": "log • RivetNetworks/Killer • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L17635",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 112,
+   "product": "Microsoft Teams",
+   "category": "log • Microsoft Teams/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21490",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 113,
+   "product": "Microsoft Teams",
+   "category": "log • Microsoft/Teams • *.log;*first_party_sets*;*logs*.txt;*_shutdown_ms.txt;Breadcrumbs",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21491",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 114,
+   "product": "Microsoft Teams",
+   "category": "log • Microsoft/Teams • *-journal;*.pma;LOG;LOG.old",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21492",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 115,
+   "product": "Microsoft Teams",
+   "category": "cache • Teams/*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21494",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 116,
+   "product": "Microsoft Visual Studio",
+   "category": "cache • Visual Studio Setup/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21674",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 117,
+   "product": "Microsoft Visual Studio",
+   "category": "cache • */ComponentModelCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21675",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 118,
+   "product": "Microsoft Visual Studio",
+   "category": "cache • */Extensions • *.cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21676",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 119,
+   "product": "Microsoft Visual Studio",
+   "category": "cache • */ImageLibrary • *.cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21677",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 120,
+   "product": "Microsoft VS Code",
+   "category": "cache • Code/GPUCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L21710",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 121,
+   "product": "NVIDIA App",
+   "category": "log • %LocalAppData% • NVIDIA_App_Performance_Log_*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24119",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 122,
+   "product": "NVIDIA App",
+   "category": "log • NVIDIA Corporation/NVIDIA App • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24120",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 123,
+   "product": "NVIDIA App",
+   "category": "cache • NVIDIA App/CefCache • *.pma",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24122",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 124,
+   "product": "NVIDIA App",
+   "category": "cache • CefCache/*cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24123",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 125,
+   "product": "NVIDIA Broadcast",
+   "category": "cache • nvidia-broadcast/*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24134",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 126,
+   "product": "NVIDIA Broadcast",
+   "category": "log • nvidia-broadcast/logs • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24135",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 127,
+   "product": "NVIDIA Broadcast",
+   "category": "log • NVIDIA Corporation/NVIDIA Broadcast • *.log;*.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24136",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 128,
+   "product": "NVIDIA Broadcast",
+   "category": "log • NVIDIA Broadcast/logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24137",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 129,
+   "product": "NVIDIA Control Panel",
+   "category": "cache • NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj/LocalCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24145",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 130,
+   "product": "NVIDIA Control Panel",
+   "category": "log • NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj/Settings • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24146",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 131,
+   "product": "NVIDIA Control Panel",
+   "category": "log • SystemAppData/Helium • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24147",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 132,
+   "product": "NVIDIA Control Panel",
+   "category": "temp • NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj/TempState • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24148",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 133,
+   "product": "NVIDIA ForceWare",
+   "category": "log • Apache2/logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24153",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 134,
+   "product": "NVIDIA FrameView",
+   "category": "log • NVIDIA Corporation/FrameViewSDK • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24158",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 135,
+   "product": "NVIDIA FrameView",
+   "category": "log • NVIDIA Corporation/FrameView* • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24159",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 136,
+   "product": "NVIDIA G-Assist",
+   "category": "log • NVIDIA App/G-Assist • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24164",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 137,
+   "product": "NVIDIA Geforce Experience",
+   "category": "log • NVIDIA/Updatus • *.bak;*.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24172",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 138,
+   "product": "NVIDIA Geforce Experience",
+   "category": "log • NVIDIA Corporation/NVIDIA GeForce Experience • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24174",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 139,
+   "product": "NVIDIA Geforce Experience",
+   "category": "log • NvidiaLogging/GFExperience • GridClientLog.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24175",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 140,
+   "product": "NVIDIA Graphics Drivers",
+   "category": "log • %ProgramData%/NVIDIA • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24180",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 141,
+   "product": "NVIDIA Graphics Drivers",
+   "category": "crash • NVIDIA Corporation/CrashDumps • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24181",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 142,
+   "product": "NVIDIA Graphics Drivers",
+   "category": "log • NVIDIA Corporation/NvFBCPlugin • log*.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24185",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 143,
+   "product": "NVIDIA Graphics Drivers",
+   "category": "log • NVIDIA Corporation/NvProfileUpdaterPlugin • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24186",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 144,
+   "product": "NVIDIA Image Comparison Analysis Tool",
+   "category": "cache • icat/*cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24198",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 145,
+   "product": "NVIDIA Omniverse",
+   "category": "cache • ov/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24205",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 146,
+   "product": "NVIDIA Omniverse",
+   "category": "log • .nvidia-omniverse/logs • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24206",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 147,
+   "product": "NVIDIA Overlay",
+   "category": "log • NVIDIA Corporation/NVIDIA Overlay • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24211",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 148,
+   "product": "NVIDIA Overlay",
+   "category": "cache • NVIDIA Overlay/CefCache • *.pma",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24212",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 149,
+   "product": "NVIDIA Overlay",
+   "category": "cache • CefCache/*cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24213",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 150,
+   "product": "NVIDIA Overlay",
+   "category": "cache • CefCache/BrowserMetrics • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24214",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 151,
+   "product": "NVIDIA Shader Cache",
+   "category": "cache • NVIDIA/ComputeCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24221",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 152,
+   "product": "NVIDIA Shader Cache",
+   "category": "cache • NVIDIA Corporation/NV_Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24222",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 153,
+   "product": "NVIDIA Shader Cache",
+   "category": "cache • NVIDIA/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24223",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 154,
+   "product": "NVIDIA Shader Cache",
+   "category": "cache • NVIDIA/DXCache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24226",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 155,
+   "product": "Opera GX Caches",
+   "category": "cache • Opera Software/Opera GX* • *.ldb;CURRENT;LOCK;MANIFEST-*;Module Info Cache;ServerCertificate",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24492",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 156,
+   "product": "Opera GX Caches",
+   "category": "cache • Opera GX*/*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24494",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 157,
+   "product": "Opera GX Caches",
+   "category": "cache • _side_profiles/* • *.ldb;CURRENT;LOCK;MANIFEST-*;Module Info Cache;ServerCertificate",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24495",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 158,
+   "product": "Opera GX Caches",
+   "category": "cache • */*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L24497",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 159,
+   "product": "Spotify",
+   "category": "log • %AppData%/Spotify • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29573",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 160,
+   "product": "Spotify",
+   "category": "cache • LocalCache/Spotify • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29576",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 161,
+   "product": "Spotify",
+   "category": "log • SpotifyAB.SpotifyMusic_zpdnekdrzrea0/Settings • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29578",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 162,
+   "product": "Spotify",
+   "category": "log • SystemAppData/Helium • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29579",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 163,
+   "product": "Steam",
+   "category": "log • SteamVR/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29797",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 164,
+   "product": "Steam",
+   "category": "log • %CommonProgramFiles%/Steam • *_log.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29798",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 165,
+   "product": "Steam",
+   "category": "cache • Steam/htmlcache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29799",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 166,
+   "product": "Steam",
+   "category": "log • %ProgramFiles%/Steam • *.log;*.old",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L29801",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 167,
+   "product": "Telegram Desktop",
+   "category": "log • %AppData%/Telegram Desktop • log*.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L30554",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 168,
+   "product": "Telegram Desktop",
+   "category": "dump • tdata/dumps • *.dmp",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L30555",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 169,
+   "product": "Telegram Desktop",
+   "category": "cache • User_Data/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L30556",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 170,
+   "product": "Telegram Desktop",
+   "category": "temp • tupdates/Temp • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L30557",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 171,
+   "product": "Ubisoft Connect",
+   "category": "log • Ubisoft/Ubisoft Game Launcher • *.log;*log.txt;Installed_files.txt;version.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L31488",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 172,
+   "product": "Ubisoft Connect",
+   "category": "cache • Cache/assets • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L31489",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 173,
+   "product": "Ubisoft Connect",
+   "category": "cache • Cache/http* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L31490",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 174,
+   "product": "Ubisoft Connect",
+   "category": "log • Ubisoft Game Launcher/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L31491",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 175,
+   "product": "VLC Media Player",
+   "category": "cache • %AppData%/vlc • *.cache-3;ml.xspf.tmp*;vlc-qt-interface.ini.*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L32307",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 176,
+   "product": "VLC Media Player",
+   "category": "crash • vlc/crashdump* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L32309",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 177,
+   "product": "VLC Media Player",
+   "category": "log • VideoLAN.VLC_paz6r1rewnh0a/LocalState • *log.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L32311",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 178,
+   "product": "VLC Media Player",
+   "category": "log • VideoLAN.VLC_paz6r1rewnh0a/Settings • *.log*",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L32313",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 179,
+   "product": "Windows Logs",
+   "category": "log • %LocalAppData%/ConnectedDevicesPlatform • *.log",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L33317",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 180,
+   "product": "Windows Logs",
+   "category": "log • Microsoft/Dialer • *.log.txt",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L33319",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 181,
+   "product": "Windows Logs",
+   "category": "log • msipc/Logs • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L33320",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 182,
+   "product": "Windows Logs",
+   "category": "log • Microsoft/Portable Devices • wpdlog*.sqm",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L33321",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 183,
+   "product": "Yandex Caches",
+   "category": "cache • YandexBrowser/User Data • Module Info Cache",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34540",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 184,
+   "product": "Yandex Caches",
+   "category": "cache • */*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34542",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 185,
+   "product": "Yandex Caches",
+   "category": "cache • Shared Dictionary/cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34553",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 186,
+   "product": "Yandex Caches",
+   "category": "cache • User Data/*Cache* • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34558",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 187,
+   "product": "Zoom",
+   "category": "log • data/WebviewCache • *.old;LOG",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34875",
+   "mode": "blocked",
+   "risk": "потеря отчёта",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 188,
+   "product": "Zoom",
+   "category": "cache • */CefWebView • Visited Links",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34876",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 189,
+   "product": "Zoom",
+   "category": "cache • CefWebView/*Cache • *",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34877",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  },
+  {
+   "id": 190,
+   "product": "Zoom",
+   "category": "cache • CefWebView/Network • Network Persistent State",
+   "source": "https://github.com/MoscaDotTo/Winapp2/blob/f967330a5cf0e701954fb51726e85722d0d36487/Winapp2.ini#L34879",
+   "mode": "blocked",
+   "risk": "повторная генерация или потеря состояния",
+   "conditions": "Windows, только при наличии компонента. Маски запрещены до валидации формата, блокировок и восстановления.",
+   "test": "только сверка источника, удаления не проверялись"
+  }
+ ]
+}

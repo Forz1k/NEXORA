@@ -41,6 +41,12 @@ jobs:
             throw 'Inno Setup 6 compiler was not found on the runner image.'
           }
 
+      - name: Verify offline benchmark analysis
+        run: |
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          python -m unittest discover -s tests/benchmark -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Parse Windows 10 acceptance script
         run: |
           $tokens = $null

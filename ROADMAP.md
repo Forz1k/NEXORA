@@ -51,17 +51,34 @@ Independent display sessions now have automated checks for isolation and Studio 
 
 Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
 
+
+## Advanced Cleanup & Adaptive Game Mode
+
+- [Cleanup evidence and compatibility](docs/advanced-optimization/CLEANUP_RESEARCH.md): immutable scoped plans and read-only third-party categories. More deletion rules require independent evidence, a Windows safety gate, and explicit consent.
+- [Benchmark method](PERFORMANCE_BENCHMARK_REPORT.md): repeated paired PresentMon analysis. Runtime performance, independent game measurement, real network quality and restore across supported OS are distinct gates.
+- [Physical Windows acceptance](docs/advanced-optimization/PC_ACCEPTANCE.md): no live thresholds or third-party state changes from repository CI.
+
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+
+V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
 V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.
+V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.
 
 V4 QA gates: sustained desktop and dual-display stability, Windows-safe high-value cleanup rules, PID byte rates, and paired games with an approved ETW capture. Not release-ready.
 
 ## V5 · Windows 10
 Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.
 
 V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
 
 V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
 Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+### V8 qualification
+See [V8 acceptance boundaries](docs/QA_V8_SCOPE.md). Keep the existing drafts unmerged. Physical cleaning and game performance require separate, non-production evidence.
+
+### V9 · функциональные кандидаты
+Сценарии очистки, внешнего управления приоритетом, пассивного сетевого мониторинга, коллекций обоев и настольных виджетов вынесены в [границы V9](docs/QA_V9_SCOPE.md). Перед выпуском нужны результаты независимой приёмки и физического стенда. RGB и смена движка по умолчанию не входят в V9.
 
 V10: passive one-interface network widget and bulk collection renaming. Preserve the desktop-host and renderer version gates. Validate real Win10 desktop placement and NIC counter refresh independently of isolated hosted screenshots.

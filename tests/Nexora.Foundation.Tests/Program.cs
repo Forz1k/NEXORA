@@ -1,7 +1,66 @@
 using Nexora.Core;
 
+if(args is ["--care-v9-browser-fixture",var fixtureRoot,var nonce])return CareV9Tests.ApplyOwnedBrowserFixture(fixtureRoot,nonce);
+
+if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfileV16Checks.RunWorker(fixtureId,phase);
+
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("Process I/O computes both directions and preserves measured zero", _ =>
+    {
+        var before = new ProcessIoCounters(5_000, 6_000);
+        Check(ProcessIoRate.Between(before, new(7_048, 10_096), TimeSpan.FromSeconds(2)) ==
+              new ProcessIoRate(1_024, 2_048), "divide both deltas by measured seconds");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.FromSeconds(2)) ==
+              new ProcessIoRate(0, 0), "idle is a real measurement");
+    }),
+    ("Process I/O rejects counter resets and invalid or stalled intervals", _ =>
+    {
+        var before = new ProcessIoCounters(9, 10);
+        Check(ProcessIoRate.Between(before, new(8, 11), TimeSpan.FromSeconds(1)) is null, "reset");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.Zero) is null, "zero interval");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.FromMilliseconds(499)) is null, "short interval");
+        Check(ProcessIoRate.Between(before, before, TimeSpan.FromSeconds(31)) is null, "stale interval");
+    }),
+    ("Recycle Bin x64 data layout matches the Shell ABI", _ =>
+    {
+        Check(System.Runtime.InteropServices.Marshal.SizeOf<RecycleBinNativeInfo>() == 24, "24 byte layout");
+        Check(System.Runtime.InteropServices.Marshal.OffsetOf<RecycleBinNativeInfo>("Size").ToInt32() == 0 &&
+            System.Runtime.InteropServices.Marshal.OffsetOf<RecycleBinNativeInfo>("Bytes").ToInt32() == 8 &&
+            System.Runtime.InteropServices.Marshal.OffsetOf<RecycleBinNativeInfo>("Count").ToInt32() == 16, "native offsets");
+    }),
+    ("Recycle Bin work is volume-scoped and checks consent and drift before mutation", _ =>
+    {
+        const string drive = "D:\\";
+        var basis = new RecycleBinSnapshot(drive, "fixture-volume", 7, 1000);
+        int reads = 0, calls = 0;
+        var declined = RecycleBinPlan.Execute(basis, () => true, _ => basis, _ => false,
+            _ => { calls++; return 0; });
+        Check(declined.Outcome == RecycleBinOutcome.Declined && calls == 0, "consent");
+        var replaced = RecycleBinPlan.Execute(basis, () => true,
+            _ => ++reads == 1 ? basis : basis with { VolumeId = "different-volume" }, _ => true,
+            _ => { calls++; return 0; });
+        Check(replaced.Outcome == RecycleBinOutcome.Changed && calls == 0, "volume ID check");
+        var invalid = RecycleBinPlan.Execute(basis with { Root = @"\\host\share" }, () => true,
+            _ => throw new Exception("No network access"), _ => true, _ => throw new Exception("No action"));
+        Check(invalid.Outcome == RecycleBinOutcome.Unavailable, "local drive only");
+    }),
+    ("Recycle Bin outcomes distinguish cancelled, partial and unverified", _ =>
+    {
+        var before = new RecycleBinSnapshot("D:\\", "fixture-volume", 7, 1000);
+        RecycleBinResult Run(int hr, RecycleBinSnapshot? after)
+        {
+            int steps = 0;
+            return RecycleBinPlan.Execute(before, () => true,
+                path => { Check(path == before.Root, "scope"); return ++steps < 3 ? before : after; },
+                _ => true, path => { Check(path == before.Root, "delete scope"); return hr; });
+        }
+        Check(Run(0, before with { Count = 0, Bytes = 0 }).Outcome == RecycleBinOutcome.Emptied, "verified empty");
+        Check(Run(RecycleBinPlan.Cancelled, before).Outcome == RecycleBinOutcome.Cancelled, "cancel");
+        Check(Run(RecycleBinPlan.Cancelled, before with { Count = 3, Bytes = 200 }).Outcome ==
+            RecycleBinOutcome.PartialOrChanged, "cancel after partial change");
+        Check(Run(0, null).Outcome == RecycleBinOutcome.Unverified, "no refetch is not success");
+    }),
     ("Desktop lock and sleep are independent holds; duplicate events do not restart work", _ =>
     {
         var holds = new DesktopActivityHolds();
@@ -188,6 +247,160 @@ var tests = new (string Name, Action<string> Run)[]
         Check(VideoFrameAdmission.ShouldCommit(false,late,TimeSpan.FromMilliseconds(100)),"refresh under overload");
         Check(VideoFrameAdmission.ShouldCommit(false,-1,TimeSpan.Zero),"normal cadence not capped");
     }),
+    ("Hardware advice requires repeat valid observations and a fresh interval", _ =>
+    {
+        var dt = TimeSpan.FromSeconds(2);
+        var high = new HardwareBottleneckAdvisor.Sample(48, 98, 8, 99, 95);
+        var unknown = new HardwareBottleneckAdvisor.Sample(null,null,null,null,null);
+        var invalid = new HardwareBottleneckAdvisor.Sample(48, 110, -1, double.NaN, 110);
+        Check(HardwareBottleneckAdvisor.Compare(high,high,dt).Count == 4,"missing sustained hint");
+        Check(HardwareBottleneckAdvisor.Compare(high,unknown,dt).Count == 0,"guessed absent sensor");
+        Check(HardwareBottleneckAdvisor.Compare(high,invalid,dt).Count == 0,"bad measurement");
+        Check(HardwareBottleneckAdvisor.Compare(high,high,TimeSpan.FromSeconds(30)).Count == 0,"stale measurement");
+    }),
+    ("IP Helper attributes loopback TCP and bound UDP to this process", _ =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var v4 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var u4 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        v4.Start();
+        using var v6 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.IPv6Loopback, 0);
+        using var u6 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.IPv6Loopback, 0));
+        v6.Start();
+        var result = NetworkSocketInventory.Read();
+        Check(result.UnavailableMask == 0, "native table unavailable");
+        var own = result.Owners.Single(x => x.Pid == Environment.ProcessId);
+        Check(own.Tcp4 > 0 && own.Tcp6 > 0 && own.Udp4 > 0 && own.Udp6 > 0, "PID or layout mismatch");
+    }),
+    ("IP Helper rejects inconsistent native table lengths", _ =>
+    {
+        Check(NetworkSocketInventory.ReadOwners(new byte[] { 1, 0, 0, 0 }, 24, 20) == null, "truncated row");
+        Check(NetworkSocketInventory.ReadOwners(new byte[] { 255, 255, 255, 255 }, 24, 20) == null, "overflow");
+        Check(NetworkSocketInventory.ReadOwners(new byte[4], 24, 21) == null, "bad offset");
+        Check(NetworkSocketInventory.ReadOwners(new byte[4], 24, 20)?.Count == 0, "empty table");
+    }),
+    ("Registry validates each product, preserves state and skips active LevelDB stores", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        int n = 4;
+        foreach (var product in CareRegistry.Products)
+        {
+            var root = Path.Combine(dir, product.Folder);
+            var folder = product.Profiles ? Path.Combine(root, "Profile 4") : root;
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "Preferences"), "untouched");
+            var log = "2024/01/01 00:00:00.001 23ab Recovering log #12 " + new string('x',100);
+            foreach (var store in CareRegistry.Stores)
+            {
+                var place = Directory.CreateDirectory(Path.Combine(folder, store)).FullName;
+                foreach (var name in new[] {"CURRENT","LOCK","LOG","LOG.old","000001.ldb","000001.log","Cookies","Login Data","History","Bookmarks","Sessions"})
+                {
+                    var path = Path.Combine(place,name);
+                    File.WriteAllText(path, name is "LOCK" ? "" : log);
+                    File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-55));
+                }
+            }
+            CareRegistry.Batch Plan() => CareRegistry.PrepareAt(dir,[n],dir,dir,default,true);
+            var plan = Plan();
+            Check(plan.Count == 3, "missing store");
+            var stats = plan.Categories.Single();
+            Check(stats.Index == n && stats.Files == plan.Count && stats.LogicalBytes == plan.LogicalBytes &&
+                stats.Scanned == plan.Scanned && stats.Limited == plan.Truncated, "category totals diverged from plan");
+            using(var locked=File.Open(Path.Combine(folder,CareRegistry.Stores[0],"LOCK"),FileMode.Open,FileAccess.Read,FileShare.None))
+            {
+                Check(Plan().Count==2,"busy store was offered");
+                Check(plan.Apply(default,new HashSet<string>()).Removed==2,"active store was not skipped");
+            }
+            var last = Plan();
+            var excluded = last.Files.Select(x=>x.Id).ToHashSet();
+            Check(last.Count==1 && last.Apply(default,excluded).Removed==0, "exclusion");
+            Throws<InvalidOperationException>(()=>last.Apply(default,excluded));
+            Check(Plan().Apply(default,new HashSet<string>()).Removed==1,"remaining report");
+            foreach (var store in CareRegistry.Stores)
+            {
+                var place=Path.Combine(folder,store);
+                Check(Directory.GetFiles(place).Length==10 && !File.Exists(Path.Combine(place,"LOG.old")), "touched other data");
+                File.WriteAllText(Path.Combine(place,"LOG.old"),new string('x',120));
+                File.SetLastWriteTimeUtc(Path.Combine(place,"LOG.old"),DateTime.UtcNow.AddDays(-55));
+            }
+            Check(Plan().Count==0 && File.ReadAllText(Path.Combine(folder,"Preferences"))=="untouched","header or profile");
+            n++;
+        }
+        Throws<ArgumentOutOfRangeException>(()=>CareRegistry.PrepareAt(dir,[9999],dir,dir,default,true));
+    }),
+    ("Developer cleanup protects unapproved cache entries, exclusions and newer content", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var feed = Directory.CreateDirectory(Path.Combine(dir,CareRegistry.NuGetFeed)).FullName;
+        var pip = Directory.CreateDirectory(Path.Combine(dir,CareRegistry.PipRoot,@"a\a\a\a\a")).FullName;
+        var code = Directory.CreateDirectory(Path.Combine(dir,CareRegistry.CodeRoot,"20250101T120000")).FullName;
+        void Put(string name,string prefix)
+        {
+            File.WriteAllText(name,prefix+new string('x',220));
+            File.SetLastWriteTimeUtc(name,DateTime.UtcNow.AddDays(-40));
+        }
+        Put(Path.Combine(feed,"nupkg_demo.1.dat"),"PK\u0003\u0004");
+        Put(Path.Combine(feed,"nupkg_other.dat"),"not a package");
+        Put(Path.Combine(pip,new string('a',56)+".body"),"Metadata-Version: 2.4");
+        Put(Path.Combine(pip,new string('b',56)+".body"),"Metadata-Version: 2.4");
+        Put(Path.Combine(code,"main.log"),"2025-01-01 10:00:00.001 [info] ");
+        Put(Path.Combine(code,"config.json"),"2025-01-01 10:00:00.001 [info] ");
+        var plan=CareRegistry.PrepareAt(dir,[12,13,14],dir,dir,default,true);
+        Check(plan.Count==3,"developer scope");
+        File.AppendAllText(Path.Combine(code,"main.log"),"changed");
+        var result=plan.Apply(default,new HashSet<string>{plan.Files.First().Id});
+        Check(result.Removed==1 && result.Skipped==1 && File.Exists(Path.Combine(feed,"nupkg_demo.1.dat")),"revalidation");
+        Throws<InvalidOperationException>(()=>plan.Apply(default,new HashSet<string>()));
+    }),
+    ("Windows diagnostic parsers reject incomplete and out-of-scope data", _ => WindowsDiagnosticFileChecks.Signatures()),
+    ("Native Windows diagnostic plan preserves unrelated and changed files", WindowsDiagnosticFileChecks.NativePlan),
+    ("npm receipts reject changed bytes, fresh logs, substitutes and replay", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateDirectory(Path.Combine(dir, "npm-cache", "_logs")).FullName;
+        string Create(int number, int age, string prefix)
+        {
+            string file = Path.Combine(root, $"2020-01-01T10_00_0{number}_000Z-debug-0.log");
+            File.WriteAllText(file, prefix + new string('a', 100));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-age));
+            return file;
+        }
+        var original = Create(1, 45, "0 verbose cli ");
+        var changed = Create(2, 45, "0 verbose cli ");
+        var fresh = Create(3, 1, "0 verbose cli ");
+        var other = Create(4, 45, "wrong ");
+        var plan = new PreviewCleanup(dir, true).Prepare(default);
+        Check(plan.Count == 2, "npm scope");
+        var stamp = File.GetLastWriteTimeUtc(changed);
+        File.WriteAllText(changed, "0 verbose cli " + new string('b', 100));
+        File.SetLastWriteTimeUtc(changed, stamp);
+        Check(plan.Apply(default).Removed == 1 && !File.Exists(original) &&
+            File.Exists(changed) && File.Exists(fresh) && File.Exists(other), "receipt mismatch");
+        Throws<InvalidOperationException>(() => plan.Apply(default));
+    }),
+    ("Adaptive cadence survives overlaps and cold recovery", dir =>
+    {
+        var cadence = new SamplingCadence();
+        var engine = new GameRecoveryEngine(dir, cadence);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        for (int i = 0; i < 30; i++)
+        {
+            engine.Begin(a, [new("interval","6")]);
+            engine.Begin(b, [new("interval","6")]);
+            engine.End(a);
+            Check(cadence.Seconds == 6, "early restore");
+            engine.End(b);
+            Check(cadence.Seconds == 2, "missed restore");
+        }
+        engine.Begin(a, [new("interval","6")]);
+        var restarted = new GameRecoveryEngine(dir, new SamplingCadence());
+        Check(restarted.RecoverAll().PendingCount == 0 && restarted.RecoverAll().PendingCount == 0, "restart");
+    }),
+    ("V16 profile restrictions compose by confirmed game and persist across launches",GameProfileV16Checks.ProfileRestrictions),
+    ("Ambiguous recovery journals block writes without changing evidence",GameProfileV16Checks.RejectAmbiguousRecovery),
+    ("A restarted managed recovery engine resolves four abrupt child termination checkpoints",GameProfileV16Checks.CrashRecovery),
+    ("Game recovery keeps durable stamped intents and preserves external edits", GameRecoveryChecks.Run),
     ("Performance Center normalizes own-process CPU by available logical processors", _ =>
     {
         var before = TimeSpan.FromSeconds(10);
@@ -209,6 +422,33 @@ var tests = new (string Name, Action<string> Run)[]
             "reset counter was accepted");
         Check(ProcessCpuRate.FromSamples(before, before, TimeSpan.FromSeconds(2), 0) is null,
             "invalid processor count was accepted");
+    }),
+    ("System CPU removes idle contained in kernel ticks and rejects invalid intervals", _ =>
+    {
+        var start = new SystemCpuCounters(100, 200, 300);
+        Check(SystemCpuRate.FromSamples(start, new(175, 300, 350), TimeSpan.FromSeconds(2)) == 50, "wrong CPU accounting");
+        Check(SystemCpuRate.FromSamples(start, new(200, 300, 300), TimeSpan.FromSeconds(2)) == 0, "valid idle interval rejected");
+        Check(SystemCpuRate.FromSamples(start, new(201, 300, 300), TimeSpan.FromSeconds(2)) is null, "impossible idle accepted");
+        Check(SystemCpuRate.FromSamples(start, new(99, 300, 350), TimeSpan.FromSeconds(2)) is null, "rollback accepted");
+        Check(SystemCpuRate.FromSamples(start, new(175, 300, 350), TimeSpan.FromSeconds(12)) is null, "stale wake interval accepted");
+    }),
+    ("Resource pressure requires consecutive observations and recovers without flickering", _ =>
+    {
+        var cpu = new ResourcePressure();
+        var every = TimeSpan.FromSeconds(2);
+        Check(cpu.Observe(95, false, every) == PressureStatus.Unknown &&
+            cpu.Observe(96, false, every) == PressureStatus.Unknown &&
+            cpu.Observe(90, false, every) == PressureStatus.Sustained, "premature or absent pressure");
+        Check(cpu.Observe(85, false, every) == PressureStatus.Sustained &&
+            cpu.Observe(80, false, every) == PressureStatus.Sustained &&
+            cpu.Observe(80, false, every) == PressureStatus.Sustained &&
+            cpu.Observe(78, false, every) == PressureStatus.WithinThreshold, "hysteresis broken");
+        var memory = new ResourcePressure();
+        Check(memory.Observe(25, true, every) == PressureStatus.WithinThreshold &&
+            memory.Observe(8, true, every) == PressureStatus.WithinThreshold &&
+            memory.Observe(8, true, every) == PressureStatus.WithinThreshold &&
+            memory.Observe(7, true, every) == PressureStatus.Sustained &&
+            memory.Observe(15, true, TimeSpan.FromSeconds(9)) == PressureStatus.Unknown, "memory direction or missing-sample policy broken");
     }),
     ("Wallpaper sessions keep display B running when A stops and discard stale callbacks", _ =>
     {
@@ -716,6 +956,66 @@ var tests = new (string Name, Action<string> Run)[]
         var cancel = cleanup.Prepare(default).Apply(new CancellationToken(true));
         Check(cancel.Cancelled && cancel.Removed == 0 && File.Exists(late), "cancelled cleanup changed a file");
     }),
+    ("Cleanup audit isolates report modes and leaves synthetic files unchanged", dir =>
+    {
+        foreach (var (leaf, size) in new[] { ("Temp", 93), ("D3DSCache", 293), ("NVIDIA/DXCache", 593), ("Downloads", 999) })
+        {
+            string path = Directory.CreateDirectory(Path.Combine(dir, leaf)).FullName;
+            File.WriteAllBytes(Path.Combine(path, "fixture.bin"), new byte[size]);
+        }
+        var deep = CleanupAudit.Scan(dir, CleanupAuditMode.Deep, default);
+        var gaming = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
+        Check(deep.Length == 12 && deep[0].LogicalBytes == 93 && deep.Skip(1).All(x => x.State == CleanupAuditState.Missing) &&
+              gaming.Select(x => x.LogicalBytes).SequenceEqual([293L, 593L]), "wrong category or included downloads");
+        Check(CleanupAudit.RuleIds.Distinct().Count() == 14, "duplicate rule ID");
+        Check(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count() == 4, "audit changed files");
+        Throws<OperationCanceledException>(() => CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, new CancellationToken(true)));
+        Throws<InvalidDataException>(() => CleanupAudit.Scan("relative", CleanupAuditMode.Deep, default));
+    }),
+    ("Cleanup audit skips missing and linked category roots", dir =>
+    {
+        var empty = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
+        Check(empty.All(x => x.State == CleanupAuditState.Missing), "missing location falsely reported");
+        if (OperatingSystem.IsWindows()) return; // Local Windows may not grant symlink creation to CI users.
+        string outside = Directory.CreateDirectory(Path.Combine(dir, "outside")).FullName;
+        File.WriteAllBytes(Path.Combine(outside, "unrelated.bin"), new byte[123]);
+        Directory.CreateSymbolicLink(Path.Combine(dir, "D3DSCache"), outside);
+        var report = CleanupAudit.Scan(dir, CleanupAuditMode.Gaming, default);
+        Check(report[0].State == CleanupAuditState.Unavailable && report[0].LogicalBytes == 0, "followed linked profile cache");
+    }),
+    ("Prepared cleanup rejects a replaced parent even if the original file identity is retained", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-9));
+        string cache = Path.GetDirectoryName(path)!, displaced = cache + "-old";
+        var cleaner = new PreviewCleanup(dir);
+        var plan = cleaner.Prepare(default);
+        Check(plan.Count == 1, "missing initial fixture");
+        Directory.Move(cache, displaced);
+        Directory.CreateDirectory(cache);
+        File.Move(Path.Combine(displaced, Path.GetFileName(path)), path);
+        var result = plan.Apply(default);
+        Check(result.Removed == 0 && result.Skipped == 1 && File.Exists(path), "replacement directory was trusted");
+        var excluded = cleaner.Prepare(default);
+        var skip = excluded.Apply(default, new HashSet<string>(StringComparer.Ordinal) { excluded.Files.Single().Id });
+        Check(skip.Removed == 0 && skip.LogicalBytes == 0 && File.Exists(path), "user exclusion was deleted");
+    }),
+    ("Native cleanup never removes hard-linked preview names", dir =>
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Mp4PreviewCache.Create(dir, Mp4PreviewProbe.Parse(MakeMp4Structure()));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-9));
+        string sibling = Path.Combine(dir, "outside-preview-cache.mp4");
+        var cleaner = new PreviewCleanup(dir);
+        var plan = cleaner.Prepare(default);
+        Check(plan.Count == 1, "fixture did not register before creating another link");
+        Check(CleanupFixtureNative.CreateHardLinkW(sibling, path, IntPtr.Zero), "could not create fixture hard link");
+        Check(cleaner.Prepare(default).Count == 0, "hard-linked file was planned");
+        var result = plan.Apply(default);
+        Check(result.Removed == 0 && result.Skipped == 1 && result.LogicalBytes == 0 &&
+            File.Exists(path) && File.Exists(sibling), "linked content was changed or counted");
+    }),
     ("Collections survive restart and filter without touching video or monitor settings", dir =>
     {
         var index = new StudioLibrary(dir);
@@ -846,11 +1146,19 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Save(read with { Games = [first, first] }));
         Check(store.Load()!.Games.Length == 2, "invalid save overwrote game library");
     }),
+    ("Game histories and verified launches remain independent across simultaneous profiles",GameTimelineChecks.Run),
+    ("Stable game process replacement splits only its own history",GameTimelineChecks.ValidateReplacement),
+    ("Durable game history survives restart before and after the authoritative write",GameTimelineChecks.ValidateHistoryOutbox),
+    ("Game history recovery preserves malformed, future and independently changed journals",GameTimelineChecks.RejectInvalidHistoryJournal),
     ("Multiple opted-in games preserve automatic boost during overlap and uncertain identity", _ =>
     {
         var automation = new GameBoostAutomation();
-        Check(automation.Observe(GameLibraryData.MergePresence([GamePresence.Running, GamePresence.NotRunning]), false) == GameBoostAction.Enter &&
-              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Running]), true) == GameBoostAction.Nothing &&
+        var a = new GameProcessGeneration(101, 1000);
+        var b = new GameProcessGeneration(102, 1100);
+        var firstRunning = GameLibraryData.MergePresence([GamePresence.Running, GamePresence.NotRunning]);
+        Check(automation.Observe(firstRunning, false, a) == GameBoostAction.Nothing &&
+              automation.Observe(firstRunning, false, a) == GameBoostAction.Enter &&
+              automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Running]), true, b) == GameBoostAction.Nothing &&
               automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.Unknown]), true) == GameBoostAction.Nothing &&
               automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Nothing &&
               automation.Observe(GameLibraryData.MergePresence([GamePresence.NotRunning, GamePresence.NotRunning]), true) == GameBoostAction.Exit,
@@ -898,6 +1206,28 @@ var tests = new (string Name, Action<string> Run)[]
             last = key;
         }
         Check(!bag.Contains(initial) && shuffled.Next(last, new HashSet<string>(), false).First() != last, "shuffle repeated the current item");
+    }),
+    ("Gaming parks an owned playlist clock and never consumes suspended time", _ =>
+    {
+        var clock = new WallpaperPlaylistClock(10);
+        clock.Reset(1000,false);
+        Check(!clock.Advance(4000,false),"partial active interval");
+        clock.RebaseSuspension(4200,true);
+        clock.RebaseSuspension(700000,false);
+        Check(!clock.Advance(706999,false) && clock.Advance(707000,false),"gaming time incorrectly replaced remaining dwell");
+        Check(!clock.Advance(1400000,false),"catch-up rotated the consumed clock a second time");
+
+        clock.ParkTransition(1500000,true);
+        clock.RebaseSuspension(1600000,false);
+        Check(!clock.Advance(1609999,false) && clock.Advance(1610000,false),
+            "an interrupted preparation left its consumed due event permanently disarmed");
+
+        clock.Reset(1000,true);
+        clock.RebaseSuspension(6000,true);
+        clock.RebaseSuspension(700000,true);
+        Check(!clock.Advance(900000,true),"exit removed a surviving manual hold");
+        clock.RebaseSuspension(900000,false);
+        Check(!clock.Advance(909999,false) && clock.Advance(910000,false),"manual pause time advanced the playlist");
     }),
     ("Wallpaper playlist intervals pause without catch-up after lock or fullscreen", _ =>
     {
@@ -1154,14 +1484,17 @@ var tests = new (string Name, Action<string> Run)[]
         Throws<InvalidDataException>(() => store.Set("display-A", null));
         Check(File.ReadAllText(path) == future, "Future wallpaper plan changed.");
     }),
-    ("Game Boost enters only on a verified running game and exits on two misses", _ =>
+    ("Game Boost enters only on two sightings of one generation and exits on two misses", _ =>
     {
         var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
         Check(boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, false) == GameBoostAction.Nothing,
             "Unverified activity started gaming mode.");
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
-            boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing, "Activation was not one-shot.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter &&
+            boost.Observe(GamePresence.Running, true, generation) == GameBoostAction.Nothing,
+            "Activation was not generation-bound and one-shot.");
         Check(boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
@@ -1171,27 +1504,68 @@ var tests = new (string Name, Action<string> Run)[]
     ("Game Boost does not undo a manual session or early user stop", _ =>
     {
         var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
         boost.OnManualToggle(false);
-        Check(boost.Observe(GamePresence.Running, true) == GameBoostAction.Nothing &&
+        Check(boost.Observe(GamePresence.Running, true, generation) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
             boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing,
             "An automatic observer took over a user-started session.");
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Verified game was ignored.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter, "Verified game was ignored.");
         boost.OnManualToggle(true);
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing &&
-            boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
-            boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing, "Automatic mode fought a manual stop.");
+        for (int i = 0; i < 6; i++)
+            Check(boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing, "Unknown released a manual stop.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing,
+            "Automatic mode fought a manual stop.");
         boost.Observe(GamePresence.NotRunning, false);
         boost.Observe(GamePresence.NotRunning, false);
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter, "Next game launch was not detected.");
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter, "Next game launch was not detected.");
     }),
     ("Disarming Game Boost stops only an auto-started session", _ =>
     {
         var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
         Check(boost.Disarm(true) == GameBoostAction.Nothing, "Disarm stopped a manual session.");
-        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Enter &&
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter &&
             boost.Disarm(true) == GameBoostAction.Exit && boost.Disarm(true) == GameBoostAction.Nothing,
             "Disarm did not release its own session exactly once.");
+    }),
+    ("Game Boost rejects identity loss, PID reuse and stale warm-up", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        var a = new GameProcessGeneration(101, 1000);
+        var b = new GameProcessGeneration(101, 2000);
+        Check(boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false) == GameBoostAction.Nothing,
+            "Positive signal without identity started Game Boost.");
+        Check(boost.Observe(GamePresence.Running, false, a) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, false) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b, consecutive: false) == GameBoostAction.Nothing,
+            "Process reuse, missing observations or a stale sample inherited a warm-up.");
+        boost.ResetEvidence();
+        Check(boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Running, false, b) == GameBoostAction.Enter, "Warm-up did not recover.");
+    }),
+    ("Game Boost bounds unconfirmed auto sessions without exiting manual mode", _ =>
+    {
+        var boost = new GameBoostAutomation();
+        var generation = new GameProcessGeneration(101, 1000);
+        boost.Observe(GamePresence.Running, false, generation);
+        Check(boost.Observe(GamePresence.Running, false, generation) == GameBoostAction.Enter, "Auto fixture did not start.");
+        Check(boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.NotRunning, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing &&
+            boost.Observe(GamePresence.Unknown, true, consecutive: false) == GameBoostAction.ExitUnconfirmed &&
+            boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing,
+            "Unknown was counted as exit or held an unconfirmed owned session.");
+        boost.OnManualToggle(false);
+        for (int i = 0; i < 6; i++)
+            Check(boost.Observe(GamePresence.Unknown, true) == GameBoostAction.Nothing, "Unknown stopped a manual session.");
     }),
     ("Live wallpaper refresh accepts only an unchanged local static backdrop", dir =>
     {
@@ -2103,6 +2477,9 @@ var tests = new (string Name, Action<string> Run)[]
 };
 
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
+tests = [.. tests, .. NetworkDiagnosticsCases.All];
+tests = [.. tests, .. CareV9Tests.All];
+
 var failures = 0;
 try
 {
@@ -2290,4 +2667,11 @@ sealed class WallpaperDesktopFixture(string source, WallpaperUndoStore undo) : I
         State = new(displayId, localPath, true);
         if (FailAfterWrite) throw new InvalidOperationException("Simulated failure after mutation.");
     }
+}
+
+internal static class CleanupFixtureNative
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode,
+        ExactSpelling = true, SetLastError = true)]
+    internal static extern bool CreateHardLinkW(string newName, string existingName, IntPtr security);
 }

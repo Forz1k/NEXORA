@@ -1,0 +1,314 @@
+using System;
+using System.Threading;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private CancellationTokenSource? networkMeasurement;
+    private NetworkProbeResult? networkIdle;
+    private NetworkTrafficSample? networkIdleTraffic;
+    private static readonly NetworkTrafficAdapter NoNetworkAdapter = new(null, "Без измерения трафика адаптера");
+    private readonly ComboBox networkAdapter = new()
+    {
+        DisplayMemberPath = nameof(NetworkTrafficAdapter.Name),
+        HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 240,
+        Margin = new(0, 0, 0, 6),
+        ToolTip = "Показывает суммарный трафик выбранного адаптера во время проверки. Не определяет маршрут ICMP."
+    };
+    private readonly Button readSockets = new()
+    {
+        Content = "Снимок сокетов по PID", HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new(0, 10, 0, 4)
+    };
+    private readonly TextBlock socketsReport = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Button monitorButton = new() { Content = "Начать мониторинг", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
+    private readonly TextBlock monitorReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Выбери адаптер. Монитор читает счётчики без передачи пакетов." };
+    private readonly Canvas trafficChart = new() { Height = 48, MinWidth = 100, ClipToBounds = true, Margin = new(0,6,0,6),
+        ToolTip = "Последние 30 интервалов. Сплошная линия: приём. Пунктир: передача. Шкала общая для обеих линий." };
+    private readonly Button bitsButton=new(){Content="Проверить фоновые загрузки BITS",HorizontalAlignment=HorizontalAlignment.Left, Margin=new(0,8,0,4)};
+    private readonly TextBlock bitsReport=new(){TextWrapping=TextWrapping.Wrap,Text="Только свои задания службы Windows. Адреса и имена файлов не собираются."};
+    private CancellationTokenSource? bitsRead;
+    private CancellationTokenSource? monitoring;
+    private bool monitorHasMeasuredInterval;
+    private void DrawTraffic(System.Collections.Generic.IReadOnlyList<NetworkMonitorHistory.Point> points)
+    {
+        trafficChart.Children.Clear();
+        if (points.Count < 2 || trafficChart.ActualWidth <= 0) return;
+        var peak = Math.Max(.001, points.Max(p => Math.Max(p.RxMbps, p.TxMbps)));
+        foreach (bool rx in new[]{true,false})
+        {
+            var line=new System.Windows.Shapes.Polyline { StrokeThickness=2, IsHitTestVisible=false };
+            line.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, rx ? "Accent" : "Muted");
+            if (!rx) line.StrokeDashArray = new System.Windows.Media.DoubleCollection { 2, 2 };
+            for(int i=0; i<points.Count; i++)
+                line.Points.Add(new Point(2 + (trafficChart.ActualWidth-4)*i/(points.Count-1),
+                    46 - 44*(rx?points[i].RxMbps:points[i].TxMbps)/peak));
+            trafficChart.Children.Add(line);
+        }
+    }
+
+    private bool readingSockets;
+    private bool canMeasureNetwork => !safeMode && !readOnly && !gaming && DiagnosticsPage.IsVisible &&
+        WindowState != WindowState.Minimized;
+
+    private void InitializeNetworkDiagnostics()
+    {
+        if (NetworkResult.Parent is Panel panel)
+        {
+            AutomationProperties.SetName(networkAdapter, "Адаптер для измерения трафика (необязательно)");
+            networkAdapter.ItemsSource = new[] { NoNetworkAdapter };
+            networkAdapter.SelectedIndex = 0;
+            networkAdapter.DropDownOpened += (_, _) => ReadNetworkAdapters();
+            panel.Children.Insert(panel.Children.IndexOf(NetworkResult), networkAdapter);
+            panel.Children.Add(monitorButton);
+            panel.Children.Add(trafficChart);
+            panel.Children.Add(monitorReport);
+            monitorButton.Click += MonitorClick;
+            networkAdapter.SelectionChanged += (_, _) => { monitoring?.Cancel(); UpdateNetworkControls(); };
+            panel.Children.Add(bitsButton);
+            panel.Children.Add(bitsReport);
+            bitsButton.Click += ReadBitsClick;
+            panel.Children.Add(readSockets);
+            panel.Children.Add(socketsReport);
+            readSockets.Click += ReadSocketsClick;
+        }
+        DiagnosticsPage.IsVisibleChanged += (_, _) => UpdateNetworkControls();
+        StateChanged += (_, _) => UpdateNetworkControls();
+        Closed += (_, _) => { bitsRead?.Cancel(); monitoring?.Cancel(); networkMeasurement?.Cancel(); };
+        UpdateNetworkControls();
+    }
+
+    private void UpdateNetworkControls()
+    {
+        if (NetworkMeasure is null) return;
+        bool allow = canMeasureNetwork;
+        bitsButton.IsEnabled=allow && bitsRead==null;
+        if (!allow){monitoring?.Cancel();bitsRead?.Cancel();}
+        monitorButton.Content = monitoring is null ? "Начать мониторинг" : "Остановить мониторинг";
+        monitorButton.IsEnabled = allow && (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id is not null;
+        readSockets.IsEnabled = allow && !readingSockets;
+        if (!allow) { networkMeasurement?.Cancel(); socketsReport.Text = string.Empty; }
+        NetworkTargetAddress.IsEnabled = NetworkScope.IsEnabled = NetworkCondition.IsEnabled = NetworkMeasure.IsEnabled = networkAdapter.IsEnabled =
+            allow && networkMeasurement is null;
+        NetworkCancel.IsEnabled = allow && networkMeasurement is { IsCancellationRequested: false };
+        NetworkReset.IsEnabled = allow && networkMeasurement is null && networkIdle is not null;
+    }
+
+    private void ReadNetworkAdapters()
+    {
+        if (!canMeasureNetwork || networkMeasurement is not null || monitoring is not null) return;
+        var selectedId = (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id;
+        NetworkTrafficAdapter[] options = [NoNetworkAdapter, .. NetworkInterfaceTraffic.GetAvailableAdapters()];
+        networkAdapter.ItemsSource = options;
+        networkAdapter.SelectedItem = options.FirstOrDefault(x => x.Id == selectedId) ?? NoNetworkAdapter;
+    }
+
+    private async void MonitorClick(object sender, RoutedEventArgs e)
+    {
+        if (monitoring is not null) { monitoring.Cancel(); return; }
+        if (!canMeasureNetwork || (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id is not string id) return;
+        using var session = new CancellationTokenSource();
+        monitoring = session;
+        monitorHasMeasuredInterval = false;
+        UpdateNetworkControls();
+        var history = new NetworkMonitorHistory();
+        var clock = TimeProvider.System;
+        try
+        {
+            while (true)
+            {
+                var sample = await Task.Run(() => NetworkMonitorHistory.Read(id), session.Token);
+                session.Token.ThrowIfCancellationRequested();
+                var point = history.Observe(sample, clock.GetTimestamp(), clock);
+                monitorHasMeasuredInterval = point is not null;
+                DrawTraffic(history.Points);
+                if (point is null)
+                    monitorReport.Text = sample is null ? "Адаптер недоступен. Ожидаю восстановления." : "Нужны два последовательных показания адаптера…";
+                else
+                {
+                    static string Errors(long? value) => value?.ToString() ?? "нет данных";
+                    var points = history.Points;
+                    monitorReport.Text = $"↓ {point.RxMbps:F2}   ↑ {point.TxMbps:F2} Мбит/с за {point.Window.TotalSeconds:F1} с" +
+                        $"\nОшибки приёма / передачи за интервал: {Errors(point.ReceiveErrors)} / {Errors(point.SendErrors)}." +
+                        $"\nИстория ↓/↑ Мбит/с (последние {Math.Min(8, points.Count)}): " +
+                        string.Join(" · ", points.TakeLast(8).Select(x => $"{x.RxMbps:F1}/{x.TxMbps:F1}")) +
+                        $"\nПик по {points.Count} интервалам: ↓ {points.Max(x => x.RxMbps):F2} / ↑ {points.Max(x => x.TxMbps):F2}. Это весь адаптер, не трафик отдельной программы.";
+                }
+                await Task.Delay(TimeSpan.FromSeconds(2), session.Token);
+            }
+        }
+        catch (OperationCanceledException) when (session.IsCancellationRequested)
+        { trafficChart.Children.Clear(); monitorReport.Text = "Мониторинг остановлен. Новых измерений нет."; }
+        finally { monitoring = null; UpdateNetworkControls(); }
+    }
+
+    // Called only by the hosted isolated WPF smoke. No network request, no personal profile.
+    internal async Task VerifyNetworkMonitorV9Async(string directory)
+    {
+        DiagnosticsNav.IsChecked=true;
+        monitorReport.BringIntoView(); UpdateLayout();
+        if (!canMeasureNetwork || monitorButton.IsEnabled || monitoring!=null)
+            throw new InvalidOperationException("Unexpected initial monitoring state.");
+        ReadNetworkAdapters();
+        if (networkAdapter.Items.Count>1)
+        {
+            networkAdapter.SelectedIndex=1;
+            if (!monitorButton.IsEnabled) throw new InvalidOperationException("Selected adapter did not enable passive monitoring.");
+            monitorButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (monitoring is null) throw new InvalidOperationException("Passive monitor did not start.");
+            try
+            {
+                for (int i = 0; i < 48 && !monitorHasMeasuredInterval && monitoring is not null; i++)
+                    await Task.Delay(100);
+                if (monitoring is null) throw new InvalidOperationException("Passive sampling ended early.");
+                monitorButton.BringIntoView(); UpdateLayout();
+                CaptureWindow(System.IO.Path.Join(directory, monitorHasMeasuredInterval
+                    ? "network-v9-monitor.png" : "network-v9-adapter-unavailable.png"));
+            }
+            finally
+            {
+                monitoring?.Cancel();
+                for(int i=0;i<20 && monitoring!=null;i++) await Task.Delay(50);
+                networkAdapter.SelectedIndex=0;
+            }
+            if (monitoring!=null || monitorButton.IsEnabled) throw new InvalidOperationException("Passive monitor did not stop.");
+        }
+        else
+        {
+            CaptureWindow(System.IO.Path.Join(directory,"network-v9-adapter-unavailable.png"));
+            log.Write("network_monitor_v9_no_available_adapter");
+        }
+    }
+
+    private async void ReadBitsClick(object sender,RoutedEventArgs e)
+    {
+        if(!canMeasureNetwork || bitsRead!=null)return;
+        using var session=new CancellationTokenSource();bitsRead=session;
+        bitsReport.Text="Проверяем состояние заданий текущего пользователя…";
+        UpdateNetworkControls();
+        try
+        {
+            var result=await Task.Run(()=>NetworkBackgroundDownloads.ReadAsync(session.Token),session.Token);
+            session.Token.ThrowIfCancellationRequested();
+            bitsReport.Text=result.State switch
+            {
+                "available" => $"Заданий на скачивание: {result.Downloads}; передают данные: {result.Transferring}; ожидают подключения: {result.QueuedOrConnecting}; на паузе: {result.Suspended}. Другие состояния включены только в общее число. Это снимок BITS, а не скорость сети или список всех загрузок.",
+                "service_inactive" => "Служба BITS не работает. NEXORA не запускала её.",
+                "bounded" => "Больше 64 заданий. Частичные цифры не показаны.",
+                "timeout" => "Служба не ответила вовремя. Загрузки и настройки не изменены.",
+                _ => "Снимок BITS недоступен. Это не означает, что загрузок нет."
+            };
+        }
+        catch(OperationCanceledException) when(session.IsCancellationRequested){bitsReport.Text="Проверка отменена.";}
+        finally{bitsRead=null;UpdateNetworkControls();}
+    }
+
+    private async void ReadSocketsClick(object sender, RoutedEventArgs e)
+    {
+        if (!canMeasureNetwork || readingSockets) return;
+        readingSockets = true;
+        UpdateNetworkControls();
+        try
+        {
+            var snapshot = await Task.Run(NetworkSocketInventory.Read);
+            if (!canMeasureNetwork) return;
+            static string Count(int value, int mask, int index) => (mask & (1 << index)) != 0 ? "—" : value.ToString();
+            var unavailable = snapshot.UnavailableMask;
+            socketsReport.Text = $"TCP4 / TCP6 / UDP4 / UDP6. PID: {snapshot.Owners.Count}. " +
+                "Число сокетов не измеряет трафик. UDP показывает локальные привязки." +
+                (unavailable != 0 ? " Часть таблиц недоступна." : "") +
+                (snapshot.Owners.Count > 24 ? " Показаны первые 24 PID." : "") + "\n" +
+                string.Join("\n", snapshot.Owners.Take(24).Select(x => $"PID {x.Pid}: " +
+                    $"{Count(x.Tcp4, unavailable, 0)} / {Count(x.Tcp6, unavailable, 1)} / " +
+                    $"{Count(x.Udp4, unavailable, 2)} / {Count(x.Udp6, unavailable, 3)}"));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        { if (canMeasureNetwork) socketsReport.Text = "Снимок сокетов недоступен."; }
+        finally { readingSockets = false; UpdateNetworkControls(); }
+    }
+
+    private void ResetNetworkClick(object sender, RoutedEventArgs e)
+    {
+        if (!canMeasureNetwork || networkMeasurement is not null) return;
+        networkIdle = null;
+        networkIdleTraffic = null;
+        NetworkResult.Text = "Сравнение сброшено. Адрес и результаты не сохраняются после выхода из приложения.";
+        UpdateNetworkControls();
+    }
+
+    private void CancelNetworkClick(object sender, RoutedEventArgs e)
+    {
+        networkMeasurement?.Cancel();
+        UpdateNetworkControls();
+    }
+
+    private async void MeasureNetworkClick(object sender, RoutedEventArgs e)
+    {
+        if (!canMeasureNetwork || networkMeasurement is not null) return;
+        var scope = (NetworkProbeScope)NetworkScope.SelectedIndex;
+        var condition = (ReportedNetworkCondition)NetworkCondition.SelectedIndex;
+        if (!NetworkProbeTarget.TryCreate(NetworkTargetAddress.Text, scope, out var target) || target is null ||
+            !Enum.IsDefined(condition))
+        {
+            NetworkResult.Text = "Нужен один допустимый IP-адрес для выбранной цели. Например, для проверки этого ПК: 127.0.0.1.";
+            return;
+        }
+
+        // Reuse only an explicitly observed idle sample for the same target. Reject old or incomparable samples in the core.
+        var idle = condition == ReportedNetworkCondition.Idle || networkIdle?.Target != target ? null : networkIdle;
+        var adapterId = (networkAdapter.SelectedItem as NetworkTrafficAdapter)?.Id;
+        using var cancel = new CancellationTokenSource();
+        networkMeasurement = cancel;
+        UpdateNetworkControls();
+        NetworkResult.Text = "Измеряем задержку… Выйди со страницы или нажми «Отменить», чтобы остановить проверку.";
+        try
+        {
+            var seriesId = idle?.SeriesId ?? Guid.NewGuid();
+            Task<NetworkProbeResult> Probe(CancellationToken token) => NetworkDiagnostics.MeasureAsync(target, seriesId, condition, token);
+            (NetworkProbeResult result, NetworkTrafficSample? traffic) = adapterId is null
+                ? (await Probe(cancel.Token), null)
+                : await NetworkInterfaceTraffic.ObserveAsync(adapterId, Probe, cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            static string Ms(double? value) => value is double n ? $"{n:F1} мс" : "нет данных";
+            var summary = $"Ответы: {result.Replies}/{result.Planned} · тайм-ауты: {result.Timeouts} · другие ответы сети: {result.OtherIpStatuses}.\n" +
+                $"Медиана RTT: {Ms(result.MedianRttMs)} · p95: {Ms(result.P95RttMs)} · джиттер соседних ответов: {Ms(result.MeanAdjacentRttChangeMs)}.";
+            if (result.ProbeUnavailable) summary += " Проверка прервалась из-за локальной ошибки.";
+            else if (result.EchoWithoutReplyPercent is double rate) summary += $" Без ICMP-ответа: {rate:F1}%. Это не потери в игре.";
+            if (idle is not null && NetworkDiagnostics.Compare(idle, result) is { } comparison)
+                summary += $"\nΔ RTT {Ms(comparison.MedianDeltaMs)} · P95 {Ms(comparison.P95DeltaMs)}" +
+                    $"\nΔ джиттера {Ms(comparison.MeanAdjacentRttChangeDeltaMs)} · без ответа {comparison.EchoWithoutReplyDeltaPoints:+0.0;-0.0;0} п.п. Это сравнение ICMP, причина не установлена.";
+            else if (condition is ReportedNetworkCondition.Download or ReportedNetworkCondition.Upload or ReportedNetworkCondition.MixedLoad)
+                summary += "\nДля сравнения сначала измерь тот же адрес без нагрузки, затем повтори под нагрузкой в течение 10 минут.";
+            if (adapterId is not null)
+            {
+                static string Rates(NetworkTrafficSample x) =>
+                    $"↓ {x.ReceiveMegabitsPerSecond:F2} · ↑ {x.SendMegabitsPerSecond:F2} Мбит/с";
+                summary += traffic is { } sample
+                    ? $"\nВесь трафик адаптера за {sample.Duration.TotalSeconds:F1} с: {Rates(sample)}" +
+                      $" (↓ {sample.BytesReceived:N0} · ↑ {sample.BytesSent:N0} байт). Это не скорость тарифа."
+                    : "\nТрафик адаптера: нет данных для этого замера.";
+                if (traffic is { } current && networkIdleTraffic is { } baseline && baseline.AdapterId == current.AdapterId &&
+                    idle is not null && NetworkDiagnostics.Compare(idle, result) is not null)
+                    summary += $"\nТот же адаптер в контрольном замере: {Rates(baseline)}.";
+            }
+            NetworkResult.Text = summary;
+            if (condition == ReportedNetworkCondition.Idle)
+            {
+                networkIdle = result.Complete ? result : null;
+                networkIdleTraffic = result.Complete ? traffic : null;
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            NetworkResult.Text = "Измерение отменено.";
+        }
+        finally { networkMeasurement = null; UpdateNetworkControls(); }
+    }
+}

@@ -119,6 +119,20 @@ public sealed class WallpaperPlaylistClock(int seconds)
         held = paused;
     }
 
+    /// <summary>Change an externally suspended interval without treating elapsed sleep as playback.</summary>
+    internal void RebaseSuspension(long now,bool paused)
+    {
+        if (!armed) return;
+        previous = now;
+        held = paused;
+    }
+
+    internal void ParkTransition(long now,bool paused)
+    {
+        if (armed) RebaseSuspension(now,paused);
+        else Reset(now,paused); // An already consumed due event is abandoned, not left disarmed.
+    }
+
     public bool Advance(long now, bool paused)
     {
         if (!armed) return false;

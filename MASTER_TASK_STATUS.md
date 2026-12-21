@@ -29,3 +29,8 @@ Scope: [PR #38](https://github.com/Forz1k/NEXORA/pull/38), Windows 10 22H2 x64. 
 ## Следующая работа
 
 DESK-03: проверить два физических монитора после отдельного разрешения, особенно восстановление только выбранного фона при Stop. В числе независимых этапов: сверка UI галереи, профили качества, отдельные плейлисты и анализ дисков. Прежние одноразовые разрешения не повторять.
+
+## Advanced Cleanup & Adaptive Game Mode
+
+- [QA status](docs/advanced-optimization/FINAL_QA_REPORT.md) separates integrated features, synthetic-only evidence, and remaining Windows/hardware gates.
+- [PC acceptance](docs/advanced-optimization/PC_ACCEPTANCE.md) uses a separate synthetic profile before any authorized physical benchmark.

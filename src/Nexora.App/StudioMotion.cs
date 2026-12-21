@@ -13,7 +13,7 @@ public partial class MainWindow
     private int studioMotionGeneration;
     private bool studioMotionQa;
 
-    private bool StudioMotionAvailable => !safeMode && !readOnly && !prefs.ReduceMotion && studioOptions.Motion > 0 &&
+    private bool StudioMotionAvailable => !gaming && !safeMode && !readOnly && !prefs.ReduceMotion && studioOptions.Motion > 0 &&
         !SystemParameters.HighContrast && (SystemParameters.ClientAreaAnimation || studioMotionQa);
 
     private void UpdateStudioLayout()

@@ -1,6 +1,12 @@
 # Changelog
 
-- V4 QA: Refresh the video bitmap periodically under decode overload and measure presentation without replacing the decoder.
+- V4 QA: Report cleanup plan totals, add Windows Storage and native socket diagnostics, classify measured bottleneck signals, and preserve verified capture tool identity.
+
+## Unreleased — Advanced Cleanup & Adaptive Game Mode
+
+- Pin cleanup directories, revalidate the confirmed cache file, allow exclusions and interrupt bounded checksum reads.
+- Add read-only Deep/Gaming size reports; no system, driver or third-party deletion.
+- Add offline PresentMon paired run analysis without distributing capture tools.
 
 ## Unreleased — Wallpaper Studio
 
@@ -46,12 +52,28 @@
 Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PNG entries and streamed silent AVC up to 256 MiB / UHD60 (decoder dependent).
 
 QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+
+V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
 V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.
+V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.
 
 ## V5 · Windows 10
 Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.
 
 V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
 
 V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
 Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+## V8 candidate
+- Select, preview and confirm a single fixed local volume in the native Recycle Bin adapter. Reject volume/summary drift; distinguish cancellation, partial changes and verified empty results.
+- Confirm the same game generation twice before triggering automatic mode. A sustained inability to confirm can stop only the mode NEXORA started. No new external priority mutations.
+- Read interface RX and TX byte counters at the edges of an explicitly requested ICMP measurement. Observed adapter load is not inferred route, per-process throughput, or optimization.
+- Strengthen existing MSI log and minidump removal. Refuse ambiguous formats, full dumps, extra NTFS streams and newly active writers. New direct browser file deletion stays disabled.
+
+## V9 · кандидаты для независимой приёмки
+- Коллекции обоев, локальные вложенные MP4 в совместимых проектах, редактор масштаба и размещения настольных виджетов.
+- Расширенные стратегии System Care, несколько независимых сессий приоритета, пассивная история выбранного сетевого адаптера.
+- Измерение ввода-вывода процесса NEXORA; Runner V3 с обязательной проверкой RGB, сбалансированным порядком и фиксацией источника.
+- Физические и релизные ограничения: [границы V9](docs/QA_V9_SCOPE.md).

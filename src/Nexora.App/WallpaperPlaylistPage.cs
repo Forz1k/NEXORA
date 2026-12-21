@@ -285,7 +285,7 @@ public partial class MainWindow
             { Displays = new Dictionary<string, WallpaperPlaylistBinding>(playlists.Displays, StringComparer.Ordinal) { [display] = binding } })) return;
         var run = new WallpaperPlaylistRun(list, binding.LastKey);
         playlistRuns.Add(display, run);
-        playlistTimer.Start();
+        SyncOwnedPlaylistPolling();
         await AdvancePlaylist(display, run, first: true);
     }
 
