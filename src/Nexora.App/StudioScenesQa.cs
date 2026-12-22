@@ -66,8 +66,21 @@ public partial class MainWindow
                 canvas.Children.OfType<System.Windows.Shapes.Path>().Single().Data is not Geometry icon || icon.Bounds.IsEmpty || icon.Bounds.Left < -0.02 || icon.Bounds.Top < -0.02 || icon.Bounds.Right > 24.02 || icon.Bounds.Bottom > 24.02)
                 throw new InvalidOperationException("Unconverted icon: "+route.Label);
         }
-        LooksNav.IsChecked=true; LightTheme.IsChecked=true; Capture("appearance-light");
-        OledTheme.IsChecked=true; Capture("appearance-oled");
+        // A TextBlock below Expander must not inherit the Windows black ControlText in dark styles.
+        var inspectorContrast = new System.Collections.Generic.Dictionary<string,double>(StringComparer.Ordinal);
+        void CheckInspector(string mode)
+        {
+            WidgetsNav.IsChecked=true; UpdateLayout();
+            if (!StudioWidgetInspectorTitle.IsVisible || StudioWidgetInspectorTitle.Foreground is not SolidColorBrush fg ||
+                ResourceBrush("Ink") is not SolidColorBrush intended || fg.Color != intended.Color ||
+                ResourceBrush("Panel") is not SolidColorBrush panel || StudioContrast(fg.Color,panel.Color)<4.5)
+                throw new InvalidOperationException("Widget inspector title contrast: "+mode);
+            inspectorContrast.Add(mode,StudioContrast(fg.Color,panel.Color));
+            LooksNav.IsChecked=true;
+        }
+        CheckInspector("dark");
+        LooksNav.IsChecked=true; LightTheme.IsChecked=true; Capture("appearance-light"); CheckInspector("light");
+        OledTheme.IsChecked=true; Capture("appearance-oled"); CheckInspector("oled");
         SystemTheme.IsChecked=true; Capture("appearance-system");
         DarkTheme.IsChecked=true;
         Width=760; Height=620; HomeNav.IsChecked=true; UpdateLayout(); Capture("overview-compact");
@@ -124,7 +137,7 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(proof,"render.json"),JsonSerializer.Serialize(new
         {
             schema="nexora.studio.liquid-aurora-2", execution="Windows hosted / real WPF window / RenderTargetBitmap",
-            physical=false, captures=Directory.GetFiles(proof,"*.png").Length, routes=studioCommands.Length,
+            physical=false, inspectorContrast, captures=Directory.GetFiles(proof,"*.png").Length, routes=studioCommands.Length,
             themes=Scenes.Select(x=>x.Id), imported=WallLibrary.List().Length, desktopApplied=false,
             buildCommit=Environment.GetEnvironmentVariable("GITHUB_SHA")
         },new JsonSerializerOptions{WriteIndented=true}));

@@ -57,7 +57,15 @@ public partial class App
             MainWindow = window;
             Func<bool>? guard = display is null ? () => window.IsLoaded : window.PlaceWallpaperQaWindow(display);
             if (guard is null) { proof.Write("local_features_no_safe_window"); Stop(2); return; }
-            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke((Action)(async () =>
+            // A WPF Window may raise ContentRendered again when the native reference-size
+            // harness reparents the same client. Detach synchronously, before queuing any work.
+            window.ContentRendered += StartAfterFirstRender;
+            void StartAfterFirstRender(object? sender, EventArgs args)
+            {
+                window.ContentRendered -= StartAfterFirstRender;
+                Dispatcher.BeginInvoke((Action)RunScenario, DispatcherPriority.ApplicationIdle);
+            }
+            async void RunScenario()
             {
                 string phase = "window";
                 try
@@ -130,7 +138,7 @@ public partial class App
                     Stop(0);
                 }
                 catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if (scenesOnly) File.WriteAllText(Path.Combine(target,"design-error.txt"),ex.ToString()); Stop(1); }
-            }), DispatcherPriority.ApplicationIdle);
+            }
             window.Show();
         }
         catch (Exception ex) { log?.Write("local_features_setup_failed_" + ex.GetType().Name); Stop(2); }

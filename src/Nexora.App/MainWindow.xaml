@@ -1057,7 +1057,7 @@
 <StackPanel Margin="0,0,0,5"><TextBlock x:Name="WidgetMapCaption" Foreground="{DynamicResource Muted}" Margin="0,5" TextWrapping="Wrap"/>
                                         <Canvas x:Name="WidgetMap" Height="230" HorizontalAlignment="Stretch" ClipToBounds="True"
                                                 Background="{DynamicResource SceneCanvas}" SizeChanged="WidgetMapChanged"/></StackPanel><StackPanel x:Name="StudioWidgetInspector" Grid.Column="1" Margin="12,0,0,0">
-<TextBlock Text="Параметры виджета" FontSize="16" FontWeight="SemiBold" Margin="0,6"/><WrapPanel>
+<TextBlock x:Name="StudioWidgetInspectorTitle" Text="Параметры виджета" Foreground="{DynamicResource Ink}" FontSize="16" FontWeight="SemiBold" Margin="0,6"/><WrapPanel>
                                             <ComboBox x:Name="WidgetMapTarget" Width="158" SelectionChanged="WidgetMapChanged" AutomationProperties.Name="Виджет для размещения"/>
                                             <ComboBox x:Name="WidgetMapScale" Width="90" Margin="6,0" SelectionChanged="WidgetScaleChanged" AutomationProperties.Name="Размер виджета">
                                                 <ComboBoxItem Content="80 %"/><ComboBoxItem Content="100 %"/><ComboBoxItem Content="125 %"/>
