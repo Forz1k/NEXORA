@@ -1855,7 +1855,7 @@
                                                 </Viewbox>
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="Игра" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Игра" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Тёмная · голубой" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </ListBoxItem>
@@ -1870,7 +1870,7 @@
                                                 </Viewbox>
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="Работа" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Работа" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Светлая · синий" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </ListBoxItem>
@@ -1885,7 +1885,7 @@
                                                 </Viewbox>
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="Стрим" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Стрим" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Тёмная · сиреневый" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </ListBoxItem>
@@ -1900,7 +1900,7 @@
                                                 </Viewbox>
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="Ночь" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Ночь" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Тёмная · меньше движения" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </ListBoxItem>
@@ -1915,7 +1915,7 @@
                                                 </Viewbox>
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="Музыка" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Музыка" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Системная · мятный" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </ListBoxItem>
@@ -1930,7 +1930,7 @@
                                                 </Viewbox>
                                             </Grid>
                                         </Border>
-                                        <TextBlock Text="Из файла" FontSize="16" FontWeight="SemiBold"/>
+                                        <TextBlock Text="Из файла" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Локальный профиль" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </ListBoxItem>

@@ -100,6 +100,26 @@ public partial class MainWindow
         }
         // A TextBlock below Expander must not inherit the Windows black ControlText in dark styles.
         var inspectorContrast = new System.Collections.Generic.Dictionary<string,double>(StringComparer.Ordinal);
+        var profileTitleContrast=new System.Collections.Generic.Dictionary<string,System.Collections.Generic.Dictionary<string,double>>(StringComparer.Ordinal);
+        void CheckProfileTitles(string mode)
+        {
+            ModesNav.IsChecked=true; UpdateLayout();
+            var sampled=new System.Collections.Generic.Dictionary<string,double>(StringComparer.Ordinal);
+            foreach(var item in StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible))
+            {
+                string name=System.Windows.Automation.AutomationProperties.GetName(item);
+                item.ApplyTemplate();
+                if(item.Content is not StackPanel body || body.Children.OfType<TextBlock>().FirstOrDefault() is not {} title ||
+                   !title.IsVisible || title.Text!=name ||
+                   title.Foreground is not SolidColorBrush fg || ResourceBrush("Ink") is not SolidColorBrush ink || fg.Color!=ink.Color ||
+                   item.Template.FindName("ProfileChrome",item) is not Border { Background: SolidColorBrush bg } ||
+                   StudioContrast(fg.Color,bg.Color)<4.5) throw new InvalidOperationException($"Actual profile title contrast: {mode}/{name}.");
+                sampled.Add(name,StudioContrast(fg.Color,bg.Color));
+            }
+            if(sampled.Count!=5) throw new InvalidOperationException("Five product preset labels must be measured.");
+            profileTitleContrast.Add(mode,sampled);
+            LooksNav.IsChecked=true;
+        }
         void CheckInspector(string mode)
         {
             WidgetsNav.IsChecked=true; UpdateLayout();
@@ -108,6 +128,7 @@ public partial class MainWindow
                 ResourceBrush("Panel") is not SolidColorBrush panel || StudioContrast(fg.Color,panel.Color)<4.5)
                 throw new InvalidOperationException("Widget inspector title contrast: "+mode);
             inspectorContrast.Add(mode,StudioContrast(fg.Color,panel.Color));
+            CheckProfileTitles(mode);
             LooksNav.IsChecked=true;
         }
         CheckInspector("dark");
@@ -115,6 +136,9 @@ public partial class MainWindow
         OledTheme.IsChecked=true; Capture("appearance-oled"); CheckInspector("oled");
         SystemTheme.IsChecked=true; Capture("appearance-system");
         DarkTheme.IsChecked=true;
+        LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,"sakura")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CheckProfileTitles("sakura-dark");
+        LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Width=760; Height=620; HomeNav.IsChecked=true; UpdateLayout(); Capture("overview-compact");
         if (PageScroll.ExtentWidth>PageScroll.ViewportWidth+1 || Grid.GetRow(SceneRail)!=1)
             throw new InvalidOperationException("Compact dashboard does not reflow.");
@@ -231,7 +255,7 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(proof,"render.json"),JsonSerializer.Serialize(new
         {
             schema="nexora.studio.liquid-aurora-2", execution="Windows hosted / real WPF window / RenderTargetBitmap",
-            physical=false, inspectorContrast, captures=Directory.GetFiles(proof,"*.png").Length, routes=studioCommands.Length,
+            physical=false, inspectorContrast, profileTitleContrast, captures=Directory.GetFiles(proof,"*.png").Length, routes=studioCommands.Length,
             themes=Scenes.Select(x=>x.Id), imported=WallLibrary.List().Length, desktopApplied=false,
             buildCommit=Environment.GetEnvironmentVariable("GITHUB_SHA")
         },new JsonSerializerOptions{WriteIndented=true}));
