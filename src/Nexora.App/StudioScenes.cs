@@ -106,7 +106,12 @@ public partial class MainWindow
     private void LayoutSceneDashboard()
     {
         bool wide = StudioClientWidth >= 1120;
-        StudioHero.MinHeight = wide ? Math.Clamp(StudioClientHeight * .33,225,330) : StudioClientWidth>=790 ? 192 : 0;
+        bool roomy=wide && StudioClientHeight>=720;
+        SceneHeader.MinHeight=roomy ? 60 : 0;
+        StudioHero.MinHeight = wide ? Math.Clamp(StudioClientHeight * (roomy ? .35 : .33),225,335) : StudioClientWidth>=790 ? 192 : 0;
+        DashMetrics.MinHeight=roomy ? 118 : 0;
+        DashActions.MinHeight=roomy ? 75 : 0;
+        DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(3,25,0,10) : new Thickness(3,18,0,6);
         bool inspectorBeside = StudioClientWidth >= 970;
         StudioWidgetInspectorColumn.Width = inspectorBeside ? new GridLength(2,GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(StudioWidgetInspector,inspectorBeside ? 0 : 1);

@@ -24,11 +24,25 @@ public partial class MainWindow
 
     private void WallpaperStudioThumbnailLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is not Image image || !wallpaperStudioImages.Add(image)) return;
-        image.Unloaded += WallpaperStudioThumbnailUnloaded;
-        image.DataContextChanged += WallpaperStudioThumbnailContextChanged;
-        image.IsVisibleChanged += WallpaperStudioThumbnailContextChanged;
+        if (sender is not Image image) return;
+        if (wallpaperStudioImages.Add(image))
+        {
+            image.Unloaded += WallpaperStudioThumbnailUnloaded;
+            image.DataContextChanged += WallpaperStudioThumbnailContextChanged;
+            image.IsVisibleChanged += WallpaperStudioThumbnailContextChanged;
+        }
+        BindCachedStudioTile(image);
         QueueWallpaperStudioThumbnails();
+    }
+
+    private void BindCachedStudioTile(Image image)
+    {
+        if (safeMode || !image.IsLoaded || !image.IsVisible || image.DataContext is not GalleryCard { Item.Picture: {} entry } ||
+            image.Parent is not FrameworkElement container || !MediaGrid.IsVisible ||
+            !wallpaperStudioCache.TryGetValue(entry,out var decoded) || decoded is null ||
+            FindWallpaperStudioViewport(MediaGrid) is not {} viewport || !WallpaperStudioTileInView(container,viewport)) return;
+        // Only previously validated, frozen PNGs. No file reads in a layout, visibility or recycle callback.
+        image.Source=decoded; image.Tag=entry;
     }
 
     private void WallpaperStudioThumbnailUnloaded(object sender, RoutedEventArgs e)
@@ -49,6 +63,7 @@ public partial class MainWindow
             image.Source = null;
             image.Tag = null;
         }
+        if (sender is Image current) BindCachedStudioTile(current);
         QueueWallpaperStudioThumbnails();
     }
 
@@ -104,7 +119,8 @@ public partial class MainWindow
                 image.Source = null;
                 image.Tag = null;
             }
-            if (image.Tag is WallpaperEntry) continue;
+            if (image.Tag is WallpaperEntry && (image.Source is not null ||
+                wallpaperStudioCache.TryGetValue(entry,out var prior) && prior is null)) continue;
             if (wallpaperStudioCache.TryGetValue(entry, out var cached))
             {
                 image.Source = cached;

@@ -31,7 +31,7 @@ public partial class MainWindow
     private bool starsOnly, galleryLoading, editingMedia, preferencesLocked;
     private int mediaVersion;
     private bool narrowGallery, narrowInspectorOpen, wideInspectorHidden;
-    private double wideInspectorWidth = 276;
+    private double? wideInspectorWidth; // null: responsive default; retain any explicit splitter choice
     private StudioItem? SelectedMedia => (MediaGrid.SelectedItem as GalleryCard)?.Item;
     private StudioChoice Choice(string key) => choices.GetValueOrDefault(key) ?? new();
     private string ScreenName => (GalleryScreen.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
@@ -41,7 +41,7 @@ public partial class MainWindow
     private void FitGallery()
     {
         if (GalleryWorkspace == null) return;
-        GalleryWorkspace.Height = Math.Max(350, ActualHeight - 209);
+        GalleryWorkspace.Height = Math.Max(350, StudioClientHeight - 205);
         ResizeGallery(null!, null!);
     }
 
@@ -59,7 +59,7 @@ public partial class MainWindow
         col.MinWidth = hide || narrow ? 0 : 225;
         col.MaxWidth = hide ? 0 : narrow ? double.PositiveInfinity : Math.Min(440, width - 305);
         col.Width = hide ? new GridLength(0) : narrow ? new GridLength(1, GridUnitType.Star) :
-            new GridLength(Math.Clamp(wideInspectorWidth, 225, col.MaxWidth));
+            new GridLength(Math.Clamp(wideInspectorWidth ?? width * .26, 225, col.MaxWidth));
         GalleryBody.ColumnDefinitions[0].Width = new GridLength(narrow && !hide ? 0 : 1, GridUnitType.Star);
         GalleryBody.ColumnDefinitions[1].Width = new GridLength(hide || narrow ? 0 : 14);
         InspectorSplitter.Visibility = hide || narrow ? Visibility.Collapsed : Visibility.Visible;
@@ -185,7 +185,11 @@ public partial class MainWindow
     {
         if (ThumbSize == null || MediaGrid == null) return;
         double space = Math.Max(115, GalleryLeft.ActualWidth - 21);
-        double width = Math.Floor(space / Math.Clamp(Math.Round(space / ThumbSize.Value), 1, 7));
+        // The middle of the existing density slider denotes the default layout. A larger
+        // physical viewport shows larger covers, not seven postage stamps. Manual zoom remains relative.
+        double defaultWidth = StudioClientWidth >= 1200 ? Math.Clamp(space / 3.6, 212, 310) : 165;
+        double targetWidth = defaultWidth * ThumbSize.Value / 165.0;
+        double width = Math.Floor(space / Math.Clamp(Math.Round(space / targetWidth), 1, 7));
         var height = Math.Max(66, (width - 17) * 0.62);
         var dimensions = new GalleryTileSize(width, height, height + 44);
         if (!Equals(MediaGrid.Tag, dimensions)) MediaGrid.Tag = dimensions;

@@ -57,6 +57,7 @@ public partial class MainWindow
             throw new InvalidOperationException("Local gallery inclusion or deduplication.");
         StudioSceneGallery.IsExpanded=false;
         MediaGrid.SelectedIndex=0;
+        await WaitForGalleryPaint(false);
         VerifyStudioEveryModule(proof);
         HomeNav.IsChecked=true;
         foreach(var route in studioCommands)
@@ -65,6 +66,37 @@ public partial class MainWindow
             if(route.Route.Template.FindName("ShellGlyph",route.Route) is not Viewbox {Child: Canvas canvas} ||
                 canvas.Children.OfType<System.Windows.Shapes.Path>().Single().Data is not Geometry icon || icon.Bounds.IsEmpty || icon.Bounds.Left < -0.02 || icon.Bounds.Top < -0.02 || icon.Bounds.Right > 24.02 || icon.Bounds.Bottom > 24.02)
                 throw new InvalidOperationException("Unconverted icon: "+route.Label);
+        }
+        async Task WaitForGalleryPaint(bool referenceSize)
+        {
+            PageScroll.ScrollToTop(); UpdateLayout();
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            int readable=0; double tileWidth=0, ctaTop=0; int columns=0;
+            do
+            {
+                await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                UpdateLayout();
+                var current=wallpaperStudioImages.Where(i=>i.IsLoaded && i.IsVisible &&
+                    i.DataContext is GalleryCard { Item.Picture: {} entry } && Equals(i.Tag,entry) &&
+                    i.Source is System.Windows.Media.Imaging.BitmapSource {PixelWidth: >0,PixelHeight: >0} &&
+                    i.Parent is FrameworkElement tile && FindWallpaperStudioViewport(MediaGrid) is {} view && WallpaperStudioTileInView(tile,view))
+                    .Select(i=>((GalleryCard)i.DataContext).Item.Key).Distinct().Count();
+                readable=current;
+                columns=FindGalleryGrid(MediaGrid)?.Columns ?? 0;
+                tileWidth=(MediaGrid.Tag as GalleryTileSize)?.Width ?? 0;
+                ctaTop=ApplyMedia.TranslatePoint(new Point(),Inspector).Y;
+                if(current==4 && (MediaStill.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >0 }) &&
+                   (!referenceSize || (columns is >=3 and <=4 && tileWidth>=205 && Inspector.ActualHeight>=560 &&
+                     ApplyMedia.IsVisible && ctaTop>=0 && ctaTop+ApplyMedia.ActualHeight<=Inspector.ActualHeight)))
+                {
+                    File.WriteAllText(Path.Combine(proof,referenceSize ? "gallery-reference-ready.json" : "gallery-window-ready.json"),
+                         JsonSerializer.Serialize(new{readable,columns,tileWidth,inspectorHeight=Inspector.ActualHeight,ctaTop,
+                         ctaBottom=ctaTop+ApplyMedia.ActualHeight,elapsedMs=timer.ElapsedMilliseconds}));
+                    return;
+                }
+                await Task.Delay(45);
+            } while(timer.ElapsedMilliseconds<9000);
+            throw new InvalidOperationException($"Gallery paint incomplete: wide={referenceSize}; decoded={readable}; columns={columns}; width={tileWidth}; inspector={Inspector.ActualHeight}; CTA={ctaTop}.");
         }
         // A TextBlock below Expander must not inherit the Windows black ControlText in dark styles.
         var inspectorContrast = new System.Collections.Generic.Dictionary<string,double>(StringComparer.Ordinal);
@@ -123,7 +155,7 @@ public partial class MainWindow
                 client=Rect(StudioRoot),sidebar=Rect(Sidebar),hero=Rect(StudioHero),rail=Rect(SceneRail),
                 metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes)
             },new JsonSerializerOptions{WriteIndented=true}));
-            WallpaperNav.IsChecked=true; Capture("reference-layout-wallpapers");
+            WallpaperNav.IsChecked=true; await WaitForGalleryPaint(true); Capture("reference-layout-wallpapers");
             WidgetsNav.IsChecked=true; Capture("reference-layout-widgets");
         }
         finally

@@ -69,7 +69,7 @@
         </Border>
         <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 
-            <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Background="{DynamicResource Ground}" Padding="14,6">
+            <Border x:Name="SceneHeader" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Background="{DynamicResource Ground}" Padding="14,6">
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
     <Button x:Name="StudioNavCompact" Content="‹" Click="ToggleStudioNavigation" AutomationProperties.Name="Свернуть навигацию"
@@ -175,7 +175,7 @@
                       </StackPanel>
                       </Border>
                       </UniformGrid>
-                      <TextBlock Text="Быстрые действия" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="3,18,0,6"/>
+                      <TextBlock x:Name="DashQuickHeading" Text="Быстрые действия" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="3,18,0,6"/>
                       <UniformGrid x:Name="DashActions" Columns="4">
                       <Button Click="OpenSceneRoute" Tag="gaming" Margin="3" Padding="9,10" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Игровой режим">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -210,7 +210,7 @@
       <TextBlock Text="Редактор рабочего стола" FontSize="10" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
    </Grid></Button>
                       </UniformGrid>
-                      <TextBlock Text="Коллекция оформления" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="3,18,0,6"/>
+                      <TextBlock x:Name="DashCoversHeading" Text="Коллекция оформления" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="3,18,0,6"/>
                       <UniformGrid x:Name="DashScenes" Columns="4">
                       <Button Tag="aurora" Click="ChooseStudioScene" Padding="2" Margin="2" AutomationProperties.Name="Liquid Aurora · выбрать оформление">
                       <StackPanel>
