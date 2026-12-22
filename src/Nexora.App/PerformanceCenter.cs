@@ -88,7 +88,10 @@ public partial class MainWindow
 
     private void ResetHardwareCounters()
     {
-        trend.Points.Clear();
+        ++monitorGeneration; monitorGpuStamp=null; monitorCpuStamp=null; monitorRamStamp=null;
+        PaintMonitor(MonitorCpuValue,MonitorCpuLine,null);
+        PaintMonitor(MonitorRamValue,MonitorRamLine,null);
+        PaintMonitor(MonitorGpuValue,MonitorGpuLine,null);
         hardwareCpuObservation.Reset();
         lastHardwareTick = null;
         cpuPressure.Observe(null, false, default);
@@ -109,7 +112,8 @@ public partial class MainWindow
         var runtime = NamedRuntimePilot.ReadV14SystemOnDemand();
         var cpuSample = ReadOnlySystemCounters.Cpu(runtime);
         double? cpu = hardwareCpuObservation.Observe(cpuSample);
-        var memory = ReadOnlySystemCounters.Memory(runtime);
+        var ramSample = ReadOnlySystemCounters.MemoryObservation(runtime);
+        var memory=ramSample.Value;
         double? available = memory is { } m ? 100d * m.Available / m.Total : null;
         static string Status(PressureStatus status) => status switch
         {
@@ -117,7 +121,19 @@ public partial class MainWindow
             PressureStatus.Unknown => "",
             _ => ""
         };
-        Plot(cpu);
+        if(monitorCpuStamp!=cpuSample)
+        {
+            monitorCpuStamp=cpuSample;
+            PaintMonitor(MonitorCpuValue,MonitorCpuLine,cpu);
+        }
+        if(monitorRamStamp!=ramSample)
+        {
+            if(monitorRamStamp is {} prior && (prior.FromNativeRuntime!=ramSample.FromNativeRuntime ||
+                prior.ProcessGeneration!=ramSample.ProcessGeneration)) PaintMonitor(MonitorRamValue,MonitorRamLine,null);
+            monitorRamStamp=ramSample;
+            PaintMonitor(MonitorRamValue,MonitorRamLine,available is double free ? 100-free : null);
+        }
+        ObserveMonitorGpu();
         var cpuStatus = cpuPressure.Observe(cpu, false, elapsed);
         var ramStatus = memoryPressure.Observe(available, true, elapsed);
         string cpuText = cpu is double load ? $"{load:F1}%{Status(cpuStatus)}" : "нет пары замеров";
@@ -141,6 +157,7 @@ public partial class MainWindow
             // Do not probe a UNC path or a removable device from this panel.
             if (root is not { Length: 3 } || root[1] != ':' || !char.IsAsciiLetter(root[0]))
             {
+                PaintMonitorCapacity(null);
                 DiagnosticsDisk.Text = unavailable;
                 return;
             }
@@ -148,16 +165,20 @@ public partial class MainWindow
             var drive = new DriveInfo(root);
             if (drive.DriveType != DriveType.Fixed || !drive.IsReady)
             {
+                PaintMonitorCapacity(null);
                 DiagnosticsDisk.Text = unavailable;
                 return;
             }
 
+            long total=drive.TotalSize, free=drive.AvailableFreeSpace;
+            PaintMonitorCapacity(total>0 && free>=0 && free<=total ? 100d*(total-free)/total : null);
             double gibibyte = 1024d * 1024 * 1024;
             DiagnosticsDisk.Text = string.Format(CultureInfo.CurrentCulture,
-                TranslateStudio("{0:F1} из {1:F1} ГиБ доступны"), drive.AvailableFreeSpace / gibibyte, drive.TotalSize / gibibyte);
+                TranslateStudio("{0:F1} из {1:F1} ГиБ доступны"), free / gibibyte, total / gibibyte);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or Win32Exception)
         {
+            PaintMonitorCapacity(null);
             DiagnosticsDisk.Text = unavailable;
         }
     }

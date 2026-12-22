@@ -18,7 +18,6 @@ public partial class MainWindow
     private readonly CheckBox monitor = new() { Content = "Показывать процессы и адаптировать частоту замеров", Margin = new(0,12,0,6) };
     private readonly TextBlock loadText = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 22 };
     private readonly ResourcePressure adaptiveCpu = new(), adaptiveRam = new();
-    private readonly Polyline trend = new() { StrokeThickness = 2, Height = 50, Stretch = Stretch.None, ClipToBounds = true };
     private static readonly TimeSpan SummaryInterval = TimeSpan.FromSeconds(4);
     private SamplingCadence cadence = new();
     private GameRecoveryEngine? recovery;
@@ -44,7 +43,7 @@ public partial class MainWindow
 
     private void InitializeAdaptive()
     {
-        var panel = (StackPanel)GamingStatus.Parent;
+        var panel = GamingMonitorControls;
         monitor.Content = "Замеры процессов · в игре снижать приоритет собственного потока мониторинга";
         InitLease(panel);
         panel.Children.Add(monitor);
@@ -79,20 +78,6 @@ public partial class MainWindow
         monitor.Unchecked += (_, _) => SyncSampling();
         adaptiveTimer.Tick += (_, _) => SampleLoad();
         Closed += (_, _) => StopSampling();
-        var report = (StackPanel)DiagnosticsHardware.Parent;
-        int index = report.Children.IndexOf(DiagnosticsHardware);
-        trend.SetResourceReference(Shape.StrokeProperty, "Accent");
-        report.Children.Insert(index, new TextBlock { Text = "CPU   /   последние 30 замеров   ·   0–100%", Margin = new(0,6,0,0) });
-        report.Children.Insert(index + 1, trend);
-    }
-
-    private void Plot(double? cpu)
-    {
-        if (cpu is not double value) { trend.Points.Clear(); return; }
-        if (trend.Points.Count == 30) trend.Points.RemoveAt(0);
-        double step = 260d / Math.Max(1,trend.Points.Count);
-        for (int i = 0; i < trend.Points.Count; i++) trend.Points[i] = new Point(i * step, trend.Points[i].Y);
-        trend.Points.Add(new Point(trend.Points.Count * step, 49 - value * .48));
     }
 
     private void StopSampling()

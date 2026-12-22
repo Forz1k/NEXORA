@@ -212,6 +212,7 @@ public partial class MainWindow
         CareCapacity.Text = available is double gb ?
             (studioOptions.English ? $"{gb:F1} GiB free" : $"{gb:F1} ГиБ свободно") : TranslateStudio("Недоступно");
         CareCapacityPercent.Text = pct is double p ? $"{p:F0}%" : "—";
+        CareUsedArc.Data=CapacityArc(pct);
         CareCapacityPercent.ToolTip=TranslateStudio("Использовано");
     }
     private async void ReadDashboard()

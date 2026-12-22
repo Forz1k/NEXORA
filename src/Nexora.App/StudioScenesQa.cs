@@ -120,6 +120,20 @@ public partial class MainWindow
             throw new InvalidOperationException("Compact dashboard does not reflow.");
         StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Capture("overview-icon-rail");
         if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth-62)>1) throw new InvalidOperationException("Icon rail.");
+        // A narrow return must stack these panels without overlapping the source controls.
+        GamingNav.IsChecked=true; UpdateLayout();
+        if(Grid.GetRow(GameLibraryCard)!=1 || GameLibraryCard.TranslatePoint(new Point(),GamingPage).Y<=GamingHeroCard.ActualHeight-1)
+            throw new InvalidOperationException("Compact gaming layout overlaps.");
+        ModesNav.IsChecked=true; UpdateLayout();
+        var compactItems=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
+        if(compactItems.Length!=5 || compactItems.Any(x=>x.ActualWidth<110)) throw new InvalidOperationException("Compact profiles.");
+        SystemCareNav.IsChecked=true; UpdateLayout();
+        if(Grid.GetRow(CareShortcuts)!=1 || !CareReviewCategories.IsVisible) throw new InvalidOperationException("Compact care actions.");
+        DiagnosticsNav.IsChecked=true; UpdateLayout();
+        if(MonitoringCards.Columns!=1 || MonitoringCards.Children.Count!=4) throw new InvalidOperationException("Compact monitoring layout.");
+        File.WriteAllText(Path.Combine(proof,"module-compact-layout.json"),JsonSerializer.Serialize(new{clientWidth=StudioRoot.ActualWidth,
+            monitoringColumns=MonitoringCards.Columns,profiles=(int)StudioModeCards.Tag,careStacked=true,gamingStacked=true}));
+        HomeNav.IsChecked=true;
         // The Actions VM often has only a 1024px monitor. Keep its actual client frames above.
         // Separately arrange the exact SAME loaded control tree at the reference's DIPs in a WPF Viewbox.
         // This is a true native layout render, not a physical 1672px monitor or a scaled bitmap.
@@ -157,6 +171,54 @@ public partial class MainWindow
             },new JsonSerializerOptions{WriteIndented=true}));
             WallpaperNav.IsChecked=true; await WaitForGalleryPaint(true); Capture("reference-layout-wallpapers");
             WidgetsNav.IsChecked=true; Capture("reference-layout-widgets");
+            GamingNav.IsChecked=true; UpdateLayout();
+            if(Grid.GetColumn(GameLibraryCard)!=1 || Grid.GetRow(GameLibraryCard)!=0 ||
+                GamingHeroCard.ActualWidth<410 || GameLibraryCard.ActualWidth<330 || !GamingButton.IsVisible || !GameChoose.IsVisible)
+                throw new InvalidOperationException("Wide gaming cards or existing game commands not visible.");
+            Capture("reference-layout-gaming-boost");
+            var gamingGeometry=new{hero=Rect(GamingHeroCard),library=Rect(GameLibraryCard),primary=Rect(GamingButton)};
+
+            ModesNav.IsChecked=true; UpdateLayout();
+            var cards=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
+            if(cards.Length!=5 || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
+                Math.Abs(cards[0].TranslatePoint(new Point(),StudioModeCards).Y-cards[2].TranslatePoint(new Point(),StudioModeCards).Y)>1 ||
+                cards[3].TranslatePoint(new Point(),StudioModeCards).Y<cards[0].ActualHeight-1)
+                throw new InvalidOperationException("Expected 3 + 2 genuine preset cards.");
+            var saved=prefs;
+            StudioModeCards.SelectedIndex=3; UpdateLayout();
+            if(ModePresetSelect.SelectedIndex!=3 || ModePreviewName.Text!="Ночь" || prefs!=saved)
+                throw new InvalidOperationException("Profile selector must preview without applying.");
+            StudioModeCards.SelectedIndex=0; UpdateLayout();
+            Capture("reference-layout-profiles");
+            var profileGeometry=cards.Select(x=>Rect(x)).ToArray();
+
+            SystemCareNav.IsChecked=true; UpdateLayout();
+            if(Grid.GetRow(CareShortcuts)!=0 || Grid.GetColumn(CareShortcuts)!=1 || !DeepAudit.IsVisible ||
+                !GameAudit.IsVisible || !CareReviewCategories.IsVisible || !CacheAnalysis.IsVisible ||
+                (CareCapacityPercent.Text=="—" && CareUsedArc.Data is not null))
+                throw new InvalidOperationException("Capacity or safe actions inconsistent.");
+            Capture("reference-layout-system-care");
+            var careGeometry=new{volume=Rect(CareVolumeCard),audits=Rect(CareShortcuts),capacity=CareCapacityPercent.Text,
+                ring=CareUsedArc.Data is not null, action=Rect(CareReviewCategories)};
+
+            DiagnosticsNav.IsChecked=true; UpdateLayout();
+            // The product timer, not a QA sampler, supplies up to 30 unique measurements.
+            // NVML is optional, especially on hosted software GPUs. Real absence is rendered as absence.
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while(watch.ElapsedMilliseconds<7200 && (MonitorRamLine.Points.Count<2 || MonitorCpuLine.Points.Count<2))
+                await Task.Delay(150);
+            if(MonitoringCards.Columns!=2 || MonitoringCards.Children.Count!=4 ||
+                MonitoringCards.Children.OfType<Border>().Any(x=>x.ActualWidth<300 || x.ActualHeight<110) ||
+                MonitorRamLine.Points.Count<2 || MonitorGpuValue.Text=="—" && MonitorGpuLine.Points.Count!=0 ||
+                MonitorDiskValue.Text=="—" && MonitorDiskBar.IsVisible)
+                throw new InvalidOperationException("Native monitoring layout, fresh RAM samples or unavailable policy failed.");
+            Capture("reference-layout-monitoring");
+            File.WriteAllText(Path.Combine(proof,"module-reference-layout.json"),JsonSerializer.Serialize(new{
+                client=Rect(StudioRoot),gaming=gamingGeometry,profiles=profileGeometry,care=careGeometry,
+                monitorCards=MonitoringCards.Children.OfType<Border>().Select(x=>Rect(x)).ToArray(),
+                monitor=new{cpu=MonitorCpuValue.Text,cpuSamples=MonitorCpuLine.Points.Count,gpu=MonitorGpuValue.Text,
+                    gpuSamples=MonitorGpuLine.Points.Count,ram=MonitorRamValue.Text,ramSamples=MonitorRamLine.Points.Count,
+                    disk=MonitorDiskValue.Text, diskBar=MonitorDiskBar.IsVisible}},new JsonSerializerOptions{WriteIndented=true}));
         }
         finally
         {

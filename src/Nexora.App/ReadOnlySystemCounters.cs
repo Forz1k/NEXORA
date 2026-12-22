@@ -18,8 +18,10 @@ internal static class ReadOnlySystemCounters
         shared is { Cpu: {} counters, SampleMillis: var timestamp, ProcessGeneration: {} peer }
         ? new(timestamp, counters, FromNativeRuntime: true, ProcessGeneration: peer) : CpuSnapshots.Get();
     internal static (ulong Total, ulong Available)? Memory() => Memory(NamedRuntimePilot.ReadV14SystemOnDemand());
-    internal static (ulong Total, ulong Available)? Memory(NativeSystemTelemetry? shared) =>
-        shared?.Memory ?? MemorySnapshots.Get().Value;
+    internal static (ulong Total, ulong Available)? Memory(NativeSystemTelemetry? shared) => MemoryObservation(shared).Value;
+    internal static WidgetResourceObservation<(ulong Total, ulong Available)?> MemoryObservation(NativeSystemTelemetry? shared) =>
+        shared is { Memory: {} memory, SampleMillis: var stamp, ProcessGeneration: var peer }
+            ? new(stamp, memory, FromNativeRuntime:true, ProcessGeneration:peer) : MemorySnapshots.Get();
 
     private static ulong ReadCounter(FileTime value) =>
         ((ulong)(uint)value.dwHighDateTime << 32) | (uint)value.dwLowDateTime;

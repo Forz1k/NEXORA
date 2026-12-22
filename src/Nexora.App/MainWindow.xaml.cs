@@ -120,6 +120,7 @@ public partial class MainWindow : Window
             StudioClientWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
         ArrangeStudioBento();
         LayoutSceneDashboard();
+        LayoutModuleCards();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter, StudioClientWidth >= 630 ? 23 : 15, gutter, 12);
         UpdateStudioLayout();
