@@ -20,7 +20,7 @@ public partial class MainWindow
 {
     private sealed record StudioOptions(bool Compact = false, int Motion = 2,
         bool Oled = false, bool English = false, bool SkipIntro = false,
-        string? GameExecutable = null, bool GameAuto = false);
+        string? GameExecutable = null, bool GameAuto = false, string Scene = "aurora");
     private sealed record StudioCommand(string Label, string Keywords, RadioButton Route);
     private sealed record TranslationEntry(string Original, string Translated);
     private sealed class StudioTranslations
@@ -212,6 +212,8 @@ public partial class MainWindow
             OpenStudioSearch(sender, e);
             e.Handled = true;
         }
+        else if (e.Key == Key.Escape && ActivityPanel.IsVisible && !StudioSearchPanel.IsVisible)
+        { ActivityPanel.Visibility = Visibility.Collapsed; ActivityButton.Focus(); e.Handled = true; }
         else if (e.Key == Key.Escape && StudioSearchPanel.IsVisible)
         {
             CloseStudioSearch();
@@ -221,6 +223,7 @@ public partial class MainWindow
 
     private void OpenStudioSearch(object sender, RoutedEventArgs e)
     {
+        PageScroll.ScrollToTop();
         StudioSearchPanel.Visibility = Visibility.Visible;
         FindStudioCommands(StudioSearchBox, null!);
         StudioSearchBox.Focus();

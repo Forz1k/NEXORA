@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         InitializeComponent();
         InitializeStudioUi();
+        InitializeDashboard();
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
         MinHeight = 300;
@@ -60,7 +61,7 @@ public partial class MainWindow : Window
         InitializeGifPreview();
         InitializeVideoPreview();
         SizeChanged += (_, _) => FitGallery();
-        GalleryAdd.IsEnabled = ShowHidden.IsEnabled = !safeMode && !readOnly;
+        GalleryAdd.IsEnabled = ShowHidden.IsEnabled = WallSceneChoices.IsEnabled = !safeMode && !readOnly;
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
         PrepareWindowsLayer.IsEnabled = desktopAllowed;
         Closed += (_, _) => shellPreparation?.Cancel();
@@ -110,10 +111,11 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        Sidebar.Width = StudioIconsOnly ? 62 : ActualWidth >= 900 ? 220 : ActualWidth >= 630 ? 175 : 151;
+        Sidebar.Width = StudioIconsOnly ? 62 : ActualWidth >= 900 ? Math.Clamp(ActualWidth * 0.155, 172, 245) : ActualWidth >= 630 ? 162 : 120;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
             ActualWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
         ArrangeStudioBento();
+        LayoutSceneDashboard();
         double gutter = ActualWidth >= 900 ? 28 : ActualWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter, ActualWidth >= 630 ? 23 : 15, gutter, 12);
         UpdateStudioLayout();
@@ -245,7 +247,7 @@ public partial class MainWindow : Window
 
         var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
         {
-            ("overview", OverviewPage, "Рабочий стол", "Твоя персонализация Windows в одном месте."),
+            ("overview", OverviewPage, "Обзор", "Твоё рабочее пространство. Под твоим контролем."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
             ("wallpaper", WallpaperPage, "Wallpaper Studio", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
@@ -260,10 +262,10 @@ public partial class MainWindow : Window
             ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
-        if (routeId == "system-care") { SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
+        if (routeId == "system-care") { ReadCapacity(); SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.FontSize = routeId == "wallpaper" ? 27 : 36;
+        PageTitle.FontSize = ActualWidth >= 900 ? 32 : 27;
         PageSubtitle.Visibility = routeId == "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
@@ -370,20 +372,21 @@ public partial class MainWindow : Window
 
     private void ApplyTheme()
     {
+        var scene = CurrentScene;
         bool light = prefs.Theme != "Dark" && (prefs.Theme == "Light" || WindowsIntegration.IsLight());
-        var raw = (Color)ColorConverter.ConvertFromString(prefs.Accent);
+        var raw = (Color)ColorConverter.ConvertFromString(prefs.Accent == "#9D87FF" ? scene.Accent : prefs.Accent);
         static Color Mix(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));
         bool oled = !light && studioOptions.Oled && prefs.Theme == "Dark";
-        Color ground = C(light ? "#F1F4FA" : oled ? "#000000" : "#090B12");
-        Color panel = C(light ? "#FFFFFF" : oled ? "#090B12" : "#141824");
+        Color ground = C(light ? scene.LightSurface : oled ? "#000000" : scene.Ground);
+        Color panel = C(light ? "#FFFFFF" : oled ? "#090B12" : scene.Panel);
         Color accent = light ? Mix(raw, 0.57) : raw;
         if (StudioContrast(accent, panel) < 4.5 || StudioContrast(accent, ground) < 4.5)
             accent = C(light ? "#5140A9" : "#A99AFF");
         Color accentInk = StudioContrast(accent, Colors.White) >= StudioContrast(accent, Colors.Black)
             ? Colors.White : Colors.Black;
         Color[] colors = [
-            ground, panel, C(light ? "#E7ECF8" : oled ? "#141824" : "#1D2233"),
-            C(light ? "#BCC9E0" : "#36405A"), C(light ? "#152038" : "#F3F5FF"), C(light ? "#495A75" : "#9EA7BF"),
+            ground, panel, C(light ? "#E7ECF8" : oled ? "#141824" : scene.Elevated),
+            C(light ? "#BBB7C3" : scene.Divider), C(light ? "#152038" : "#F3F5FF"), C(light ? "#495A75" : "#9EA7BF"),
             accent, accentInk, C(light ? "#126459" : "#7CEAD1")
         ];
         if (SystemParameters.HighContrast)
@@ -392,6 +395,7 @@ public partial class MainWindow : Window
                 SystemColors.HighlightColor, SystemColors.HighlightTextColor, SystemColors.WindowTextColor];
         for (int i = 0; i < BrushNames.Length; i++)
             Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
+        PaintStudioScene(scene);
         UpdateStudioLayout();
         if (!StudioMotionAvailable) StopStudioMotion();
         ApplyStudioLanguage();
@@ -437,6 +441,7 @@ public partial class MainWindow : Window
     {
         Notice.Visibility = Visibility.Visible;
         Notice.Text = message;
+        RememberStudioNotice(message);
     }
 
     private void RefreshMonitors()

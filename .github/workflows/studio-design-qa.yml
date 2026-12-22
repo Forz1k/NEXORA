@@ -1,0 +1,44 @@
+name: Liquid Aurora Studio visual QA
+on:
+  push:
+    branches: [qa/liquid-aurora-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact WPF product and run isolated native views
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release
+          if ($LASTEXITCODE) { throw "Release build failed ($LASTEXITCODE)." }
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-studio-scenes-'+[Guid]::NewGuid().ToString('N'))
+          $out=Join-Path $env:RUNNER_TEMP 'design-proof'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--qa-studio-scenes-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(-not $proc.WaitForExit(150000)) { throw 'Timed out before the final design receipt.' }
+            if($proc.ExitCode -ne 0) { throw "WPF visual QA exited $($proc.ExitCode)." }
+            $r=Get-Content -Raw (Join-Path $dir 'design-evidence/render.json') | ConvertFrom-Json
+            if ($r.routes -ne 13 -or $r.imported -ne 4 -or $r.captures -ne 23 -or $r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA) { throw 'Incomplete WPF receipt.' }
+          } finally {
+            if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }
+            if(Test-Path (Join-Path $dir 'design-evidence')) { Copy-Item (Join-Path $dir 'design-evidence/*') $out -Force }
+            if(Test-Path (Join-Path $dir 'design-error.txt')) { Copy-Item (Join-Path $dir 'design-error.txt') $out }
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            [ordered]@{commit=$env:GITHUB_SHA; tree=$tree; appHostSha256=(Get-FileHash $app).Hash; assemblySha256=(Get-FileHash (Join-Path (Split-Path $app) 'Nexora.dll')).Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion} | ConvertTo-Json | Set-Content (Join-Path $out 'provenance.json') -Encoding utf8
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: liquid-aurora-studio-wpf
+          path: ${{ runner.temp }}/design-proof
+          retention-days: 7

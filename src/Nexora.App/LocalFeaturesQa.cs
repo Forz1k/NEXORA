@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -23,7 +23,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -63,6 +63,14 @@ public partial class App
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
+                    if (scenesOnly)
+                    {
+                        phase="design-and-scene-gallery";
+                        await window.VerifyStudioScenesAsync(target);
+                        proof.Write("studio_scenes_hosted_verified");
+                        Stop(0);
+                        return;
+                    }
                     if (audioOnly)
                     {
                         phase = "quiet-native-playback";
@@ -121,7 +129,7 @@ public partial class App
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);
                 }
-                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); Stop(1); }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if (scenesOnly) File.WriteAllText(Path.Combine(target,"design-error.txt"),ex.ToString()); Stop(1); }
             }), DispatcherPriority.ApplicationIdle);
             window.Show();
         }

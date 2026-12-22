@@ -218,7 +218,7 @@ public partial class MainWindow
             foreach (var command in studioCommands)
             {
                 var route = command.Route;
-                if (route.Template.FindName("ShellGlyph", route) is not TextBlock glyph ||
+                if (route.Template.FindName("ShellGlyph", route) is not Viewbox glyph ||
                     !glyph.IsVisible || string.IsNullOrWhiteSpace(route.ToolTip?.ToString()) ||
                     route.Template.FindName("ShellNavLabel", route) is not TextBlock label || label.IsVisible)
                     throw new InvalidOperationException("Compact navigation lost its glyph or tooltip.");

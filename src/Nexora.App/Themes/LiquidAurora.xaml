@@ -113,7 +113,7 @@
         </Style>
         <Style x:Key="SidebarNav" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Padding" Value="8,7"/>
             <Setter Property="Margin" Value="0,0,0,3"/>
             <Setter Property="MinHeight" Value="34"/>
@@ -124,9 +124,9 @@
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="ShellGlyph" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                                           FontSize="14" FontFamily="Segoe MDL2 Assets" Width="18" Margin="0,0,6,0"
-                                           VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
+                                <Viewbox x:Name="ShellGlyph" Width="18" Height="18" Margin="0,0,9,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <Canvas Width="24" Height="24"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas>
+                                </Viewbox>
                                 <TextBlock x:Name="ShellNavLabel" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Grid.Column="1"
                                            VerticalAlignment="Center" FontWeight="{TemplateBinding FontWeight}"
                                            Foreground="{TemplateBinding Foreground}"/>
@@ -137,7 +137,6 @@
                                 <Setter TargetName="ShellNavLabel" Property="Visibility" Value="Collapsed"/>
                                 <Setter Property="Padding" Value="2,7"/>
                                 <Setter TargetName="ShellGlyph" Property="Grid.ColumnSpan" Value="2"/>
-                                <Setter TargetName="ShellGlyph" Property="TextAlignment" Value="Center"/>
                                 <Setter TargetName="ShellGlyph" Property="Margin" Value="0"/>
                                 <Setter TargetName="ShellGlyph" Property="HorizontalAlignment" Value="Center"/>
                             </DataTrigger>
@@ -145,9 +144,8 @@
                                 <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource Elevated}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource Elevated}"/>
-                                <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource Divider}"/>
-                                <Setter TargetName="ShellGlyph" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource SceneNavFill}"/>
+                                <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>

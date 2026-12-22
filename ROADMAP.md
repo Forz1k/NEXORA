@@ -104,3 +104,6 @@ V10: passive one-interface network widget and bulk collection renaming. Preserve
 
 ### V10 · нативный пилот (отдельный черновик)
 [Поэтапная миграция](RUST_MIGRATION_ROADMAP.md) оставляет WPF и рабочую C# очистку на месте. Проверяем выключенный по умолчанию Rust путь с ограниченным C ABI, read-only NTFS метаданными, телеметрией и сопоставимыми Release-валидаторами. Основной видеодвижок и постоянный запуск не меняются.
+
+### Liquid Aurora Studio 2.0
+Validate the cloud WPF design candidate against the owner's concept: 13 routes, compact/expanded shell, four local scenes, real data/empty states, no automatic changes to desktop preferences. On-device visual acceptance and production release remain separate gates.

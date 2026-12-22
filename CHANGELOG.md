@@ -132,3 +132,8 @@ Desktop widgets: independent CPU, memory and uptime placement. Physical desktop 
 - Расширенные стратегии System Care, несколько независимых сессий приоритета, пассивная история выбранного сетевого адаптера.
 - Измерение ввода-вывода процесса NEXORA; Runner V3 с обязательной проверкой RGB, сбалансированным порядком и фиксацией источника.
 - Физические и релизные ограничения: [границы V9](docs/QA_V9_SCOPE.md).
+
+### Liquid Aurora 2.0 – private design candidate
+- Real WPF dashboard, persistent search strip and notification history; lightweight, visibility-scoped system gauges with unavailable states.
+- Four original, local theme families (Liquid Aurora, Sakura, Abyss, Ember), preserving the existing System/Light/Dark/OLED, accessibility and reduced-motion behavior.
+- Shipped artwork can be added explicitly to Wallpaper Studio. Selecting a Studio scene never applies Windows wallpaper. The existing editor, System Care planner and Gaming recovery actions remain in place.
