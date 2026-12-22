@@ -16,7 +16,7 @@ namespace Nexora.App;
 
 // Runs on the STA dispatcher of the Host's single desktop child. No Studio window, shell
 // restart/creation, global wallpaper setting or screen capture. Owns just its child HWND.
-internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySyntheticSecondary = false) : IDisposable
+internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySyntheticSecondary = false) : IAsyncDisposable
 {
     private readonly DesktopWallpaperSelectionStore config = new(profileRoot);
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
@@ -26,6 +26,9 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         internal readonly DesktopWallpaperSelection Choice = choice;
         internal readonly CancellationTokenSource Cancel = new();
         internal readonly TaskCompletionSource<bool> Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Covers the entire open/attach continuation, including disposal of
+        // pins obtained by a late open after this session was cancelled.
+        internal readonly TaskCompletionSource StartupFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal FileStream? File;
         internal DesktopVideoDirectoryPins? Pins;
         internal IntPtr Shell, Parent;
@@ -42,7 +45,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     private DesktopWallpaperSelection? requested;
     private int recoveryEpoch, startupEpoch;
     private Task? retiringDecoder;
-    private bool recoveryPending;
+    private bool recoveryPending, teardownUncertain, decoderFailure;
     private bool disposed, listening, manualHold, gameHold;
     internal string Status { get; private set; } = "disabled";
     internal bool HasConfiguration { get; private set; }
@@ -108,10 +111,10 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
             Environment.OSVersion.Version is not { Major: 10, Build: 19045 } || !InputDesktopIsDefault())
         { Status = "interactive_desktop_unavailable"; return false; }
         var s = session = new Session(choice);
-        if (onlySyntheticSecondary && ScopeAllows(choice))
-            s.Evidence = new DesktopWallpaperEvidenceV19(profileRoot, choice.VideoHash);
         try
         {
+            if (onlySyntheticSecondary && ScopeAllows(choice))
+                s.Evidence = new DesktopWallpaperEvidenceV19(profileRoot, choice.VideoHash);
             if (DisplayToken(choice.Display) != choice.TargetToken) { Stop("display_changed"); return false; }
             var discovery = DesktopWallpaperLayer.Observe(IntPtr.Zero, choice.Display);
             var layer = discovery.Layer;
@@ -127,7 +130,11 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
                 try { return (Pins: pins, File: await config.OpenImportedAsync(choice, token).ConfigureAwait(false)); }
                 catch { pins.Dispose(); throw; }
             }, token);
-            if (s != session) { result.File.Dispose(); result.Pins.Dispose(); return false; }
+            if (s != session)
+            {
+                try { result.File.Dispose(); } finally { result.Pins.Dispose(); }
+                return false;
+            }
             s.File = result.File;
             s.Pins = result.Pins;
             if (!ScopeAllows(choice) || activity.Held || !InputDesktopIsDefault() || GetShellWindow() != s.Shell ||
@@ -157,6 +164,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
                     if (s != session) return;
                     if (!VerifyPlacement(s)) { Stop("attachment_lost"); return; }
                     s.Opened = true;
+                    decoderFailure = false; // a verified replacement opened; this does not certify playback
                     Status = "playing";
                     ApplyHold(s);
                     if (s != session) return;
@@ -244,6 +252,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         }
         catch (OperationCanceledException) { if (s == session) Stop("cancelled"); return false; }
         catch (Exception ex) when (Expected(ex)) { if (s == session) Stop("start_failed"); return false; }
+        finally { s.StartupFinished.TrySetResult(); }
     }
 
     private bool CanKeep(Session s)
@@ -412,7 +421,14 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         dispatcher.VerifyAccess();
         startupEpoch++;
         var s = session;
-        if (s != null) Note(s, "stopping_" + reason);
+        if (s != null)
+        {
+            // MediaFailed is an event: its Task can still have completed normally.
+            // A later STOP must not certify a failed generation as a successful run.
+            if (reason is "decoder_failed" or "decoder_timeout" or "start_failed" ||
+                reason.StartsWith("resume_timeout_", StringComparison.Ordinal)) decoderFailure = true;
+            Note(s, "stopping_" + reason);
+        }
         session = null;
         Status = reason;
         if (s is null) return;
@@ -420,34 +436,63 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         s.Ready.TrySetResult(false);
         s.Capture?.Stop();
         s.Watch?.Stop();
-        try { s.Movie?.Close(); }
+        try
+        {
+            // Hide only the HWND we own, before destroying its redirected
+            // surface. Never repaint Explorer or overwrite a wallpaper assignment.
+            if (s.Surface is { IsDisposed: false } own)
+            {
+                if (!SetWindowPos(own.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0097) || IsWindowVisible(own.Handle))
+                    teardownUncertain = true; // do not throw from topology/session event callbacks
+            }
+        }
         finally
         {
-            try { s.Surface?.Dispose(); } // remove our overlay; the system wallpaper was never changed
+            try { s.Movie?.Close(); }
             finally
             {
-                var heldFile=s.File; var heldDirectories=s.Pins;
-                if (s.Movie?.Completion is { IsCompleted:false } finishing)
-                    retiringDecoder = finishing.ContinueWith(_ => { heldFile?.Dispose(); heldDirectories?.Dispose(); },
-                        CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                else { heldFile?.Dispose(); heldDirectories?.Dispose(); }
-                s.Cancel.Dispose();
-                Note(s, "stopped_" + reason, terminal: true);
-                // DestroyWindow invalidates the uncovered parent area. Do not write the previous
-                // wallpaper path back: that could overwrite an independent settings change.
+                try
+                {
+                    if (s.Surface is { IsDisposed: false } own)
+                    {
+                        try { own.RootVisual = null; } finally { own.Dispose(); }
+                    }
+                }
+                finally
+                {
+                    retiringDecoder = RetireAsync(s);
+                    Note(s, "stopped_" + reason, terminal: true);
+                }
             }
         }
     }
 
-    public void Dispose()
+    private static Task RetireAsync(Session s) =>
+        DesktopSessionRetirement.Drain(s.StartupFinished.Task, s.Movie?.Completion ?? Task.CompletedTask,
+            s.Cancel.Token, () =>
+            {
+                try { s.File?.Dispose(); }
+                finally { try { s.Pins?.Dispose(); } finally { s.Cancel.Dispose(); } }
+            });
+
+    public async ValueTask DisposeAsync()
     {
-        if (disposed) return; disposed = true;
+        if (disposed) return;
+        disposed = true;
+        recoveryEpoch++;
+        requested = null;
         if (listening)
         {
             SystemEvents.SessionSwitch -= OnSessionSwitch; SystemEvents.PowerModeChanged -= OnPower;
             SystemEvents.DisplaySettingsChanged -= OnDisplay; listening = false;
         }
         Stop();
+        // Keep pumping this dispatcher so in-flight WPF/open continuations can
+        // finish. A timeout is a failed STOP, not a successful acknowledgement.
+        if (retiringDecoder is { } retiring)
+            await retiring.WaitAsync(TimeSpan.FromMilliseconds(850));
+        if (teardownUncertain) throw new InvalidOperationException("Desktop surface hide was not confirmed.");
+        if (decoderFailure) throw new InvalidOperationException("The selected desktop decoder did not recover.");
     }
 
     internal static bool InputDesktopIsDefault()

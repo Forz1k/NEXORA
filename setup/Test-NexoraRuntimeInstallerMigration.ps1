@@ -24,7 +24,7 @@ function Get-Digest([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256)
 $baseline=(Resolve-Path -LiteralPath $BaselineSetup).ProviderPath
 $delivery=(Resolve-Path -LiteralPath $ReleaseDirectory).ProviderPath
 $proof=Get-Content -Raw -LiteralPath (Join-Path $delivery 'BUILD_PROVENANCE.json')|ConvertFrom-Json
-if ($proof.schema -cne 'nexora.per-user-installer.v22.1' -or $proof.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $proof.appLocalManifest -cnotmatch '^[0-9a-f]{64}$' -or $proof.sourceTree -cne $proof.testedMergeTree -or $proof.installer -cnotmatch '^NEXORA-[0-9]+\.[0-9]+\.[0-9]+-win-x64-setup\.exe$' -or $proof.payloadRelativeDirectory -cne ('packages/'+$proof.sourceCommit+'-'+$proof.appLocalManifest.Substring(0,12))){throw 'Malformed RC provenance.'}
+if ($proof.schema -cne 'nexora.per-user-installer.v23' -or $proof.nativeTarget -cne 'x86_64-pc-windows-msvc' -or @($proof.nativeFeatures).Count -ne 0 -or $proof.crtStatic -ne $true -or $proof.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $proof.appLocalManifest -cnotmatch '^[0-9a-f]{64}$' -or $proof.sourceTree -cne $proof.testedMergeTree -or $proof.installer -cnotmatch '^NEXORA-[0-9]+\.[0-9]+\.[0-9]+-win-x64-setup\.exe$' -or $proof.payloadRelativeDirectory -cne ('packages/'+$proof.sourceCommit+'-'+$proof.appLocalManifest.Substring(0,12))){throw 'Malformed RC provenance.'}
 $setup=Join-Path $delivery $proof.installer
 if ((Get-Digest $setup) -cne $ExpectedRcSha256 -or $proof.installerSha256 -cne $ExpectedRcSha256 -or (Get-Digest $baseline) -cne $BaselineSha256 -or $BaselineSha256 -ceq $ExpectedRcSha256){throw 'Both installers must be independently pinned and different.'}
 $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData);if (![IO.Path]::IsPathRooted($local) -or [string]::IsNullOrWhiteSpace($local)){throw 'Unknown profile root.'}
@@ -139,6 +139,50 @@ try {
  }
  Assert-RuntimeRefusal $setup 'installer'
  Assert-RuntimeRefusal (Join-Path $installed 'unins000.exe') 'uninstaller'
+ # Exact installed managed image while no Host exists and the normal Studio
+ # mutex is not acquired. This inert, pre-apply fixture verifies the installer's
+ # process identity rule, not a physical orphaned desktop/decoder lifecycle.
+ function Assert-AppImageRefusal([string]$program,[string]$kind){
+  CheckNoRuntime
+  $si=[Diagnostics.ProcessStartInfo]::new()
+  $si.FileName=$rcExe;$si.Arguments='--qa-priority-fixture'
+  $si.UseShellExecute=$false;$si.RedirectStandardInput=$true;$si.RedirectStandardOutput=$true;$si.CreateNoWindow=$true
+  $child=[Diagnostics.Process]::Start($si)
+  try {
+   $generation=$child.StartTime.ToUniversalTime().ToFileTimeUtc().ToString()
+   function NextLine {
+    $pending=$child.StandardOutput.ReadLineAsync()
+    if (!$pending.Wait(5000)){throw 'Installed owned app image readiness timed out.'}
+    $pending.Result
+   }
+   if ((NextLine) -notmatch '^fixture_baseline [0-9]+ 32$' -or (NextLine) -cne 'ready'){throw 'Expected exact inert managed image, not Studio or a running game.'}
+   $log=Join-Path $Evidence ('app-image-block-'+$kind+'.log')
+   $argsLine=if ($kind -eq 'installer') {'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR="{0}" /LOG="{1}"' -f $installed,$log} else {'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="{0}"' -f $log}
+   $guard=Start-Process -FilePath $program -ArgumentList $argsLine -PassThru
+   try {
+    if (!$guard.WaitForExit(7000)){throw 'Refusal was not observed in the fixture readiness window.'}
+    # Inno's process exit alone is not the refusal contract: require its exact
+    # logged decision, same live child and complete byte-identical installation.
+    $guardExit=$guard.ExitCode
+   } finally {$guard.Dispose()}
+   if ($child.HasExited -or !(Select-String -Quiet -SimpleMatch -LiteralPath $log -Pattern ('NEXORA runtime check blocked '+$kind+'.'))){throw 'App image was not protected before modification.'}
+   $receipt['appImageNoHost'+$kind]=[ordered]@{pid=$child.Id;generationFileTime=$generation;imageSha256=(Get-Digest $rcExe);liveAfterRefusal=$true;guardExit=$guardExit;mode='installed image, no Studio mutex or Host; not a desktop execution test'}
+  } finally {
+   # Close without ever sending APPLY. The exact child returns documented refusal.
+   try {$child.StandardInput.Close();if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 2){throw 'Owned image did not exit naturally before apply.'}} finally {$child.Dispose()}
+  }
+  AssertOwnedRegistration
+  if (!(Test-RcExactMap (Get-RcProfileDigests $profile) $before) -or (ShortcutTarget) -ine $rcExe){throw 'Refused operation changed the install or configuration.'}
+ }
+ Assert-AppImageRefusal $setup 'installer'
+ Assert-AppImageRefusal (Join-Path $installed 'unins000.exe') 'uninstaller'
+ $afterSlot=@(Get-ChildItem -LiteralPath $slot -Recurse -File)
+ if ($afterSlot.Count -ne @($proof.files.PSObject.Properties).Count){throw 'Refusal changed installed file count.'}
+ foreach ($file in $afterSlot) {
+  $rel=$file.FullName.Substring($slot.Length+1).Replace('\','/')
+  $expected=$proof.files.PSObject.Properties[$rel]
+  if (!$expected -or (Get-Digest $file.FullName) -cne $expected.Value){throw 'Refusal changed installed payload.'}
+ }
  # The existing installed tray protocol validates a registered owned icon and reconnects
  # to exactly the same host. It does not claim that a person saw the menu.
  RunOwned $rcExe '--qa-native-v15-session-tray' 'installed-native-tray'

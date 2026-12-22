@@ -55,33 +55,117 @@ Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postins
 
 [Code]
 #ifdef RuntimeSlot
-// Refusal only. Never close, suspend or otherwise modify another process. A
-// same-name false positive is preferable to replacing files under an active host.
+// Refusal only: the worker and Studio share Nexora.exe and the worker starts
+// before the Studio mutex. Never infer ownership from a command line or kill a PID.
+const
+  Registration = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXORA-Desktop-PerUser_is1';
+type
+  TGuardFileInfo = record
+    Attr, CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh: Cardinal;
+    Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow: Cardinal;
+  end;
 function WinCurrentProcessId(): Cardinal;
   external 'GetCurrentProcessId@kernel32.dll stdcall';
-function WinProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): Boolean;
+function WinProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): LongBool;
   external 'ProcessIdToSessionId@kernel32.dll stdcall';
-function RuntimeStopped(): Boolean;
+function GuardDriveType(Root: String): Cardinal;
+  external 'GetDriveTypeW@kernel32.dll stdcall';
+function GuardOpen(Path: String; Access, Share: Cardinal; Security: NativeInt;
+  Disposition, Flags: Cardinal; Template: NativeInt): NativeInt;
+  external 'CreateFileW@kernel32.dll stdcall';
+function GuardInfo(Handle: NativeInt; var Info: TGuardFileInfo): LongBool;
+  external 'GetFileInformationByHandle@kernel32.dll stdcall';
+function GuardFinalPath(Handle: NativeInt; Buffer: String; Capacity, Flags: Cardinal): Cardinal;
+  external 'GetFinalPathNameByHandleW@kernel32.dll stdcall';
+function GuardClose(Handle: NativeInt): LongBool;
+  external 'CloseHandle@kernel32.dll stdcall';
+function GuardCompare(First: String; FirstLen: Integer; Second: String;
+  SecondLen: Integer; IgnoreCase: LongBool): Integer;
+  external 'CompareStringOrdinal@kernel32.dll stdcall';
+
+function FinalLocalName(Path: String; Directory: Boolean; var Name: String): Boolean;
+var
+  H: NativeInt;
+  Count: Cardinal;
+  Info: TGuardFileInfo;
+begin
+  Result := False;
+  Name := '';
+  // Do not open a network path reported by an unrelated process.
+  if (Length(Path) < 3) or (Copy(Path, 2, 2) <> ':\') then Exit;
+  if GuardDriveType(Copy(Path, 1, 3)) <> 3 then Exit;
+  if Directory then Path := RemoveBackslashUnlessRoot(Path);
+  H := GuardOpen(Path, $80, 7, 0, 3, $02000000, 0);
+  if H = -1 then Exit;
+  try
+    if not GuardInfo(H, Info) then Exit;
+    if Directory <> ((Info.Attr and $10) <> 0) then Exit;
+    if (not Directory) and (Info.Links <> 1) then Exit;
+    SetLength(Name, 32768);
+    // VOLUME_NAME_GUID + FILE_NAME_NORMALIZED avoids 8.3, drive and junction aliases.
+    Count := GuardFinalPath(H, Name, 32768, 1);
+    if (Count = 0) or (Count >= 32768) then Exit;
+    SetLength(Name, Count);
+    Result := True;
+  finally
+    GuardClose(H);
+  end;
+end;
+
+function OutsideRoot(Image, Root: String): Boolean;
+var
+  Prefix: String;
+  Compared: Integer;
+begin
+  Result := False;
+  if not FinalLocalName(Root, True, Prefix) then Exit;
+  Prefix := AddBackslash(Prefix);
+  if Length(Image) < Length(Prefix) then begin Result := True; Exit; end;
+  Compared := GuardCompare(Image, Length(Prefix), Prefix, Length(Prefix), True);
+  // Comparison failure is ambiguous, not evidence that the file is foreign.
+  Result := (Compared = 1) or (Compared = 3);
+end;
+
+function RuntimeStopped(Target: String): Boolean;
 var
   Session: Cardinal;
-  Locator, Services, Matches: Variant;
+  Locator, Services, Matches, Row, ImageValue: Variant;
+  I, Count: Integer;
+  RegisteredRoot, DefaultRoot, Image: String;
 begin
   Result := False;
   try
     if not WinProcessIdToSessionId(WinCurrentProcessId(), Session) then Exit;
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Services := Locator.ConnectServer('', 'root\CIMV2');
-    Matches := Services.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE Name = ''nexora-host.exe'' AND SessionId = ' + IntToStr(Session));
-    Result := Matches.Count = 0;
+    Matches := Services.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE ' +
+      '(Name = ''nexora-host.exe'' OR Name = ''Nexora.exe'') AND SessionId = ' + IntToStr(Session));
+    Count := Matches.Count;
+    if (Count < 0) or (Count > 128) then Exit;
+    DefaultRoot := ExpandConstant('{localappdata}\Programs\NEXORA');
+    RegisteredRoot := '';
+    if RegKeyExists(HKCU, Registration) then
+      if not RegQueryStringValue(HKCU, Registration, 'InstallLocation', RegisteredRoot) or
+        (RegisteredRoot = '') then Exit;
+    for I := 0 to Count - 1 do begin
+      Row := Matches.ItemIndex(I);
+      ImageValue := Row.ExecutablePath;
+      if VarIsNull(ImageValue) or VarIsEmpty(ImageValue) then Exit;
+      if not FinalLocalName(ImageValue, False, Image) then Exit;
+      if (RegisteredRoot <> '') and not OutsideRoot(Image, RegisteredRoot) then Exit;
+      if DirExists(DefaultRoot) and not OutsideRoot(Image, DefaultRoot) then Exit;
+      if (Target <> '') and DirExists(Target) and not OutsideRoot(Image, Target) then Exit;
+    end;
+    Result := True;
   except
-    Log('Runtime stop check unavailable; refusing changes.');
+    Log('Runtime identity check unavailable; refusing changes.');
   end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if not RuntimeStopped() then
+  if not RuntimeStopped(ExpandConstant('{app}')) then
     Result := 'Exit NEXORA completely from the native tray before updating.';
 end;
 #endif
@@ -96,7 +180,7 @@ end;
 function InitializeSetup(): Boolean;
 begin
 #ifdef RuntimeSlot
-  if not RuntimeStopped() then begin
+  if not RuntimeStopped('') then begin
     Result := False;
     Log('NEXORA runtime check blocked installer.');
     if not WizardSilent then MsgBox('Exit NEXORA completely from the tray, then retry. No processes were stopped.', mbError, MB_OK);
@@ -114,7 +198,7 @@ end;
 function InitializeUninstall(): Boolean;
 begin
 #ifdef RuntimeSlot
-  if not RuntimeStopped() then begin
+  if not RuntimeStopped(ExpandConstant('{app}')) then begin
     Result := False;
     Log('NEXORA runtime check blocked uninstaller.');
     if not UninstallSilent then MsgBox('Exit NEXORA completely from the tray before uninstalling.', mbError, MB_OK);

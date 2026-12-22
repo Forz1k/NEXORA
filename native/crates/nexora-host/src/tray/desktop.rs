@@ -4,10 +4,10 @@ use super::package::StudioPackage;
 use crate::desktop_control as wire;
 use std::ffi::c_void;
 use std::io::{self, Read, Write};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::{Child, ChildStdin};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -42,6 +42,7 @@ unsafe extern "system" {
     -> i32;
     fn AssignProcessToJobObject(job: Raw, process: Raw) -> i32;
     fn WaitForSingleObject(handle: Raw, timeout: u32) -> u32;
+    fn GetExitCodeProcess(handle: Raw, status: *mut u32) -> i32;
     fn GetProcessTimes(
         process: Raw,
         creation: *mut [u32; 2],
@@ -79,6 +80,19 @@ const START_MAX: Duration = Duration::from_secs(14);
 const STOP_MAX: Duration = Duration::from_millis(1200);
 const RATE: Duration = Duration::from_millis(34);
 
+const BROKER_DONE: u8 = 1;
+const STOP_ACK: u8 = 2;
+const FORCE_REQUEST: u8 = 4;
+#[derive(Debug)]
+struct PeerEnd {
+    code: Option<i32>,
+    force_requested: bool,
+}
+impl PeerEnd {
+    fn success(&self) -> bool {
+        self.code == Some(0) && !self.force_requested
+    }
+}
 struct Peer {
     child: Child,
     wire: wire::Session<ChildStdin>,
@@ -139,7 +153,7 @@ impl Peer {
     fn exchange(&mut self, kind: u8, flags: u16, timeout: Duration) -> io::Result<()> {
         self.wire.exchange(kind, flags, timeout)
     }
-    fn complete(self) -> bool {
+    fn complete(self) -> PeerEnd {
         let Self {
             mut child,
             wire,
@@ -149,11 +163,15 @@ impl Peer {
         // SAFETY: only the original process object. Post-STOP WPF teardown is bounded.
         if unsafe { WaitForSingleObject(child.as_raw_handle(), STOP_MAX.as_millis() as u32) } != 0 {
             let _ = child.kill(); // exact owned process, never an arbitrary PID
-            return false;
+            return PeerEnd {
+                code: None,
+                force_requested: true,
+            };
         }
-        child
-            .try_wait()
-            .is_ok_and(|status| status.is_some_and(|s| s.success()))
+        PeerEnd {
+            code: child.try_wait().ok().flatten().and_then(|s| s.code()),
+            force_requested: false,
+        }
     }
 }
 
@@ -161,10 +179,11 @@ pub(super) struct Owned {
     pending: Arc<Mutex<wire::Pending>>,
     wake: mpsc::SyncSender<()>,
     complete: mpsc::Receiver<()>,
-    done: Arc<AtomicBool>,
+    completion: Arc<AtomicU8>,
     // UI owner, not the broker. STOP can revoke the child even if a command
     // currently has a long startup timeout and stdout never answers.
-    _job: Job,
+    exact_process: OwnedHandle, // duplicate of the original child, never reopened by PID
+    job: Option<Job>,
 }
 impl Owned {
     pub(super) fn start(
@@ -173,7 +192,7 @@ impl Owned {
         suspended: bool,
     ) -> io::Result<Self> {
         let pending = Arc::new(Mutex::new(wire::Pending::default()));
-        let done = Arc::new(AtomicBool::new(false));
+        let completion = Arc::new(AtomicU8::new(0));
         let broken = Arc::new(AtomicBool::new(false));
         let (wake, ready) = mpsc::sync_channel(1);
         let (signal, complete) = mpsc::sync_channel(1);
@@ -183,9 +202,21 @@ impl Owned {
             read_done.store(true, Ordering::Release);
             let _ = wake_on_exit.try_send(());
         })?;
+        let exact_process = peer.child.as_handle().try_clone_to_owned()?;
         let job = peer.job.take().ok_or(io::ErrorKind::InvalidData)?;
         let state = pending.clone();
-        let completed = done.clone();
+        let completed = completion.clone();
+        let finish = move |end: PeerEnd, ack: bool| {
+            let flags = BROKER_DONE
+                | if ack { STOP_ACK } else { 0 }
+                | if end.force_requested {
+                    FORCE_REQUEST
+                } else {
+                    0
+                };
+            completed.store(flags, Ordering::Release);
+            let _ = signal.try_send(());
+        };
         std::thread::Builder::new()
             .name("desktop-control".into())
             .spawn(move || {
@@ -207,9 +238,7 @@ impl Owned {
                                 break;
                             }
                             if kind == wire::STOP {
-                                let _ = peer.complete();
-                                completed.store(true, Ordering::Release);
-                                let _ = signal.try_send(());
+                                finish(peer.complete(), true);
                                 return;
                             }
                             last = Instant::now();
@@ -218,20 +247,54 @@ impl Owned {
                 }
                 // EOF/disconnected/wrong ACK/timeout: never reopen another process or
                 // retry an unacknowledged side effect. Release input, then bound old child.
-                let _ = peer.complete();
-                completed.store(true, Ordering::Release);
-                let _ = signal.try_send(());
+                finish(peer.complete(), false);
             })?;
         Ok(Self {
             pending,
             wake,
             complete,
-            done,
-            _job: job,
+            completion,
+            exact_process,
+            job: Some(job),
         })
     }
     pub(super) fn finished(&self) -> bool {
-        self.done.load(Ordering::Acquire)
+        original_finished(
+            &self.exact_process,
+            self.completion.load(Ordering::Acquire) & BROKER_DONE != 0,
+        )
+    }
+    pub(super) fn terminal_status(&self) -> Option<String> {
+        let flags = self.completion.load(Ordering::Acquire);
+        if !original_finished(&self.exact_process, flags & BROKER_DONE != 0) {
+            return None;
+        }
+        let mut code = 0;
+        // SAFETY: this exact, retained process was signalled above; code is one writable DWORD.
+        let known =
+            unsafe { GetExitCodeProcess(self.exact_process.as_raw_handle(), &mut code) } != 0;
+        let reason = if self.job.is_none() || flags & FORCE_REQUEST != 0 {
+            "запрошена принудительная остановка"
+        } else if flags & STOP_ACK == 0 {
+            "остановка без подтверждения Worker"
+        } else if known && code == 0 {
+            "штатная остановка"
+        } else {
+            "подтверждение получено, завершение с ошибкой или неизвестным кодом"
+        };
+        let observed = if known {
+            code.to_string()
+        } else {
+            "недоступен".to_owned()
+        };
+        Some(format!("Рабочий стол: {reason}; код {observed}"))
+    }
+    pub(super) fn revoke_if_stopping(&mut self) {
+        if self.stopping() && !self.finished() {
+            // Closing only our own Job requests termination; retain the slot and
+            // original process handle even if Windows has not completed that request.
+            drop(self.job.take());
+        }
     }
     pub(super) fn command(&self, byte: u8) {
         if let Ok(mut next) = self.pending.lock() {
@@ -260,6 +323,11 @@ impl Owned {
         }
     }
 }
+fn original_finished(process: &OwnedHandle, broker_done: bool) -> bool {
+    // SAFETY: this is the original child process handle and a nonblocking wait.
+    broker_done && unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == 0 }
+}
+
 impl Drop for Owned {
     fn drop(&mut self) {
         self.close_input();
@@ -322,14 +390,14 @@ pub(super) fn qa(package: &StudioPackage) -> Result<(), u8> {
         if peer.exchange(wire::STOP, 0, delay).is_err() {
             return Err(tier + 25);
         }
-        if !peer.complete() {
+        if !peer.complete().success() {
             return Err(tier + 26);
         }
     }
     let mut eof = qa_step(100, Peer::new(package, false, true, || {}))?;
     qa_step(106, eof.exchange(wire::START, 0, START_MAX))?;
     qa_step(112, eof.exchange(wire::APPLY, wire::MANUAL_ON, ACK_MAX))?;
-    if !eof.complete() {
+    if !eof.complete().success() {
         return Err(118);
     }
     let mut malformed = qa_step(120, Peer::new(package, false, true, || {}))?;
@@ -337,7 +405,7 @@ pub(super) fn qa(package: &StudioPackage) -> Result<(), u8> {
     if malformed.exchange(wire::APPLY, 0, ACK_MAX).is_ok() {
         return Err(132);
     }
-    if malformed.complete() {
+    if malformed.complete().success() {
         return Err(133);
     }
     let mut dead = qa_step(140, Peer::new(package, false, true, || {}))?;
@@ -399,6 +467,59 @@ pub(super) fn qa_crash(package: &StudioPackage) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_process_fence_fixture() {
+        if std::env::var_os("NEXORA_TEST_EXIT_FENCE").is_some() {
+            // Inert self-test child, no Windows shell, settings or arbitrary target.
+            let mut output = std::io::stdout().lock();
+            writeln!(output, "NX_FENCE_READY").unwrap();
+            output.flush().unwrap();
+            let mut input = [0];
+            assert_eq!(std::io::stdin().read(&mut input).unwrap(), 0);
+        }
+    }
+    #[test]
+    fn fence_requires_broker_done_and_original_windows_exit() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tray::desktop::tests::exact_process_fence_fixture",
+                "--nocapture",
+            ])
+            .env("NEXORA_TEST_EXIT_FENCE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let process = child.as_handle().try_clone_to_owned().unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        let (ready, receipt) = mpsc::sync_channel(1);
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                if line.ends_with("NX_FENCE_READY") {
+                    let _ = ready.try_send(());
+                }
+            }
+        });
+        receipt
+            .recv_timeout(Duration::from_secs(8))
+            .expect("fixture did not execute");
+        // Wait-free state checks; live-after-broker_done is the V22 regression.
+        assert!(!original_finished(&process, true));
+        drop(input);
+        // SAFETY: retained original handle; a bounded wait even if fixture setup fails.
+        assert_eq!(
+            unsafe { WaitForSingleObject(process.as_raw_handle(), 8000) },
+            0
+        );
+        assert!(child.wait().unwrap().success());
+        reader.join().unwrap();
+        assert!(!original_finished(&process, false));
+        assert!(original_finished(&process, true));
+    }
     #[test]
     fn windows_job_layout_and_ownership() {
         assert_eq!(size_of::<ExtendedLimits>(), 144);

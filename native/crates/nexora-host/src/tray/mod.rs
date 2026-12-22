@@ -155,6 +155,7 @@ struct Context {
     startup: RefCell<Option<mpsc::SyncSender<usize>>>,
     child: RefCell<Option<Child>>,
     desktop: RefCell<Option<desktop::Owned>>,
+    last_desktop_stop: RefCell<Option<String>>,
     last_desktop_start: Cell<Option<Instant>>,
     last_open: Cell<Option<Instant>>,
     explorer: u32,
@@ -243,7 +244,8 @@ impl Context {
     }
     fn desktop_live(&self) -> bool {
         let mut slot = self.desktop.borrow_mut();
-        if slot.as_ref().is_some_and(|owned| owned.finished()) {
+        if let Some(outcome) = slot.as_ref().and_then(|owned| owned.terminal_status()) {
+            *self.last_desktop_stop.borrow_mut() = Some(outcome);
             slot.take();
         }
         slot.is_some()
@@ -262,6 +264,7 @@ impl Context {
         self.last_desktop_start.set(Some(Instant::now()));
         if let Ok(owned) = desktop::Owned::start(&self.package, self.isolated, self.suspended.get())
         {
+            self.last_desktop_stop.borrow_mut().take();
             *self.desktop.borrow_mut() = Some(owned);
         }
     }
@@ -330,7 +333,7 @@ fn icon(window: Raw, op: u32) -> bool {
     unsafe { Shell_NotifyIconW(op, &mut data) != 0 }
 }
 
-fn menu(window: Raw, supported: bool, active: bool) -> u32 {
+fn menu(window: Raw, supported: bool, active: bool, status: Option<&str>) -> u32 {
     // SAFETY: Win32 allocates a temporary menu, destroyed before returning.
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {
@@ -348,7 +351,8 @@ fn menu(window: Raw, supported: bool, active: bool) -> u32 {
     // SAFETY: strings are nul-terminated, cursor is mutable local storage, no borrowed
     // mutable Rust state is held during the potentially reentrant window operations.
     let command = unsafe {
-        if AppendMenuW(menu, 0, OPEN_STUDIO as usize, open.as_ptr()) == 0
+        if status.is_some_and(|text| AppendMenuW(menu, 1, 0, wide(text).as_ptr()) == 0)
+            || AppendMenuW(menu, 0, OPEN_STUDIO as usize, open.as_ptr()) == 0
             || AppendMenuW(
                 menu,
                 disabled(supported && !active),
@@ -405,10 +409,23 @@ unsafe extern "system" fn window_proc(
                 if click == 0x0202 {
                     context.launch();
                 } else if click == 0x0205 {
+                    let active = context.desktop_live();
+                    // Copy the status before TrackPopupMenu: modal Win32 callbacks may re-enter.
+                    let stopping = context
+                        .desktop
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|d| d.stopping());
+                    let status = if stopping {
+                        Some("Рабочий стол: ожидается завершение процесса".to_owned())
+                    } else {
+                        context.last_desktop_stop.borrow().clone()
+                    };
                     match menu(
                         window,
                         context.persistent && context.package.desktop_available(),
-                        context.desktop_live(),
+                        active,
+                        status.as_deref(),
                     ) {
                         OPEN_STUDIO => context.launch(),
                         START_DESKTOP => context.start_desktop(),
@@ -418,7 +435,11 @@ unsafe extern "system" fn window_proc(
                             // SAFETY: schedule one bounded check on our own window after graceful EOF.
                             if unsafe { SetTimer(window, STOP_WORKER_TIMER, 1800, null_mut()) } == 0
                             {
-                                context.desktop.borrow_mut().take();
+                                // Do not lose the hard bound when Windows cannot create a timer.
+                                // Revoke only our original Job; keep its generation fenced.
+                                if let Some(owned) = context.desktop.borrow_mut().as_mut() {
+                                    owned.revoke_if_stopping();
+                                }
                             }
                         }
                         GAME_ON => context.send_desktop(4),
@@ -470,14 +491,10 @@ unsafe extern "system" fn window_proc(
             0x0113 if left == STOP_WORKER_TIMER => {
                 // SAFETY: single timer on our own HWND; do not retire a freshly re-started child.
                 unsafe { KillTimer(window, STOP_WORKER_TIMER) };
-                if context
-                    .desktop
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|c| c.stopping())
-                {
-                    context.desktop.borrow_mut().take();
+                if let Some(owned) = context.desktop.borrow_mut().as_mut() {
+                    owned.revoke_if_stopping();
                 }
+                let _ = context.desktop_live();
                 Some(0)
             }
             0x0113 if left == RESTORE_TIMER => {
@@ -642,6 +659,7 @@ fn run(
         startup: RefCell::new(Some(ready)),
         child: RefCell::new(None),
         desktop: RefCell::new(None),
+        last_desktop_stop: RefCell::new(None),
         last_desktop_start: Cell::new(None),
         last_open: Cell::new(None),
         explorer,

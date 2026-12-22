@@ -30,7 +30,7 @@ internal static class DesktopWorkerV19
         DesktopControlV20.Frame? stop;
         try
         {
-            using var wallpaper = new DesktopWorkerWallpaper(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
+            await using var wallpaper = new DesktopWorkerWallpaper(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
             using var widgets = new DesktopWorkerWidgets(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
             var holds = new Nexora.Core.DesktopRuntimeHoldsV20(held =>
             {

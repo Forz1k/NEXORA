@@ -45,6 +45,19 @@ jobs:
             throw 'Inno Setup 6 compiler was not found on the runner image.'
           }
 
+      - name: Compile the runtime-slot installer guard without producing an installer
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP ('nexora-guard-compile-'+[Guid]::NewGuid().ToString('N'))
+          $payload = Join-Path $base 'inert'
+          $out = Join-Path $base 'no-output'
+          [void](New-Item $payload -ItemType Directory -Force)
+          [void](New-Item $out -ItemType Directory)
+          [IO.File]::WriteAllText((Join-Path $payload 'fixture.txt'),'compile only; no binary payload')
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $iscc /O- /DBuildVersion=0.0.0 /DRuntimeSlot=compile-only "/DPublishDir=$payload" "/DOutputFolder=$out" (Join-Path $PWD 'setup/Nexora.iss')
+          if ($LASTEXITCODE -ne 0) { throw "Runtime-slot Pascal compilation failed: $LASTEXITCODE" }
+          if (@(Get-ChildItem -LiteralPath $out -Recurse -Force).Count) { throw 'Compile-only gate produced unexpected output.' }
+
       - name: Verify offline benchmark analysis
         run: |
           $env:PYTHONDONTWRITEBYTECODE = '1'
