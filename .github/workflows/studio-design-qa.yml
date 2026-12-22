@@ -28,7 +28,7 @@ jobs:
             if(-not $proc.WaitForExit(150000)) { throw 'Timed out before the final design receipt.' }
             if($proc.ExitCode -ne 0) { throw "WPF visual QA exited $($proc.ExitCode)." }
             $r=Get-Content -Raw (Join-Path $dir 'design-evidence/render.json') | ConvertFrom-Json
-            if ($r.routes -ne 13 -or $r.imported -ne 4 -or $r.captures -ne 23 -or $r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA) { throw 'Incomplete WPF receipt.' }
+            if ($r.routes -ne 13 -or $r.imported -ne 4 -or $r.captures -ne 29 -or $r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA) { throw 'Incomplete WPF receipt.' }
           } finally {
             if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }
             if(Test-Path (Join-Path $dir 'design-evidence')) { Copy-Item (Join-Path $dir 'design-evidence/*') $out -Force }

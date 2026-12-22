@@ -63,7 +63,7 @@ public partial class MainWindow
         {
             route.Route.ApplyTemplate();
             if(route.Route.Template.FindName("ShellGlyph",route.Route) is not Viewbox {Child: Canvas canvas} ||
-                canvas.Children.OfType<System.Windows.Shapes.Path>().Single().Data is not Geometry icon || icon.Bounds.IsEmpty)
+                canvas.Children.OfType<System.Windows.Shapes.Path>().Single().Data is not Geometry icon || icon.Bounds.IsEmpty || icon.Bounds.Left < -0.02 || icon.Bounds.Top < -0.02 || icon.Bounds.Right > 24.02 || icon.Bounds.Bottom > 24.02)
                 throw new InvalidOperationException("Unconverted icon: "+route.Label);
         }
         LooksNav.IsChecked=true; LightTheme.IsChecked=true; Capture("appearance-light");
@@ -75,6 +75,50 @@ public partial class MainWindow
             throw new InvalidOperationException("Compact dashboard does not reflow.");
         StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Capture("overview-icon-rail");
         if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth-62)>1) throw new InvalidOperationException("Icon rail.");
+        // The Actions VM often has only a 1024px monitor. Keep its actual client frames above.
+        // Separately arrange the exact SAME loaded control tree at the reference's DIPs in a WPF Viewbox.
+        // This is a true native layout render, not a physical 1672px monitor or a scaled bitmap.
+        StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var referenceHost=new Viewbox { Stretch=Stretch.Uniform };
+        Content=null; referenceHost.Child=StudioRoot; Content=referenceHost;
+        try
+        {
+            StudioRoot.Width=1672; StudioRoot.Height=941;
+            UpdateLayout(); ResizeLayout(); UpdateLayout();
+            if(Math.Abs(StudioRoot.ActualWidth-1672)>0.1 || Math.Abs(StudioRoot.ActualHeight-941)>0.1 ||
+                Grid.GetColumn(SceneRail)!=1 || Grid.GetRow(SceneRail)!=0 || SceneRail.ActualWidth<240)
+                throw new InvalidOperationException("The reference-size client did not establish its native wide layout.");
+            foreach(var scene in Scenes)
+            {
+                LooksNav.IsChecked=true;
+                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                HomeNav.IsChecked=true; UpdateLayout();
+                await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Capture("reference-layout-"+scene.Id);
+            }
+            LooksNav.IsChecked=true;
+            LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            HomeNav.IsChecked=true; UpdateLayout();
+            object Rect(FrameworkElement element)
+            {
+                var point=element.TranslatePoint(new Point(),StudioRoot);
+                return new {x=point.X,y=point.Y,width=element.ActualWidth,height=element.ActualHeight};
+            }
+            File.WriteAllText(Path.Combine(proof,"reference-geometry.json"),JsonSerializer.Serialize(new
+            {
+                unit="WPF client DIPs", type="Same loaded Studio visual tree laid out inside hosted Viewbox; not monitor capture",
+                client=Rect(StudioRoot),sidebar=Rect(Sidebar),hero=Rect(StudioHero),rail=Rect(SceneRail),
+                metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes)
+            },new JsonSerializerOptions{WriteIndented=true}));
+            WallpaperNav.IsChecked=true; Capture("reference-layout-wallpapers");
+            WidgetsNav.IsChecked=true; Capture("reference-layout-widgets");
+        }
+        finally
+        {
+            referenceHost.Child=null; Content=null;
+            StudioRoot.ClearValue(WidthProperty); StudioRoot.ClearValue(HeightProperty); Content=StudioRoot;
+            UpdateLayout(); ResizeLayout();
+        }
         if(desktopWidgets!=null || desktopAllowed || TrayAvailable || File.Exists(DesktopWidgetFile))
             throw new InvalidOperationException("The design fixture must never activate the desktop.");
         File.WriteAllText(Path.Combine(proof,"render.json"),JsonSerializer.Serialize(new

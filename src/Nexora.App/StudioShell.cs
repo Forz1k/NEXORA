@@ -20,7 +20,7 @@ public partial class MainWindow
 {
     private sealed record StudioOptions(bool Compact = false, int Motion = 2,
         bool Oled = false, bool English = false, bool SkipIntro = false,
-        string? GameExecutable = null, bool GameAuto = false, string Scene = "aurora");
+        string? GameExecutable = null, bool GameAuto = false, string Scene = "aurora", bool PinDefaultAccent = false);
     private sealed record StudioCommand(string Label, string Keywords, RadioButton Route);
     private sealed record TranslationEntry(string Original, string Translated);
     private sealed class StudioTranslations
@@ -111,7 +111,7 @@ public partial class MainWindow
             SetValue(StudioIconsOnlyProperty, studioOptions.Compact);
             StudioWordmark.Visibility = StudioIconsOnly ? Visibility.Collapsed : Visibility.Visible;
             StudioVersionStatus.Visibility = StudioIconsOnly ? Visibility.Collapsed : Visibility.Visible;
-            StudioNavCompact.Content = StudioIconsOnly ? "›" : TranslateStudio("Свернуть");
+            StudioNavCompact.Content = StudioIconsOnly ? "›" : "‹";
             AutomationProperties.SetName(StudioNavCompact, TranslateStudio(StudioIconsOnly ? "Развернуть навигацию" : "Свернуть навигацию"));
             StudioMotionPreset.SelectedIndex = studioOptions.Motion;
             StudioLanguage.SelectedIndex = studioOptions.English ? 1 : 0;
@@ -170,13 +170,13 @@ public partial class MainWindow
             StudioAccentStatus.Text = TranslateStudio("Введи цвет в формате #RRGGBB.");
             return;
         }
-        Change(next);
+        SelectCustomStudioAccent(entered);
         StudioAccentStatus.Text = TranslateStudio("Акцент обновлён.");
     }
 
     private void ArrangeStudioBento()
     {
-        bool sideBySide = ActualWidth >= 940 || (StudioIconsOnly && ActualWidth >= 800);
+        bool sideBySide = StudioClientWidth >= 940 || (StudioIconsOnly && StudioClientWidth >= 800);
         StudioBentoAsideColumn.Width = sideBySide ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(StudioBentoAside, sideBySide ? 0 : 1);
         Grid.SetColumn(StudioBentoAside, sideBySide ? 1 : 0);

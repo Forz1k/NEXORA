@@ -30,6 +30,18 @@ public partial class MainWindow
     private bool dashReadPending;
     private int dashGeneration;
 
+    private string StudioAccentChoice => prefs.Accent == "#9D87FF" && !studioOptions.PinDefaultAccent ? CurrentScene.Accent : prefs.Accent;
+    private void SelectCustomStudioAccent(string hex)
+    {
+        UpdateStudioOptions(studioOptions with { PinDefaultAccent=hex=="#9D87FF" });
+        Change(prefs with { Accent=hex }); SyncControls(); ApplyTheme();
+    }
+    private void UseStudioPalette(object sender,RoutedEventArgs e)
+    {
+        if(!ready || safeMode || readOnly) return;
+        UpdateStudioOptions(studioOptions with { PinDefaultAccent=false });
+        Change(prefs with { Accent="#9D87FF" }); SyncControls(); ApplyTheme();
+    }
     private ImageBrush SceneCover(StudioScene s)
     {
         if (sceneCovers.TryGetValue(s.Id, out var cached)) return cached;
@@ -53,6 +65,14 @@ public partial class MainWindow
         Brush cover = high ? SystemColors.WindowBrush : SceneCover(scene);
         resources["SceneCover"] = cover;
         var tint = ((SolidColorBrush)ResourceBrush("Accent")).Color;
+        Color rainbow=scene.Id switch {"aurora"=>C("#D4A3E6"),"sakura"=>C("#F2BEC4"),"abyss"=>C("#8EDCE7"),_=>C("#FFD29E")};
+        resources["SceneBrand"]= high ? SystemColors.WindowTextBrush : new LinearGradientBrush(tint,rainbow,20);
+        Color dark=Color.FromRgb((byte)(tint.R*.58),(byte)(tint.G*.48),(byte)(tint.B*.67));
+        while(StudioContrast(dark,Colors.White)<4.8)
+            dark=Color.FromRgb((byte)(dark.R*.93),(byte)(dark.G*.93),(byte)(dark.B*.93));
+        resources["SceneAction"]=high ? SystemColors.HighlightBrush : new LinearGradientBrush(
+            dark,Color.FromRgb((byte)(dark.R*.78),(byte)(dark.G*.74),(byte)(dark.B*.88)),12);
+        resources["SceneActionText"]=high ? SystemColors.HighlightTextBrush : Brushes.White;
         resources["SceneNavFill"] = high ? SystemColors.ControlBrush : new SolidColorBrush(Color.FromArgb(42,tint.R,tint.G,tint.B));
         resources["SceneCanvas"] = high ? SystemColors.ControlBrush : cover;
         resources["SceneVeil"] = high ? SystemColors.WindowBrush : new LinearGradientBrush(
@@ -79,17 +99,24 @@ public partial class MainWindow
             Scenes.FirstOrDefault(x => x.Id == id) is not { } target) return;
         UpdateStudioOptions(studioOptions with { Scene = id });
         ApplyTheme();
+        SyncControls();
         RememberStudioNotice(TranslateStudio("Оформление") + ": " + TranslateStudio(target.Name));
         PlayStudioThemeChange();
     }
     private void LayoutSceneDashboard()
     {
-        bool wide = ActualWidth >= 1120;
+        bool wide = StudioClientWidth >= 1120;
+        StudioHero.MinHeight = wide ? Math.Clamp(StudioClientHeight * .33,225,330) : StudioClientWidth>=790 ? 192 : 0;
+        bool inspectorBeside = StudioClientWidth >= 970;
+        StudioWidgetInspectorColumn.Width = inspectorBeside ? new GridLength(2,GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(StudioWidgetInspector,inspectorBeside ? 0 : 1);
+        Grid.SetColumn(StudioWidgetInspector,inspectorBeside ? 1 : 0);
+        StudioWidgetInspector.Margin=inspectorBeside ? new Thickness(12,0,0,0) : new Thickness(0,7,0,0);
         SceneRailColumn.Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(SceneRail,wide ? 0 : 1);
         Grid.SetColumn(SceneRail,wide ? 1 : 0);
         SceneRail.Margin = wide ? new Thickness(12,0,0,0) : new Thickness(0,10,0,0);
-        int columns = ActualWidth >= 900 ? 4 : ActualWidth >= 600 ? 2 : 1;
+        int columns = StudioClientWidth >= 900 ? 4 : StudioClientWidth >= 600 ? 2 : 1;
         DashMetrics.Columns = DashScenes.Columns = LooksScenes.Columns = DashActions.Columns = WallSceneChoices.Columns = columns;
     }
     private void OpenSceneRoute(object sender, RoutedEventArgs e)
@@ -131,6 +158,7 @@ public partial class MainWindow
         if (dashTimer is null) return;
         ++dashGeneration;
         dashTimer.Stop();
+        DashMode.Text=TranslateStudio(gaming ? "Игровой режим" : "Обычный режим");
         dashCpuObservation.Reset();
         if (!DashboardVisible)
         {
@@ -141,12 +169,22 @@ public partial class MainWindow
         ReadDashboard();
         dashTimer.Start();
     }
-    private static void SetGauge(TextBlock text, ProgressBar bar, double? value, string? description=null)
+    private void SetGauge(TextBlock text, ProgressBar bar, double? value, string? description=null)
     {
         bool valid = value is >=0 and <=100;
         text.Text = valid ? description ?? $"{value:F0} %" : "—";
         bar.Visibility = valid ? Visibility.Visible : Visibility.Hidden;
         bar.Value = valid ? value!.Value : 0;
+        var line = bar == BarCpu ? TrendCpu : bar == BarGpu ? TrendGpu : bar == BarRam ? TrendRam : TrendDisk;
+        if (line.Tag is not Queue<double> history) line.Tag = history = new();
+        if (!valid) { history.Clear(); line.Points.Clear(); return; }
+        if(history.Count==24) history.Dequeue();
+        history.Enqueue(value!.Value);
+        line.Points.Clear();
+        if (history.Count<2) return;
+        int i=0;
+        foreach(double observation in history)
+            line.Points.Add(new Point(i++*115d/(history.Count-1),14d-observation*.13));
     }
     private void ReadCapacity()
     {

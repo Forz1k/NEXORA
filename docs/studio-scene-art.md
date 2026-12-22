@@ -10,4 +10,3 @@ Four original scenery images were generated specifically for the NEXORA Studio p
 | Ember | Charcoal and copper volcanic landscape | https://www.usgs.gov/media/videos/august-18-2022-timelapse-lava-lake-motion-halemaumau-kilauea ; https://www.usgs.gov/media/videos/kilauea-volcano-halemaumau-crater-summit-vent-lava-lake-4k |
 
 Source image search results were inspected visually; official video pages and descriptions were reviewed for mood and movement, not copied or embedded in-app. Animated interfaces will use short, functional transitions only, taking general inspiration from https://reactbits.dev/ and coherent reusable token documentation from https://github.com/VoltAgent/awesome-design-md ; do not add React or a browser runtime for UI ornamentation. Icons use a consistent stroke family; if actual Lucide geometry is adapted, preserve https://github.com/lucide-icons/lucide/blob/main/LICENSE (ISC + listed Feather MIT notices).
-

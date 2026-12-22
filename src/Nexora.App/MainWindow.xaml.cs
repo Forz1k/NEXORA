@@ -101,7 +101,7 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
         LeaveRgbPage();
         HomeNav.IsChecked = true;
-        SizeChanged += (_, _) => ResizeLayout();
+        StudioRoot.SizeChanged += (_, _) => ResizeLayout();
         ResizeLayout();
         SystemEvents.DisplaySettingsChanged += SystemDisplaysChanged;
         RegisterWallpaperSessionNotifications();
@@ -109,15 +109,19 @@ public partial class MainWindow : Window
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
     }
 
+    // Use the real WPF client viewport, not outer chrome or the dimensions of the physical monitor.
+    private double StudioClientWidth => StudioRoot.ActualWidth > 0 ? StudioRoot.ActualWidth : ActualWidth;
+    private double StudioClientHeight => StudioRoot.ActualHeight > 0 ? StudioRoot.ActualHeight : ActualHeight;
+
     private void ResizeLayout()
     {
-        Sidebar.Width = StudioIconsOnly ? 62 : ActualWidth >= 900 ? Math.Clamp(ActualWidth * 0.155, 172, 245) : ActualWidth >= 630 ? 162 : 120;
+        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? Math.Clamp(StudioClientWidth * 0.155, 178, 258) : StudioClientWidth >= 630 ? 162 : 120;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
-            ActualWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
+            StudioClientWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
         ArrangeStudioBento();
         LayoutSceneDashboard();
-        double gutter = ActualWidth >= 900 ? 28 : ActualWidth >= 630 ? 19 : 12;
-        MainContent.Margin = new Thickness(gutter, ActualWidth >= 630 ? 23 : 15, gutter, 12);
+        double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
+        MainContent.Margin = new Thickness(gutter, StudioClientWidth >= 630 ? 23 : 15, gutter, 12);
         UpdateStudioLayout();
     }
 
@@ -266,7 +270,8 @@ public partial class MainWindow : Window
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.FontSize = ActualWidth >= 900 ? 32 : 27;
-        PageSubtitle.Visibility = routeId == "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
+        PageKicker.Visibility = PageTitle.Visibility = routeId=="overview" ? Visibility.Collapsed : Visibility.Visible;
+        PageSubtitle.Visibility = routeId is "wallpaper" or "overview" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = active.Title;
         PageSubtitle.Text = active.Subtitle;
         if (routeId == "overview") RefreshStudioFacts();
@@ -334,7 +339,7 @@ public partial class MainWindow : Window
     }
     private void AccentChanged(object sender, RoutedEventArgs e)
     {
-        if (ready && sender is Button { Tag: string value }) Change(prefs with { Accent = value });
+        if (ready && sender is Button { Tag: string value }) SelectCustomStudioAccent(value);
     }
     private void MotionChanged(object sender, RoutedEventArgs e)
     {
@@ -347,8 +352,8 @@ public partial class MainWindow : Window
         (studioOptions.Oled && prefs.Theme == "Dark" ? OledTheme :
             prefs.Theme == "Light" ? LightTheme : prefs.Theme == "Dark" ? DarkTheme : SystemTheme).IsChecked = true;
         ReduceMotionCheck.IsChecked = prefs.ReduceMotion;
-        AccentName.Text = TranslateStudio("Текущий акцент: ") + prefs.Accent;
-        if (!StudioAccentInput.IsKeyboardFocusWithin) StudioAccentInput.Text = prefs.Accent;
+        AccentName.Text = TranslateStudio("Текущий акцент: ") + StudioAccentChoice;
+        if (!StudioAccentInput.IsKeyboardFocusWithin) StudioAccentInput.Text = StudioAccentChoice;
         syncing = false;
     }
 
@@ -374,7 +379,7 @@ public partial class MainWindow : Window
     {
         var scene = CurrentScene;
         bool light = prefs.Theme != "Dark" && (prefs.Theme == "Light" || WindowsIntegration.IsLight());
-        var raw = (Color)ColorConverter.ConvertFromString(prefs.Accent == "#9D87FF" ? scene.Accent : prefs.Accent);
+        var raw = (Color)ColorConverter.ConvertFromString(StudioAccentChoice);
         static Color Mix(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));
         bool oled = !light && studioOptions.Oled && prefs.Theme == "Dark";
         Color ground = C(light ? scene.LightSurface : oled ? "#000000" : scene.Ground);
