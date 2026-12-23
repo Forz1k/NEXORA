@@ -57,6 +57,7 @@ public partial class MainWindow
             while(StudioContrast(baseHue,Colors.White)<4.8) baseHue=Mix(baseHue,Colors.Black,.04);
             Linear("SceneAction",baseHue,Mix(baseHue,Colors.Black,.22),15,SystemColors.HighlightBrush);
         }
+        r["BannerPhoto"]=hc ? SystemColors.WindowBrush : s.Id=="aurora" ? Art("ReferenceHeroBitmap") : SceneCover(s);
         r["SceneHeroCover"]=hc ? SystemColors.WindowBrush : s.Id=="aurora" ? Art("AuroraHeroBitmap") : SceneCover(s);
         r["ShellWaves"]=!hc && !light && !oled && s.Id=="aurora" ? Art("AuroraWavesBitmap") : Brushes.Transparent;
         r["ShellWavesOpacity"]=!hc && !light && !studioOptions.Oled ? 0.83 : 0d;
@@ -104,15 +105,17 @@ public partial class MainWindow
     }
     private void OpenShellSettings(object sender,RoutedEventArgs e)=>SettingsNav.IsChecked=true;
 
+    public static readonly DependencyProperty StudioWideReferenceProperty=DependencyProperty.Register(nameof(StudioWideReference),typeof(bool),typeof(MainWindow),new PropertyMetadata(false));
+    public bool StudioWideReference=> (bool)GetValue(StudioWideReferenceProperty);
     private void LayoutStudioFidelity()
     {
         bool expanded=StudioClientWidth>=1120 && !StudioIconsOnly;
         bool spacious=expanded && StudioClientHeight>=820;
         foreach(var c in studioCommands)
         {
-            c.Route.MinHeight=spacious?48:expanded?41:34;
+            c.Route.MinHeight=spacious?(c.Route==HomeNav?51:45):expanded?41:34;
             c.Route.FontSize=expanded?16:13;
-            c.Route.Padding=StudioIconsOnly?new Thickness(2,7,2,7):new Thickness(expanded?12:8,expanded?8:6,7,expanded?8:6);
+            c.Route.Padding=StudioIconsOnly?new Thickness(2,7,2,7):new Thickness(StudioClientWidth>=1460?25:expanded?12:8,expanded?8:6,7,expanded?8:6);
         }
         ShellStatusDetail.Visibility=StudioIconsOnly?Visibility.Collapsed:Visibility.Visible;
         ShellWavesLayer.Height=expanded?213:155;
@@ -121,15 +124,26 @@ public partial class MainWindow
         HeaderBack.Visibility=HeaderForward.Visibility=StudioClientWidth>=850?Visibility.Visible:Visibility.Collapsed;
         HeaderCrumb.Visibility=StudioClientWidth>=1060?Visibility.Visible:Visibility.Collapsed;
         HeaderShortcut.Visibility=StudioClientWidth>=850?Visibility.Visible:Visibility.Collapsed;
-        StudioSearchButton.MinHeight=expanded?40:32;
-        HeroLead.FontSize=expanded?16:13; HeroKicker.FontSize=expanded?12:10;
+        bool exact=StudioClientWidth>=1460;
+        SetValue(StudioWideReferenceProperty,exact && !StudioIconsOnly);
+        Grid.SetColumn(StudioSearchButton,exact?0:1);Grid.SetColumnSpan(StudioSearchButton,exact?3:1);
+        HeaderBack.Width=HeaderForward.Width=expanded?44:34;
+        StudioSearchButton.MinHeight=expanded?42:32;StudioSearchButton.Height=expanded?42:double.NaN;
+        StudioSearchButton.MaxWidth=expanded?592:610;
+        StudioSearchButton.Margin=exact?new Thickness(0,0,74,0):new Thickness(12,0,12,0);
+        ShellBrandGroup.Margin=new Thickness(exact?17:2,2,0,exact?24:20);
+        HeroLead.MaxWidth=expanded?440:415;
+        HeroLead.FontSize=expanded?17:13; HeroKicker.FontSize=expanded?14:10;
         StudioHeroCopy.MaxWidth=expanded?650:510;
-        WallpaperShortcut.MinHeight=StudioEffectsShortcut.MinHeight=expanded?46:37;
-        WallpaperShortcut.FontSize=StudioEffectsShortcut.FontSize=expanded?15:13;
+        WallpaperShortcut.MinHeight=StudioEffectsShortcut.MinHeight=expanded?48:37;
+        WallpaperShortcut.FontSize=StudioEffectsShortcut.FontSize=expanded?16:13;
+        WallpaperShortcut.Width=exact?274:double.NaN; StudioEffectsShortcut.Width=exact?200:double.NaN;
+        WallpaperShortcut.Margin=new Thickness(0,0,exact?16:8,4);
         HeroCtas.Margin=new Thickness(0,expanded?20:11,0,0);
         RailThemePreview.MinHeight=spacious?174:expanded?118:78;
-        foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?31:24;
-        foreach(var tab in new[]{AllMedia,StarMedia,PlaylistTab,AddMedia}) tab.FontSize=expanded?15:13;
+        foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?24:22;
+        foreach(var tab in new[]{AllMedia,StarMedia,PlaylistTab,AddMedia}) {tab.FontSize=expanded?15:13;tab.MinHeight=expanded?40:34;}
+        AllMedia.MinWidth=expanded?141:0;
         ShellStatusLabel.Text=TranslateStudio("Локальная Studio"); // Not a claim that the optional Rust host is running.
 
         WidgetMap.Height=StudioClientWidth>=1190?322:230;

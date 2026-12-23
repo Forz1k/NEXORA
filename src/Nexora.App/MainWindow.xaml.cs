@@ -121,14 +121,15 @@ public partial class MainWindow : Window
         Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 1120 ? Math.Clamp(StudioClientWidth * 0.155, 248, 258) :
             StudioClientWidth >= 900 ? 195 : StudioClientWidth >= 630 ? 180 : 120;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
-            StudioClientWidth >= 1170 ? new Thickness(16, 18, 14, 14) : StudioClientWidth >= 630 ? new Thickness(9,12,8,9) : new Thickness(8, 12, 6, 8);
+            StudioClientWidth >= 1460 ? new Thickness(6,18,4,14) : StudioClientWidth >= 1170 ? new Thickness(16, 18, 14, 14) : StudioClientWidth >= 630 ? new Thickness(9,12,8,9) : new Thickness(8, 12, 6, 8);
         ArrangeStudioBento();
         LayoutSceneDashboard();
         LayoutModuleCards();
         LayoutStudioFidelity();
         LayoutStudioElements();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
-        MainContent.Margin = new Thickness(gutter, StudioClientWidth >= 630 ? 23 : 15, gutter, 12);
+        MainContent.Margin = StudioClientWidth>=1460 && HomeNav.IsChecked==true
+            ? new Thickness(25,11,0,12) : StudioClientWidth>=1460 && WallpaperNav.IsChecked==true ? new Thickness(86,34,13,12) : new Thickness(gutter, StudioClientWidth>=1120?20:StudioClientWidth>=630?23:15,gutter,12);
         UpdateStudioLayout();
     }
 
@@ -278,9 +279,10 @@ public partial class MainWindow : Window
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.FontSize = StudioClientWidth >= 1120 ? 35 : StudioClientWidth >= 900 ? 32 : 27;
-        PageKicker.Visibility = PageTitle.Visibility = routeId=="overview" ? Visibility.Collapsed : Visibility.Visible;
+        PageKicker.Visibility = PageTitle.Visibility = routeId is "overview" or "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
         PageSubtitle.Visibility = routeId is "wallpaper" or "overview" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = active.Title;
+        ResizeLayout();
         PageSubtitle.Text = active.Subtitle;
         if (routeId == "overview") RefreshStudioFacts();
         if (routeId == "workshop") RenderWorkshopOffline();

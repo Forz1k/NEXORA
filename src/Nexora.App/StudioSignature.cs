@@ -95,6 +95,34 @@ public partial class MainWindow
         Color top=Mix(core,Colors.Black,light?.41:.28);
         while(StudioContrast(top,Colors.White)<4.8) top=Mix(top,Colors.Black,.035);
         if(!hc && !oled) Slant("SceneAction",top,Mix(top,core,.025),Mix(top,Colors.Black,.26));
+        // A neutral cabinet with localised violet accents, sampled from the 1672px Liquid Aurora brief.
+        // Do not impose reference colours on a user accent, light / OLED, or system High Contrast.
+        bool target=!hc && !light && !oled && s.Id=="aurora" && StudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
+        Set("ShellIdleNavInk",new SolidColorBrush(target?C("#EEEDF6"):((SolidColorBrush)ResourceBrush("Ink")).Color),SystemColors.WindowTextBrush);
+        Set("HeroCopyInk",new SolidColorBrush(C("#C6C1D4")),SystemColors.WindowTextBrush);
+        Set("HeaderSearchFill",new SolidColorBrush(target?C("#1D1D2B"):panel),SystemColors.ControlBrush);
+        Set("HeaderSearchEdge",new SolidColorBrush(target?C("#494255"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
+        Set("SecondaryCtaFill",new SolidColorBrush(target?C("#1D1C2F"):panel),SystemColors.ControlBrush);
+        Set("SecondaryCtaEdge",new SolidColorBrush(target?C("#756C85"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
+        Slant("QuickTileSurface",target?C("#221F2D"):Mix(panel,core,.08),target?C("#1E1C28"):panel,target?C("#201E29"):Mix(panel,bg,.1));
+        Slant("PersonalizationCard",target?C("#362147"):Mix(panel,core,.29),target?C("#251C33"):panel,target?C("#4D2B77"):Mix(panel,core,.35));
+        if(target)
+        {
+            Slant("ShellHeader",C("#0C0B14"),C("#0D0C16"),C("#0C0B14"));
+            Slant("ShellSide",C("#12121F"),C("#11111C"),C("#171522"));
+            Slant("ShellNavSelected",C("#61429A"),C("#49326F"),C("#2B224C"));
+            Slant("ShellSelectedEdge",C("#B28BE7"),C("#6A5289"),C("#41344F"));
+            Slant("SceneRailSurface",C("#12121C"),C("#11111B"),C("#13121D"));
+            Slant("ShellEdge",C("#3C384B"),C("#322F3D"),C("#282632"));
+            foreach(string role in new[]{"RoleCpu","RoleGpu","RoleRam","RoleDisk","RoleWarm"})
+                Slant(role+"Surface",C("#1B1A26"),C("#181822"),C("#181923"));
+            // Bright outer stop remains visible next to the icon. Lower luminance at the label
+            // provides readable white type without turning the entire button into muted grey.
+            var action=new LinearGradientBrush(new GradientStopCollection {new(C("#AA70F9"),0),new(C("#A569F4"),.055),
+                new(C("#8951D8"),.24),new(C("#8149DC"),.62),new(C("#7343D5"),1)}, new Point(0,.5),new Point(1,.5));
+            action.Freeze();r["SceneAction"]=action;
+            var brand=new LinearGradientBrush(C("#9574E9"),C("#D481C4"),0);brand.Freeze();r["SceneBrand"]=brand;
+        }
         Set("FeatureVeil",new LinearGradientBrush(new GradientStopCollection{
             new(C("#F2090913"),0),new(C("#E210101F"),.29),new(C("#A3131121"),.52),new(C("#00100F1E"),.79)
         },new Point(0,.5),new Point(1,.5)),SystemColors.WindowBrush);

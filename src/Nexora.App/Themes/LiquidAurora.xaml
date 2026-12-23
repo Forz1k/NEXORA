@@ -26,7 +26,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                        <Border x:Name="Chrome" CornerRadius="11" Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -59,8 +59,9 @@
             </Setter>
         </Style>
         <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{DynamicResource Accent}"/>
-            <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+            <Setter Property="Background" Value="{DynamicResource SceneAction}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SceneActionText}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="ContentTemplate">
                 <Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextAlignment="Center"
@@ -154,7 +155,7 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="SidebarNav" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ShellIdleNavInk}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Padding" Value="8,7"/>
             <Setter Property="Margin" Value="0,0,0,3"/>
@@ -162,12 +163,12 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="ShellNavChrome" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9"
+                        <Border x:Name="ShellNavChrome" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="14"
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                 <Border x:Name="ShellNavBeacon" Width="3" Height="19" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-7,0,0,0" Opacity="0" CornerRadius="2" Background="{DynamicResource Ink}" IsHitTestVisible="False"/>
-                                <Viewbox x:Name="ShellGlyph" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <Viewbox x:Name="ShellGlyph" Width="24" Height="24" Margin="0,0,13,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                     <Canvas Width="24" Height="24"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas>
                                 </Viewbox>
                                 <TextBlock x:Name="ShellNavLabel" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Grid.Column="1"
@@ -183,12 +184,13 @@
                                 <Setter TargetName="ShellGlyph" Property="Margin" Value="0"/>
                                 <Setter TargetName="ShellGlyph" Property="HorizontalAlignment" Value="Center"/>
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding StudioWideReference, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True"><Setter TargetName="ShellGlyph" Property="Margin" Value="0,0,21,0"/><Setter TargetName="ShellGlyph" Property="Width" Value="26"/><Setter TargetName="ShellGlyph" Property="Height" Value="26"/></DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource Elevated}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource ShellNavSelected}"/>
-                                <Setter TargetName="ShellNavBeacon" Property="Opacity" Value=".88"/>
+
                                 <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
@@ -197,6 +199,7 @@
                             <DataTrigger Binding="{Binding StudioIconsOnly, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True"><Setter TargetName="ShellNavBeacon" Property="Visibility" Value="Collapsed"/></DataTrigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="ShellNavChrome" Property="BorderThickness" Value="2"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -368,7 +371,7 @@
         </Style>
         <Style x:Key="ShellSearch" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
            <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
-           <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/><Setter Property="Padding" Value="14,4"/><Setter Property="BorderBrush" Value="{DynamicResource ShellEdge}"/><Setter Property="Background" Value="{DynamicResource ShellGlass}"/>
+           <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/><Setter Property="Padding" Value="14,4"/><Setter Property="BorderBrush" Value="{DynamicResource HeaderSearchEdge}"/><Setter Property="Background" Value="{DynamicResource HeaderSearchFill}"/>
            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
              <Border x:Name="FindChrome" Background="{TemplateBinding Background}" CornerRadius="11" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
@@ -390,12 +393,17 @@
             </DataTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="ShellHeroSecondary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource ShellGlass}"/>
-            <Setter Property="Padding" Value="18,9"/><Setter Property="MinHeight" Value="44"/><Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ShellEdge}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource SecondaryCtaFill}"/>
+            <Setter Property="BorderThickness" Value="1.5"/><Setter Property="Padding" Value="18,9"/><Setter Property="MinHeight" Value="44"/><Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SecondaryCtaEdge}"/>
             <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
-                <StackPanel Orientation="Horizontal"><Path Data="M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z M12 6v14" Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.6" StrokeLineJoin="Round" Margin="0,0,9,0"/><TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" VerticalAlignment="Center"/></StackPanel>
+                <StackPanel Orientation="Horizontal"><Path Data="M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z M12 6v14" Width="22" Height="22" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.6" StrokeLineJoin="Round" Margin="0,0,9,0"/><TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" VerticalAlignment="Center"/></StackPanel>
             </DataTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="ReferenceLaunch" TargetType="Button" BasedOn="{StaticResource ShellHeroPrimary}">
+          <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><StackPanel Orientation="Horizontal">
+          <Viewbox Width="22" Height="22" Margin="0,0,12,0"><Canvas Width="24" Height="24"><Ellipse Width="21" Height="21" Canvas.Left="1.5" Canvas.Top="1.5" Stroke="{DynamicResource SceneActionText}" StrokeThickness="1.8"/><Path Data="M10 7.5L16.5 12 10 16.5z" Fill="{DynamicResource SceneActionText}"/></Canvas></Viewbox>
+          <TextBlock Text="{Binding}" Foreground="{DynamicResource SceneActionText}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="StudioSwatchChoice" TargetType="Button" BasedOn="{StaticResource ShellActionTile}"><Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
              <DockPanel><Ellipse Width="18" Height="18" Fill="{Binding Tag,RelativeSource={RelativeSource AncestorType={x:Type Button}}}" Stroke="{DynamicResource ShellEdge}" Margin="0,0,7,0"/><TextBlock Text="{Binding}" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/></DockPanel>

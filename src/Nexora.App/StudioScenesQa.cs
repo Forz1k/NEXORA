@@ -58,7 +58,13 @@ public partial class MainWindow
             Capture("overview-"+scene.Id);
         }
         File.WriteAllText(Path.Combine(proof,"signature-materials.json"),JsonSerializer.Serialize(signatureReceipts));
+        LooksNav.IsChecked=true;LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        HomeNav.IsChecked=true;
+        var preRecommendation=cachedWallpaperEntries.Length;
         DashScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!WallpaperPage.IsVisible || selectedRecommendation!="aurora" || cachedWallpaperEntries.Length!=preRecommendation)
+            throw new InvalidOperationException("Recommended artwork must navigate without importing or applying.");
+        StudioSceneGallery.IsExpanded=false;HomeNav.IsChecked=true;
         ActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!ActivityPanel.IsVisible || ActivityRows.Items.OfType<StudioSessionNotice>().All(x=>!x.Text.Contains("Liquid Aurora",StringComparison.Ordinal)) || ActivityRows.Items.Count!=sessionNotices.Count)
             throw new InvalidOperationException("Session activity did not display selected theme.");
@@ -306,7 +312,7 @@ public partial class MainWindow
             while(TrendCpu.Points.Count<3 && wait.ElapsedMilliseconds<18000) await Task.Delay(180);
             foreach(var scene in Scenes)
             {
-                DashScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Capture("reference-layout-"+scene.Id);
             }
@@ -332,9 +338,43 @@ public partial class MainWindow
             {
                 unit="WPF client DIPs", type="Same loaded Studio visual tree laid out inside hosted Viewbox; not monitor capture",
                 client=Rect(StudioRoot),sidebar=Rect(Sidebar),hero=Rect(StudioHero),rail=Rect(SceneRail),
-                metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes)
+                metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes),
+                primary=Rect(WallpaperShortcut),secondary=Rect(StudioEffectsShortcut),nav=Rect(HomeNav),search=Rect(StudioSearchButton),
+                header=Rect(SceneHeader),firstMetric=Rect((FrameworkElement)DashMetrics.Children[0]),firstAction=Rect((FrameworkElement)DashActions.Children[0])
+
             },new JsonSerializerOptions{WriteIndented=true}));
+            if(Math.Abs(WallpaperShortcut.ActualWidth-274)>1 || Math.Abs(StudioEffectsShortcut.ActualWidth-200)>1 ||
+                Math.Abs(WallpaperShortcut.ActualHeight-48)>1 || Math.Abs(StudioSearchButton.ActualWidth-592)>1 ||
+                Math.Abs(HomeNav.ActualHeight-51)>1)
+                throw new InvalidOperationException("Wide reference control dimensions changed.");
+            // Sample the capture itself, not resource declarations; colour coordinates follow real control
+            // layout and avoid text, focus rings and antialiased corners. The original reference RGB is read
+            // from the owner's artwork during independent packaging, never embedded as an image of the UI.
+            var raw=System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(System.IO.Path.Combine(proof,"reference-layout-aurora.png")),
+                System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            var pixelFrame=new System.Windows.Media.Imaging.FormatConvertedBitmap(raw,PixelFormats.Bgra32,null,0);
+            object CheckPixel(string role,FrameworkElement element,double fx,double fy,byte rr,byte gg,byte bb,int tolerance)
+            {
+                var point=element.TranslatePoint(new Point(element.ActualWidth*fx,element.ActualHeight*fy),StudioRoot);
+                int x=(int)Math.Round(point.X*pixelFrame.PixelWidth/StudioRoot.ActualWidth);
+                int y=(int)Math.Round(point.Y*pixelFrame.PixelHeight/StudioRoot.ActualHeight);
+                byte[] data=new byte[4];pixelFrame.CopyPixels(new Int32Rect(x,y,1,1),data,4,0);
+                if(Math.Max(Math.Abs(data[2]-rr),Math.Max(Math.Abs(data[1]-gg),Math.Abs(data[0]-bb)))>tolerance)
+                    throw new InvalidOperationException($"Rendered {role} at {x},{y}: {data[2]},{data[1]},{data[0]}.");
+                return new{role,x,y,rgb=new[]{(int)data[2],data[1],data[0]},target=new[]{rr,(int)gg,bb},tolerance};
+            }
+            var rasterAudit=new[]{CheckPixel("primary-left",WallpaperShortcut,.055,.29,165,105,244,17),
+                CheckPixel("primary-right",WallpaperShortcut,.92,.28,115,67,213,14),
+                CheckPixel("secondary",StudioEffectsShortcut,.88,.25,28,28,48,13),
+                CheckPixel("rail",SceneRail,.94,.33,17,17,27,17),
+                CheckPixel("search",StudioSearchButton,.61,.41,29,29,43,12)};
+            File.WriteAllText(Path.Combine(proof,"reference-control-pixels.json"),JsonSerializer.Serialize(rasterAudit));
             WallpaperNav.IsChecked=true; await WaitForGalleryPaint(true); Capture("reference-layout-wallpapers");
+            if(Inspector.TranslatePoint(new Point(),StudioRoot).Y>WallTitle.TranslatePoint(new Point(),StudioRoot).Y+10 ||
+                ApplyMedia.TranslatePoint(new Point(),Inspector).Y<Inspector.ActualHeight*.72)
+                throw new InvalidOperationException("Wide inspector does not begin at heading or action is not pinned.");
+            File.WriteAllText(Path.Combine(proof,"reference-library-bounds.json"),JsonSerializer.Serialize(new{inspector=Rect(Inspector),
+                title=Rect(WallTitle),selectedTab=Rect(AllMedia),import=Rect(GalleryAdd),apply=Rect(ApplyMedia),grid=Rect(MediaGrid)}));
             WidgetsNav.IsChecked=true;UpdateLayout();
             // The product editor is used for two drafts only, not for launching any desktop widget.
             var clockRow=mapRows.Single(r=>r.Kind=="clock" && r.Slot==0);

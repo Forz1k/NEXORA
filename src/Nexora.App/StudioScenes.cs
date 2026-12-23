@@ -82,7 +82,8 @@ public partial class MainWindow
         resources["SceneTitle"] = high ? SystemColors.WindowTextBrush : Brushes.White;
         resources["SceneOverline"] = high ? SystemColors.WindowTextBrush : new SolidColorBrush(C(scene.Accent));
         SceneLabel.Text = TranslateStudio(scene.Name);
-        foreach (var panel in new[] { DashScenes, LooksScenes })
+        RefreshRecommendations();
+        foreach (var panel in new[] { LooksScenes })
             foreach (Button button in panel.Children)
             {
                 bool selected = Equals(button.Tag, scene.Id);
@@ -93,6 +94,34 @@ public partial class MainWindow
                     img.Visibility = high ? Visibility.Collapsed : Visibility.Visible;
             }
         UpdateNativeCaption();
+    }
+    // A recommendation is a library preview, never a request to apply or import into Windows.
+    private string? selectedRecommendation;
+    private void RefreshRecommendations()
+    {
+        if(DashScenes is null) return;
+        foreach(Button b in DashScenes.Children)
+        {
+            bool chosen=Equals(b.Tag,selectedRecommendation);
+            b.SetResourceReference(BorderBrushProperty,chosen?"Accent":"ShellEdge");
+            b.BorderThickness=new Thickness(chosen?2.5:1);
+            if(b.Content is not Grid g || g.Children.Count!=3) continue;
+            g.Children[0].Visibility=SystemParameters.HighContrast?Visibility.Collapsed:Visibility.Visible;
+            g.Children[1].Visibility=chosen?Visibility.Visible:Visibility.Collapsed;
+            g.Children[2].Visibility=SystemParameters.HighContrast?Visibility.Visible:Visibility.Collapsed;
+        }
+    }
+    private void OpenRecommendedArtwork(object sender,RoutedEventArgs e)
+    {
+        if(!ready || sender is not Button {Tag:string id} || Array.Find(ShippedWallArt,a=>a.Id==id) is not {} art) return;
+        selectedRecommendation=id;RefreshRecommendations();
+        WallpaperNav.IsChecked=true;GalleryTab(AllMedia,e);
+        // Select an unambiguous exact match among the current visible library rows. Do not silently
+        // change a user's filter, import a new file, pick a same-named duplicate or apply a background.
+        var matches=MediaGrid.Items.OfType<GalleryCard>().Where(c=>c.Item.Kind=="PNG" &&
+            string.Equals(c.Title,art.Name,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if(matches.Length==1) { MediaGrid.SelectedItem=matches[0];MediaGrid.ScrollIntoView(matches[0]);OpenInspector(sender,e); }
+        else {StudioSceneGallery.IsExpanded=true;WallSceneChoices.Children.OfType<Button>().FirstOrDefault(b=>Equals(b.Tag,id))?.Focus();}
     }
     private void ChooseStudioScene(object sender, RoutedEventArgs e)
     {
@@ -108,15 +137,15 @@ public partial class MainWindow
     {
         bool wide = StudioClientWidth >= 1120;
         bool roomy=wide && StudioClientHeight>=720;
-        SceneHeader.MinHeight=roomy ? 60 : 0;
+        SceneHeader.MinHeight=roomy ? 69 : 0;
         StudioHero.MinHeight = wide ? Math.Clamp(StudioClientHeight * (roomy ? .35 : .33),225,335) : StudioClientWidth>=790 ? 192 : 0;
-        DashMetrics.MinHeight=roomy ? 118 : 0;
-        DashActions.MinHeight=roomy ? 75 : 0;
-        DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(3,25,0,10) : new Thickness(3,18,0,6);
-        SceneRailColumn.Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        DashMetrics.MinHeight=roomy ? 124 : 0;
+        DashActions.MinHeight=roomy ? 80 : 0;
+        DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(2,17,0,9) : new Thickness(3,18,0,6);
+        SceneRailColumn.Width = wide ? new GridLength(StudioClientWidth>=1460?1.09:1, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(SceneRail,wide ? 0 : 1);
         Grid.SetColumn(SceneRail,wide ? 1 : 0);
-        SceneRail.Margin = wide ? new Thickness(12,0,0,0) : new Thickness(0,10,0,0);
+        SceneRail.Margin = wide ? new Thickness(StudioClientWidth>=1460?16:12,StudioClientWidth>=1460?-9:0,0,0) : new Thickness(0,10,0,0);
         int columns = StudioClientWidth >= 900 ? 4 : StudioClientWidth >= 600 ? 2 : 1;
         DashMetrics.Columns = DashScenes.Columns = LooksScenes.Columns = DashActions.Columns = WallSceneChoices.Columns = columns;
     }

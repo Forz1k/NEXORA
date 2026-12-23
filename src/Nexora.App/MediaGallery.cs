@@ -46,7 +46,7 @@ public partial class MainWindow
     private void FitGallery()
     {
         if (GalleryWorkspace == null) return;
-        GalleryWorkspace.Height = Math.Max(350, StudioClientHeight - 205);
+        GalleryWorkspace.Height = Math.Max(350, StudioClientHeight - (StudioClientWidth>=1460?119:StudioClientWidth>=1200?147:205));
         ResizeGallery(null!, null!);
     }
 
@@ -67,11 +67,21 @@ public partial class MainWindow
         col.MinWidth = hide || narrow ? 0 : 225;
         col.MaxWidth = hide ? 0 : narrow ? double.PositiveInfinity : Math.Min(440, width - 305);
         col.Width = hide ? new GridLength(0) : narrow ? new GridLength(1, GridUnitType.Star) :
-            new GridLength(Math.Clamp(wideInspectorWidth ?? width * .26, 225, col.MaxWidth));
+            new GridLength(Math.Clamp(wideInspectorWidth ?? width * (StudioClientWidth>=1460?.29:.26), 225, col.MaxWidth));
         GalleryBody.ColumnDefinitions[0].Width = new GridLength(narrow && !hide ? 0 : 1, GridUnitType.Star);
         GalleryBody.ColumnDefinitions[1].Width = new GridLength(hide || narrow ? 0 : 14);
         InspectorSplitter.Visibility = hide || narrow ? Visibility.Collapsed : Visibility.Visible;
-        Inspector.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        bool top=width>=930 && StudioClientWidth>=1200 && !narrow;
+        bool library=GalleryBody.Visibility==Visibility.Visible;
+        Grid.SetRow(Inspector,top?0:1);Grid.SetRowSpan(Inspector,top?2:1);
+        Inspector.HorizontalAlignment=HorizontalAlignment.Right;
+        double inspectorWidth=narrow?width:col.Width.Value;
+        Inspector.Width=Math.Max(0,hide?0:inspectorWidth);
+        WallHeaderGroup.Margin=new Thickness(0,0,top && !hide && library?inspectorWidth+14:0,0);
+        WallDescription.Visibility=top?Visibility.Visible:Visibility.Collapsed;
+        WallTitle.FontSize=top?35:26;
+        GalleryPreviewFrame.Height=top && StudioClientHeight>=800?191:StudioClientHeight<785 || width<930?102:179;
+        Inspector.Visibility = hide || !library ? Visibility.Collapsed : Visibility.Visible;
         InspectorToggle.Content = TranslateStudio(narrow && !hide ? "Назад к обоям" :
             hide ? "Показать параметры" : "Скрыть параметры");
         if (hide && wasVisible && AnimateMedia != null)
@@ -184,7 +194,7 @@ public partial class MainWindow
     {
         if (narrowGallery || wideInspectorHidden || !Inspector.IsVisible) return;
         var width = GalleryBody.ColumnDefinitions[2].Width;
-        if (width.IsAbsolute && width.Value is >= 225 and <= 440) wideInspectorWidth = width.Value;
+        if (width.IsAbsolute && width.Value is >= 225 and <= 440) { wideInspectorWidth = width.Value; ResizeGallery(null!,null!); }
     }
 
     public sealed record GalleryTileSize(double Width, double Height, double RowHeight);
@@ -222,11 +232,12 @@ public partial class MainWindow
         GalleryBody.Visibility = importing || viewingPlaylists ? Visibility.Collapsed : Visibility.Visible;
         foreach (var button in new[] { AllMedia, StarMedia, AddMedia, PlaylistTab })
         {
-            button.SetResourceReference(ForegroundProperty, sender == button ? "Ink" : "Muted");
-            button.SetResourceReference(BackgroundProperty,sender==button ? "ShellNavSelected" : "ShellGlass");
-            button.SetResourceReference(BorderBrushProperty,sender==button ? "ShellSelectedEdge" : "ShellEdge");
+            button.SetResourceReference(ForegroundProperty, sender == button ? "SceneActionText" : "Ink");
+            if(sender==button) button.SetResourceReference(BackgroundProperty,"SceneAction"); else button.Background=Brushes.Transparent;
+            if(sender==button) button.SetResourceReference(BorderBrushProperty,"ShellSelectedEdge"); else button.BorderBrush=Brushes.Transparent;
             button.FontWeight = sender == button ? FontWeights.SemiBold : FontWeights.Normal;
         }
+        ResizeGallery(null!,null!);
         if (importing || viewingPlaylists) { PauseGif(); PauseVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }
         starsOnly = sender == StarMedia;
         if (narrowGallery) { narrowInspectorOpen = false; ResizeGallery(null!, null!); }
