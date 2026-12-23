@@ -46,6 +46,15 @@ public partial class MainWindow
             new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY)
         ];
         foreach (var r in mapRows) WatchMapRow(r);
+        foreach (var row in mapRows)
+        {
+            var button=new Button{Content=row,Margin=new Thickness(0,0,6,2),Padding=new Thickness(11,5,11,5),MinHeight=30,
+                ToolTip="Выбрать в редакторе без применения к рабочему столу"};
+            System.Windows.Automation.AutomationProperties.SetName(button,row.ToString());
+            button.SetResourceReference(BackgroundProperty,"ShellSoft");
+            button.Click+=(_,_)=>{ if(WidgetMapTarget.Items.Contains(row)) WidgetMapTarget.SelectedItem=row; };
+            WidgetStripItems.Children.Add(button);
+        }
         LoadMapDraft(saved);
     }
 

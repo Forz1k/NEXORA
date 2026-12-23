@@ -102,7 +102,7 @@
         </Style>
         <Style x:Key="NavSection" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="10,0,0,6"/>
             <Style.Triggers>
@@ -124,11 +124,11 @@
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <Viewbox x:Name="ShellGlyph" Width="18" Height="18" Margin="0,0,9,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <Viewbox x:Name="ShellGlyph" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                     <Canvas Width="24" Height="24"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas>
                                 </Viewbox>
                                 <TextBlock x:Name="ShellNavLabel" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Grid.Column="1"
-                                           VerticalAlignment="Center" FontWeight="{TemplateBinding FontWeight}"
+                                           VerticalAlignment="Center" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}"
                                            Foreground="{TemplateBinding Foreground}"/>
                             </Grid>
                         </Border>
@@ -144,11 +144,12 @@
                                 <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource Elevated}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource SceneNavFill}"/>
-                                <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource ShellNavSelected}"/>
+                                <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
+                            <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="True"/><Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/></MultiDataTrigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                             </Trigger>
@@ -309,9 +310,51 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="HeaderGlyph" TargetType="Path"><Setter Property="Width" Value="18"/><Setter Property="Height" Value="18"/><Setter Property="Stretch" Value="Uniform"/><Setter Property="Stroke" Value="{DynamicResource Ink}"/><Setter Property="StrokeThickness" Value="1.7"/><Setter Property="StrokeLineJoin" Value="Round"/><Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/></Style>
+        <Style x:Key="RailGlyph" TargetType="Path" BasedOn="{StaticResource HeaderGlyph}"><Setter Property="Stroke" Value="{DynamicResource Accent}"/><Setter Property="Margin" Value="0,0,10,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+        <Style x:Key="ShellIconButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="MinWidth" Value="30"/><Setter Property="MinHeight" Value="30"/><Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/><Setter Property="Padding" Value="6"/><Setter Property="Margin" Value="1,0"/></Style>
+        <Style x:Key="ShellKeyboardRing" TargetType="Control">
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+            <Border BorderBrush="{DynamicResource Accent}" CornerRadius="10" BorderThickness="2" Margin="1" SnapsToDevicePixels="True"/>
+          </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="ShellSearch" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+           <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+           <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/><Setter Property="Padding" Value="14,4"/><Setter Property="BorderBrush" Value="{DynamicResource ShellEdge}"/><Setter Property="Background" Value="{DynamicResource ShellGlass}"/>
+           <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+             <Border x:Name="FindChrome" Background="{TemplateBinding Background}" CornerRadius="11" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+               <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+             </Border>
+             <ControlTemplate.Triggers>
+               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FindChrome" Property="BorderBrush" Value="{DynamicResource Muted}"/></Trigger>
+               <Trigger Property="IsPressed" Value="True"><Setter TargetName="FindChrome" Property="Background" Value="{DynamicResource ShellSoft}"/></Trigger>
+             </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="ShellActionTile" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{DynamicResource ShellGlass}"/><Setter Property="BorderBrush" Value="{DynamicResource ShellEdge}"/>
+        </Style>
+        <Style x:Key="ShellHeroPrimary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Foreground" Value="{DynamicResource SceneActionText}"/><Setter Property="Background" Value="{DynamicResource SceneAction}"/>
+            <Setter Property="Padding" Value="18,9"/><Setter Property="MinHeight" Value="44"/><Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+                <StackPanel Orientation="Horizontal"><Path Data="M8 3h8v3l3 2 2-1 2 4-2 2v3l2 2-2 4-3-1-2 1v2H8v-2l-2-1-3 1-2-4 2-2v-3l-2-2 2-4 2 1 3-2z M16 13a4 4 0 1 1-8 0a4 4 0 1 1 8 0" Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.6" StrokeLineJoin="Round" Margin="0,0,9,0"/><TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" VerticalAlignment="Center"/></StackPanel>
+            </DataTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="ShellHeroSecondary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource ShellGlass}"/>
+            <Setter Property="Padding" Value="18,9"/><Setter Property="MinHeight" Value="44"/><Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ShellEdge}"/>
+            <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+                <StackPanel Orientation="Horizontal"><Path Data="M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z M12 6v14" Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.6" StrokeLineJoin="Round" Margin="0,0,9,0"/><TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" VerticalAlignment="Center"/></StackPanel>
+            </DataTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="StudioSwatchChoice" TargetType="Button" BasedOn="{StaticResource ShellActionTile}"><Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+             <DockPanel><Ellipse Width="18" Height="18" Fill="{Binding Tag,RelativeSource={RelativeSource AncestorType={x:Type Button}}}" Stroke="{DynamicResource ShellEdge}" Margin="0,0,7,0"/><TextBlock Text="{Binding}" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/></DockPanel>
+        </DataTemplate></Setter.Value></Setter></Style>
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource Panel}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+            <Setter Property="Background" Value="{DynamicResource ShellGlass}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ShellEdge}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="16"/>
             <Setter Property="Padding" Value="20"/>

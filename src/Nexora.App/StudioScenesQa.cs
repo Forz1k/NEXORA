@@ -26,6 +26,8 @@ public partial class MainWindow
         Width=1440; Height=900;
         Change(prefs with {Theme="Dark", Accent="#9D87FF", ReduceMotion=true});
         HomeNav.IsChecked=true; UpdateLayout();
+        if(shellTrail.Count!=1 || shellTrail[0]!=HomeNav || shellCursor!=0 || HeaderBack.IsEnabled || HeaderForward.IsEnabled)
+            throw new InvalidOperationException("Initial shell history must contain exactly Overview.");
         void Capture(string name) { PageScroll.ScrollToTop(); UpdateLayout(); CaptureStudioClient(Path.Combine(proof,name+".png")); }
         foreach(var scene in Scenes)
         {
@@ -48,7 +50,15 @@ public partial class MainWindow
         StudioSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         StudioSearchBox.Text="wallpaper";
         if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count==0) throw new InvalidOperationException("Command palette.");
-        Capture("command-palette"); CloseStudioSearch();
+        Capture("command-palette");
+        // Exercise the real WPF routed keyboard entry point without sending keys to Windows or another app.
+        var keySource=PresentationSource.FromVisual(StudioSearchBox) ?? throw new InvalidOperationException("No WPF input source.");
+        var enter=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,keySource,0,System.Windows.Input.Key.Enter)
+            {RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent};
+        StudioSearchBox.RaiseEvent(enter);
+        if(!enter.Handled || StudioSearchPanel.IsVisible || !WallpaperPage.IsVisible || StudioSearchButton.FocusVisualStyle==null)
+            throw new InvalidOperationException("Keyboard search selection, focus treatment or close failed.");
+
         WallpaperNav.IsChecked=true;
         foreach(var scene in Scenes)
             if(!await ImportBundledSceneAsync(scene.Id)) throw new InvalidOperationException("Pack import: "+scene.Id);
@@ -131,6 +141,16 @@ public partial class MainWindow
             CheckProfileTitles(mode);
             LooksNav.IsChecked=true;
         }
+        HomeNav.IsChecked=true; SettingsNav.IsChecked=true; WidgetsNav.IsChecked=true;
+        HeaderBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!SettingsPage.IsVisible || !HeaderForward.IsEnabled) throw new InvalidOperationException("Back did not restore Settings.");
+        HeaderForward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!WidgetsPage.IsVisible) throw new InvalidOperationException("Forward did not restore Widgets.");
+        var stripButton=WidgetStripItems.Children.OfType<Button>().FirstOrDefault(x=>x.Content is MapRow {Kind:"cpu"});
+        if(stripButton==null) throw new InvalidOperationException("Missing real CPU draft selector.");
+        stripButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(WidgetMapTarget.SelectedItem is not MapRow {Kind:"cpu"} || desktopWidgets!=null)
+            throw new InvalidOperationException("Widget preview selector changed the wrong scope.");
         CheckInspector("dark");
         LooksNav.IsChecked=true; LightTheme.IsChecked=true; Capture("appearance-light"); CheckInspector("light");
         OledTheme.IsChecked=true; Capture("appearance-oled"); CheckInspector("oled");
@@ -166,19 +186,52 @@ public partial class MainWindow
         Content=null; referenceHost.Child=StudioRoot; Content=referenceHost;
         try
         {
+            var languageLayouts=new System.Collections.Generic.List<object>();
+            foreach(int viewport in new[]{960,1280})
+            {
+                StudioRoot.Width=viewport; StudioRoot.Height=850; UpdateLayout(); ResizeLayout();
+                foreach(int lang in new[]{1,0})
+                {
+                    StudioLanguage.SelectedIndex=lang; UpdateLayout();
+                    int checkedLabels=0;
+                    foreach(var item in studioCommands)
+                    {
+                        item.Route.ApplyTemplate();
+                        if(item.Route.Template.FindName("ShellNavLabel",item.Route) is not TextBlock label || string.IsNullOrWhiteSpace(label.Text) ||
+                           label.ActualWidth<48 || label.ActualHeight<10 || label.ActualHeight>item.Route.ActualHeight+1)
+                            throw new InvalidOperationException($"Navigation label at {viewport} / {lang}: {item.Label}");
+                        checkedLabels++;
+                    }
+                    languageLayouts.Add(new{width=viewport,language=lang==0?"ru":"en",checkedLabels,searchWidth=StudioSearchButton.ActualWidth});
+                }
+            }
+            File.WriteAllText(Path.Combine(proof,"responsive-labels.json"),JsonSerializer.Serialize(languageLayouts));
             StudioRoot.Width=1672; StudioRoot.Height=941;
             UpdateLayout(); ResizeLayout(); UpdateLayout();
             if(Math.Abs(StudioRoot.ActualWidth-1672)>0.1 || Math.Abs(StudioRoot.ActualHeight-941)>0.1 ||
                 Grid.GetColumn(SceneRail)!=1 || Grid.GetRow(SceneRail)!=0 || SceneRail.ActualWidth<240)
                 throw new InvalidOperationException("The reference-size client did not establish its native wide layout.");
+            HomeNav.IsChecked=true; UpdateLayout();
+            // The product's normal visible-only sampler supplies these values. Wait for observed points
+            // rather than fabricating a pretty trend; selecting other themes here does not leave Overview.
+            var wait=System.Diagnostics.Stopwatch.StartNew();
+            while(TrendCpu.Points.Count<3 && wait.ElapsedMilliseconds<18000) await Task.Delay(180);
             foreach(var scene in Scenes)
             {
-                LooksNav.IsChecked=true;
-                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                HomeNav.IsChecked=true; UpdateLayout();
+                DashScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Capture("reference-layout-"+scene.Id);
             }
+            if(StudioHeroTitle.FontSize<44 || HomeNav.ActualHeight<46 || HeaderShortcut.Visibility!=Visibility.Visible ||
+               !(StudioArt.Background is ImageBrush {ImageSource: not null}) || RailThemePreview.ActualHeight<85 ||
+               WidgetStripItems.Children.Count<5 || TrendCpu.Points.Count>24 ||
+               (TrendCpu.Points.Count>=2 && FillCpu.Points.Count!=TrendCpu.Points.Count+2))
+                throw new InvalidOperationException("Reference shell, artwork, actual widget selection or measured trend failed.");
+            File.WriteAllText(Path.Combine(proof,"reference-style.json"),JsonSerializer.Serialize(new{navRow=HomeNav.ActualHeight,
+                navText=HomeNav.FontSize,heroTitle=StudioHeroTitle.FontSize,primaryCta=WallpaperShortcut.ActualHeight,
+                rightThemeCard=RailThemePreview.ActualHeight,widgetChoices=WidgetStripItems.Children.Count,
+                cpuPoints=TrendCpu.Points.Count,ramPoints=TrendRam.Points.Count,gpuPoints=TrendGpu.Points.Count,
+                source="Existing visible WPF product sampler; no pre-seeded history."}));
             LooksNav.IsChecked=true;
             LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             HomeNav.IsChecked=true; UpdateLayout();
@@ -215,6 +268,8 @@ public partial class MainWindow
             StudioModeCards.SelectedIndex=0; UpdateLayout();
             Capture("reference-layout-profiles");
             var profileGeometry=cards.Select(x=>Rect(x)).ToArray();
+            var profileTitles=cards.Select(x=>new {name=System.Windows.Automation.AutomationProperties.GetName(x),
+                bounds=Rect(((StackPanel)x.Content).Children.OfType<TextBlock>().First())}).ToArray();
 
             SystemCareNav.IsChecked=true; UpdateLayout();
             if(Grid.GetRow(CareShortcuts)!=0 || Grid.GetColumn(CareShortcuts)!=1 || !DeepAudit.IsVisible ||
@@ -238,7 +293,7 @@ public partial class MainWindow
                 throw new InvalidOperationException("Native monitoring layout, fresh RAM samples or unavailable policy failed.");
             Capture("reference-layout-monitoring");
             File.WriteAllText(Path.Combine(proof,"module-reference-layout.json"),JsonSerializer.Serialize(new{
-                client=Rect(StudioRoot),gaming=gamingGeometry,profiles=profileGeometry,care=careGeometry,
+                client=Rect(StudioRoot),gaming=gamingGeometry,profiles=profileGeometry,profileTitles,care=careGeometry,
                 monitorCards=MonitoringCards.Children.OfType<Border>().Select(x=>Rect(x)).ToArray(),
                 monitor=new{cpu=MonitorCpuValue.Text,cpuSamples=MonitorCpuLine.Points.Count,gpu=MonitorGpuValue.Text,
                     gpuSamples=MonitorGpuLine.Points.Count,ram=MonitorRamValue.Text,ramSamples=MonitorRamLine.Points.Count,

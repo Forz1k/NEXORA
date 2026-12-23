@@ -187,7 +187,7 @@ public partial class MainWindow
         double space = Math.Max(115, GalleryLeft.ActualWidth - 21);
         // The middle of the existing density slider denotes the default layout. A larger
         // physical viewport shows larger covers, not seven postage stamps. Manual zoom remains relative.
-        double defaultWidth = StudioClientWidth >= 1200 ? Math.Clamp(space / 3.6, 212, 310) : 165;
+        double defaultWidth = StudioClientWidth >= 1200 ? Math.Clamp(space / 3.0, 212, 355) : 165;
         double targetWidth = defaultWidth * ThumbSize.Value / 165.0;
         double width = Math.Floor(space / Math.Clamp(Math.Round(space / targetWidth), 1, 7));
         var height = Math.Max(66, (width - 17) * 0.62);
@@ -211,7 +211,9 @@ public partial class MainWindow
         GalleryBody.Visibility = importing || viewingPlaylists ? Visibility.Collapsed : Visibility.Visible;
         foreach (var button in new[] { AllMedia, StarMedia, AddMedia, PlaylistTab })
         {
-            button.SetResourceReference(ForegroundProperty, sender == button ? "Accent" : "Muted");
+            button.SetResourceReference(ForegroundProperty, sender == button ? "Ink" : "Muted");
+            button.SetResourceReference(BackgroundProperty,sender==button ? "ShellNavSelected" : "ShellGlass");
+            button.SetResourceReference(BorderBrushProperty,sender==button ? "ShellSelectedEdge" : "ShellEdge");
             button.FontWeight = sender == button ? FontWeights.SemiBold : FontWeights.Normal;
         }
         if (importing || viewingPlaylists) { PauseGif(); PauseVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }

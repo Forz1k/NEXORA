@@ -121,6 +121,7 @@ public partial class MainWindow : Window
         ArrangeStudioBento();
         LayoutSceneDashboard();
         LayoutModuleCards();
+        LayoutStudioFidelity();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter, StudioClientWidth >= 630 ? 23 : 15, gutter, 12);
         UpdateStudioLayout();
@@ -248,6 +249,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        if(sender is System.Windows.Controls.RadioButton nav) RecordShellRoute(nav);
         if (routeId != "rgb") LeaveRgbPage();
 
         var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
@@ -402,6 +404,7 @@ public partial class MainWindow : Window
         for (int i = 0; i < BrushNames.Length; i++)
             Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
         PaintStudioScene(scene);
+        PaintStudioMaterials(scene);
         UpdateStudioLayout();
         if (!StudioMotionAvailable) StopStudioMotion();
         ApplyStudioLanguage();

@@ -23,7 +23,7 @@ public partial class MainWindow
         StudioArtColumn.Width = wide ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
         bool ample = StudioClientWidth >= 900;
         StudioHeroCopy.Margin = ample ? new Thickness(StudioClientWidth >= 1280 ? 37 : 25, 20, 13, 19) : new Thickness(16, 15, 16, 14);
-        StudioHeroTitle.FontSize = StudioClientWidth >= 1280 ? 40 : ample ? 30 : StudioClientWidth >= 630 ? 26 : 23;
+        StudioHeroTitle.FontSize = StudioClientWidth >= 1280 ? 46 : ample ? 34 : StudioClientWidth >= 630 ? 26 : 23;
         PageTitle.FontSize = ample ? 35 : StudioClientWidth >= 630 ? 30 : 26;
         if (!wide && studioArtOffset is not null) StopStudioMotion();
     }

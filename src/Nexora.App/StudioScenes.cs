@@ -144,7 +144,7 @@ public partial class MainWindow
             if (sessionNotices.Count == 5) sessionNotices.Dequeue();
             sessionNotices.Enqueue(text);
         }
-        DashRecent.Text = string.Join("\n\n", sessionNotices.Reverse().Take(2));
+        DashRecent.Text = string.Join("\n\n", sessionNotices.Reverse().Take(4));
         ActivityText.Text = string.Join("\n", sessionNotices.Reverse());
     }
     private void InitializeDashboard()
@@ -182,6 +182,8 @@ public partial class MainWindow
         bar.Value = valid ? value!.Value : 0;
         var line = bar == BarCpu ? TrendCpu : bar == BarGpu ? TrendGpu : bar == BarRam ? TrendRam : TrendDisk;
         if (line.Tag is not Queue<double> history) line.Tag = history = new();
+        var fill=bar==BarCpu?FillCpu:bar==BarGpu?FillGpu:bar==BarRam?FillRam:null;
+        fill?.Points.Clear();
         if (!valid) { history.Clear(); line.Points.Clear(); return; }
         if(history.Count==24) history.Dequeue();
         history.Enqueue(value!.Value);
@@ -190,6 +192,11 @@ public partial class MainWindow
         int i=0;
         foreach(double observation in history)
             line.Points.Add(new Point(i++*115d/(history.Count-1),14d-observation*.13));
+        if(fill is not null)
+        {
+            fill.Points.Add(new Point(0,15)); foreach(var p in line.Points)fill.Points.Add(p);
+            fill.Points.Add(new Point(115,15));
+        }
     }
     private void ReadCapacity()
     {
