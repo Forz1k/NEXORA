@@ -115,13 +115,14 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? Math.Clamp(StudioClientWidth * 0.155, 178, 258) : StudioClientWidth >= 630 ? 162 : 120;
+        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? Math.Clamp(StudioClientWidth * 0.155, 195, 258) : StudioClientWidth >= 630 ? 180 : 120;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
-            StudioClientWidth >= 630 ? new Thickness(16, 18, 14, 14) : new Thickness(8, 12, 6, 8);
+            StudioClientWidth >= 1170 ? new Thickness(16, 18, 14, 14) : StudioClientWidth >= 630 ? new Thickness(9,12,8,9) : new Thickness(8, 12, 6, 8);
         ArrangeStudioBento();
         LayoutSceneDashboard();
         LayoutModuleCards();
         LayoutStudioFidelity();
+        LayoutStudioElements();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter, StudioClientWidth >= 630 ? 23 : 15, gutter, 12);
         UpdateStudioLayout();
@@ -259,14 +260,14 @@ public partial class MainWindow : Window
             ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
-            ("modes", ModesPage, "Режимы", "Локальные профили внешнего вида."),
-            ("gaming", GamingPage, "Gaming Boost", "Управление нагрузкой NEXORA во время игры."),
+            ("modes", ModesPage, "Профили", "Локальные профили внешнего вида."),
+            ("gaming", GamingPage, "Игровой режим", "Управление нагрузкой NEXORA во время игры."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
-            ("workshop", WorkshopPage, "Workshop", "Встроенные примеры без подключения к сети."),
+            ("workshop", WorkshopPage, "Мастерская", "Встроенные примеры без подключения к сети."),
             ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
-            ("system-care", SystemCarePage, "System Care", "Хранилище NEXORA: анализ и безопасная очистка."),
+            ("system-care", SystemCarePage, "Очистка", "Хранилище NEXORA: анализ и безопасная очистка."),
             ("settings", SettingsPage, "Настройки", "Язык, плавность интерфейса и запуск приложения."),
-            ("diagnostics", DiagnosticsPage, "Диагностика", "Состояние и локальные данные приложения.")
+            ("diagnostics", DiagnosticsPage, "Мониторинг", "Состояние и локальные данные приложения.")
         };
         var active = entries.Single(x => x.Id == routeId);
         if (routeId == "system-care") { ReadCapacity(); SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }

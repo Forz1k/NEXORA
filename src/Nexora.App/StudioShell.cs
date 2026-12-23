@@ -88,14 +88,14 @@ public partial class MainWindow
             new("Обои", "wallpaper gallery png gif mp4 картинка видео фон", WallpaperNav),
             new("Виджеты", "widgets timer note clock часы заметка таймер", WidgetsNav),
             new("Эффекты", "effects aurora snow rain дождь снег анимация звук", EffectsNav),
-            new("Режимы", "profile modes work night профиль", ModesNav),
-            new("Gaming Boost", "game performance игры игровой режим производительность", GamingNav),
+            new("Профили", "profile modes work night профиль", ModesNav),
+            new("Игровой режим", "gaming boost game performance игры игровой режим производительность", GamingNav),
             new("Подсветка", "RGB lighting палитра", RgbNav),
-            new("Workshop", "workshop catalog каталог", WorkshopNav),
+            new("Мастерская", "workshop catalog каталог", WorkshopNav),
             new("Панель запуска", "dock launcher программа", CustomizerNav),
-            new("System Care", "cleanup cache storage disk очистка кэш хранилище место диск", SystemCareNav),
+            new("Очистка", "system care cleanup cache storage disk очистка кэш хранилище место диск", SystemCareNav),
             new("Настройки", "settings language motion язык движение", SettingsNav),
-            new("Диагностика", "diagnostics cpu ram память ресурсы", DiagnosticsNav)
+            new("Мониторинг", "диагностика diagnostics cpu ram память ресурсы", DiagnosticsNav)
         ];
         SyncStudioOptions();
         PreviewKeyDown += StudioWindowKey;
@@ -223,7 +223,7 @@ public partial class MainWindow
 
     private void OpenStudioSearch(object sender, RoutedEventArgs e)
     {
-        PageScroll.ScrollToTop();
+        ActivityPanel.Visibility=Visibility.Collapsed;
         StudioSearchPanel.Visibility = Visibility.Visible;
         FindStudioCommands(StudioSearchBox, null!);
         StudioSearchBox.Focus();

@@ -131,7 +131,7 @@ public partial class MainWindow
         foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?31:24;
         foreach(var tab in new[]{AllMedia,StarMedia,PlaylistTab,AddMedia}) tab.FontSize=expanded?15:13;
         ShellStatusLabel.Text=TranslateStudio("Локальная Studio"); // Not a claim that the optional Rust host is running.
-        WidgetStrip.Visibility=StudioClientWidth>=960?Visibility.Visible:Visibility.Collapsed;
+
         WidgetMap.Height=StudioClientWidth>=1190?322:230;
     }
 }

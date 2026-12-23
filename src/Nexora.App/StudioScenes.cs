@@ -24,7 +24,7 @@ public partial class MainWindow
     ];
     private StudioScene CurrentScene => Scenes.FirstOrDefault(x => x.Id == studioOptions.Scene) ?? Scenes[0];
     private readonly Dictionary<string, ImageBrush> sceneCovers = new(StringComparer.Ordinal);
-    private sealed record StudioSessionNotice(string Action,string Subject,string Time,string Text);
+    private sealed record StudioSessionNotice(string Action,string Subject,string Time,string Text,Geometry Glyph);
     private readonly Queue<StudioSessionNotice> sessionNotices=new();
     private readonly WidgetCpuObservation dashCpuObservation = new();
     private DispatcherTimer? dashTimer;
@@ -113,11 +113,6 @@ public partial class MainWindow
         DashMetrics.MinHeight=roomy ? 118 : 0;
         DashActions.MinHeight=roomy ? 75 : 0;
         DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(3,25,0,10) : new Thickness(3,18,0,6);
-        bool inspectorBeside = StudioClientWidth >= 970;
-        StudioWidgetInspectorColumn.Width = inspectorBeside ? new GridLength(2,GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(StudioWidgetInspector,inspectorBeside ? 0 : 1);
-        Grid.SetColumn(StudioWidgetInspector,inspectorBeside ? 1 : 0);
-        StudioWidgetInspector.Margin=inspectorBeside ? new Thickness(12,0,0,0) : new Thickness(0,7,0,0);
         SceneRailColumn.Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(SceneRail,wide ? 0 : 1);
         Grid.SetColumn(SceneRail,wide ? 1 : 0);
@@ -136,7 +131,8 @@ public partial class MainWindow
     private void ToggleActivityPanel(object sender, RoutedEventArgs e)
     {
         ActivityPanel.Visibility = ActivityPanel.IsVisible ? Visibility.Collapsed : Visibility.Visible;
-        if (ActivityPanel.IsVisible) PageScroll.ScrollToTop();
+        if(ActivityPanel.IsVisible){StudioSearchPanel.Visibility=Visibility.Collapsed;CloseActivityButton.Focus();}
+        else ActivityButton.Focus();
     }
     private void RememberStudioNotice(string text)
     {
@@ -145,11 +141,13 @@ public partial class MainWindow
             if (sessionNotices.Count == 5) sessionNotices.Dequeue();
             int colon=text.IndexOf(':');
             sessionNotices.Enqueue(new(colon<0?text:text[..colon].Trim(),colon<0?"":text[(colon+1)..].Trim(),
-                DateTimeOffset.Now.ToString("HH:mm"),text));
+                DateTimeOffset.Now.ToString("HH:mm"),text,
+                (Geometry)FindResource(text.StartsWith(TranslateStudio("Оформление"),StringComparison.Ordinal)?"IconLooksNav":text.Contains(TranslateStudio("библиотек"),StringComparison.OrdinalIgnoreCase)?"IconWallpaperNav":"IconDiagnosticsNav")));
         }
         DashRecent.Visibility=sessionNotices.Count==0?Visibility.Visible:Visibility.Collapsed;
         DashRecentRows.ItemsSource=sessionNotices.Reverse().Take(4).ToArray();
-        ActivityText.Text = string.Join("\n", sessionNotices.Reverse().Select(n=>n.Time+"   "+n.Text));
+        ActivityRows.ItemsSource=sessionNotices.Reverse().ToArray();
+        ActivityText.Text=TranslateStudio("События сессии")+": "+sessionNotices.Count;
     }
     private void InitializeDashboard()
     {

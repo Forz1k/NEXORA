@@ -60,7 +60,7 @@ public partial class MainWindow
         File.WriteAllText(Path.Combine(proof,"signature-materials.json"),JsonSerializer.Serialize(signatureReceipts));
         DashScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(!ActivityPanel.IsVisible || !ActivityText.Text.Contains("Liquid Aurora",StringComparison.Ordinal))
+        if(!ActivityPanel.IsVisible || ActivityRows.Items.OfType<StudioSessionNotice>().All(x=>!x.Text.Contains("Liquid Aurora",StringComparison.Ordinal)) || ActivityRows.Items.Count!=sessionNotices.Count)
             throw new InvalidOperationException("Session activity did not display selected theme.");
         Capture("activity"); ActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         StudioSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -118,7 +118,7 @@ public partial class MainWindow
             for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++) if(FindFavorite(VisualTreeHelper.GetChild(node,i)) is {} b) return b;
             return null;
         }
-        VerifyStudioEveryModule(proof);
+        await VerifyStudioEveryModule(proof,()=>WaitForGalleryPaint(false));
         HomeNav.IsChecked=true;
         foreach(var route in studioCommands)
         {
@@ -261,16 +261,22 @@ public partial class MainWindow
                 foreach(int lang in new[]{1,0})
                 {
                     StudioLanguage.SelectedIndex=lang; UpdateLayout();
-                    int checkedLabels=0;
+                    int checkedLabels=0;double worstRoom=double.MaxValue;
+
                     foreach(var item in studioCommands)
                     {
                         item.Route.ApplyTemplate();
                         if(item.Route.Template.FindName("ShellNavLabel",item.Route) is not TextBlock label || string.IsNullOrWhiteSpace(label.Text) ||
                            label.ActualWidth<48 || label.ActualHeight<10 || label.ActualHeight>item.Route.ActualHeight+1)
                             throw new InvalidOperationException($"Navigation label at {viewport} / {lang}: {item.Label}");
+                        var size=new FormattedText(label.Text,System.Globalization.CultureInfo.CurrentUICulture,label.FlowDirection,
+                            new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch),label.FontSize,Brushes.Black,VisualTreeHelper.GetDpi(label).PixelsPerDip);
+                        double room=label.ActualWidth-size.WidthIncludingTrailingWhitespace;worstRoom=Math.Min(worstRoom,room);
+                        if(label.TextWrapping!=TextWrapping.NoWrap || room < -1.5)
+                            throw new InvalidOperationException($"Navigation label would wrap or trim at {viewport}: {label.Text} ({room:F1}).");
                         checkedLabels++;
                     }
-                    languageLayouts.Add(new{width=viewport,language=lang==0?"ru":"en",checkedLabels,searchWidth=StudioSearchButton.ActualWidth});
+                    languageLayouts.Add(new{width=viewport,language=lang==0?"ru":"en",checkedLabels,worstRoom,searchWidth=StudioSearchButton.ActualWidth});
                 }
             }
             File.WriteAllText(Path.Combine(proof,"responsive-labels.json"),JsonSerializer.Serialize(languageLayouts));
@@ -375,6 +381,36 @@ public partial class MainWindow
                 monitor=new{cpu=MonitorCpuValue.Text,cpuSamples=MonitorCpuLine.Points.Count,gpu=MonitorGpuValue.Text,
                     gpuSamples=MonitorGpuLine.Points.Count,ram=MonitorRamValue.Text,ramSamples=MonitorRamLine.Points.Count,
                     disk=MonitorDiskValue.Text, diskBar=MonitorDiskBar.IsVisible}},new JsonSerializerOptions{WriteIndented=true}));
+            LooksNav.IsChecked=true; UpdateLayout();
+            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=2)
+                throw new InvalidOperationException("The selected palette must have a separate real wide preview.");
+            var appearanceBounds=Rect(AppearancePreview);
+            Capture("reference-layout-appearance");
+            SettingsNav.IsChecked=true;UpdateLayout();
+            if(Grid.GetColumn(SettingsColumnsRight)!=1 || !StudioLanguage.IsVisible || !ReduceMotionCheck.IsVisible)
+                throw new InvalidOperationException("Missing actual settings controls or about rail.");
+            ReduceMotionCheck.ApplyTemplate();
+            if(ReduceMotionCheck.Template.FindName("SwitchRail",ReduceMotionCheck) is not Border || !ReduceMotionCheck.Focusable)
+                throw new InvalidOperationException("The binary preference lost its native control or custom track.");
+            Capture("reference-layout-settings");
+            HomeNav.IsChecked=true; UpdateLayout();
+            var before=StudioHero.TranslatePoint(new Point(),StudioRoot);
+            ActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            if(!ActivityPanel.IsVisible || ActivityRows.Items.Count==0 || StudioHero.TranslatePoint(new Point(),StudioRoot)!=before)
+                throw new InvalidOperationException("Session center moved the underlying page or has no actual events.");
+            Capture("reference-layout-activity");CloseActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            StudioSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));StudioSearchBox.Text="";UpdateLayout();
+            if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count!=13)throw new InvalidOperationException("Search must expose all actual routes.");
+            Capture("reference-layout-search");CloseStudioSearch();
+            foreach(var (route,file) in new[]{(CustomizerNav,"dock"),(WorkshopNav,"workshop"),(EffectsNav,"effects"),(RgbNav,"rgb")})
+            {route.IsChecked=true;UpdateLayout();Capture("reference-layout-"+file);}
+            WidgetsNav.IsChecked=true;UpdateLayout();
+            if(Grid.GetColumn(WidgetLibrary)!=0 || Grid.GetColumn(WidgetCanvasFrame)!=1 || Grid.GetColumn(StudioWidgetInspector)!=2 ||
+                WidgetStripItems.Children.Count!=10 || WidgetStripItems.Columns!=2 || WidgetCanvasFrame.ActualWidth<=260 || StudioWidgetInspector.ActualWidth<=180)
+                throw new InvalidOperationException("Three separate bands, ten actual editor types and inspector required.");
+            var elementProof=new{galleryAllRoutesAwaitDecoded=true,widgetTypes=WidgetStripItems.Children.Count,widgetPalette=Rect(WidgetLibrary),
+                widgetCanvas=Rect(WidgetCanvasFrame),widgetInspector=Rect(StudioWidgetInspector),appearance=appearanceBounds,activityMovedUnderlying=false};
+            File.WriteAllText(Path.Combine(proof,"element-audit.json"),JsonSerializer.Serialize(elementProof));
         }
         finally
         {

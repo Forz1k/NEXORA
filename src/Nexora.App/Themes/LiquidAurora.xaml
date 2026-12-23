@@ -100,6 +100,44 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- The binary controls remain genuine CheckBox / Slider / TextBox with their original UIA peers.
+             High Contrast uses the system's native template rather than a simulated control. -->
+        <Style x:Key="StudioSwitch" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+         <Setter Property="MinHeight" Value="28"/><Style.Triggers><DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False"><Setter Property="Template"><Setter.Value>
+          <ControlTemplate TargetType="CheckBox"><DockPanel Background="Transparent" Margin="1,2">
+           <Border x:Name="SwitchRail" DockPanel.Dock="Left" Width="37" Height="21" VerticalAlignment="Center" CornerRadius="11" BorderThickness="1" BorderBrush="{DynamicResource Muted}" Background="{DynamicResource Ground}" Margin="0,0,9,0">
+            <Ellipse x:Name="SwitchThumb" Width="12" Height="12" Margin="3,0" Fill="{DynamicResource Muted}" HorizontalAlignment="Left" VerticalAlignment="Center"/></Border>
+           <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" TextElement.Foreground="{DynamicResource Ink}"/></DockPanel>
+          <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="SwitchRail" Property="Background" Value="{DynamicResource SceneAction}"/><Setter TargetName="SwitchRail" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SwitchThumb" Property="Fill" Value="{DynamicResource SceneActionText}"/><Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
+           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SwitchRail" Property="BorderThickness" Value="2"/><Setter TargetName="SwitchRail" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger>
+          </ControlTemplate.Triggers></ControlTemplate>
+         </Setter.Value></Setter></DataTrigger></Style.Triggers></Style>
+        <Style x:Key="StudioSlider" TargetType="Slider"><Setter Property="MinHeight" Value="25"/>
+         <Style.Triggers><DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False">
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+          <Grid Margin="3,1" Background="Transparent"><Border Height="4" VerticalAlignment="Center" CornerRadius="2" Background="{DynamicResource Divider}"/>
+           <Track x:Name="PART_Track" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+            <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Border Height="4" VerticalAlignment="Center" CornerRadius="2" Background="{DynamicResource Accent}"/></Grid></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+            <Track.Thumb><Thumb x:Name="SliderThumb" Width="16" Height="19"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Width="14" Height="14" Fill="{DynamicResource Ink}" Stroke="{DynamicResource Accent}" StrokeThickness="2"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+            <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+           </Track>
+           <Border x:Name="SliderFocus" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource Accent}" IsHitTestVisible="False" Visibility="Collapsed"/>
+          </Grid><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SliderFocus" Property="Visibility" Value="Visible"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger></ControlTemplate.Triggers>
+          </ControlTemplate></Setter.Value></Setter></DataTrigger></Style.Triggers></Style>
+        <Style x:Key="ModeSample" TargetType="RadioButton" BasedOn="{StaticResource Nav}">
+ <Setter Property="Width" Value="105"/><Setter Property="MinHeight" Value="77"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="SampleSurface" CornerRadius="10" Background="{DynamicResource ShellGlass}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="1" Padding="8"><StackPanel>
+ <Grid Height="29" Margin="0,0,0,4"><Border x:Name="SampleBase" Background="#222235" CornerRadius="5"/><Border x:Name="SampleSide" Background="#454058" Width="15" Margin="3" HorizontalAlignment="Left" CornerRadius="2"/><StackPanel Margin="23,7,5,0"><Border x:Name="SampleLine" Height="3" Background="#AA8CF7" Width="27" HorizontalAlignment="Left"/><Border Height="2" Background="#9290A0" Margin="0,4,5,0"/></StackPanel></Grid>
+ <TextBlock Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource Ink}" FontSize="12" TextAlignment="Center"/></StackPanel></Border><ControlTemplate.Triggers>
+ <Trigger Property="Tag" Value="System"><Setter TargetName="SampleBase" Property="Background" Value="{DynamicResource StudioFeatureSurface}"/></Trigger>
+ <Trigger Property="Tag" Value="Light"><Setter TargetName="SampleBase" Property="Background" Value="#F3F4FC"/><Setter TargetName="SampleSide" Property="Background" Value="#D2D1E6"/></Trigger>
+ <Trigger Property="Tag" Value="Oled"><Setter TargetName="SampleBase" Property="Background" Value="#000000"/><Setter TargetName="SampleSide" Property="Background" Value="#17171D"/></Trigger>
+ <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SampleSurface" Property="Background" Value="{DynamicResource ShellSoft}"/></Trigger>
+ <Trigger Property="IsChecked" Value="True"><Setter TargetName="SampleSurface" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SampleSurface" Property="Background" Value="{DynamicResource ShellNavSelected}"/></Trigger>
+ <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SampleSurface" Property="BorderThickness" Value="2"/></Trigger>
+ <Trigger Property="IsEnabled" Value="False"><Setter TargetName="SampleSurface" Property="Opacity" Value=".62"/></Trigger>
+ <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True"><Setter TargetName="SampleBase" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"/><Setter TargetName="SampleSide" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/><Setter TargetName="SampleLine" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/></DataTrigger>
+ </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
         <Style x:Key="NavSection" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="FontSize" Value="12"/>
@@ -128,7 +166,7 @@
                                 <Viewbox x:Name="ShellGlyph" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                     <Canvas Width="24" Height="24"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas>
                                 </Viewbox>
-                                <TextBlock x:Name="ShellNavLabel" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Grid.Column="1"
+                                <TextBlock x:Name="ShellNavLabel" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Grid.Column="1"
                                            VerticalAlignment="Center" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}"
                                            Foreground="{TemplateBinding Foreground}"/>
                             </Grid>
@@ -224,7 +262,10 @@
                 <Trigger Property="IsKeyboardFocusWithin" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
                 </Trigger>
-            </Style.Triggers>
+            <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+ <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}"><ScrollViewer x:Name="PART_ContentHost" Focusable="False"/></Border>
+ <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></DataTrigger>
+</Style.Triggers>
         </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Background" Value="{DynamicResource Elevated}"/>

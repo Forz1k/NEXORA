@@ -48,7 +48,18 @@ public partial class MainWindow
         foreach (var r in mapRows) WatchMapRow(r);
         foreach (var row in mapRows)
         {
-            var button=new Button{Content=row,Margin=new Thickness(0,0,6,2),Padding=new Thickness(11,5,11,5),MinHeight=30,
+            string glyph=row.Kind switch {
+                "clock"=>"M12 2a10 10 0 1 1-0.01 0 M12 6v6l4 2", "calendar"=>"M3 5h18v16H3z M6 2v5 M18 2v5 M3 10h18",
+                "disk"=>"M5 4h14l3 11v4H2v-4z M2 15h20 M16 17h1",
+                "cpu"=>"M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M2 8h3 M2 12h3 M2 16h3",
+                "ram"=>"M2 7h20v10H2z M6 10v4 M10 10v4 M14 10v4 M18 10v4",
+                "uptime"=>"M5 5l4 1-1 4 M5 6a9 9 0 1 1-2 7 M12 7v5l3 2",
+                "summary"=>"M2 3h20v17H2z M4 14h4l2-5 4 7 3-4h3",
+                "gpu"=>"M2 5h20v12H2z M9 17v3 M14 17v3 M17 8a3 3 0 1 1-6 0a3 3 0 1 1 6 0",
+                "vram"=>"M3 5h18v12H3z M6 9h4v4H6z M14 9h4v4h-4z M8 17v3 M15 17v3",
+                _=>"M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h6 M10 6h8v9"};
+            var button=new Button{Content=row,Tag=Geometry.Parse(glyph),ContentTemplate=(DataTemplate)FindResource("WidgetLibraryEntry"),
+                Margin=new Thickness(1,1,2,3),Padding=new Thickness(2,5,2,5),MinHeight=48,
                 ToolTip="Выбрать в редакторе без применения к рабочему столу"};
             System.Windows.Automation.AutomationProperties.SetName(button,row.ToString());
             button.SetResourceReference(BackgroundProperty,"ShellSoft");
