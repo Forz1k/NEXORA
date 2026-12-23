@@ -60,6 +60,13 @@ Filename: "{app}\{#AppExe}"; Description: "Launch NEXORA"; Flags: nowait postins
 const
   Registration = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXORA-Desktop-PerUser_is1';
 type
+  // The script ABI follows the installer process, not the x64 product/install mode.
+#if Ver >= EncodeVer(7, 0, 0)
+  TGuardNativeInt = NativeInt;
+#else
+  // Inno Setup 6 runs a 32-bit process, also on x64 Windows.
+  TGuardNativeInt = Integer;
+#endif
   TGuardFileInfo = record
     Attr, CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh: Cardinal;
     Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow: Cardinal;
@@ -70,14 +77,14 @@ function WinProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): 
   external 'ProcessIdToSessionId@kernel32.dll stdcall';
 function GuardDriveType(Root: String): Cardinal;
   external 'GetDriveTypeW@kernel32.dll stdcall';
-function GuardOpen(Path: String; Access, Share: Cardinal; Security: NativeInt;
-  Disposition, Flags: Cardinal; Template: NativeInt): NativeInt;
+function GuardOpen(Path: String; Access, Share: Cardinal; Security: TGuardNativeInt;
+  Disposition, Flags: Cardinal; Template: TGuardNativeInt): TGuardNativeInt;
   external 'CreateFileW@kernel32.dll stdcall';
-function GuardInfo(Handle: NativeInt; var Info: TGuardFileInfo): LongBool;
+function GuardInfo(Handle: TGuardNativeInt; var Info: TGuardFileInfo): LongBool;
   external 'GetFileInformationByHandle@kernel32.dll stdcall';
-function GuardFinalPath(Handle: NativeInt; Buffer: String; Capacity, Flags: Cardinal): Cardinal;
+function GuardFinalPath(Handle: TGuardNativeInt; Buffer: String; Capacity, Flags: Cardinal): Cardinal;
   external 'GetFinalPathNameByHandleW@kernel32.dll stdcall';
-function GuardClose(Handle: NativeInt): LongBool;
+function GuardClose(Handle: TGuardNativeInt): LongBool;
   external 'CloseHandle@kernel32.dll stdcall';
 function GuardCompare(First: String; FirstLen: Integer; Second: String;
   SecondLen: Integer; IgnoreCase: LongBool): Integer;
@@ -85,7 +92,7 @@ function GuardCompare(First: String; FirstLen: Integer; Second: String;
 
 function FinalLocalName(Path: String; Directory: Boolean; var Name: String): Boolean;
 var
-  H: NativeInt;
+  H: TGuardNativeInt;
   Count: Cardinal;
   Info: TGuardFileInfo;
 begin
