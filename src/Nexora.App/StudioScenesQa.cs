@@ -326,7 +326,45 @@ public partial class MainWindow
                 metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes)
             },new JsonSerializerOptions{WriteIndented=true}));
             WallpaperNav.IsChecked=true; await WaitForGalleryPaint(true); Capture("reference-layout-wallpapers");
-            WidgetsNav.IsChecked=true; Capture("reference-layout-widgets");
+            WidgetsNav.IsChecked=true;UpdateLayout();
+            // The product editor is used for two drafts only, not for launching any desktop widget.
+            var clockRow=mapRows.Single(r=>r.Kind=="clock" && r.Slot==0);
+            var summaryRow=mapRows.Single(r=>r.Kind=="summary" && r.Slot==0);
+            var previousTarget=WidgetMapTarget.SelectedItem;var previousEnabled=summaryRow.Enabled.IsChecked;
+            var originalClock=(clockRow.X.Value,clockRow.Y.Value);var originalSummary=(summaryRow.X.Value,summaryRow.Y.Value);
+            var originalMonitor=summaryRow.Monitor.SelectedItem;double clockTileWidth=0,clockTileHeight=0;int testedDraftKinds=0;
+            try
+            {
+                foreach(var option in mapRows.Where(r=>r.Slot==0))
+                {
+                    WidgetMapTarget.SelectedItem=option;UpdateLayout();
+                    if(WidgetMap.Children.OfType<Border>().LastOrDefault()?.Child is not DraftWidgetView d ||
+                       string.IsNullOrWhiteSpace(d.Title.Text) || string.IsNullOrWhiteSpace(d.Value.Text) || string.IsNullOrWhiteSpace(d.Source.Text) ||
+                       d.Value.FontSize<=d.Source.FontSize || DesktopWidgetApply.IsEnabled || desktopWidgets!=null)
+                        throw new InvalidOperationException("Missing actual draft rendering: "+option.Kind);
+                    testedDraftKinds++;
+                }
+                summaryRow.Monitor.SelectedItem=clockRow.Monitor.SelectedItem;
+                summaryRow.X.Value=80;summaryRow.Y.Value=65;summaryRow.Enabled.IsChecked=true;
+                clockRow.X.Value=12;clockRow.Y.Value=23;WidgetMapTarget.SelectedItem=clockRow;UpdateLayout();
+                var tiles=WidgetMap.Children.OfType<Border>().ToArray();
+                var clockTile=tiles.Last();
+                if(tiles.Length<2 || clockTile.Child is not DraftWidgetView clockView ||
+                   !TimeOnly.TryParseExact(clockView.Value.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None,out _) ||
+                   !tiles.Any(t=>t.Child is DraftWidgetView v && v.Title.Text=="CPU + RAM" &&
+                        v.Value.Text.Contains("CPU",StringComparison.Ordinal) && v.Value.Text.Contains("RAM",StringComparison.Ordinal)) ||
+                   clockTile.ActualWidth<145 || clockTile.ActualHeight<63 || DesktopWidgetApply.IsEnabled || desktopWidgets!=null)
+                    throw new InvalidOperationException("Clock, resource summary or drag scope missing from the actual isolated draft.");
+                clockTileWidth=clockTile.ActualWidth;clockTileHeight=clockTile.ActualHeight;
+                Capture("reference-layout-widgets");
+            }
+            finally
+            {
+                summaryRow.Enabled.IsChecked=previousEnabled;summaryRow.Monitor.SelectedItem=originalMonitor;
+                (clockRow.X.Value,clockRow.Y.Value)=originalClock;(summaryRow.X.Value,summaryRow.Y.Value)=originalSummary;
+                WidgetMapTarget.SelectedItem=previousTarget;
+            }
             GamingNav.IsChecked=true; UpdateLayout();
             if(Grid.GetColumn(GameLibraryCard)!=1 || Grid.GetRow(GameLibraryCard)!=0 ||
                 GamingHeroCard.ActualWidth<410 || GameLibraryCard.ActualWidth<330 || !GamingButton.IsVisible || !GameChoose.IsVisible)
@@ -387,9 +425,12 @@ public partial class MainWindow
                     gpuSamples=MonitorGpuLine.Points.Count,ram=MonitorRamValue.Text,ramSamples=MonitorRamLine.Points.Count,
                     disk=MonitorDiskValue.Text, diskBar=MonitorDiskBar.IsVisible}},new JsonSerializerOptions{WriteIndented=true}));
             LooksNav.IsChecked=true; UpdateLayout();
-            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=2)
+            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=2 ||
+                AppearanceModeTiles.Columns!=4 || new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Any(t=>t.ActualWidth<140) ||
+                !TimeOnly.TryParseExact(AppearanceWallClock.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
                 throw new InvalidOperationException("The selected palette must have a separate real wide preview.");
             var appearanceBounds=Rect(AppearancePreview);
+            double minModeTileWidth=new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Min(t=>t.ActualWidth);
             Capture("reference-layout-appearance");
             SettingsNav.IsChecked=true;UpdateLayout();
             if(Grid.GetColumn(SettingsColumnsRight)!=1 || !StudioLanguage.IsVisible || !ReduceMotionCheck.IsVisible)
@@ -401,8 +442,10 @@ public partial class MainWindow
             HomeNav.IsChecked=true; UpdateLayout();
             var before=StudioHero.TranslatePoint(new Point(),StudioRoot);
             ActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
-            if(!ActivityPanel.IsVisible || ActivityRows.Items.Count==0 || StudioHero.TranslatePoint(new Point(),StudioRoot)!=before)
+            if(!ActivityPanel.IsVisible || ActivityRows.Items.Count==0 || ActivityPanel.ActualWidth<MainContent.ActualWidth*.85 ||
+                ActivityStatus.ActualWidth<220 || Grid.GetColumn(ActivityStatus)!=1 || StudioHero.TranslatePoint(new Point(),StudioRoot)!=before)
                 throw new InvalidOperationException("Session center moved the underlying page or has no actual events.");
+            var activityBounds=Rect(ActivityPanel);var activityStatusBounds=Rect(ActivityStatus);
             Capture("reference-layout-activity");CloseActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             StudioSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));StudioSearchBox.Text="";UpdateLayout();
             if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count!=13)throw new InvalidOperationException("Search must expose all actual routes.");
@@ -414,7 +457,7 @@ public partial class MainWindow
                 WidgetStripItems.Children.Count!=10 || WidgetStripItems.Columns!=2 || WidgetCanvasFrame.ActualWidth<=260 || StudioWidgetInspector.ActualWidth<=180)
                 throw new InvalidOperationException("Three separate bands, ten actual editor types and inspector required.");
             var elementProof=new{galleryAllRoutesAwaitDecoded=true,widgetTypes=WidgetStripItems.Children.Count,widgetPalette=Rect(WidgetLibrary),
-                widgetCanvas=Rect(WidgetCanvasFrame),widgetInspector=Rect(StudioWidgetInspector),appearance=appearanceBounds,activityMovedUnderlying=false};
+                widgetCanvas=Rect(WidgetCanvasFrame),widgetInspector=Rect(StudioWidgetInspector),appearance=appearanceBounds,minModeTileWidth,activity=activityBounds,activityStatus=activityStatusBounds,testedDraftKinds,clockTileWidth,clockTileHeight,activityMovedUnderlying=false};
             File.WriteAllText(Path.Combine(proof,"element-audit.json"),JsonSerializer.Serialize(elementProof));
         }
         finally

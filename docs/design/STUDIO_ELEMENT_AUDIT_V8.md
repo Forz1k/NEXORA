@@ -24,3 +24,7 @@ The targets are the owner's ten Studio concepts, especially purple Dashboard, wa
 Reference captures are native WPF RenderTargetBitmap of the application's real visual tree. Reference-size 1672×941 views use the same tree arranged in a Viewbox, not a physical display. Firmware, games, Explorer manipulation, physical desktop and installer are outside scope.
 
 In the compact two-pane wallpaper workspace (900–1199 DIP), the default density now shows two larger covers. The wide reference uses three; the explicit density slider still overrides both. Both layouts must decode all eight real collection entries and keep the preview action visible.
+
+Detailed visual pass: the ten layout draft types render a title, value (or explicit unavailable state) and source inside a draggable native card. Wall-clock/date/uptime are snapshots at render time; CPU/RAM/GPU/VRAM/volume reuse available dashboard readings no older than 30 seconds. Per-process traffic is not guessed; no new polling is introduced. QA checks ten real selections, clock and resource summary simultaneously, and that no desktop/apply operation occurred. Width and percentage coordinates account for the full card.
+
+The four appearance modes fill the available row with real selectable native radio samples; a local-time snapshot labels the scene preview. The wide session center is a full workspace overlay with real per-session records and a separate dashboard-state column; compact mode remains a closeable flyout. Both use the same event source and retain keyboard access.

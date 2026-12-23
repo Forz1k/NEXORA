@@ -180,6 +180,8 @@ public partial class MainWindow
     {
         bool valid = value is >=0 and <=100;
         text.Text = valid ? description ?? $"{value:F0} %" : "—";
+        // Do not turn a route change into a reading or erase its recent snapshot.
+        if(DashboardVisible) KeepDraftReading(bar==BarCpu?"cpu":bar==BarGpu?"gpu":bar==BarRam?"ram":"disk",valid?text.Text:null);
         bar.Visibility = valid ? Visibility.Visible : Visibility.Hidden;
         bar.Value = valid ? value!.Value : 0;
         var line = bar == BarCpu ? TrendCpu : bar == BarGpu ? TrendGpu : bar == BarRam ? TrendRam : TrendDisk;
@@ -242,10 +244,15 @@ public partial class MainWindow
         try
         {
             var gpu=await ProcessLoad.SharedGpu.Read();
-            if (DashboardVisible && epoch==dashGeneration) SetGauge(DashGpu,BarGpu,gpu.Value.Usage);
+            if (DashboardVisible && epoch==dashGeneration)
+            {
+                SetGauge(DashGpu,BarGpu,gpu.Value.Usage);
+                KeepDraftReading("vram",gpu.Value.UsedBytes is ulong bytes && gpu.Value.CapacityBytes is ulong cap && cap>0 && bytes<=cap
+                    ? $"{bytes/1073741824d:F1} GiB" : null);
+            }
         }
         catch(Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
-        { if (DashboardVisible && epoch==dashGeneration) SetGauge(DashGpu,BarGpu,null); }
+        { if (DashboardVisible && epoch==dashGeneration) { SetGauge(DashGpu,BarGpu,null); KeepDraftReading("vram",null); } }
         finally { dashReadPending=false; }
     }
 

@@ -99,8 +99,8 @@ public partial class MainWindow
             File.Exists(DesktopWidgetFile) || desktopWidgets!=null)
             throw new InvalidOperationException("Widget preview did not remain isolated.");
         var tile = WidgetMap.Children.OfType<Border>().Single();
-        if (tile.Child is not TextBlock label || label.Text != "CPU + RAM" ||
-            label.Foreground is not SolidColorBrush ink || tile.Background is not SolidColorBrush panel ||
+        if (tile.Child is not DraftWidgetView view || view.Title.Text != "CPU + RAM" || !view.Value.Text.Contains("RAM",StringComparison.Ordinal) ||
+            view.Title.Foreground is not SolidColorBrush ink || tile.Background is not SolidColorBrush panel ||
             StudioContrast(ink.Color, panel.Color) < 4.5)
             throw new InvalidOperationException("Widget preview text is not legible on its tile.");
         CaptureWindow(Path.Combine(directory,"studio-v9-widget-editor.png"));
@@ -111,7 +111,7 @@ public partial class MainWindow
         network.Enabled.IsChecked=true;
         UpdateLayout();
         var networkTile = WidgetMap.Children.OfType<Border>().Single();
-        if (networkTile.Child is not TextBlock caption || caption.Text != TranslateStudio("Сеть") ||
+        if (networkTile.Child is not DraftWidgetView networkView || networkView.Title.Text != TranslateStudio("Сеть") || networkView.Value.Text != "—" ||
             DesktopWidgetApply.IsEnabled || DesktopWidgetHide.IsEnabled || desktopWidgets!=null)
             throw new InvalidOperationException("V10 Network card could not preview on an isolated desktop map.");
         CaptureWindow(Path.Combine(directory,"studio-v10-network-widget.png"));
@@ -293,7 +293,7 @@ public partial class MainWindow
             foreach (var r in mapRows.Where(r => r != active && r.Enabled.IsChecked == true && Equals(r.Monitor.SelectedItem,screen)).Append(active))
             {
                 double factor = WidgetScale(r.Key)/100d;
-                double w = Math.Min(WidgetMap.ActualWidth, 100*factor), h = 25*factor;
+                double w=Math.Min(WidgetMap.ActualWidth, Math.Clamp(WidgetMap.ActualWidth*.35,149,223)*factor), h=Math.Min(WidgetMap.ActualHeight,82*factor);
                 string fullName = TranslateStudio(r.ToString());
                 string shortName = (r.Slot == 0 ? r.Kind : string.Empty) switch
                 {
@@ -303,13 +303,9 @@ public partial class MainWindow
                     "network" => TranslateStudio("Сеть"),
                     _ => fullName
                 };
-                var text = new TextBlock { Text = shortName, TextTrimming = TextTrimming.CharacterEllipsis,
-                    Margin = new Thickness(4,1,2,1), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-                if (WidgetPanelStyle(r.Key) == 0) text.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
-                else text.Foreground = DesktopWidgetPalette.Ink;
-                if (WidgetFontStyle(r.Key) != 0) text.FontSize = WidgetFontStyle(r.Key) == 1 ? 10 : 14;
-                var tile = new Border { Child=text, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
-                    CornerRadius=new CornerRadius(4), ToolTip=fullName };
+                var draft=BuildWidgetDraft(r,shortName,factor);
+                var tile = new Border { Child=draft, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
+                    CornerRadius=new CornerRadius(10), ToolTip=fullName };
                 if (WidgetPanelStyle(r.Key) == 0) tile.SetResourceReference(Border.BackgroundProperty,"Panel");
                 else tile.Background = DesktopWidgetPalette.Panel(WidgetPanelStyle(r.Key));
                 tile.SetResourceReference(Border.BorderBrushProperty,r==active ? "Accent" : "Divider");

@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         InitializeStudioUi();
         InitializeDashboard();
+        AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
         MinHeight = 300;
