@@ -78,6 +78,38 @@ jobs:
           NEXORA_V18_APP_LOCAL_ARTIFACT: ${{ github.event.repository.private && github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository && 'hosted' || '' }}
         run: ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
 
+      - name: Verify native product binaries without publishing them
+        # The protected installer already builds its own fresh payload. This gate covers
+        # the integrated Studio PR only. It never uploads DLLs, executables or installers.
+        if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'qa/liquid-aurora-v1' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          $ErrorActionPreference='Stop'
+          $v='1.100.1'
+          $triple='x86_64-pc-windows-msvc'
+          $scratch=Join-Path $env:RUNNER_TEMP ('nexora-native-product-check-'+[guid]::NewGuid().ToString('N'))
+          if (Test-Path -LiteralPath $scratch) { throw 'Fresh directory required.' }
+          [void](New-Item $scratch -ItemType Directory)
+          function Checked([string]$Tool, [string[]]$Argv) {
+            & $Tool @Argv
+            if ($LASTEXITCODE -ne 0) { throw "$Tool failed: $LASTEXITCODE" }
+          }
+          if ($env:RUSTFLAGS -or $env:CARGO_ENCODED_RUSTFLAGS -or $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS) { throw 'Unexpected compiler flags.' }
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-C target-feature=+crt-static'
+          $info=(& rustc "+$v" -Vv | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $info -notmatch '(?m)^release: 1\.100\.1\s*$' -or $info -notmatch '(?m)^host: x86_64-pc-windows-msvc\s*$') { throw 'Unexpected compiler.' }
+          $common=@('--manifest-path','native/Cargo.toml','--target-dir',$scratch,'--target',$triple,'--release','--offline','--locked','--no-default-features','-p','nexora-host','-p','nexora-native-ffi')
+          Checked cargo (@("+$v",'test')+$common)
+          Checked cargo (@("+$v",'build')+$common)
+          $hostExe=Join-Path $scratch "$triple/release/nexora-host.exe"
+          $ffi=Join-Path $scratch "$triple/release/nexora_native_ffi.dll"
+          Checked python @('-B','setup/verify_product_ffi.py',$ffi)
+          Checked rustup @('component','add','--toolchain',$v,'rust-src')
+          $sysroot=(& rustc "+$v" --print sysroot | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($sysroot)) { throw 'Invalid compiler sysroot.' }
+          Checked python @('-B','setup/stage_rust_notices.py',$sysroot,(Join-Path $scratch 'notices'))
+          Get-FileHash -LiteralPath $hostExe,$ffi -Algorithm SHA256 | ForEach-Object { '{0}  {1}' -f $_.Hash,(Split-Path -Leaf $_.Path) }
+          # No packaging or publication. All owned test outputs expire with the hosted VM.
+
       - name: Build private native Runtime installer and check installed migration
         if: github.repository == 'Forz1k/NEXORA' && github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/feature/v22-installer-validation') || (github.event_name == 'pull_request' && github.event.pull_request.number == 41 && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository))
         run: |

@@ -30,6 +30,13 @@ fresh $target
 $versionPin='1.100.1'
 $triple='x86_64-pc-windows-msvc'
 $manifestPath=Join-Path $root 'native/Cargo.toml'
+# rust-src supplies the compiler-builtins and libm license texts; never ship its full source.
+# rustup validates the component against the official toolchain distribution manifest;
+# the stager additionally pins every byte of the notices and does not access the network.
+checked rustup @('component','add','--toolchain',$versionPin,'rust-src')
+$rustSysroot=(& rustc "+$versionPin" --print sysroot | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($rustSysroot)){throw 'Invalid production compiler sysroot.'}
+$legalStager=Join-Path $PSScriptRoot 'stage_rust_notices.py'
 $priorFlags=$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS
 try {
  if ($env:RUSTFLAGS -or $env:CARGO_ENCODED_RUSTFLAGS){throw 'Unexpected overriding Rust compiler flags.'}
@@ -60,10 +67,12 @@ $gen=Join-Path $PSScriptRoot 'native-pilot-bench/v18_app_local_manifest.py'
 $manifest=Join-Path $out 'nexora-app-local.sha256'
 checked dotnet ($publish + @('-o',$first))
 Copy-Item -LiteralPath $notices -Destination (Join-Path $first 'notices') -Recurse
+checked python @('-B',$legalStager,$rustSysroot,(Join-Path $first 'notices/rust-1.100.1'))
 checked python @('-B',$gen,'write',$first,$manifest)
 $pin=digest $manifest
 checked dotnet ($publish + @('-o',$final,"-p:NexoraPortableRuntimeManifest=$manifest","-p:NexoraPortableRuntimeSha256=$pin"))
 Copy-Item -LiteralPath $notices -Destination (Join-Path $final 'notices') -Recurse
+checked python @('-B',$legalStager,$rustSysroot,(Join-Path $final 'notices/rust-1.100.1'))
 checked python @('-B',$gen,'verify',$final,$manifest)
 $finalHost=Join-Path $final 'native-runtime/nexora-host.exe'
 $finalFfi=Join-Path $final 'native-pilot/nexora_native_ffi.dll'
