@@ -38,8 +38,10 @@ public partial class MainWindow
         Linear("ShellSide",Mix(bg,panel,.36),Mix(bg,panel,.09),89,SystemColors.WindowBrush);
         Linear("ShellGlass",Mix(panel,upper,light ? .24 : .43),Mix(panel,bg,.22),68,SystemColors.WindowBrush);
         Linear("ShellSoft",Mix(upper,accent,light ? .03 : .09),Mix(panel,upper,.22),41,SystemColors.ControlBrush);
-        Linear("ShellEdge",Mix(Tone("Divider"),upper,.12),Mix(panel,Tone("Divider"),.39),72,SystemColors.WindowTextBrush);
-        Linear("ShellNavSelected",Mix(panel,accent,light ? .19 : .38),Mix(panel,accent,light ? .07 : .12),16,SystemColors.HighlightBrush);
+        bool auroraDark=!hc && !light && !oled && s.Id=="aurora";
+        var edgeStart=auroraDark?Mix(Tone("Divider"),accent,.11):Mix(Tone("Divider"),upper,.12);
+        Linear("ShellEdge",edgeStart,Mix(panel,Tone("Divider"),auroraDark?.49:.39),72,SystemColors.WindowTextBrush);
+        Linear("ShellNavSelected",Mix(panel,accent,light ? .19 : auroraDark ? .47 : .38),Mix(panel,accent,light ? .07 : auroraDark ? .17 : .12),16,SystemColors.HighlightBrush);
         Linear("ShellSelectedEdge",Mix(accent,panel,.26),Mix(panel,accent,.19),17,SystemColors.HighlightBrush);
         Color blue=light ? C("#25618C") : C("#8FB7F1");
         Color mint=light ? C("#0C665A") : C("#8CDEC8");
@@ -123,7 +125,9 @@ public partial class MainWindow
         WallpaperShortcut.MinHeight=StudioEffectsShortcut.MinHeight=expanded?46:37;
         WallpaperShortcut.FontSize=StudioEffectsShortcut.FontSize=expanded?15:13;
         HeroCtas.Margin=new Thickness(0,expanded?20:11,0,0);
-        RailThemePreview.MinHeight=spacious?105:65;
+        RailThemePreview.MinHeight=spacious?174:expanded?118:78;
+        foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?27:23;
+        foreach(var tab in new[]{AllMedia,StarMedia,PlaylistTab,AddMedia}) tab.FontSize=expanded?15:13;
         ShellStatusLabel.Text=TranslateStudio("Локальная Studio"); // Not a claim that the optional Rust host is running.
         WidgetStrip.Visibility=StudioClientWidth>=960?Visibility.Visible:Visibility.Collapsed;
         WidgetMap.Height=StudioClientWidth>=1190?322:230;

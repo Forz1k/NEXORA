@@ -58,6 +58,9 @@ public partial class MainWindow
         narrowGallery = narrow;
         bool hide = narrow ? !narrowInspectorOpen : wideInspectorHidden;
         bool wasVisible = Inspector.Visibility == Visibility.Visible;
+        // The small hosted client and normal small windows retain a usable above-fold primary action.
+        // Keep the 179 DIP reference-size preview; never compress the actual image or hide the action.
+        GalleryPreviewFrame.Height=StudioClientHeight<785 || width<930 ? 102 : 179;
         GalleryLeft.Visibility = narrow && !hide ? Visibility.Collapsed : Visibility.Visible;
         var col = GalleryBody.ColumnDefinitions[2];
         col.MinWidth = hide || narrow ? 0 : 225;

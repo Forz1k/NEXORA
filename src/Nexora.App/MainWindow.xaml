@@ -202,32 +202,32 @@
     <Border Background="{DynamicResource SceneNavFill}" CornerRadius="10" VerticalAlignment="Center" Padding="7" Margin="0,0,8,0">
      <Viewbox Width="25" Height="25"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconGamingNav}" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </Border>
-    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Игровой режим" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-      <TextBlock Text="Профили для игр" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Игровой режим" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+      <TextBlock Text="Профили для игр" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
    </Grid></Button>
                       <Button Click="OpenSceneRoute" Tag="system-care" Style="{StaticResource ShellActionTile}" Margin="3" Padding="11,10" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Очистка системы">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border Background="{DynamicResource SceneNavFill}" CornerRadius="10" VerticalAlignment="Center" Padding="7" Margin="0,0,8,0">
      <Viewbox Width="25" Height="25"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconSystemCareNav}" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </Border>
-    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Очистка системы" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-      <TextBlock Text="Просмотр и проверка" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Очистка системы" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+      <TextBlock Text="Просмотр и проверка" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
    </Grid></Button>
                       <Button Click="OpenSceneRoute" Tag="modes" Style="{StaticResource ShellActionTile}" Margin="3" Padding="11,10" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Профили">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border Background="{DynamicResource SceneNavFill}" CornerRadius="10" VerticalAlignment="Center" Padding="7" Margin="0,0,8,0">
      <Viewbox Width="25" Height="25"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconModesNav}" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </Border>
-    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Профили" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-      <TextBlock Text="Сценарии оформления" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Профили" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+      <TextBlock Text="Сценарии оформления" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
    </Grid></Button>
                       <Button Click="OpenSceneRoute" Tag="widgets" Style="{StaticResource ShellActionTile}" Margin="3" Padding="11,10" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Виджеты">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Border Background="{DynamicResource SceneNavFill}" CornerRadius="10" VerticalAlignment="Center" Padding="7" Margin="0,0,8,0">
      <Viewbox Width="25" Height="25"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconWidgetsNav}" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
     </Border>
-    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Виджеты" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
-      <TextBlock Text="Редактор рабочего стола" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Виджеты" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+      <TextBlock Text="Редактор рабочего стола" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/></StackPanel>
    </Grid></Button>
                       </UniformGrid>
                       <TextBlock x:Name="DashCoversHeading" Text="Коллекция оформления" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="3,18,0,6"/>
@@ -286,14 +286,19 @@
                            <Border BorderBrush="{DynamicResource ShellEdge}" BorderThickness="0,0,0,1" Padding="0,8">
                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                              <Border Width="28" Height="28" Margin="0,0,9,0" Background="{DynamicResource ShellSoft}" CornerRadius="8" VerticalAlignment="Top"><Path Data="{StaticResource IconEffectsNav}" Style="{StaticResource RailGlyph}" Width="15" Height="15" Margin="0"/></Border>
-                             <StackPanel Grid.Column="1"><TextBlock Text="{Binding Action}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock Text="{Binding Subject}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/></StackPanel>
-                             <TextBlock Grid.Column="2" Text="{Binding Time}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="6,0,0,0"/>
+                             <StackPanel Grid.Column="1"><TextBlock Text="{Binding Action}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/><TextBlock Text="{Binding Subject}" Foreground="{DynamicResource Muted}" FontSize="13" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/></StackPanel>
+                             <TextBlock Grid.Column="2" Text="{Binding Time}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="6,0,0,0"/>
                             </Grid>
                            </Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                         </StackPanel>
                         <Button Grid.Row="3" Click="OpenLooks" VerticalAlignment="Bottom" ToolTip="Настроить оформление" Background="{DynamicResource ShellSoft}" Padding="0" BorderBrush="{DynamicResource ShellSelectedEdge}" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
                           <Grid x:Name="RailThemePreview" MinHeight="90"><Border CornerRadius="9" Background="{DynamicResource SceneHeroCover}"/><Border CornerRadius="9" Background="{DynamicResource SceneVeil}"/>
-                            <StackPanel VerticalAlignment="Bottom" Margin="12,13"><TextBlock Text="ПЕРСОНАЛИЗАЦИЯ" Foreground="{DynamicResource SceneTitle}" FontWeight="SemiBold" FontSize="10"/><TextBlock Text="Настроить оформление  ›" Foreground="{DynamicResource SceneTitle}" FontWeight="SemiBold" FontSize="14"/></StackPanel>
+                            <StackPanel VerticalAlignment="Bottom" Margin="13,14">
+                              <TextBlock Text="ПЕРСОНАЛИЗАЦИЯ" Foreground="{DynamicResource SceneTitle}" FontWeight="SemiBold" FontSize="12"/>
+                              <TextBlock Text="{Binding Text,ElementName=SceneLabel}" Foreground="{DynamicResource SceneTitle}" FontWeight="SemiBold" FontSize="21" Margin="0,3,0,9"/>
+                              <Border Background="{DynamicResource SceneAction}" BorderBrush="{DynamicResource ShellSelectedEdge}" BorderThickness="1" CornerRadius="7" HorizontalAlignment="Left" Padding="10,5">
+                                <TextBlock Text="Настроить оформление  ›" Foreground="{DynamicResource SceneActionText}" FontWeight="SemiBold" FontSize="14"/>
+                              </Border></StackPanel>
                           </Grid>
                         </Button>
                       </Grid></Border>
@@ -620,10 +625,13 @@
                             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <WrapPanel Margin="0,0,0,10">
-                            <Button Content="Библиотека" x:Name="AllMedia" Background="{DynamicResource ShellNavSelected}" BorderBrush="{DynamicResource ShellSelectedEdge}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
-                            <Button Content="★  Избранное" x:Name="StarMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
-                            <Button Content="Плейлисты" x:Name="PlaylistTab" Click="OpenPlaylistPanel" Padding="12,5" Margin="0,0,5,4"/>
-                            <Button Content="Импорт" x:Name="AddMedia" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <WrapPanel.Resources><DataTemplate x:Key="GalleryNavLabel">
+                              <StackPanel Orientation="Horizontal"><Path Data="{Binding Tag,RelativeSource={RelativeSource AncestorType=Button}}" Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeEndLineCap="Round" StrokeStartLineCap="Round" Margin="0,0,7,0" VerticalAlignment="Center"/><TextBlock Text="{Binding}" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" FontWeight="SemiBold"/></StackPanel>
+                            </DataTemplate></WrapPanel.Resources>
+                            <Button Content="Библиотека" x:Name="AllMedia" Tag="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" ContentTemplate="{StaticResource GalleryNavLabel}" Background="{DynamicResource ShellNavSelected}" BorderBrush="{DynamicResource ShellSelectedEdge}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="Избранное" x:Name="StarMedia" Tag="M12 21l-8-8C-1 7 5 1 10 5l2 2 2-2c5-4 11 2 6 8z" ContentTemplate="{StaticResource GalleryNavLabel}" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="Плейлисты" x:Name="PlaylistTab" Tag="M3 5h15 M3 10h12 M3 15h8 M16 12l6 4-6 4z" ContentTemplate="{StaticResource GalleryNavLabel}" Click="OpenPlaylistPanel" Padding="12,5" Margin="0,0,5,4"/>
+                            <Button Content="Импорт" x:Name="AddMedia" Tag="M12 16V3 M7 8l5-5 5 5 M3 15v6h18v-6" ContentTemplate="{StaticResource GalleryNavLabel}" Click="GalleryTab" Padding="12,5" Margin="0,0,5,4"/>
                             <Button x:Name="InspectorToggle" Content="Параметры" Click="ToggleInspector" KeyDown="InspectorEscape" Padding="12,5" Margin="0,0,5,4"/>
                             <Button x:Name="AddArtCollection" Content="Добавить коллекцию" Click="AddSceneCollection" Padding="12,5" Margin="0,0,6,4" ToolTip="Добавить 8 встроенных изображений в библиотеку, не меняя обои Windows."/>
                             <Button Content="＋  Добавить обои" x:Name="GalleryAdd" Style="{StaticResource Primary}" Padding="14,5" Click="AddGalleryFiles" Margin="0,0,0,4"/>
@@ -638,12 +646,12 @@
                                             <TextBox x:Name="MediaQuery" Width="177" Padding="10,6" MaxLength="100" AutomationProperties.Name="Поиск обоев" TextChanged="MediaFilter"/>
                                             <TextBlock x:Name="MediaHint" IsHitTestVisible="False" Margin="11,0" VerticalAlignment="Center" Text="Поиск обоев" Foreground="{DynamicResource Muted}"/>
                                         </Grid>
-                                        <ComboBox x:Name="MediaType" Width="102" SelectedIndex="0" Margin="0,0,7,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Тип файла">
+                                        <ComboBox x:Name="MediaType" FontSize="14" Width="110" SelectedIndex="0" Margin="0,0,7,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Тип файла">
                                             <ComboBoxItem Content="Все типы"/><ComboBoxItem Content="PNG"/><ComboBoxItem Content="GIF"/><ComboBoxItem Content="MP4"/>
                                         </ComboBox>
-                                        <ComboBox x:Name="GalleryCollection" MinWidth="118" MaxWidth="190" Margin="0,0,7,5"
+                                        <ComboBox x:Name="GalleryCollection" FontSize="14" MinWidth="120" MaxWidth="190" Margin="0,0,7,5"
                                                   SelectionChanged="CollectionFilterChanged" AutomationProperties.Name="Коллекция обоев" ToolTip="Фильтр по коллекции"/>
-                                        <ComboBox x:Name="MediaSort" Width="136" SelectedIndex="0" Margin="0,0,0,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Сортировка">
+                                        <ComboBox x:Name="MediaSort" FontSize="14" Width="145" SelectedIndex="0" Margin="0,0,0,5" SelectionChanged="MediaFilter" AutomationProperties.Name="Сортировка">
                                             <ComboBoxItem Content="По названию"/><ComboBoxItem Content="По размеру"/><ComboBoxItem Content="По типу"/>
                                         </ComboBox>
                                         <Button x:Name="OpenCollectionRename" Content="Переименовать коллекцию" IsEnabled="False"
@@ -720,7 +728,7 @@
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel>
                                         <TextBlock Text="ПРЕДПРОСМОТР" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,11"/>
-                                        <Grid Height="179" SizeChanged="RoundTile" Background="{DynamicResource Elevated}" ClipToBounds="True">
+                                        <Grid x:Name="GalleryPreviewFrame" Height="179" SizeChanged="RoundTile" Background="{DynamicResource Elevated}" ClipToBounds="True">
                                             <Image x:Name="MediaStill" Stretch="UniformToFill"/>
                                             <Image x:Name="GifSurface" Stretch="UniformToFill"/>
                                             <ContentControl x:Name="VideoSurface" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

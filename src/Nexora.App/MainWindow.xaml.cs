@@ -272,7 +272,7 @@ public partial class MainWindow : Window
         if (routeId == "system-care") { ReadCapacity(); SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.FontSize = ActualWidth >= 900 ? 32 : 27;
+        PageTitle.FontSize = StudioClientWidth >= 1120 ? 35 : StudioClientWidth >= 900 ? 32 : 27;
         PageKicker.Visibility = PageTitle.Visibility = routeId=="overview" ? Visibility.Collapsed : Visibility.Visible;
         PageSubtitle.Visibility = routeId is "wallpaper" or "overview" ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Text = active.Title;
