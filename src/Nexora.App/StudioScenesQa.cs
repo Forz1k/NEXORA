@@ -165,7 +165,8 @@ public partial class MainWindow
                 ctaTop=ApplyMedia.TranslatePoint(new Point(),Inspector).Y;
                 if(decoded.Count==8 && readable>=4 && MediaStill.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >0 } &&
                    ApplyMedia.IsVisible && ctaTop>=0 && ctaTop+ApplyMedia.ActualHeight<=Inspector.ActualHeight &&
-                   (!referenceSize || (columns==3 && tileWidth>=205 && Inspector.ActualHeight>=560)))
+                   (!referenceSize || (columns==3 && tileWidth>=205 && Inspector.ActualHeight>=560)) &&
+                   (referenceSize || StudioClientWidth is <900 or >=1200 || narrowGallery || (columns==2 && tileWidth>=185)))
                 {
                     File.WriteAllText(Path.Combine(proof,referenceSize ? "gallery-reference-ready.json" : "gallery-window-ready.json"),
                          JsonSerializer.Serialize(new{readable=decoded.Count,visibleDecoded=readable,columns,tileWidth,inspectorHeight=Inspector.ActualHeight,ctaTop,

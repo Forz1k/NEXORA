@@ -195,10 +195,13 @@ public partial class MainWindow
         double space = Math.Max(115, GalleryLeft.ActualWidth - 21);
         // The middle of the existing density slider denotes the default layout. A larger
         // physical viewport shows larger covers, not seven postage stamps. Manual zoom remains relative.
-        double defaultWidth = StudioClientWidth >= 1200 ? Math.Clamp(space / 3.0, 212, 355) : 165;
+        bool compactBeside = StudioClientWidth is >= 900 and < 1200 && !narrowGallery &&
+            Inspector.Visibility == Visibility.Visible;
+        double defaultWidth = StudioClientWidth >= 1200 ? Math.Clamp(space / 3.0, 212, 355) :
+            compactBeside ? Math.Clamp(space / 2.0, 185, 285) : 165;
         double targetWidth = defaultWidth * ThumbSize.Value / 165.0;
         double width = Math.Floor(space / Math.Clamp(Math.Round(space / targetWidth), 1, 7));
-        var height = Math.Max(66, (width - 17) * (StudioClientWidth>=1200?.52:.6));
+        var height = Math.Max(66, (width - 17) * (StudioClientWidth >= 1200 || compactBeside ? .52 : .6));
         var dimensions = new GalleryTileSize(width, height, height + 72);
         if (!Equals(MediaGrid.Tag, dimensions)) MediaGrid.Tag = dimensions;
         QueueWallpaperStudioThumbnails();

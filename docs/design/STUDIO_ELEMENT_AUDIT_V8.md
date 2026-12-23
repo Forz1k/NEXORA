@@ -22,3 +22,5 @@ The targets are the owner's ten Studio concepts, especially purple Dashboard, wa
 | Control library | Named preference switches are actual CheckBoxes; SELECT/inputs retain keyboard/focus; custom TextBox includes PART_ContentHost, range slider includes PART_Track/thumb and keyboard/page commands. | High Contrast retains native templates for general input/slider/switch. No new always-on animations, tracking, dependencies, privileges or routes. |
 
 Reference captures are native WPF RenderTargetBitmap of the application's real visual tree. Reference-size 1672×941 views use the same tree arranged in a Viewbox, not a physical display. Firmware, games, Explorer manipulation, physical desktop and installer are outside scope.
+
+In the compact two-pane wallpaper workspace (900–1199 DIP), the default density now shows two larger covers. The wide reference uses three; the explicit density slider still overrides both. Both layouts must decode all eight real collection entries and keep the preview action visible.
