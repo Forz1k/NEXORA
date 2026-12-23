@@ -269,7 +269,7 @@
                             </Grid>
                            </Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                         </StackPanel>
-                        <Button Grid.Row="3" Click="OpenLooks" VerticalAlignment="Bottom" ToolTip="Настроить оформление" Background="{DynamicResource ShellSoft}" Padding="0" BorderBrush="{DynamicResource ShellSelectedEdge}" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
+                        <Button x:Name="RailFeatureButton" Grid.Row="3" Click="OpenLooks" VerticalAlignment="Bottom" ToolTip="Настроить оформление" Background="{DynamicResource ShellSoft}" Padding="0" BorderBrush="{DynamicResource ShellSelectedEdge}" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
                           <Grid x:Name="RailThemePreview" MinHeight="90"><Border CornerRadius="10" Background="{DynamicResource PersonalizationCard}"/><Border CornerRadius="10" Background="{DynamicResource ShellWaves}"/>
                             <Border Background="{DynamicResource SceneSignature}" Height="54" VerticalAlignment="Top" IsHitTestVisible="False" Opacity=".72"/><StackPanel VerticalAlignment="Bottom" Margin="13,14">
                               <TextBlock Text="ПЕРСОНАЛИЗАЦИЯ" Foreground="{DynamicResource SceneTitle}" FontWeight="SemiBold" FontSize="12"/>
@@ -1884,7 +1884,7 @@
                                 </ListBox.ItemContainerStyle>
                                 <ListBoxItem AutomationProperties.Name="Игра">
                                     <StackPanel>
-                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleCpuSurface}" Margin="0,0,0,6">
+                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleCpuModuleSurface}" Margin="0,0,0,6">
                                             <Grid>
                                                 <Border Background="{DynamicResource SceneSignature}" Width="118" HorizontalAlignment="Right" Opacity=".50"/>
                                                 <Viewbox Width="46" Height="36" HorizontalAlignment="Center" Margin="0">
@@ -1899,7 +1899,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Работа">
                                     <StackPanel>
-                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleRamSurface}" Margin="0,0,0,6">
+                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleRamModuleSurface}" Margin="0,0,0,6">
                                             <Grid>
                                                 <Border Background="{DynamicResource SceneSignature}" Width="118" HorizontalAlignment="Right" Opacity=".50"/>
                                                 <Viewbox Width="46" Height="36" HorizontalAlignment="Center" Margin="0">
@@ -1914,7 +1914,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Стрим">
                                     <StackPanel>
-                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleGpuSurface}" Margin="0,0,0,6">
+                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleGpuModuleSurface}" Margin="0,0,0,6">
                                             <Grid>
                                                 <Border Background="{DynamicResource SceneSignature}" Width="118" HorizontalAlignment="Right" Opacity=".50"/>
                                                 <Viewbox Width="46" Height="36" HorizontalAlignment="Center" Margin="0">
@@ -1929,7 +1929,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Ночь">
                                     <StackPanel>
-                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleDiskSurface}" Margin="0,0,0,6">
+                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleDiskModuleSurface}" Margin="0,0,0,6">
                                             <Grid>
                                                 <Border Background="{DynamicResource SceneSignature}" Width="118" HorizontalAlignment="Right" Opacity=".50"/>
                                                 <Viewbox Width="46" Height="36" HorizontalAlignment="Center" Margin="0">
@@ -1944,7 +1944,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Музыка">
                                     <StackPanel>
-                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleWarmSurface}" Margin="0,0,0,6">
+                                        <Border Height="67" CornerRadius="8" Background="{DynamicResource RoleWarmModuleSurface}" Margin="0,0,0,6">
                                             <Grid>
                                                 <Border Background="{DynamicResource SceneSignature}" Width="118" HorizontalAlignment="Right" Opacity=".50"/>
                                                 <Viewbox Width="46" Height="36" HorizontalAlignment="Center" Margin="0">
@@ -2329,7 +2329,7 @@
                     <TextBlock Text="Нагрузка системы" FontSize="27" FontWeight="SemiBold" Margin="0,3,0,1"/>
                     <TextBlock Text="Нагрузка NEXORA отдельно от показателей Windows." Foreground="{DynamicResource Muted}" Margin="0,2,0,14"/>
                     <UniformGrid x:Name="MonitoringCards" Columns="2" Margin="-4,0,-4,4">
-                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleCpuSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="CPU">
+                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleCpuModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="CPU">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleCpuBadge}"><Path Data="M4 4h16v16H4z M8 8h8v8H8z M8 1v3 M12 1v3 M16 1v3 M1 8h3 M1 12h3 M1 16h3" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleCpuInk}" Stretch="Uniform"/></Border><TextBlock Text="CPU" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleCpuInk}" VerticalAlignment="Center"/></DockPanel>
                                 <TextBlock x:Name="MonitorCpuValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -2343,7 +2343,7 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleGpuSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="GPU">
+                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleGpuModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="GPU">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleGpuBadge}"><Path Data="M2 5h20v12H2z M8 17v3 M13 17v3 M17 8a3 3 0 1 1-6 0a3 3 0 1 1 6 0" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleGpuInk}" Stretch="Uniform"/></Border><TextBlock Text="GPU" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleGpuInk}" VerticalAlignment="Center"/></DockPanel>
                                 <TextBlock x:Name="MonitorGpuValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -2357,7 +2357,7 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleRamSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="RAM">
+                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleRamModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="RAM">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleRamBadge}"><Path Data="M2 6h20v11H2z M6 9v5 M10 9v5 M14 9v5 M18 9v5 M6 17v3 M11 17v3 M16 17v3" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleRamInk}" Stretch="Uniform"/></Border><TextBlock Text="RAM" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleRamInk}" VerticalAlignment="Center"/></DockPanel>
                                 <TextBlock x:Name="MonitorRamValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -2371,7 +2371,7 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleDiskSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="Диск">
+                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleDiskModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="Диск">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleDiskBadge}"><Path Data="M5 4h14l3 11v4H2v-4z M2 15h20 M16 17h1 M19 17h1" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleDiskInk}" Stretch="Uniform"/></Border><TextBlock Text="Диск" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleDiskInk}" VerticalAlignment="Center"/></DockPanel>
                                 <TextBlock x:Name="MonitorDiskValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>

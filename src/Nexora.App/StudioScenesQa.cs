@@ -340,13 +340,20 @@ public partial class MainWindow
                 client=Rect(StudioRoot),sidebar=Rect(Sidebar),hero=Rect(StudioHero),rail=Rect(SceneRail),
                 metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes),
                 primary=Rect(WallpaperShortcut),secondary=Rect(StudioEffectsShortcut),nav=Rect(HomeNav),search=Rect(StudioSearchButton),
-                header=Rect(SceneHeader),firstMetric=Rect((FrameworkElement)DashMetrics.Children[0]),firstAction=Rect((FrameworkElement)DashActions.Children[0])
+                header=Rect(SceneHeader),firstMetric=Rect((FrameworkElement)DashMetrics.Children[0]),firstAction=Rect((FrameworkElement)DashActions.Children[0]),firstCover=Rect((FrameworkElement)DashScenes.Children[0]),feature=Rect(RailFeatureButton)
 
             },new JsonSerializerOptions{WriteIndented=true}));
             if(Math.Abs(WallpaperShortcut.ActualWidth-274)>1 || Math.Abs(StudioEffectsShortcut.ActualWidth-200)>1 ||
                 Math.Abs(WallpaperShortcut.ActualHeight-48)>1 || Math.Abs(StudioSearchButton.ActualWidth-592)>1 ||
                 Math.Abs(HomeNav.ActualHeight-51)>1)
                 throw new InvalidOperationException("Wide reference control dimensions changed.");
+            static bool Matches(double actual,double target,double tolerance)=>Math.Abs(actual-target)<=tolerance;
+            double T(FrameworkElement el)=>el.TranslatePoint(new Point(),StudioRoot).Y;
+            if(!Matches(T(WallpaperShortcut),327,3) || !Matches(T((FrameworkElement)DashMetrics.Children[0]),428,3) ||
+                !Matches(T((FrameworkElement)DashActions.Children[0]),606,3) || !Matches(T((FrameworkElement)DashScenes.Children[0]),752,3) ||
+                !Matches(T(SceneRail)+SceneRail.ActualHeight,924,3) || !Matches(T(RailFeatureButton),679,5) ||
+                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3) || NavPerformanceSection.Text!=TranslateStudio("ПРОИЗВОДИТЕЛЬНОСТЬ"))
+                throw new InvalidOperationException($"Reference rhythm: CTA {T(WallpaperShortcut):F1}, KPI {T((FrameworkElement)DashMetrics.Children[0]):F1}, actions {T((FrameworkElement)DashActions.Children[0]):F1}, covers {T((FrameworkElement)DashScenes.Children[0]):F1}, rail bottom {T(SceneRail)+SceneRail.ActualHeight:F1}, feature {T(RailFeatureButton):F1}.");
             // Sample the capture itself, not resource declarations; colour coordinates follow real control
             // layout and avoid text, focus rings and antialiased corners. The original reference RGB is read
             // from the owner's artwork during independent packaging, never embedded as an image of the UI.
@@ -373,6 +380,9 @@ public partial class MainWindow
             if(Inspector.TranslatePoint(new Point(),StudioRoot).Y>WallTitle.TranslatePoint(new Point(),StudioRoot).Y+10 ||
                 ApplyMedia.TranslatePoint(new Point(),Inspector).Y<Inspector.ActualHeight*.72)
                 throw new InvalidOperationException("Wide inspector does not begin at heading or action is not pinned.");
+            if(!Matches(T(Inspector),105,3) || !Matches(Inspector.ActualHeight,787,3) || !Matches(ApplyMedia.ActualWidth,271,1) ||
+                !Matches(T(ApplyMedia),805,4) || !Matches(T(MediaGrid),349,5))
+                throw new InvalidOperationException($"Reference gallery bounds: inspector {T(Inspector):F1}/{Inspector.ActualHeight:F1}, action {ApplyMedia.ActualWidth:F1}/{T(ApplyMedia):F1}, grid {T(MediaGrid):F1}.");
             File.WriteAllText(Path.Combine(proof,"reference-library-bounds.json"),JsonSerializer.Serialize(new{inspector=Rect(Inspector),
                 title=Rect(WallTitle),selectedTab=Rect(AllMedia),import=Rect(GalleryAdd),apply=Rect(ApplyMedia),grid=Rect(MediaGrid)}));
             WidgetsNav.IsChecked=true;UpdateLayout();

@@ -129,7 +129,7 @@ public partial class MainWindow : Window
         LayoutStudioElements();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
         MainContent.Margin = StudioClientWidth>=1460 && HomeNav.IsChecked==true
-            ? new Thickness(25,11,0,12) : StudioClientWidth>=1460 && WallpaperNav.IsChecked==true ? new Thickness(86,34,13,12) : new Thickness(gutter, StudioClientWidth>=1120?20:StudioClientWidth>=630?23:15,gutter,12);
+            ? new Thickness(25,11,0,12) : StudioClientWidth>=1460 && WallpaperNav.IsChecked==true ? new Thickness(86,36,13,12) : new Thickness(gutter, StudioClientWidth>=1120?20:StudioClientWidth>=630?23:15,gutter,12);
         UpdateStudioLayout();
     }
 

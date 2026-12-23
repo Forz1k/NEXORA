@@ -103,8 +103,8 @@ public partial class MainWindow
         foreach(Button b in DashScenes.Children)
         {
             bool chosen=Equals(b.Tag,selectedRecommendation);
-            b.SetResourceReference(BorderBrushProperty,chosen?"Accent":"ShellEdge");
-            b.BorderThickness=new Thickness(chosen?2.5:1);
+            b.SetResourceReference(BorderBrushProperty,chosen?"RecommendedSelectionEdge":"ShellEdge");
+            b.BorderThickness=new Thickness(chosen?3:1);
             if(b.Content is not Grid g || g.Children.Count!=3) continue;
             g.Children[0].Visibility=SystemParameters.HighContrast?Visibility.Collapsed:Visibility.Visible;
             g.Children[1].Visibility=chosen?Visibility.Visible:Visibility.Collapsed;
@@ -142,7 +142,13 @@ public partial class MainWindow
         DashMetrics.MinHeight=roomy ? 124 : 0;
         DashActions.MinHeight=roomy ? 80 : 0;
         DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(2,17,0,9) : new Thickness(3,18,0,6);
-        SceneRailColumn.Width = wide ? new GridLength(StudioClientWidth>=1460?1.09:1, GridUnitType.Star) : new GridLength(0);
+        bool reference=StudioClientWidth>=1460 && StudioClientHeight>=820;
+        StudioHero.Margin=new Thickness(0,0,0,reference?16:7);
+        if(reference) DashCoversHeading.Margin=new Thickness(2,29,0,9);
+        SceneRail.MinHeight=reference?Math.Max(0,StudioClientHeight-88):0;
+        // The reference rail continues below its feature tile: fill the column but do not move the feature to the bottom.
+        RailFeatureButton.Margin=reference?new Thickness(-1,8,-17,49):new Thickness(0,8,0,0);
+        SceneRailColumn.Width = wide ? new GridLength(StudioClientWidth>=1460?1.074:1, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(SceneRail,wide ? 0 : 1);
         Grid.SetColumn(SceneRail,wide ? 1 : 0);
         SceneRail.Margin = wide ? new Thickness(StudioClientWidth>=1460?16:12,StudioClientWidth>=1460?-9:0,0,0) : new Thickness(0,10,0,0);

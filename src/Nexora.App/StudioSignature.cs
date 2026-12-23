@@ -78,6 +78,7 @@ public partial class MainWindow
             Color c=C(light?pale:dark);
             Set(k+"Ink",new SolidColorBrush(c),SystemColors.WindowTextBrush);
             Slant(k+"Surface",Mix(panel,c,light?.12:oled?.10:.23),Mix(panel,c,light?.018:.059),Mix(panel,bg,.5),.60);
+            r[k+"ModuleSurface"]=r[k+"Surface"]; // Profiles and monitoring use functional channel tints; Overview remains neutral.
             Slant(k+"Badge",Mix(panel,c,light?.16:.40),Mix(panel,c,light?.08:.22),Mix(panel,c,.07));
         }
         Role("RoleCpu","#CBB0FF","#582B87");Role("RoleGpu","#66E6D1","#006557");
@@ -99,6 +100,7 @@ public partial class MainWindow
         // Do not impose reference colours on a user accent, light / OLED, or system High Contrast.
         bool target=!hc && !light && !oled && s.Id=="aurora" && StudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
         Set("ShellIdleNavInk",new SolidColorBrush(target?C("#EEEDF6"):((SolidColorBrush)ResourceBrush("Ink")).Color),SystemColors.WindowTextBrush);
+        Set("RecommendedSelectionEdge",new SolidColorBrush(target?C("#B66BF5"):accent),SystemColors.HighlightBrush);
         Set("HeroCopyInk",new SolidColorBrush(C("#C6C1D4")),SystemColors.WindowTextBrush);
         Set("HeaderSearchFill",new SolidColorBrush(target?C("#1D1D2B"):panel),SystemColors.ControlBrush);
         Set("HeaderSearchEdge",new SolidColorBrush(target?C("#494255"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);

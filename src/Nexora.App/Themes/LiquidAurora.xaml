@@ -144,7 +144,7 @@
  <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True"><Setter TargetName="SampleBase" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"/><Setter TargetName="SampleSide" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/><Setter TargetName="SampleLine" Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/><Setter TargetName="SampleOne" Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"/><Setter TargetName="SampleTwo" Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"/></DataTrigger>
  </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
         <Style x:Key="NavSection" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ShellIdleNavInk}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="10,0,0,6"/>

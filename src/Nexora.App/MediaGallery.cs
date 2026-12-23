@@ -46,7 +46,7 @@ public partial class MainWindow
     private void FitGallery()
     {
         if (GalleryWorkspace == null) return;
-        GalleryWorkspace.Height = Math.Max(350, StudioClientHeight - (StudioClientWidth>=1460?119:StudioClientWidth>=1200?147:205));
+        GalleryWorkspace.Height = Math.Max(350, StudioClientHeight - (StudioClientWidth>=1460 && StudioClientHeight>=820?86:StudioClientWidth>=1460?119:StudioClientWidth>=1200?147:205));
         ResizeGallery(null!, null!);
     }
 
@@ -78,6 +78,13 @@ public partial class MainWindow
         double inspectorWidth=narrow?width:col.Width.Value;
         Inspector.Width=Math.Max(0,hide?0:inspectorWidth);
         WallHeaderGroup.Margin=new Thickness(0,0,top && !hide && library?inspectorWidth+14:0,0);
+        bool reference=top && StudioClientWidth>=1460 && StudioClientHeight>=820;
+        GalleryLeft.Margin=reference?new Thickness(0,24,0,0):new Thickness(0);
+        // Keep the footer button completely visible at every user-selected inspector width;
+        // give it the concept's 271×48 only when the column actually has the room.
+        ApplyMedia.Width=reference?Math.Clamp(inspectorWidth-38,0,271):double.NaN;
+        ApplyMedia.HorizontalAlignment=reference?HorizontalAlignment.Left:HorizontalAlignment.Stretch;
+        ApplyMedia.Margin=reference?new Thickness(7,9,0,24):new Thickness(0,9,0,0);
         WallDescription.Visibility=top?Visibility.Visible:Visibility.Collapsed;
         WallTitle.FontSize=top?35:26;
         GalleryPreviewFrame.Height=top && StudioClientHeight>=800?191:StudioClientHeight<785 || width<930?102:179;

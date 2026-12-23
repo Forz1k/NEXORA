@@ -139,7 +139,8 @@ public partial class MainWindow
         WallpaperShortcut.FontSize=StudioEffectsShortcut.FontSize=expanded?16:13;
         WallpaperShortcut.Width=exact?274:double.NaN; StudioEffectsShortcut.Width=exact?200:double.NaN;
         WallpaperShortcut.Margin=new Thickness(0,0,exact?16:8,4);
-        HeroCtas.Margin=new Thickness(0,expanded?20:11,0,0);
+        HeroCtas.Margin=new Thickness(0,exact && spacious?27:expanded?20:11,0,0);
+        NavPerformanceSection.Text=TranslateStudio(exact?"ПРОИЗВОДИТЕЛЬНОСТЬ":"СИСТЕМА");
         RailThemePreview.MinHeight=spacious?174:expanded?118:78;
         foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?24:22;
         foreach(var tab in new[]{AllMedia,StarMedia,PlaylistTab,AddMedia}) {tab.FontSize=expanded?15:13;tab.MinHeight=expanded?40:34;}
