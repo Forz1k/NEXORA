@@ -124,6 +124,7 @@
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Border x:Name="ShellNavBeacon" Width="3" Height="19" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-7,0,0,0" Opacity="0" CornerRadius="2" Background="{DynamicResource Ink}" IsHitTestVisible="False"/>
                                 <Viewbox x:Name="ShellGlyph" Width="22" Height="22" Margin="0,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                     <Canvas Width="24" Height="24"><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas>
                                 </Viewbox>
@@ -145,11 +146,13 @@
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource ShellNavSelected}"/>
+                                <Setter TargetName="ShellNavBeacon" Property="Opacity" Value=".88"/>
                                 <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                             <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="True"/><Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True"/></MultiDataTrigger.Conditions><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/></MultiDataTrigger>
+                            <DataTrigger Binding="{Binding StudioIconsOnly, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True"><Setter TargetName="ShellNavBeacon" Property="Visibility" Value="Collapsed"/></DataTrigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                             </Trigger>

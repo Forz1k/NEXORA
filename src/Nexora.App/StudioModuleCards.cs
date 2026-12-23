@@ -58,6 +58,9 @@ public partial class MainWindow
     private void PaintMonitor(TextBlock text,Polyline line,double? value)
     {
         if(line.Tag is not Queue<double> q) line.Tag=q=new();
+        // Fill and line are derived from the exact same bounded observations, including unavailable gaps.
+        Polygon area=line==MonitorCpuLine?MonitorCpuArea:line==MonitorRamLine?MonitorRamArea:MonitorGpuArea;
+        area.Points.Clear();
         line.Points.Clear();
         if(value is not (>=0 and <=100))
         {
@@ -70,6 +73,9 @@ public partial class MainWindow
         int n=0;
         foreach(double observation in q)
             line.Points.Add(new Point(n++*298d/(q.Count-1)+1,40-observation*.38));
+        area.Points.Add(new Point(line.Points[0].X,41));
+        foreach(Point point in line.Points) area.Points.Add(point);
+        area.Points.Add(new Point(line.Points[line.Points.Count-1].X,41));
     }
 
     private WidgetResourceObservation<SystemCpuCounters?>? monitorCpuStamp;

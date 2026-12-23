@@ -270,6 +270,13 @@ public partial class MainWindow
             string? screen = active.Monitor.SelectedItem as string;
             WidgetMapCaption.Text = screen == null ? TranslateStudio("Монитор не подключён.") :
                 screen + "   ·   " + TranslateStudio("Схема размещения, без применения");
+            foreach(var button in WidgetStripItems.Children.OfType<Button>())
+            {
+                bool selected=button.Content is MapRow option && option.Kind==active.Kind;
+                button.SetResourceReference(BackgroundProperty,selected?"ShellNavSelected":"ShellSoft");
+                button.SetResourceReference(BorderBrushProperty,selected?"Accent":"ShellEdge");
+                button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+            }
             WidgetMap.Children.Clear();
             if (screen == null || WidgetMap.ActualWidth <= 0) return;
             foreach (var r in mapRows.Where(r => r != active && r.Enabled.IsChecked == true && Equals(r.Monitor.SelectedItem,screen)).Append(active))

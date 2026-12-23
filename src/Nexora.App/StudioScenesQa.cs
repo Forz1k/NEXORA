@@ -29,6 +29,7 @@ public partial class MainWindow
         if(shellTrail.Count!=1 || shellTrail[0]!=HomeNav || shellCursor!=0 || HeaderBack.IsEnabled || HeaderForward.IsEnabled)
             throw new InvalidOperationException("Initial shell history must contain exactly Overview.");
         void Capture(string name) { PageScroll.ScrollToTop(); UpdateLayout(); CaptureStudioClient(Path.Combine(proof,name+".png")); }
+        var signatureReceipts=new System.Collections.Generic.Dictionary<string,object>(StringComparer.Ordinal);
         foreach(var scene in Scenes)
         {
             LooksNav.IsChecked=true;
@@ -38,10 +39,25 @@ public partial class MainWindow
                 !(ResourceBrush("SceneCover") is ImageBrush {ImageSource: not null}) ||
                 StudioContrast(((SolidColorBrush)ResourceBrush("Ink")).Color,((SolidColorBrush)ResourceBrush("Ground")).Color)<4.5)
                 throw new InvalidOperationException("Theme selection/persistence/contrast: "+scene.Id);
+            if(ResourceBrush("SceneSignature") is not DrawingBrush {IsFrozen:true,Drawing:DrawingGroup signature} ||
+               signature.Children.Count<4 || ResourceBrush("SceneBloom") is not RadialGradientBrush {IsFrozen:true})
+                throw new InvalidOperationException("The selected signature is missing, animated, or not rendered natively.");
+            var roleCoverage=new System.Collections.Generic.Dictionary<string,double>(StringComparer.Ordinal);
+            foreach(string role in new[]{"RoleCpu","RoleGpu","RoleRam","RoleDisk","RoleWarm"})
+            {
+                if(ResourceBrush(role+"Ink") is not SolidColorBrush fg ||
+                   ResourceBrush(role+"Surface") is not LinearGradientBrush {IsFrozen:true} material)
+                    throw new InvalidOperationException("Missing native channel material: "+role);
+                double worst=material.GradientStops.Min(x=>StudioContrast(fg.Color,x.Color));
+                if(worst<4.5) throw new InvalidOperationException($"Insufficient contrast: {scene.Id} / {role} / {worst:F2}");
+                roleCoverage.Add(role,worst);
+            }
+            signatureReceipts.Add(scene.Id,new{nativeDrawingCount=signature.Children.Count,functionalInkMin=roleCoverage});
             HomeNav.IsChecked=true;
             await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture("overview-"+scene.Id);
         }
+        File.WriteAllText(Path.Combine(proof,"signature-materials.json"),JsonSerializer.Serialize(signatureReceipts));
         DashScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!ActivityPanel.IsVisible || !ActivityText.Text.Contains("Liquid Aurora",StringComparison.Ordinal))
@@ -304,6 +320,9 @@ public partial class MainWindow
             if(Grid.GetColumn(GameLibraryCard)!=1 || Grid.GetRow(GameLibraryCard)!=0 ||
                 GamingHeroCard.ActualWidth<410 || GameLibraryCard.ActualWidth<330 || !GamingButton.IsVisible || !GameChoose.IsVisible)
                 throw new InvalidOperationException("Wide gaming cards or existing game commands not visible.");
+            if(ResourceBrush("GameKeyArt") is not ImageBrush {ImageSource: System.Windows.Media.Imaging.BitmapSource gameArt} ||
+               gameArt.PixelWidth<900 || GamingPoster.ActualHeight<180 || GamingStatus.ActualHeight<=0)
+                throw new InvalidOperationException("Missing actual game key art or real operation status.");
             Capture("reference-layout-gaming-boost");
             var gamingGeometry=new{hero=Rect(GamingHeroCard),library=Rect(GameLibraryCard),primary=Rect(GamingButton)};
 
@@ -343,6 +362,12 @@ public partial class MainWindow
                 MonitorRamLine.Points.Count<2 || MonitorGpuValue.Text=="—" && MonitorGpuLine.Points.Count!=0 ||
                 MonitorDiskValue.Text=="—" && MonitorDiskBar.IsVisible)
                 throw new InvalidOperationException("Native monitoring layout, fresh RAM samples or unavailable policy failed.");
+            foreach(var pair in new[]{(MonitorCpuLine,MonitorCpuArea),(MonitorGpuLine,MonitorGpuArea),(MonitorRamLine,MonitorRamArea)})
+            {
+                int n=pair.Item1.Points.Count;
+                if(pair.Item2.Points.Count!=(n==0?0:n+2) || (n>0 && !pair.Item1.Points.SequenceEqual(pair.Item2.Points.Skip(1).Take(n))))
+                    throw new InvalidOperationException("The graph area may only follow actual visible measurements.");
+            }
             Capture("reference-layout-monitoring");
             File.WriteAllText(Path.Combine(proof,"module-reference-layout.json"),JsonSerializer.Serialize(new{
                 client=Rect(StudioRoot),gaming=gamingGeometry,profiles=profileGeometry,profileTitles,care=careGeometry,

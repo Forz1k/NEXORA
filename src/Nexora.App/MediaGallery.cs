@@ -25,7 +25,8 @@ public partial class MainWindow
         public string Kind => Item.Kind;
         public string Size => Item.Bytes < 1048576 ? $"{Item.Bytes/1024d:0.#} KiB" : $"{Item.Bytes/1048576d:0.##} MiB";
         public bool IsActive => Mark.Contains('●');
-        public string FavoriteGlyph => Mark.Contains('★') ? "♥" : "♡";
+        public bool IsFavorite => Mark.Contains('★');
+        public string FavoriteGlyph => IsFavorite ? "♥" : "♡";
         public string Metadata => $"{Kind}   ·   {Size}";
     }
 

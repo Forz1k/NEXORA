@@ -138,6 +138,7 @@ public partial class MainWindow
         }
         VideoChoose.IsEnabled = !gaming && !videoOpening;
         GamingStatus.Text = gaming ? "Игровой режим включён" : "Обычный режим. Предпросмотр и импорт запускаются вручную.";
+        GamingActionSub.Text=TranslateStudio(gaming ? "Игровой режим включён" : "Профили для игр");
         GamingButton.Content = gaming ? "Вернуть обычный режим" : "Включить игровой режим";
         if (gaming)
         {

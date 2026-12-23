@@ -72,6 +72,8 @@ public partial class MainWindow
             veil.Freeze();r["SceneVeil"]=veil;
         }
 
+        PaintSignature(s,bg,panel,accent,light,oled,hc);
+
         ImageBrush Art(string resource)
         {
             var b=new ImageBrush((BitmapImage)FindResource(resource)) {Stretch=Stretch.UniformToFill,AlignmentX=AlignmentX.Center,AlignmentY=AlignmentY.Center};
@@ -126,7 +128,7 @@ public partial class MainWindow
         WallpaperShortcut.FontSize=StudioEffectsShortcut.FontSize=expanded?15:13;
         HeroCtas.Margin=new Thickness(0,expanded?20:11,0,0);
         RailThemePreview.MinHeight=spacious?174:expanded?118:78;
-        foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?27:23;
+        foreach(var metric in new[]{DashCpu,DashGpu,DashRam,DashDisk}) metric.FontSize=expanded?31:24;
         foreach(var tab in new[]{AllMedia,StarMedia,PlaylistTab,AddMedia}) tab.FontSize=expanded?15:13;
         ShellStatusLabel.Text=TranslateStudio("Локальная Studio"); // Not a claim that the optional Rust host is running.
         WidgetStrip.Visibility=StudioClientWidth>=960?Visibility.Visible:Visibility.Collapsed;
