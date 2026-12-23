@@ -240,6 +240,10 @@ public partial class MainWindow
         var compactItems=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
         if(compactItems.Length!=5 || compactItems.Any(x=>x.ActualWidth<110)) throw new InvalidOperationException("Compact profiles.");
         SystemCareNav.IsChecked=true; UpdateLayout();
+        if (careOptions.Parent != CarePlanOptionsHost || careAdvancedGroup.Parent != CarePlanOptionsHost ||
+            CarePlanOptionsHost.Children.Contains(CacheAnalysis) || !CareExternalToolsHost.Children.Contains(nativeStorage) ||
+            PermitCache.IsChecked==true || QuickClean.IsEnabled)
+            throw new InvalidOperationException("System Care plan inputs, action and consent must stay separate.");
         if(Grid.GetRow(CareShortcuts)!=1 || !CareReviewCategories.IsVisible) throw new InvalidOperationException("Compact care actions.");
         DiagnosticsNav.IsChecked=true; UpdateLayout();
         if(MonitoringCards.Columns!=1 || MonitoringCards.Children.Count!=4) throw new InvalidOperationException("Compact monitoring layout.");

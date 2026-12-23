@@ -19,6 +19,7 @@ public partial class App
         { Stop(2); return; }
 
         LocalLog? log = null;
+        string? hostedFixture = null;
         try
         {
             string target = Path.GetFullPath(supplied);
@@ -43,6 +44,7 @@ public partial class App
                 display = secondary[0];
             }
             Directory.CreateDirectory(target);
+            if(hosted && scenesOnly) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -141,7 +143,13 @@ public partial class App
             }
             window.Show();
         }
-        catch (Exception ex) { log?.Write("local_features_setup_failed_" + ex.GetType().Name); Stop(2); }
+        catch (Exception ex)
+        {
+            log?.Write("local_features_setup_failed_" + ex.GetType().Name);
+            // Never write a report before all supplied-path/host restrictions are satisfied.
+            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,"design-error.txt"),ex.ToString());
+            Stop(2);
+        }
     }
 }
 

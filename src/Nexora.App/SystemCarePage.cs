@@ -57,10 +57,9 @@ public partial class MainWindow
     };
     private void InitializeCareCategories()
     {
-        var panel = (System.Windows.Controls.StackPanel)CacheAnalysis.Parent;
-        ((System.Windows.Controls.TextBlock)panel.Children[0]).Text = "Smart Clean";
-        ((System.Windows.Controls.TextBlock)panel.Children[1]).Text =
-            "По умолчанию выбраны только копии NEXORA. Расширенные кэши требуют повторной загрузки или компиляции; офлайн-копия может стать недоступна. Журналы нужны для диагностики. Проверь план до удаления.";
+        // A category belongs to this explicit host, never to the incidental parent or child
+        // indices of the Analyze button (which lives inside a separate reviewable card).
+        var panel = CarePlanOptionsHost;
         for (int i = 0; i < CareRegistry.Labels.Count; i++)
         {
             var option = new System.Windows.Controls.CheckBox
@@ -77,16 +76,16 @@ public partial class MainWindow
             tile.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "Ground");
             (i==0 ? careOptions : careAdvanced).Children.Add(tile);
         }
-        panel.Children.Insert(2, careOptions);
-        panel.Children.Insert(3, careProgress);
+        panel.Children.Add(careSize);
+        panel.Children.Add(careOptions);
+        panel.Children.Add(careProgress);
         careAdvancedGroup.Content=careAdvanced;
-        panel.Children.Insert(4, careAdvancedGroup);
-        panel.Children.Insert(5, nativeStorage);
-        panel.Children.Insert(6,componentCare);
+        panel.Children.Add(careAdvancedGroup);
+        CareExternalToolsHost.Children.Add(nativeStorage);
+        CareExternalToolsHost.Children.Add(componentCare);
         componentCare.Click+=ServiceComponentStore;
-        AddBin(panel);
+        AddBin(CareExternalToolsHost);
         careSize.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Accent");
-        panel.Children.Insert(2, careSize);
         if (!safeMode && !readOnly && NativePilot.IsPackaged)
         {
             careBackend.Items.Add("Обычный анализ (C#)");
@@ -102,7 +101,7 @@ public partial class MainWindow
             careBackend.SelectedIndex = 0;
             System.Windows.Automation.AutomationProperties.SetName(careBackend, "Метод сканирования");
             careBackend.SelectionChanged += (_, _) => DiscardCacheCarePlan();
-            panel.Children.Insert(3, careBackend);
+            panel.Children.Insert(panel.Children.IndexOf(careOptions), careBackend);
         }
         nativeStorage.IsEnabled = !safeMode && !readOnly && !gaming;
         nativeStorage.Click += OpenNativeStorage;
