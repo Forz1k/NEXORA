@@ -260,12 +260,17 @@ public partial class MainWindow
         try
         {
             var languageLayouts=new System.Collections.Generic.List<object>();
+            string[] verifiedEnglishTitles=["Overview","Appearance","Wallpapers","Widgets","Effects","Profiles","Gaming mode",
+                "Lighting","Workshop","Launch panel","Cleanup","Settings","Monitoring"];
             foreach(int viewport in new[]{960,1280})
             {
                 StudioRoot.Width=viewport; StudioRoot.Height=850; UpdateLayout(); ResizeLayout();
                 foreach(int lang in new[]{1,0})
                 {
-                    StudioLanguage.SelectedIndex=lang; UpdateLayout();
+                    StudioLanguage.SelectedIndex=lang;
+                    await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.DataBind);
+                    UpdateLayout();
+                    var actualTitles=new System.Collections.Generic.List<string>();
                     int checkedLabels=0;double worstRoom=double.MaxValue;
 
                     foreach(var item in studioCommands)
@@ -274,6 +279,10 @@ public partial class MainWindow
                         if(item.Route.Template.FindName("ShellNavLabel",item.Route) is not TextBlock label || string.IsNullOrWhiteSpace(label.Text) ||
                            label.ActualWidth<48 || label.ActualHeight<10 || label.ActualHeight>item.Route.ActualHeight+1)
                             throw new InvalidOperationException($"Navigation label at {viewport} / {lang}: {item.Label}");
+                        string expected=lang==1?verifiedEnglishTitles[checkedLabels]:item.Label;
+                        if(label.Text!=expected || !Equals(item.Route.Content,expected))
+                            throw new InvalidOperationException($"Actual translation {viewport}/{lang}/{item.Label}: expected {expected}, displayed {label.Text}");
+                        actualTitles.Add(label.Text);
                         var size=new FormattedText(label.Text,System.Globalization.CultureInfo.CurrentUICulture,label.FlowDirection,
                             new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch),label.FontSize,Brushes.Black,VisualTreeHelper.GetDpi(label).PixelsPerDip);
                         double room=label.ActualWidth-size.WidthIncludingTrailingWhitespace;worstRoom=Math.Min(worstRoom,room);
@@ -281,7 +290,7 @@ public partial class MainWindow
                             throw new InvalidOperationException($"Navigation label would wrap or trim at {viewport}: {label.Text} ({room:F1}).");
                         checkedLabels++;
                     }
-                    languageLayouts.Add(new{width=viewport,language=lang==0?"ru":"en",checkedLabels,worstRoom,searchWidth=StudioSearchButton.ActualWidth});
+                    languageLayouts.Add(new{width=viewport,language=lang==0?"ru":"en",checkedLabels,actualTitles,worstRoom,searchWidth=StudioSearchButton.ActualWidth});
                 }
             }
             File.WriteAllText(Path.Combine(proof,"responsive-labels.json"),JsonSerializer.Serialize(languageLayouts));

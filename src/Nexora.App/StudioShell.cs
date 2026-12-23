@@ -295,8 +295,18 @@ public partial class MainWindow
             ["Команды не найдены."] = "No matching commands.", ["Текущий акцент: "] = "Current accent: ",
             ["Короткое появление логотипа при запуске"] = "Brief logo reveal on startup"
         };
-        using var resource = typeof(MainWindow).Assembly.GetManifestResourceStream("Nexora.App.LiquidAurora.en.tsv");
-        if (resource is null) return result;
+        const string logicalName="Nexora.App.LiquidAurora.en.tsv";
+        var assembly=typeof(MainWindow).Assembly;
+        Stream? resource=assembly.GetManifestResourceStream(logicalName);
+        if(resource is null)
+        {
+            // SDK classifies .en.tsv as culture-specific. Its compatible, existing output
+            // is en/Nexora.resources.dll, not a manifest in Nexora.dll. No path supplied by a user.
+            try { resource=assembly.GetSatelliteAssembly(System.Globalization.CultureInfo.GetCultureInfo("en")).GetManifestResourceStream(logicalName); }
+            catch(Exception ex) when(ex is FileNotFoundException or FileLoadException or BadImageFormatException)
+            { return result; } // retain the built-in strings if this optional language pack is absent
+        }
+        if(resource is null) return result;
         using var reader = new StreamReader(resource, Encoding.UTF8);
         while (reader.ReadLine() is { } line)
         {

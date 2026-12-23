@@ -58,7 +58,7 @@ public partial class MainWindow
             "calendar"=>(clock.ToString("d MMMM",culture),clock.ToString("ddd · yyyy",culture)+" · "+snapshot),
             "uptime"=>(TimeSpan.FromMilliseconds(Environment.TickCount64).ToString(@"d\.hh\:mm"),studioOptions.English?"System uptime · d.hh:mm":"С момента запуска · д.чч:мм"),
             "summary"=>("CPU "+RecentDraftReading("cpu")+"     RAM "+RecentDraftReading("ram"),
-                RecentDraftReading("cpu")=="—" && RecentDraftReading("ram")=="—"?missing:snapshot+" · "+clock.ToString("HH:mm:ss")),
+                RecentDraftReading("cpu")=="—" && RecentDraftReading("ram")=="—"?missing:(studioOptions.English?"Most recent readings":"Последние показания")),
             _=>(reading,reading=="—"?missing:stamped)};
         draft.Value.FontSize=(row.Kind=="summary"?14:row.Kind=="clock"?31:22)*chosenFont*factor;
         draft.Value.FontWeight=FontWeights.SemiBold;draft.Value.Margin=new Thickness(0,1,0,0);
