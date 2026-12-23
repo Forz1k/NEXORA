@@ -115,7 +115,10 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? Math.Clamp(StudioClientWidth * 0.155, 195, 258) : StudioClientWidth >= 630 ? 180 : 120;
+        // Full-size typography and scrollbar need more room than the compact 13-DIP rail.
+        // Match the source design at 1672 while retaining all RU/EN route titles at intermediate sizes.
+        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 1120 ? Math.Clamp(StudioClientWidth * 0.155, 248, 258) :
+            StudioClientWidth >= 900 ? 195 : StudioClientWidth >= 630 ? 180 : 120;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
             StudioClientWidth >= 1170 ? new Thickness(16, 18, 14, 14) : StudioClientWidth >= 630 ? new Thickness(9,12,8,9) : new Thickness(8, 12, 6, 8);
         ArrangeStudioBento();
