@@ -1,0 +1,139 @@
+# Changelog
+
+## Unreleased — V21 physical-acceptance candidate
+
+- Keep the V20 candidate and physical receipts frozen. V21 physical packages verify the unchanged V20 baseline; the V21 binaries are identified by their own source, tree, Programs archive and embedded manifest, independently of the inherited runner protocol.
+- Document normal-session sampling, independent resume evidence, and an uninterrupted final trace requirement. A remote transport interruption or a return of widgets with video still hidden is not a successful integrated soak.
+
+## Unreleased — V20 integration candidate
+
+- Verify an existing Explorer-owned layer below icons, report rejected topologies, and allow one separately approved layer-preparation attempt in a disposable secondary-monitor scenario. No automatic shell preparation, Explorer restart, or overlay over icons.
+- Replace the desktop worker's 63-command lifetime limit with a bounded versioned request/acknowledgment flow on a private inherited channel; do not replay work on an old generation.
+- Combine independent gaming, session and power holds without a transient resume when their reasons change. Share widget sampling and style resources, support declarative board presets and layout files, and avoid loading Studio styles in the worker.
+- Offer a one-shot native read-only System Care scan with bounded pages, progress and cancellation. The managed cleanup path is unchanged. Record the upgrade, hosted integration and actual physical renderer evidence as separate checks.
+
+## Unreleased — V19 functional integration candidate
+
+- The app-local Native Tray can start, reload and stop a separate, opt-in desktop worker; it does not start with Windows. Studio stays WPF, and the worker reuses the established WPF rendering surfaces without loading the Studio window.
+- Add an imported, silent MP4 selection for a verified display and a single renderer for selected desktop widgets. Scope reattachment to the saved display identity; release owned resources during play holds and stop if the desktop cannot be verified.
+- Watch explicitly configured games independently of Studio and pause only the product's own desktop modules. Manual holds are available in the native menu; no new policy writes to Windows or third-party processes.
+- Diagnose a short benchmark frame by lane, request, process generation and actual exit; keep binary data checking and exact C#/Rust plan parity. Frozen V18 evidence is unchanged.
+- Verify and stage an isolated portable physical candidate without launching it. Synthetic test media and application-owned frame capture are distinct from real desktop composition and are never full desktop recordings.
+
+## Unreleased — V18 experimental candidate
+
+- Compare the same complete normalized preview plan across managed, FFI, Rust worker and Native Host paths.
+- Add optional read-only plan comparisons for Firefox thumbnails and the archived NEXORA diagnostic log. The production managed executor is unchanged.
+- Add optional foreground-only gaming profiles, a shared CPU/RAM-only mode and a bounded passive TCP recording view.
+- Add reversible per-monitor static wallpaper controls and coalesced recovery checks for already enabled desktop widgets.
+- Verify a separate opt-in app-local Studio build for tray reopening. WPF remains the production GUI; egui and Tauri studies are archived.
+
+## Unreleased — V17 experimental candidate
+
+- Extend read-only normalized cleanup plans to completed HotSpot and MSBuild diagnostic logs; show their logical volume without offering Rust deletion on user data.
+- Exercise full MP4 plan parity in separately owned worker processes, distinguish peak working set and sampled private memory from cumulative CLR allocations, and retain ordered paired results.
+- Add an opt-in EcoQoS trial for the newly spawned, controlled background Host only. Existing third-party and gaming-process restrictions are unchanged.
+- Improve active Runtime QA with sustained demand, idle, gaming pacing, reconnect and exact-owned exit checks. A short run is not an hourly result.
+- Add independent NVML graphics and memory clocks and three-snapshot, matched-connection TCP receive diagnosis. This is not whole-system per-process or UDP accounting.
+- Add a WebView-owned visual capture path for the isolated Tauri GUI benchmark. WPF remains the product default.
+
+## Unreleased — V12 Native Runtime and physical QA
+
+- System Care can compare supported C# and Rust format checks on the same inspected input. C# is still the default, with no Rust deletion executor.
+- Add an explicitly owned, bounded Native Host session with demand-based telemetry and typed subscriptions; no permanent background or named IPC listener.
+- Expand passive system, process and interface counters. Unsupported values remain unavailable; do not infer per-PID traffic, GPU or VRAM.
+- Persist completed Gaming Boost history as replay-safe pending operations. Share managed CPU/RAM samples and add collection items to unsaved wallpaper playlists.
+- Add Runner V6 with an independent manifest verifier, native runtime and optional paired physical validator benchmark. Regular PowerShell launch requires no separate developer toolchain.
+- Probe Blockfile HTTP-cache isolation only in disposable hosted browser profiles; no new cleanup action is enabled for personal profiles.
+
+## Unreleased — V11 Native System Care
+
+- Optional System Care inventory and comparison use a bounded, resumable NTFS metadata cursor. C# is still the default and sole deletion engine; a failed explicit Rust inventory does not expose a deletion plan.
+- Add native format-parity implementations for MSI logs, Minidump and wallpaper PNG; V11 ships these as internal checks, not as replacements for current production predicates.
+- Coalesce native read-only Host and desktop widget sampling; select the widget interface using passive Windows routing data.
+- Preserve overlapping game history on recoverable writes while Studio remains open, and separate verified process generations. Do not change power or process policy.
+- Deliver an opt-in Runner V5 with exact-source evidence, discrete failure/skip states, supported timeouts and a sequential isolated suite.
+- Scope benchmark evidence by platform and workload. No Rust deletion, persistent Host, release merge, or general performance claim.
+
+- V4 QA: Report cleanup plan totals, add Windows Storage and native socket diagnostics, classify measured bottleneck signals, and preserve verified capture tool identity.
+
+## Unreleased — Advanced Cleanup & Adaptive Game Mode
+
+- Pin cleanup directories, revalidate the confirmed cache file, allow exclusions and interrupt bounded checksum reads.
+- Add read-only Deep/Gaming size reports; no system, driver or third-party deletion.
+- Add offline PresentMon paired run analysis without distributing capture tools.
+
+## Unreleased — Wallpaper Studio
+
+- Verify GIF decoder compatibility before publishing a copy. Accept complete opaque frames via WIC when GDI+ exposes only the first frame.
+- Unified gallery for local PNG, decoded JPEG copies, GIF and silent H.264. Filtering, favorites, inspector, drag and drop, per-display settings and reversible hiding.
+- Bounded streaming MP4 inspection and copy, up to 180 seconds. Opt-in single-display PNG, GIF or video layer on eligible Windows 10 desktops.
+- Add a system disk desktop card, Gaming Boost session timing and a restricted cleaner for verified preview copies.
+
+## Unreleased — product evolution
+- Import local silent MP4 projects and try primary-screen playback on an available Windows 10 desktop layer.
+- Retry active widget layouts after host changes. Add manual gaming controls and read-only MP4 cache analysis.
+
+## Unreleased — Desktop widgets
+
+- Set precise and coarse keyboard steps for both widget positions.
+
+- Keep desktop widgets attached while the same Explorer host temporarily hides; retire them when its identity or visible geometry changes.
+
+- Exercise real clock and calendar child windows during installed Windows QA.
+
+- Keep active desktop widgets when a replacement fails to start or its layout cannot be saved.
+
+- Refresh both monitor selectors after a display change and remember each pending choice through disconnect and reconnect.
+
+- Reject incomplete or ambiguous saved placements and preserve the original layout file.
+
+## Unreleased — NEXORA Studio / Liquid Aurora
+- Center compact navigation icons across both grid columns, including when a vertical scrollbar takes space.
+- A responsive motion shell, live display map and workspace summaries, command palette, compact navigation and local appearance preferences.
+- Visual studios for Wallpapers, Widgets, Effects, Profiles, RGB and Workshop, plus refined Dock, Settings and Diagnostics; existing offline/experimental boundaries remain.
+- Shared WPF resources, short optional animation presets, OLED overlay, English navigation and translated UI catalog.
+
+## Unreleased — Foundation 0.1.0
+- Prioritize Windows 10 22H2 x64 (19045); verify a clean client in addition to Windows Server CI. Add an unattended, hash-checked client smoke and baseline measurement script.
+- Added Windows desktop shell and live display topology, with overview, appearance and diagnostics sections.
+- Added system/light/dark appearance, accent selection, reduced motion and high-contrast fallback.
+- Added close-to-tray, explicit exit, opt-in per-user autostart, local logging and safe launch.
+- Added validated versioned preferences, atomic write and a last-known-good backup.
+- Prepared an Inno Setup per-user package and private Windows CI with build, test, install, launch and uninstall gates.
+- Nothing has been tagged, merged or released. Native Windows acceptance remains required.
+
+## Wallpaper Studio V3 preview
+Incremental gallery updates, inspector reset, manual desktop pause, up to 128 PNG entries and streamed silent AVC up to 256 MiB / UHD60 (decoder dependent).
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+
+V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
+V3 • Replace WPF media sessions with shared Media Foundation and bounded BGR32 presentation. Theme playlist rows.
+V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.
+
+V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
+
+V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
+Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+## V8 candidate
+- Select, preview and confirm a single fixed local volume in the native Recycle Bin adapter. Reject volume/summary drift; distinguish cancellation, partial changes and verified empty results.
+- Confirm the same game generation twice before triggering automatic mode. A sustained inability to confirm can stop only the mode NEXORA started. No new external priority mutations.
+- Read interface RX and TX byte counters at the edges of an explicitly requested ICMP measurement. Observed adapter load is not inferred route, per-process throughput, or optimization.
+- Strengthen existing MSI log and minidump removal. Refuse ambiguous formats, full dumps, extra NTFS streams and newly active writers. New direct browser file deletion stays disabled.
+
+## V9 · кандидаты для независимой приёмки
+- Коллекции обоев, локальные вложенные MP4 в совместимых проектах, редактор масштаба и размещения настольных виджетов.
+- Расширенные стратегии System Care, несколько независимых сессий приоритета, пассивная история выбранного сетевого адаптера.
+- Измерение ввода-вывода процесса NEXORA; Runner V3 с обязательной проверкой RGB, сбалансированным порядком и фиксацией источника.
+- Физические и релизные ограничения: [границы V9](docs/QA_V9_SCOPE.md).
+
+### Liquid Aurora 2.0 – private design candidate
+- Real WPF dashboard, persistent search strip and notification history; lightweight, visibility-scoped system gauges with unavailable states.
+- Four original, local theme families (Liquid Aurora, Sakura, Abyss, Ember), preserving the existing System/Light/Dark/OLED, accessibility and reduced-motion behavior.
+- Shipped artwork can be added explicitly to Wallpaper Studio. Selecting a Studio scene never applies Windows wallpaper. The existing editor, System Care planner and Gaming recovery actions remain in place.

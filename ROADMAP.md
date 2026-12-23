@@ -1,0 +1,109 @@
+# NEXORA roadmap
+
+## V19 integration lane
+
+[Reconciled lineage and acceptance gates](docs/v19-lineage.md). Keep WPF Studio as the control surface; opt-in desktop skills must keep running when Studio exits and stop with the Runtime. Prove native tray reopening, renderer attachment, a synthetic visual capture and restoration on the exact package before promoting desktop defaults. CI parity, hosted metrics and physical metrics remain separate.
+
+## V18 acceptance lane
+
+Keep the V17 physical candidate immutable. Accept tray, desktop, runtime, scanner and gaming evidence
+independently. The experimental static desktop path is not a replacement for the existing video renderer;
+video/widget operation without Studio, Explorer/sleep recovery and game uplift require real hardware proof.
+The [four scanner lanes](docs/scanner-four-lanes-v18.md) compare whole plans without modifying system caches.
+
+## V17 acceptance lane
+
+Keep V15 and V16 physical packages byte-for-byte unchanged. Run hardware evidence against the exact
+candidate; a physical integrity pass does not imply any findings about Runtime, shell integration, FPS
+or cleanup execution. Browser HTTP and shader-cache normalization, external-process EcoQoS, desktop
+Explorer/sleep/DPI behavior and real GPU/framerate attribution remain gated by dedicated evidence.
+Use [separate-process scanner QA](docs/NEXORA_V17_ISOLATED_SCANNER.md) for paired resource measurements.
+
+## Wallpaper Studio V2
+P0: validate the new gallery and chosen-display playback on physical Windows 10, including focus and shell loss. P1: independent simultaneous display hosts, project selection before import, widget generalization, reversible Gaming Boost and tightly scoped System Care. P2: playlists, isolated Web and performance measurements. P3: native scenes and authoring. P4: Workshop. RGB remains frozen.
+
+## Product evolution (supersedes the ordering below)
+- P0: integrate on the reviewed Studio chain, stabilize Desktop Runtime, wallpaper playback, local project compatibility and desktop widgets. Require Win10 client proof before enabling a default.
+- P1: reversible Gaming Boost, System Care and measured Performance Center. No external actions without an explicit allowlist, prior-state journal, conflict-aware recovery and failure tests.
+- P2: isolated Web compatibility, Scene Studio, Widget Creator, scene/Rainmeter research and Smart Modes.
+- P3: Customizer, Dock, Workshop. P4: RGB frozen pending explicit authorization.
+- Historical version numbers and release gates below remain in force. See [integration notes](docs/evolution.md).
+
+Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milestones are ordered and unshipped until their acceptance gates are met. Preserve offline operation and no-account use for local features. Each stage requires a focused PR, changelog, actual Windows validation, installer/artefact evidence as applicable, successful CI and a verified merge. Private tags only until the owner authorizes public distribution.
+
+| Version | Scope | Acceptance beyond compilation |
+| --- | --- | --- |
+| 0.1 Foundation | WPF dashboard, navigation, display inventory, theme/accent, tray, optional per-user startup, local settings/logging, CI, installer | Windows launch/reopen; tray restore/exit; persistence; startup enable/disable, install/upgrade/uninstall as standard user; DPI/high contrast and idle baseline |
+| 0.2 Wallpaper | Local image/video library, monitor assignment/span, MP4/WebM/GIF where verified, bounded FPS, scheduling/fullscreen pause; HTML after isolation gate | Malformed media, hardware decode telemetry/fallback, display attach/detach, Explorer restart, play/pause/resume and restore actual wallpaper |
+| 0.3 Widgets | Schema-driven widgets, local notes/time/calendar and system providers, snapped layout editor, styles/layers/templates | Keyboard plus drag/resize; DPI/monitor persistence; offline fallback and private widget redaction |
+| 0.4 Customizer | Independent Dock/launcher, reversible supported Windows operations; experimental effects off | Version matrix, snapshot, restart/Explorer recovery and uninstall; unsupported options stay unavailable |
+| 0.5 Effects | Particles, weather, gradients, parallax, cursor, audio visualization, timed transitions | Reduced-motion and pause checks, known-GPU performance, no audio recording retention |
+| 0.6 RGB | Optional OpenRGB and official SDK adapters, groups, profiles and media sync | Physical device matrix, failure/recovery, safe defaults and rate limits |
+| 0.7 Profiles and Smart Modes | Import/export, transactional apply, game/work/streamer/night/music, constrained if–then rules | Partial failure rollback, mode priority and reversible restore, no capture of sensitive notification data |
+| 0.8 Workshop | Opt-in catalog, creator uploads, moderation, compatibility, content updates | Separate owner approval for infrastructure/costs; quotas, offline fallback, signed metadata and moderation workflow |
+| 0.9 Optimization and Security | Audit, measurement, compatibility and install recovery | Xeon E5-2690 v3/GTX 1060/16 GB: idle CPU ~1%, core ≤150 MB, game frametime comparison; detach/crash/reboot and duration on Windows |
+| 1.0 Public RC | Installer, docs, screenshots, official site and video | Signed distributable, update/rollback, artifact digest and owner approval before any public release |
+| 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
+
+Desktop widget acceptance includes native child creation, layout and disposal against an application-owned test parent. The hosted check also covers parent hide/show without a child-window recreation. Verify desktop z-order and interaction separately on Windows 10 19045.
+
+Widget replacement retains the active host until the new layout is saved. Verify visible continuity during a failed save on Windows 10 19045.
+
+Desktop widget X/Y controls use one-point arrow steps and ten-point page steps. Verify physical keyboard focus and screen-reader operation on Windows 10 19045.
+
+Desktop widget display lists follow topology changes while preserving each pending monitor choice. Physical disconnect and mixed-DPI acceptance on Windows 10 remain open.
+
+Desktop widget persistence requires explicit coordinates, including zero, and preservation of externally changed v1 layouts. Client desktop and mixed-DPI acceptance remain open.
+
+## Studio redesign — Liquid Aurora (private workstream)
+
+- [x] Shell, live dashboard, design tokens and tone-aware light/dark/OLED treatments.
+- [x] Implement the existing modules as an integrated responsive WPF Studio; preserve all actions and synthetic/experimental boundaries.
+- [x] Include the [editable import source](docs/design/liquid-aurora-figma/README.md) and check the compact sidebar against its 62 DIP design in installed WPF QA.
+- [ ] Review the remaining screens against a native Figma import and actual Windows 10 snapshots.
+- [ ] Client Windows 10 mixed DPI, accessibility and performance on the physical machine remain separate. Windows 11 deferred.
+
+Release remains blocked for any missing mandatory test. Linux cross-build and hosted runners are not a substitute for interactive Windows or physical hardware tests.
+
+### Studio V3 follow-up
+Independent display sessions now have automated checks for isolation and Studio Stop. Verify actual concurrent playback, mixed DPI and display disconnect on Windows 10. Large libraries now use a virtualizing grid with automated checks up to 5,000 metadata entries. Physical scrolling/DPI acceptance, cold starts with real media and sustained playback measurements remain open. System Care now requires a one-shot preview plan for verified local MP4 cache copies; disk analysis and additional categories remain open.
+
+Wallpaper source presets are implemented and covered by Windows smoke. Adaptive load/VRAM policy and physical lock/unlock acceptance remain open.
+
+
+## Advanced Cleanup & Adaptive Game Mode
+
+- [Cleanup evidence and compatibility](docs/advanced-optimization/CLEANUP_RESEARCH.md): immutable scoped plans and read-only third-party categories. More deletion rules require independent evidence, a Windows safety gate, and explicit consent.
+- [Benchmark method](PERFORMANCE_BENCHMARK_REPORT.md): repeated paired PresentMon analysis. Runtime performance, independent game measurement, real network quality and restore across supported OS are distinct gates.
+- [Physical Windows acceptance](docs/advanced-optimization/PC_ACCEPTANCE.md): no live thresholds or third-party state changes from repository CI.
+
+QA V2 · Widget jump bar and WorkerW stability guard. Cold-start foreground validation pending.
+
+V2 • npm receipt plans, bounded category audit, opt-in load telemetry, adaptive sampler recovery and paired recording script. External controls, decoder lifetime and game captures remain open.
+V3 • Measure native source-reader playback on live displays after separate approval. Validate high-resolution frame pacing.
+V3 • Fixed cleanup registry and multi-category consent, measured process telemetry, NVML sampling and bounded PresentMon capture. Native desktop validation remains open.
+
+V4 QA gates: sustained desktop and dual-display stability, Windows-safe high-value cleanup rules, PID byte rates, and paired games with an approved ETW capture. Not release-ready.
+
+## V5 · Windows 10
+Opt-in D3D11 shared surfaces and presentation cap. Keep RGB fallback. Require visible desktop cadence, focus, multi-display and loop resource evidence before changing defaults.
+V5 integration adds opt-in single-process priority with a separate recovery guard, TCP6 EStats and previewed developer caches. Verify visible frame cadence, assisted recovery, real game pairs and browser durability before release.
+
+V6: opt-in MP4 release during games, restart from beginning, trim shared devices only when idle. Require interactive QA before promotion.
+
+V7: isolated native flip-discard presentation prototype. Interactive comparison required before enabling desktop use.
+Desktop widgets: independent CPU, memory and uptime placement. Physical desktop acceptance pending.
+
+### V8 qualification
+See [V8 acceptance boundaries](docs/QA_V8_SCOPE.md). Keep the existing drafts unmerged. Physical cleaning and game performance require separate, non-production evidence.
+
+### V9 · функциональные кандидаты
+Сценарии очистки, внешнего управления приоритетом, пассивного сетевого мониторинга, коллекций обоев и настольных виджетов вынесены в [границы V9](docs/QA_V9_SCOPE.md). Перед выпуском нужны результаты независимой приёмки и физического стенда. RGB и смена движка по умолчанию не входят в V9.
+
+V10: passive one-interface network widget and bulk collection renaming. Preserve the desktop-host and renderer version gates. Validate real Win10 desktop placement and NIC counter refresh independently of isolated hosted screenshots.
+
+### V10 · нативный пилот (отдельный черновик)
+[Поэтапная миграция](RUST_MIGRATION_ROADMAP.md) оставляет WPF и рабочую C# очистку на месте. Проверяем выключенный по умолчанию Rust путь с ограниченным C ABI, read-only NTFS метаданными, телеметрией и сопоставимыми Release-валидаторами. Основной видеодвижок и постоянный запуск не меняются.
+
+### Liquid Aurora Studio 2.0
+Validate the cloud WPF design candidate against the owner's concept: 13 routes, compact/expanded shell, four local scenes, real data/empty states, no automatic changes to desktop preferences. On-device visual acceptance and production release remain separate gates.

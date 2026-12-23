@@ -1,0 +1,17 @@
+[package]
+name = "nexora-tauri-v14-research"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.5", features = [] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+nexora-owned-webview-preview = { path = "owned-preview" }

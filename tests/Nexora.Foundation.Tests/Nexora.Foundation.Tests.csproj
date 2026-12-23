@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Nexora.Core/Nexora.Core.csproj" />
+    <EmbeddedResource Include="../../native/crates/nexora-cleanup/fixtures/diagnostic-parity.tsv"
+                      LogicalName="Nexora.SystemCare.DiagnosticParity.tsv" />
+  </ItemGroup>
+</Project>

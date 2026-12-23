@@ -1,0 +1,8 @@
+[package]
+name = "nexora-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+nexora-cleanup = { path = "../nexora-cleanup" }

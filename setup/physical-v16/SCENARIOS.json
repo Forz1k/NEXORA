@@ -1,0 +1,16 @@
+{
+  "initialStatus": "NOT_RUN",
+  "physicalAcceptance": false,
+  "scopes": [
+    {"name":"Verify","version":"V15+V16","changes":"none; hashes bytes only","consent":"integrity verification"},
+    {"name":"BaselineVerify","version":"V15","changes":"stage baseline to a new local directory, no pilot program","consent":"baseline staging and verify"},
+    {"name":"BaselineSafe","version":"V15","changes":"five bounded owned test scenarios, no real cleanup","consent":"separate safe-run consent"},
+    {"name":"BaselineHour","version":"V15","changes":"safe scopes then headless hour","consent":"explicit additional one-hour consent"},
+    {"name":"Scanner","version":"V16","changes":"synthetic local fixtures only (no real cleanup); exact normalized MSI/minidump parity markers","consent":"explicit scanner fixture consent"},
+    {"name":"ActiveRuntime","version":"V16","changes":"isolated Host lifetime and owned subscribers; no Explorer or system settings","consent":"explicit active Runtime consent"},
+    {"name":"Tray, Studio reopen and exit","dispatch":"manual","consent":"interactive tray"},
+    {"name":"Wallpaper/widgets with closed Studio, Explorer restart, DPI","dispatch":"manual","consent":"desktop, display and Explorer individually"},
+    {"name":"Owned cleanup fixture and private process priorities","dispatch":"manual","consent":"isolated owned fixture per action"},
+    {"name":"Hardware GUI candidates, games and PresentMon","dispatch":"manual","consent":"specific game, A/B/C/D0/D and recording"}
+  ]
+}

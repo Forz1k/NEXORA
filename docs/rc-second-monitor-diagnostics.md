@@ -1,0 +1,3 @@
+# Second-monitor client diagnostic follow-up
+
+Both client probes in pinned candidate #12 exited with only an exception type on authorized Windows 10 19045. Installation, Defender and uninstall were verified; no performance measurement or widget reopen is accepted. This follow-up stays separate from #12 and adds fixed stage/guard codes to the existing temporary QA logs. It changes no activation policy, mode, layout, timing, Windows settings or profile use. Logs contain no HWND, window titles, display IDs, paths, coordinates, exception messages or personal data. Windows Server can compile and exercise normal installed smoke; the secondary diagnostic codes still need a separately agreed Windows 10 run with exact package verification and Defender.

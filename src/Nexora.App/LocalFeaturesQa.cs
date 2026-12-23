@@ -1,0 +1,428 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Threading;
+using Nexora.Core;
+using Forms = System.Windows.Forms;
+
+namespace Nexora.App;
+
+public partial class App
+{
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false)
+    {
+        if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+            Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" :
+            Environment.OSVersion.Version.Build != 19045 || Forms.SystemInformation.TerminalServerSession)
+        { Stop(2); return; }
+
+        LocalLog? log = null;
+        string? hostedFixture = null;
+        try
+        {
+            string target = Path.GetFullPath(supplied);
+            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            string prefix = scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string name = Path.GetFileName(target);
+            if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
+                !name.StartsWith(prefix, StringComparison.Ordinal) ||
+                !Guid.TryParseExact(name[prefix.Length..], "N", out _) ||
+                new DriveInfo(Path.GetPathRoot(temp)!).DriveType != DriveType.Fixed ||
+                File.Exists(target) || Directory.Exists(target))
+            { Stop(2); return; }
+            for (DirectoryInfo? part = new(temp); part is not null; part = part.Parent)
+                if ((part.Attributes & FileAttributes.ReparsePoint) != 0) { Stop(2); return; }
+
+            Forms.Screen? display = null;
+            if (!hosted)
+            {
+                var secondary = Forms.Screen.AllScreens.Where(x => !x.Primary).ToArray();
+                if (secondary.Length != 1 || secondary[0].WorkingArea.Width < 680 || secondary[0].WorkingArea.Height < 620)
+                { Stop(2); return; }
+                display = secondary[0];
+            }
+            Directory.CreateDirectory(target);
+            if(hosted && scenesOnly) hostedFixture=target;
+            var store = new SettingsStore(target);
+            log = new LocalLog(target);
+            var proof = log;
+            store.Save(new Preferences { Theme = "Dark", Accent = "#7755AA", ReduceMotion = true });
+            var window = new MainWindow(store, proof, store.Load(), false, isolatedQa: true)
+            {
+                Title = "NEXORA · тест профиля и Workshop",
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                IsHitTestVisible = false
+            };
+            MainWindow = window;
+            Func<bool>? guard = display is null ? () => window.IsLoaded : window.PlaceWallpaperQaWindow(display);
+            if (guard is null) { proof.Write("local_features_no_safe_window"); Stop(2); return; }
+            // A WPF Window may raise ContentRendered again when the native reference-size
+            // harness reparents the same client. Detach synchronously, before queuing any work.
+            window.ContentRendered += StartAfterFirstRender;
+            void StartAfterFirstRender(object? sender, EventArgs args)
+            {
+                window.ContentRendered -= StartAfterFirstRender;
+                Dispatcher.BeginInvoke((Action)RunScenario, DispatcherPriority.ApplicationIdle);
+            }
+            async void RunScenario()
+            {
+                string phase = "window";
+                try
+                {
+                    if (!guard()) throw new InvalidOperationException();
+                    if (scenesOnly)
+                    {
+                        phase="design-and-scene-gallery";
+                        await window.VerifyStudioScenesAsync(target);
+                        proof.Write("studio_scenes_hosted_verified");
+                        Stop(0);
+                        return;
+                    }
+                    if (audioOnly)
+                    {
+                        phase = "quiet-native-playback";
+                        proof.Write(await RunHostedAudioEndpointQaAsync(target, guard));
+                        if (!guard()) throw new InvalidOperationException();
+                        Stop(0);
+                        return;
+                    }
+                    if (hosted)
+                    {
+                        phase = "gaming-profile-restrictions";
+                        window.VerifyHostedGameProfileRestrictions();
+                        proof.Write("gaming_profile_restrictions_hosted_verified");
+                        phase = "desktop-worker-gaming";
+                        await DesktopGameObserverV19Qa.Verify(target);
+                        proof.Write("desktop_worker_game_watcher_and_manual_release_verified");
+                        phase = "desktop-widget-position-keys";
+                        window.VerifyDesktopWidgetPositionCommands();
+                        proof.Write("desktop_widget_position_commands_verified");
+                        phase = "wallpaper-and-widget-v9";
+                        await window.VerifyV9StudioWorkflows(target);
+                        proof.Write("studio_v9_collections_editor_verified");
+                        phase = "network-monitor-v9";
+                        await window.VerifyNetworkMonitorV9Async(target);
+                        proof.Write(File.Exists(Path.Combine(target, "network-v9-monitor.png"))
+                            ? "network_monitor_v9_hosted_verified" : "network_monitor_v9_hosted_unavailable");
+
+                        proof.Write("studio_v10_rename_network_editor_verified");
+                        phase = "desktop-widget-displays";
+                        window.VerifyDesktopWidgetDisplayChanges();
+                        proof.Write("desktop_widget_display_choices_verified");
+                        phase = "desktop-widget-layout";
+                        window.VerifyDesktopWidgetLayoutFiles();
+                        proof.Write("desktop_widget_layout_verified");
+                        phase = "desktop-widget-commit";
+                        window.VerifyDesktopWidgetCommit();
+                        proof.Write("desktop_widget_commit_verified");
+                        phase = "desktop-widget-child-windows";
+                        DesktopWidgetHost.VerifyHostedChildWindows(window);
+                        proof.Write("desktop_widget_child_windows_verified");
+                        phase = "v19-owned-widget-worker";
+                        DesktopWorkerWidgetQa.Verify(window, target);
+                        proof.Write("v19_widget_worker_owned_surface_holds_and_config_verified");
+                        phase = "studio-design";
+                        await window.VerifyStudioDesignAsync(target);
+                        proof.Write("studio_design_hosted_verified");
+                    }
+                    window.VerifyLocalFeaturesQa(guard, step => phase = step);
+                    if (hosted)
+                    {
+                        phase = "rgb-loopback";
+                        await window.VerifyHostedRgbLoopbackAsync();
+                        proof.Write("rgb_hosted_readonly_verified");
+                    }
+                    if (!guard()) throw new InvalidOperationException();
+                    proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
+                    Stop(0);
+                }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if (scenesOnly) File.WriteAllText(Path.Combine(target,"design-error.txt"),ex.ToString()); Stop(1); }
+            }
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            log?.Write("local_features_setup_failed_" + ex.GetType().Name);
+            // Never write a report before all supplied-path/host restrictions are satisfied.
+            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,"design-error.txt"),ex.ToString());
+            Stop(2);
+        }
+    }
+}
+
+public partial class MainWindow
+{
+    internal void VerifyDesktopWidgetPositionCommands()
+    {
+        if (desktopWidgetsReady || desktopWidgets is not null || File.Exists(DesktopWidgetFile))
+            throw new InvalidOperationException("Widget keyboard QA requires an isolated, inactive layout.");
+        var axes = new[] { DesktopClockX, DesktopClockY, DesktopCalendarX, DesktopCalendarY };
+        var originalValues = axes.Select(axis => axis.Value).ToArray();
+        bool wasEnabled = DesktopWidgetControls.IsEnabled;
+        var previousPage = studioCommands.Single(command => command.Route.IsChecked == true).Route;
+        try
+        {
+            WidgetsNav.IsChecked = true;
+            DesktopWidgetControls.IsEnabled = true;
+            UpdateLayout();
+            foreach (var axis in axes)
+            {
+                if (!axis.Focusable || !axis.IsTabStop || string.IsNullOrWhiteSpace(
+                    System.Windows.Automation.AutomationProperties.GetName(axis)))
+                    throw new InvalidOperationException("Widget axis is missing keyboard or accessibility metadata.");
+                var before = axes.Select(other => other.Value).ToArray();
+                axis.Value = 50;
+                Check(System.Windows.Controls.Slider.IncreaseSmall, 51);
+                Check(System.Windows.Controls.Slider.DecreaseSmall, 50);
+                Check(System.Windows.Controls.Slider.IncreaseLarge, 60);
+                Check(System.Windows.Controls.Slider.DecreaseLarge, 50);
+                Check(System.Windows.Controls.Slider.MaximizeValue, 100);
+                Check(System.Windows.Controls.Slider.IncreaseLarge, 100);
+                Check(System.Windows.Controls.Slider.MinimizeValue, 0);
+                Check(System.Windows.Controls.Slider.DecreaseSmall, 0);
+                for (int i = 0; i < axes.Length; ++i)
+                    if (axes[i] != axis && axes[i].Value != before[i])
+                        throw new InvalidOperationException("Position command changed a different axis.");
+
+                void Check(System.Windows.Input.RoutedCommand command, double expected)
+                {
+                    command.Execute(null, axis);
+                    if (axis.Value != expected)
+                        throw new InvalidOperationException($"Unexpected widget position after {command.Name} on {axis.Name}.");
+                }
+            }
+            if (desktopWidgets is not null || File.Exists(DesktopWidgetFile))
+                throw new InvalidOperationException("Editing a widget position applied the layout.");
+        }
+        finally
+        {
+            for (int i = 0; i < axes.Length; ++i) axes[i].Value = originalValues[i];
+            DesktopWidgetControls.IsEnabled = wasEnabled;
+            previousPage.IsChecked = true;
+        }
+    }
+
+    internal void VerifyDesktopWidgetDisplayChanges()
+    {
+        string[] initial = ["screen-A", "screen-B"];
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, initial);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, initial);
+        DesktopClockMonitor.SelectedItem = "screen-B";
+        DesktopCalendarMonitor.SelectedItem = "screen-A";
+        string[] remaining = ["screen-A"];
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, remaining);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, remaining);
+        if (DesktopClockMonitor.SelectedItem is not null || !Equals(DesktopCalendarMonitor.SelectedItem, "screen-A"))
+            throw new InvalidOperationException("Widget display selection moved on disconnect.");
+
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, []);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, []);
+        string[] reconnected = ["screen-B", "screen-C", "screen-A"];
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, reconnected);
+        RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, reconnected);
+        if (!Equals(DesktopClockMonitor.SelectedItem, "screen-B") || !Equals(DesktopCalendarMonitor.SelectedItem, "screen-A"))
+            throw new InvalidOperationException("Widget display preferences were lost after reconnect.");
+        DesktopClockMonitor.SelectedItem = "screen-C";
+        RefreshDesktopWidgetMonitor(DesktopClockMonitor, ["screen-A", "screen-C"]);
+        if (!Equals(DesktopClockMonitor.SelectedItem, "screen-C") || desktopWidgets is not null)
+            throw new InvalidOperationException("New widget display choice was lost or a desktop window opened.");
+        DesktopClockMonitor.ItemsSource = DesktopCalendarMonitor.ItemsSource = null;
+        DesktopClockMonitor.Tag = DesktopCalendarMonitor.Tag = null;
+    }
+
+    internal void VerifyDesktopWidgetCommit()
+    {
+        if (desktopWidgets is not null || File.Exists(DesktopWidgetFile))
+            throw new InvalidOperationException("Widget commit fixture needs a clean workspace.");
+
+        // Stand in for disposable desktop windows without attaching to Explorer.
+        using var active = new MemoryStream();
+        using var rejected = new MemoryStream();
+        using var replacement = new MemoryStream();
+        DesktopWidgetPlacement[] original = [new("clock", "screen-A", 15, 20)];
+        DesktopWidgetPlacement[] next = [new("calendar", "screen-B", 50, 80)];
+        try
+        {
+            LoadDesktopWidgetLayout();
+            CommitDesktopWidgetLayout(original, active);
+            File.WriteAllText(DesktopWidgetFile, "[]");
+            try
+            {
+                CommitDesktopWidgetLayout(next, rejected);
+                throw new InvalidOperationException("A stale layout replaced an external edit.");
+            }
+            catch (IOException) { }
+            if (!ReferenceEquals(desktopWidgets, active) || !active.CanWrite || rejected.CanWrite ||
+                File.ReadAllText(DesktopWidgetFile) != "[]")
+                throw new InvalidOperationException("Failed replacement lost the active widgets or external data.");
+
+            LoadDesktopWidgetLayout();
+            CommitDesktopWidgetLayout(next, replacement);
+            if (active.CanWrite || !replacement.CanWrite || !ReferenceEquals(desktopWidgets, replacement) ||
+                !LoadDesktopWidgetLayout().SequenceEqual(next))
+                throw new InvalidOperationException("Successful replacement did not switch widget ownership.");
+
+            DesktopHostRetired(active);
+            if (!ReferenceEquals(desktopWidgets, replacement) || recoveryTimer.IsEnabled || !replacement.CanWrite)
+                throw new InvalidOperationException("A stale host retirement replaced active widgets or queued recovery.");
+
+            // Exercise the product lock/suspend handlers; no actual power/session event is issued.
+            var beforeHold = File.ReadAllBytes(DesktopWidgetFile);
+            SetDesktopSuspended(true);
+            SetWallpaperSessionLocked(true);
+            SetDesktopSuspended(false);
+            if (desktopWidgets is not null || replacement.CanWrite || recoveryTimer.IsEnabled ||
+                !desktopSessionLocked || !activeLayout.SequenceEqual(next))
+                throw new InvalidOperationException("Widget activity survived a hold or lost the applied layout.");
+            // Temporarily arm the existing recovery scheduler but never yield to its dispatcher.
+            // No Explorer lookup or real desktop HWND creation in this fixture.
+            var wasReady = desktopWidgetsReady;
+            var wasGaming = gaming;
+            try
+            {
+                desktopWidgetsReady = true;
+                gaming = true;
+                SetWallpaperSessionLocked(false);
+                if (recoveryTimer.IsEnabled) throw new InvalidOperationException("Unlock overrode game mode.");
+                gaming = false;
+                SetDesktopSuspended(true);
+                SetWallpaperSessionLocked(true);
+                SetDesktopSuspended(false);
+                if (recoveryTimer.IsEnabled) throw new InvalidOperationException("Partial resume scheduled work.");
+                SetWallpaperSessionLocked(false);
+                if (!recoveryTimer.IsEnabled) throw new InvalidOperationException("Last hold did not schedule recovery.");
+                SetWallpaperSessionLocked(true);
+                if (recoveryTimer.IsEnabled) throw new InvalidOperationException("Relock did not cancel pending recovery.");
+            }
+            finally
+            {
+                recoveryTimer.Stop();
+                gaming = wasGaming;
+                desktopWidgetsReady = wasReady;
+            }
+            // A user hide is final for this session, even when Resume arrives later.
+            HideDesktopWidgets(this, new RoutedEventArgs());
+            SetWallpaperSessionLocked(false);
+            if (desktopSessionLocked || desktopWidgets is not null || recoveryTimer.IsEnabled ||
+                activeLayout.Length != 0 || !File.ReadAllBytes(DesktopWidgetFile).SequenceEqual(beforeHold))
+                throw new InvalidOperationException("Unlock undid a user hide or rewrote the saved layout.");
+
+            CommitDesktopWidgetLayout([], null);
+            DesktopHostRetired(replacement);
+            if (replacement.CanWrite || desktopWidgets is not null || LoadDesktopWidgetLayout().Length != 0)
+                throw new InvalidOperationException("Clearing the layout left active widgets.");
+        }
+        finally
+        {
+            desktopWidgets = null;
+            File.Delete(DesktopWidgetFile);
+        }
+    }
+
+    internal void VerifyDesktopWidgetLayoutFiles()
+    {
+        string legacyCopy = Path.Combine(store.DirectoryPath,DesktopWidgetRollback.SnapshotName);
+        if (File.Exists(DesktopWidgetFile) || File.Exists(legacyCopy) || DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+            throw new IOException("Fixture layout already exists.");
+        const string clock = """{"Kind":"clock","Display":"test-display","X":0,"Y":100}""";
+        try
+        {
+            var empty = LoadDesktopWidgetLayout();
+            if (empty.Length != 0) throw new InvalidOperationException("Unexpected initial layout.");
+            File.WriteAllText(DesktopWidgetFile, "[" + clock + "]");
+            if (LoadDesktopWidgetLayout().Single().Scale != 100) throw new InvalidOperationException("V8 size changed.");
+            DesktopWidgetPlacement[] original = [new("summary", "test-display", 0, 100, 125), new("network", "test-display", 100, 50, 80)];
+            SaveDesktopWidgetLayout(original);
+            var valid = LoadDesktopWidgetLayout();
+            if (!valid.SequenceEqual(original))
+                throw new InvalidOperationException("Widget placement did not round-trip.");
+
+            var prior = File.ReadAllBytes(DesktopWidgetFile);
+            DesktopWidgetPlacement[] expanded = [.. original.Take(1), original[1] with { Panel=2, Font=1 },
+                original[1] with { Slot=1, X=50 }];
+            SaveDesktopWidgetLayout(expanded);
+            var active = LoadDesktopWidgetLayout();
+            var exported = DesktopWidgetRollback.ReadExportCopy(store.DirectoryPath);
+            if (!active.SequenceEqual(expanded) || exported?.Source != DesktopWidgetRollback.CopySource.FrozenRollback ||
+                !exported.Bytes.SequenceEqual(prior) || DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+                throw new InvalidOperationException("V19 rollback copy lost bytes or modified the V20 layout/runtime consent.");
+
+            foreach (var invalid in new[] {
+                clock.Replace("\"X\":0,", ""), clock.Replace(",\"Y\":100", ""),
+                clock.Replace("\"X\":0", "\"X\":70,\"X\":0"),
+                clock.Replace("\"X\":0", "\"X\":0,\"Z\":3")
+            })
+            {
+                string external = "[" + invalid + "]";
+                File.WriteAllText(DesktopWidgetFile, external);
+                try
+                {
+                    LoadDesktopWidgetLayout();
+                    throw new InvalidOperationException("Invalid widget layout accepted.");
+                }
+                catch (System.Text.Json.JsonException) { }
+                try
+                {
+                    SaveDesktopWidgetLayout(original);
+                    throw new InvalidOperationException("External layout was overwritten.");
+                }
+                catch (IOException) { }
+                if (File.ReadAllText(DesktopWidgetFile) != external)
+                    throw new InvalidOperationException("External widget data changed.");
+            }
+        }
+        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); }
+    }
+
+    internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)
+    {
+        void Require(bool condition)
+        {
+            if (!condition || !guard()) throw new InvalidOperationException();
+        }
+
+        phase("preview");
+        ModesNav.IsChecked = true;
+        var before = prefs;
+        var initialBytes = File.ReadAllBytes(store.FilePath);
+        var fixture = new ModeProfile { Name = "Тестовый профиль", Theme = "Light", Accent = "#002288" };
+        string path = Path.Combine(store.DirectoryPath, "synthetic-mode.json");
+        Require(ModeProfileFiles.ExportNew(path, fixture));
+        Require(!ModeProfileFiles.ExportNew(path, fixture with { Name = "Нельзя перезаписать" }));
+        var imported = ModeProfileFiles.Import(path);
+        Require(imported == fixture);
+        LoadModePreview(imported!);
+        Require(ModesPage.IsVisible && ModePreviewName.Text == fixture.Name && prefs == before &&
+            File.ReadAllBytes(store.FilePath).SequenceEqual(initialBytes) && ModeApply.IsEnabled && !ModeUndo.IsEnabled);
+
+        phase("apply");
+        var expected = fixture.PreviewOn(before);
+        ModeApply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(expected is not null && prefs == expected && store.Load().Value == expected &&
+            LightTheme.IsChecked == true && ReduceMotionCheck.IsChecked == false &&
+            !ModeApply.IsEnabled && ModeUndo.IsEnabled);
+
+        phase("undo");
+        ModeUndo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(prefs == before && store.Load().Value == before && DarkTheme.IsChecked == true &&
+            ModeApply.IsEnabled && !ModeUndo.IsEnabled);
+
+        phase("conflict");
+        ModeApply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var external = before with { Accent = "#228844" };
+        store.Save(external);
+        var externalBytes = File.ReadAllBytes(store.FilePath);
+        ModeUndo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Require(prefs == expected && store.Load().Value == external && !ModeUndo.IsEnabled &&
+            File.ReadAllBytes(store.FilePath).SequenceEqual(externalBytes));
+
+        phase("workshop");
+        WorkshopNav.IsChecked = true;
+        Require(WorkshopPage.IsVisible);
+        VerifyWorkshopOfflineSmoke();
+        Require(File.ReadAllBytes(store.FilePath).SequenceEqual(externalBytes));
+    }
+}

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Nexora.Core/Nexora.Core.csproj" />
+    <Compile Include="../VideoQa.Fixtures.cs" Link="VideoQa.Fixtures.cs" />
+    <Compile Include="../VideoQaContracts.cs" Link="VideoQaContracts.cs" />
+  </ItemGroup>
+</Project>

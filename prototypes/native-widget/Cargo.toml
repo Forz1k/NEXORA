@@ -1,0 +1,12 @@
+[package]
+name = "nexora-native-widget-preview"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+panic = "abort"
+strip = "symbols"

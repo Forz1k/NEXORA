@@ -1,0 +1,89 @@
+name: Liquid Aurora Studio visual QA
+on:
+  push:
+    branches: [qa/liquid-aurora-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact WPF product and run isolated native views
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release
+          if ($LASTEXITCODE) { throw "Release build failed ($LASTEXITCODE)." }
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-studio-scenes-'+[Guid]::NewGuid().ToString('N'))
+          $out=Join-Path $env:RUNNER_TEMP 'design-proof'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--qa-studio-scenes-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(-not $proc.WaitForExit(150000)) { throw 'Timed out before the final design receipt.' }
+            if($proc.ExitCode -ne 0) { throw "WPF visual QA exited $($proc.ExitCode)." }
+            $r=Get-Content -Raw (Join-Path $dir 'design-evidence/render.json') | ConvertFrom-Json
+            if ($r.routes -ne 13 -or $r.imported -ne 8 -or $r.captures -ne 41 -or $r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA) { throw 'Incomplete WPF receipt.' }
+          } finally {
+            if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }
+            if(Test-Path (Join-Path $dir 'design-evidence')) { Copy-Item (Join-Path $dir 'design-evidence/*') $out -Force }
+            if(Test-Path (Join-Path $dir 'design-error.txt')) { Copy-Item (Join-Path $dir 'design-error.txt') $out }
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            [ordered]@{commit=$env:GITHUB_SHA; tree=$tree; appHostSha256=(Get-FileHash $app).Hash; assemblySha256=(Get-FileHash (Join-Path (Split-Path $app) 'Nexora.dll')).Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion} | ConvertTo-Json | Set-Content (Join-Path $out 'provenance.json') -Encoding utf8
+          }
+      - name: Run existing Windows Foundation regressions
+        shell: pwsh
+        run: |
+          $out=Join-Path $env:RUNNER_TEMP 'design-proof'
+          $log=Join-Path $out 'foundation-windows.txt'
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw "Foundation failed ($LASTEXITCODE)." }
+          $lines=Get-Content $log
+          $summary=$lines | Where-Object { $_ -match '^([0-9]+)/([0-9]+) foundation checks passed[.]$' } | Select-Object -Last 1
+          if (-not $summary -or $summary -notmatch '^([0-9]+)/([0-9]+) foundation checks passed[.]$' -or
+              [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[2] -lt 232) { throw 'Incomplete Foundation receipt.' }
+      - name: Stage precisely the already-tested Windows x64 WPF client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $proof=Join-Path $env:RUNNER_TEMP 'design-proof'
+          $p=Get-Content -Raw (Join-Path $proof 'provenance.json') | ConvertFrom-Json
+          $src=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows').Path
+          $stage=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'design-client')
+          if((Get-FileHash (Join-Path $src 'Nexora.exe')).Hash -ne $p.appHostSha256 -or
+             (Get-FileHash (Join-Path $src 'Nexora.dll')).Hash -ne $p.assemblySha256 -or
+             $p.commit -ne $env:GITHUB_SHA -or $p.tree -ne (git rev-parse 'HEAD^{tree}').Trim()) { throw 'Candidate drift after native QA.' }
+          foreach($file in 'Nexora.exe','Nexora.dll','Nexora.Core.dll','Nexora.deps.json','Nexora.runtimeconfig.json') {
+            Copy-Item (Join-Path $src $file) $stage
+          }
+          $satellite=Join-Path $src 'en/Nexora.resources.dll'
+          if (Test-Path $satellite) {
+            $en=New-Item -ItemType Directory -Path (Join-Path $stage 'en')
+            Copy-Item $satellite $en
+          }
+          Copy-Item (Join-Path $proof 'provenance.json') (Join-Path $stage 'BUILD.json')
+          Copy-Item 'THIRD_PARTY_NOTICES.md' $stage
+          'Private Windows x64 WPF Studio preview. Requires Microsoft Windows Desktop Runtime 10.0 x64. No installer, no Native Host, no physical QA or production release. Unzip the entire folder in an isolated Windows user profile and open Nexora.exe without elevation; do not replace an installed copy or bypass SmartScreen.' | Set-Content (Join-Path $stage 'README.txt') -Encoding utf8
+          $digest=@(Get-ChildItem $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
+              '{0}  {1}' -f (Get-FileHash $_.FullName).Hash.ToLowerInvariant(),[IO.Path]::GetRelativePath($stage.FullName,$_.FullName).Replace([char]92,[char]47)
+          })
+          $digest | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding utf8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: liquid-aurora-studio-wpf
+          path: ${{ runner.temp }}/design-proof
+          retention-days: 7
+      - name: Save exact tested framework-dependent Windows Studio files
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-aurora-tested-windows-client
+          path: ${{ runner.temp }}/design-client
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,12 @@
+{
+  "schema": "nexora.gui.fixture.v14",
+  "scope": "Synthetic UI workload shared by all comparators. No live system telemetry or cleanup.",
+  "pages": [
+    {"id":"overview","title":"Overview","summary":"A single glance at the research workspace.","items":[{"label":"CPU","value":"Unavailable","detail":"No telemetry subscription in this comparison."},{"label":"Memory","value":"Unavailable","detail":"Measure the process tree outside the UI."},{"label":"Runtime","value":"Fixture","detail":"No production process is controlled."}]},
+    {"id":"system-care","title":"System Care","summary":"Review the bounded dry-run workload.","items":[{"label":"Preview cache","value":"32 fixture files","detail":"Inspect without deletion."},{"label":"Protected paths","value":"Excluded","detail":"The comparator does not read other directories."},{"label":"Executor","value":"Disabled","detail":"No destructive commands exist in this prototype."}]},
+    {"id":"gaming-boost","title":"Gaming Boost","summary":"Review a reversible profile without applying it.","items":[{"label":"Fixture profile","value":"Quiet background","detail":"An example profile for the shared layout."},{"label":"Recovery","value":"Not running","detail":"No game or process settings are modified."},{"label":"FPS","value":"Unavailable","detail":"Requires a separate physical PresentMon run."}]},
+    {"id":"processes","title":"Processes","summary":"Only research fixture entries are shown.","items":[{"label":"Studio","value":"Fixture","detail":"A display row, not a local process lookup."},{"label":"Native Host","value":"Fixture","detail":"The UI benchmark does not start the product Host."},{"label":"Telemetry","value":"Unavailable","detail":"Source and process protection apply in the product."}]},
+    {"id":"widgets","title":"Widgets","summary":"Inspect the common widget design workload.","items":[{"label":"Clock","value":"Preview","detail":"No modifications to Explorer or wallpaper."},{"label":"RAM card","value":"Preview","detail":"The card layout is drawn without streaming counters."},{"label":"Display","value":"Unbound","detail":"No physical monitor is selected."}]},
+    {"id":"settings","title":"Settings","summary":"Preferences are read-only in this fixture.","items":[{"label":"Color scheme","value":"Dark","detail":"Same palette and text in each comparator."},{"label":"Accessibility","value":"Unverified","detail":"Native, keyboard and screen-reader testing are distinct."},{"label":"Runtime startup","value":"Off","detail":"No autostart registration or profile migration."}]}
+  ]
+}
