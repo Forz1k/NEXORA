@@ -19,10 +19,14 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private sealed record GalleryCard(StudioItem Item, string Mark)
+    private sealed record GalleryCard(StudioItem Item, string Mark, bool CanFavorite=false)
     {
         public string Title => Item.Title;
         public string Kind => Item.Kind;
+        public string Size => Item.Bytes < 1048576 ? $"{Item.Bytes/1024d:0.#} KiB" : $"{Item.Bytes/1048576d:0.##} MiB";
+        public bool IsActive => Mark.Contains('●');
+        public string FavoriteGlyph => Mark.Contains('★') ? "♥" : "♡";
+        public string Metadata => $"{Kind}   ·   {Size}";
     }
 
     private StudioLibrary Catalog => new(store.DirectoryPath);
@@ -190,8 +194,8 @@ public partial class MainWindow
         double defaultWidth = StudioClientWidth >= 1200 ? Math.Clamp(space / 3.0, 212, 355) : 165;
         double targetWidth = defaultWidth * ThumbSize.Value / 165.0;
         double width = Math.Floor(space / Math.Clamp(Math.Round(space / targetWidth), 1, 7));
-        var height = Math.Max(66, (width - 17) * 0.62);
-        var dimensions = new GalleryTileSize(width, height, height + 44);
+        var height = Math.Max(66, (width - 17) * (StudioClientWidth>=1200?.52:.6));
+        var dimensions = new GalleryTileSize(width, height, height + 72);
         if (!Equals(MediaGrid.Tag, dimensions)) MediaGrid.Tag = dimensions;
         QueueWallpaperStudioThumbnails();
     }
@@ -399,7 +403,7 @@ public partial class MainWindow
             _ => visible.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase)
         };
         var activeKeys = wallpaperSessions.Snapshot().Select(pair => pair.Value.Key).OfType<string>().ToHashSet();
-        var cards = sorted.Select(x => new GalleryCard(x, (activeKeys.Contains(x.Key) ? "● " : "") + (Choice(x.Key).Favorite ? "★" : ""))).ToArray();
+        var cards = sorted.Select(x => new GalleryCard(x, (activeKeys.Contains(x.Key) ? "● " : "") + (Choice(x.Key).Favorite ? "★" : ""), !readOnly && !safeMode && !preferencesLocked)).ToArray();
         galleryLoading = true;
         MediaGrid.ItemsSource ??= galleryRows;
         // A large reordering uses one reset instead of thousands of observable Move events.
@@ -580,6 +584,15 @@ public partial class MainWindow
         { BackgroundStatus.Text = TranslateStudio("Не удалось сохранить параметры."); }
     }
 
+    private void FavoriteTile(object sender,RoutedEventArgs e)
+    {
+        // Use the existing guarded preference writer, not a new unvalidated filesystem operation.
+        if(sender is not Button {DataContext: GalleryCard card} || safeMode || readOnly || preferencesLocked) return;
+        var current=Choice(card.Item.Key);
+        SaveChoice(card.Item.Key,current with {Favorite=!current.Favorite});
+        FilterGallery();
+        e.Handled=true;
+    }
     private void FavoriteGallery(object sender, RoutedEventArgs e)
     {
         if (SelectedMedia is not { } item) return;

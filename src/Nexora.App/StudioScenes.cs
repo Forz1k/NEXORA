@@ -24,7 +24,8 @@ public partial class MainWindow
     ];
     private StudioScene CurrentScene => Scenes.FirstOrDefault(x => x.Id == studioOptions.Scene) ?? Scenes[0];
     private readonly Dictionary<string, ImageBrush> sceneCovers = new(StringComparer.Ordinal);
-    private readonly Queue<string> sessionNotices = new();
+    private sealed record StudioSessionNotice(string Action,string Subject,string Time,string Text);
+    private readonly Queue<StudioSessionNotice> sessionNotices=new();
     private readonly WidgetCpuObservation dashCpuObservation = new();
     private DispatcherTimer? dashTimer;
     private bool dashReadPending;
@@ -139,13 +140,16 @@ public partial class MainWindow
     }
     private void RememberStudioNotice(string text)
     {
-        if (sessionNotices.LastOrDefault() != text)
+        if (sessionNotices.LastOrDefault()?.Text != text)
         {
             if (sessionNotices.Count == 5) sessionNotices.Dequeue();
-            sessionNotices.Enqueue(text);
+            int colon=text.IndexOf(':');
+            sessionNotices.Enqueue(new(colon<0?text:text[..colon].Trim(),colon<0?"":text[(colon+1)..].Trim(),
+                DateTimeOffset.Now.ToString("HH:mm"),text));
         }
-        DashRecent.Text = string.Join("\n\n", sessionNotices.Reverse().Take(4));
-        ActivityText.Text = string.Join("\n", sessionNotices.Reverse());
+        DashRecent.Visibility=sessionNotices.Count==0?Visibility.Visible:Visibility.Collapsed;
+        DashRecentRows.ItemsSource=sessionNotices.Reverse().Take(4).ToArray();
+        ActivityText.Text = string.Join("\n", sessionNotices.Reverse().Select(n=>n.Time+"   "+n.Text));
     }
     private void InitializeDashboard()
     {

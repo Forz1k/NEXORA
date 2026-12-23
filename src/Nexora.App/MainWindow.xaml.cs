@@ -61,7 +61,7 @@ public partial class MainWindow : Window
         InitializeGifPreview();
         InitializeVideoPreview();
         StudioRoot.SizeChanged += (_, _) => FitGallery();
-        GalleryAdd.IsEnabled = ShowHidden.IsEnabled = WallSceneChoices.IsEnabled = !safeMode && !readOnly;
+        GalleryAdd.IsEnabled = ShowHidden.IsEnabled = AddArtCollection.IsEnabled = WallSceneChoices.IsEnabled = !safeMode && !readOnly;
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
         PrepareWindowsLayer.IsEnabled = desktopAllowed;
         Closed += (_, _) => shellPreparation?.Cancel();
@@ -256,7 +256,7 @@ public partial class MainWindow : Window
         {
             ("overview", OverviewPage, "Обзор", "Твоё рабочее пространство. Под твоим контролем."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
-            ("wallpaper", WallpaperPage, "Wallpaper Studio", "Локальная библиотека и предпросмотр без смены рабочего стола."),
+            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
             ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Режимы", "Локальные профили внешнего вида."),

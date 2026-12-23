@@ -65,9 +65,43 @@ public partial class MainWindow
         if (!await ImportBundledSceneAsync("sakura") || WallLibrary.List().Length!=4 ||
             await ImportBundledSceneAsync("../x") || MediaGrid.Items.Count!=4)
             throw new InvalidOperationException("Local gallery inclusion or deduplication.");
+        // Original four scene imports above retain their individual validation. Expand using exactly
+        // the product's optional collection button, then exercise a second duplicate import.
+        async Task RunCollection()
+        {
+            AddArtCollection.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while(sceneCollectionBusy && watch.ElapsedMilliseconds<20000) await Task.Delay(35);
+            if(sceneCollectionBusy || WallLibrary.List().Length!=8 || MediaGrid.Items.Count!=8 || desktopAllowed ||
+               !BundledSceneStatus.Text.EndsWith("8 / 8",StringComparison.Ordinal))
+                throw new InvalidOperationException("The product collection did not import eight unique local pictures.");
+        }
+        await RunCollection(); await RunCollection();
+        var dims=WallLibrary.List().Select(entry=>{
+            var png=WallLibrary.Read(entry);
+            var expected=ShippedWallArt.Single(x=>x.Name==entry.Title);
+            if(png.Width!=expected.Width || png.Height!=expected.Height || entry.Length<=0) throw new InvalidOperationException("Wrong imported artwork size.");
+            return new{title=entry.Title,png.Width,png.Height,bytes=entry.Length};
+        }).ToArray();
+        File.WriteAllText(Path.Combine(proof,"collection-import.json"),JsonSerializer.Serialize(dims));
         StudioSceneGallery.IsExpanded=false;
         MediaGrid.SelectedIndex=0;
         await WaitForGalleryPaint(false);
+        var selected=MediaGrid.SelectedItem as GalleryCard ?? throw new InvalidOperationException("Missing selected gallery card.");
+        var tile=MediaGrid.ItemContainerGenerator.ContainerFromItem(selected) as ListBoxItem ?? throw new InvalidOperationException("No gallery tile.");
+        var star=FindFavorite(tile) ?? throw new InvalidOperationException("Card favorite unavailable.");
+        star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Choice(selected.Item.Key).Favorite || !Catalog.ReadChoices()[selected.Item.Key].Favorite) throw new InvalidOperationException("Favorite was not persisted.");
+        StarMedia.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(MediaGrid.Items.Count!=1 || SelectedMedia?.Key!=selected.Item.Key) throw new InvalidOperationException("Favorites filter failed.");
+        AllMedia.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(MediaGrid.Items.Count!=8) throw new InvalidOperationException("Library filter failed.");
+        static Button? FindFavorite(DependencyObject node)
+        {
+            if(node is Button { DataContext: GalleryCard } candidate && candidate.ToolTip as string=="Добавить или убрать из избранного") return candidate;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++) if(FindFavorite(VisualTreeHelper.GetChild(node,i)) is {} b) return b;
+            return null;
+        }
         VerifyStudioEveryModule(proof);
         HomeNav.IsChecked=true;
         foreach(var route in studioCommands)
@@ -82,30 +116,48 @@ public partial class MainWindow
             PageScroll.ScrollToTop(); UpdateLayout();
             var timer=System.Diagnostics.Stopwatch.StartNew();
             int readable=0; double tileWidth=0, ctaTop=0; int columns=0;
+            var rows=MediaGrid.Items.OfType<GalleryCard>().ToArray();
+            if(rows.Length!=8) throw new InvalidOperationException("Expected 8 genuine records.");
+            System.Collections.Generic.HashSet<string> ReadyKeys() => wallpaperStudioImages.Where(i=>i.IsLoaded && i.IsVisible &&
+                i.DataContext is GalleryCard {Item.Picture: {} entry} && Equals(i.Tag,entry) &&
+                i.Source is System.Windows.Media.Imaging.BitmapSource {PixelWidth: >0,PixelHeight: >0} &&
+                i.Parent is FrameworkElement tile && FindWallpaperStudioViewport(MediaGrid) is {} view && WallpaperStudioTileInView(tile,view))
+                .Select(i=>((GalleryCard)i.DataContext).Item.Key).ToHashSet(StringComparer.Ordinal);
+            var decoded=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            foreach(var row in rows)
+            {
+                if(decoded.Contains(row.Item.Key)) continue;
+                MediaGrid.ScrollIntoView(row); UpdateLayout();
+                var t=System.Diagnostics.Stopwatch.StartNew();
+                do
+                {
+                    await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    decoded.UnionWith(ReadyKeys());
+                    if(decoded.Contains(row.Item.Key)) break;
+                    await Task.Delay(35);
+                } while(t.ElapsedMilliseconds<4500);
+                if(!decoded.Contains(row.Item.Key)) throw new InvalidOperationException("Visible row did not decode: "+row.Title);
+            }
+            FindGalleryGrid(MediaGrid)?.SetVerticalOffset(0); MediaGrid.ScrollIntoView(rows[0]); UpdateLayout();
             do
             {
                 await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 UpdateLayout();
-                var current=wallpaperStudioImages.Where(i=>i.IsLoaded && i.IsVisible &&
-                    i.DataContext is GalleryCard { Item.Picture: {} entry } && Equals(i.Tag,entry) &&
-                    i.Source is System.Windows.Media.Imaging.BitmapSource {PixelWidth: >0,PixelHeight: >0} &&
-                    i.Parent is FrameworkElement tile && FindWallpaperStudioViewport(MediaGrid) is {} view && WallpaperStudioTileInView(tile,view))
-                    .Select(i=>((GalleryCard)i.DataContext).Item.Key).Distinct().Count();
-                readable=current;
+                readable=ReadyKeys().Count;
                 columns=FindGalleryGrid(MediaGrid)?.Columns ?? 0;
                 tileWidth=(MediaGrid.Tag as GalleryTileSize)?.Width ?? 0;
                 ctaTop=ApplyMedia.TranslatePoint(new Point(),Inspector).Y;
-                if(current==4 && (MediaStill.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >0 }) &&
-                   (!referenceSize || (columns is >=3 and <=4 && tileWidth>=205 && Inspector.ActualHeight>=560 &&
+                if(decoded.Count==8 && readable>=4 && MediaStill.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: >0 } &&
+                   (!referenceSize || (columns==3 && tileWidth>=205 && Inspector.ActualHeight>=560 &&
                      ApplyMedia.IsVisible && ctaTop>=0 && ctaTop+ApplyMedia.ActualHeight<=Inspector.ActualHeight)))
                 {
                     File.WriteAllText(Path.Combine(proof,referenceSize ? "gallery-reference-ready.json" : "gallery-window-ready.json"),
-                         JsonSerializer.Serialize(new{readable,columns,tileWidth,inspectorHeight=Inspector.ActualHeight,ctaTop,
+                         JsonSerializer.Serialize(new{readable=decoded.Count,visibleDecoded=readable,columns,tileWidth,inspectorHeight=Inspector.ActualHeight,ctaTop,
                          ctaBottom=ctaTop+ApplyMedia.ActualHeight,elapsedMs=timer.ElapsedMilliseconds}));
                     return;
                 }
                 await Task.Delay(45);
-            } while(timer.ElapsedMilliseconds<9000);
+            } while(timer.ElapsedMilliseconds<16000);
             throw new InvalidOperationException($"Gallery paint incomplete: wide={referenceSize}; decoded={readable}; columns={columns}; width={tileWidth}; inspector={Inspector.ActualHeight}; CTA={ctaTop}.");
         }
         // A TextBlock below Expander must not inherit the Windows black ControlText in dark styles.
@@ -149,7 +201,7 @@ public partial class MainWindow
         var stripButton=WidgetStripItems.Children.OfType<Button>().FirstOrDefault(x=>x.Content is MapRow {Kind:"cpu"});
         if(stripButton==null) throw new InvalidOperationException("Missing real CPU draft selector.");
         stripButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(WidgetMapTarget.SelectedItem is not MapRow {Kind:"cpu"} || desktopWidgets!=null)
+        if(WidgetMapTarget.SelectedItem is not MapRow {Kind:"cpu"} || desktopWidgets!=null || (studioCommands.Any(c=>c.Route.IsKeyboardFocused) && !WidgetsNav.IsKeyboardFocused))
             throw new InvalidOperationException("Widget preview selector changed the wrong scope.");
         CheckInspector("dark");
         LooksNav.IsChecked=true; LightTheme.IsChecked=true; Capture("appearance-light"); CheckInspector("light");

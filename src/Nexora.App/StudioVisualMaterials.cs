@@ -82,6 +82,9 @@ public partial class MainWindow
     private bool shellMoving;
     private void RecordShellRoute(RadioButton next)
     {
+        // A routed command may move to another page while keyboard focus is still on the previous sidebar
+        // radio. Keep an existing navigation focus on the active radio; never steal focus from an editor.
+        if (studioCommands.Any(c=>c.Route!=next && c.Route.IsKeyboardFocused)) next.Focus();
         if(!shellMoving && (shellCursor<0 || shellTrail[shellCursor]!=next))
         {
             if(shellCursor+1<shellTrail.Count) shellTrail.RemoveRange(shellCursor+1,shellTrail.Count-shellCursor-1);
