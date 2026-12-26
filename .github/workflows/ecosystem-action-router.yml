@@ -1,0 +1,26 @@
+name: Ecosystem local action authorization v2
+on:
+  push:
+    branches: [feature/aurora-action-router-v2, integration/intelligent-desktop-v25]
+    paths: ['experiments/aurora-action-router-v2/**', '.github/workflows/ecosystem-action-router.yml']
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build experiments/aurora-action-router-v2/tests -c Release -m:1 -nr:false
+      - run: dotnet run --no-build --project experiments/aurora-action-router-v2/tests -c Release
+      - run: dotnet publish experiments/aurora-action-router-v2 -c Release -r win-x64 --self-contained false -o "${{ runner.temp }}/router"
+      - name: No automatic action
+        shell: pwsh
+        run: |
+          $exe=Join-Path $env:RUNNER_TEMP 'router/Nexora.AuroraActionRouterV2.exe'
+          & $exe --capabilities
+          if ($LASTEXITCODE -ne 0) {throw 'Capabilities failed.'}
+          $p=Start-Process -FilePath $exe -ArgumentList '--preview-games' -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'router-out.txt') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'router-err.txt') -Wait -PassThru
+          if ($p.ExitCode -ne 2) {throw 'Noninteractive approval not refused.'}
