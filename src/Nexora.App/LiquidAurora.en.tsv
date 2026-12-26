@@ -460,6 +460,8 @@ PNG, JPEG, GIF и MP4. Перетащи файлы в галерею или вы
 Остановлено	Stopped
 Дубликаты	Duplicates
 Ошибки	Errors
+Неподдерживаемый вариант изображения	Unsupported image variant
+WebP: кодек WIC недоступен	WebP: WIC codec unavailable
 Файл повреждён или недоступен	File damaged or unavailable
 Системный диск	System drive
 Игровой режим	Gaming mode

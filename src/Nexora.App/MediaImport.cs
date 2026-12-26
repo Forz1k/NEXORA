@@ -11,32 +11,35 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private void AddGalleryFiles(object sender, RoutedEventArgs e)
+    private async void AddGalleryFiles(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly || gaming || importCancellation != null) return;
         var dialog = new OpenFileDialog
         {
-            Filter = "PNG, JPEG, GIF, MP4|*.png;*.jpg;*.jpeg;*.gif;*.mp4",
+            Filter = "PNG, JPEG, WebP, BMP, GIF, MP4|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.mp4",
             CheckFileExists = true, Multiselect = true, DereferenceLinks = false
         };
-        if (dialog.ShowDialog(this) == true) ImportGalleryFiles(dialog.FileNames);
+        if (dialog.ShowDialog(this) == true) await ImportGalleryFilesAsync(dialog.FileNames);
     }
 
-    private void DropGallery(object sender, DragEventArgs e)
+    private async void DropGallery(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) ImportGalleryFiles(files);
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) await ImportGalleryFilesAsync(files);
     }
 
-    private async void ImportGalleryFiles(string[] paths)
+    private sealed record GalleryImportReceipt(int Added, int Duplicates, int Failed, int Unsupported, int WebpUnavailable, bool Cancelled);
+
+    // Shared by real Add/drop actions and isolated hosted WPF QA of those same imports.
+    private async Task<GalleryImportReceipt?> ImportGalleryFilesAsync(string[] paths)
     {
-        if (safeMode || readOnly || gaming || importCancellation != null || importInProgress) return;
-        if (paths.Length > MaxPngsPerImport) { BackgroundStatus.Text = "До 96 файлов за раз."; return; }
+        if (safeMode || readOnly || gaming || importCancellation != null || importInProgress) return null;
+        if (paths.Length > MaxPngsPerImport) { BackgroundStatus.Text = "До 96 файлов за раз."; return null; }
         using var cancel = new CancellationTokenSource();
         importCancellation = cancel;
         GalleryTab(AddMedia, new());
         GalleryAdd.IsEnabled = ImportProjects.IsEnabled = false;
         CancelProjects.IsEnabled = true;
-        int added = 0, duplicates = 0, failed = 0;
+        int added = 0, duplicates = 0, failed = 0, unsupported = 0, webpUnavailable = 0;
         var library = WallLibrary;
         var gifs = Catalog;
         var videos = Projects;
@@ -59,6 +62,10 @@ public partial class MainWindow
                             case ".gif": return gifs.AddGif(path, source => DecodeGif(source, cancel.Token));
                             case ".jpg": case ".jpeg":
                                 return library.Import(path, ConvertJpeg(path)).Added;
+                            case ".webp": case ".bmp":
+                                var normalized = StillWallpaperImport.Normalize(path, cancel.Token);
+                                cancel.Token.ThrowIfCancellationRequested();
+                                return library.Import(path, normalized).Added;
                             case ".png":
                                 var png = WallpaperLibrary.ReadPng(path);
                                 _ = DecodeWallpaper(png);
@@ -68,6 +75,8 @@ public partial class MainWindow
                     });
                     if (ok) added++; else duplicates++;
                 }
+                catch (StillWallpaperCodecUnavailableException) { failed++; webpUnavailable++; }
+                catch (UnsupportedStillWallpaperException) { failed++; unsupported++; }
                 catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Runtime.InteropServices.ExternalException) { failed++; }
             }
         }
@@ -78,7 +87,9 @@ public partial class MainWindow
             CancelProjects.IsEnabled = false;
             GalleryAdd.IsEnabled = ImportProjects.IsEnabled = !gaming;
             ProjectReport.Text = (cancel.IsCancellationRequested ? TranslateStudio("Остановлено") + " · " : "") +
-                $"{TranslateStudio("Добавлено")} {added}   ·   {TranslateStudio("Дубликаты")} {duplicates}   ·   {TranslateStudio("Ошибки")} {failed}";
+                $"{TranslateStudio("Добавлено")} {added}   ·   {TranslateStudio("Дубликаты")} {duplicates}   ·   {TranslateStudio("Ошибки")} {failed}" +
+                (unsupported == 0 ? "" : $"   ·   {TranslateStudio("Неподдерживаемый вариант изображения")} {unsupported}") +
+                (webpUnavailable == 0 ? "" : $"   ·   {TranslateStudio("WebP: кодек WIC недоступен")} {webpUnavailable}");
             ReloadWallpapers();
             RefreshVideos();
             LoadGallery();
@@ -90,6 +101,7 @@ public partial class MainWindow
                 GalleryTab(AllMedia, new());
             }
         }
+        return new(added, duplicates, failed, unsupported, webpUnavailable, cancel.IsCancellationRequested);
     }
 
     private static WallpaperPng ConvertJpeg(string path)

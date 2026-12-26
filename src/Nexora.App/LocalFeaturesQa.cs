@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -24,7 +24,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -44,7 +44,7 @@ public partial class App
                 display = secondary[0];
             }
             Directory.CreateDirectory(target);
-            if(hosted && scenesOnly) hostedFixture=target;
+            if(hosted && (scenesOnly || staticImportOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -73,6 +73,14 @@ public partial class App
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
+                    if (staticImportOnly)
+                    {
+                        phase = "static-wallpaper-gallery-import";
+                        await window.VerifyStaticWallpaperImportsAsync(target);
+                        proof.Write("static_wallpaper_gallery_hosted_verified");
+                        Stop(0);
+                        return;
+                    }
                     if (scenesOnly)
                     {
                         phase="design-and-scene-gallery";
@@ -139,7 +147,7 @@ public partial class App
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);
                 }
-                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if (scenesOnly) File.WriteAllText(Path.Combine(target,"design-error.txt"),ex.ToString()); Stop(1); }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if (scenesOnly || staticImportOnly) File.WriteAllText(Path.Combine(target,staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
             }
             window.Show();
         }
@@ -147,7 +155,7 @@ public partial class App
         {
             log?.Write("local_features_setup_failed_" + ex.GetType().Name);
             // Never write a report before all supplied-path/host restrictions are satisfied.
-            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,"design-error.txt"),ex.ToString());
+            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString());
             Stop(2);
         }
     }
