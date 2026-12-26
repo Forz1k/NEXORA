@@ -3,6 +3,8 @@
 
 mod care_worker;
 #[cfg(any(windows, test))]
+mod island_model;
+#[cfg(any(windows, test))]
 mod lease;
 
 #[cfg(any(windows, test))]
@@ -131,6 +133,12 @@ fn run(read: Receiver<Input>, mut write: impl Write) -> u8 {
 
 fn main() -> ExitCode {
     let argv: Vec<_> = std::env::args_os().skip(1).take(5).collect();
+    #[cfg(windows)]
+    if let [flag] = &argv[..]
+        && flag == "--island-session"
+    {
+        return ExitCode::from(tray::run_island_session());
+    }
     if argv.first().is_some_and(|s| s == "--care-scan-v20") {
         return ExitCode::from(match &argv[..] {
             [_] => care_worker::run(None),

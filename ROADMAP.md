@@ -1,5 +1,9 @@
 # NEXORA roadmap
 
+## Intelligent Desktop Ecosystem (V24 engineering lane)
+
+[Specification](specs/043-intelligent-desktop/spec.md) · [Plan](specs/043-intelligent-desktop/plan.md) · [Tasks](specs/043-intelligent-desktop/tasks.md). Preserve accepted desktop/runtime and keep every new capability opt-in. Cloud, physical and LAN acceptance are separate. P0 baseline/integration; P1 Island; P2 Aurora Bridge; P3 Connect; P4 typed provider and automation; P5 wallpaper/widgets; P6 Browser ecosystem. No release without independent acceptance.
+
 ## V19 integration lane
 
 [Reconciled lineage and acceptance gates](docs/v19-lineage.md). Keep WPF Studio as the control surface; opt-in desktop skills must keep running when Studio exits and stop with the Runtime. Prove native tray reopening, renderer attachment, a synthetic visual capture and restoration on the exact package before promoting desktop defaults. CI parity, hosted metrics and physical metrics remain separate.
@@ -41,7 +45,7 @@ Windows 10 22H2 x64 (19045) is the baseline; Windows 11 x64 is secondary. Milest
 | 0.6 RGB | Optional OpenRGB and official SDK adapters, groups, profiles and media sync | Physical device matrix, failure/recovery, safe defaults and rate limits |
 | 0.7 Profiles and Smart Modes | Import/export, transactional apply, game/work/streamer/night/music, constrained if–then rules | Partial failure rollback, mode priority and reversible restore, no capture of sensitive notification data |
 | 0.8 Workshop | Opt-in catalog, creator uploads, moderation, compatibility, content updates | Separate owner approval for infrastructure/costs; quotas, offline fallback, signed metadata and moderation workflow |
-| 0.9 Optimization and Security | Audit, measurement, compatibility and install recovery | Xeon E5-2690 v3/GTX 1060/16 GB: idle CPU ~1%, core ≤150 MB, game frametime comparison; detach/crash/reboot and duration on Windows |
+| 0.9 Optimization and Security | Audit, measurement, compatibility and install recovery | Xeon E5-2690 v3/GTX 1060/32 GB: idle CPU ~1%, core ≤150 MB, game frametime comparison; detach/crash/reboot and duration on Windows |
 | 1.0 Public RC | Installer, docs, screenshots, official site and video | Signed distributable, update/rollback, artifact digest and owner approval before any public release |
 | 1.1+ | AI preview, scene editor, plugin SDK, integration expansion | No paid AI or new infrastructure without owner approval; preview before applying; SDK isolation gate |
 

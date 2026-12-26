@@ -1,0 +1,225 @@
+//! Double-buffered GDI render; no desktop capture, transparency or render loop.
+//! WM_PRINTCLIENT paints only our own scene, also used by synthetic hosted QA.
+use super::{
+    Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect, high_contrast, wide,
+};
+use std::mem::zeroed;
+use std::ptr::null_mut;
+use std::time::Instant;
+
+#[repr(C)]
+struct Paint {
+    dc: Raw,
+    erase: i32,
+    area: Rect,
+    restore: i32,
+    update: i32,
+    reserved: [u8; 32],
+}
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn BeginPaint(w: Raw, p: *mut Paint) -> Raw;
+    fn EndPaint(w: Raw, p: *const Paint) -> i32;
+    fn FillRect(dc: Raw, r: *const Rect, brush: Raw) -> i32;
+    fn DrawTextW(dc: Raw, text: *const u16, len: i32, r: *mut Rect, flags: u32) -> i32;
+}
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateCompatibleDC(dc: Raw) -> Raw;
+    fn CreateCompatibleBitmap(dc: Raw, w: i32, h: i32) -> Raw;
+    fn SelectObject(dc: Raw, o: Raw) -> Raw;
+    fn DeleteDC(dc: Raw) -> i32;
+    fn BitBlt(
+        dst: Raw,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        src: Raw,
+        sx: i32,
+        sy: i32,
+        rop: u32,
+    ) -> i32;
+    fn CreateSolidBrush(color: u32) -> Raw;
+    fn CreateFontW(
+        height: i32,
+        width: i32,
+        escapement: i32,
+        orientation: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strike: u32,
+        charset: u32,
+        out: u32,
+        clip: u32,
+        quality: u32,
+        pitch: u32,
+        name: *const u16,
+    ) -> Raw;
+    fn SetTextColor(dc: Raw, c: u32) -> u32;
+    fn SetBkMode(dc: Raw, mode: i32) -> i32;
+}
+fn rgb(h: u32) -> u32 {
+    ((h >> 16) & 255) | (h & 0xff00) | ((h & 255) << 16)
+}
+fn fill(dc: Raw, r: Rect, c: u32) {
+    let brush = unsafe { CreateSolidBrush(c) };
+    if !brush.is_null() {
+        unsafe {
+            FillRect(dc, &r, brush);
+            DeleteObject(brush)
+        };
+    }
+}
+fn label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32) {
+    let font = unsafe {
+        CreateFontW(
+            -size,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            wide("Segoe UI").as_ptr(),
+        )
+    };
+    let old = if font.is_null() {
+        null_mut()
+    } else {
+        unsafe { SelectObject(dc, font) }
+    };
+    unsafe {
+        SetBkMode(dc, 1);
+        SetTextColor(dc, color);
+        DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, 0x24 | 0x8000 | 0x800)
+    }; // vertically centered single line, end ellipsis, literal ampersands
+    if !font.is_null() {
+        unsafe {
+            if !old.is_null() {
+                SelectObject(dc, old);
+            }
+            DeleteObject(font)
+        };
+    }
+}
+pub(super) fn paint_window(w: Raw, d: &Data) {
+    let mut p: Paint = unsafe { zeroed() };
+    let dc = unsafe { BeginPaint(w, &mut p) };
+    if !dc.is_null() {
+        render(dc, w, d);
+        unsafe { EndPaint(w, &p) };
+    }
+}
+pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
+    let mut r = Rect::default();
+    if unsafe { GetClientRect(w, &mut r) } == 0 || r.r <= 0 || r.b <= 0 {
+        return;
+    }
+    let mem = unsafe { CreateCompatibleDC(dc) };
+    let bm = if !mem.is_null() {
+        unsafe { CreateCompatibleBitmap(dc, r.r, r.b) }
+    } else {
+        null_mut()
+    };
+    let old = if !bm.is_null() {
+        unsafe { SelectObject(mem, bm) }
+    } else {
+        null_mut()
+    };
+    let buffered = !old.is_null() && old as isize != -1;
+    let surface = if buffered { mem } else { dc };
+    let hc = high_contrast();
+    let (bg, ink, low, accent, rule) = if hc {
+        unsafe {
+            (
+                GetSysColor(5),
+                GetSysColor(8),
+                GetSysColor(8),
+                GetSysColor(13),
+                GetSysColor(8),
+            )
+        }
+    } else {
+        (
+            rgb(0x121521),
+            rgb(0xf3f5ff),
+            rgb(0xadbad1),
+            rgb(0xad98ff),
+            rgb(0x36324b),
+        )
+    };
+    fill(surface, r, bg);
+    let dp = |v: i32| d.dip(v);
+    let rr = |l, t, right, bottom| Rect {
+        l: dp(l),
+        t: dp(t),
+        r: dp(right).min(r.r),
+        b: dp(bottom).min(r.b),
+    };
+    // Three separate uprights form a small registered NEXORA signal, not a fake audio waveform.
+    for (l, t, b) in [(16, 18, 23), (21, 13, 27), (26, 16, 24)] {
+        fill(surface, rr(l, t, l + 3, b), accent);
+    }
+    let focus = d.focus.get();
+    let head = match focus {
+        Focus::Running(_) => {
+            let seconds = focus.remaining(Instant::now()).unwrap_or_default();
+            format!("Таймер  {:02}:{:02}", seconds / 60, seconds % 60)
+        }
+        Focus::Done => "Время вышло".to_string(),
+        Focus::Idle => "NEXORA Island".to_string(),
+    };
+    label(surface, &head, rr(40, 0, 303, 40), dp(15), 600, ink);
+    if r.b > dp(62) {
+        fill(surface, rr(16, 43, 316, 44), rule);
+        label(surface, "СИСТЕМА", rr(18, 50, 304, 68), dp(10), 600, low);
+        label(
+            surface,
+            &d.power.borrow(),
+            rr(18, 68, 310, 92),
+            dp(17),
+            600,
+            ink,
+        );
+    }
+    if r.b > dp(100) {
+        fill(
+            surface,
+            rr(15, 98, 317, 126),
+            if hc { bg } else { rgb(0x28253c) },
+        );
+        let action = if matches!(focus, Focus::Running(_)) {
+            "Отменить таймер"
+        } else {
+            "Запустить таймер на 5 минут"
+        };
+        label(
+            surface,
+            action,
+            rr(25, 97, 304, 127),
+            dp(13),
+            600,
+            if hc { ink } else { accent },
+        );
+    }
+    if buffered {
+        unsafe {
+            BitBlt(dc, 0, 0, r.r, r.b, mem, 0, 0, 0x00CC0020);
+            SelectObject(mem, old)
+        };
+    }
+    if !bm.is_null() {
+        unsafe { DeleteObject(bm) };
+    }
+    if !mem.is_null() {
+        unsafe { DeleteDC(mem) };
+    }
+}

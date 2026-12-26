@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — V24 Intelligent Desktop Ecosystem (first engineering slice)
+
+- Add an explicit opt-in native Island in the existing Host tray lifecycle and standalone test entrypoint: compact/expanded, focus timer, power state, bounded/reduced motion and suppression. Media, voice and full client acceptance remain open.
+- Add a separate read-only Aurora SDK Basic inspection tool with explicit local one-use approval, scoped protocol and deny-on-error. It is not a voice or model client.
+- Add disabled-by-default Connect local loopback worker with one-use pairing, owner-confirmed grant, expiry, revocation and responsive real status UI. LAN and system actions remain disabled.
+- Keep existing Studio, desktop worker and product version; no installed setup changes, no autopublish or client rollout. See specs/043-intelligent-desktop.
+
 ## Unreleased — V21 physical-acceptance candidate
 
 - Keep the V20 candidate and physical receipts frozen. V21 physical packages verify the unchanged V20 baseline; the V21 binaries are identified by their own source, tree, Programs archive and embedded manifest, independently of the inherited runner protocol.

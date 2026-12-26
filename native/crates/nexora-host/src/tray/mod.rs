@@ -1,6 +1,10 @@
 //! Optional native Windows tray for an already-known, pinned Studio package.
 //! Its menu is the only launch point. The named protocol remains read-only.
 mod desktop;
+mod island;
+pub(crate) fn run_island_session() -> u8 {
+    island::standalone()
+}
 mod package;
 
 use std::cell::{Cell, RefCell};
@@ -24,6 +28,13 @@ const RELOAD_DESKTOP: u32 = 4;
 const STOP_DESKTOP: u32 = 5;
 const GAME_ON: u32 = 6;
 const GAME_OFF: u32 = 7;
+const TOGGLE_ISLAND: u32 = 8;
+const EXPAND_ISLAND: u32 = 9;
+const TIMER_ISLAND: u32 = 10;
+const ANCHOR_ISLAND: u32 = 11;
+const MOTION_ISLAND: u32 = 12;
+const MONITOR_ISLAND: u32 = 13;
+const PASS_ISLAND: u32 = 14;
 const STOP_WORKER_TIMER: usize = 0x4e54;
 const RESTORE_TIMER: usize = 0x4e53;
 use crate::tray_retry::{ShellStep, shell_step};
@@ -155,6 +166,8 @@ struct Context {
     startup: RefCell<Option<mpsc::SyncSender<usize>>>,
     child: RefCell<Option<Child>>,
     desktop: RefCell<Option<desktop::Owned>>,
+    island: RefCell<Option<island::Island>>,
+    game_manual: Cell<bool>,
     last_desktop_stop: RefCell<Option<String>>,
     last_desktop_start: Cell<Option<Instant>>,
     last_open: Cell<Option<Instant>>,
@@ -278,6 +291,30 @@ impl Context {
             owned.close_input();
         }
     }
+    fn island_live(&self) -> bool {
+        self.island
+            .borrow()
+            .as_ref()
+            .is_some_and(island::Island::live)
+    }
+    fn toggle_island(&self) {
+        if self.island_live() {
+            self.island.borrow_mut().take();
+        } else {
+            let opened = island::Island::open(false);
+            if let Some(i) = &opened {
+                i.hide_for_game(self.game_manual.get());
+            }
+            *self.island.borrow_mut() = opened;
+        }
+    }
+    fn manual_game(&self, on: bool) {
+        self.game_manual.set(on);
+        self.send_desktop(if on { 4 } else { 5 });
+        if let Some(i) = self.island.borrow().as_ref().filter(|i| i.live()) {
+            i.hide_for_game(on);
+        }
+    }
     fn launch(&self) {
         if self
             .last_open
@@ -333,7 +370,13 @@ fn icon(window: Raw, op: u32) -> bool {
     unsafe { Shell_NotifyIconW(op, &mut data) != 0 }
 }
 
-fn menu(window: Raw, supported: bool, active: bool, status: Option<&str>) -> u32 {
+fn menu(
+    window: Raw,
+    supported: bool,
+    active: bool,
+    island_live: bool,
+    status: Option<&str>,
+) -> u32 {
     // SAFETY: Win32 allocates a temporary menu, destroyed before returning.
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {
@@ -373,6 +416,31 @@ fn menu(window: Raw, supported: bool, active: bool, status: Option<&str>) -> u32
             ) == 0
             || AppendMenuW(menu, disabled(active), GAME_ON as usize, game_on.as_ptr()) == 0
             || AppendMenuW(menu, disabled(active), GAME_OFF as usize, game_off.as_ptr()) == 0
+            || AppendMenuW(
+                menu,
+                0,
+                TOGGLE_ISLAND as usize,
+                wide(if island_live {
+                    "Закрыть NEXORA Island"
+                } else {
+                    "Показать NEXORA Island"
+                })
+                .as_ptr(),
+            ) == 0
+            || (island_live
+                && [
+                    (EXPAND_ISLAND, "Island: закрепить / свернуть"),
+                    (
+                        TIMER_ISLAND,
+                        "Island: запустить / отменить таймер на 5 минут",
+                    ),
+                    (ANCHOR_ISLAND, "Island: следующее положение"),
+                    (MONITOR_ISLAND, "Island: монитор под курсором"),
+                    (PASS_ISLAND, "Island: пропускать / принимать нажатия"),
+                    (MOTION_ISLAND, "Island: переключить сокращённые анимации"),
+                ]
+                .iter()
+                .any(|(id, title)| AppendMenuW(menu, 0, *id as usize, wide(title).as_ptr()) == 0))
             || AppendMenuW(menu, 0, EXIT_RUNTIME as usize, stop.as_ptr()) == 0
             || GetCursorPos(&mut cursor) == 0
         {
@@ -425,6 +493,7 @@ unsafe extern "system" fn window_proc(
                         window,
                         context.persistent && context.package.desktop_available(),
                         active,
+                        context.island_live(),
                         status.as_deref(),
                     ) {
                         OPEN_STUDIO => context.launch(),
@@ -442,8 +511,22 @@ unsafe extern "system" fn window_proc(
                                 }
                             }
                         }
-                        GAME_ON => context.send_desktop(4),
-                        GAME_OFF => context.send_desktop(5),
+                        GAME_ON => context.manual_game(true),
+                        GAME_OFF => context.manual_game(false),
+                        TOGGLE_ISLAND => context.toggle_island(),
+                        command_island @ (EXPAND_ISLAND | TIMER_ISLAND | ANCHOR_ISLAND
+                        | MOTION_ISLAND | MONITOR_ISLAND | PASS_ISLAND) => {
+                            if let Some(i) = context.island.borrow().as_ref().filter(|i| i.live()) {
+                                match command_island {
+                                    EXPAND_ISLAND => i.toggle_pin(),
+                                    TIMER_ISLAND => i.toggle_timer(),
+                                    ANCHOR_ISLAND => i.move_anchor(),
+                                    MOTION_ISLAND => i.reduced(),
+                                    PASS_ISLAND => i.pass_through(),
+                                    _ => i.move_monitor(),
+                                }
+                            }
+                        }
                         EXIT_RUNTIME => {
                             // Only our originally spawned, still-owned Studio can receive this byte.
                             // The desktop worker/QA Studio use their own Host fences. EOF alone
@@ -659,6 +742,8 @@ fn run(
         startup: RefCell::new(Some(ready)),
         child: RefCell::new(None),
         desktop: RefCell::new(None),
+        island: RefCell::new(None),
+        game_manual: Cell::new(false),
         last_desktop_stop: RefCell::new(None),
         last_desktop_start: Cell::new(None),
         last_open: Cell::new(None),

@@ -1,0 +1,908 @@
+//! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
+//! target processes, global hotkey, microphone access, shell change or persistent autostart.
+mod paint;
+use super::{
+    Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
+    GetMessageW, GetModuleHandleW, GetWindowLongPtrW, KillTimer, Msg, Point, PostMessageW,
+    PostQuitMessage, Raw, RegisterClassW, SetTimer, SetWindowLongPtrW, TranslateMessage, wide,
+};
+use crate::island_model::{FOCUS, Focus, Transition, power_label};
+use std::cell::{Cell, RefCell};
+use std::mem::{size_of, zeroed};
+use std::ptr::{null, null_mut};
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+const CLASS: &str = "NEXORA.IntelligentDesktop.Island.1";
+const MOTION_TICK: usize = 0x4911;
+const FOCUS_TICK: usize = 0x4912;
+const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
+const PMV2: isize = -4;
+const REPOSITION: u32 = 0x0010 | 0x0040; // SWP_NOACTIVATE | SHOWWINDOW
+const REDUCED_FALLBACK: bool = true;
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct Rect {
+    l: i32,
+    t: i32,
+    r: i32,
+    b: i32,
+}
+#[repr(C)]
+struct Monitor {
+    size: u32,
+    rect: Rect,
+    work: Rect,
+    flags: u32,
+}
+#[repr(C)]
+struct Track {
+    size: u32,
+    flags: u32,
+    window: Raw,
+    delay: u32,
+}
+#[repr(C)]
+struct Power {
+    ac: u8,
+    flag: u8,
+    percent: u8,
+    saving: u8,
+    life: u32,
+    full: u32,
+}
+type HookProc = unsafe extern "system" fn(Raw, u32, Raw, i32, i32, u32, u32);
+thread_local! { static EVENT_WINDOW:Cell<Raw>=const { Cell::new(null_mut()) }; }
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn MonitorFromPoint(pt: Point, flags: u32) -> Raw;
+    fn MonitorFromWindow(w: Raw, flags: u32) -> Raw;
+    fn GetMonitorInfoW(mon: Raw, info: *mut Monitor) -> i32;
+    fn GetDpiForWindow(w: Raw) -> u32;
+    fn SetThreadDpiAwarenessContext(ctx: Raw) -> Raw;
+    fn ShowWindow(w: Raw, cmd: i32) -> i32;
+    fn SetWindowPos(w: Raw, after: Raw, x: i32, y: i32, width: i32, height: i32, flags: u32)
+    -> i32;
+    fn SetWindowRgn(w: Raw, r: Raw, redraw: i32) -> i32;
+    fn IsWindow(w: Raw) -> i32;
+    fn GetWindowRect(w: Raw, r: *mut Rect) -> i32;
+    fn GetClientRect(w: Raw, r: *mut Rect) -> i32;
+    fn GetForegroundWindow() -> Raw;
+    fn GetClassNameW(w: Raw, buf: *mut u16, count: i32) -> i32;
+    fn GetShellWindow() -> Raw;
+    fn IsIconic(w: Raw) -> i32;
+    fn TrackMouseEvent(t: *mut Track) -> i32;
+    fn InvalidateRect(w: Raw, r: *const Rect, erase: i32) -> i32;
+    fn GetSysColor(which: i32) -> u32;
+    fn SystemParametersInfoW(action: u32, param: u32, data: Raw, flags: u32) -> i32;
+    fn SetWinEventHook(
+        min: u32,
+        max: u32,
+        dll: Raw,
+        proc: Option<HookProc>,
+        pid: u32,
+        tid: u32,
+        flags: u32,
+    ) -> Raw;
+    fn UnhookWinEvent(h: Raw) -> i32;
+    fn LoadCursorW(inst: Raw, name: *const u16) -> Raw;
+}
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, ew: i32, eh: i32) -> Raw;
+    fn DeleteObject(o: Raw) -> i32;
+}
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetSystemPowerStatus(data: *mut Power) -> i32;
+}
+#[repr(C)]
+struct HighContrast {
+    size: u32,
+    flags: u32,
+    scheme: *mut u16,
+}
+fn high_contrast() -> bool {
+    let mut hc = HighContrast {
+        size: size_of::<HighContrast>() as _,
+        flags: 0,
+        scheme: null_mut(),
+    };
+    unsafe {
+        SystemParametersInfoW(0x42, hc.size, (&mut hc as *mut HighContrast).cast(), 0) != 0
+            && hc.flags & 1 != 0
+    }
+}
+fn os_reduced() -> bool {
+    let mut enabled = 0i32;
+    if unsafe { SystemParametersInfoW(0x1042, 0, (&mut enabled as *mut i32).cast(), 0) } == 0 {
+        return REDUCED_FALLBACK;
+    }
+    enabled == 0 || high_contrast()
+}
+fn sample_power() -> String {
+    let mut v = Power {
+        ac: 255,
+        flag: 255,
+        percent: 255,
+        saving: 0,
+        life: 0,
+        full: 0,
+    };
+    if unsafe { GetSystemPowerStatus(&mut v) } == 0 {
+        "Питание недоступно".to_string()
+    } else {
+        power_label(v.ac, v.flag, v.percent)
+    }
+}
+fn monitor_info(m: Raw) -> Option<Monitor> {
+    let mut i = Monitor {
+        size: size_of::<Monitor>() as _,
+        rect: Rect::default(),
+        work: Rect::default(),
+        flags: 0,
+    };
+    (!m.is_null() && unsafe { GetMonitorInfoW(m, &mut i) } != 0).then_some(i)
+}
+fn full_foreground(own: Raw, mon: Raw) -> bool {
+    let f = unsafe { GetForegroundWindow() };
+    if f.is_null()
+        || f == own
+        || f == unsafe { GetShellWindow() }
+        || unsafe { IsIconic(f) } != 0
+        || unsafe { MonitorFromWindow(f, 0) } != mon
+    {
+        return false;
+    }
+    let mut class = [0u16; 80];
+    let n = unsafe { GetClassNameW(f, class.as_mut_ptr(), class.len() as _) };
+    if n <= 0
+        || matches!(
+            String::from_utf16_lossy(&class[..n as usize]).as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
+    {
+        return false;
+    }
+    let mut r = Rect::default();
+    let Some(i) = monitor_info(mon) else {
+        return false;
+    };
+    unsafe {
+        GetWindowRect(f, &mut r) != 0
+            && r.l <= i.rect.l
+            && r.r >= i.rect.r
+            && r.t <= i.rect.t
+            && r.b >= i.rect.b
+    }
+}
+thread_local! {
+    static WATCHED_FOREGROUND:Cell<Raw>=const { Cell::new(null_mut()) };
+    static REFRESH_QUEUED:Cell<bool>=const {Cell::new(false)};
+}
+unsafe extern "system" fn foreground_event(
+    _: Raw,
+    event: u32,
+    subject: Raw,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    // Per-foreground-thread LOCATIONCHANGE covers F11/resizing without polling. Ignore
+    // controls/caret and every unrelated HWND; coalesce bursts before posting to our UI.
+    if event == 0x800b
+        && (object != 0
+            || child != 0
+            || !WATCHED_FOREGROUND
+                .try_with(|v| v.get() == subject)
+                .unwrap_or(false))
+    {
+        return;
+    }
+    let _ = EVENT_WINDOW.try_with(|v| {
+        let w = v.get();
+        if !w.is_null() {
+            let _ = REFRESH_QUEUED.try_with(|q| {
+                if !q.replace(true) && unsafe { PostMessageW(w, CHECK_FOREGROUND, 0, 0) } == 0 {
+                    q.set(false);
+                }
+            });
+        }
+    });
+}
+struct Data {
+    window: Cell<Raw>,
+    mon: Cell<Raw>,
+    hook: Cell<Raw>,
+    location_hook: Cell<Raw>,
+    passthrough: Cell<bool>,
+    singleton: RefCell<Option<Instance>>,
+    pinned: Cell<bool>,
+    hover: Cell<bool>,
+    no_motion: Cell<bool>,
+    system_reduced: Cell<bool>,
+    suppressed: Cell<bool>,
+    game: Cell<bool>,
+    suspended: Cell<bool>,
+    position: Cell<u8>,
+    curve: Cell<Transition>,
+    focus: Cell<Focus>,
+    power: RefCell<String>,
+    size: Cell<(i32, i32)>,
+    standalone: bool,
+}
+struct Instance(Raw);
+impl Instance {
+    fn acquire() -> Option<Self> {
+        unsafe {
+            // Per logon/session single instance only, not a local authentication boundary.
+            let h = CreateMutexW(
+                null_mut(),
+                0,
+                wide("Local\\NEXORA.IntelligentDesktop.Island.v1").as_ptr(),
+            );
+            if h.is_null() {
+                return None;
+            }
+            if GetLastError() == 183 {
+                super::CloseHandle(h);
+                return None;
+            }
+            Some(Self(h))
+        }
+    }
+}
+impl Drop for Instance {
+    fn drop(&mut self) {
+        unsafe { super::CloseHandle(self.0) };
+    }
+}
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CreateMutexW(sa: Raw, take: i32, name: *const u16) -> Raw;
+    fn GetLastError() -> u32;
+}
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn SetWindowTextW(w: Raw, text: *const u16) -> i32;
+    fn SetLayeredWindowAttributes(w: Raw, color: u32, alpha: u8, flags: u32) -> i32;
+}
+impl Data {
+    fn announce_timer(&self) {
+        let s = match self.focus.get() {
+            Focus::Idle => "NEXORA Island",
+            Focus::Running(_) => "NEXORA Island · Таймер запущен",
+            Focus::Done => "NEXORA Island · Время вышло",
+        };
+        unsafe { SetWindowTextW(self.window.get(), wide(s).as_ptr()) };
+    }
+    fn watch_foreground(&self) {
+        let fg = unsafe { GetForegroundWindow() };
+        if WATCHED_FOREGROUND.with(|v| v.get()) == fg {
+            return;
+        }
+        let h = self.location_hook.replace(null_mut());
+        if !h.is_null() {
+            unsafe { UnhookWinEvent(h) };
+        }
+        WATCHED_FOREGROUND.with(|v| v.set(fg));
+        if fg.is_null() || fg == self.window.get() {
+            return;
+        }
+        let mut pid = 0u32;
+        let tid = unsafe { super::GetWindowThreadProcessId(fg, &mut pid) };
+        if pid != 0 && tid != 0 {
+            self.location_hook.set(unsafe {
+                SetWinEventHook(
+                    0x800b,
+                    0x800b,
+                    null_mut(),
+                    Some(foreground_event),
+                    pid,
+                    tid,
+                    2,
+                )
+            });
+        }
+    }
+    fn dpi(&self) -> u32 {
+        let d = unsafe { GetDpiForWindow(self.window.get()) };
+        if d == 0 { 96 } else { d.clamp(48, 768) }
+    }
+    fn dip(&self, v: i32) -> i32 {
+        (v * (self.dpi() as i32) + 48) / 96
+    }
+    fn redraw(&self) {
+        let w = self.window.get();
+        if !w.is_null() {
+            unsafe { InvalidateRect(w, null(), 0) };
+        }
+    }
+    fn paint_layout(&self, force: bool) {
+        if self.suppressed.get() {
+            return;
+        }
+        let w = self.window.get();
+        let t = self.curve.get().value(Instant::now());
+        if monitor_info(self.mon.get()).is_none() {
+            self.mon.set(unsafe { MonitorFromWindow(w, 1) });
+        }
+        let Some(info) = monitor_info(self.mon.get()) else {
+            return;
+        };
+        let area = info.work;
+        let width = self
+            .dip((178. + 154. * t).round() as _)
+            .min((area.r - area.l).max(1));
+        let height = self
+            .dip((40. + 98. * t).round() as _)
+            .min((area.b - area.t).max(1));
+        let pad = self.dip(12);
+        let mid = (area.l + area.r - width) / 2;
+        let x = match self.position.get() {
+            1 => area.l + pad,
+            2 => area.r - width - pad,
+            _ => mid,
+        }
+        .clamp(area.l, (area.r - width).max(area.l));
+        let y = (area.t + pad).min(area.b - height);
+        let size = (width, height);
+        if force || self.size.get() != size {
+            self.size.set(size);
+            unsafe { SetWindowPos(w, -1isize as Raw, x, y, width, height, REPOSITION) };
+            let rad = self.dip(36).min(height);
+            let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, rad, rad) };
+            if !region.is_null() && unsafe { SetWindowRgn(w, region, 1) } == 0 {
+                unsafe { DeleteObject(region) };
+            }
+            self.redraw();
+        }
+    }
+    fn target(&self) {
+        let now = Instant::now();
+        let c = self.curve.get().retarget(
+            now,
+            self.pinned.get() || self.hover.get(),
+            self.no_motion.get() || self.system_reduced.get(),
+        );
+        self.curve.set(c);
+        let w = self.window.get();
+        if c.animating(now) && !self.suppressed.get() {
+            if unsafe { SetTimer(w, MOTION_TICK, 16, null_mut()) } == 0 {
+                self.curve.set(c.retarget(now, c.to == 1., true));
+            }
+        } else {
+            unsafe { KillTimer(w, MOTION_TICK) };
+        }
+        self.paint_layout(false);
+        self.redraw();
+    }
+    fn arm_timer(&self) {
+        let w = self.window.get();
+        if matches!(self.focus.get(), Focus::Running(_)) && !self.suppressed.get() {
+            if unsafe { SetTimer(w, FOCUS_TICK, 1000, null_mut()) } == 0 {
+                self.focus.set(Focus::Idle);
+            }
+        } else {
+            unsafe { KillTimer(w, FOCUS_TICK) };
+        }
+    }
+    fn toggle_focus(&self) {
+        let now = Instant::now();
+        self.focus.set(match self.focus.get().tick(now) {
+            Focus::Running(_) => Focus::Idle,
+            _ => Focus::Running(now + FOCUS),
+        });
+        self.arm_timer();
+        self.announce_timer();
+        self.redraw();
+    }
+    fn visibility(&self) {
+        self.watch_foreground();
+        let w = self.window.get();
+        let hide = self.suspended.get() || self.game.get() || full_foreground(w, self.mon.get());
+        let changed = self.suppressed.replace(hide) != hide;
+        if hide {
+            if changed {
+                self.hover.set(false);
+                unsafe {
+                    KillTimer(w, MOTION_TICK);
+                    KillTimer(w, FOCUS_TICK);
+                    ShowWindow(w, 0)
+                };
+            }
+            return;
+        }
+        if changed {
+            self.focus.set(self.focus.get().tick(Instant::now()));
+            self.announce_timer();
+            self.target();
+            self.paint_layout(true);
+            self.arm_timer();
+        }
+    }
+}
+
+pub(in crate::tray) struct Island {
+    data: Rc<Data>,
+}
+impl Island {
+    pub(in crate::tray) fn open(standalone: bool) -> Option<Self> {
+        static REG: OnceLock<bool> = OnceLock::new();
+        let module = unsafe { GetModuleHandleW(null()) };
+        let class = wide(CLASS);
+        if !*REG.get_or_init(|| {
+            let c = Class {
+                style: 0,
+                callback: Some(proc),
+                cls_extra: 0,
+                wnd_extra: 0,
+                module,
+                icon: null_mut(),
+                cursor: unsafe { LoadCursorW(null_mut(), 32512usize as _) },
+                background: null_mut(),
+                menu: null(),
+                name: class.as_ptr(),
+            };
+            unsafe { RegisterClassW(&c) != 0 }
+        }) {
+            return None;
+        }
+        let singleton = Instance::acquire()?;
+        let prior = unsafe { SetThreadDpiAwarenessContext(PMV2 as Raw) };
+        let mut pt = Point::default();
+        unsafe { GetCursorPos(&mut pt) };
+        let mon = unsafe { MonitorFromPoint(pt, 1) };
+        let info = monitor_info(mon);
+        let (x, y) = info.as_ref().map_or((0, 0), |i| (i.work.l, i.work.t));
+        let w = unsafe {
+            CreateWindowExW(
+                0x0808_0080,
+                class.as_ptr(),
+                wide("NEXORA Island").as_ptr(),
+                0x8000_0000,
+                x,
+                y,
+                1,
+                1,
+                null_mut(),
+                null_mut(),
+                module,
+                null_mut(),
+            )
+        };
+        if !prior.is_null() {
+            unsafe { SetThreadDpiAwarenessContext(prior) };
+        }
+        if w.is_null() {
+            return None;
+        }
+        if unsafe { SetLayeredWindowAttributes(w, 0, 255, 2) } == 0 {
+            unsafe { DestroyWindow(w) };
+            return None;
+        }
+        let data = Rc::new(Data {
+            singleton: RefCell::new(Some(singleton)),
+            location_hook: Cell::new(null_mut()),
+            passthrough: Cell::new(false),
+            window: Cell::new(w),
+            mon: Cell::new(mon),
+            hook: Cell::new(null_mut()),
+            pinned: Cell::new(false),
+            hover: Cell::new(false),
+            no_motion: Cell::new(false),
+            system_reduced: Cell::new(os_reduced()),
+            suppressed: Cell::new(true),
+            game: Cell::new(false),
+            suspended: Cell::new(false),
+            position: Cell::new(0),
+            curve: Cell::new(Transition {
+                start: Instant::now(),
+                from: 0.,
+                to: 0.,
+            }),
+            focus: Cell::new(Focus::Idle),
+            power: RefCell::new(sample_power()),
+            size: Cell::new((0, 0)),
+            standalone,
+        });
+        // HWND holds its own strong ref until WM_NCDESTROY. A failed DestroyWindow in
+        // Island::drop must never turn GWLP_USERDATA into a dangling pointer.
+        let ptr = Rc::into_raw(Rc::clone(&data)) as isize;
+        unsafe { SetWindowLongPtrW(w, -21, ptr) };
+        if unsafe { GetWindowLongPtrW(w, -21) } != ptr {
+            unsafe {
+                drop(Rc::from_raw(ptr as *const Data));
+                DestroyWindow(w)
+            };
+            return None;
+        }
+        // No in-process injection: OUTOFCONTEXT, event only (foreground change), no window titles.
+        EVENT_WINDOW.with(|v| v.set(w));
+        let hook = unsafe { SetWinEventHook(3, 3, null_mut(), Some(foreground_event), 0, 0, 0) };
+        if hook.is_null() {
+            EVENT_WINDOW.with(|v| v.set(null_mut()));
+            unsafe {
+                if SetWindowLongPtrW(w, -21, 0) == ptr {
+                    drop(Rc::from_raw(ptr as *const Data));
+                }
+                DestroyWindow(w)
+            };
+            return None;
+        }
+        data.hook.set(hook);
+        data.visibility();
+        Some(Self { data })
+    }
+    pub(in crate::tray) fn live(&self) -> bool {
+        !self.data.window.get().is_null()
+    }
+    pub(in crate::tray) fn toggle_pin(&self) {
+        self.data.pinned.set(!self.data.pinned.get());
+        self.data.target();
+    }
+    pub(in crate::tray) fn toggle_timer(&self) {
+        self.data.toggle_focus();
+    }
+    pub(in crate::tray) fn hide_for_game(&self, value: bool) {
+        self.data.game.set(value);
+        self.data.visibility();
+    }
+    pub(in crate::tray) fn pass_through(&self) {
+        let w = self.data.window.get();
+        if w.is_null() {
+            return;
+        }
+        let old = unsafe { GetWindowLongPtrW(w, -20) };
+        let next = if old & 0x20 == 0 {
+            old | 0x20
+        } else {
+            old & !0x20
+        };
+        unsafe {
+            SetWindowLongPtrW(w, -20, next);
+            SetWindowPos(w, null_mut(), 0, 0, 0, 0, 0x37)
+        };
+        self.data
+            .passthrough
+            .set(unsafe { GetWindowLongPtrW(w, -20) } & 0x20 != 0);
+        if self.data.passthrough.get() {
+            self.data.hover.set(false);
+            self.data.target();
+        }
+    }
+    pub(in crate::tray) fn reduced(&self) {
+        self.data.no_motion.set(!self.data.no_motion.get());
+        self.data.target();
+    }
+    pub(in crate::tray) fn move_anchor(&self) {
+        self.data.position.set((self.data.position.get() + 1) % 3);
+        self.data.paint_layout(true);
+    }
+    pub(in crate::tray) fn move_monitor(&self) {
+        let mut pt = Point::default();
+        if unsafe { GetCursorPos(&mut pt) } != 0 {
+            self.data.mon.set(unsafe { MonitorFromPoint(pt, 1) });
+            self.data.visibility();
+            self.data.paint_layout(true);
+        }
+    }
+}
+impl Drop for Island {
+    fn drop(&mut self) {
+        let w = self.data.window.get();
+        if !w.is_null()
+            && unsafe { IsWindow(w) } != 0
+            && unsafe { GetWindowLongPtrW(w, -21) } == (&*self.data as *const Data as isize)
+        {
+            unsafe { DestroyWindow(w) };
+        }
+    }
+}
+
+unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
+    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let ptr = unsafe { GetWindowLongPtrW(w, -21) } as *const Data;
+        if ptr.is_null() {
+            return None;
+        }
+        unsafe { Rc::increment_strong_count(ptr) };
+        let held = unsafe { Rc::from_raw(ptr) };
+        let d = &*held;
+        match m {
+            0x21 => Some(3), // WM_MOUSEACTIVATE: do not activate or discard the click
+            0x14 => Some(1),
+            0x0f => {
+                paint::paint_window(w, d);
+                Some(0)
+            }
+            0x317 if b & 4 != 0 => {
+                if a != 0 {
+                    paint::render(a as Raw, w, d);
+                }
+                Some(0)
+            }
+            0x318 => {
+                if a != 0 {
+                    paint::render(a as Raw, w, d);
+                }
+                Some(0)
+            }
+            0x200 => {
+                if !d.passthrough.get() && !d.hover.get() {
+                    let mut t = Track {
+                        size: size_of::<Track>() as _,
+                        flags: 2,
+                        window: w,
+                        delay: 0,
+                    };
+                    if unsafe { TrackMouseEvent(&mut t) } != 0 {
+                        d.hover.set(true);
+                        d.target();
+                    }
+                }
+                Some(0)
+            }
+            0x2a3 => {
+                d.hover.set(false);
+                d.target();
+                Some(0)
+            }
+            0x202 => {
+                let y = (b >> 16) as i16 as i32;
+                if d.curve.get().to == 1. && y >= d.dip(95) {
+                    d.toggle_focus();
+                } else {
+                    d.pinned.set(!d.pinned.get());
+                    d.target();
+                }
+                Some(0)
+            }
+            0x205 => {
+                popup(w, d);
+                Some(0)
+            }
+            0x113 if a == MOTION_TICK => {
+                let c = d.curve.get();
+                if !c.animating(Instant::now()) {
+                    unsafe { KillTimer(w, MOTION_TICK) };
+                }
+                d.paint_layout(false);
+                Some(0)
+            }
+            0x113 if a == FOCUS_TICK => {
+                let focus = d.focus.get().tick(Instant::now());
+                d.focus.set(focus);
+                if !matches!(focus, Focus::Running(_)) {
+                    d.arm_timer();
+                    d.announce_timer();
+                }
+                d.redraw();
+                Some(0)
+            }
+            CHECK_FOREGROUND => {
+                REFRESH_QUEUED.with(|q| q.set(false));
+                d.visibility();
+                Some(0)
+            }
+            0x0218 => {
+                match a {
+                    4 => d.suspended.set(true),
+                    7 | 18 => d.suspended.set(false),
+                    _ => {}
+                };
+                *d.power.borrow_mut() = sample_power();
+                d.visibility();
+                d.redraw();
+                Some(1)
+            }
+            0x02e0 | 0x007e | 0x001a => {
+                d.system_reduced.set(os_reduced());
+                d.visibility();
+                d.target();
+                d.paint_layout(true);
+                Some(0)
+            }
+            0x10 => {
+                unsafe { DestroyWindow(w) };
+                Some(0)
+            }
+            0x82 => {
+                let lh = d.location_hook.replace(null_mut());
+                if !lh.is_null() {
+                    unsafe { UnhookWinEvent(lh) };
+                }
+                WATCHED_FOREGROUND.with(|v| v.set(null_mut()));
+                REFRESH_QUEUED.with(|v| v.set(false));
+                let hook = d.hook.replace(null_mut());
+                if !hook.is_null() {
+                    unsafe { UnhookWinEvent(hook) };
+                }
+                EVENT_WINDOW.with(|v| {
+                    if v.get() == w {
+                        v.set(null_mut());
+                    }
+                });
+                d.window.set(null_mut());
+                d.singleton.borrow_mut().take();
+                // Drop only the strong ref actually removed from this HWND. The temporary
+                // proc ref remains valid throughout the non-client destruction callback.
+                if unsafe { SetWindowLongPtrW(w, -21, 0) } == ptr as isize {
+                    unsafe { drop(Rc::from_raw(ptr)) };
+                }
+                if d.standalone {
+                    unsafe { PostQuitMessage(0) };
+                }
+                None
+            }
+            _ => None,
+        }
+    }));
+    if let Ok(Some(v)) = answer {
+        v
+    } else {
+        unsafe { DefWindowProcW(w, m, a, b) }
+    }
+}
+fn popup(w: Raw, d: &Data) {
+    use super::{AppendMenuW, CreatePopupMenu, DestroyMenu, TrackPopupMenuEx};
+    let menu = unsafe { CreatePopupMenu() };
+    if menu.is_null() {
+        return;
+    }
+    let mut cursor = Point::default();
+    let entries = [
+        (
+            1,
+            if d.pinned.get() {
+                "Свернуть"
+            } else {
+                "Закрепить раскрытым"
+            },
+        ),
+        (
+            2,
+            if matches!(d.focus.get(), Focus::Running(_)) {
+                "Отменить таймер"
+            } else {
+                "Таймер на 5 минут"
+            },
+        ),
+        (3, "Сменить положение"),
+        (4, "Уменьшить движение"),
+        (5, "Закрыть Island"),
+    ];
+    let ready = entries.iter().all(|(id, text)| unsafe {
+        AppendMenuW(
+            menu,
+            if *id == 4 && d.no_motion.get() { 8 } else { 0 },
+            *id,
+            wide(text).as_ptr(),
+        ) != 0
+    });
+    let cmd = if ready && unsafe { GetCursorPos(&mut cursor) } != 0 {
+        unsafe { TrackPopupMenuEx(menu, 0x0102, cursor.x, cursor.y, w, null_mut()) }
+    } else {
+        0
+    };
+    unsafe { DestroyMenu(menu) };
+    if d.window.get() != w {
+        return;
+    }
+    match cmd {
+        1 => {
+            d.pinned.set(!d.pinned.get());
+            d.target()
+        }
+        2 => d.toggle_focus(),
+        3 => {
+            d.position.set((d.position.get() + 1) % 3);
+            d.paint_layout(true)
+        }
+        4 => {
+            d.no_motion.set(!d.no_motion.get());
+            d.target()
+        }
+        5 => {
+            unsafe { PostMessageW(w, 0x10, 0, 0) };
+        }
+        _ => {}
+    }
+}
+
+pub(in crate::tray) fn standalone() -> u8 {
+    let Some(_island) = Island::open(true) else {
+        return 2;
+    };
+    let mut msg: Msg = unsafe { zeroed() };
+    loop {
+        let result = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
+        if result <= 0 {
+            return if result == 0 { 0 } else { 2 };
+        }
+        unsafe {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg)
+        };
+    }
+}
+
+#[cfg(test)]
+mod hosted_qualification {
+    use super::*;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn WindowFromPoint(pt: Point) -> Raw;
+        fn IsWindowVisible(w: Raw) -> i32;
+    }
+    #[test]
+    #[ignore = "explicit hosted Windows HWND only"]
+    fn native_owner_hit_test_and_release() {
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref(),
+            Ok("1")
+        );
+        let foreground = unsafe { GetForegroundWindow() };
+        let island = Island::open(false).expect("opt-in tray-owned Island");
+        let w = island.data.window.get();
+        let mut pid = 0;
+        assert!(
+            !w.is_null() && unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) } != 0
+        );
+        assert_eq!(pid, std::process::id());
+        assert!(island.live());
+        assert_ne!(unsafe { IsWindowVisible(w) }, 0);
+        assert_eq!(
+            unsafe { GetWindowLongPtrW(w, -20) } & 0x0808_0080,
+            0x0808_0080
+        );
+        let hit = || {
+            let mut rect = Rect::default();
+            assert_ne!(unsafe { GetWindowRect(w, &mut rect) }, 0);
+            let pt = Point {
+                x: (rect.l + rect.r) / 2,
+                y: (rect.t + rect.b) / 2,
+            };
+            unsafe { WindowFromPoint(pt) }
+        };
+        assert_eq!(
+            hit(),
+            w,
+            "owned center should be a normal hit target initially"
+        );
+        island.pass_through();
+        assert_ne!(unsafe { GetWindowLongPtrW(w, -20) } & 0x20, 0);
+        assert_ne!(
+            hit(),
+            w,
+            "layered transparent Island must yield the actual hit target"
+        );
+        island.pass_through();
+        assert_eq!(hit(), w, "tray restores pointer interaction");
+        island.reduced();
+        island.toggle_pin();
+        assert_eq!(island.data.curve.get().value(Instant::now()), 1.0);
+        island.toggle_timer();
+        assert!(matches!(island.data.focus.get(), Focus::Running(_)));
+        island.hide_for_game(true);
+        assert_eq!(unsafe { IsWindowVisible(w) }, 0);
+        island.hide_for_game(false);
+        assert_ne!(unsafe { IsWindowVisible(w) }, 0);
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        let reopened =
+            Island::open(false).expect("same tray thread can reopen after owned teardown");
+        assert!(reopened.live());
+        drop(reopened);
+    }
+}

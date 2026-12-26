@@ -1,0 +1,7 @@
+# Plan / ADR
+1. Freeze PR #42 exact HEAD and tests. Freeze Browser PR #5 independently. Study current Aurora SDK on its exact candidate branch.
+2. Island extends owned, opt-in native tray lifecycle to minimize new process/CLR cost; no Explorer hook. Existing Studio remains WPF. Any new Win32 resources are owned and disposed. A future media adapter uses GSMTC only after capability and execution tests.
+3. Aurora Bridge stays logically separate and uses the existing versioned, authenticated user-approved API (read-only first). No duplicate assistant, arbitrary execution, or new listener; do not activate unverified command actions. This boundary, rather than a guessed integration, supports later voice/AI and event streams.
+4. Connect initially tests pairing/session/revoke and its responsive UI on explicit loopback (dynamic endpoint). No automatic network discovery or real device actions. Real authenticated LAN/browser TLS requires a separate protocol design and test gate.
+5. Integrate additive paths only; review changes and test real module entry points. Run focused CI on isolated source branch(s) and existing full Foundation gate; preserve old test evidence. Public-repo CI uploads no new executables/installer; authorized synthetic UI evidence only. Download or build an authorized private candidate if actually possible. A build alone is not desktop proof.
+6. Document results with separate capability and QA status, remaining work, source changes. Stable release not approved.

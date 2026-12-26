@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#090b12"><title>NEXORA Connect</title>
+<link rel="stylesheet" href="/ui.css"><script defer src="/ui.js"></script></head><body>
+<header><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M5 25V7l22 18V7M5 7l13 0M14 25h13"/></svg><strong>NEXORA</strong><span>Connect</span></div><span class="mode"><i></i>Локально</span></header>
+<main><section class="intro"><p class="eyebrow">ПУЛЬТ УСТРОЙСТВА</p><h1>Связь с<br>компьютером<span>.</span></h1>
+<p class="lead">Этот пульт работает на компьютере. Подключение с телефона по Wi-Fi пока недоступно.</p>
+<figure aria-label="Схема локального соединения, не показатель обнаружения телефона">
+<svg viewBox="0 0 320 105" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path class="desktop" d="M35 18h82a6 6 0 0 1 6 6v53H29V24a6 6 0 0 1 6-6Zm41 59v9m-19 0h38"/><path class="wire" d="M126 50h76"/><circle cx="165" cy="50" r="6"/><path class="phone" d="M218 12h26a7 7 0 0 1 7 7v64a7 7 0 0 1-7 7h-26a7 7 0 0 1-7-7V19a7 7 0 0 1 7-7Zm8 6h10m-9 66h8"/></g></svg>
+<figcaption><span>ПК</span><span>Локальная сессия</span></figcaption></figure></section>
+<section class="controls" aria-label="Сопряжение устройства">
+<section id="join"><p class="eyebrow">01 / СОПРЯЖЕНИЕ</p><h2>Подключить пульт</h2><p>На ПК введи <code>invite</code> в консоли Connect. Код действует 90 секунд.</p>
+<form id="pairform"><label for="label">Имя устройства</label><input id="label" required maxlength="28" value="Мой пульт" autocomplete="off" spellcheck="false">
+<label for="code">Одноразовый код</label><input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required placeholder="8 цифр" autocomplete="off">
+<button class="primary" type="submit">Запросить подключение <span aria-hidden="true">→</span></button></form></section>
+<section id="wait" hidden><p class="eyebrow">02 / ПОДТВЕРЖДЕНИЕ</p><h2>Сверь номер заявки</h2><p>На ПК подтверди только этот номер командой <code>approve</code>. Код приглашения повторно вводить не нужно.</p><div id="pairid" class="pairid"></div><button id="cancel" class="secondary">Отменить запрос</button></section>
+<section id="active" hidden><p class="eyebrow">03 / СЕССИЯ</p><h2 id="devname"></h2><p>Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.</p><dl><div><dt>Канал</dt><dd>Loopback</dd></div><div><dt>Работа Connect</dt><dd id="uptime"></dd></div><div><dt>Проверено</dt><dd id="checked"></dd></div></dl><button id="refresh" class="primary">Проверить связь <span aria-hidden="true">↻</span></button><button id="leave" class="secondary">Отключиться</button></section>
+<p id="info" role="status" aria-live="polite"></p></section></main>
+<footer><span class="dot"></span> Без облака и доступа к личным данным</footer></body></html>

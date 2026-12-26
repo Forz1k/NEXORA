@@ -1,0 +1,32 @@
+name: Native Island entry point
+on:
+  push:
+    branches: [feature/nexora-island, integration/intelligent-desktop]
+    paths: ['native/**', 'setup/ecosystem-island/**', '.github/workflows/ecosystem-island.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  island:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+        working-directory: native
+      - run: cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+        working-directory: native
+      - run: cargo test --locked -p nexora-host
+        working-directory: native
+      - name: Tray-owned HWND, real hit test and deterministic teardown
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: cargo test --locked -p nexora-host --bin nexora-host native_owner_hit_test_and_release -- --ignored --test-threads=1
+        working-directory: native
+      - run: cargo build --locked --release -p nexora-host
+        working-directory: native
+      - name: Explicit user entry point; no desktop capture, real files or global input
+        run: python setup/ecosystem-island/hosted_smoke.py --exe native/target/release/nexora-host.exe --out "${{ runner.temp }}/island-qa"
+      # No public artifacts, screenshots, executables or external uploads.
