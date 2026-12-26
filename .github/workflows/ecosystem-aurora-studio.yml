@@ -46,6 +46,11 @@ jobs:
               $r.syntheticOwnerPeer -ne $true -or $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or
               $r.codeAndTextLogged -ne $false -or $r.checkedScenarios -ne $expected.Count -or
               ($r.checks -join ',') -cne ($expected -join ',')) {throw 'Actual WPF proposal evidence incomplete.'}
+            $teardown=Get-Content -Raw (Join-Path $dir 'aurora-proposal-studio-teardown.json')
+            Write-Output "AURORA_STUDIO_TEARDOWN=$teardown"
+            $t=$teardown|ConvertFrom-Json
+            if($t.buildCommit -ne $env:GITHUB_SHA -or $t.physical -ne $false -or $t.ownedWindows -ne 3 -or
+              $t.closedEvents -ne 3 -or $t.liveOwnedHwnds -ne 0 -or $t.exitCode -ne 0) {throw 'Owned Studio fixture teardown did not complete.'}
             if(Test-Path (Join-Path (Split-Path $app) 'Nexora.AuroraBridge.exe')) {throw 'Studio bundled a console executable.'}
           } finally {
             if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }

@@ -9,3 +9,5 @@ Exact predecessor V29 e63efb3e3c0001ac4a1242432024410b7dc9c854, tree aa9963e9a3b
 | Release | BLOCKED | No main merges, public binaries, owner-client installation or physical acceptance. |
 
 Remaining real phone, provider/voice, installed Host/desktop, real GPU and product roadmap. Existing user consent and fixed candidate identification apply.
+
+Historical actual WPF feature/integration test failed missing receipt: fixture auxiliary MainWindow.Close triggered application shutdown before awaited route. Product lifecycle unchanged; explicit fixture-only correction keeps protected auxiliary windows until existing App.Stop and requires primary alive + independent exact three-window teardown marker. Final exact CI rerun pending.
