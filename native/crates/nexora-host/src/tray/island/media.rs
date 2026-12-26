@@ -6,7 +6,7 @@ use crate::island_model::media::{
 };
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, Receiver, SyncSender},
 };
 use std::time::{Duration, Instant};
@@ -51,12 +51,27 @@ impl Mailbox {
 struct Signal {
     stop: AtomicBool,
     dirty: AtomicBool,
+    // Distinct from ordinary playback, metadata and current-session notifications.
+    topology: AtomicU64,
     wake: SyncSender<()>,
 }
 impl Signal {
     fn mark(&self) {
         self.dirty.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
+    }
+    fn changed_sessions(&self) {
+        if self
+            .topology
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_add(1))
+            .is_err()
+        {
+            self.stop.store(true, Ordering::Release);
+        }
+        self.mark();
+    }
+    fn epoch(&self) -> u64 {
+        self.topology.load(Ordering::Acquire)
     }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
@@ -82,6 +97,7 @@ impl Client {
         let signal = Arc::new(Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(true),
+            topology: AtomicU64::new(1),
             wake: tx,
         });
         let mailbox = Arc::new(Mutex::new(Mailbox {
@@ -388,18 +404,20 @@ fn execute(
     selected: &Session,
     req: Request,
     visible: &Snapshot,
+    pinned_epoch: Option<u64>,
     s: &Signal,
 ) -> bool {
     if !visible.accepts(req) || s.stopped() || s.dirty.load(Ordering::Acquire) {
         return false;
     }
-    // Current mode follows ONLY the OS current object. Fixed mode requires the exact
-    // selected object to still belong to the bounded live list, independent of OS focus.
+    // Current mode still requires canonical IUnknown equality with Windows's actual
+    // current object. Fixed mode invokes only the retained exact list object, never
+    // rebinds via a fresh wrapper, title or app ID. WinRT does not promise that two
+    // different GetSessions/GetCurrentSession wrapper instances compare identical.
+    // Any documented SessionsChanged event disarms the fixed object's epoch.
     let live = match visible.mode {
         Mode::FollowWindows => current(manager).ok().flatten().as_ref() == Some(selected),
-        Mode::Fixed => sessions(manager)
-            .ok()
-            .is_some_and(|l| l.sessions.contains(selected)),
+        Mode::Fixed => pinned_epoch == Some(s.epoch()),
         Mode::ChooseAgain => false,
     };
     if !live {
@@ -408,7 +426,11 @@ fn execute(
     let Some((_, bits)) = playback(selected) else {
         return false;
     };
-    if bits & req.action.bit() == 0 || s.stopped() || s.dirty.load(Ordering::Acquire) {
+    if bits & req.action.bit() == 0
+        || s.stopped()
+        || s.dirty.load(Ordering::Acquire)
+        || (visible.mode == Mode::Fixed && pinned_epoch != Some(s.epoch()))
+    {
         return false;
     }
     let op = match req.action {
@@ -445,7 +467,7 @@ fn worker(
     mw.sessions = Some(
         mw.manager
             .SessionsChanged(&TypedEventHandler::new(move |_, _| {
-                signal.mark();
+                signal.changed_sessions();
                 Ok(())
             }))
             .ok()?,
@@ -453,8 +475,11 @@ fn worker(
     let mut watched: Option<SessionWatch> = None;
     // `pinned` is intentionally never serialized or shared with UI. None in fixed mode
     // means selection is unavailable; a new/returning current session never replaces it.
-    let mut pinned: Option<Session> = None;
+    let mut pinned: Option<(Session, u64)> = None;
     let mut listed: Vec<Session> = Vec::new();
+    let mut listed_epoch = 0u64;
+    let mut list_known = false;
+    let mut truncated = false;
     let mut generation = 0u64;
     let mut result = "";
     loop {
@@ -463,24 +488,38 @@ fn worker(
         }
         if s.dirty.swap(false, Ordering::AcqRel) {
             let actual = current(&mw.manager);
-            let available = sessions(&mw.manager);
-            let list_known = available.is_ok();
-            let truncated = available.as_ref().is_ok_and(|l| l.truncated);
-            listed = available.map_or_else(|_| Vec::new(), |l| l.sessions);
-            // Lost/unreadable/out-of-bounds pinned object is permanently disarmed until
-            // a new explicit selection. Never bind to same app ID or ordinal again.
-            if !follow_windows && pinned.as_ref().is_some_and(|p| !listed.contains(p)) {
+            let epoch = s.epoch();
+            // Hold the exact list wrappers until the topology generation changes.
+            // Comparing canonical IUnknown of fresh *different instances* of WinRT
+            // wrappers is not a documented stable media-session identifier.
+            if listed_epoch != epoch || !list_known {
+                let available = sessions(&mw.manager);
+                list_known = available.is_ok();
+                truncated = available.as_ref().is_ok_and(|l| l.truncated);
+                listed = available.map_or_else(|_| Vec::new(), |l| l.sessions);
+                listed_epoch = epoch;
+            }
+            // Conservative: ANY membership-change event invalidates fixed selection.
+            // Old handles are discarded before displaying/authorizing new candidates.
+            if !follow_windows
+                && pinned
+                    .as_ref()
+                    .is_some_and(|(p, rev)| *rev != epoch || !list_known || !listed.contains(p))
+            {
                 pinned = None;
             }
-            let target = if follow_windows {
-                actual.as_ref().ok().and_then(|v| v.as_ref())
+            let mut target = if follow_windows {
+                actual.as_ref().ok().and_then(|v| v.clone())
             } else {
-                pinned.as_ref()
+                pinned.as_ref().map(|(p, _)| p.clone())
             };
-            if target != watched.as_ref().map(|w| &w.session) {
-                watched = None;
-                if let Some(session) = target {
-                    watched = watch_session(session.clone(), s);
+            if target.as_ref() != watched.as_ref().map(|w| &w.session) {
+                watched = target
+                    .as_ref()
+                    .and_then(|session| watch_session(session.clone(), s));
+                if !follow_windows && target.is_some() && watched.is_none() {
+                    pinned = None;
+                    target = None;
                 }
             }
             generation = generation.checked_add(1)?;
@@ -531,14 +570,18 @@ fn worker(
                         .ok()
                         .map_or_else(String::new, |v| display_text(&v)),
                     current: actual.as_ref().ok().and_then(|v| v.as_ref()) == Some(session),
-                    selected: target == Some(session),
+                    selected: target.as_ref() == Some(session),
                 })
                 .collect();
+            view.current_unmapped = list_known
+                && !listed.is_empty()
+                && actual.as_ref().is_ok_and(|v| v.is_some())
+                && !view.listed.iter().any(|r| r.current);
             view.result = result;
             result = "";
             // If any source event arrived while collecting the list or describing the
             // chosen session, this generation cannot authorize either selection or control.
-            if s.dirty.load(Ordering::Acquire) {
+            if s.dirty.load(Ordering::Acquire) || s.epoch() != epoch {
                 view.actions = 0;
                 view.list_known = false;
                 view.listed.clear();
@@ -553,10 +596,19 @@ fn worker(
         if let Some((intent, view)) = command {
             result = match intent {
                 Intent::Command(req) => {
-                    if watched
-                        .as_ref()
-                        .is_some_and(|w| execute(&mw.manager, &w.session, req, &view, s))
-                    {
+                    if watched.as_ref().is_some_and(|w| {
+                        execute(
+                            &mw.manager,
+                            &w.session,
+                            req,
+                            &view,
+                            pinned
+                                .as_ref()
+                                .filter(|(p, _)| p == &w.session)
+                                .map(|(_, rev)| *rev),
+                            s,
+                        )
+                    }) {
                         "Предыдущий запрос принят"
                     } else {
                         "Команда недоступна или отклонена"
@@ -571,17 +623,19 @@ fn worker(
                     } else {
                         match req.choice {
                             Choice::FollowWindows => Some(None),
-                            Choice::Session(id) => listed.get(id as usize).and_then(|old| {
-                                sessions(&mw.manager)
-                                    .ok()
-                                    .filter(|fresh| fresh.sessions.contains(old))
-                                    .map(|_| Some(old.clone()))
-                            }),
+                            Choice::Session(id) if list_known && listed_epoch == s.epoch() => {
+                                listed
+                                    .get(id as usize)
+                                    .map(|p| Some((p.clone(), listed_epoch)))
+                            }
+                            Choice::Session(_) => None,
                         }
                     };
-                    if let Some(choice) =
-                        choice.filter(|_| !s.stopped() && !s.dirty.load(Ordering::Acquire))
-                    {
+                    if let Some(choice) = choice.filter(|v| {
+                        !s.stopped()
+                            && !s.dirty.load(Ordering::Acquire)
+                            && v.as_ref().is_none_or(|(_, rev)| *rev == s.epoch())
+                    }) {
                         follow_windows = choice.is_none();
                         pinned = choice;
                         "Выбор медиасессии принят"
@@ -683,6 +737,7 @@ mod hosted {
         let signal = Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            topology: AtomicU64::new(1),
             wake,
         };
         let initial = Manager::RequestAsync()
@@ -800,19 +855,36 @@ mod hosted {
         );
         let d = &island.data;
         let fixed_supported = until(|| {
-            d.media_view
-                .borrow()
-                .listed
-                .iter()
-                .any(|r| r.current && r.source == app_id)
+            sessions(&manager).ok().is_some_and(|l| {
+                l.sessions
+                    .iter()
+                    .filter(|s| {
+                        s.SourceAppUserModelId()
+                            .ok()
+                            .is_some_and(|v| v.to_string_lossy() == app_id)
+                    })
+                    .count()
+                    == 1
+            })
         });
         if fixed_supported {
+            assert!(
+                until(|| d
+                    .media_view
+                    .borrow()
+                    .listed
+                    .iter()
+                    .filter(|r| r.source == app_id)
+                    .count()
+                    == 1),
+                "real list independently qualified but adapter must expose row"
+            );
             let view = d.media_view.borrow().clone();
-            let row = view
-                .listed
-                .iter()
-                .find(|r| r.current && r.source == app_id)
-                .unwrap();
+            let row = view.listed.iter().find(|r| r.source == app_id).unwrap();
+            println!(
+                "ISLAND_MEDIA_SINGLE_IDENTITY=canonical_current_row_match_{}",
+                row.current
+            );
             let cookie = d.media_client.borrow().as_ref().unwrap().cookie;
             assert!(d.media_select(
                 cookie,
@@ -827,6 +899,7 @@ mod hosted {
                     && v.title == "NEXORA synthetic cue (silent)"
                     && v.source == app_id
                     && v.actions == Action::Pause.bit()
+                    && v.listed.iter().any(|r| r.selected && r.id == row.id)
             }));
             assert!(
                 !d.media_client.borrow().as_ref().unwrap().select(Select {
@@ -840,7 +913,9 @@ mod hosted {
                 "selection itself sends no playback request"
             );
         } else {
-            println!("ISLAND_MEDIA_SELECTION_SINGLE_NOT_RUN=fixture_absent_from_bounded_list");
+            println!(
+                "ISLAND_MEDIA_SELECTION_SINGLE_NOT_RUN=fixture_absent_from_independently_qualified_bounded_list"
+            );
         }
         let generation = island.data.media_view.borrow().generation;
         unsafe { UpdateWindow(w) };
@@ -1091,6 +1166,7 @@ mod hosted {
         let signal = Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            topology: AtomicU64::new(1),
             wake,
         };
         let Some(manager) = Manager::RequestAsync()
@@ -1153,6 +1229,22 @@ mod hosted {
             return;
         }
         let list = sessions(&manager).expect("qualified pair");
+        let canonical_current_overlap = current(&manager)
+            .ok()
+            .flatten()
+            .is_some_and(|cur| list.sessions.contains(&cur));
+        let canonical_fresh_overlap = sessions(&manager).ok().map_or(0, |fresh| {
+            fresh
+                .sessions
+                .iter()
+                .filter(|s| list.sessions.contains(s))
+                .count()
+        });
+        println!(
+            "ISLAND_MEDIA_MULTI_IDENTITY=canonical_current_in_list_{}_fresh_list_overlap_{}_of_2",
+            canonical_current_overlap, canonical_fresh_overlap
+        );
+
         // Metadata queried only for the two exact test app sessions, never external.
         if !list.sessions.iter().all(owns) {
             println!("ISLAND_MEDIA_MULTI_NOT_RUN=fixture_identity_changed");
@@ -1203,49 +1295,65 @@ mod hosted {
                 v.mode == Mode::FollowWindows
                     && v.source == app_id
                     && v.title == initial_title
+                    && v.list_known
                     && v.listed.len() == 2
-                    && v.listed
-                        .iter()
-                        .filter(|r| r.current && r.source == app_id)
-                        .count()
-                        == 1
-                    && v.listed
-                        .iter()
-                        .filter(|r| !r.current && r.source == app_id)
-                        .count()
-                        == 1
+                    && v.listed.iter().all(|r| r.source == app_id)
             }),
-            "adapter must expose both qualified real sessions"
+            "adapter must expose both independently qualified sessions; current-row marker only if canonical identity matches"
         );
-        let view = d.media_view.borrow().clone();
-        let row = view
-            .listed
-            .iter()
-            .find(|r| !r.current && r.source == app_id)
-            .unwrap();
         let cookie = d.media_client.borrow().as_ref().unwrap().cookie;
-        assert!(d.media_select(
-            cookie,
-            Select {
-                generation: view.generation,
-                choice: Choice::Session(row.id)
-            }
-        ));
+        let first_view = d.media_view.borrow().clone();
+        let choose = |id: u8| {
+            let generation = d.media_view.borrow().generation;
+            assert!(d.media_select(
+                cookie,
+                Select {
+                    generation,
+                    choice: Choice::Session(id)
+                }
+            ));
+            assert!(
+                until(|| {
+                    let v = d.media_view.borrow();
+                    v.mode == Mode::Fixed
+                        && v.source == app_id
+                        && (v.title == a_title || v.title == b_title)
+                        && v.actions == Action::Pause.bit()
+                        && v.listed.iter().any(|r| r.selected && r.id == id)
+                }),
+                "exact displayed row selected"
+            );
+            assert!(
+                !d.media_client.borrow().as_ref().unwrap().select(Select {
+                    generation,
+                    choice: Choice::Session(id)
+                }),
+                "old list generation rejected"
+            );
+            assert!(
+                ra.try_recv().is_err() && rb.try_recv().is_err(),
+                "selection never sends playback"
+            );
+        };
+        // If current cannot be exactly correlated with a list wrapper, the user may select
+        // a row and inspect its title without any playback. Both own fixture IDs qualify.
+        let first = first_view.listed.iter().find(|r| !r.current).unwrap().id;
+        choose(first);
+        if d.media_view.borrow().title == initial_title {
+            let other_id = d
+                .media_view
+                .borrow()
+                .listed
+                .iter()
+                .find(|r| r.id != first)
+                .unwrap()
+                .id;
+            choose(other_id);
+        }
         assert!(
-            until(|| {
-                let v = d.media_view.borrow();
-                v.mode == Mode::Fixed
-                    && v.source == app_id
-                    && v.title == expected
-                    && v.actions == Action::Pause.bit()
-                    && v.listed.iter().filter(|r| r.selected).count() == 1
-            }),
-            "non-current exact same-app session chosen"
+            d.media_view.borrow().title == expected && d.media_view.borrow().source == app_id,
+            "noncurrent selected fixture title"
         );
-        assert!(!d.media_client.borrow().as_ref().unwrap().select(Select {
-            generation: view.generation,
-            choice: Choice::Session(row.id)
-        }));
         assert!(
             ra.try_recv().is_err() && rb.try_recv().is_err(),
             "selection did not invoke controls"
@@ -1263,8 +1371,10 @@ mod hosted {
         let prior_generation = d.media_view.borrow().generation;
         unsafe { UpdateWindow(w) };
         assert_eq!(d.media_presented.get(), prior_generation);
-        assert_eq!(d.media_view.borrow().title, expected);
-        assert_eq!(d.media_view.borrow().source, app_id);
+        assert!(
+            d.media_view.borrow().title == expected && d.media_view.borrow().source == app_id,
+            "qualified fixture before local command"
+        );
         // Synchronous dispatch to only our window keeps the displayed identity fixed.
         // Worker still revalidates exact COM membership before dispatching own Pause.
         unsafe {
@@ -1300,8 +1410,17 @@ mod hosted {
             || d.media_view.borrow().generation != prior_generation
         ));
         // Remove exact chosen fixture; surviving same-app session must not be substituted.
+        println!("ISLAND_MEDIA_MULTI_FIXED_PASS=actual_two_sessions_noncurrent_exact_control");
         drop(victim);
         drop(window);
+        if !until(|| {
+            sessions(&manager)
+                .ok()
+                .is_some_and(|l| l.sessions.len() == 1 && l.sessions.iter().all(owns))
+        }) {
+            println!("ISLAND_MEDIA_MULTI_NOT_RUN=fixture_removal_not_observable");
+            return;
+        }
         assert!(
             until(|| {
                 let v = d.media_view.borrow();

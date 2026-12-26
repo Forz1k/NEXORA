@@ -1058,6 +1058,11 @@ fn media_popup(w: Raw, d: &Data) {
                 AppendMenuW(menu, 1, 0, wide("Нет медиасессий").as_ptr()) != 0
             };
         }
+        if view.current_unmapped {
+            ready &= unsafe {
+                AppendMenuW(menu, 1, 0, wide("Текущая сессия не сопоставлена").as_ptr()) != 0
+            };
+        }
         if view.truncated {
             ready &= unsafe {
                 AppendMenuW(

@@ -226,6 +226,7 @@ pub(crate) mod media {
         pub listed: Vec<Listed>,
         pub list_known: bool,
         pub truncated: bool,
+        pub current_unmapped: bool,
     }
     impl Snapshot {
         pub(crate) fn accepts_selection(&self, req: Select) -> bool {
