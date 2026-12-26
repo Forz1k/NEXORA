@@ -23,6 +23,7 @@ Check(!Pairing.ValidLabel("А\nB")&&!Pairing.ValidLabel("label<")&&Pairing.Valid
 var parallel=new Pairing(clock);var req=parallel.Begin(parallel.InviteCode()!,"Pair")!.Value;parallel.Approve(req.Id);
 var winners=Enumerable.Range(0,8).AsParallel().Select(_=>parallel.Claim(req.Ticket)).Count(r=>r.Status=="connected");
 Check(winners==1&&parallel.List().Length==1,"concurrent claim grants exactly one session");
+MonitorChecks.Run(Check);
 TransferChecks.Run(Check);
 LanChecks.Run(Check);
 QrChecks.Run(Check);

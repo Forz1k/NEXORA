@@ -1,6 +1,31 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let ticket="",session="",epoch=0,timer=0;
+let monitorEpoch=0;
+function clearMonitor(){
+ monitorEpoch++;$("monitorlab").hidden=true;$("monitorcpu").textContent="—";$("monitorram").textContent="—";
+ $("monitorstatus").textContent="Нет измерения";$("monitorrefresh").disabled=false;
+}
+function showMonitor(available){
+ clearMonitor();$("monitorlab").hidden=!available;
+}
+$("monitorrefresh").onclick=async()=>{
+ if(!session||$("monitorlab").hidden)return;
+ const e=++monitorEpoch,proof=session;
+ $("monitorcpu").textContent="—";$("monitorram").textContent="—";
+ $("monitorstatus").textContent="Измерение…";$("monitorrefresh").disabled=true;
+ try{
+  const x=await req("monitor",{},proof);if(e!==monitorEpoch)return;
+  const valid=n=>n===null||Number.isInteger(n)&&n>=0&&n<=100&&n%5===0;
+  if(!x||!["available","unavailable"].includes(x.status)||!valid(x.cpuPercent)||!valid(x.ramUsedPercent))throw Error("Некорректное измерение.");
+  if(x.status==="available"){
+   $("monitorcpu").textContent=x.cpuPercent===null?"—":x.cpuPercent+" %";
+   $("monitorram").textContent=x.ramUsedPercent===null?"—":x.ramUsedPercent+" %";
+   $("monitorstatus").textContent="Разовое измерение. Нет автоматического обновления.";
+  }else $("monitorstatus").textContent="Измерение недоступно. Запроси позднее.";
+ }catch(err){if(e===monitorEpoch){clearMonitor();$("info").textContent=err.message;}}
+ finally{if(e===monitorEpoch)$("monitorrefresh").disabled=false;}
+};
 let transferId="",transferTimer=0,transferEpoch=0;
 const fixtureName="nexora-connect-fixture.txt";
 function clearTransfer(){
@@ -10,7 +35,7 @@ function clearTransfer(){
 function transferMessage(msg){$("transferdetails").hidden=false;$("transferstatus").textContent=msg;}
 
 function view(id,msg=""){const changed=$(id).hidden;for(const k of ["join","wait","active"])$(k).hidden=k!==id;$("info").textContent=msg;if(changed){const target=$(id).querySelector("input,button");if(target)target.focus({preventScroll:true});}}
-function reset(msg){clearTransfer();$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";view("join",msg);}
+function reset(msg){clearMonitor();clearTransfer();$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";view("join",msg);}
 async function req(path,body,proof){
  const headers={"Content-Type":"application/json"};if(proof)headers["X-Nexora-Proof"]=proof;
  const r=await fetch("/v1/"+path,{method:"POST",headers,body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(6000)});
@@ -18,8 +43,10 @@ async function req(path,body,proof){
  return r.status===204?null:r.json();
 }
 async function status(e){
+ clearMonitor();
  try{const x=await req("status",{},session);if(e!==epoch)return;
  $("devname").textContent=x.device;$("uptime").textContent=x.uptimeSeconds+" с";$("checked").textContent=new Date().toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit",second:"2-digit"});view("active");$("transferlab").hidden=!x.capabilities.includes("connect.synthetic-transfer");
+ showMonitor(x.capabilities.includes("connect.synthetic-coarse-monitor"));
  $("capdescription").textContent=$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
  }catch(err){if(e===epoch)reset(err.message);}
 }
@@ -39,7 +66,7 @@ $("pairform").addEventListener("submit",async ev=>{
 $("cancel").onclick=async()=>{const p=ticket;reset("Отменяем заявку…");const e=epoch;if(p)try{await req("cancel",{},p);if(e===epoch)reset("Заявка отменена.");}catch{if(e===epoch)reset("Подтверждения отмены нет. Отзови заявку на ПК или дождись истечения срока.");}};
 $("refresh").onclick=()=>status(epoch);
 $("leave").onclick=async()=>{const e=epoch,p=session;try{await req("disconnect",{},p);if(e===epoch)reset("Сессия завершена.");}catch(err){if(e===epoch)reset(err.message);}};
-window.addEventListener("pagehide",()=>{clearTransfer();epoch++;clearTimeout(timer);ticket="";session="";});
+window.addEventListener("pagehide",()=>{clearMonitor();clearTransfer();epoch++;clearTimeout(timer);ticket="";session="";});
 window.addEventListener("pageshow",e=>{if(e.persisted)reset("Для новой сессии запроси код на ПК.");});
 
 async function sendFixture(e,proof,fixture,offset){

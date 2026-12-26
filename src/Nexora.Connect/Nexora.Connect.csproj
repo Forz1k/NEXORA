@@ -14,8 +14,22 @@
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'win-x64' And '$(PublishSingleFile)' == 'true'">packages.win-x64.single.lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Nexora.Core/Nexora.Core.csproj" />
     <EmbeddedResource Include="Web/*" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="[3.2.1]" />
     <None Update="QR_LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <!-- Deliberately separate, non-bundled, Windows-hosted lab output only. -->
+  <ItemGroup Condition="'$(NexoraConnectHostedMonitorBuild)' == 'true'">
+    <AssemblyMetadata Include="NexoraConnectHostedMonitor" Value="v33" />
+    <AssemblyMetadata Include="NexoraRuntimeHostSha256" Value="$(NexoraConnectMonitorHostSha256)" />
+    <Content Include="$(NexoraConnectMonitorHostFile)" Link="native-runtime/nexora-host.exe"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateHostedMonitorBuild" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(NexoraConnectHostedMonitorBuild)' == 'true' and ('$(RuntimeIdentifier)' != 'win-x64' or '$(PublishSingleFile)' == 'true' or '$(NexoraConnectMonitorHostFile)' == '' or '$(NexoraConnectMonitorHostSha256)' == '')"
+           Text="Hosted coarse monitor requires explicit anchored non-bundled Windows x64 lab build." />
+    <Error Condition="'$(NexoraConnectHostedMonitorBuild)' != 'true' and ('$(NexoraConnectMonitorHostFile)' != '' or '$(NexoraConnectMonitorHostSha256)' != '')"
+           Text="Normal Connect must not include a monitor anchor." />
+  </Target>
 </Project>
