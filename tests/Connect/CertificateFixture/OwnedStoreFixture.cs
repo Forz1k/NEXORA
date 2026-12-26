@@ -74,7 +74,18 @@ internal static class OwnedStoreFixture
                 RemoveExact(leafPin,leafDer);
                 if(!Presence(leafPin,caPin,false))throw new CryptographicException("Fixture leaf removal failed");
                 Console.WriteLine("REMOVED_LEAF");Console.Out.Flush();
-                _=await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromMinutes(1));
+                line=await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromMinutes(1));
+                if(line=="restore"){
+                    if(!Presence(leafPin,caPin,false))throw new CryptographicException("Fixture restoration precondition failed");
+                    // Restore only the same owned leaf and key to test that observed revocation is sticky.
+                    using(var store=new X509Store(StoreName.My,StoreLocation.CurrentUser)){
+                        store.Open(OpenFlags.ReadWrite|OpenFlags.OpenExistingOnly);
+                        store.Add(leaf);
+                    }
+                    if(!Presence(leafPin,caPin,true))throw new CryptographicException("Fixture restoration failed");
+                    Console.WriteLine("RESTORED_OWNED_LEAF");Console.Out.Flush();
+                    _=await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromMinutes(1));
+                }
             }
         }
         finally{

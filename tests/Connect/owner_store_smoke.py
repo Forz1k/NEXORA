@@ -90,7 +90,24 @@ with tempfile.TemporaryDirectory(prefix="nexora-connect-owned-store-") as tmp:
    refused=False
   except (ssl.SSLError,OSError):refused=True
   check("new TLS handshake denied after owner removal",refused)
-  command(worker,"quit");check("ordinary store worker exits normally",worker.wait(timeout=5)==0)
+  command(provision,"restore");read(fixtureOut,"RESTORED_OWNED_LEAF")
+  check("same exact leaf restored by fixture owner only",probe("--assert-provisioned",leaf,ca))
+  try:
+   with socket.create_connection(("127.0.0.1",port),timeout=5) as raw:
+    with cx().wrap_socket(raw,server_hostname="127.0.0.1"):pass
+   refused=False
+  except (ssl.SSLError,OSError):refused=True
+  check("observed revoke stays sticky after same certificate restored",refused)
+  command(worker,"quit");check("revoked store worker exits normally",worker.wait(timeout=5)==0)
+  # A fresh explicit worker sees the restored cert, but old session proofs never carry over.
+  worker=subprocess.Popen(argv(),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=1,text=True)
+  out=attach_stream(worker);url=read(out,"CONNECT https://127.0.0.1:").split()[1];host=urlsplit(url).netloc;read(out,"Owner console:")
+  check("old revoked session cannot resurrect after fresh explicit launch",post("status",{},session)[0]==403)
+  command(worker,"invite");code=read(out,"INVITE ").split()[1]
+  rc,d=post("pair",{"code":code,"label":"New Store QA"});assert rc==200;requestId=d["id"];ticket=d["ticket"];read(out,"REQUEST ")
+  command(worker,"approve "+requestId);read(out,"APPROVED");rc,d=post("claim",{},ticket);assert rc==200
+  check("fresh launch and explicit approval allow only a new session",d["session"]!=session and post("status",{},d["session"])[0]==200)
+  command(worker,"quit");check("fresh store worker exits normally",worker.wait(timeout=5)==0)
  finally:
   if worker is not None and worker.poll() is None:
    worker.stdin.close()

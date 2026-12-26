@@ -16,20 +16,26 @@ internal sealed class ServerIdentity : IDisposable
     private readonly string? storePin;
     private ServerIdentity(X509Certificate2 leaf,X509Certificate2 root,StoreKeyIdentity? key=null,string? pin=null) =>
         (Leaf,Root,storeKey,storePin)=(leaf,root,key,pin);
+    private int storeInvalidated;
     internal bool IsCurrent()
     {
-        if(!ValidNow(Leaf)||!ValidNow(Root))return false;
-        if(storeKey==null)return true;
-        if(!OperatingSystem.IsWindows()||storePin==null)return false;
-        // A removed/reassociated certificate revokes new handshakes and existing HTTP authorization,
-        // even while the original TLS certificate/key handle remains alive.
+        if(storeKey==null)return ValidNow(Leaf)&&ValidNow(Root);
+        if(Volatile.Read(ref storeInvalidated)!=0)return false;
+        // An observed disappearance/reassociation/expiry latches fail-closed until a fresh
+        // explicit worker launch; reinstalling the same leaf must not revive prior grants.
+        if(!OperatingSystem.IsWindows()||storePin==null||!ValidNow(Leaf)||!ValidNow(Root))
+        {Interlocked.Exchange(ref storeInvalidated,1);return false;}
+        bool match;
         try
         {
             using var current=FindPinnedCurrentUserLeaf(storePin);
-            return current.RawData.SequenceEqual(Leaf.RawData)&&ReadExistingKeyIdentity(current)==storeKey;
+            match=current.RawData.SequenceEqual(Leaf.RawData)&&ReadExistingKeyIdentity(current)==storeKey;
         }
         catch(Exception e) when(e is CryptographicException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
-        {return false;}
+        {match=false;}
+        if(!match){Interlocked.Exchange(ref storeInvalidated,1);return false;}
+        // Preserve an invalidation that another request observed while this read was in flight.
+        return Volatile.Read(ref storeInvalidated)==0;
     }
     static bool ValidNow(X509Certificate2 cert)
     {
