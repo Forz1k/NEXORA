@@ -8,11 +8,11 @@ from tls_fixture import args, context, fixtures
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--dotnet",default="dotnet");ap.add_argument("--dll",required=True)
-    ap.add_argument("--chromium");ap.add_argument("--evidence",type=Path,required=True);a=ap.parse_args();a.evidence.mkdir(exist_ok=True,parents=True)
+    ap.add_argument("--chromium");ap.add_argument("--transfer",action="store_true");ap.add_argument("--evidence",type=Path,required=True);a=ap.parse_args();a.evidence.mkdir(exist_ok=True,parents=True)
     with fixtures(a.dotnet) as f: run(a, f)
 
 def run(a,f):
-    proc=subprocess.Popen(args(a.dotnet,a.dll,f),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
+    proc=subprocess.Popen(args(a.dotnet,a.dll,f)+(["--synthetic-transfer-lab"] if a.transfer else []),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
     output=queue.Queue();threading.Thread(target=lambda: [output.put(x.rstrip()) for x in proc.stdout],daemon=True).start()
     def read(prefix):
         deadline=time.monotonic()+10
@@ -77,6 +77,33 @@ def run(a,f):
             write("approve "+shown);read("APPROVED");page.locator("#active").wait_for(timeout=7000)
             record("owner approval activates actual device",page.locator("#devname").inner_text()=="Тестовый пульт")
             record("status reads live process uptime",re.fullmatch(r"\d+ с",page.locator("#uptime").inner_text()) is not None)
+            record("transfer UI only explicit lab",page.locator("#transferlab").is_visible()==a.transfer)
+            if a.transfer:
+                page.locator("#transferstart").click();page.locator("#transferid").wait_for()
+                tid=read("TRANSFER_REQUEST ").split()[1]
+                page.get_by_text("Сверь ID в консоли ПК.",exact=False).wait_for()
+                record("owner ID matches transfer UI",page.locator("#transferid").inner_text()==tid)
+                record("lab is pending, no bytes before owner consent",page.locator("#transferprogress").evaluate("(e)=>e.value")==0)
+                page.screenshot(path=str(a.evidence/"transfer-awaiting-approval.png"),full_page=True)
+                write("transfer-approve "+tid);read("TRANSFER_APPROVED")
+                page.get_by_text("SHA-256 совпал. Файл не сохранён.",exact=True).wait_for(timeout=10000)
+                record("real browser uploaded authored fixture; memory receipt only",page.locator("#transferprogress").evaluate("(e)=>e.value===e.max"))
+                page.screenshot(path=str(a.evidence/"transfer-verified.png"),full_page=True)
+                page.get_by_role("button",name="Закрыть отчёт").click();page.locator("#transferdetails").wait_for(state="hidden")
+                page.locator("#transferstart").click();page.get_by_text("Сверь ID в консоли ПК.",exact=False).wait_for();tid=read("TRANSFER_REQUEST ").split()[1]
+                page.get_by_role("button",name="Отменить передачу").click();page.locator("#transferdetails").wait_for(state="hidden")
+                # Cancellation is asynchronous; use a read-only owner list as an ordering barrier.
+                end=time.monotonic()+5
+                while True:
+                    write("transfer-list");entries=[]
+                    while True:
+                        line=output.get(timeout=5)
+                        if line=="TRANSFER_LIST_END":break
+                        if line.startswith("TRANSFER "):entries.append(line)
+                    if not entries:break
+                    assert time.monotonic()<end;time.sleep(.15)
+                write("transfer-approve "+tid);read("TRANSFER_DENIED");record("cancelled browser transfer can't be approved",True)
+
             page.get_by_role("button",name="Проверить связь").click()
             record("no secret stored in browser persistence",page.evaluate("localStorage.length===0 && sessionStorage.length===0 && document.cookie===''"))
             page.screenshot(path=str(a.evidence/"portrait-connected.png"))
@@ -93,7 +120,7 @@ def run(a,f):
             record("no unexpected remote requests",not external);record("no uncaught UI errors",not errors)
             ctx.close()
         write("quit");record("worker exits cleanly",proc.wait(timeout=5)==0)
-        (a.evidence/"e2e.json").write_text(json.dumps({"checks":results,"count":len(results),"engine":"Chromium; HTTPS isolated Linux NSS test CA; certificate verification enabled","portrait":{"css":[402,874],"dpr":3},"landscape":{"css":[874,402],"dpr":3},"physical":"NOT_RUN","lan":"BLOCKED"},indent=2),encoding="utf-8")
+        (a.evidence/"e2e.json").write_text(json.dumps({"checks":results,"count":len(results),"engine":"Chromium; HTTPS isolated Linux NSS test CA; certificate verification enabled","portrait":{"css":[402,874],"dpr":3},"landscape":{"css":[874,402],"dpr":3},"physical":"NOT_RUN","lan":"BLOCKED","syntheticTransferLab":a.transfer},indent=2),encoding="utf-8")
     finally:
         if proc.poll() is None:proc.stdin.close()
         try:proc.wait(timeout=5)

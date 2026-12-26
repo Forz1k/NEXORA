@@ -9,7 +9,8 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Nexora.Connect;
 
-var fixtureStdin = args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
+var transferLab = args.Length == 7 && args[5] == "--synthetic-fixture-stdin" && args[6] == "--synthetic-transfer-lab";
+var fixtureStdin = transferLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
 if ((args.Length != 5 && !fixtureStdin) || args[0] != "--tls-loopback") {
     Console.WriteLine("NEXORA Connect: --tls-loopback LEAF.pfx CA.pem LEAF_SHA256 CA_SHA256 (HTTPS only, no LAN listener).");
     return args.Length==0?0:2;
@@ -42,7 +43,7 @@ try {
     Console.WriteLine("TLS_CONTEXT_REJECTED; no listener started.");
     return 3;
 }
-var state=new Pairing(TimeProvider.System);
+var state=new Pairing(TimeProvider.System,transferLab);
 var start=TimeProvider.System.GetTimestamp();
 var builder=WebApplication.CreateEmptyBuilder(new WebApplicationOptions{Args=[],ApplicationName=Assembly.GetExecutingAssembly().GetName().Name});
 builder.WebHost.UseKestrel(options=>{
@@ -85,13 +86,45 @@ app.Run(async c=>{
     if(c.Connection.RemoteIpAddress is not {} ip || !IPAddress.Loopback.Equals(ip) || !c.Request.IsHttps || !identity.IsCurrent() || c.Request.Host.Value!=host || c.Request.QueryString.HasValue){c.Response.StatusCode=403;return;}
     var path=c.Request.Path.Value??"";
     if(c.Request.Method=="GET"&&resources.TryGetValue(path,out var item)){c.Response.ContentType=item.Mime+"; charset=utf-8";await c.Response.Body.WriteAsync(item.Bytes,c.RequestAborted);return;}
-    if(c.Request.Method!="POST" || path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect")){c.Response.StatusCode=404;return;}
-    if(c.Request.Headers.Origin.Count!=1 || c.Request.Headers.Origin[0]!="https://"+host || c.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") || c.Request.ContentType!="application/json"){c.Response.StatusCode=403;return;}
+    bool isTransfer=transferLab && path is ("/v1/transfer/request" or "/v1/transfer/status" or "/v1/transfer/chunk" or "/v1/transfer/cancel");
+    if(c.Request.Method!="POST" || (path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect") && !isTransfer)){c.Response.StatusCode=404;return;}
+    bool isChunk=path=="/v1/transfer/chunk";
+    if(c.Request.Headers.Origin.Count!=1 || c.Request.Headers.Origin[0]!="https://"+host || c.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") ||
+        c.Request.ContentType!=(isChunk?"application/octet-stream":"application/json")){c.Response.StatusCode=403;return;}
     // Bounded global budget. IP-based limits provide no distinct identities for loopback.
     lock(rateSync){
         var now=TimeProvider.System.GetTimestamp();
         while(hits.Count>0 && TimeProvider.System.GetElapsedTime(hits.Peek(),now)>=TimeSpan.FromSeconds(10))hits.Dequeue();
         if(hits.Count>=80){c.Response.StatusCode=429;return;}hits.Enqueue(now);
+    }
+    if(isChunk){
+        if(c.Request.Headers["X-Nexora-Proof"].Count!=1 || c.Request.Headers["X-Nexora-Transfer"].Count!=1 ||
+            c.Request.Headers["X-Nexora-Offset"].Count!=1){c.Response.StatusCode=400;return;}
+        var chunkProof=c.Request.Headers["X-Nexora-Proof"].ToString();
+        var id=c.Request.Headers["X-Nexora-Transfer"].ToString();
+        if(state.TransferStatus(chunkProof,id) is not {Phase:"approved" or "receiving"}){c.Response.StatusCode=403;return;}
+        var rawOffset=c.Request.Headers["X-Nexora-Offset"].ToString();
+        if(c.Request.ContentLength is not (>=1 and <=SyntheticTransferLab.ChunkBytes) ||
+            rawOffset.Length is <1 or >5 || !rawOffset.All(char.IsAsciiDigit) ||
+            !int.TryParse(rawOffset,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int offset) ||
+            offset.ToString(System.Globalization.CultureInfo.InvariantCulture)!=rawOffset){
+            state.CancelTransfer(chunkProof,id);c.Response.StatusCode=400;return;
+        }
+        byte[] chunk=new byte[(int)c.Request.ContentLength.Value];
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(c.RequestAborted);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try{
+            Console.WriteLine($"TRANSFER_CHUNK_START {id} {offset}");
+            await c.Request.Body.ReadExactlyAsync(chunk,limit.Token);
+            if(limit.IsCancellationRequested)throw new OperationCanceledException();
+            // Reauthenticate and commit under Pairing's same lock; revoke/cancel/expiry can win during read.
+            if(state.TransferChunk(chunkProof,id,offset,chunk) is not {} receipt){c.Response.StatusCode=409;return;}
+            await c.Response.WriteAsJsonAsync(receipt,c.RequestAborted);
+        }catch(Exception e) when(e is IOException or OperationCanceledException or BadHttpRequestException){
+            state.CancelTransfer(chunkProof,id);
+            if(!c.Response.HasStarted)c.Response.StatusCode=400;
+        }finally{System.Security.Cryptography.CryptographicOperations.ZeroMemory(chunk);}
+        return;
     }
     if(c.Request.ContentLength is not (>=2 and <=1024)){c.Response.StatusCode=400;return;}
     Dictionary<string,string> data=new(StringComparer.Ordinal);
@@ -106,6 +139,21 @@ app.Run(async c=>{
         Console.WriteLine($"REQUEST {pair.Id} {label}");
         await c.Response.WriteAsJsonAsync(new{id=pair.Id,ticket=pair.Ticket},c.RequestAborted);return;
     }
+    if(isTransfer){
+        if(c.Request.Headers["X-Nexora-Proof"].Count!=1){c.Response.StatusCode=400;return;}
+        var proof=c.Request.Headers["X-Nexora-Proof"].ToString();
+        if(path=="/v1/transfer/request"){
+            if(data.Count!=4 || !data.TryGetValue("name",out var name)||!data.TryGetValue("size",out var size)||
+                !data.TryGetValue("sha256",out var hash)||!data.TryGetValue("contentType",out var mime)){c.Response.StatusCode=400;return;}
+            if(state.RequestTransfer(proof,name,size,hash,mime) is not {} receipt){c.Response.StatusCode=403;return;}
+            Console.WriteLine("TRANSFER_REQUEST "+receipt.Id+" "+SyntheticTransferLab.Name);
+            await c.Response.WriteAsJsonAsync(receipt,c.RequestAborted);return;
+        }
+        if(data.Count!=1||!data.TryGetValue("id",out var id)){c.Response.StatusCode=400;return;}
+        if(path=="/v1/transfer/cancel"){c.Response.StatusCode=state.CancelTransfer(proof,id)?204:403;return;}
+        if(state.TransferStatus(proof,id) is not {} current){c.Response.StatusCode=403;return;}
+        await c.Response.WriteAsJsonAsync(current,c.RequestAborted);return;
+    }
     if(data.Count!=0 || c.Request.Headers["X-Nexora-Proof"].Count!=1){c.Response.StatusCode=400;return;}
     var secret=c.Request.Headers["X-Nexora-Proof"].ToString();
     if(path=="/v1/claim"){
@@ -115,7 +163,7 @@ app.Run(async c=>{
     if(path=="/v1/cancel"){c.Response.StatusCode=state.Cancel(secret)?204:403;return;}
     if(path=="/v1/disconnect"){c.Response.StatusCode=state.Disconnect(secret)?204:403;return;}
     if(state.Status(secret) is not {} device){c.Response.StatusCode=403;return;}
-    await c.Response.WriteAsJsonAsync(new{version=1,device,transport="tls-loopback",capabilities=new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
+    await c.Response.WriteAsJsonAsync(new{version=1,device,transport="tls-loopback",capabilities=transferLab?new[]{"connect.status","connect.disconnect",SyntheticTransferLab.Capability}:new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
 await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -124,11 +172,15 @@ Console.WriteLine("\nENROLLED LEAF_SHA256 "+identity.Leaf.GetCertHashString(Syst
 Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("CONNECT "+address);
 Console.WriteLine("Owner console: invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
+if(transferLab)Console.WriteLine("Synthetic transfer lab. No disk destination. transfer-list | transfer-approve ID | transfer-reject ID");
 for(string? line;(line=await Console.In.ReadLineAsync())!=null && line!="quit";){
     if(line=="invite"){var code=state.InviteCode();Console.WriteLine(code==null?"LIMIT":"INVITE "+code+" (90s)");}
     else if(line=="list"){foreach(var entry in state.List())Console.WriteLine(entry);Console.WriteLine("LIST_END");}
     else if(line.StartsWith("approve ",StringComparison.Ordinal)){Console.WriteLine(state.Approve(line[8..])?"APPROVED":"DENIED");}
     else if(line.StartsWith("revoke ",StringComparison.Ordinal)){Console.WriteLine(state.Revoke(line[7..])?"REVOKED":"NOT_FOUND");}
+    else if(transferLab && line=="transfer-list"){foreach(var item in state.TransferList())Console.WriteLine(item);Console.WriteLine("TRANSFER_LIST_END");}
+    else if(transferLab && line.StartsWith("transfer-approve ",StringComparison.Ordinal)){Console.WriteLine(state.ApproveTransfer(line[17..])?"TRANSFER_APPROVED":"TRANSFER_DENIED");}
+    else if(transferLab && line.StartsWith("transfer-reject ",StringComparison.Ordinal)){Console.WriteLine(state.RejectTransfer(line[16..])?"TRANSFER_REJECTED":"TRANSFER_NOT_FOUND");}
     else Console.WriteLine("UNKNOWN_COMMAND");
 }
 await app.StopAsync(TimeSpan.FromSeconds(3));

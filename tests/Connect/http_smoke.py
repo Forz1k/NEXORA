@@ -116,6 +116,7 @@ def main(f):
   command("approve "+id);line("APPROVED");rc,d=post("claim",{},ticket);assert rc==200 and d["status"]=="connected";session=d["session"]
   check("ticket not session",post("status",{},ticket)[0]==403)
   rc,d=post("status",{},session);check("own session actual status over TLS",rc==200 and d["transport"]=="tls-loopback" and d["capabilities"]==["connect.status","connect.disconnect"])
+  check("normal mode has no transfer route",post("transfer/request",{},session)[0]==404)
   check("missing origin denied",post("status",{},session,origin=False)[0]==403)
   command("list");check("owner device list",line("DEVICE ").split()[1]==id);line("LIST_END")
   command("revoke "+id);line("REVOKED");check("revocation immediate",post("status",{},session)[0]==403)
