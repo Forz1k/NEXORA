@@ -9,7 +9,7 @@ use super::{
     PostQuitMessage, Raw, RegisterClassW, SetTimer, SetWindowLongPtrW, TranslateMessage, wide,
 };
 #[cfg(feature = "gsmtc-media")]
-use crate::island_model::media::{Action, Request, Snapshot};
+use crate::island_model::media::{Action, Choice, MAX_SESSIONS, Mode, Request, Select, Snapshot};
 use crate::island_model::{FOCUS, Focus, Transition, power_label};
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
@@ -241,6 +241,8 @@ struct Data {
     #[cfg(feature = "gsmtc-media")]
     media_enabled: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
+    media_follow_windows: Cell<bool>,
+    #[cfg(feature = "gsmtc-media")]
     media_client: RefCell<Option<media::Client>>,
     #[cfg(feature = "gsmtc-media")]
     media_view: RefCell<Snapshot>,
@@ -308,7 +310,7 @@ impl Data {
     #[cfg(feature = "gsmtc-media")]
     fn open_media(&self) {
         if self.media_enabled.get() && self.media_client.borrow().is_none() {
-            let c = media::Client::open(self.window.get());
+            let c = media::Client::open(self.window.get(), self.media_follow_windows.get());
             *self.media_view.borrow_mut() = c.as_ref().map_or_else(
                 || Snapshot {
                     state: "Медиа недоступны. Выключи и включи снова",
@@ -343,6 +345,38 @@ impl Data {
         }
         self.media_presented.set(0);
         self.redraw();
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn media_select(&self, cookie: usize, req: Select) -> bool {
+        if self.suppressed.get() || self.passthrough.get() {
+            return false;
+        }
+        let accepted = self
+            .media_client
+            .borrow()
+            .as_ref()
+            .filter(|c| c.cookie == cookie)
+            .is_some_and(|c| c.select(req));
+        if !accepted && let Some(client) = self.media_client.borrow().as_ref() {
+            client.refresh();
+        }
+        if accepted {
+            // Remember intent across suppression. If an exact fixed COM object is dropped
+            // on hide, resume into ChooseAgain, NEVER silently follow Windows current.
+            self.media_follow_windows
+                .set(req.choice == Choice::FollowWindows);
+        }
+        let mut v = self.media_view.borrow_mut();
+        v.actions = 0;
+        v.result = if accepted {
+            "Ожидание выбора"
+        } else {
+            "Список изменился. Выберите снова"
+        };
+        drop(v);
+        self.media_presented.set(0);
+        self.redraw();
+        accepted
     }
     fn announce_timer(&self) {
         let s = match self.focus.get() {
@@ -588,6 +622,8 @@ impl Island {
             #[cfg(feature = "gsmtc-media")]
             media_enabled: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
+            media_follow_windows: Cell::new(true),
+            #[cfg(feature = "gsmtc-media")]
             media_client: RefCell::new(None),
             #[cfg(feature = "gsmtc-media")]
             media_view: RefCell::new(Snapshot::default()),
@@ -745,6 +781,15 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 #[cfg(feature = "gsmtc-media")]
                 if d.media_enabled.get() && y >= d.dip(134) {
                     let x = b as i16 as i32;
+                    if y >= d.dip(140)
+                        && y < d.dip(159)
+                        && x >= d.dip(242)
+                        && x < d.dip(315)
+                        && d.media_presented.get() != 0
+                    {
+                        media_popup(w, d);
+                        return Some(0);
+                    }
                     if y >= d.dip(207) && y < d.dip(234) && d.media_presented.get() != 0 {
                         let v = d.media_view.borrow();
                         let action = if x >= d.dip(18) && x < d.dip(108) {
@@ -920,6 +965,13 @@ fn popup(w: Raw, d: &Data) {
             wide(text).as_ptr(),
         ) != 0
     });
+    #[cfg(feature = "gsmtc-media")]
+    let ready = ready
+        && (!d.media_enabled.get()
+            || d.media_view.borrow().generation == 0
+            || unsafe {
+                AppendMenuW(menu, 0, 7, wide("Выбрать медиасессию…").as_ptr()) != 0
+            });
     let cmd = if ready && unsafe { GetCursorPos(&mut cursor) } != 0 {
         unsafe { TrackPopupMenuEx(menu, 0x0102, cursor.x, cursor.y, w, null_mut()) }
     } else {
@@ -948,7 +1000,107 @@ fn popup(w: Raw, d: &Data) {
         }
         #[cfg(feature = "gsmtc-media")]
         6 => d.toggle_media(),
+        #[cfg(feature = "gsmtc-media")]
+        7 => media_popup(w, d),
         _ => {}
+    }
+}
+
+/// Native local menu. We hold only a bounded copy of display data across TrackPopupMenuEx;
+/// the generation/cookie must still be exact when the returned selection is committed.
+#[cfg(feature = "gsmtc-media")]
+fn media_popup(w: Raw, d: &Data) {
+    use super::{AppendMenuW, CreatePopupMenu, DestroyMenu, TrackPopupMenuEx};
+    if d.suppressed.get() || d.passthrough.get() {
+        return;
+    }
+    let view = d.media_view.borrow().clone();
+    let Some(cookie) = d.media_client.borrow().as_ref().map(|c| c.cookie) else {
+        return;
+    };
+    if view.generation == 0 {
+        return;
+    }
+    let menu = unsafe { CreatePopupMenu() };
+    if menu.is_null() {
+        return;
+    }
+    let flags = if view.mode == Mode::FollowWindows {
+        8
+    } else {
+        0
+    };
+    let mut ready = unsafe {
+        AppendMenuW(
+            menu,
+            flags,
+            1,
+            wide("Следовать текущей сессии Windows").as_ptr(),
+        ) != 0
+    };
+    if view.list_known {
+        for row in view.listed.iter().take(MAX_SESSIONS) {
+            ready &= unsafe {
+                AppendMenuW(
+                    menu,
+                    if row.selected && view.mode == Mode::Fixed {
+                        8
+                    } else {
+                        0
+                    },
+                    10 + row.id as usize,
+                    wide(&row.label()).as_ptr(),
+                ) != 0
+            };
+        }
+        if view.listed.is_empty() {
+            ready &= unsafe {
+                AppendMenuW(menu, 1, 0, wide("Нет медиасессий").as_ptr()) != 0
+            };
+        }
+        if view.truncated {
+            ready &= unsafe {
+                AppendMenuW(
+                    menu,
+                    1,
+                    0,
+                    wide("Показаны первые 8 сессий Windows").as_ptr(),
+                ) != 0
+            };
+        }
+    } else {
+        ready &= unsafe {
+            AppendMenuW(
+                menu,
+                1,
+                0,
+                wide("Список недоступен или обновляется").as_ptr(),
+            ) != 0
+        };
+    }
+    let mut cursor = Point::default();
+    let cmd = if ready && unsafe { GetCursorPos(&mut cursor) } != 0 {
+        unsafe { TrackPopupMenuEx(menu, 0x0102, cursor.x, cursor.y, w, null_mut()) }
+    } else {
+        0
+    };
+    unsafe { DestroyMenu(menu) };
+    if d.window.get() != w {
+        return;
+    }
+    let choice = match cmd {
+        1 => Some(Choice::FollowWindows),
+        10..=17 => Some(Choice::Session((cmd - 10) as u8)),
+        _ => None,
+    };
+    if let Some(choice) = choice {
+        let req = Select {
+            generation: view.generation,
+            choice,
+        };
+        if view.accepts_selection(req) {
+            d.media_select(cookie, req);
+        }
     }
 }
 

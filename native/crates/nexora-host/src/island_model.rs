@@ -157,6 +157,62 @@ pub(crate) mod media {
         pub generation: u64,
         pub action: Action,
     }
+    pub(crate) const MAX_SESSIONS: usize = 8;
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Mode {
+        #[default]
+        FollowWindows,
+        Fixed,
+        ChooseAgain,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Choice {
+        FollowWindows,
+        Session(u8),
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) struct Select {
+        pub generation: u64,
+        pub choice: Choice,
+    }
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) struct Listed {
+        pub id: u8,
+        pub source: String,
+        pub current: bool,
+        pub selected: bool,
+    }
+    impl Listed {
+        pub(crate) fn label(&self) -> String {
+            let short = self
+                .source
+                .chars()
+                .take(48)
+                .collect::<String>()
+                .replace('&', "&&");
+            let short = if short.is_empty() {
+                "Неизвестный источник".to_owned()
+            } else {
+                short
+            };
+            let tail = if self.source.chars().count() > 48 {
+                "…"
+            } else {
+                ""
+            };
+            format!(
+                "{}. {}{}{}",
+                self.id as usize + 1,
+                short,
+                tail,
+                if self.current {
+                    " · текущая Windows"
+                } else {
+                    ""
+                }
+            )
+        }
+    }
     #[derive(Debug, Clone, Default, PartialEq, Eq)]
     pub(crate) struct Snapshot {
         pub generation: u64,
@@ -166,11 +222,28 @@ pub(crate) mod media {
         pub state: &'static str,
         pub actions: u8,
         pub result: &'static str,
+        pub mode: Mode,
+        pub listed: Vec<Listed>,
+        pub list_known: bool,
+        pub truncated: bool,
     }
     impl Snapshot {
+        pub(crate) fn accepts_selection(&self, req: Select) -> bool {
+            self.generation != 0
+                && self.generation == req.generation
+                && match req.choice {
+                    Choice::FollowWindows => true,
+                    Choice::Session(id) => {
+                        self.list_known
+                            && (id as usize) < MAX_SESSIONS
+                            && self.listed.iter().any(|row| row.id == id)
+                    }
+                }
+        }
         pub(crate) fn accepts(&self, req: Request) -> bool {
             self.generation != 0
                 && self.generation == req.generation
+                && self.mode != Mode::ChooseAgain
                 && self.actions & req.action.bit() != 0
         }
         pub(crate) fn actions(&self) -> impl Iterator<Item = Action> + '_ {
@@ -218,6 +291,82 @@ pub(crate) mod media {
                 s.actions().map(|a| a.label()).collect::<Vec<_>>(),
                 ["Пауза"]
             );
+        }
+        #[test]
+        fn exact_selection_revision_bounded_list_and_missing_fence() {
+            let mut s = Snapshot {
+                generation: 10,
+                mode: Mode::ChooseAgain,
+                list_known: true,
+                actions: Action::Play.bit(),
+                listed: vec![
+                    Listed {
+                        id: 1,
+                        source: "Same publisher".into(),
+                        current: false,
+                        selected: false,
+                    },
+                    Listed {
+                        id: 2,
+                        source: "Same publisher".into(),
+                        current: true,
+                        selected: false,
+                    },
+                ],
+                ..Snapshot::default()
+            };
+            assert_eq!(
+                Listed {
+                    id: 1,
+                    source: "A&B".into(),
+                    current: true,
+                    selected: false
+                }
+                .label(),
+                "2. A&&B · текущая Windows"
+            );
+            assert!(s.accepts_selection(Select {
+                generation: 10,
+                choice: Choice::Session(2)
+            }));
+            assert!(s.accepts_selection(Select {
+                generation: 10,
+                choice: Choice::FollowWindows
+            }));
+            assert!(!s.accepts_selection(Select {
+                generation: 9,
+                choice: Choice::Session(2)
+            }));
+            assert!(!s.accepts_selection(Select {
+                generation: 10,
+                choice: Choice::Session(0)
+            }));
+            assert!(!s.accepts_selection(Select {
+                generation: 10,
+                choice: Choice::Session(9)
+            }));
+            assert!(!s.accepts(Request {
+                generation: 10,
+                action: Action::Play
+            }));
+            s.list_known = false;
+            assert!(!s.accepts_selection(Select {
+                generation: 10,
+                choice: Choice::Session(2)
+            }));
+            assert!(s.accepts_selection(Select {
+                generation: 10,
+                choice: Choice::FollowWindows
+            }));
+            s.mode = Mode::Fixed;
+            assert!(s.accepts(Request {
+                generation: 10,
+                action: Action::Play
+            }));
+            assert!(!Snapshot::default().accepts_selection(Select {
+                generation: 0,
+                choice: Choice::FollowWindows
+            }));
         }
         #[test]
         fn display_text_is_bounded_and_inert() {
