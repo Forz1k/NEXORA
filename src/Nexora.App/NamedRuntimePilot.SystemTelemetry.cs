@@ -35,28 +35,10 @@ internal static partial class NamedRuntimePilot
     private static Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token) =>
         ReadExistingSystemAsync(ticket, token, null);
 
-    // QA additionally pins the process generation of its own disposable Host for every read.
-    private static async Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token,
-        (uint Pid, long Created)? expected)
-    {
-        // No process launch, new ticket, persistent connection or extra protocol operation.
-        try
-        {
-            token.ThrowIfCancellationRequested();
-            using var package = new VerifiedHost();
-            token.ThrowIfCancellationRequested();
-            using var channel = Channel.Open(package, ticket);
-            if (channel is null) return null;
-            var peer = new NativeTelemetryGeneration(channel.Pid, channel.CreationFileTime());
-            if (expected is {} identity &&
-                (peer.ProcessId != identity.Pid || peer.CreationFileTime != identity.Created)) return null;
-            ulong[] snapshot = await Snapshot(channel, token).ConfigureAwait(false);
-            return NativeSystemTelemetry.FromSnapshot(snapshot) is { } reading && IsFresh(reading)
-                ? reading with { ProcessGeneration = peer } : null;
-        }
-        catch (Exception ex) when (IsExpected(ex))
-        {
-            return null; // Only the optional telemetry source falls back, not the current-process view.
-        }
-    }
+    // Existing WPF demand broker and QA generation checks use the same verified
+    // shared read-only client. Explicit Runtime lifecycle is still Studio-only.
+    private static Task<NativeSystemTelemetry?> ReadExistingSystemAsync(string ticket, CancellationToken token,
+        (uint Pid, long Created)? expected) => NativeRuntimeReadOnlyClient.ReadExistingSystemAsync(
+            typeof(NamedRuntimePilot).Assembly, ticket, token,
+            expected is { } identity ? new NativeTelemetryGeneration(identity.Pid, identity.Created) : null);
 }

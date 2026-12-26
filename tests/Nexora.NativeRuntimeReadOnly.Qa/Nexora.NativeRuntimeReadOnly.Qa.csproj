@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/Nexora.Core/Nexora.Core.csproj" /></ItemGroup>
+  <ItemGroup Condition="'$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' != ''">
+    <AssemblyMetadata Include="NexoraRuntimeHostSha256" Value="$(NexoraRuntimeHostSha256)" />
+    <Content Include="$(NexoraRuntimeHostFile)" Link="native-runtime/nexora-host.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateNexoraRuntimeHostProperties" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraRuntimeHostFile)' == '' and '$(NexoraRuntimeHostSha256)' != '') or ('$(NexoraRuntimeHostFile)' != '' and '$(NexoraRuntimeHostSha256)' == '')"
+           Text="Owned runtime QA requires the independently pinned file and digest together." />
+  </Target>
+</Project>
