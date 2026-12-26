@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Runtime.Versioning;
 
 namespace Nexora.Connect;
 
@@ -10,8 +11,32 @@ internal sealed class ServerIdentity : IDisposable
 {
     internal X509Certificate2 Leaf { get; }
     internal X509Certificate2 Root { get; }
-    private ServerIdentity(X509Certificate2 leaf, X509Certificate2 root) => (Leaf, Root) = (leaf, root);
-    internal bool IsCurrent() => ValidNow(Leaf) && ValidNow(Root);
+    private sealed record StoreKeyIdentity(string Name,string UniqueName);
+    private readonly StoreKeyIdentity? storeKey;
+    private readonly string? storePin;
+    private ServerIdentity(X509Certificate2 leaf,X509Certificate2 root,StoreKeyIdentity? key=null,string? pin=null) =>
+        (Leaf,Root,storeKey,storePin)=(leaf,root,key,pin);
+    private int storeInvalidated;
+    internal bool IsCurrent()
+    {
+        if(storeKey==null)return ValidNow(Leaf)&&ValidNow(Root);
+        if(Volatile.Read(ref storeInvalidated)!=0)return false;
+        // An observed disappearance/reassociation/expiry latches fail-closed until a fresh
+        // explicit worker launch; reinstalling the same leaf must not revive prior grants.
+        if(!OperatingSystem.IsWindows()||storePin==null||!ValidNow(Leaf)||!ValidNow(Root))
+        {Interlocked.Exchange(ref storeInvalidated,1);return false;}
+        bool match;
+        try
+        {
+            using var current=FindPinnedCurrentUserLeaf(storePin);
+            match=current.RawData.SequenceEqual(Leaf.RawData)&&ReadExistingKeyIdentity(current)==storeKey;
+        }
+        catch(Exception e) when(e is CryptographicException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
+        {match=false;}
+        if(!match){Interlocked.Exchange(ref storeInvalidated,1);return false;}
+        // Preserve an invalidation that another request observed while this read was in flight.
+        return Volatile.Read(ref storeInvalidated)==0;
+    }
     static bool ValidNow(X509Certificate2 cert)
     {
         var now = DateTime.UtcNow;
@@ -42,28 +67,17 @@ internal sealed class ServerIdentity : IDisposable
         using var ec = certificate.GetECDsaPublicKey();
         return rsa is not null ? rsa.KeySize >= 2048 : ec is not null && ec.KeySize is 256 or 384 or 521;
     }
-    internal static ServerIdentity Load(string pfxFile, string caFile, string leafPin, string caPin, string password, bool fixtureStdin)
+    static X509Certificate2 LoadPublicRoot(string caFile)
     {
-        // Explicit pins are mandatory; unauthenticated arbitrary local/developer certificates are not accepted.
-        var certs = new X509Certificate2Collection();
-        X509Certificate2? root = null;
-        byte[]? encrypted = null;
-        try
-        {
-            if (string.IsNullOrEmpty(password) || password.Length > 256)
-                throw new CryptographicException("Invalid certificate password");
-            // First validate exactly one encrypted PFX snapshot with no persistent key import.
-            encrypted = ReadLimitedFile(pfxFile, 65536);
-            certs = X509CertificateLoader.LoadPkcs12Collection(encrypted, password, X509KeyStorageFlags.EphemeralKeySet);
-            if (certs.Count != 1) throw new CryptographicException("Require leaf-only certificate with key");
-            var leaf = certs[0];
-            // Accept only a single public PEM certificate; no key or certificate bundle in CA input.
             var pem = new UTF8Encoding(false, true).GetString(ReadLimitedFile(caFile, 16384));
             if (!PemEncoding.TryFind(pem, out var fields) || pem[fields.Label] != "CERTIFICATE" ||
                 pem[..fields.Location.Start.Value].Trim().Length != 0 ||
                 pem[fields.Location.End.Value..].Trim().Length != 0)
                 throw new CryptographicException("Require one public PEM CA");
-            root = X509Certificate2.CreateFromPem(pem);
+            return X509Certificate2.CreateFromPem(pem);
+    }
+    static void ValidateIdentity(X509Certificate2 leaf,X509Certificate2 root,string leafPin,string caPin)
+    {
             if (!PinMatches(leaf, leafPin) || !PinMatches(root, caPin) || !leaf.HasPrivateKey ||
                 root.HasPrivateKey || !ValidNow(leaf) || !ValidNow(root) ||
                 leaf.Extensions.OfType<X509BasicConstraintsExtension>().SingleOrDefault() is not { CertificateAuthority: false } ||
@@ -91,6 +105,75 @@ internal sealed class ServerIdentity : IDisposable
             if (!chain.Build(leaf) || chain.ChainElements.Count != 2 ||
                 !chain.ChainElements[1].Certificate.RawData.SequenceEqual(root.RawData))
                 throw new CryptographicException("Direct pinned CA chain required");
+    }
+    static bool HasNetworkHints(X509Certificate2 leaf,X509Certificate2 root)=>
+        leaf.Extensions.Cast<X509Extension>().Concat(root.Extensions.Cast<X509Extension>())
+        .Any(x=>x.Oid?.Value is "1.3.6.1.5.5.7.1.1" or "2.5.29.31");
+
+    [SupportedOSPlatform("windows")]
+    private static X509Certificate2 FindPinnedCurrentUserLeaf(string pin)
+    {
+        if(pin.Length!=64||!pin.All(char.IsAsciiHexDigit))throw new CryptographicException("Invalid certificate pin");
+        using var store=new X509Store(StoreName.My,StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadOnly|OpenFlags.OpenExistingOnly);
+        var all=store.Certificates;
+        try{
+            var found=all.FindByThumbprint(HashAlgorithmName.SHA256,pin);
+            try{
+                if(found.Count!=1 || !PinMatches(found[0],pin))throw new CryptographicException("Exactly one pinned owner leaf required");
+                return new X509Certificate2(found[0]);
+            }finally{foreach(var match in found)match.Dispose();}
+        }finally{foreach(var cert in all)cert.Dispose();}
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static StoreKeyIdentity ReadExistingKeyIdentity(X509Certificate2 cert)
+    {
+        // First Windows owner lane intentionally accepts only ordinary user-owned persisted RSA CNG
+        // software keys. No key creation/import, export of private material, delete, or machine key.
+        using var key=cert.GetRSAPrivateKey();
+        if(key is not RSACng rsa || rsa.Key.IsEphemeral || rsa.Key.IsMachineKey ||
+            rsa.Key.Provider!=CngProvider.MicrosoftSoftwareKeyStorageProvider ||
+            string.IsNullOrEmpty(rsa.Key.KeyName)||string.IsNullOrEmpty(rsa.Key.UniqueName))
+            throw new CryptographicException("Pre-provisioned current-user RSA CNG key required");
+        using var publicKey=cert.GetRSAPublicKey();
+        if(publicKey==null || !publicKey.ExportSubjectPublicKeyInfo().SequenceEqual(rsa.ExportSubjectPublicKeyInfo()))
+            throw new CryptographicException("Key does not match certificate");
+        return new StoreKeyIdentity(rsa.Key.KeyName,rsa.Key.UniqueName);
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static ServerIdentity LoadCurrentUser(string caFile,string leafPin,string caPin,bool synthetic)
+    {
+        X509Certificate2? leaf=null,root=null;
+        try{
+            leaf=FindPinnedCurrentUserLeaf(leafPin);
+            root=LoadPublicRoot(caFile);
+            ValidateIdentity(leaf,root,leafPin,caPin);
+            if(HasNetworkHints(leaf,root)||synthetic&&!IsSyntheticFixture(leaf,root))
+                throw new CryptographicException("Unsupported certificate policy");
+            var key=ReadExistingKeyIdentity(leaf);
+            return new ServerIdentity(leaf,root,key,leafPin);
+        }catch{leaf?.Dispose();root?.Dispose();throw;}
+    }
+
+    internal static ServerIdentity Load(string pfxFile, string caFile, string leafPin, string caPin, string password, bool fixtureStdin)
+    {
+        // Explicit pins are mandatory; unauthenticated arbitrary local/developer certificates are not accepted.
+        var certs = new X509Certificate2Collection();
+        X509Certificate2? root = null;
+        byte[]? encrypted = null;
+        try
+        {
+            if (string.IsNullOrEmpty(password) || password.Length > 256)
+                throw new CryptographicException("Invalid certificate password");
+            // First validate exactly one encrypted PFX snapshot with no persistent key import.
+            encrypted = ReadLimitedFile(pfxFile, 65536);
+            certs = X509CertificateLoader.LoadPkcs12Collection(encrypted, password, X509KeyStorageFlags.EphemeralKeySet);
+            if (certs.Count != 1) throw new CryptographicException("Require leaf-only certificate with key");
+            var leaf = certs[0];
+            root=LoadPublicRoot(caFile);
+            ValidateIdentity(leaf,root,leafPin,caPin);
             if (fixtureStdin && !IsSyntheticFixture(leaf,root))
                 throw new CryptographicException("Only a marked short-lived fixture is permitted via test pipe");
             if (OperatingSystem.IsWindows())
@@ -102,8 +185,7 @@ internal sealed class ServerIdentity : IDisposable
                     throw new CryptographicException("Windows temporary key policy denies this invocation");
                 // The direct synthetic chain needs no issuer/CRL endpoints. Refuse external fetch
                 // hints as well as preventing explicit intermediate-chain enrollment in TLS context.
-                if(leaf.Extensions.Cast<X509Extension>().Concat(root.Extensions.Cast<X509Extension>())
-                    .Any(x=>x.Oid?.Value is "1.3.6.1.5.5.7.1.1" or "2.5.29.31"))
+                if(HasNetworkHints(leaf,root))
                     throw new CryptographicException("Synthetic certificate contains network lookup hints");
                 // Hosted synthetic fixture only: use a temporary current-user key container, neither
                 // PersistKeySet nor Exportable. Never add anything to My, Root or any trust store.
