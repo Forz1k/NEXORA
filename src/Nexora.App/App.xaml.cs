@@ -239,7 +239,9 @@ public partial class App : Application
             mutex = new Mutex(initiallyOwned: true, @"Local\NEXORA.Foundation.v1", out ownsMutex);
             if (!ownsMutex)
             {
-                if (!e.Args.Contains("--tray"))
+                // A fixed tray reopen may race the existing singleton. It must not
+                // create a modal duplicate window or imply that navigation succeeded.
+                if (!e.Args.Contains("--tray") && e.Args is not ["--runtime-v15-reopened"])
                     MessageBox.Show("NEXORA уже открыта. Найди её значок в области уведомлений.", "NEXORA");
                 Shutdown();
                 return;

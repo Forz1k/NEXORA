@@ -1,0 +1,49 @@
+name: Island Aurora typed local navigation QA
+on:
+  push:
+    branches: [feature/nexora-island-aurora-route, integration/intelligent-desktop-v30]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+        working-directory: native
+      - run: cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+        working-directory: native
+      - run: cargo test --locked -p nexora-host
+        working-directory: native
+      - name: Actual owned Island HWND to exact private byte transport (hosted fixture)
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          cargo test --locked -p nexora-host --bin nexora-host native_aurora_owned_click_private_pipe -- --ignored --test-threads=1 --nocapture
+          if ($LASTEXITCODE) { throw 'Owned Island route failed.' }
+          cargo test --locked -p nexora-host --bin nexora-host native_owner_hit_test_and_release -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { throw 'Previous Island gate failed.' }
+        working-directory: native
+      - run: cargo build --locked --release -p nexora-host
+        working-directory: native
+      - name: Standalone opt-in default remains unchanged
+        run: python setup/ecosystem-island/hosted_smoke.py --exe native/target/release/nexora-host.exe --out "${{ runner.temp }}/island-route-standalone"
+      - name: Exact source and default binary provenance
+        shell: pwsh
+        run: |
+          $p=[ordered]@{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); hostSha256=(Get-FileHash 'native/target/release/nexora-host.exe').Hash; sdk=(rustc --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion; installedPeer='NOT_RUN'}
+          Write-Output ('ISLAND_AURORA_PROVENANCE='+($p|ConvertTo-Json -Compress))
+      # Optional media source still cross-checked without activating playback.
+      - run: cargo fetch --locked --manifest-path media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+        working-directory: native
+      - run: cargo clippy --locked --offline --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+        working-directory: native
+      - name: Owned route action with optional empty media layout (no source subscription)
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: cargo test --locked --offline --manifest-path media-experiment/Cargo.toml --bin nexora-host native_aurora_owned_click_private_pipe -- --ignored --test-threads=1 --nocapture
+        working-directory: native

@@ -1,7 +1,7 @@
 name: Ecosystem Appearance sequence Studio
 on:
   push:
-    branches: [feature/nexora-automation-gui, integration/intelligent-desktop-v27, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29]
+    branches: [feature/nexora-automation-gui, integration/intelligent-desktop-v27, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29, integration/intelligent-desktop-v30]
     paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'experiments/appearance-sequence-lab/**', 'setup/verify-windows.ps1', '.github/workflows/ecosystem-appearance-gui.yml']
 permissions:
   contents: read
