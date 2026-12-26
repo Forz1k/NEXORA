@@ -10,7 +10,9 @@ internal static class AppearanceSequenceCatalogChecks
         ("Catalog denies duplicate names including Unicode normalization and respects the entry bound", NamesAndLimit),
         ("Catalog CAS rejects stale, ABA, cross-profile and concurrent writes without retry", Conflicts),
         ("Catalog preserves corrupt, future, partial, hostile and over-limit documents", InvalidDocuments),
-        ("Catalog fails closed for occupied, locked and redirected app-owned paths", StoragePaths)
+        ("Catalog fails closed for occupied, locked and redirected app-owned paths", StoragePaths),
+        ("Catalog retains exact old and new copies across uncertain replacement and restart without retry", RecoveryFailures),
+        ("Any stranded catalog artifact blocks absent live initialization", StrandedArtifacts)
     ];
 
     private static void Lifecycle(string dir)
@@ -49,7 +51,7 @@ internal static class AppearanceSequenceCatalogChecks
         Check(final.Outcome == CatalogOutcome.Saved && c.Load()!.Entries.Count == 0 && File.Exists(file),
             "empty catalog lost version identity");
         Check(File.ReadAllBytes(profile.FilePath).SequenceEqual(settings) && !File.Exists(profile.FilePath+".bak") &&
-            !Directory.EnumerateFiles(dir, ".nexora-sequences-*.tmp").Any(), "appearance or staging changed");
+            NoArtifacts(dir), "appearance or staging changed");
         // Legacy standalone profile and sequence formats are untouched.
         string old = Path.Combine(dir, "legacy.json");
         var mode = ModePresetCatalog.Find("night")!;
@@ -112,7 +114,7 @@ internal static class AppearanceSequenceCatalogChecks
         Task.WaitAll(one,two);
         var outcomes = new[] {one.Result.Outcome,two.Result.Outcome};
         Check(outcomes.Count(o=>o==CatalogOutcome.Saved)==1 && outcomes.Count(o=>o is CatalogOutcome.Conflict or CatalogOutcome.Unavailable)==1 &&
-            c.Load()!.Entries.Count==2 && !Directory.EnumerateFiles(dir,".nexora-sequences-*.tmp").Any(), "same-snapshot competing writes");
+            c.Load()!.Entries.Count==2 && NoArtifacts(dir), "same-snapshot competing writes");
     }
 
     private static void InvalidDocuments(string dir)
@@ -147,7 +149,7 @@ internal static class AppearanceSequenceCatalogChecks
                 c.Remove(snapshot,a.EntryId.Value).Outcome==CatalogOutcome.Unavailable &&
                 File.ReadAllBytes(path).SequenceEqual(bytes), "malformed catalog accepted or rewritten");
         }
-        Check(!Directory.EnumerateFiles(dir,".nexora-sequences-*.tmp").Any(), "invalid catalog staged a write");
+        Check(NoArtifacts(dir), "invalid catalog staged a write");
     }
 
     private static void StoragePaths(string dir)
@@ -167,6 +169,15 @@ internal static class AppearanceSequenceCatalogChecks
             Check(c.Load() is null && c.Remove(a.Snapshot!,a.EntryId!.Value).Outcome==CatalogOutcome.Unavailable,"locked file overwritten");
         }
         Check(File.ReadAllBytes(path).SequenceEqual(bytes), "write under lock");
+        if (OperatingSystem.IsWindows())
+        {
+            string sibling=Path.Combine(dir,"hard-link.json");
+            Check(CleanupFixtureNative.CreateHardLinkW(sibling,path,IntPtr.Zero), "owned catalog hard link fixture");
+            Check(c.Load() is null && c.Remove(a.Snapshot!,a.EntryId!.Value).Outcome==CatalogOutcome.Unavailable &&
+                File.ReadAllBytes(sibling).SequenceEqual(bytes), "multi-link catalog accepted");
+            File.Delete(sibling);
+            Check(c.Load() is not null, "ordinary catalog after removing fixture link");
+        }
         // Windows CI may not grant symlink creation. Run the real linked-path
         // counterexample where supported; never claim it when the OS denies it.
         string target=Path.Combine(dir,"other.json");
@@ -194,6 +205,117 @@ internal static class AppearanceSequenceCatalogChecks
             { Console.WriteLine("SKIP catalog directory-link fixture: OS privilege or support unavailable"); }
         }
         Check(File.ReadAllBytes(target).SequenceEqual(bytes), "unrelated target changed");
+    }
+
+    private static readonly string[] Artifacts = [AppearanceSequenceCatalog.PendingName,
+        AppearanceSequenceCatalog.BackupName, AppearanceSequenceCatalog.RecoveryName];
+    private static bool NoArtifacts(string dir) => Artifacts.All(name => !File.Exists(Path.Combine(dir,name))) &&
+        !Directory.EnumerateFiles(dir,".nexora-sequences-*.tmp").Any();
+
+    private static void RecoveryFailures(string dir)
+    {
+        foreach (string mode in new[] { "1176", "1177", "after-replace", "wrong-backup", "wrong-live", "missing-live", "first-save", "first-save-after-move" })
+        {
+            string own = Path.Combine(dir,mode);
+            Directory.CreateDirectory(own);
+            var profile = new SettingsStore(own);
+            profile.Save(new Preferences {Theme="Light",Accent="#001122"});
+            byte[] settings = File.ReadAllBytes(profile.FilePath);
+            string path=Path.Combine(own,AppearanceSequenceCatalog.FileName);
+            string stageName=Path.Combine(own,AppearanceSequenceCatalog.PendingName);
+            string backupName=Path.Combine(own,AppearanceSequenceCatalog.BackupName);
+            string guardName=Path.Combine(own,AppearanceSequenceCatalog.RecoveryName);
+            var normal=new AppearanceSequenceCatalog(profile);
+            var empty=normal.Load()!;
+            var first=mode.StartsWith("first-save",StringComparison.Ordinal) ? null : normal.SaveNew(empty,Named("Before"));
+            byte[]? old=first is null ? null : File.ReadAllBytes(path);
+            int publishes=0; byte[]? next=null;
+            // Deliberate, controlled fixture states documented by ReplaceFileW;
+            // except the successful-then-throw branches this is NOT an OS fault injection.
+            var faulty=new AppearanceSequenceCatalog(profile,(pending,destination,backup)=>
+            {
+                publishes++;
+                Check(pending==stageName && destination==path && backup==(old is null?null:backupName)
+                    && File.Exists(guardName), "recovery guard/paths not established before publication");
+                next=File.ReadAllBytes(pending);
+                if (mode=="1176") throw new IOException("Synthetic 1176",unchecked((int)0x80070498));
+                if (mode=="1177")
+                {
+                    File.Move(destination,backup!);
+                    throw new IOException("Synthetic 1177",unchecked((int)0x80070499));
+                }
+                if (mode=="missing-live") { File.Move(destination,backup!); return; }
+                if (mode=="first-save") throw new IOException("Synthetic interrupted first move");
+                if (mode=="first-save-after-move")
+                {
+                    File.Move(pending,destination);
+                    throw new IOException("Synthetic receipt lost after first move");
+                }
+                File.Replace(pending,destination,backup);
+                if (mode=="after-replace") throw new IOException("Synthetic uncertain receipt following successful replacement");
+                if (mode=="wrong-backup") File.WriteAllBytes(backup!,[9,8,7]);
+                if (mode=="wrong-live") File.WriteAllBytes(destination,[4,5,6]);
+            });
+            var expected=first?.Snapshot??empty;
+            var failure=faulty.SaveNew(expected,Named("After"));
+            Check(failure.Outcome==CatalogOutcome.RecoveryRequired && failure.Snapshot is null && publishes==1 && next is not null,
+                "uncertain publication claimed success or retried: "+mode);
+            using (var guard=JsonDocument.Parse(File.ReadAllBytes(guardName)))
+            {
+                var payload=guard.RootElement;
+                Check(payload.GetProperty("schema").GetInt32()==1 &&
+                    payload.GetProperty("afterBytes").GetBytesFromBase64().SequenceEqual(next!) &&
+                    payload.GetProperty("afterSha256").GetString()==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(next!)),
+                    "recovery marker lost exact new bytes: "+mode);
+                Check(old is null ? payload.GetProperty("beforeBytes").ValueKind==JsonValueKind.Null :
+                    payload.GetProperty("beforeBytes").GetBytesFromBase64().SequenceEqual(old) &&
+                    payload.GetProperty("beforeSha256").GetString()==Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(old)),
+                    "recovery marker lost exact prior bytes: "+mode);
+            }
+            if (mode is "1176" or "1177" or "missing-live" or "first-save")
+                Check(File.ReadAllBytes(stageName).SequenceEqual(next!), "surviving new stage discarded: "+mode);
+            if (mode=="1176") Check(File.ReadAllBytes(path).SequenceEqual(old!), "old live lost");
+            if (mode is "1177" or "missing-live")
+                Check(!File.Exists(path) && File.ReadAllBytes(backupName).SequenceEqual(old!), "prior backup lost");
+            if (mode=="after-replace") Check(File.ReadAllBytes(path).SequenceEqual(next!) &&
+                File.ReadAllBytes(backupName).SequenceEqual(old!), "post-call receipt lost publication copies");
+            if (mode=="wrong-backup") Check(File.ReadAllBytes(path).SequenceEqual(next!) &&
+                File.ReadAllBytes(backupName).SequenceEqual(new byte[] {9,8,7}), "unverified backup deleted");
+            if (mode=="wrong-live") Check(File.ReadAllBytes(path).SequenceEqual(new byte[] {4,5,6}) &&
+                File.ReadAllBytes(backupName).SequenceEqual(old!), "old backup deleted before committed live verification");
+            if (mode=="first-save-after-move") Check(File.ReadAllBytes(path).SequenceEqual(next!) &&
+                !File.Exists(backupName) && !File.Exists(stageName), "uncertain first publication copies changed");
+            var retained=Directory.GetFiles(own).ToDictionary(f=>f,File.ReadAllBytes);
+            var restarted=new AppearanceSequenceCatalog(new SettingsStore(own),(_,_,_)=>throw new InvalidOperationException("unexpected retry"));
+            Check(restarted.Inspect().Outcome==CatalogOutcome.RecoveryRequired && restarted.Load() is null &&
+                restarted.SaveNew(empty,Named("No restart overwrite")).Outcome==CatalogOutcome.RecoveryRequired,
+                "restart treated uncertain absence as empty: "+mode);
+            if (first?.EntryId is Guid id)
+                Check(restarted.Open(expected,id).Outcome==CatalogOutcome.RecoveryRequired &&
+                    restarted.Rename(expected,id,"No rename").Outcome==CatalogOutcome.RecoveryRequired &&
+                    restarted.Remove(expected,id).Outcome==CatalogOutcome.RecoveryRequired, "uncertain open/write enabled: "+mode);
+            Check(retained.Count==Directory.GetFiles(own).Length && retained.All(pair=>File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)) &&
+                File.ReadAllBytes(profile.FilePath).SequenceEqual(settings), "recovery or appearance bytes changed on refresh/retry: "+mode);
+        }
+    }
+
+    private static void StrandedArtifacts(string dir)
+    {
+        foreach (string name in Artifacts)
+        {
+            string own=Path.Combine(dir,Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(own);
+            var profile=new SettingsStore(own);
+            var c=new AppearanceSequenceCatalog(profile);
+            var empty=c.Load()!;
+            string artifact=Path.Combine(own,name);
+            File.WriteAllBytes(artifact,[1,7,9]); // even partial/corrupt artifacts block recovery
+            Check(c.Inspect().Outcome==CatalogOutcome.RecoveryRequired && c.Load() is null &&
+                c.SaveNew(empty,Named("Do not initialize")).Outcome==CatalogOutcome.RecoveryRequired &&
+                !File.Exists(Path.Combine(own,AppearanceSequenceCatalog.FileName)) &&
+                File.ReadAllBytes(artifact).SequenceEqual(new byte[] {1,7,9}),
+                "stranded artifact did not block absent catalog: "+name);
+        }
     }
 
     private static AppearanceSequence Named(string name) =>

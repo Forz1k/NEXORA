@@ -98,6 +98,40 @@ public partial class MainWindow
         finally { gaming=originalGaming; RefreshSequenceAvailability(); }
         Require(SequenceCard.IsEnabled && !SequenceApply.IsEnabled, "stale preview not restored after gaming");
 
+        // Real shared registration removal, bounded injected failure between
+        // subscriptions, and real normal re-registration; no OS locking/sleep.
+        Require(desktopNotificationsActive, "shared registration initially available");
+        Click(SequencePreview);
+        Require(SequenceApply.IsEnabled, "preview before loss of notifications");
+        try
+        {
+            RemoveDesktopNotifications();
+            Require(!desktopNotificationsActive && !SequenceCard.IsEnabled && !SequenceApply.IsEnabled && !SequenceCatalogSave.IsEnabled,
+                "removed shared registration revokes offers");
+            RegisterWallpaperSessionNotifications(() => throw new InvalidOperationException("synthetic catalog notification registration failure"));
+            Require(!desktopNotificationsActive && !SequenceCard.IsEnabled && !SequenceCatalogOpen.IsEnabled &&
+                !SequenceCatalogRename.IsEnabled && !SequenceCatalogRemove.IsEnabled, "failed registration blocks catalog");
+            Click(SequenceCatalogSave); Click(SequenceCatalogOpen); Click(SequenceCatalogRename); Click(SequenceCatalogRemove); Click(SequenceApply);
+            Require(File.ReadAllBytes(path).SequenceEqual(saved) && File.ReadAllBytes(store.FilePath).SequenceEqual(originalSettings),
+                "forged clicks without notifications did not mutate");
+        }
+        finally { RegisterWallpaperSessionNotifications(); }
+        Require(desktopNotificationsActive && SequenceCard.IsEnabled && SequenceCatalogRefresh.IsEnabled && !SequenceApply.IsEnabled,
+            "actual registration restores access, not preview");
+
+        // Synthetic stranded backup simulates absent live catalog after a
+        // partial publication. UI must report recovery, not an empty catalog.
+        string backup=Path.Combine(fixtureRoot,AppearanceSequenceCatalog.BackupName);
+        File.Move(path,backup);
+        Click(SequenceCatalogRefresh);
+        Require(sequenceCatalogSnapshot is null && !SequenceCatalogSave.IsEnabled &&
+            SequenceCatalogStatus.Text==TranslateStudio(CatalogRecoveryRequired), "stranded backup recovery status");
+        Click(SequenceCatalogSave); Click(SequenceCatalogRemove); Click(SequenceCatalogOpen);
+        Require(!File.Exists(path) && File.ReadAllBytes(backup).SequenceEqual(saved), "stranded backup preserved");
+        File.Move(backup,path); // test-owned restoration only
+        Click(SequenceCatalogRefresh);
+        Require(sequenceCatalogSnapshot?.Entries.Count==2, "synthetic catalog reopened after fixture restoration");
+
         // Simulate only this synthetic catalog being externally damaged.
         File.WriteAllText(path,"{");
         Click(SequenceCatalogRefresh);
@@ -110,7 +144,9 @@ public partial class MainWindow
         Pick(beta.Id); Click(SequenceCatalogOpen);
         Require(disk.Load()!.Entries.Count==2 && SequenceName.Text==beta.Sequence.Name &&
             File.ReadAllBytes(store.FilePath).SequenceEqual(originalSettings) &&
-            !Directory.EnumerateFiles(fixtureRoot,".nexora-sequences-*.tmp").Any(), "restored fixture and no appearance changes");
+            !File.Exists(Path.Combine(fixtureRoot,AppearanceSequenceCatalog.PendingName)) &&
+            !File.Exists(Path.Combine(fixtureRoot,AppearanceSequenceCatalog.RecoveryName)) && !File.Exists(backup),
+            "restored fixture and no appearance changes");
         SequenceCatalogPanel.BringIntoView(); UpdateLayout();
         CaptureWindow(Path.Combine(fixtureRoot,"studio-appearance-catalog.png"));
         Click(SequenceNew);

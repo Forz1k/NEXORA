@@ -88,6 +88,7 @@ public partial class MainWindow
             log.Write("live_wallpaper_session_notifications_unavailable");
         }
         RefreshAuroraProposalControls();
+        RefreshSequenceAvailability();
     }
 
     private void RemoveDesktopNotifications()
@@ -99,7 +100,7 @@ public partial class MainWindow
             SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
             SystemEvents.PowerModeChanged -= SystemDesktopPowerChanged;
         }
-        finally { InvalidateAuroraProposal(); }
+        finally { InvalidateAuroraProposal(); RefreshSequenceAvailability(); }
     }
 
     private void SystemDesktopPowerChanged(object sender, PowerModeChangedEventArgs e)

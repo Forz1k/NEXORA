@@ -22,7 +22,7 @@ public partial class MainWindow
     // Set only by the existing isolated hosted QA scenario; no command-line or
     // configuration path can replace the production modal owner confirmation.
     private Func<string,bool>? sequenceHostedConsent;
-    private bool CanEditSequence => ready && !safeMode && !readOnly && !gaming && !desktopSessionLocked &&
+    private bool CanEditSequence => ready && !safeMode && !readOnly && !gaming && desktopNotificationsActive && !desktopSessionLocked &&
         IsVisible && WindowState != WindowState.Minimized && ModesPage.IsVisible;
     private sealed record SequenceChoice(string Value,string Label);
     private string? SequenceKindValue => (SequenceKind.SelectedItem as ComboBoxItem)?.Tag as string;

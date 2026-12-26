@@ -27,6 +27,11 @@ public partial class MainWindow
     {
         if (!ready) return;
         if (!CanEditSequence) ClearSequenceOffer();
+        const string unavailable = "Недоступно: нет уведомлений Windows о блокировке и сне.";
+        if (!desktopNotificationsActive && !safeMode && !readOnly)
+            SequenceStatus.Text = TranslateStudio(unavailable);
+        else if (SequenceStatus.Text == TranslateStudio(unavailable))
+            SequenceStatus.Text = TranslateStudio("Черновик изменён; открой новый предпросмотр.");
         RenderAppearanceSequence();
     }
 
@@ -47,11 +52,13 @@ public partial class MainWindow
     private void RefreshSequenceCatalog()
     {
         if (!CanEditSequence || !SequenceCatalogPanel.IsExpanded) return;
-        var current = new AppearanceSequenceCatalog(store).Load();
+        var read = new AppearanceSequenceCatalog(store).Inspect();
+        var current = read.Snapshot;
         SetSequenceCatalog(current, SelectedCatalogChoice?.Id);
-        SequenceCatalogStatus.Text = TranslateStudio(current is null
-            ? "Каталог недоступен. Исходный файл сохранён без изменений."
-            : current.Entries.Count == 0 ? "Каталог пуст." : "Каталог открыт. Настройки не изменены.");
+        SequenceCatalogStatus.Text = TranslateStudio(read.Outcome == CatalogOutcome.RecoveryRequired
+            ? CatalogRecoveryRequired : current is null
+                ? "Каталог недоступен. Исходный файл сохранён без изменений."
+                : current.Entries.Count == 0 ? "Каталог пуст." : "Каталог открыт. Настройки не изменены.");
     }
 
     private void SetSequenceCatalog(SequenceCatalogSnapshot? current, Guid? selectedId)
@@ -87,6 +94,7 @@ public partial class MainWindow
 
     private void SequenceCatalogRefreshClicked(object sender, RoutedEventArgs e) => RefreshSequenceCatalog();
 
+    private const string CatalogRecoveryRequired = "Каталог требует проверки восстановления. Запись заблокирована; не удаляй оставшиеся файлы.";
     private bool CanUseCatalog => CanEditSequence && SequenceCatalogPanel.IsExpanded && sequenceCatalogSnapshot is not null;
 
     private void SequenceCatalogSaveClicked(object sender, RoutedEventArgs e)
@@ -148,6 +156,7 @@ public partial class MainWindow
             CatalogOutcome.DuplicateName => "Это название уже занято. Выбери другое.",
             CatalogOutcome.Full => "Каталог заполнен: максимум 32 сценария.",
             CatalogOutcome.Invalid => "Недопустимое название или запись.",
+            CatalogOutcome.RecoveryRequired => CatalogRecoveryRequired,
             _ => "Каталог недоступен. Исходный файл сохранён без изменений."
         });
     }
