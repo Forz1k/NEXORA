@@ -232,6 +232,9 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_design_hosted_verified$')) {
                     throw 'No installed studio layout and motion proof.'
                 }
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' appearance_sequence_hosted_verified$')) {
+                    throw 'No installed owned-profile appearance sequence proof.'
+                }
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' native_process_io_hosted_verified$')) {
                     throw 'No installed native process I/O counter proof.'
                 }
@@ -255,7 +258,7 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' studio_v10_rename_network_editor_verified$')) {
                     throw 'No installed collection rename and network widget editor proof.'
                 }
-                foreach ($image in @($networkImage,'studio-v10-network-widget.png','studio-power-widget.png','studio-v10-wallpaper-rename.png','studio-v9-widget-editor.png','studio-v9-wallpaper-collection.png','studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
+                foreach ($image in @($networkImage,'studio-v10-network-widget.png','studio-power-widget.png','studio-appearance-sequence.png','studio-v10-wallpaper-rename.png','studio-v9-widget-editor.png','studio-v9-wallpaper-collection.png','studio-dark.png','studio-light.png','studio-compact.png','studio-icons.png','studio-icons-short.png','studio-transition.png')) {
                     $frame = Join-Path $localFixture $image
                     if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {
                         throw "No installed Studio screenshot: $image."

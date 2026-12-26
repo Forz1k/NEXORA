@@ -13,8 +13,8 @@ public sealed class WallpaperLibrary(string directory)
     public const int MaxFileBytes = 12 * 1024 * 1024;
     public const int MaxEntries = 128;
     public const long MaxLibraryBytes = 120L * 1024 * 1024;
-    private const int MaxSide = 8192;
-    private const long MaxPixels = 16_777_216;
+    internal const int MaxSide = 8192;
+    internal const long MaxPixels = 16_777_216;
     private static readonly uint[] CrcTable = BuildCrcTable();
     private readonly string root = Path.GetFullPath(directory);
 

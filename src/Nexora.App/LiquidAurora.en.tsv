@@ -460,6 +460,8 @@ PNG, JPEG, GIF и MP4. Перетащи файлы в галерею или вы
 Остановлено	Stopped
 Дубликаты	Duplicates
 Ошибки	Errors
+Неподдерживаемый вариант изображения	Unsupported image variant
+WebP: кодек WIC недоступен	WebP: WIC codec unavailable
 Файл повреждён или недоступен	File damaged or unavailable
 Системный диск	System drive
 Игровой режим	Gaming mode
@@ -733,3 +735,44 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Вертикальная позиция: Питание	Vertical power position
 От сети	AC power
 Без сети	On battery
+СЦЕНАРИИ ОФОРМЛЕНИЯ	APPEARANCE SEQUENCES
+Собери свой профиль	Build your own profile
+До восьми шагов: только тема, акцент и движение в NEXORA. Применяется итог, а не промежуточные шаги.	Up to eight steps: NEXORA theme, accent and motion only. Applies the final result, not intermediate steps.
+Название сценария	Sequence name
+Тип шага сценария	Sequence step type
+Готовый профиль	Built-in profile
+Движение	Motion
+Значение шага сценария	Step value
+Цвет акцента сценария	Sequence accent color
+Добавить шаг	Add step
+Порядок шагов сценария	Sequence step order
+Выше	Move up
+Ниже	Move down
+Удалить шаг	Remove step
+Новый сценарий	New sequence
+Открыть сценарий…	Open sequence…
+Сохранить сценарий…	Save sequence…
+Добавь шаги и открой предпросмотр.	Add steps and preview the result.
+Применить итог	Apply final result
+Вернуть предыдущий вид	Restore previous appearance
+История сценариев за сеанс	Sequence history for this session
+Обычное движение	Normal motion
+Некорректное значение шага.	Invalid step value.
+Черновик изменён; открой новый предпросмотр.	Draft changed; preview again.
+Новый черновик. Настройки не изменены.	New draft. Settings unchanged.
+Сценарий открыт в черновике. Настройки не изменены.	Sequence opened as a draft. Settings unchanged.
+Не удалось открыть сценарий. Нужен локальный файл NEXORA до 4 КБ.	Could not open sequence. Select a local NEXORA file up to 4 KB.
+Сценарий сохранён в новом файле.	Sequence saved to a new file.
+Файл сценария не сохранён. Выбери новое локальное имя.	Sequence not saved. Select a new local filename.
+До:	Before:
+Итог:	Final:
+Применить только итоговое оформление NEXORA? Настройки Windows не меняются.	Apply only the final NEXORA appearance? Windows settings remain unchanged.
+Вернуть предыдущее оформление NEXORA?	Restore the previous NEXORA appearance?
+Предпросмотр готов на 60 секунд. Настройки не изменены.	Preview ready for 60 seconds. Settings unchanged.
+Итоговое оформление применено. Можно вернуть предыдущий вид.	Final appearance applied. You can restore the previous appearance.
+Предыдущее оформление восстановлено.	Previous appearance restored.
+Итог уже соответствует текущему оформлению.	The final result already matches the current appearance.
+Операция отменена.	Operation cancelled.
+Предпросмотр устарел. Открой его заново.	Preview expired. Preview again.
+Оформление изменилось. Ничего не перезаписано.	Appearance changed. Nothing was overwritten.
+Настройки недоступны; изменения не выполнялись.	Settings unavailable; no changes were made.

@@ -31,6 +31,12 @@ def main(f):
  check("default no listener",subprocess.run([a.dotnet,a.dll],capture_output=True,timeout=8).returncode==0)
  check("legacy HTTP refused",subprocess.run([a.dotnet,a.dll,"--loopback"],capture_output=True,timeout=8).returncode==2)
  check("LAN option refused",subprocess.run([a.dotnet,a.dll,"--lan"],capture_output=True,timeout=8).returncode==2)
+ # Never attempt a live non-loopback test. Redirected test harness must reject before interface read/bind.
+ lan=[a.dotnet,a.dll,"--tls-private-lan","192.168.77.42",str(f["ca"]),f["leafPin"],f["caPin"]]
+ denied=subprocess.run(lan,stdin=subprocess.DEVNULL,capture_output=True,timeout=8)
+ check("LAN explicit mode rejects hosted/redirected/non-Windows test without binding",denied.returncode==3 and b"CONNECT " not in denied.stdout)
+ mixed=subprocess.run(lan+["--synthetic-store-fixture"],stdin=subprocess.DEVNULL,capture_output=True,timeout=8)
+ check("LAN cannot enable synthetic test marker",mixed.returncode==2 and b"CONNECT " not in mixed.stdout)
  check("owner password via redirection refused",start_fail(f,args(a.dotnet,a.dll,f,stdin=False)))
  bad=dict(f,leafPin="0"*64);check("unmatched leaf pin",start_fail(f,args(a.dotnet,a.dll,bad)))
  bad=dict(f,caPin="0"*64);check("unmatched CA pin",start_fail(f,args(a.dotnet,a.dll,bad)))

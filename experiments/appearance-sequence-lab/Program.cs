@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Nexora.Core;
-using Nexora.AppearanceSequenceLab;
 
 Console.OutputEncoding = Encoding.UTF8;
 if (args is [] or ["--capabilities"])

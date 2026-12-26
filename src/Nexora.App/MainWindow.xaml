@@ -2016,6 +2016,74 @@
                             <TextBlock x:Name="ModeWriteStatusText" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
                     </Border>
+                    <Border x:Name="SequenceCard" Style="{StaticResource Card}" Margin="0,0,0,12" IsEnabled="False">
+                        <StackPanel>
+                            <TextBlock Text="СЦЕНАРИИ ОФОРМЛЕНИЯ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+                            <TextBlock Text="Собери свой профиль" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,4"/>
+                            <TextBlock Text="До восьми шагов: только тема, акцент и движение в NEXORA. Применяется итог, а не промежуточные шаги."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <TextBlock Text="Название сценария" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBox x:Name="SequenceName" MaxLength="48" TextChanged="SequenceNameChanged" AutomationProperties.Name="Название сценария" Margin="0,0,0,10"/>
+                            <WrapPanel Margin="0,0,0,6">
+                                <ComboBox x:Name="SequenceKind" Width="142" SelectedIndex="0" SelectionChanged="SequenceKindChanged" AutomationProperties.Name="Тип шага сценария" Margin="0,0,6,6">
+                                    <ComboBoxItem Content="Готовый профиль" Tag="preset"/>
+                                    <ComboBoxItem Content="Тема приложения" Tag="theme"/>
+                                    <ComboBoxItem Content="Акцент" Tag="accent"/>
+                                    <ComboBoxItem Content="Движение" Tag="motion"/>
+                                </ComboBox>
+                                <ComboBox x:Name="SequenceValue" Width="142" AutomationProperties.Name="Значение шага сценария" Margin="0,0,6,6"/>
+                                <TextBox x:Name="SequenceAccent" Text="#9D87FF" MaxLength="7" Width="142" Visibility="Collapsed" AutomationProperties.Name="Цвет акцента сценария" Margin="0,0,6,6"/>
+                                <Button x:Name="SequenceAdd" Content="Добавить шаг" IsEnabled="False" Click="SequenceAddStep" Margin="0,0,0,6"/>
+                            </WrapPanel>
+                            <ListBox x:Name="SequenceSteps" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" Foreground="{DynamicResource Ink}"
+                                     MinHeight="62" MaxHeight="166" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SequenceStepSelected"
+                                     AutomationProperties.Name="Порядок шагов сценария" Margin="0,0,0,6">
+                                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/></DataTemplate></ListBox.ItemTemplate>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="SequenceRow" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="3,2">
+                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SequenceRow" Property="Background" Value="{DynamicResource Ground}"/></Trigger>
+                                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="SequenceRow" Property="Background" Value="{DynamicResource Ground}"/><Setter TargetName="SequenceRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SequenceRow" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SequenceRow" Property="BorderThickness" Value="2"/><Setter TargetName="SequenceRow" Property="Padding" Value="7,4"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate></Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                            <WrapPanel Margin="0,0,0,8">
+                                <Button x:Name="SequenceUp" Tag="up" Click="SequenceMoveStep" Content="Выше" Margin="0,0,6,5" IsEnabled="False"/>
+                                <Button x:Name="SequenceDown" Tag="down" Click="SequenceMoveStep" Content="Ниже" Margin="0,0,6,5" IsEnabled="False"/>
+                                <Button x:Name="SequenceRemove" Click="SequenceRemoveStep" Content="Удалить шаг" Margin="0,0,6,5" IsEnabled="False"/>
+                                <Button x:Name="SequenceNew" Click="SequenceNewDraft" Content="Новый сценарий" Margin="0,0,6,5"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,0,0,8">
+                                <Button x:Name="SequenceImport" Click="SequenceImportClicked" Content="Открыть сценарий…" Margin="0,0,6,5"/>
+                                <Button x:Name="SequenceExport" Click="SequenceExportClicked" Content="Сохранить сценарий…" Margin="0,0,6,5" IsEnabled="False"/>
+                                <Button x:Name="SequencePreview" Click="SequencePreviewClicked" Content="Предпросмотр" Margin="0,0,6,5" IsEnabled="False"/>
+                            </WrapPanel>
+                            <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,9">
+                                <StackPanel>
+                                    <TextBlock Text="ПРЕДПРОСМОТР ИЗМЕНЕНИЙ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="SequencePreviewText" Text="Добавь шаги и открой предпросмотр." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Border>
+                            <WrapPanel Margin="0,0,0,6">
+                                <Button x:Name="SequenceApply" Click="SequenceApplyClicked" Content="Применить итог" Style="{StaticResource Primary}" IsEnabled="False" Margin="0,0,6,5"/>
+                                <Button x:Name="SequenceUndo" Click="SequenceUndoClicked" Content="Вернуть предыдущий вид" IsEnabled="False" Margin="0,0,6,5"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="SequenceStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            <Expander Header="История сценариев за сеанс" Margin="0,6,0,0">
+                                <TextBlock x:Name="SequenceHistory" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="СИМУЛЯЦИЯ УСЛОВИЙ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>

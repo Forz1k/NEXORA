@@ -1,0 +1,51 @@
+name: Static wallpaper import QA (actual WPF gallery)
+on:
+  push:
+    branches: [feature/nexora-static-wallpaper, integration/intelligent-desktop-v27]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Foundation regression checks including strict static file preflight
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+          if ($LASTEXITCODE) { throw 'Foundation checks failed.' }
+      - name: Compile exact product and exercise synthetic isolated gallery entrypoint
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release --disable-build-servers -warnaserror
+          if ($LASTEXITCODE) { throw 'WPF build failed.' }
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-static-import-'+[Guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--qa-static-import-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(-not $proc.WaitForExit(90000)) { throw 'Timed out before static gallery receipt.' }
+            if($proc.ExitCode -ne 0) { throw "Static gallery exited $($proc.ExitCode)." }
+            $raw=Get-Content -Raw (Join-Path $dir 'static-import-result.json')
+            Write-Output "STATIC_IMPORT_RESULT=$raw"
+            $r=$raw|ConvertFrom-Json
+            if($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or $r.bmp -ne 'PASS_REAL_WIC_GALLERY_IMPORT_PREVIEW' -or
+              $r.actualGalleryImport -ne $true -or $r.sourceHashesUnchanged -ne $true -or $r.desktopActionDisabled -ne $true -or $r.cancellationBeforeDecode -ne $true -or $r.Unsupported -ne 1) {throw 'Static fixture evidence incomplete.'}
+            if($r.webp -eq 'PASS_REAL_WIC_LOSSLESS_LOSSY_ALPHA') {
+              if($r.Added -ne 4 -or $r.Duplicates -ne 2 -or $r.Failed -ne 4 -or $r.WebpUnavailable -ne 0 -or $r.pngCacheEntries -ne 4 -or $r.galleryItems -ne 4){throw 'Actual WebP evidence incomplete.'}
+            } elseif($r.webp -eq 'NOT_RUN_WIC_CODEC_UNAVAILABLE') {
+              if($r.Added -ne 1 -or $r.Duplicates -ne 1 -or $r.Failed -ne 8 -or $r.WebpUnavailable -ne 4 -or $r.pngCacheEntries -ne 1 -or $r.galleryItems -ne 1){throw 'Missing-codec result inconsistent.'}
+              Write-Output 'STATIC_WEBP_NOT_RUN=system_WIC_codec_unavailable;_BMP_actual_PASS'
+            } else {throw 'Unknown WebP qualification result.'}
+          } finally {
+            if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }
+            if(Test-Path (Join-Path $dir 'static-import-error.txt')) { Get-Content (Join-Path $dir 'static-import-error.txt') }
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            $p=[ordered]@{commit=$env:GITHUB_SHA; tree=$tree; appHostSha256=(Get-FileHash $app).Hash; assemblySha256=(Get-FileHash (Join-Path (Split-Path $app) 'Nexora.dll')).Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion}
+            Write-Output ('STATIC_IMPORT_PROVENANCE='+($p|ConvertTo-Json -Compress))
+          }
