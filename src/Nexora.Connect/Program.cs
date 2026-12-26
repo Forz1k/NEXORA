@@ -30,10 +30,14 @@ try {
     return 3;
 }
 using var selectedIdentity=identity;
-// Supply the complete local chain offline; never ask Kestrel/SslStream to fetch an issuer.
-SslStreamCertificateContext certificateContext;
+// On Windows, .NET 10's explicit intermediate-chain context can silently add certificates
+// to the Windows LocalMachine/CurrentUser Intermediate CA store. Never construct it there.
+// A directly signed leaf is enough: synthetic clients independently possess the exact public CA.
+// On Linux keep the explicit offline chain context, with no system trust installation.
+SslStreamCertificateContext? certificateContext=null;
 try {
-    certificateContext=SslStreamCertificateContext.Create(identity.Leaf,new X509Certificate2Collection(identity.Root),offline:true);
+    if(!OperatingSystem.IsWindows())
+        certificateContext=SslStreamCertificateContext.Create(identity.Leaf,new X509Certificate2Collection(identity.Root),offline:true);
 } catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or InvalidOperationException or NotSupportedException) {
     Console.WriteLine("TLS_CONTEXT_REJECTED; no listener started.");
     return 3;
@@ -53,6 +57,7 @@ builder.WebHost.UseKestrel(options=>{
             OnConnection=_=>{
                 if(!identity.IsCurrent())throw new AuthenticationException("Certificate expired");
                 return ValueTask.FromResult(new SslServerAuthenticationOptions{
+                    ServerCertificate=OperatingSystem.IsWindows()?identity.Leaf:null,
                     ServerCertificateContext=certificateContext,
                     EnabledSslProtocols=SslProtocols.Tls12 | SslProtocols.Tls13,
                     CertificateRevocationCheckMode=X509RevocationMode.NoCheck,

@@ -3,6 +3,32 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
+// Read-only exact fingerprint check in disposable hosted Windows only. No cert contents,
+// subjects or unrelated identifiers leave the checker; no store opened for writes.
+if(args.Length==3 && args[0]=="--assert-absent")
+{
+    if(!OperatingSystem.IsWindows()||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||
+        Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
+        args.Skip(1).Any(x=>x.Length!=64||!x.All(char.IsAsciiHexDigit)))return 2;
+    foreach(var loc in new[]{StoreLocation.CurrentUser,StoreLocation.LocalMachine})
+        foreach(var name in new[]{StoreName.My,StoreName.CertificateAuthority,StoreName.Root})
+        {
+            using var store=new X509Store(name,loc);
+            store.Open(OpenFlags.ReadOnly|OpenFlags.OpenExistingOnly);
+            var all=store.Certificates;
+            try{
+                foreach(var pin in args.Skip(1))
+                {
+                    var found=all.FindByThumbprint(HashAlgorithmName.SHA256,pin);
+                    try{if(found.Count!=0)return 5;}
+                    finally{foreach(var match in found)match.Dispose();}
+                }
+            }finally{foreach(var cert in all)cert.Dispose();}
+        }
+    Console.WriteLine("EXACT_FIXTURE_CERTIFICATES_ABSENT");
+    return 0;
+}
+
 // Test-only, short-lived private PKI. Root private key never exported.
 // Caller provides a randomized synthetic password over its own stdin pipe.
 if (args.Length != 2 || !Directory.Exists(args[0])) return 2;

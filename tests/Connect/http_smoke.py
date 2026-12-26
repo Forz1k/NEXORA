@@ -2,7 +2,7 @@
 import argparse, hashlib, http.client, json, os, queue, socket, ssl, subprocess, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
-from tls_fixture import args, context, fixtures
+from tls_fixture import args, context, fixtures, FIXTURE_DLL
 p=argparse.ArgumentParser();p.add_argument("--dotnet", default="dotnet");p.add_argument("--dll",required=True);a=p.parse_args()
 checks=[]
 def check(name, passed):
@@ -19,8 +19,15 @@ def windows_key_files():
  root=Path(os.environ["APPDATA"])/"Microsoft"/"Crypto"
  return {str(p.relative_to(root)) for d in (root/"Keys",root/"RSA") if d.exists() for p in d.rglob("*") if p.is_file()}
 
+def windows_cert_absent(f):
+ if os.name!="nt":return True
+ c=subprocess.run([a.dotnet,str(FIXTURE_DLL),"--assert-absent",f["leafPin"],f["caPin"]],
+                  text=True,capture_output=True,timeout=10)
+ return c.returncode==0 and c.stdout.strip()=="EXACT_FIXTURE_CERTIFICATES_ABSENT"
+
 def main(f):
  before=windows_key_files()
+ if os.name=="nt":check("exact fixture CA and leaf absent in both user/machine stores before start",windows_cert_absent(f))
  check("default no listener",subprocess.run([a.dotnet,a.dll],capture_output=True,timeout=8).returncode==0)
  check("legacy HTTP refused",subprocess.run([a.dotnet,a.dll,"--loopback"],capture_output=True,timeout=8).returncode==2)
  check("LAN option refused",subprocess.run([a.dotnet,a.dll,"--lan"],capture_output=True,timeout=8).returncode==2)
@@ -49,6 +56,7 @@ def main(f):
   line("Owner console:");check("only explicit HTTPS loopback endpoint",port not in (53187,53188))
   if os.name=="nt":
    check("observed temporary hosted user-key-container metadata",bool(windows_key_files()-before))
+   check("exact fixture CA and leaf absent while listening",windows_cert_absent(f))
   cx=context(f)
   for force12 in [False,True]:
    c=context(f)
@@ -57,6 +65,7 @@ def main(f):
     with c.wrap_socket(raw,server_hostname="127.0.0.1") as peer:
      version=peer.version();pin=hashlib.sha256(peer.getpeercert(binary_form=True)).hexdigest().upper()
      check("authenticated pinned leaf "+("TLS1.2" if force12 else "default negotiated "+version),pin==f["leafPin"] and version in ("TLSv1.2","TLSv1.3"))
+  if os.name=="nt":check("exact fixture CA and leaf absent after actual handshakes",windows_cert_absent(f))
   try:
    with socket.create_connection(("127.0.0.1",port),timeout=4) as raw:
     with ssl.create_default_context().wrap_socket(raw,server_hostname="127.0.0.1"):pass
@@ -117,6 +126,7 @@ def main(f):
    deadline=time.monotonic()+3
    while windows_key_files()-before and time.monotonic()<deadline:time.sleep(.1)
    check("no residual new user-key files after normal exit",not(windows_key_files()-before))
+   check("exact fixture CA and leaf absent after normal exit",windows_cert_absent(f))
  finally:
   if s.poll() is None:s.stdin.close()
   try:s.wait(timeout=5)

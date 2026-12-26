@@ -100,6 +100,11 @@ internal sealed class ServerIdentity : IDisposable
                 if (!fixtureStdin || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
                     Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted")
                     throw new CryptographicException("Windows temporary key policy denies this invocation");
+                // The direct synthetic chain needs no issuer/CRL endpoints. Refuse external fetch
+                // hints as well as preventing explicit intermediate-chain enrollment in TLS context.
+                if(leaf.Extensions.Cast<X509Extension>().Concat(root.Extensions.Cast<X509Extension>())
+                    .Any(x=>x.Oid?.Value is "1.3.6.1.5.5.7.1.1" or "2.5.29.31"))
+                    throw new CryptographicException("Synthetic certificate contains network lookup hints");
                 // Hosted synthetic fixture only: use a temporary current-user key container, neither
                 // PersistKeySet nor Exportable. Never add anything to My, Root or any trust store.
                 var validatedLeaf = leaf.RawData;
