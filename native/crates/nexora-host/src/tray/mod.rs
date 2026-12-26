@@ -1,18 +1,19 @@
 //! Optional native Windows tray for an already-known, pinned Studio package.
-//! Its menu is the only launch point. The named protocol remains read-only.
+//! Its tray and explicit Island act on the same launcher. The named protocol remains read-only.
 mod desktop;
 mod island;
 pub(crate) fn run_island_session() -> u8 {
     island::standalone()
 }
 mod package;
+mod studio_route;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::io::{self, Write};
+use std::io;
 use std::mem::size_of;
-use std::process::Child;
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -164,15 +165,14 @@ impl Drop for Signal {
 }
 struct Context {
     signals: Arc<Signals>,
-    package: package::StudioPackage,
+    package: Rc<package::StudioPackage>,
+    studio: Rc<studio_route::StudioLauncher>,
     startup: RefCell<Option<mpsc::SyncSender<usize>>>,
-    child: RefCell<Option<Child>>,
     desktop: RefCell<Option<desktop::Owned>>,
     island: RefCell<Option<island::Island>>,
     game_manual: Cell<bool>,
     last_desktop_stop: RefCell<Option<String>>,
     last_desktop_start: Cell<Option<Instant>>,
-    last_open: Cell<Option<Instant>>,
     explorer: u32,
     restore_attempt: Cell<usize>,
     last_resume: Cell<Option<Instant>>,
@@ -303,7 +303,12 @@ impl Context {
         if self.island_live() {
             self.island.borrow_mut().take();
         } else {
-            let opened = island::Island::open(false);
+            let opened = if self.studio.route_available() {
+                let route: Rc<dyn studio_route::AuroraRoute> = self.studio.clone();
+                island::Island::open_with_aurora(false, Some(Rc::downgrade(&route)))
+            } else {
+                island::Island::open(false)
+            };
             if let Some(i) = &opened {
                 i.hide_for_game(self.game_manual.get());
             }
@@ -318,26 +323,7 @@ impl Context {
         }
     }
     fn launch(&self) {
-        if self
-            .last_open
-            .get()
-            .is_some_and(|x| x.elapsed() < Duration::from_secs(2))
-        {
-            return;
-        }
-        {
-            let mut active = self.child.borrow_mut();
-            if active
-                .as_mut()
-                .is_some_and(|process| !matches!(process.try_wait(), Ok(Some(_))))
-            {
-                return;
-            }
-        }
-        self.last_open.set(Some(Instant::now()));
-        if let Ok(child) = self.package.open_studio(self.persistent, self.isolated) {
-            *self.child.borrow_mut() = Some(child);
-        }
+        self.studio.open();
     }
 }
 fn wide(s: &str) -> Vec<u16> {
@@ -541,17 +527,7 @@ unsafe extern "system" fn window_proc(
                             // Only our originally spawned, still-owned Studio can receive this byte.
                             // The desktop worker/QA Studio use their own Host fences. EOF alone
                             // (crash, external stop, logoff) is never an instruction to close Studio.
-                            if context.persistent
-                                && !context.isolated
-                                && context.package.desktop_available()
-                                && let Some(mut input) = context
-                                    .child
-                                    .borrow_mut()
-                                    .as_mut()
-                                    .and_then(|c| c.stdin.take())
-                            {
-                                let _ = input.write_all(&[0x53]);
-                            }
+                            context.studio.close_owned();
                             // SAFETY: closing our own window using an asynchronous message avoids mutating within menu dispatch.
                             unsafe { PostMessageW(window, CLOSE, 0, 0) };
                         }
@@ -746,17 +722,22 @@ fn run(
     // SAFETY: register notifications for this actual top-level HWND. Null is
     // tolerated because normal WM_POWERBROADCAST can still arrive.
     let _power = PowerRegistration(unsafe { RegisterSuspendResumeNotification(window, 0) });
+    let package = Rc::new(package);
+    let studio = Rc::new(studio_route::StudioLauncher::new(
+        package.clone(),
+        persistent,
+        isolated,
+    ));
     let state = Box::new(Context {
         signals,
         package,
+        studio,
         startup: RefCell::new(Some(ready)),
-        child: RefCell::new(None),
         desktop: RefCell::new(None),
         island: RefCell::new(None),
         game_manual: Cell::new(false),
         last_desktop_stop: RefCell::new(None),
         last_desktop_start: Cell::new(None),
-        last_open: Cell::new(None),
         explorer,
         restore_attempt: Cell::new(0),
         last_resume: Cell::new(None),

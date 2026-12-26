@@ -61,31 +61,45 @@ public partial class MainWindow
     private bool DesktopWallpaperHold(string display, WallpaperSession session) =>
         WallpaperPlaybackLimits.ShouldPause(session.UserPaused || session.Playlist?.Paused == true, gaming, desktopSessionLocked, FullScreenForeground(display));
 
-    private void RegisterWallpaperSessionNotifications()
+    private void RegisterWallpaperSessionNotifications(Action? hostedBeforePowerRegistration = null)
     {
-        if (!desktopAllowed) return;
+        // The same SessionSwitch/PowerModeChanged registration also protects
+        // ephemeral local proposals on normal Studio, including Windows 11
+        // where applying desktop wallpaper/widgets is intentionally disabled.
+        if (safeMode || readOnly || desktopNotificationsActive) return;
         try
         {
             SystemEvents.SessionSwitch += SystemWallpaperSessionChanged;
-            try { SystemEvents.PowerModeChanged += SystemDesktopPowerChanged; }
+            try
+            {
+                hostedBeforePowerRegistration?.Invoke();
+                SystemEvents.PowerModeChanged += SystemDesktopPowerChanged;
+            }
             catch { SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged; throw; }
             desktopNotificationsActive = true;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException or NotSupportedException)
         {
+            desktopNotificationsActive = false;
             desktopAllowed = desktopWidgetsReady = false;
             DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = false;
+            InvalidateAuroraProposal();
             UpdateMediaControls();
             log.Write("live_wallpaper_session_notifications_unavailable");
         }
+        RefreshAuroraProposalControls();
     }
 
     private void RemoveDesktopNotifications()
     {
         if (!desktopNotificationsActive) return;
         desktopNotificationsActive = false;
-        SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
-        SystemEvents.PowerModeChanged -= SystemDesktopPowerChanged;
+        try
+        {
+            SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
+            SystemEvents.PowerModeChanged -= SystemDesktopPowerChanged;
+        }
+        finally { InvalidateAuroraProposal(); }
     }
 
     private void SystemDesktopPowerChanged(object sender, PowerModeChangedEventArgs e)
@@ -176,6 +190,9 @@ public partial class MainWindow
     private void ApplyDesktopActivityHold()
     {
         var locked = desktopSessionLocked;
+        // Reuse the already registered aggregate session lock/suspend hold.
+        // On release the proposal stays cleared; never resume a private send.
+        InvalidateAuroraProposal();
         if (locked)
         {
             recoveryTimer.Stop();

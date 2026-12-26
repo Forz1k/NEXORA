@@ -22,7 +22,7 @@ public partial class MainWindow
     private bool auroraProposalReady, auroraProposalResetting, auroraProposalClosed;
 
     private bool AuroraProposalAvailable => auroraProposalReady && !auroraProposalClosed &&
-        !safeMode && !readOnly && !gaming && AesGcm.IsSupported;
+        !safeMode && !readOnly && !gaming && desktopNotificationsActive && !desktopSessionLocked && AesGcm.IsSupported;
     private bool AuroraProposalOpen => AuroraProposalAvailable && IsVisible && WindowState != WindowState.Minimized &&
         SettingsPage.IsVisible && AuroraProposalPanel.IsExpanded;
     private bool AuroraProposalEditable => AuroraProposalOpen && auroraProposalActive is null;
@@ -109,9 +109,11 @@ public partial class MainWindow
         if (!auroraProposalReady || auroraProposalResetting) return;
         bool editable = AuroraProposalEditable;
         AuroraProposalPanel.IsEnabled = AuroraProposalAvailable;
-        AuroraProposalAvailability.Text = TranslateStudio(!AuroraProposalAvailable
-            ? "Недоступно в текущем режиме или без поддерживаемой криптографии."
-            : "Только по запросу. До отправки соединение с Aurora не проверяется.");
+        AuroraProposalAvailability.Text = TranslateStudio(!desktopNotificationsActive && !safeMode && !readOnly
+            ? "Недоступно: нет уведомлений Windows о блокировке и сне."
+            : !AuroraProposalAvailable
+                ? "Недоступно в текущем режиме или без поддерживаемой криптографии."
+                : "Только по запросу. До отправки соединение с Aurora не проверяется.");
         AuroraProposalInput.IsEnabled = AuroraProposalPort.IsEnabled = AuroraProposalKey.IsEnabled =
             AuroraProposalPreviewButton.IsEnabled = editable;
         using var secret = AuroraProposalKey.SecurePassword;
@@ -201,22 +203,24 @@ public partial class MainWindow
         if (!AuroraProposalEditable || auroraPreview is null || !TryProposalInput(out ushort port, out string text) ||
             port != auroraPreviewPort || !string.Equals(text, auroraPreview, StringComparison.Ordinal)) return;
         byte[]? key = ReadAuroraProposalKey();
-        AuroraProposalKey.Clear(); // a failed attempt never reuses a code
-        if (key is null)
-        {
-            AuroraProposalStatus.Text = TranslateStudio(ProposalInvalid);
-            RefreshAuroraProposalControls();
-            return;
-        }
-
-        using var attempt = new CancellationTokenSource();
-        auroraProposalActive = attempt;
-        long generation = ++auroraProposalGeneration;
-        AuroraProposalStatus.Text = TranslateStudio(ProposalConnecting);
-        RefreshAuroraProposalControls();
+        // From the moment the binary key exists, every setup/clear/refresh/
+        // cancellation and transport exit is covered by this wipe.
+        CancellationTokenSource? attempt = null;
+        long generation = 0;
         string result = ProposalUnconfirmed;
         try
         {
+            AuroraProposalKey.Clear(); // a failed attempt never reuses a code
+            if (key is null)
+            {
+                AuroraProposalStatus.Text = TranslateStudio(ProposalInvalid);
+                return;
+            }
+            attempt = new CancellationTokenSource();
+            auroraProposalActive = attempt;
+            generation = ++auroraProposalGeneration;
+            AuroraProposalStatus.Text = TranslateStudio(ProposalConnecting);
+            RefreshAuroraProposalControls();
             var receipt = await AuroraProposalSession.ProposeAsync(port, key, text, ticket =>
             {
                 if (generation != auroraProposalGeneration || !AuroraProposalOpen || !ReferenceEquals(auroraProposalActive, attempt))
@@ -236,9 +240,13 @@ public partial class MainWindow
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(key);
-            if (ReferenceEquals(auroraProposalActive, attempt)) auroraProposalActive = null;
-            if (generation == auroraProposalGeneration && !auroraProposalClosed)
+            if (key is not null) CryptographicOperations.ZeroMemory(key);
+            if (attempt is not null)
+            {
+                if (ReferenceEquals(auroraProposalActive, attempt)) auroraProposalActive = null;
+                attempt.Dispose();
+            }
+            if (key is not null && (attempt is null || generation == auroraProposalGeneration) && !auroraProposalClosed)
             {
                 auroraProposalResetting = true;
                 try { ClearAuroraProposalFields(); AuroraProposalStatus.Text = TranslateStudio(result); }

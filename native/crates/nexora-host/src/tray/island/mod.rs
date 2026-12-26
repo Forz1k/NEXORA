@@ -3,6 +3,7 @@
 #[cfg(feature = "gsmtc-media")]
 mod media;
 mod paint;
+use super::studio_route::{AuroraRoute, RouteResult};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
     GetMessageW, GetModuleHandleW, GetWindowLongPtrW, KillTimer, Msg, Point, PostMessageW,
@@ -14,7 +15,7 @@ use crate::island_model::{FOCUS, Focus, Transition, power_label};
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -72,6 +73,7 @@ unsafe extern "system" {
     -> i32;
     fn SetWindowRgn(w: Raw, r: Raw, redraw: i32) -> i32;
     fn IsWindow(w: Raw) -> i32;
+    fn IsWindowVisible(w: Raw) -> i32;
     fn GetWindowRect(w: Raw, r: *mut Rect) -> i32;
     fn GetClientRect(w: Raw, r: *mut Rect) -> i32;
     fn GetForegroundWindow() -> Raw;
@@ -238,6 +240,9 @@ struct Data {
     power: RefCell<String>,
     size: Cell<(i32, i32)>,
     standalone: bool,
+    aurora_route: Option<Weak<dyn AuroraRoute>>,
+    aurora_presented: Cell<bool>,
+    aurora_result: Cell<RouteResult>,
     #[cfg(feature = "gsmtc-media")]
     media_enabled: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
@@ -286,6 +291,19 @@ unsafe extern "system" {
     fn SetLayeredWindowAttributes(w: Raw, color: u32, alpha: u8, flags: u32) -> i32;
 }
 impl Data {
+    fn aurora_extra(&self) -> i32 {
+        if self.aurora_route.is_some() { 38 } else { 0 }
+    }
+    fn request_aurora(&self) {
+        let result = self
+            .aurora_route
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .map_or(RouteResult::Unavailable, |route| route.request_aurora());
+        self.aurora_result.set(result);
+        self.redraw();
+    }
+
     fn media_enabled(&self) -> bool {
         #[cfg(feature = "gsmtc-media")]
         {
@@ -445,7 +463,12 @@ impl Data {
             .dip((178. + 154. * t).round() as _)
             .min((area.r - area.l).max(1));
         let height = self
-            .dip((40. + (if self.media_enabled() { 214. } else { 98. }) * t).round() as _)
+            .dip(
+                (40. + ((if self.media_enabled() { 214. } else { 98. })
+                    + f64::from(self.aurora_extra()))
+                    * t)
+                    .round() as _,
+            )
             .min((area.b - area.t).max(1));
         let pad = self.dip(12);
         let mid = (area.l + area.r - width) / 2;
@@ -476,6 +499,9 @@ impl Data {
             self.no_motion.get() || self.system_reduced.get(),
         );
         self.curve.set(c);
+        if c.to != 1. {
+            self.aurora_presented.set(false);
+        }
         let w = self.window.get();
         if c.animating(now) && !self.suppressed.get() {
             if unsafe { SetTimer(w, MOTION_TICK, 16, null_mut()) } == 0 {
@@ -513,6 +539,7 @@ impl Data {
         let hide = self.suspended.get() || self.game.get() || full_foreground(w, self.mon.get());
         let changed = self.suppressed.replace(hide) != hide;
         if hide {
+            self.aurora_presented.set(false);
             if changed {
                 self.hover.set(false);
                 #[cfg(feature = "gsmtc-media")]
@@ -542,6 +569,12 @@ pub(in crate::tray) struct Island {
 }
 impl Island {
     pub(in crate::tray) fn open(standalone: bool) -> Option<Self> {
+        Self::open_with_aurora(standalone, None)
+    }
+    pub(in crate::tray) fn open_with_aurora(
+        standalone: bool,
+        aurora_route: Option<Weak<dyn AuroraRoute>>,
+    ) -> Option<Self> {
         static REG: OnceLock<bool> = OnceLock::new();
         let module = unsafe { GetModuleHandleW(null()) };
         let class = wide(CLASS);
@@ -619,6 +652,9 @@ impl Island {
             power: RefCell::new(sample_power()),
             size: Cell::new((0, 0)),
             standalone,
+            aurora_route,
+            aurora_presented: Cell::new(false),
+            aurora_result: Cell::new(RouteResult::Ready),
             #[cfg(feature = "gsmtc-media")]
             media_enabled: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
@@ -694,9 +730,12 @@ impl Island {
         self.data
             .passthrough
             .set(unsafe { GetWindowLongPtrW(w, -20) } & 0x20 != 0);
+        self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
             self.data.hover.set(false);
             self.data.target();
+        } else {
+            self.data.redraw();
         }
     }
     pub(in crate::tray) fn reduced(&self) {
@@ -778,11 +817,29 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x202 => {
                 let y = (b >> 16) as i16 as i32;
+                let x = b as i16 as i32;
+                if d.aurora_route.is_some() && y >= d.dip(134) && y < d.dip(172) {
+                    let mut area = Rect::default();
+                    if d.aurora_presented.get()
+                        && d.curve.get().to == 1.
+                        && !d.passthrough.get()
+                        && !d.suppressed.get()
+                        && unsafe { IsWindowVisible(w) } != 0
+                        && unsafe { GetClientRect(w, &mut area) } != 0
+                        && area.r >= d.dip(317)
+                        && area.b >= d.dip(164)
+                        && x >= d.dip(15)
+                        && x < d.dip(317)
+                        && y < d.dip(164)
+                    {
+                        d.request_aurora();
+                    }
+                    return Some(0);
+                }
                 #[cfg(feature = "gsmtc-media")]
-                if d.media_enabled.get() && y >= d.dip(134) {
-                    let x = b as i16 as i32;
-                    if y >= d.dip(140)
-                        && y < d.dip(159)
+                if d.media_enabled.get() && y >= d.dip(134 + d.aurora_extra()) {
+                    if y >= d.dip(140 + d.aurora_extra())
+                        && y < d.dip(159 + d.aurora_extra())
                         && x >= d.dip(242)
                         && x < d.dip(315)
                         && d.media_presented.get() != 0
@@ -790,7 +847,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                         media_popup(w, d);
                         return Some(0);
                     }
-                    if y >= d.dip(207) && y < d.dip(234) && d.media_presented.get() != 0 {
+                    if y >= d.dip(207 + d.aurora_extra())
+                        && y < d.dip(234 + d.aurora_extra())
+                        && d.media_presented.get() != 0
+                    {
                         let v = d.media_view.borrow();
                         let action = if x >= d.dip(18) && x < d.dip(108) {
                             Some(Action::Previous)
@@ -816,7 +876,9 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                     return Some(0);
                 }
                 if d.curve.get().to == 1. && y >= d.dip(95) {
-                    d.toggle_focus();
+                    if d.aurora_route.is_none() || y < d.dip(134) {
+                        d.toggle_focus();
+                    }
                 } else {
                     d.pinned.set(!d.pinned.get());
                     d.target();
@@ -1132,7 +1194,8 @@ mod hosted_qualification {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn WindowFromPoint(pt: Point) -> Raw;
-        fn IsWindowVisible(w: Raw) -> i32;
+        fn SendMessageW(w: Raw, message: u32, a: usize, b: isize) -> isize;
+        fn UpdateWindow(w: Raw) -> i32;
     }
     #[test]
     #[ignore = "explicit hosted Windows HWND only"]
@@ -1199,5 +1262,133 @@ mod hosted_qualification {
             Island::open(false).expect("same tray thread can reopen after owned teardown");
         assert!(reopened.live());
         drop(reopened);
+    }
+
+    #[test]
+    #[ignore = "explicit hosted owned native HWND and private byte pipe only"]
+    fn native_aurora_owned_click_private_pipe() {
+        use super::super::studio_route::{
+            StudioPipe,
+            tests::{private_pipe, verify_empty_and_occupied_slot},
+        };
+        use std::io::Read;
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref(),
+            Ok("1")
+        );
+        verify_empty_and_occupied_slot();
+        // Test route receives the real owned HWND action and writes to the
+        // exact same production private-pipe broker. No installed Studio peer
+        // or real parent/package identity is claimed by this native fixture.
+        struct Sink {
+            pipe: RefCell<Option<StudioPipe>>,
+            calls: Cell<u32>,
+        }
+        impl AuroraRoute for Sink {
+            fn request_aurora(&self) -> RouteResult {
+                self.calls.set(self.calls.get() + 1);
+                if self.pipe.borrow().as_ref().is_some_and(StudioPipe::aurora) {
+                    RouteResult::Queued
+                } else {
+                    RouteResult::Unavailable
+                }
+            }
+        }
+        let (mut read, write) = private_pipe();
+        let sink = Rc::new(Sink {
+            pipe: RefCell::new(Some(StudioPipe::new(write).unwrap())),
+            calls: Cell::new(0),
+        });
+        let route: Rc<dyn AuroraRoute> = sink.clone();
+        let foreground = unsafe { GetForegroundWindow() };
+        let island = Island::open_with_aurora(false, Some(Rc::downgrade(&route)))
+            .expect("owned route Island");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        let click = |x, y| {
+            let at = (d.dip(y) << 16 | d.dip(x)) as isize;
+            unsafe { SendMessageW(w, 0x202, 0, at) };
+        };
+        let paint = || {
+            // Own HWND only, not a desktop DC or global input.
+            unsafe {
+                InvalidateRect(w, null(), 0);
+                UpdateWindow(w);
+            }
+        };
+        click(85, 149); // outside the actual collapsed client: never dispatch
+        assert_eq!(sink.calls.get(), 0);
+        island.reduced();
+        island.toggle_pin();
+        paint();
+        assert!(
+            d.aurora_presented.get(),
+            "action reached actual full painted bounds"
+        );
+        let mut r = Rect::default();
+        assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
+        assert!(r.r >= d.dip(317) && r.b >= d.dip(164));
+        click(85, 108); // original timer still independent
+        assert!(matches!(d.focus.get(), Focus::Running(_)));
+        assert_eq!(sink.calls.get(), 0);
+        click(85, 149);
+        assert_eq!(sink.calls.get(), 1);
+        assert_eq!(d.aurora_result.get(), RouteResult::Queued);
+        let mut byte = [0];
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x41]);
+        #[cfg(feature = "gsmtc-media")]
+        {
+            // Verify shifted empty media layout, not playback/session control.
+            // No adapter or source subscription is created.
+            d.media_enabled.set(true);
+            d.paint_layout(true);
+            paint();
+            assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
+            assert!(r.b >= d.dip(234 + d.aurora_extra()) && d.aurora_presented.get());
+            d.media_enabled.set(false);
+            d.paint_layout(true);
+            paint();
+        }
+        island.pass_through();
+        click(85, 149);
+        assert_eq!(
+            sink.calls.get(),
+            1,
+            "click-through refuses route even by targeted message"
+        );
+        island.pass_through();
+        paint();
+        island.hide_for_game(true);
+        click(85, 149);
+        assert_eq!(sink.calls.get(), 1, "hidden Island refuses route");
+        island.hide_for_game(false);
+        paint();
+        assert!(d.aurora_presented.get());
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+        sink.pipe.borrow_mut().take().unwrap().close();
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x53]);
+        assert_eq!(read.read(&mut byte).unwrap(), 0);
+        drop(route);
+        drop(sink);
+        click(85, 149); // expired weak capability, no dangling owner or launch
+        assert_eq!(d.aurora_result.get(), RouteResult::Unavailable);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        println!(
+            "ISLAND_AURORA_PRIVATE_PIPE=owned_hwnd;typed_0x41;terminal_0x53;owned_singleton_gate;no_focus;collapsed_passthrough_hidden_expired_refused;installed_peer_NOT_RUN"
+        );
     }
 }

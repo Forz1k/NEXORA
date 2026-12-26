@@ -807,4 +807,5 @@ Aurora подтвердила приём по локальному каналу.
 Отменено. Если текст уже был передан, проверь локальный черновик в Aurora.	Cancelled. If the text was already sent, check Aurora's local draft.
 Проверь локальный порт, текст до 2048 байт UTF-8 и код из 32 шестнадцатеричных символов.	Check the local port, text up to 2048 UTF-8 bytes and 32-character hexadecimal code.
 Недоступно в текущем режиме или без поддерживаемой криптографии.	Unavailable in this mode or without supported cryptography.
+Недоступно: нет уведомлений Windows о блокировке и сне.	Unavailable: Windows lock and sleep notifications are not registered.
 Только по запросу. До отправки соединение с Aurora не проверяется.	On request only. Aurora connectivity is not checked before sending.

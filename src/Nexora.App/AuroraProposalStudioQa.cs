@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -12,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation.Peers;
+using System.Windows.Interop;
 using System.Windows.Controls;
 using Nexora.Core;
 
@@ -25,7 +27,7 @@ public partial class MainWindow
     internal async Task VerifyAuroraProposalStudioAsync(string root)
     {
         if (safeMode || readOnly || gaming || desktopWidgetsReady || desktopWidgets != null ||
-            !AesGcm.IsSupported || !IsVisible || AuroraProposalPanel.IsExpanded)
+            !AesGcm.IsSupported || !desktopNotificationsActive || !IsVisible || AuroraProposalPanel.IsExpanded)
             throw new InvalidOperationException("Proposal QA requires its own normal inactive WPF fixture.");
         var checks = new List<string>();
         var needles = new List<string>();
@@ -162,7 +164,7 @@ public partial class MainWindow
 
         // User Cancel, mode setting change, route leave, and window hide all revoke
         // a real waiting socket before grant; no retry or stale ticket may appear.
-        foreach (var kind in new[] { "explicit", "profile", "route", "hidden", "gaming" })
+        foreach (var kind in new[] { "explicit", "profile", "route", "hidden", "gaming", "locked", "suspended", "notifications" })
         {
             await using var peer = new ProposalQaPeer(text, "success");
             await Start(peer);
@@ -180,7 +182,24 @@ public partial class MainWindow
                     // Same isolated gate pattern as the existing hosted gaming QA.
                     // Do not invoke real priority/profile/system operations.
                     gaming = true; InvalidateAuroraProposal();
-                    Require(!AuroraProposalPanel.IsEnabled, "gaming disables proposal panel");
+                    Require(!AuroraProposalPanel.IsEnabled && !OpenAuroraFromOriginalTray(), "gaming disables proposal navigation");
+                    break;
+                case "locked":
+                    SetWallpaperSessionLocked(true);
+                    Require(!AuroraProposalPanel.IsEnabled && !OpenAuroraFromOriginalTray(), "lock disables proposal navigation");
+                    break;
+                case "suspended":
+                    SetDesktopSuspended(true);
+                    Require(!AuroraProposalPanel.IsEnabled && !OpenAuroraFromOriginalTray(), "suspend disables proposal navigation");
+                    break;
+                case "notifications":
+                    // Actual registration removal revokes the wait. Inject a
+                    // bounded failure between the two shared subscriptions to
+                    // verify rollback and fail-closed UI, not OS lock/power.
+                    RemoveDesktopNotifications();
+                    RegisterWallpaperSessionNotifications(() => throw new InvalidOperationException("synthetic notification registration failure"));
+                    Require(!desktopNotificationsActive && !AuroraProposalPanel.IsEnabled && !OpenAuroraFromOriginalTray(),
+                        "notification registration failure disables proposal navigation");
                     break;
             }
             await peer.Completion;
@@ -191,6 +210,14 @@ public partial class MainWindow
                 "explicit cancellation visible");
             if (kind == "hidden") Show();
             if (kind == "gaming") { gaming = false; InvalidateAuroraProposal(); }
+            if (kind == "locked") SetWallpaperSessionLocked(false);
+            if (kind == "suspended") SetDesktopSuspended(false);
+            if (kind == "notifications")
+            {
+                RegisterWallpaperSessionNotifications();
+                Require(desktopNotificationsActive && AuroraProposalPanel.IsEnabled && !AuroraProposalPanel.IsExpanded,
+                    "actual shared registration restores availability, not previous draft");
+            }
             if (kind == "profile") ReduceMotionCheck.IsChecked = ReduceMotionCheck.IsChecked != true;
             checks.Add(kind + "_cancels_clears_and_no_offer");
         }
@@ -212,13 +239,53 @@ public partial class MainWindow
                 protectedWindow.AuroraProposalPanel.IsExpanded = true;
                 protectedWindow.UpdateLayout();
                 Require(!protectedWindow.AuroraProposalPanel.IsEnabled && !protectedWindow.AuroraProposalPanel.IsExpanded &&
-                    !protectedWindow.AuroraProposalSend.IsEnabled && protectedWindow.auroraProposalActive is null,
+                    !protectedWindow.AuroraProposalSend.IsEnabled && protectedWindow.auroraProposalActive is null &&
+                    !protectedWindow.OpenAuroraFromOriginalTray(),
                     safe ? "safe mode gate" : "read-only gate");
             }
             finally { protectedWindow.Close(); }
             checks.Add(safe ? "safe_mode_disabled" : "readonly_disabled");
         }
 
+        // A real private anonymous byte pipe in the hosted fixture exercises the
+        // exact production command reader and WPF navigation. The owner predicate
+        // is synthetic here; the production parent/manifest/named-Host fence
+        // remains required and is not waived by this test.
+        HomeNav.IsChecked = true;
+        IntPtr studioWindow = new WindowInteropHelper(this).Handle;
+        Require(studioWindow != IntPtr.Zero, "existing owned Studio HWND");
+        Hide(); // only our own WPF surface; the typed command must restore that HWND
+        int routes = 0, closes = 0;
+        using (var output = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None))
+        using (var input = new AnonymousPipeClientStream(PipeDirection.In, output.ClientSafePipeHandle))
+        {
+            // Use the same SafePipeHandle object in this single-process fixture;
+            // both streams dispose it safely, not separately wrapped raw handles.
+            Task read = ConsumeOriginalStudioCommands(input, () => true,
+                () =>
+                {
+                    Require(OpenAuroraFromOriginalTray() && new WindowInteropHelper(this).Handle == studioWindow &&
+                        IsVisible && SettingsPage.IsVisible && AuroraProposalPanel.IsExpanded &&
+                        auroraProposalActive is null && !AuroraProposalSend.IsEnabled,
+                        "fixed Aurora route opens the same actual Studio with no send");
+                    ClearExpected(); routes++;
+                }, () => closes++);
+            output.WriteByte(0x41); await Wait(() => routes == 1, "first typed route");
+            output.WriteByte(0x41); await Wait(() => routes == 2, "repeat on same Studio");
+            output.WriteByte(0x53); await read.WaitAsync(TimeSpan.FromSeconds(4));
+            Require(routes == 2 && closes == 1, "old close byte terminal after repeated navigation");
+        }
+        foreach (var bytes in new[] { new byte[] { 0x42, 0x41, 0x53 }, new byte[] { 0x41, 0x53 }, Array.Empty<byte>() })
+        {
+            using var input = new MemoryStream(bytes);
+            int beforeRoutes = routes, beforeCloses = closes;
+            await ConsumeOriginalStudioCommands(input, () => false, () => routes++, () => closes++);
+            Require(routes == beforeRoutes && closes == beforeCloses + (bytes.Length == 2 ? 1 : 0),
+                "unknown/EOF/stale owner cannot navigate; already queued terminal close remains valid");
+        }
+        checks.Add("owned_private_byte_pipe_reopens_same_studio_route_no_send");
+        checks.Add("unknown_eof_stale_route_rejected_old_close_terminal");
+        InvalidateAuroraProposal();
         // Only our newly-created fixture files. No raw text, code, ticket or profile
         // content is emitted; verify raw synthetic key/text do not appear in files/logs.
         foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
