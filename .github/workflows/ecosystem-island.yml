@@ -1,7 +1,7 @@
 name: Native Island entry point
 on:
   push:
-    branches: [feature/nexora-island, integration/intelligent-desktop]
+    branches: [feature/nexora-island-media, integration/intelligent-desktop-v25]
     paths: ['native/**', 'setup/ecosystem-island/**', '.github/workflows/ecosystem-island.yml']
   workflow_dispatch:
 permissions:
@@ -29,4 +29,18 @@ jobs:
         working-directory: native
       - name: Explicit user entry point; no desktop capture, real files or global input
         run: python setup/ecosystem-island/hosted_smoke.py --exe native/target/release/nexora-host.exe --out "${{ runner.temp }}/island-qa"
+      - name: Acquire only separately locked media experiment dependencies
+        run: cargo fetch --locked --manifest-path media-experiment/Cargo.toml --target x86_64-pc-windows-msvc
+        working-directory: native
+      - run: cargo clippy --locked --offline --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+        working-directory: native
+      - name: Optional real GSMTC synthetic fixture (no music, no external session)
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: cargo test --locked --offline --manifest-path media-experiment/Cargo.toml --bin nexora-host native_media_owned_fixture -- --ignored --test-threads=1 --nocapture
+        working-directory: native
+      - run: cargo build --locked --offline --release --manifest-path media-experiment/Cargo.toml
+        working-directory: native
+      - name: Media candidate still starts without subscriptions until opt-in
+        run: python setup/ecosystem-island/hosted_smoke.py --exe native/media-experiment/target/release/nexora-host.exe --out "${{ runner.temp }}/island-media-qa"
       # No public artifacts, screenshots, executables or external uploads.

@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "nexora-island-media-host"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+# A distinct private candidate build, not an installer or the default native payload.
+[[bin]]
+name = "nexora-host"
+path = "../crates/nexora-host/src/main.rs"
+
+[features]
+default = ["gsmtc-media"]
+gsmtc-media = ['dep:windows', 'dep:windows-future']
+
+[dependencies]
+nexora-cleanup = { path = "../crates/nexora-cleanup" }
+nexora-bench = { path = "../crates/nexora-bench" }
+nexora-telemetry = { path = "../crates/nexora-telemetry" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = '=0.62.2', optional = true, features = ['Foundation', 'Foundation_Collections', 'Media_Control', 'Win32_System_WinRT'] }
+windows-future = { version = '=0.3.2', optional = true }
+
+[profile.release]
+panic = "unwind"

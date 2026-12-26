@@ -35,6 +35,8 @@ const ANCHOR_ISLAND: u32 = 11;
 const MOTION_ISLAND: u32 = 12;
 const MONITOR_ISLAND: u32 = 13;
 const PASS_ISLAND: u32 = 14;
+#[cfg(feature = "gsmtc-media")]
+const MEDIA_ISLAND: u32 = 15;
 const STOP_WORKER_TIMER: usize = 0x4e54;
 const RESTORE_TIMER: usize = 0x4e53;
 use crate::tray_retry::{ShellStep, shell_step};
@@ -437,6 +439,8 @@ fn menu(
                     (ANCHOR_ISLAND, "Island: следующее положение"),
                     (MONITOR_ISLAND, "Island: монитор под курсором"),
                     (PASS_ISLAND, "Island: пропускать / принимать нажатия"),
+                    #[cfg(feature = "gsmtc-media")]
+                    (MEDIA_ISLAND, "Island: вкл. / выкл. медиа Windows"),
                     (MOTION_ISLAND, "Island: переключить сокращённые анимации"),
                 ]
                 .iter()
@@ -525,6 +529,12 @@ unsafe extern "system" fn window_proc(
                                     PASS_ISLAND => i.pass_through(),
                                     _ => i.move_monitor(),
                                 }
+                            }
+                        }
+                        #[cfg(feature = "gsmtc-media")]
+                        MEDIA_ISLAND => {
+                            if let Some(i) = context.island.borrow().as_ref().filter(|i| i.live()) {
+                                i.toggle_media();
                             }
                         }
                         EXIT_RUNTIME => {

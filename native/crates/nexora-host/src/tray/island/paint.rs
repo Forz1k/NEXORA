@@ -3,6 +3,8 @@
 use super::{
     Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect, high_contrast, wide,
 };
+#[cfg(feature = "gsmtc-media")]
+use crate::island_model::media::Action;
 use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::time::Instant;
@@ -115,6 +117,21 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
         render(dc, w, d);
+        #[cfg(feature = "gsmtc-media")]
+        {
+            let mut r = Rect::default();
+            if d.media_enabled.get()
+                && !d.suppressed.get()
+                && !d.passthrough.get()
+                && unsafe { GetClientRect(w, &mut r) } != 0
+                && r.r >= d.dip(315)
+                && r.b >= d.dip(234)
+            {
+                d.media_presented.set(d.media_view.borrow().generation);
+            } else {
+                d.media_presented.set(0);
+            }
+        }
         unsafe { EndPaint(w, &p) };
     }
 }
@@ -209,6 +226,65 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
             600,
             if hc { ink } else { accent },
         );
+    }
+    #[cfg(feature = "gsmtc-media")]
+    if d.media_enabled.get() && r.b > dp(140) {
+        let view = d.media_view.borrow();
+        fill(surface, rr(16, 137, 316, 138), rule);
+        let state = if view.state.is_empty() {
+            "МЕДИА".to_owned()
+        } else if view.source.is_empty() {
+            view.state.to_owned()
+        } else {
+            format!("{} · {}", view.state, view.source)
+        };
+        label(surface, &state, rr(18, 141, 314, 159), dp(10), 600, low);
+        label(
+            surface,
+            &view.title,
+            rr(18, 159, 314, 182),
+            dp(15),
+            600,
+            ink,
+        );
+        label(
+            surface,
+            &view.artist,
+            rr(18, 182, 314, 203),
+            dp(12),
+            400,
+            low,
+        );
+        if r.b >= dp(234) && r.r >= dp(315) {
+            for action in view.actions() {
+                let x = match action {
+                    Action::Previous => 18,
+                    Action::Play | Action::Pause => 120,
+                    Action::Next => 222,
+                };
+                fill(
+                    surface,
+                    rr(x, 207, x + 90, 233),
+                    if hc { bg } else { rgb(0x28253c) },
+                );
+                label(
+                    surface,
+                    action.label(),
+                    rr(x + 9, 206, x + 88, 234),
+                    dp(12),
+                    600,
+                    if hc { ink } else { accent },
+                );
+            }
+            label(
+                surface,
+                view.result,
+                rr(18, 235, 314, 252),
+                dp(10),
+                400,
+                low,
+            );
+        }
     }
     if buffered {
         unsafe {

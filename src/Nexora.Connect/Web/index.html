@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark"><meta name="theme-color" content="#090b12"><title>NEXORA Connect</title>
 <link rel="stylesheet" href="/ui.css"><script defer src="/ui.js"></script></head><body>
-<header><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M5 25V7l22 18V7M5 7l13 0M14 25h13"/></svg><strong>NEXORA</strong><span>Connect</span></div><span class="mode"><i></i>Локально</span></header>
+<header><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M5 25V7l22 18V7M5 7l13 0M14 25h13"/></svg><strong>NEXORA</strong><span>Connect</span></div><span class="mode"><i></i>HTTPS · локально</span></header>
 <main><section class="intro"><p class="eyebrow">ПУЛЬТ УСТРОЙСТВА</p><h1>Связь с<br>компьютером<span>.</span></h1>
 <p class="lead">Этот пульт работает на компьютере. Подключение с телефона по Wi-Fi пока недоступно.</p>
 <figure aria-label="Схема локального соединения, не показатель обнаружения телефона">
@@ -13,6 +13,6 @@
 <label for="code">Одноразовый код</label><input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required placeholder="8 цифр" autocomplete="off">
 <button class="primary" type="submit">Запросить подключение <span aria-hidden="true">→</span></button></form></section>
 <section id="wait" hidden><p class="eyebrow">02 / ПОДТВЕРЖДЕНИЕ</p><h2>Сверь номер заявки</h2><p>На ПК подтверди только этот номер командой <code>approve</code>. Код приглашения повторно вводить не нужно.</p><div id="pairid" class="pairid"></div><button id="cancel" class="secondary">Отменить запрос</button></section>
-<section id="active" hidden><p class="eyebrow">03 / СЕССИЯ</p><h2 id="devname"></h2><p>Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.</p><dl><div><dt>Канал</dt><dd>Loopback</dd></div><div><dt>Работа Connect</dt><dd id="uptime"></dd></div><div><dt>Проверено</dt><dd id="checked"></dd></div></dl><button id="refresh" class="primary">Проверить связь <span aria-hidden="true">↻</span></button><button id="leave" class="secondary">Отключиться</button></section>
+<section id="active" hidden><p class="eyebrow">03 / СЕССИЯ</p><h2 id="devname"></h2><p>Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.</p><dl><div><dt>Канал</dt><dd>HTTPS / Loopback</dd></div><div><dt>Работа Connect</dt><dd id="uptime"></dd></div><div><dt>Проверено</dt><dd id="checked"></dd></div></dl><button id="refresh" class="primary">Проверить связь <span aria-hidden="true">↻</span></button><button id="leave" class="secondary">Отключиться</button></section>
 <p id="info" role="status" aria-live="polite"></p></section></main>
 <footer><span class="dot"></span> Без облака и доступа к личным данным</footer></body></html>

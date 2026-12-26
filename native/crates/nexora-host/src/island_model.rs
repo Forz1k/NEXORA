@@ -123,3 +123,113 @@ mod tests {
         assert_eq!(power_label(255, 255, 255), "Источник не определён");
     }
 }
+
+#[cfg(any(test, all(windows, feature = "gsmtc-media")))]
+pub(crate) mod media {
+    /// A snapshot generation identifies the exact locally displayed session, not a process ID.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Action {
+        Previous,
+        Play,
+        Pause,
+        Next,
+    }
+    impl Action {
+        pub(crate) fn bit(self) -> u8 {
+            match self {
+                Self::Previous => 1,
+                Self::Play => 2,
+                Self::Pause => 4,
+                Self::Next => 8,
+            }
+        }
+        pub(crate) fn label(self) -> &'static str {
+            match self {
+                Self::Previous => "Назад",
+                Self::Play => "Пуск",
+                Self::Pause => "Пауза",
+                Self::Next => "Далее",
+            }
+        }
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) struct Request {
+        pub generation: u64,
+        pub action: Action,
+    }
+    #[derive(Debug, Clone, Default, PartialEq, Eq)]
+    pub(crate) struct Snapshot {
+        pub generation: u64,
+        pub title: String,
+        pub artist: String,
+        pub source: String,
+        pub state: &'static str,
+        pub actions: u8,
+        pub result: &'static str,
+    }
+    impl Snapshot {
+        pub(crate) fn accepts(&self, req: Request) -> bool {
+            self.generation != 0
+                && self.generation == req.generation
+                && self.actions & req.action.bit() != 0
+        }
+        pub(crate) fn actions(&self) -> impl Iterator<Item = Action> + '_ {
+            [Action::Previous, Action::Play, Action::Pause, Action::Next]
+                .into_iter()
+                .filter(|a| self.actions & a.bit() != 0)
+        }
+    }
+    /// Metadata is untrusted display text, never an argument, a path, or a command.
+    /// Bound work at the UTF-16 input and remove control & bidi override characters.
+    pub(crate) fn display_text(s: &[u16]) -> String {
+        char::decode_utf16(s.iter().copied().take(256))
+            .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .filter(|&c| !c.is_control() && !matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+            .take(120)
+            .collect::<String>().trim().to_owned()
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn exact_current_generation_and_capability_only() {
+            let s = Snapshot {
+                generation: 3,
+                actions: Action::Pause.bit(),
+                ..Snapshot::default()
+            };
+            assert!(s.accepts(Request {
+                generation: 3,
+                action: Action::Pause
+            }));
+            assert!(!s.accepts(Request {
+                generation: 2,
+                action: Action::Pause
+            }));
+            assert!(!s.accepts(Request {
+                generation: 3,
+                action: Action::Play
+            }));
+            assert!(!Snapshot::default().accepts(Request {
+                generation: 0,
+                action: Action::Pause
+            }));
+            assert_eq!(
+                s.actions().map(|a| a.label()).collect::<Vec<_>>(),
+                ["Пауза"]
+            );
+        }
+        #[test]
+        fn display_text_is_bounded_and_inert() {
+            let hostile: Vec<_> = "\0song\u{202e}\n".repeat(5000).encode_utf16().collect();
+            let result = display_text(&hostile);
+            assert!(
+                result.chars().count() <= 120
+                    && !result.contains('\u{202e}')
+                    && !result.contains('\0')
+                    && !result.contains('\n')
+            );
+            assert_eq!(display_text(&[0xd800]), "�");
+        }
+    }
+}
