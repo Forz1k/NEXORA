@@ -9,9 +9,11 @@ using System.Text;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Nexora.Connect;
+using Nexora.Core;
 
 var transferLab = args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
-var fixtureStdin = transferLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
+var monitorLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-monitor-lab"];
+var fixtureStdin = transferLab || monitorLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
 var privateLan = args.Length == 5 && args[0]=="--tls-private-lan";
 var storeFixture = args.Length == 5 && args[4]=="--synthetic-store-fixture";
 var storeMode = args.Length is 4 or 5 && args[0]=="--tls-current-user-cert" && (args.Length==4||storeFixture);
@@ -27,6 +29,10 @@ if(!pfxMode&&!storeMode&&!privateLan){
 if(pfxMode && OperatingSystem.IsWindows() && (!fixtureStdin||!hosted)){
     Console.WriteLine("CERTIFICATE_REJECTED; ordinary Windows PFX blocked; no listener started.");
     return 3;
+}
+var anchoredMonitor=monitorLab?HostedCoarseMonitor.CreateHosted():null;
+if(monitorLab&&anchoredMonitor==null){
+    Console.WriteLine("MONITOR_LAB_REJECTED; no listener started.");return 3;
 }
 PrivateLanLease? lan=null;
 var bindAddress=IPAddress.Loopback;
@@ -81,7 +87,8 @@ try {
     Console.WriteLine("TLS_CONTEXT_REJECTED; no listener started.");
     return 3;
 }
-var state=new Pairing(TimeProvider.System,transferLab);
+var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null);
+var monitor=anchoredMonitor!=null?new MonitorCoordinator(anchoredMonitor,state):null;
 var start=TimeProvider.System.GetTimestamp();
 var builder=WebApplication.CreateEmptyBuilder(new WebApplicationOptions{Args=[],ApplicationName=Assembly.GetExecutingAssembly().GetName().Name});
 builder.WebHost.UseKestrel(options=>{
@@ -140,7 +147,7 @@ app.Run(async c=>{
     var path=c.Request.Path.Value??"";
     if(c.Request.Method=="GET"&&resources.TryGetValue(path,out var item)){c.Response.ContentType=item.Mime+"; charset=utf-8";await c.Response.Body.WriteAsync(item.Bytes,c.RequestAborted);return;}
     bool isTransfer=transferLab && path is ("/v1/transfer/request" or "/v1/transfer/status" or "/v1/transfer/chunk" or "/v1/transfer/cancel");
-    if(c.Request.Method!="POST" || (path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect") && !isTransfer)){c.Response.StatusCode=404;return;}
+    if(c.Request.Method!="POST" || (path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect") && !isTransfer && !(monitor!=null&&path=="/v1/monitor"))){c.Response.StatusCode=404;return;}
     bool isChunk=path=="/v1/transfer/chunk";
     if(c.Request.Headers.Origin.Count!=1 || c.Request.Headers.Origin[0]!="https://"+host || c.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") ||
         c.Request.ContentType!=(isChunk?"application/octet-stream":"application/json")){c.Response.StatusCode=403;return;}
@@ -209,6 +216,12 @@ app.Run(async c=>{
     }
     if(data.Count!=0 || c.Request.Headers["X-Nexora-Proof"].Count!=1){c.Response.StatusCode=400;return;}
     var secret=c.Request.Headers["X-Nexora-Proof"].ToString();
+    if(path=="/v1/monitor" && monitor!=null){
+        var bytes=await monitor.Read(secret,c.RequestAborted);
+        if(bytes==null){c.Response.StatusCode=403;return;}
+        c.Response.ContentType="application/json; charset=utf-8";
+        await c.Response.Body.WriteAsync(bytes,c.RequestAborted);return;
+    }
     if(path=="/v1/claim"){
         var result=state.Claim(secret);if(result.Status=="invalid"){c.Response.StatusCode=403;return;}
         await c.Response.WriteAsJsonAsync(new{status=result.Status,session=result.Session},c.RequestAborted);return;
@@ -216,7 +229,10 @@ app.Run(async c=>{
     if(path=="/v1/cancel"){c.Response.StatusCode=state.Cancel(secret)?204:403;return;}
     if(path=="/v1/disconnect"){c.Response.StatusCode=state.Disconnect(secret)?204:403;return;}
     if(state.Status(secret) is not {} device){c.Response.StatusCode=403;return;}
-    await c.Response.WriteAsJsonAsync(new{version=1,device,transport=privateLan?"tls-private-lan":"tls-loopback",capabilities=transferLab?new[]{"connect.status","connect.disconnect",SyntheticTransferLab.Capability}:new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
+    var capabilities=new List<string>{"connect.status","connect.disconnect"};
+    if(transferLab)capabilities.Add(SyntheticTransferLab.Capability);
+    if(monitor!=null&&state.MonitorActive(secret,monitor.Current))capabilities.Add(Pairing.MonitorCapability);
+    await c.Response.WriteAsJsonAsync(new{version=1,device,transport=privateLan?"tls-private-lan":"tls-loopback",capabilities,uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
 if(lan!=null&&(!lan.IsCurrent()||!identity.IsCurrent()))return 4;
 await app.StartAsync();
@@ -229,6 +245,7 @@ Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.S
 Console.WriteLine("CONNECT "+address);
 if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL/QR). Use only a separately trusted TLS client.");
 Console.WriteLine("Owner console: qr | invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
+if(monitor!=null)Console.WriteLine("Synthetic hosted monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID");
 if(transferLab)Console.WriteLine("Synthetic transfer lab. No disk destination. transfer-list | transfer-approve ID | transfer-reject ID");
 async Task<string?> NextOwnerLine(){
     if(lan==null)return await Console.In.ReadLineAsync();
@@ -255,6 +272,12 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
     else if(line=="list"){foreach(var entry in state.List())Console.WriteLine(entry);Console.WriteLine("LIST_END");}
     else if(line.StartsWith("approve ",StringComparison.Ordinal)){Console.WriteLine(state.Approve(line[8..])?"APPROVED":"DENIED");}
     else if(line.StartsWith("revoke ",StringComparison.Ordinal)){Console.WriteLine(state.Revoke(line[7..])?"REVOKED":"NOT_FOUND");}
+    else if(monitor!=null && line.StartsWith("allow-monitor ",StringComparison.Ordinal)){
+        using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Console.WriteLine(await monitor.Grant(line[14..],limit.Token)?"MONITOR_ALLOWED":"MONITOR_DENIED");
+    }
+    else if(monitor!=null && line.StartsWith("revoke-monitor ",StringComparison.Ordinal))
+        Console.WriteLine(state.RevokeMonitor(line[15..])?"MONITOR_REVOKED":"MONITOR_NOT_FOUND");
     else if(transferLab && line=="transfer-list"){foreach(var item in state.TransferList())Console.WriteLine(item);Console.WriteLine("TRANSFER_LIST_END");}
     else if(transferLab && line.StartsWith("transfer-approve ",StringComparison.Ordinal)){Console.WriteLine(state.ApproveTransfer(line[17..])?"TRANSFER_APPROVED":"TRANSFER_DENIED");}
     else if(transferLab && line.StartsWith("transfer-reject ",StringComparison.Ordinal)){Console.WriteLine(state.RejectTransfer(line[16..])?"TRANSFER_REJECTED":"TRANSFER_NOT_FOUND");}

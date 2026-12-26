@@ -62,8 +62,9 @@ def run(a,f):
             # Exact public test CA only. Private root/leaf keys never enter this profile.
             subprocess.run(["certutil","-A","-d","sql:"+str(nss),"-n","NEXORA synthetic root","-t","C,,","-i",str(f["ca"])],check=True,capture_output=True,timeout=10)
             ctx=pw.chromium.launch_persistent_context(str(home/"profile-trusted"),**options)
-            page=ctx.pages[0];errors=[];external=[];page.on("pageerror",lambda e: errors.append(str(e)))
+            page=ctx.pages[0];errors=[];external=[];monitor_requests=[];page.on("pageerror",lambda e: errors.append(str(e)))
             page.on("request",lambda r: external.append(r.url) if not r.url.startswith(addr+"/") else None)
+            page.on("request",lambda r: monitor_requests.append(True) if r.url==addr+"/v1/monitor" else None)
             resp=page.goto(addr,wait_until="networkidle");record("browser trusted public test CA with verification enabled",resp.ok and page.evaluate("window.isSecureContext") and page.url.startswith("https://"));record("CSP/no-store same origin UI",resp.ok and "frame-ancestors 'none'" in resp.header_value("content-security-policy") and resp.header_value("cache-control")=="no-store")
             record("portrait fits width",page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             page.screenshot(path=str(a.evidence/"portrait-join.png"));record("synthetic 402x874@3 image",True)
@@ -78,6 +79,7 @@ def run(a,f):
             record("owner approval activates actual device",page.locator("#devname").inner_text()=="Тестовый пульт")
             record("status reads live process uptime",re.fullmatch(r"\d+ с",page.locator("#uptime").inner_text()) is not None)
             record("transfer UI only explicit lab",page.locator("#transferlab").is_visible()==a.transfer)
+            record("unanchored monitor remains hidden and empty",page.locator("#monitorlab").is_hidden() and page.locator("#monitorcpu").inner_text()=="—" and page.locator("#monitorram").inner_text()=="—")
             if a.transfer:
                 page.locator("#transferstart").click();page.locator("#transferid").wait_for()
                 tid=read("TRANSFER_REQUEST ").split()[1]
@@ -117,7 +119,7 @@ def run(a,f):
             page.get_by_role("button",name="Отменить запрос").click();page.get_by_text("Заявка отменена.",exact=True).wait_for();write("approve "+rid);read("DENIED");record("withdrawn request cannot be approved",True)
             write("invite");code=read("INVITE ").split()[1];page.locator("#code").fill(code);page.locator("form button").click();page.locator("#wait").wait_for();rid=read("REQUEST ").split()[1];write("approve "+rid);read("APPROVED");page.locator("#active").wait_for()
             page.locator("#leave").click();page.get_by_text("Сессия завершена.",exact=True).wait_for();write("list");record("self-disconnect removes grant",output.get(timeout=5)=="LIST_END")
-            record("no unexpected remote requests",not external);record("no uncaught UI errors",not errors)
+            record("no unexpected remote requests",not external);record("no unanchored monitor polling or route requests",not monitor_requests);record("no uncaught UI errors",not errors)
             ctx.close()
         write("quit");record("worker exits cleanly",proc.wait(timeout=5)==0)
         (a.evidence/"e2e.json").write_text(json.dumps({"checks":results,"count":len(results),"engine":"Chromium; HTTPS isolated Linux NSS test CA; certificate verification enabled","portrait":{"css":[402,874],"dpr":3},"landscape":{"css":[874,402],"dpr":3},"physical":"NOT_RUN","lan":"BLOCKED","syntheticTransferLab":a.transfer},indent=2),encoding="utf-8")

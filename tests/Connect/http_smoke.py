@@ -28,6 +28,8 @@ def windows_cert_absent(f):
 def main(f):
  before=windows_key_files()
  if os.name=="nt":check("exact fixture CA and leaf absent in both user/machine stores before start",windows_cert_absent(f))
+ marker=subprocess.run(args(a.dotnet,a.dll,f)+["--synthetic-monitor-lab"],input=f["password"]+"\n",text=True,capture_output=True,timeout=8,env=dict(os.environ,NEXORA_CONNECT_MONITOR_HOSTED="1"))
+ check("unanchored monitor marker rejected before binding",marker.returncode==3 and "MONITOR_LAB_REJECTED" in marker.stdout and "CONNECT " not in marker.stdout)
  check("default no listener",subprocess.run([a.dotnet,a.dll],capture_output=True,timeout=8).returncode==0)
  check("legacy HTTP refused",subprocess.run([a.dotnet,a.dll,"--loopback"],capture_output=True,timeout=8).returncode==2)
  check("LAN option refused",subprocess.run([a.dotnet,a.dll,"--lan"],capture_output=True,timeout=8).returncode==2)
@@ -125,6 +127,8 @@ def main(f):
   check("ticket not session",post("status",{},ticket)[0]==403)
   rc,d=post("status",{},session);check("own session actual status over TLS",rc==200 and d["transport"]=="tls-loopback" and d["capabilities"]==["connect.status","connect.disconnect"])
   check("normal mode has no transfer route",post("transfer/request",{},session)[0]==404)
+  check("normal mode has no monitor route",post("monitor",{},session)[0]==404)
+  command("allow-monitor "+id);check("normal mode has no monitor grant",line("UNKNOWN_COMMAND")=="UNKNOWN_COMMAND")
   check("missing origin denied",post("status",{},session,origin=False)[0]==403)
   command("list");check("owner device list",line("DEVICE ").split()[1]==id);line("LIST_END")
   command("revoke "+id);line("REVOKED");check("revocation immediate",post("status",{},session)[0]==403)

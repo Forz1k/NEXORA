@@ -5,13 +5,57 @@ using System.Globalization;
 namespace Nexora.Connect;
 
 // All mutable state belongs to this single worker; no registry, disks, cookies or external identity.
-internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false)
+internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false,bool monitorEnabled=false)
 {
     internal const int Limit = 4;
     private readonly object gate = new();
     private sealed record Invite(byte[] Digest, long Since) { public int Misses; }
     private sealed record Pending(string Id, string Label, byte[] Proof, long Since) { public bool Allowed; }
-    private sealed record Device(string Id, string Label, byte[] Session, byte[] RequestProof, long Since);
+    private sealed record Device(string Id, string Label, byte[] Session, byte[] RequestProof, long Since)
+    { internal MonitorGrant? Monitor; }
+    internal sealed record MonitorGrant(object Scope,long Since);
+    internal sealed record MonitorPermit(object Device,MonitorGrant Grant);
+    // Internal opaque references only; no credential or generation leaves the worker.
+    internal const string MonitorCapability="connect.synthetic-coarse-monitor";
+    internal bool MonitorActive(string token,Func<object,bool> current) =>
+        CaptureMonitor(token,current)!=null;
+    internal object? MonitorCandidate(string id)
+    {
+        lock(gate){Expire();return monitorEnabled?devices.Find(d=>d.Id==id):null;}
+    }
+    internal bool AllowMonitor(object candidate,object scope,Func<object,bool> current)
+    {
+        lock(gate){
+            Expire();
+            if(!monitorEnabled||!current(scope)||devices.Find(d=>ReferenceEquals(d,candidate)) is not {} target)return false;
+            foreach(var d in devices)if(d.Monitor is {} old && !ReferenceEquals(old.Scope,scope))d.Monitor=null;
+            target.Monitor=new(scope,clock.GetTimestamp());return true;
+        }
+    }
+    internal bool RevokeMonitor(string id)
+    {
+        lock(gate){Expire();if(!monitorEnabled||devices.Find(d=>d.Id==id) is not {Monitor:not null} d)return false;d.Monitor=null;return true;}
+    }
+    private MonitorGrant? ActiveGrant(Device? d,Func<object,bool> current)
+    {
+        if(!monitorEnabled||d?.Monitor is not {} grant)return null;
+        if(clock.GetElapsedTime(grant.Since)>=TimeSpan.FromSeconds(120)||!current(grant.Scope))
+        {d.Monitor=null;return null;}
+        return grant;
+    }
+    internal MonitorPermit? CaptureMonitor(string token,Func<object,bool> current)
+    {
+        lock(gate){Expire();var d=Authenticated(token);return ActiveGrant(d,current) is {} grant?new(d!,grant):null;}
+    }
+    // Serialize the strictly projected response inside the same grant lock. Any
+    // completed owner revocation/reapproval/disconnect/expiry wins before this.
+    internal T? CompleteMonitor<T>(string token,MonitorPermit permit,Func<object,bool> current,Func<T> serialize) where T:class
+    {
+        lock(gate){
+            Expire();var d=Authenticated(token);
+            return ReferenceEquals(d,permit.Device)&&ReferenceEquals(ActiveGrant(d,current),permit.Grant)?serialize():null;
+        }
+    }
     private Invite? invite;
     private Pending? pending;
     private readonly List<Device> devices = [];
