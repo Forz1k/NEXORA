@@ -1,7 +1,7 @@
 name: Ecosystem Connect HTTPS loopback
 on:
   push:
-    branches: [feature/nexora-connect-combined, integration/intelligent-desktop-v26]
+    branches: [feature/nexora-connect-private-lan, integration/intelligent-desktop-v27]
     paths: ['src/Nexora.Connect/**', 'tests/Connect/**', '.github/workflows/ecosystem-connect.yml']
 permissions:
   contents: read

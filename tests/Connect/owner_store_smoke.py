@@ -44,6 +44,8 @@ with tempfile.TemporaryDirectory(prefix="nexora-connect-owned-store-") as tmp:
   check("ordinary redirected console refused",denied(argv(marker=False)))
   mixed=subprocess.run(argv()+["--synthetic-transfer-lab"],stdin=subprocess.DEVNULL,capture_output=True,timeout=8)
   check("store path cannot opt into transfer lab",mixed.returncode==2 and b"CONNECT " not in mixed.stdout)
+  lan=subprocess.run([a.dotnet,a.dll,"--tls-private-lan","192.168.77.42",str(root),leaf,ca],stdin=subprocess.DEVNULL,capture_output=True,timeout=8)
+  check("existing owner leaf does not enable non-loopback in hosted/redirected harness",lan.returncode==3 and b"CONNECT " not in lan.stdout)
   check("unknown exact leaf pin refused",denied(argv(leafPin="0"*64)))
   check("wrong CA pin refused",denied(argv(caPin="0"*64)))
   with fixtures(a.dotnet) as other:

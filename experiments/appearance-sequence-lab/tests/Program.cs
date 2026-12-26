@@ -1,6 +1,5 @@
 using System.Text;
 using Nexora.Core;
-using Nexora.AppearanceSequenceLab;
 
 var initial = new Preferences { Theme="Light", Accent="#223344", ReduceMotion=true };
 var expected = new Preferences { Theme="Dark", Accent="#AABBCC", ReduceMotion=false };
@@ -124,6 +123,31 @@ var cases = new (string Name,Action Run)[] {
         var p=Offer(s,sequence); var results=new SessionOutcome[32]; Parallel.For(0,results.Length,i=>results[i]=s.Commit(p,true,default));
         Equal(1,results.Count(x=>x==SessionOutcome.Saved));Equal(31,results.Count(x=>x==SessionOutcome.NotAuthorized));
         Equal(expected,store.Load().Value);Equal(16,s.History.Length);
+    })),
+    ("Strict selected-file import and non-overwriting export",()=>WithFixture((store,s,_)=> {
+        string path=Path.Combine(store.DirectoryPath,"a"+AppearanceSequenceFiles.Extension);
+        try {
+            Equal(true,AppearanceSequenceFiles.ExportNew(path,sequence));var bytes=File.ReadAllBytes(path);
+            Equal(expected,AppearanceSequenceFiles.Import(path)!.Preview(initial).After);
+            Equal(false,AppearanceSequenceFiles.ExportNew(path,sequence));Equal(true,bytes.SequenceEqual(File.ReadAllBytes(path)));
+            Equal(false,AppearanceSequenceFiles.ExportNew(Path.Combine(store.DirectoryPath,"settings.json"),sequence));
+            Equal<AppearanceSequence?>(null,AppearanceSequenceFiles.Import("relative.nexora-sequence.json"));
+            File.WriteAllBytes(path,new byte[AppearanceSequence.MaximumBytes+1]); Equal<AppearanceSequence?>(null,AppearanceSequenceFiles.Import(path));
+        } finally {File.Delete(path);}
+    })),
+    ("Product session may initialize truly default appearance, with semantic undo",()=>WithFixture((store,s,clock)=> {
+        File.Delete(store.FilePath);
+        Equal(SettingsStatus.Default,store.Load().Status);
+        // The lab still denies missing profiles by default; only the trusted WPF path opts in.
+        Equal(SessionOutcome.Unavailable,s.Preview(sequence,out _));
+        var ui=new AppearanceSession(store,clock,permitInitialDefault:true);var p=Offer(ui,sequence);
+        Equal(new Preferences(),p.Before);Equal(SessionOutcome.Saved,ui.Commit(p,true,default));Equal(expected,store.Load().Value);
+        Equal(SessionOutcome.Restored,ui.Restore(true,default));Equal(new Preferences(),store.Load().Value);
+    })),
+    ("Default-to-loaded generation after preview is blocked even at same values",()=>WithFixture((store,s,clock)=> {
+        File.Delete(store.FilePath);var ui=new AppearanceSession(store,clock,permitInitialDefault:true);var p=Offer(ui,sequence);
+        store.Save(new Preferences());var changed=File.ReadAllBytes(store.FilePath);
+        Equal(SessionOutcome.Unavailable,ui.Commit(p,true,default));Equal(true,changed.SequenceEqual(File.ReadAllBytes(store.FilePath)));
     })),
     ("Status-only bounded history",()=>WithFixture((store,s,_)=> {
         var p=Offer(s,sequence); Equal(SessionOutcome.Saved,s.Commit(p,true,default)); Equal(SessionOutcome.Restored,s.Restore(true,default));

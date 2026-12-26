@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Runtime.Versioning;
+using System.Formats.Asn1;
+using System.Net.Sockets;
 
 namespace Nexora.Connect;
 
@@ -76,7 +78,7 @@ internal sealed class ServerIdentity : IDisposable
                 throw new CryptographicException("Require one public PEM CA");
             return X509Certificate2.CreateFromPem(pem);
     }
-    static void ValidateIdentity(X509Certificate2 leaf,X509Certificate2 root,string leafPin,string caPin)
+    static void ValidateIdentity(X509Certificate2 leaf,X509Certificate2 root,string leafPin,string caPin,IPAddress expectedAddress)
     {
             if (!PinMatches(leaf, leafPin) || !PinMatches(root, caPin) || !leaf.HasPrivateKey ||
                 root.HasPrivateKey || !ValidNow(leaf) || !ValidNow(root) ||
@@ -91,9 +93,8 @@ internal sealed class ServerIdentity : IDisposable
                 !eku.EnhancedKeyUsages.Cast<Oid>().Any(x => x.Value == "1.3.6.1.5.5.7.3.1"))
                 throw new CryptographicException("Certificate policy rejected");
 
-            var san = leaf.Extensions.OfType<X509SubjectAlternativeNameExtension>().SingleOrDefault();
-            if (san == null || !san.EnumerateIPAddresses().SequenceEqual(new[] { IPAddress.Loopback }) || san.EnumerateDnsNames().Any())
-                throw new CryptographicException("Exactly IPv4 loopback SAN required");
+            if(!HasExactlyOneIpSan(leaf,expectedAddress))
+                throw new CryptographicException("Exactly the selected IPv4 SAN required");
             if (!StrongSigningKey(leaf) || !StrongSigningKey(root))
                 throw new CryptographicException("Unsupported or weak signing key");
             using var chain = new X509Chain();
@@ -105,6 +106,21 @@ internal sealed class ServerIdentity : IDisposable
             if (!chain.Build(leaf) || chain.ChainElements.Count != 2 ||
                 !chain.ChainElements[1].Certificate.RawData.SequenceEqual(root.RawData))
                 throw new CryptographicException("Direct pinned CA chain required");
+    }
+    internal static bool HasExactlyOneIpSan(X509Certificate2 leaf,IPAddress expected)
+    {
+        if(expected.AddressFamily!=AddressFamily.InterNetwork)return false;
+        // Exact DER GeneralNames: a sequence containing only one tag [7] (iPAddress), 4 bytes.
+        // No DNS, alternate IP, URI/email or other SAN form is accepted.
+        try{
+            var sans=leaf.Extensions.Cast<X509Extension>().Where(x=>x.Oid?.Value=="2.5.29.17").Take(2).ToArray();
+            if(sans.Length!=1)return false;
+            var outer=new AsnReader(sans[0].RawData,AsnEncodingRules.DER);
+            var sequence=outer.ReadSequence();
+            var ip=sequence.ReadOctetString(new Asn1Tag(TagClass.ContextSpecific,7));
+            sequence.ThrowIfNotEmpty();outer.ThrowIfNotEmpty();
+            return ip.Length==4&&ip.SequenceEqual(expected.GetAddressBytes());
+        }catch(AsnContentException){return false;}
     }
     static bool HasNetworkHints(X509Certificate2 leaf,X509Certificate2 root)=>
         leaf.Extensions.Cast<X509Extension>().Concat(root.Extensions.Cast<X509Extension>())
@@ -143,13 +159,15 @@ internal sealed class ServerIdentity : IDisposable
     }
 
     [SupportedOSPlatform("windows")]
-    internal static ServerIdentity LoadCurrentUser(string caFile,string leafPin,string caPin,bool synthetic)
+    internal static ServerIdentity LoadCurrentUser(string caFile,string leafPin,string caPin,bool synthetic,IPAddress expectedAddress)
     {
         X509Certificate2? leaf=null,root=null;
         try{
+            // No synthetic test mode can authorize an alternative bind address.
+            if(synthetic&&!IPAddress.Loopback.Equals(expectedAddress))throw new CryptographicException("Synthetic LAN denied");
             leaf=FindPinnedCurrentUserLeaf(leafPin);
             root=LoadPublicRoot(caFile);
-            ValidateIdentity(leaf,root,leafPin,caPin);
+            ValidateIdentity(leaf,root,leafPin,caPin,expectedAddress);
             if(HasNetworkHints(leaf,root)||synthetic&&!IsSyntheticFixture(leaf,root))
                 throw new CryptographicException("Unsupported certificate policy");
             var key=ReadExistingKeyIdentity(leaf);
@@ -173,7 +191,7 @@ internal sealed class ServerIdentity : IDisposable
             if (certs.Count != 1) throw new CryptographicException("Require leaf-only certificate with key");
             var leaf = certs[0];
             root=LoadPublicRoot(caFile);
-            ValidateIdentity(leaf,root,leafPin,caPin);
+            ValidateIdentity(leaf,root,leafPin,caPin,IPAddress.Loopback);
             if (fixtureStdin && !IsSyntheticFixture(leaf,root))
                 throw new CryptographicException("Only a marked short-lived fixture is permitted via test pipe");
             if (OperatingSystem.IsWindows())

@@ -740,6 +740,12 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllBytes(source, MakePng(animated: true));
         Throws<InvalidDataException>(() => WallpaperLibrary.ReadPng(source));
     }),
+    ("Static WebP accepted headers and alpha canvas are bounded", StillWallpaperFormatChecks.ValidWebp),
+    ("Static WebP rejects malformed RIFF, VP8, canvas, lengths and dimensions", StillWallpaperFormatChecks.InvalidWebp),
+    ("Static WebP explicitly rejects animation, metadata and unsupported lossless versions", StillWallpaperFormatChecks.UnsupportedWebp),
+    ("Uncompressed 24-bit BMP accepts exact padded top-down and bottom-up rows", StillWallpaperFormatChecks.ValidBmp),
+    ("Static BMP rejects malformed headers and unsupported formats", StillWallpaperFormatChecks.InvalidBmp),
+    ("New static image snapshot rejects oversize, wrong type, links/streams and cancelled read", StillWallpaperFormatChecks.LocalAndLimits),
     ("Wallpaper rejects oversize files and entry paths outside the library", dir =>
     {
         string source = Path.Combine(dir, "big.png");
