@@ -1,11 +1,15 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
+#[cfg(feature = "gsmtc-media")]
+mod media;
 mod paint;
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
     GetMessageW, GetModuleHandleW, GetWindowLongPtrW, KillTimer, Msg, Point, PostMessageW,
     PostQuitMessage, Raw, RegisterClassW, SetTimer, SetWindowLongPtrW, TranslateMessage, wide,
 };
+#[cfg(feature = "gsmtc-media")]
+use crate::island_model::media::{Action, Request, Snapshot};
 use crate::island_model::{FOCUS, Focus, Transition, power_label};
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
@@ -234,6 +238,14 @@ struct Data {
     power: RefCell<String>,
     size: Cell<(i32, i32)>,
     standalone: bool,
+    #[cfg(feature = "gsmtc-media")]
+    media_enabled: Cell<bool>,
+    #[cfg(feature = "gsmtc-media")]
+    media_client: RefCell<Option<media::Client>>,
+    #[cfg(feature = "gsmtc-media")]
+    media_view: RefCell<Snapshot>,
+    #[cfg(feature = "gsmtc-media")]
+    media_presented: Cell<u64>,
 }
 struct Instance(Raw);
 impl Instance {
@@ -272,6 +284,66 @@ unsafe extern "system" {
     fn SetLayeredWindowAttributes(w: Raw, color: u32, alpha: u8, flags: u32) -> i32;
 }
 impl Data {
+    fn media_enabled(&self) -> bool {
+        #[cfg(feature = "gsmtc-media")]
+        {
+            self.media_enabled.get()
+        }
+        #[cfg(not(feature = "gsmtc-media"))]
+        {
+            false
+        }
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn toggle_media(&self) {
+        self.media_enabled.set(!self.media_enabled.get());
+        if self.media_enabled.get() && !self.suppressed.get() {
+            self.open_media();
+        } else {
+            self.close_media();
+        }
+        self.paint_layout(false);
+        self.redraw();
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn open_media(&self) {
+        if self.media_enabled.get() && self.media_client.borrow().is_none() {
+            let c = media::Client::open(self.window.get());
+            *self.media_view.borrow_mut() = c.as_ref().map_or_else(
+                || Snapshot {
+                    state: "Медиа недоступны. Выключи и включи снова",
+                    ..Snapshot::default()
+                },
+                media::Client::read,
+            );
+            self.media_client.replace(c);
+        }
+        self.media_presented.set(0);
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn close_media(&self) {
+        self.media_client.borrow_mut().take();
+        *self.media_view.borrow_mut() = Snapshot::default();
+        self.media_presented.set(0);
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn media_command(&self, generation: u64, action: Action) {
+        if self.suppressed.get() || self.passthrough.get() {
+            return;
+        }
+        if let Some(client) = self.media_client.borrow().as_ref() {
+            let accepted = client.command(Request { generation, action });
+            let mut view = self.media_view.borrow_mut();
+            view.result = if accepted {
+                "Ожидание ответа"
+            } else {
+                "Сессия изменена или недоступна"
+            };
+            view.actions = 0;
+        }
+        self.media_presented.set(0);
+        self.redraw();
+    }
     fn announce_timer(&self) {
         let s = match self.focus.get() {
             Focus::Idle => "NEXORA Island",
@@ -339,7 +411,7 @@ impl Data {
             .dip((178. + 154. * t).round() as _)
             .min((area.r - area.l).max(1));
         let height = self
-            .dip((40. + 98. * t).round() as _)
+            .dip((40. + (if self.media_enabled() { 214. } else { 98. }) * t).round() as _)
             .min((area.b - area.t).max(1));
         let pad = self.dip(12);
         let mid = (area.l + area.r - width) / 2;
@@ -409,6 +481,8 @@ impl Data {
         if hide {
             if changed {
                 self.hover.set(false);
+                #[cfg(feature = "gsmtc-media")]
+                self.close_media();
                 unsafe {
                     KillTimer(w, MOTION_TICK);
                     KillTimer(w, FOCUS_TICK);
@@ -418,6 +492,8 @@ impl Data {
             return;
         }
         if changed {
+            #[cfg(feature = "gsmtc-media")]
+            self.open_media();
             self.focus.set(self.focus.get().tick(Instant::now()));
             self.announce_timer();
             self.target();
@@ -509,6 +585,14 @@ impl Island {
             power: RefCell::new(sample_power()),
             size: Cell::new((0, 0)),
             standalone,
+            #[cfg(feature = "gsmtc-media")]
+            media_enabled: Cell::new(false),
+            #[cfg(feature = "gsmtc-media")]
+            media_client: RefCell::new(None),
+            #[cfg(feature = "gsmtc-media")]
+            media_view: RefCell::new(Snapshot::default()),
+            #[cfg(feature = "gsmtc-media")]
+            media_presented: Cell::new(0),
         });
         // HWND holds its own strong ref until WM_NCDESTROY. A failed DestroyWindow in
         // Island::drop must never turn GWLP_USERDATA into a dangling pointer.
@@ -547,6 +631,10 @@ impl Island {
     }
     pub(in crate::tray) fn toggle_timer(&self) {
         self.data.toggle_focus();
+    }
+    #[cfg(feature = "gsmtc-media")]
+    pub(in crate::tray) fn toggle_media(&self) {
+        self.data.toggle_media();
     }
     pub(in crate::tray) fn hide_for_game(&self, value: bool) {
         self.data.game.set(value);
@@ -654,6 +742,34 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x202 => {
                 let y = (b >> 16) as i16 as i32;
+                #[cfg(feature = "gsmtc-media")]
+                if d.media_enabled.get() && y >= d.dip(134) {
+                    let x = b as i16 as i32;
+                    if y >= d.dip(207) && y < d.dip(234) && d.media_presented.get() != 0 {
+                        let v = d.media_view.borrow();
+                        let action = if x >= d.dip(18) && x < d.dip(108) {
+                            Some(Action::Previous)
+                        } else if x >= d.dip(120) && x < d.dip(210) {
+                            v.actions()
+                                .find(|a| matches!(a, Action::Play | Action::Pause))
+                        } else if x >= d.dip(222) && x < d.dip(314) {
+                            Some(Action::Next)
+                        } else {
+                            None
+                        };
+                        let req = action.filter(|&action| {
+                            v.accepts(Request {
+                                generation: d.media_presented.get(),
+                                action,
+                            })
+                        });
+                        drop(v);
+                        if let Some(action) = req {
+                            d.media_command(d.media_presented.get(), action);
+                        }
+                    }
+                    return Some(0);
+                }
                 if d.curve.get().to == 1. && y >= d.dip(95) {
                     d.toggle_focus();
                 } else {
@@ -684,6 +800,15 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.redraw();
                 Some(0)
             }
+            #[cfg(feature = "gsmtc-media")]
+            media::UPDATED => {
+                if let Some(c) = d.media_client.borrow().as_ref().filter(|c| c.cookie == a) {
+                    *d.media_view.borrow_mut() = c.read();
+                    d.media_presented.set(0);
+                    d.redraw();
+                }
+                Some(0)
+            }
             CHECK_FOREGROUND => {
                 REFRESH_QUEUED.with(|q| q.set(false));
                 d.visibility();
@@ -712,6 +837,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                #[cfg(feature = "gsmtc-media")]
+                d.close_media();
                 let lh = d.location_hook.replace(null_mut());
                 if !lh.is_null() {
                     unsafe { UnhookWinEvent(lh) };
@@ -775,6 +902,15 @@ fn popup(w: Raw, d: &Data) {
         (3, "Сменить положение"),
         (4, "Уменьшить движение"),
         (5, "Закрыть Island"),
+        #[cfg(feature = "gsmtc-media")]
+        (
+            6,
+            if d.media_enabled.get() {
+                "Отключить медиа"
+            } else {
+                "Показывать медиа Windows"
+            },
+        ),
     ];
     let ready = entries.iter().all(|(id, text)| unsafe {
         AppendMenuW(
@@ -810,6 +946,8 @@ fn popup(w: Raw, d: &Data) {
         5 => {
             unsafe { PostMessageW(w, 0x10, 0, 0) };
         }
+        #[cfg(feature = "gsmtc-media")]
+        6 => d.toggle_media(),
         _ => {}
     }
 }
