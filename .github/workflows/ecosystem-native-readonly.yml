@@ -1,0 +1,100 @@
+name: Shared verified read-only Native Host QA
+on:
+  push:
+    branches: [feature/nexora-native-readonly, integration/intelligent-desktop-v32]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owned-readonly:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Foundation wire bounds and regressions
+        run: dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+      - name: Build exact Rust Host
+        run: cargo build --locked --release -p nexora-host
+        working-directory: native
+      - name: Real isolated hosted peer and fail-closed package cases
+        env:
+          NEXORA_READONLY_HOST_QA: '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $h=(Resolve-Path 'native/target/release/nexora-host.exe').Path
+          $sha=(Get-FileHash $h -Algorithm SHA256).Hash
+          $dir=Join-Path $env:RUNNER_TEMP ('nx-ro-'+[guid]::NewGuid().ToString('N'))
+          dotnet publish tests/Nexora.NativeRuntimeReadOnly.Qa/Nexora.NativeRuntimeReadOnly.Qa.csproj -c Release -r win-x64 --self-contained false -o $dir "-p:NexoraRuntimeHostFile=$h" "-p:NexoraRuntimeHostSha256=$sha" -warnaserror
+          if ($LASTEXITCODE) {throw 'Exact owned read-only fixture build failed.'}
+          $exe=Join-Path $dir 'Nexora.NativeRuntimeReadOnly.Qa.exe'
+          $copied=Join-Path $dir 'native-runtime/nexora-host.exe'
+          if ((Get-FileHash $copied -Algorithm SHA256).Hash -cne $sha) {throw 'Incorrect Host copy.'}
+          $out=& $exe --owned-host
+          if ($LASTEXITCODE) {throw 'Owned Host fixture failed.'}
+          $out|Write-Output
+          foreach($marker in @('PASS_ABSENT_INVALID_CANCELLED_NO_LAUNCH','PASS_SAME_SESSION_NON_HOST_NO_BYTES','PASS_REAL_READ_FRESH_GENERATION_CANCELLATION_HOST_LIVE','PASS_REPLACEMENT_OLD_GENERATION_REJECTED','READONLY_HOST_QA_PASS;actual_owned_host;loopback_named_pipe;no_metrics_logged;controlled_process_cleanup;physical_NOT_RUN')) {
+            if (@($out|Where-Object {$_ -ceq $marker}).Count -ne 1) {throw "Missing owned proof: $marker"}
+          }
+          # Only newly copied disposable fixture packages: never corrupt the
+          # pinned source, actual WPF candidate, installed app or user files.
+          foreach ($case in @('bad-digest','missing-host')) {
+            $negative=Join-Path $env:RUNNER_TEMP ('nx-ro-'+$case+'-'+[guid]::NewGuid().ToString('N'))
+            Copy-Item -LiteralPath $dir -Destination $negative -Recurse
+            $target=Join-Path $negative 'native-runtime/nexora-host.exe'
+            if ((Get-FileHash $target -Algorithm SHA256).Hash -cne $sha) {throw 'Negative fixture not exact prior to mutation.'}
+            if($case -eq 'bad-digest') {
+              $stream=[IO.File]::Open($target,[IO.FileMode]::Append,[IO.FileAccess]::Write,[IO.FileShare]::None)
+              try { $stream.WriteByte(42) } finally { $stream.Dispose() }
+              if ((Get-FileHash $target -Algorithm SHA256).Hash -ceq $sha) {throw 'Negative fixture not changed.'}
+            } else { Remove-Item -LiteralPath $target }
+            $proof=& (Join-Path $negative 'Nexora.NativeRuntimeReadOnly.Qa.exe') --reject-package
+            if($LASTEXITCODE -ne 0 -or @($proof|Where-Object {$_ -ceq 'PASS_PACKAGE_REFUSED_NO_READ'}).Count -ne 1) {throw "Unsafe package accepted: $case"}
+            Write-Output "PACKAGE_NEGATIVE=$case;PASS"
+          }
+          Write-Output ('READONLY_HOST_PROVENANCE='+(@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();hostSha256=$sha;fixtureSha256=(Get-FileHash $exe).Hash;run=$env:GITHUB_RUN_ID;physical='NOT_RUN';lan='NOT_RUN'}|ConvertTo-Json -Compress))
+      - name: Existing packaged WPF entry points and actual demand broker
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $h=(Resolve-Path 'native/target/release/nexora-host.exe').Path
+          $sha=(Get-FileHash $h -Algorithm SHA256).Hash
+          $dir=Join-Path $env:RUNNER_TEMP ('nx-wpf-ro-'+[guid]::NewGuid().ToString('N'))
+          dotnet publish src/Nexora.App/Nexora.App.csproj -c Release -r win-x64 --self-contained false -o $dir "-p:NexoraRuntimeHostFile=$h" "-p:NexoraRuntimeHostSha256=$sha" -warnaserror
+          if ($LASTEXITCODE) {throw 'Exact packaged WPF build failed.'}
+          $app=Join-Path $dir 'Nexora.exe'
+          foreach($scenario in @('--qa-native-v13-runtime','--qa-native-v16-active-runtime')) {
+            $stdout=Join-Path $env:RUNNER_TEMP ('nx-ro-'+[guid]::NewGuid().ToString('N')+'.out')
+            $stderr=$stdout+'.err'
+            $p=Start-Process -FilePath $app -ArgumentList $scenario -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+            # The existing private scenarios have their own bounded process
+            # cleanup and deadlines. Do not mask timeout as success.
+            if (-not $p.WaitForExit(90000)) {
+              if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') {throw 'Hosted cleanup scope unavailable.'}
+              # Emergency cancellation of only the exact disposable Studio process
+              # tree started above. Normal proof still requires its own Host exit.
+              if (-not $p.HasExited) { $p.Kill($true) }
+              if (-not $p.WaitForExit(5000)) {throw 'Exact owned Studio did not stop after timeout.'}
+              throw "Existing fixture timed out: $scenario; owned Studio cancelled; Host exit NOT_VERIFIED"
+            }
+            $raw=Get-Content -Raw -LiteralPath $stdout
+            $errors=Get-Content -Raw -LiteralPath $stderr
+            Write-Output ("WPF_SCENARIO_EXIT=$scenario;exit=$($p.ExitCode);stdoutPresent=" + (-not [string]::IsNullOrWhiteSpace($raw)))
+            if ($p.ExitCode -ne 0 -or -not [string]::IsNullOrWhiteSpace($errors) -or [string]::IsNullOrWhiteSpace($raw)) {
+              Write-Output $raw
+              Write-Output $errors
+              throw "Existing fixture failed or omitted receipt: $scenario"
+            }
+            if ($scenario -eq '--qa-native-v13-runtime') {
+              if ($raw.Trim() -cne 'NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown.') {throw 'Missing exact legacy stop receipt.'}
+              Write-Output $raw.Trim()
+            } else {
+              $r=$raw|ConvertFrom-Json
+              if($r.schema -cne 'nexora.active-runtime.v16' -or $r.status -cne 'PASS' -or $r.hostExitVerified -ne $true -or $r.physicalAcceptance -ne $false -or $r.missing -ne 0 -or @($r.phases).Count -ne 4 -or @($r.resources).Count -le 0) {throw 'Incomplete WPF demand receipt.'}
+              # Synthetic hosted resource trace, not an owner machine or FPS benchmark.
+              Write-Output ('READONLY_WPF_DEMAND='+($r|ConvertTo-Json -Depth 6 -Compress))
+            }
+          }
+          Write-Output ('READONLY_WPF_PROVENANCE='+(@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();hostSha256=$sha;studioSha256=(Get-FileHash $app).Hash;managedSha256=(Get-FileHash (Join-Path $dir 'Nexora.dll')).Hash;coreSha256=(Get-FileHash (Join-Path $dir 'Nexora.Core.dll')).Hash;run=$env:GITHUB_RUN_ID;physical='NOT_RUN'}|ConvertTo-Json -Compress))

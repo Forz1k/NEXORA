@@ -1,0 +1,117 @@
+using System.Buffers.Binary;
+using Nexora.Core;
+
+internal static class NativeRuntimeReadOnlyChecks
+{
+    internal static readonly (string Name, Action<string> Run)[] All =
+    [
+        ("Shared NX12 read-only adapter sends only typed economical snapshot operations", _ => Wire()),
+        ("Shared NX12 read-only adapter rejects malformed capability, frame and snapshot masks", _ => Negative()),
+        ("Shared NX12 adapter cancellation does not write or accept an unauthenticated package", _ => Cancellation())
+    ];
+
+    private sealed class WireFixture(byte[] replies, Action<int>? onWrite = null) : MemoryStream(replies, writable: false)
+    {
+        internal List<byte[]> Requests { get; } = [];
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            Requests.Add(buffer.ToArray());
+            onWrite?.Invoke(Requests.Count);
+            return ValueTask.CompletedTask;
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Requests.Add(buffer.AsSpan(offset,count).ToArray());
+            onWrite?.Invoke(Requests.Count);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static byte[] Frame(ushort operation, uint sequence, byte[] body)
+    {
+        byte[] frame = new byte[16 + body.Length];
+        "NX12"u8.CopyTo(frame);
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(6), operation);
+        BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(8), sequence);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(12), body.Length);
+        body.CopyTo(frame.AsSpan(16));
+        return frame;
+    }
+
+    private static byte[] Hello(uint flags = 63)
+    {
+        byte[] data = new byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, flags);
+        BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), 184);
+        return Frame(0x8001, 1, data);
+    }
+
+    private static byte[] Snapshot(ulong sequence = 1, ulong flags = 0x7f)
+    {
+        byte[] data = new byte[184];
+        BinaryPrimitives.WriteUInt64LittleEndian(data, sequence);
+        BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(8), flags);
+        // Timestamp, count, CPU times and system memory only; absent own-process
+        // counters must remain zero in this synthetic frame.
+        for (int i=0; i<7; i++) BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(16+i*8), (ulong)(i+1));
+        return Frame(0x8003, 3, data);
+    }
+
+    private static byte[] Reply() => [.. Hello(), .. Frame(0x8002,2,[]), .. Snapshot(), .. Frame(0x8004,4,[])];
+    private static void Check(bool success, string reason) { if(!success) throw new InvalidDataException(reason); }
+    private static ulong[] Read(NativeRuntimeReadOnlyProtocol protocol, CancellationToken token = default) =>
+        protocol.ReadSnapshot(token).GetAwaiter().GetResult();
+
+    private static void Wire()
+    {
+        using var wire = new WireFixture(Reply());
+        var adapter = new NativeRuntimeReadOnlyProtocol(wire);
+        var data = Read(adapter);
+        Check(adapter.LastRequestId==4 && adapter.HasNativeTray && adapter.IsPersistentTray && adapter.IsNativeIconReady &&
+            data.Length==22 && data[0]==0x7f && data[1]==1 && data[7]==7 && data[8]==0,"typed response changed");
+        byte[] subscription=new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(subscription,2);
+        byte[][] expected = [Frame(1,1,[]),Frame(2,2,subscription),Frame(3,3,[]),Frame(4,4,[])];
+        Check(wire.Requests.Count==4 && wire.Requests.Zip(expected).All(pair=>pair.First.SequenceEqual(pair.Second)) &&
+            wire.Position==wire.Length,"unexpected request or extra read");
+    }
+
+    private static void Negative()
+    {
+        static byte[] Change(byte[] bytes,int index,byte value) { bytes[index]=value; return bytes; }
+        byte[][] bad = [Change(Reply(),0,(byte)'X'), Change(Reply(),4,2), Change(Reply(),6,5),
+            Change(Reply(),8,2), Change(Reply(),12,9), [..Hello(1),..Frame(0x8002,2,[])],
+            [..Hello(),..Frame(0x8002,2,[]),..Snapshot(0)],
+            [..Hello(),..Frame(0x8002,2,[]),..Snapshot(flags: 1UL<<21)],
+            [..Hello(),..Frame(0x8002,2,[]),..Snapshot(flags: 0)], Reply()[..^1]];
+        foreach (var reply in bad)
+        {
+            using var wire = new WireFixture(reply);
+            try { _=Read(new(wire)); throw new InvalidOperationException("Malformed reply accepted."); }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { }
+            Check(wire.Requests.Count is >=1 and <=4 && wire.Requests.All(r=>BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(6)) is >=1 and <=4),
+                "invalid reply caused an out-of-scope operation");
+        }
+    }
+
+    private static void Cancellation()
+    {
+        using var wire = new WireFixture(Reply());
+        using var cancel = new CancellationTokenSource(); cancel.Cancel();
+        try { _=Read(new(wire),cancel.Token); throw new InvalidOperationException("Cancelled read accepted."); }
+        catch (OperationCanceledException) { }
+        Check(wire.Requests.Count==0,"cancelled read wrote a command");
+        using var during = new CancellationTokenSource();
+        using var partial = new WireFixture(Reply(), count => { if(count==2) during.Cancel(); });
+        try { _=Read(new(partial),during.Token); throw new InvalidOperationException("Mid-read cancellation accepted."); }
+        catch (OperationCanceledException) { }
+        Check(partial.Requests.Count==2 && partial.Requests.Select(r=>BinaryPrimitives.ReadUInt16LittleEndian(r.AsSpan(6))).SequenceEqual(new ushort[]{1,2}),
+            "cancelled fixture continued requesting data");
+        // Foundation assembly has no embedded Host anchor. Even on Windows
+        // this cannot open a named endpoint or launch a binary.
+        Check(NativeRuntimeReadOnlyClient.ReadExistingSystemAsync(typeof(NativeRuntimeReadOnlyChecks).Assembly,
+            Guid.NewGuid().ToString("N"),CancellationToken.None).GetAwaiter().GetResult() is null,"unanchored caller accepted");
+    }
+}
