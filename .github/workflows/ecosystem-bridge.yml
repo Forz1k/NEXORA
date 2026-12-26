@@ -1,0 +1,26 @@
+name: Ecosystem Aurora Bridge
+on:
+  push:
+    branches: [feature/aurora-bridge, integration/intelligent-desktop]
+    paths: ['src/Nexora.AuroraBridge/**', 'tests/AuroraBridge/**', '.github/workflows/ecosystem-bridge.yml']
+permissions:
+  contents: read
+jobs:
+  basic-sdk:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/AuroraBridge -c Release
+      - run: dotnet publish src/Nexora.AuroraBridge -r win-x64 -c Release --self-contained false -o "${{ runner.temp }}/bridge"
+      - name: Real entrypoint, no user credential or external network
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'bridge/Nexora.AuroraBridge.exe'
+          & $exe --capabilities
+          if ($LASTEXITCODE -ne 0) { throw 'Capabilities failed.' }
+          $p = Start-Process -FilePath $exe -ArgumentList '--connect' -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'bridge-out.txt') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'bridge-err.txt') -PassThru -Wait
+          if ($p.ExitCode -ne 2) { throw "Noninteractive connect was not blocked: $($p.ExitCode)" }
+          Get-FileHash $exe -Algorithm SHA256

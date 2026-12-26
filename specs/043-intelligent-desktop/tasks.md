@@ -1,0 +1,11 @@
+# Tasks
+- [x] Verify PR #42 base/head and current Browser PR #5 independently.
+- [x] Inspect contribution rules, architecture, existing Native Host and Windows foundation.
+- [x] Validate prior Aurora SDK contracts and freeze exact source provenance.
+- [x] Implement owned opt-in Island entry point; test state/lifecycle and actual window.
+- [x] Implement read-only Aurora Bridge; test accepted and refused protocol interactions.
+- [x] Implement explicit Connect local pairing; test authorization, expiration and revoke; browser mobile-size accessibility/layout.
+- [ ] Independently review and integrate non-overlapping patches, test all changed components.
+- [ ] Verify hosted Foundation and focused Windows CI; record all failures.
+- [ ] Prepare private QA artifact; no merge/release, physical checks remain scoped.
+- [ ] Later: real media controls, voice and official AI provider, typed actions, secure LAN/file transfer, wallpaper/widget expansion, complete QA.

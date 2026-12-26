@@ -1,0 +1,19 @@
+name: Ecosystem Connect loopback
+on:
+  push:
+    branches: [feature/nexora-connect, integration/intelligent-desktop]
+    paths: ['src/Nexora.Connect/**', 'tests/Connect/**', '.github/workflows/ecosystem-connect.yml']
+permissions:
+  contents: read
+jobs:
+  bounded-pairing:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Connect/ProtocolChecks -c Release
+      - run: dotnet build src/Nexora.Connect -c Release
+      - run: python tests/Connect/http_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
+      - run: dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained true -o "${{ runner.temp }}/connect"

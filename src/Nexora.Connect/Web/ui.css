@@ -1,0 +1,30 @@
+:root{color-scheme:dark;font:16px/1.48 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f3f5ff;background:#090b12;--line:#393447;--sub:#b9bed0;--accent:#ad9bff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;background:radial-gradient(ellipse at 85% 4%,#30223e 0,transparent 46%),#090b12}
+header,main,footer{max-width:880px;margin-inline:auto;padding-inline:max(22px,env(safe-area-inset-left)) max(22px,env(safe-area-inset-right))}
+header{padding-top:max(18px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand,.mode{display:flex;align-items:center}.brand{gap:7px;font-size:.88rem}.brand svg{width:24px;height:24px;fill:none;stroke:#c3a2ff;stroke-width:2.4}.brand strong{letter-spacing:.08em}.brand span{color:var(--sub)}
+.mode{gap:7px;border:1px solid var(--line);border-radius:30px;font-size:.73rem;padding:4px 10px;color:#dfd7f0}.mode i,.dot{display:inline-block;width:6px;height:6px;border-radius:100%;background:#c9b2f6}
+main{padding-top:40px;display:grid;grid-template-columns:1fr;gap:22px}.eyebrow{letter-spacing:.14em;font-size:.66rem;font-weight:650;color:var(--accent);margin:0 0 10px}
+h1,h2,p{margin:0}h1{font-size:clamp(2.4rem,7.7vw,4.0rem);font-weight:550;letter-spacing:-.06em;line-height:1.04}h1 span{color:var(--accent)}
+.lead,.controls section>p:not(.eyebrow){color:var(--sub);font-size:.875rem;line-height:1.5;margin:12px 0}.lead{max-width:37ch}
+figure{margin:15px 0 0;max-width:350px;color:#b29bd4}figure svg{width:100%;max-height:68px;display:block}.wire{stroke-dasharray:3 5}.phone{stroke:#d6b7ff}.desktop{stroke:#888095}
+figcaption{display:flex;justify-content:space-between;padding:0 14%;color:#ada3bd;font-size:.65rem}
+.controls{padding:21px;border:1px solid #494052;border-radius:22px;background:#141824;min-width:0}
+h2{font-size:1.45rem;font-weight:560;letter-spacing:-.035em;line-height:1.12}.controls code{font: .85rem ui-monospace,monospace;color:#e1cfff}
+label{display:block;color:#e6dff0;font-size:.8rem;margin:14px 0 5px}input,button{width:100%;font:inherit;min-height:46px;border-radius:11px}
+input{border:1px solid #514959;background:#141219;color:#fff;padding:7px 12px;font-size:1rem}input::placeholder{color:#a297b0}
+button{border:1px solid transparent;cursor:pointer;font-size:.9rem;font-weight:650;padding:9px 14px;text-align:left}button span{float:right}button:disabled{opacity:.55;cursor:default}
+.primary{margin-top:17px;color:#21142f;background:#b7a3ff}.secondary{margin-top:10px;color:#ebe1f8;background:#1d2233;border-color:var(--line)}
+:focus-visible{outline:2px solid #dbc1ff;outline-offset:3px}.pairid{font:600 1.8rem ui-monospace,monospace;letter-spacing:.08em;margin:19px 0;color:#d9bdff}
+dl{margin:13px 0}dl div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:8px 0}dt{font-size:.83rem;color:var(--sub)}dd{margin:0;font-size:.88rem}
+#info:not(:empty){border-top:1px solid var(--line);padding-top:12px;margin-top:12px;font-size:.85rem;color:#ddd1f2}footer{margin-top:20px;padding-bottom:max(18px,env(safe-area-inset-bottom));font-size:.71rem;color:#afa7bd}.dot{margin-right:5px;width:4px;height:4px}
+[hidden]{display:none!important}@media(min-width:660px){main{grid-template-columns:.94fr 1.06fr;gap:35px;padding-top:45px}.controls{align-self:start}}
+@media(max-height:500px) and (orientation:landscape){main{padding-top:17px;gap:24px}figure{display:none}header{padding-top:7px}.controls{padding:15px}.lead{max-width:28ch}footer{margin-top:10px}}
+
+@media(forced-colors:active){button,input,.controls,.mode{border:1px solid CanvasText}.mode i,.dot{background:CanvasText}}
+@media(min-width:660px) and (max-height:500px) and (orientation:landscape){
+ .controls #active>p:not(.eyebrow){font-size:.79rem;line-height:1.35;margin:7px 0}
+ #active dl{margin:8px 0}#active dl div{padding:5px 0}
+ #active button{display:inline-block;width:calc(50% - 4px);text-align:center;min-height:44px;font-size:.8rem;margin:5px 0 0;padding:7px 3px}
+ #active .primary{margin-right:8px}#active .primary span{display:none}
+}
