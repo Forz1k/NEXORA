@@ -4,7 +4,7 @@ use super::{
     Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect, high_contrast, wide,
 };
 #[cfg(feature = "gsmtc-media")]
-use crate::island_model::media::Action;
+use crate::island_model::media::{Action, Mode};
 use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::time::Instant;
@@ -238,7 +238,30 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         } else {
             format!("{} · {}", view.state, view.source)
         };
-        label(surface, &state, rr(18, 141, 314, 159), dp(10), 600, low);
+        let picker = view.generation != 0 && r.r >= dp(315) && r.b >= dp(234);
+        label(
+            surface,
+            &state,
+            rr(18, 141, if picker { 238 } else { 314 }, 159),
+            dp(10),
+            600,
+            low,
+        );
+        if picker {
+            fill(
+                surface,
+                rr(242, 140, 314, 159),
+                if hc { bg } else { rgb(0x28253c) },
+            );
+            label(
+                surface,
+                "Плееры",
+                rr(250, 140, 312, 159),
+                dp(10),
+                600,
+                if hc { ink } else { accent },
+            );
+        }
         label(
             surface,
             &view.title,
@@ -278,7 +301,15 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
             }
             label(
                 surface,
-                view.result,
+                if view.result.is_empty() {
+                    match view.mode {
+                        Mode::FollowWindows => "Авто · текущая Windows",
+                        Mode::Fixed => "Выбрана вручную",
+                        Mode::ChooseAgain => "Требуется выбор плеера",
+                    }
+                } else {
+                    view.result
+                },
                 rr(18, 235, 314, 252),
                 dp(10),
                 400,

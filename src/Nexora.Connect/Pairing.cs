@@ -5,7 +5,7 @@ using System.Globalization;
 namespace Nexora.Connect;
 
 // All mutable state belongs to this single worker; no registry, disks, cookies or external identity.
-internal sealed class Pairing(TimeProvider clock)
+internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false)
 {
     internal const int Limit = 4;
     private readonly object gate = new();
@@ -15,6 +15,12 @@ internal sealed class Pairing(TimeProvider clock)
     private Invite? invite;
     private Pending? pending;
     private readonly List<Device> devices = [];
+    private readonly SyntheticTransferLab? transfers = syntheticTransferEnabled?new(clock):null;
+    private int RemoveDevices(Predicate<Device> predicate) {
+        foreach(var d in devices.Where(x=>predicate(x)))transfers?.Remove(d.Id);
+        return devices.RemoveAll(predicate);
+    }
+    private Device? Authenticated(string token) => token.Length==64?devices.Find(x=>Matches(x.Session,token)):null;
     static string Secret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     static byte[] Hash(string text) => SHA256.HashData(Encoding.UTF8.GetBytes(text));
     static bool Matches(byte[] hash, string text) => CryptographicOperations.FixedTimeEquals(hash, Hash(text));
@@ -24,7 +30,8 @@ internal sealed class Pairing(TimeProvider clock)
         bool Old(long since, int seconds) => clock.GetElapsedTime(since, now) >= TimeSpan.FromSeconds(seconds);
         if (invite != null && Old(invite.Since, 90)) invite = null;
         if (pending != null && Old(pending.Since, 90)) pending = null;
-        devices.RemoveAll(s => Old(s.Since, 900));
+        RemoveDevices(s => Old(s.Since, 900));
+        transfers?.Expire();
     }
     internal string? InviteCode() {
         lock (gate) {
@@ -50,7 +57,7 @@ internal sealed class Pairing(TimeProvider clock)
             Expire(); if(proof.Length!=64)return false;
             if(pending!=null && Matches(pending.Proof,proof)){pending=null;return true;}
             // A cancellation can coincide with a successful claim whose reply has not reached the client.
-            return devices.RemoveAll(s=>Matches(s.RequestProof,proof))==1;
+            return RemoveDevices(s=>Matches(s.RequestProof,proof))==1;
         }
     }
     internal bool Approve(string id) {
@@ -66,14 +73,29 @@ internal sealed class Pairing(TimeProvider clock)
         }
     }
     internal string? Status(string token) {
-        lock(gate){Expire(); if(token.Length!=64)return null;return devices.Find(x=>Matches(x.Session,token))?.Label;}
+        lock(gate){Expire(); if(token.Length!=64)return null;return Authenticated(token)?.Label;}
     }
     internal bool Disconnect(string token) {
-        lock(gate){Expire();return token.Length==64 && devices.RemoveAll(x=>Matches(x.Session,token))==1;}
+        lock(gate){Expire();return token.Length==64 && RemoveDevices(x=>Matches(x.Session,token))==1;}
     }
     internal bool Revoke(string id) {
-        lock(gate){Expire(); if(pending?.Id==id){pending=null;return true;}return devices.RemoveAll(x=>x.Id==id)==1;}
+        lock(gate){Expire(); if(pending?.Id==id){pending=null;return true;}return RemoveDevices(x=>x.Id==id)==1;}
     }
+    internal SyntheticTransferLab.Receipt? RequestTransfer(string token,string name,string size,string sha,string mime) {
+        lock(gate){Expire();var d=Authenticated(token);return d!=null?transfers?.Request(d.Id,name,size,sha,mime):null;}
+    }
+    internal SyntheticTransferLab.Receipt? TransferStatus(string token,string id) {
+        lock(gate){Expire();var d=Authenticated(token);return d!=null?transfers?.Status(d.Id,id):null;}
+    }
+    internal bool ApproveTransfer(string id) {lock(gate){Expire();return transfers?.Approve(id)==true;}}
+    internal bool RejectTransfer(string id) {lock(gate){Expire();return transfers?.Reject(id)==true;}}
+    internal bool CancelTransfer(string token,string id) {
+        lock(gate){Expire();var d=Authenticated(token);return d!=null && transfers?.Cancel(d.Id,id)==true;}
+    }
+    internal SyntheticTransferLab.Receipt? TransferChunk(string token,string id,int offset,ReadOnlySpan<byte> bytes) {
+        lock(gate){Expire();var d=Authenticated(token);return d!=null?transfers?.AddChunk(d.Id,id,offset,bytes):null;}
+    }
+    internal string[] TransferList(){lock(gate){Expire();return transfers?.List()??[];}}
     internal string[] List() {
         lock(gate){Expire();return devices.Select(x=>$"DEVICE {x.Id} {x.Label}").Concat(pending is null?[]:[$"REQUEST {pending.Id} {pending.Label}"]).ToArray();}
     }
