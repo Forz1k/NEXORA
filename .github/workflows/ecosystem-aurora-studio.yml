@@ -1,7 +1,7 @@
 name: Aurora local proposal Studio QA (real WPF, owned loopback)
 on:
   push:
-    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29]
+    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29, feature/nexora-island-aurora-route, integration/intelligent-desktop-v30]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,11 +39,18 @@ jobs:
             $expected=@('masked_input_preview_validation_no_connection','actual_ticket_owner_fixture_grant_encrypted_offer_receipt',
               'revocation_no_offer','bad_grant_no_offer','lost_or_bad_receipt_not_success','explicit_cancels_clears_and_no_offer',
               'profile_cancels_clears_and_no_offer','route_cancels_clears_and_no_offer','hidden_cancels_clears_and_no_offer',
-              'gaming_cancels_clears_and_no_offer','safe_mode_disabled','readonly_disabled','synthetic_code_text_absent_from_owned_fixture_files')
+              'gaming_cancels_clears_and_no_offer','locked_cancels_clears_and_no_offer','suspended_cancels_clears_and_no_offer','notifications_cancels_clears_and_no_offer',
+              'safe_mode_disabled','readonly_disabled','owned_private_byte_pipe_reopens_same_studio_route_no_send',
+              'unknown_eof_stale_route_rejected_old_close_terminal','synthetic_code_text_absent_from_owned_fixture_files')
             if($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or $r.hosted -ne $true -or
               $r.syntheticOwnerPeer -ne $true -or $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or
               $r.codeAndTextLogged -ne $false -or $r.checkedScenarios -ne $expected.Count -or
               ($r.checks -join ',') -cne ($expected -join ',')) {throw 'Actual WPF proposal evidence incomplete.'}
+            $teardown=Get-Content -Raw (Join-Path $dir 'aurora-proposal-studio-teardown.json')
+            Write-Output "AURORA_STUDIO_TEARDOWN=$teardown"
+            $t=$teardown|ConvertFrom-Json
+            if($t.buildCommit -ne $env:GITHUB_SHA -or $t.physical -ne $false -or $t.ownedWindows -ne 3 -or
+              $t.closedEvents -ne 3 -or $t.liveOwnedHwnds -ne 0 -or $t.exitCode -ne 0) {throw 'Owned Studio fixture teardown did not complete.'}
             if(Test-Path (Join-Path (Split-Path $app) 'Nexora.AuroraBridge.exe')) {throw 'Studio bundled a console executable.'}
           } finally {
             if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }

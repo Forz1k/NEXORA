@@ -117,6 +117,17 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
         render(dc, w, d);
+        // Only a genuinely visible, fully painted action is clickable.
+        let mut area = Rect::default();
+        d.aurora_presented.set(
+            d.aurora_route.is_some()
+                && !d.suppressed.get()
+                && !d.passthrough.get()
+                && d.curve.get().to == 1.
+                && unsafe { GetClientRect(w, &mut area) } != 0
+                && area.r >= d.dip(317)
+                && area.b >= d.dip(164),
+        );
         #[cfg(feature = "gsmtc-media")]
         {
             let mut r = Rect::default();
@@ -125,7 +136,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
                 && !d.passthrough.get()
                 && unsafe { GetClientRect(w, &mut r) } != 0
                 && r.r >= d.dip(315)
-                && r.b >= d.dip(234)
+                && r.b >= d.dip(234 + d.aurora_extra())
             {
                 d.media_presented.set(d.media_view.borrow().generation);
             } else {
@@ -227,10 +238,27 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
             if hc { ink } else { accent },
         );
     }
+    if d.aurora_route.is_some() && r.r >= dp(317) && r.b >= dp(164) {
+        fill(
+            surface,
+            rr(15, 134, 317, 164),
+            if hc { bg } else { rgb(0x28253c) },
+        );
+        label(
+            surface,
+            d.aurora_result.get().label(),
+            rr(25, 134, 306, 164),
+            dp(13),
+            600,
+            if hc { ink } else { accent },
+        );
+    }
     #[cfg(feature = "gsmtc-media")]
-    if d.media_enabled.get() && r.b > dp(140) {
+    if d.media_enabled.get() && r.b > dp(140 + d.aurora_extra()) {
+        let shift = d.aurora_extra();
+        let media_rr = |l, t, right, bottom| rr(l, t + shift, right, bottom + shift);
         let view = d.media_view.borrow();
-        fill(surface, rr(16, 137, 316, 138), rule);
+        fill(surface, media_rr(16, 137, 316, 138), rule);
         let state = if view.state.is_empty() {
             "МЕДИА".to_owned()
         } else if view.source.is_empty() {
@@ -238,11 +266,11 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         } else {
             format!("{} · {}", view.state, view.source)
         };
-        let picker = view.generation != 0 && r.r >= dp(315) && r.b >= dp(234);
+        let picker = view.generation != 0 && r.r >= dp(315) && r.b >= dp(234 + shift);
         label(
             surface,
             &state,
-            rr(18, 141, if picker { 238 } else { 314 }, 159),
+            media_rr(18, 141, if picker { 238 } else { 314 }, 159),
             dp(10),
             600,
             low,
@@ -250,13 +278,13 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         if picker {
             fill(
                 surface,
-                rr(242, 140, 314, 159),
+                media_rr(242, 140, 314, 159),
                 if hc { bg } else { rgb(0x28253c) },
             );
             label(
                 surface,
                 "Плееры",
-                rr(250, 140, 312, 159),
+                media_rr(250, 140, 312, 159),
                 dp(10),
                 600,
                 if hc { ink } else { accent },
@@ -265,7 +293,7 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         label(
             surface,
             &view.title,
-            rr(18, 159, 314, 182),
+            media_rr(18, 159, 314, 182),
             dp(15),
             600,
             ink,
@@ -273,12 +301,12 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         label(
             surface,
             &view.artist,
-            rr(18, 182, 314, 203),
+            media_rr(18, 182, 314, 203),
             dp(12),
             400,
             low,
         );
-        if r.b >= dp(234) && r.r >= dp(315) {
+        if r.b >= dp(234 + shift) && r.r >= dp(315) {
             for action in view.actions() {
                 let x = match action {
                     Action::Previous => 18,
@@ -287,13 +315,13 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
                 };
                 fill(
                     surface,
-                    rr(x, 207, x + 90, 233),
+                    media_rr(x, 207, x + 90, 233),
                     if hc { bg } else { rgb(0x28253c) },
                 );
                 label(
                     surface,
                     action.label(),
-                    rr(x + 9, 206, x + 88, 234),
+                    media_rr(x + 9, 206, x + 88, 234),
                     dp(12),
                     600,
                     if hc { ink } else { accent },
@@ -310,7 +338,7 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
                 } else {
                     view.result
                 },
-                rr(18, 235, 314, 252),
+                media_rr(18, 235, 314, 252),
                 dp(10),
                 400,
                 low,
