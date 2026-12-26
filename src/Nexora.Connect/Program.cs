@@ -5,35 +5,58 @@ using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using System.Text.Json;
+using System.Text;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Nexora.Connect;
 
 var transferLab = args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
 var fixtureStdin = transferLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
+var privateLan = args.Length == 5 && args[0]=="--tls-private-lan";
 var storeFixture = args.Length == 5 && args[4]=="--synthetic-store-fixture";
 var storeMode = args.Length is 4 or 5 && args[0]=="--tls-current-user-cert" && (args.Length==4||storeFixture);
 var pfxMode = (args.Length==5||fixtureStdin)&&args[0]=="--tls-loopback";
 var hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
     Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
-if(!pfxMode&&!storeMode){
+if(!pfxMode&&!storeMode&&!privateLan){
     Console.WriteLine("NEXORA Connect: --tls-loopback LEAF.pfx CA.pem LEAF_SHA256 CA_SHA256 (HTTPS only, no LAN listener).");
     Console.WriteLine("Windows pre-provisioned: --tls-current-user-cert CA.pem LEAF_SHA256 CA_SHA256");
+    Console.WriteLine("Experimental private LAN (visible owner console, separately confirmed): --tls-private-lan IPV4 CA.pem LEAF_SHA256 CA_SHA256");
     return args.Length==0?0:2;
 }
 if(pfxMode && OperatingSystem.IsWindows() && (!fixtureStdin||!hosted)){
     Console.WriteLine("CERTIFICATE_REJECTED; ordinary Windows PFX blocked; no listener started.");
     return 3;
 }
-ServerIdentity identity;
+PrivateLanLease? lan=null;
+var bindAddress=IPAddress.Loopback;
+ServerIdentity? identity=null;
 try {
-    if(storeMode){
+    if(privateLan){
+        // No test harness/proxy/redirection/private network guessed from configuration.
+        if(!OperatingSystem.IsWindows()||hosted||transferLab||fixtureStdin||storeFixture||
+            Console.IsInputRedirected||Console.IsOutputRedirected||Console.IsErrorRedirected ||
+            PrivateLanPolicy.ParsePrivate(args[1]) is not {} exact){
+            Console.WriteLine("LAN_ELIGIBILITY_REJECTED; no listener started.");return 3;
+        }
+        lan=PrivateLanLease.Acquire(exact,WindowsLanObservation.Read);
+        if(lan==null){Console.WriteLine("LAN_ELIGIBILITY_REJECTED; selected active adapter not qualified.");return 3;}
+        bindAddress=lan.Address;
+        identity=ServerIdentity.LoadCurrentUser(args[2],args[3],args[4],false,bindAddress);
+        Console.WriteLine($"Experimental LAN: https://{bindAddress} (random port); observed subnet prefix /{lan.Prefix}; maximum 15 minutes from eligibility.");
+        Console.WriteLine("Only same-subnet peers, TLS, one-use invitation plus separate owner pairing approval, own status/disconnect. No transfer or computer control.");
+        Console.WriteLine("Private IP is not network trust. Confirm intended home adapter and separately verified client CA trust; no firewall or trust-store changes will be made.");
+        Console.WriteLine($"Type BIND {bindAddress} to explicitly start, otherwise exit.");
+        if(!PrivateLanPolicy.Confirm(exact,Console.ReadLine()) || !lan.IsCurrent() || !identity.IsCurrent()){
+            identity.Dispose();lan.Dispose();Console.WriteLine("LAN_CONSENT_OR_IDENTITY_REJECTED; no listener started.");return 3;
+        }
+    }else if(storeMode){
         if(transferLab||fixtureStdin)throw new InvalidOperationException();
         if(!OperatingSystem.IsWindows())throw new InvalidOperationException();
         if(storeFixture ? !hosted || !Console.IsInputRedirected || !Console.IsOutputRedirected || !Console.IsErrorRedirected :
             Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected)
             throw new InvalidOperationException();
-        identity=ServerIdentity.LoadCurrentUser(args[1],args[2],args[3],storeFixture);
+        identity=ServerIdentity.LoadCurrentUser(args[1],args[2],args[3],storeFixture,IPAddress.Loopback);
     }else{
         var password=ServerIdentity.ReadPassword(fixtureStdin);
         if(password is null) throw new InvalidOperationException();
@@ -41,10 +64,11 @@ try {
     }
 } catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException) {
     // No path, password, certificate subject, inner exception or other sensitive material in logs.
-    Console.WriteLine("CERTIFICATE_REJECTED; no listener started.");
+    identity?.Dispose();lan?.Dispose();Console.WriteLine("CERTIFICATE_REJECTED; no listener started.");
     return 3;
 }
 using var selectedIdentity=identity;
+using var selectedLan=lan;
 // On Windows, .NET 10's explicit intermediate-chain context can silently add certificates
 // to the Windows LocalMachine/CurrentUser Intermediate CA store. Never construct it there.
 // A directly signed leaf is enough: synthetic clients independently possess the exact public CA.
@@ -65,12 +89,15 @@ builder.WebHost.UseKestrel(options=>{
     options.Limits.MaxConcurrentConnections=24;options.Limits.MaxRequestBodySize=1024;
     options.Limits.MaxRequestHeadersTotalSize=4096; options.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(5);
     options.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(10);
-    options.Listen(IPAddress.Loopback,0, ep=>{
+    options.Listen(bindAddress,0, ep=>{
         ep.Protocols=Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1;
         ep.UseHttps(new TlsHandshakeCallbackOptions{
             HandshakeTimeout=TimeSpan.FromSeconds(5),
-            OnConnection=_=>{
-                if(!identity.IsCurrent())throw new AuthenticationException("Certificate expired");
+            OnConnection=hello=>{
+                if(lan!=null&&lan.AdmitHandshake((hello.Connection.LocalEndPoint as IPEndPoint)?.Address,
+                    (hello.Connection.RemoteEndPoint as IPEndPoint)?.Address)!=PrivateLanLease.Admission.Allowed)
+                    throw new AuthenticationException("Interface, peer or budget unavailable");
+                if(!identity.IsCurrent()){lan?.Revoke();throw new AuthenticationException("Identity unavailable");}
                 return ValueTask.FromResult(new SslServerAuthenticationOptions{
                     ServerCertificate=OperatingSystem.IsWindows()?identity.Leaf:null,
                     ServerCertificateContext=certificateContext,
@@ -88,7 +115,10 @@ await using var app=builder.Build();
 var resources=new Dictionary<string,(string Mime,byte[] Bytes)>(StringComparer.Ordinal);
 foreach(var (url,asset,type) in new[]{("/","index.html","text/html"),("/ui.css","ui.css","text/css"),("/ui.js","ui.js","text/javascript")}){
     using var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("Nexora.Connect.Web."+asset) ?? throw new InvalidOperationException("Missing UI asset");
-    using var bytes=new MemoryStream(); file.CopyTo(bytes);resources[url]=(type,bytes.ToArray());
+    using var bytes=new MemoryStream(); file.CopyTo(bytes);
+    var content=bytes.ToArray();
+    if(url=="/")content=Encoding.UTF8.GetBytes(ConnectPage.Render(Encoding.UTF8.GetString(content),privateLan));
+    resources[url]=(type,content);
 }
 var rateSync=new object();var hits=new Queue<long>();
 app.Run(async c=>{
@@ -96,8 +126,17 @@ app.Run(async c=>{
     c.Response.Headers["Referrer-Policy"]="no-referrer";c.Response.Headers["X-Frame-Options"]="DENY";
     c.Response.Headers["Permissions-Policy"]="microphone=(), camera=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=()";
     c.Response.Headers.ContentSecurityPolicy="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
-    var host="127.0.0.1:"+c.Connection.LocalPort;
-    if(c.Connection.RemoteIpAddress is not {} ip || !IPAddress.Loopback.Equals(ip) || !c.Request.IsHttps || !identity.IsCurrent() || c.Request.Host.Value!=host || c.Request.QueryString.HasValue){c.Response.StatusCode=403;return;}
+    var host=bindAddress+":"+c.Connection.LocalPort;
+    bool peerOk;
+    if(lan!=null){
+        if(!c.Request.IsHttps||c.Request.Host.Value!=host||c.Request.QueryString.HasValue){c.Response.StatusCode=403;return;}
+        var admission=lan.AdmitRequest(c.Connection.LocalIpAddress,c.Connection.RemoteIpAddress);
+        if(admission!=PrivateLanLease.Admission.Allowed){c.Response.StatusCode=admission==PrivateLanLease.Admission.Throttled?429:403;return;}
+        peerOk=true;
+    }else peerOk=IPAddress.Loopback.Equals(c.Connection.RemoteIpAddress)&&IPAddress.Loopback.Equals(c.Connection.LocalIpAddress);
+    bool identityOk=identity.IsCurrent();
+    if(!identityOk)lan?.Revoke();
+    if(!peerOk || !c.Request.IsHttps || !identityOk || c.Request.Host.Value!=host || c.Request.QueryString.HasValue){c.Response.StatusCode=403;return;}
     var path=c.Request.Path.Value??"";
     if(c.Request.Method=="GET"&&resources.TryGetValue(path,out var item)){c.Response.ContentType=item.Mime+"; charset=utf-8";await c.Response.Body.WriteAsync(item.Bytes,c.RequestAborted);return;}
     bool isTransfer=transferLab && path is ("/v1/transfer/request" or "/v1/transfer/status" or "/v1/transfer/chunk" or "/v1/transfer/cancel");
@@ -177,17 +216,30 @@ app.Run(async c=>{
     if(path=="/v1/cancel"){c.Response.StatusCode=state.Cancel(secret)?204:403;return;}
     if(path=="/v1/disconnect"){c.Response.StatusCode=state.Disconnect(secret)?204:403;return;}
     if(state.Status(secret) is not {} device){c.Response.StatusCode=403;return;}
-    await c.Response.WriteAsJsonAsync(new{version=1,device,transport="tls-loopback",capabilities=transferLab?new[]{"connect.status","connect.disconnect",SyntheticTransferLab.Capability}:new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
+    await c.Response.WriteAsJsonAsync(new{version=1,device,transport=privateLan?"tls-private-lan":"tls-loopback",capabilities=transferLab?new[]{"connect.status","connect.disconnect",SyntheticTransferLab.Capability}:new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
+if(lan!=null&&(!lan.IsCurrent()||!identity.IsCurrent()))return 4;
 await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-if(!address.StartsWith("https://127.0.0.1:",StringComparison.Ordinal)){await app.StopAsync();return 4;}
+if(!Uri.TryCreate(address,UriKind.Absolute,out var bound)||bound.Scheme!="https"||
+    bound.Host!=bindAddress.ToString()||bound.Port<=0||bound.AbsolutePath!="/"||bound.Query.Length!=0||
+    lan!=null&&!lan.IsCurrent()){await app.StopAsync();return 4;}
 Console.WriteLine("\nENROLLED LEAF_SHA256 "+identity.Leaf.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("CONNECT "+address);
+if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL). Use only a separately trusted TLS client.");
 Console.WriteLine("Owner console: invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
 if(transferLab)Console.WriteLine("Synthetic transfer lab. No disk destination. transfer-list | transfer-approve ID | transfer-reject ID");
-for(string? line;(line=await Console.In.ReadLineAsync())!=null && line!="quit";){
+async Task<string?> NextOwnerLine(){
+    if(lan==null)return await Console.In.ReadLineAsync();
+    if(!lan.IsCurrent()||!identity.IsCurrent()){lan.Revoke();return null;}
+    // Console read may block synchronously; stop waiting and close the listener at expiry or
+    // observed interface invalidation regardless of whether the operator types again.
+    try{return await Task.Run(()=>Console.ReadLine()).WaitAsync(lan.Remaining,lan.Invalidated);}
+    catch(Exception e) when(e is TimeoutException or OperationCanceledException){return null;}
+}
+for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
+    if(lan!=null&&(!lan.IsCurrent()||!identity.IsCurrent())){lan.Revoke();break;}
     if(line=="invite"){var code=state.InviteCode();Console.WriteLine(code==null?"LIMIT":"INVITE "+code+" (90s)");}
     else if(line=="list"){foreach(var entry in state.List())Console.WriteLine(entry);Console.WriteLine("LIST_END");}
     else if(line.StartsWith("approve ",StringComparison.Ordinal)){Console.WriteLine(state.Approve(line[8..])?"APPROVED":"DENIED");}

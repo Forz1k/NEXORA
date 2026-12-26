@@ -24,5 +24,6 @@ var parallel=new Pairing(clock);var req=parallel.Begin(parallel.InviteCode()!,"P
 var winners=Enumerable.Range(0,8).AsParallel().Select(_=>parallel.Claim(req.Ticket)).Count(r=>r.Status=="connected");
 Check(winners==1&&parallel.List().Length==1,"concurrent claim grants exactly one session");
 TransferChecks.Run(Check);
+LanChecks.Run(Check);
 Console.WriteLine($"TOTAL {count}");
 class Fake:TimeProvider{long time;public override long TimestampFrequency=>1;public override long GetTimestamp()=>time;public void Advance(int secs)=>time+=secs;}
