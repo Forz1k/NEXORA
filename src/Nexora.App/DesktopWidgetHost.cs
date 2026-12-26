@@ -31,7 +31,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private readonly DesktopWidgetGeometryCadence geometry = new();
     private readonly Func<long> monotonicMilliseconds;
     private readonly Func<DateTime> wallClock;
-    private readonly bool needsClock, needsCpu, needsMemory, needsUptime, needsGpu, needsDisk, needsNetwork, hasLiveMetrics;
+    private readonly bool needsClock, needsCpu, needsMemory, needsUptime, needsGpu, needsDisk, needsNetwork, needsPower, hasLiveMetrics;
+    private readonly Func<WidgetPowerReading?> readPower;
     private readonly DesktopWidgetCost cost = new();
     private readonly uint parentThread, parentProcess;
     private bool disposed;
@@ -68,7 +69,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         Func<IntPtr, HostVisibility> observeHost,
         Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null,
         Func<long>? clock = null, bool production = false, bool onlySyntheticSecondary = false, string? expectedQaTarget = null,
-        Func<DateTime>? localWallClock = null)
+        Func<DateTime>? localWallClock = null, Func<WidgetPowerReading?>? powerReader = null)
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
         this.expectedQaTarget = expectedQaTarget;
@@ -88,6 +89,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         needsGpu = placements.Any(x => x.Kind is "gpu" or "vram");
         needsDisk = placements.Any(x => x.Kind == "disk");
         needsNetwork = placements.Any(x => x.Kind == "network");
+        needsPower = placements.Any(x => x.Kind == "power");
+        readPower = powerReader ?? (() => ReadOnlySystemPower.Get().Value);
         hasLiveMetrics = needsGpu || needsCpu || needsMemory || needsNetwork;
         if (parent == IntPtr.Zero ||
             (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
@@ -263,7 +266,43 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             if (quiet.timer.Interval.TotalMilliseconds != DesktopWidgetTickPolicy.QuietMs)
                 throw new InvalidOperationException("Quiet scheduling did not recover after display revalidation.");
         }
-        if (handles.Any(IsWindow) || !IsWindow(owner))
+        // A separate power-only owned surface exercises the actual renderer with
+        // known inputs. No Explorer, battery manipulation, real desktop changes or timers added.
+        long powerTick = 10_000;
+        int powerReads = 0;
+        var powerState = HostVisibility.Visible;
+        WidgetPowerReading? sample = new(1,8,63);
+        var powerCache = new WidgetResourceSnapshot<WidgetPowerReading?>(() => { powerReads++; return sample; },
+            () => powerTick, WidgetPowerLabel.SampleIntervalMs);
+        IntPtr[] powerHandles;
+        using (var power = new DesktopWidgetHost(owner, [new("power",display,0,0), new("power",display,100,100,Slot:1)],
+            () => throw new InvalidOperationException("Owned power card retired unexpectedly."), _ => powerState,
+            clock: () => powerTick, powerReader: () => powerCache.Get().Value))
+        {
+            powerHandles = power.sources.Select(source => source.Handle).ToArray();
+            if (power.VerifiedChildren() != 2 || powerReads != 1 ||
+                power.timer.Interval.TotalMilliseconds != DesktopWidgetTickPolicy.QuietMs ||
+                power.labels.Any(x => x.Value.Text != "63 %" || x.Detail.Text != "заряжается"))
+                throw new InvalidOperationException("Power cards did not share one quiet read and label pair.");
+            powerTick += 29_999;
+            power.CheckAndRefresh(null, EventArgs.Empty);
+            if (powerReads != 1) throw new InvalidOperationException("Power source exceeded its read cadence.");
+            powerState = HostVisibility.Hidden;
+            sample = new(1,128,100);
+            powerTick++;
+            power.CheckAndRefresh(null, EventArgs.Empty);
+            if (powerReads != 1) throw new InvalidOperationException("Hidden power widgets kept observing.");
+            powerState = HostVisibility.Visible;
+            power.CheckAndRefresh(null, EventArgs.Empty);
+            if (powerReads != 2 || power.labels.Any(x => x.Value.Text != "От сети" || x.Detail.Text != "батарея не обнаружена"))
+                throw new InvalidOperationException("Resumed board invented a battery or retained stale values.");
+            sample = null;
+            powerTick += WidgetPowerLabel.SampleIntervalMs;
+            power.CheckAndRefresh(null, EventArgs.Empty);
+            if (powerReads != 3 || power.labels.Any(x => x.Value.Text != "—" || x.Detail.Text != WidgetPowerLabel.Unavailable))
+                throw new InvalidOperationException("Power collection failure did not display unavailable.");
+        }
+        if (powerHandles.Any(IsWindow) || handles.Any(IsWindow) || !IsWindow(owner))
             throw new InvalidOperationException("Widget cleanup changed the parent or left live children.");
     }
 
@@ -337,9 +376,9 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         {
             "gpu" => "ГРАФИЧЕСКИЙ ПРОЦЕССОР", "vram" => "ВИДЕОПАМЯТЬ",
             "network" => "СКОРОСТЬ СЕТИ", "summary" => "СИСТЕМА", "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
-            "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", _ => "КАЛЕНДАРЬ"
+            "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", "power" => "ПИТАНИЕ", _ => "КАЛЕНДАРЬ"
         }, FontSize = 11 * textScale, TextTrimming = TextTrimming.CharacterEllipsis };
-        var value = new TextBlock { FontSize = (kind is "disk" or "summary" or "network" or "vram" ? 17 : 28) * textScale,
+        var value = new TextBlock { FontSize = (kind is "disk" or "summary" or "network" or "vram" or "power" ? 17 : 28) * textScale,
             FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         var detail = new TextBlock { FontSize = 12 * textScale, TextTrimming = TextTrimming.CharacterEllipsis };
         title.Foreground = DesktopWidgetPalette.Accent;
@@ -481,6 +520,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         var gpu = lastGpu is { } recent && Environment.TickCount64 - recent.Tick is >= 0 and < 6000
             ? recent.Value : null;
         if (needsDisk) diskLabel = DesktopWidgetDisk.Shared.Get().Value;
+        var power = WidgetPowerLabel.DesktopFields(needsPower ? readPower() : null);
         (string, string) Format(string kind) => kind switch
         {
             "gpu" => (gpu?.Usage is double busy ? $"{busy:F0} %" : "—",
@@ -496,6 +536,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             "uptime" => Uptime(),
             "disk" => (diskLabel, "Свободно / всего"),
             "clock" => (clockLabel, dateLabel),
+            "power" => power,
             _ => (calendarLabel, dateLabel)
         };
         static (string, string) Uptime()

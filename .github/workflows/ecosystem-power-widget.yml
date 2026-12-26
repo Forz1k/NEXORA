@@ -1,0 +1,37 @@
+name: Ecosystem Desktop Power widget
+on:
+  push:
+    branches: [feature/native-widget-engine-power, integration/intelligent-desktop-v25]
+    paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'tests/Nexora.Foundation.Tests/**', 'setup/verify-windows.ps1', '.github/workflows/ecosystem-power-widget.yml']
+permissions:
+  contents: read
+jobs:
+  power-widget:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Nexora.Foundation.Tests -c Release
+      - run: dotnet build src/Nexora.App -c Release
+      - name: Real isolated hosted Studio and owned desktop child surfaces
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP ('nexora-power-'+[Guid]::NewGuid().ToString('N'))
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-local-features-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if (!$p.WaitForExit(150000)) {throw 'Owned QA timed out'}
+            if ($p.ExitCode -ne 0) { Get-Content (Join-Path $dir 'nexora.log') -ErrorAction SilentlyContinue; throw "Owned QA failed: $($p.ExitCode)" }
+            $log=Join-Path $dir 'nexora.log'
+            if (!(Select-String -Quiet -LiteralPath $log -Pattern ' local_features_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' v19_widget_worker_owned_surface_holds_and_config_verified$')) {throw 'No complete owned worker/Studio receipt'}
+            $frame=Join-Path $dir 'studio-power-widget.png'
+            if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {throw 'Missing power widget frame'}
+            Get-Content -LiteralPath $log | Where-Object {$_ -match 'widget|local_features_hosted_verified'}
+            Get-FileHash $frame -Algorithm SHA256
+          } finally {
+            if (!$p.HasExited) {$p.Kill(); $p.WaitForExit()}
+          }
+      # No public screenshots, executable or installer artifacts.

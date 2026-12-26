@@ -27,7 +27,7 @@ public static class DesktopWidgetLayout
     public static bool IsValid(DesktopWidgetPlacement[] items) =>
         items.Length <= MaxCards &&
         items.All(p => p is not null &&
-            p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network" or "gpu" or "vram") &&
+            p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network" or "gpu" or "vram" or "power") &&
             p.Scale is (80 or 100 or 125) && p.Slot is >= 0 and < MaxCards &&
             p.Panel is >= 0 and <= 2 && p.Font is >= 0 and <= 2 &&
             p.Display is { Length: > 0 and <= 128 } && !p.Display.Any(char.IsControl) &&

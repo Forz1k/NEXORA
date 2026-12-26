@@ -1872,6 +1872,54 @@ var tests = new (string Name, Action<string> Run)[]
         Check(WidgetPowerLabel.Format(1, 0, 101) == "От сети · заряд неизвестен", "invalid charge sample accepted");
         Check(WidgetPowerLabel.Format(0, 8, 12) == "12 % · без сети", "inconsistent sample claimed charging");
     }),
+    ("Desktop power fields share existing label semantics and distinguish failure, AC and zero charge", _ =>
+    {
+        Check(WidgetPowerLabel.DesktopFields(new(1,8,63)) == ("63 %", "заряжается"), "charging detail");
+        Check(WidgetPowerLabel.DesktopFields(new(0,4,0)) == ("0 %", "без сети"), "valid zero charge");
+        Check(WidgetPowerLabel.DesktopFields(new(1,128,100)) == ("От сети", "батарея не обнаружена"), "ordinary desktop no battery");
+        Check(WidgetPowerLabel.DesktopFields(new(255,128,100)) == ("—", "Батарея не обнаружена"), "battery absent, source unknown");
+        Check(WidgetPowerLabel.DesktopFields(new(1,255,100)) == ("От сети", "заряд неизвестен"), "unknown battery not 100");
+        Check(WidgetPowerLabel.DesktopFields(new(255,0,71)) == ("71 %", "Источник питания неизвестен"), "known charge but source unavailable");
+        Check(WidgetPowerLabel.DesktopFields(new(255,255,255)) == ("—", WidgetPowerLabel.Unavailable), "unknown flag data");
+        Check(WidgetPowerLabel.DesktopFields(null) == ("—", WidgetPowerLabel.Unavailable), "provider unavailable");
+        Check(WidgetPowerLabel.DesktopFields(new(0,8,12)) == ("12 %", "без сети"), "inconsistent charging indication");
+    }),
+    ("Power-only reads share a 30 second cache and preserve the existing quiet widget scheduler", _ =>
+    {
+        int calls = 0; long tick = 1000; WidgetPowerReading? next = new(1,8,63);
+        var cache = new WidgetResourceSnapshot<WidgetPowerReading?>(() => { calls++; return next; }, () => tick, WidgetPowerLabel.SampleIntervalMs);
+        var first = cache.Get();
+        Check(first.Value == next && cache.Get() == first && calls == 1, "duplicate power cards re-read");
+        tick += 29_999; next = null;
+        Check(cache.Get() == first && calls == 1, "cache exceeded sample cadence");
+        tick++;
+        Check(cache.Get().Value is null && calls == 2, "stale prior result survived provider failure");
+        Check(DesktopWidgetTickPolicy.Delay(true,false,null,null,5000) == DesktopWidgetTickPolicy.QuietMs &&
+            DesktopWidgetTickPolicy.Delay(false,false,null,null,0) == DesktopWidgetTickPolicy.QuietMs, "power card forces fast sampling");
+    }),
+    ("A built-in power widget with copies is declarative, bounded, and preserves a nonempty V19 rollback", root =>
+    {
+        string profile = Directory.CreateDirectory(Path.Combine(root,"desktop-power-layout")).FullName;
+        byte[] old = System.Text.Encoding.UTF8.GetBytes("""[{"Kind":"clock","Display":"QA","X":0,"Y":100,"Scale":80,"Locked":true}]""");
+        string live = Path.Combine(profile,DesktopWidgetRollback.LayoutName);
+        File.WriteAllBytes(live,old);
+        var legacy = JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(old,DesktopWidgetLayout.Json)!;
+        Check(DesktopWidgetLayout.IsValid(legacy) && JsonSerializer.SerializeToUtf8Bytes(legacy).SequenceEqual(old), "legacy roundtrip");
+        DesktopWidgetPlacement[] newKind = [.. legacy, new("power","QA",100,100)];
+        byte[] next = JsonSerializer.SerializeToUtf8Bytes(newKind);
+        Check(DesktopWidgetLayout.IsValid(newKind) && !DesktopWidgetRollback.IsV19Readable(next), "older power layout silently accepted");
+        DesktopWidgetRollback.PreserveBeforeWrite(profile,old,next);
+        Check(File.ReadAllBytes(live).SequenceEqual(old), "rollback helper mutated prior layout");
+        File.WriteAllBytes(live,next); // owned fixture replaces its own file after preserving prior bytes
+        var copy = DesktopWidgetRollback.ReadExportCopy(profile);
+        Check(copy?.Source == DesktopWidgetRollback.CopySource.FrozenRollback && copy.Bytes.SequenceEqual(old), "lost old nonempty board");
+        DesktopWidgetPlacement[] withCopy = [.. newKind, new("power","QA2",50,50,Slot:1,Panel:2,Font:1)];
+        Check(DesktopWidgetLayout.Import(DesktopWidgetLayout.Export(withCopy)).SequenceEqual(withCopy), "power copy/style roundtrip");
+        Check(!DesktopWidgetLayout.IsValid([.. newKind,new("power","QA2",50,50)]) &&
+            !DesktopWidgetLayout.IsValid([.. newKind,new("power","QA2",50,50,Slot:10)]), "duplicate or excessive slot accepted");
+        try { DesktopWidgetLayout.Import("""{"Schema":1,"Cards":[{"Kind":"power","Display":"QA","X":0,"Y":0,"Script":"denied"}]}"""u8); throw new InvalidOperationException("script accepted"); }
+        catch (JsonException) {}
+    }),
     ("Disk available space uses binary units and honest unknown readings", _ =>
     {
         const long gib = 1024L * 1024 * 1024;
