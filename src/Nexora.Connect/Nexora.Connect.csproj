@@ -11,6 +11,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode>true</RestoreLockedMode>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'win-x64'">packages.win-x64.lock.json</NuGetLockFilePath>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'win-x64' And '$(PublishSingleFile)' == 'true'">packages.win-x64.single.lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Web/*" />

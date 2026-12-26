@@ -128,7 +128,7 @@ use the exact text URL if contrast or scan quality is inadequate.
 
 The sole new app dependency is [Net.Codecrete.QrCodeGenerator 3.2.1](https://www.nuget.org/packages/Net.Codecrete.QrCodeGenerator/3.2.1),
 MIT, zero declared transitive dependencies; official NuGet package, exact
-version and content hash in framework-dependent and win-x64 publish lock files.
+version and content hash in framework-dependent, win-x64 and win-x64 single-file publish lock files.
 The full upstream license `QR_LICENSE.txt` is copied into build/publish output.
 See `QR_DEPENDENCY.md` for provenance. No runtime network access is needed for QR.
 
