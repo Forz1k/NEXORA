@@ -3,6 +3,17 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
+if(args.Length==2&&args[0]=="--provision-owned-store")
+{
+    if(!OperatingSystem.IsWindows())return 2;
+    return await OwnedStoreFixture.Run(args[1]);
+}
+if(args.Length==3&&args[0]=="--assert-provisioned")
+{
+    if(!OperatingSystem.IsWindows()||!OwnedStoreFixture.Presence(args[1],args[2],true))return 5;
+    Console.WriteLine("EXACT_OWNED_LEAF_ONLY");return 0;
+}
+
 // Read-only exact fingerprint check in disposable hosted Windows only. No cert contents,
 // subjects or unrelated identifiers leave the checker; no store opened for writes.
 if(args.Length==3 && args[0]=="--assert-absent")
