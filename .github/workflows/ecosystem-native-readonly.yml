@@ -71,10 +71,22 @@ jobs:
             $p=Start-Process -FilePath $app -ArgumentList $scenario -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
             # The existing private scenarios have their own bounded process
             # cleanup and deadlines. Do not mask timeout as success.
-            if (-not $p.WaitForExit(90000)) {throw "Existing fixture timed out: $scenario"}
+            if (-not $p.WaitForExit(90000)) {
+              if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') {throw 'Hosted cleanup scope unavailable.'}
+              # Emergency cancellation of only the exact disposable Studio process
+              # tree started above. Normal proof still requires its own Host exit.
+              if (-not $p.HasExited) { $p.Kill($true) }
+              if (-not $p.WaitForExit(5000)) {throw 'Exact owned Studio did not stop after timeout.'}
+              throw "Existing fixture timed out: $scenario; owned Studio cancelled; Host exit NOT_VERIFIED"
+            }
             $raw=Get-Content -Raw -LiteralPath $stdout
             $errors=Get-Content -Raw -LiteralPath $stderr
-            if ($p.ExitCode -ne 0 -or ([string]$errors).Trim()) {throw "Existing fixture failed: $scenario"}
+            Write-Output ("WPF_SCENARIO_EXIT=$scenario;exit=$($p.ExitCode);stdoutPresent=" + (-not [string]::IsNullOrWhiteSpace($raw)))
+            if ($p.ExitCode -ne 0 -or -not [string]::IsNullOrWhiteSpace($errors) -or [string]::IsNullOrWhiteSpace($raw)) {
+              Write-Output $raw
+              Write-Output $errors
+              throw "Existing fixture failed or omitted receipt: $scenario"
+            }
             if ($scenario -eq '--qa-native-v13-runtime') {
               if ($raw.Trim() -cne 'NEXORA named Runtime V13 proof: authenticated local reconnect to same Host and bounded shutdown.') {throw 'Missing exact legacy stop receipt.'}
               Write-Output $raw.Trim()
