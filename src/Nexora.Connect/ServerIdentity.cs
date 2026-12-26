@@ -42,19 +42,19 @@ internal sealed class ServerIdentity : IDisposable
         using var ec = certificate.GetECDsaPublicKey();
         return rsa is not null ? rsa.KeySize >= 2048 : ec is not null && ec.KeySize is 256 or 384 or 521;
     }
-    internal static ServerIdentity Load(string pfxFile, string caFile, string leafPin, string caPin, string password)
+    internal static ServerIdentity Load(string pfxFile, string caFile, string leafPin, string caPin, string password, bool fixtureStdin)
     {
         // Explicit pins are mandatory; unauthenticated arbitrary local/developer certificates are not accepted.
         var certs = new X509Certificate2Collection();
         X509Certificate2? root = null;
+        byte[]? encrypted = null;
         try
         {
             if (string.IsNullOrEmpty(password) || password.Length > 256)
                 throw new CryptographicException("Invalid certificate password");
-            // Owner load of the encrypted PKCS#12 does not import it into persistent certificate stores.
-            var encrypted = ReadLimitedFile(pfxFile, 65536);
-            try { certs = X509CertificateLoader.LoadPkcs12Collection(encrypted, password, X509KeyStorageFlags.EphemeralKeySet); }
-            finally { CryptographicOperations.ZeroMemory(encrypted); }
+            // First validate exactly one encrypted PFX snapshot with no persistent key import.
+            encrypted = ReadLimitedFile(pfxFile, 65536);
+            certs = X509CertificateLoader.LoadPkcs12Collection(encrypted, password, X509KeyStorageFlags.EphemeralKeySet);
             if (certs.Count != 1) throw new CryptographicException("Require leaf-only certificate with key");
             var leaf = certs[0];
             // Accept only a single public PEM certificate; no key or certificate bundle in CA input.
@@ -91,6 +91,25 @@ internal sealed class ServerIdentity : IDisposable
             if (!chain.Build(leaf) || chain.ChainElements.Count != 2 ||
                 !chain.ChainElements[1].Certificate.RawData.SequenceEqual(root.RawData))
                 throw new CryptographicException("Direct pinned CA chain required");
+            if (fixtureStdin && !IsSyntheticFixture(leaf,root))
+                throw new CryptographicException("Only a marked short-lived fixture is permitted via test pipe");
+            if (OperatingSystem.IsWindows())
+            {
+                // Schannel cannot use an EphemeralKeySet private key for server TLS. Ordinary Windows
+                // enrollment is intentionally BLOCKED pending an operator-owned provisioning path.
+                if (!fixtureStdin || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
+                    Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted")
+                    throw new CryptographicException("Windows temporary key policy denies this invocation");
+                // Hosted synthetic fixture only: use a temporary current-user key container, neither
+                // PersistKeySet nor Exportable. Never add anything to My, Root or any trust store.
+                var validatedLeaf = leaf.RawData;
+                foreach(var c in certs)c.Dispose();
+                certs = new X509Certificate2Collection();
+                certs = X509CertificateLoader.LoadPkcs12Collection(encrypted,password,X509KeyStorageFlags.UserKeySet);
+                if(certs.Count!=1 || !certs[0].HasPrivateKey || !certs[0].RawData.SequenceEqual(validatedLeaf))
+                    throw new CryptographicException("Reimported certificate mismatch");
+                leaf=certs[0];
+            }
             return new ServerIdentity(leaf, root);
         }
         catch
@@ -99,14 +118,15 @@ internal sealed class ServerIdentity : IDisposable
             root?.Dispose();
             throw;
         }
+        finally { if(encrypted!=null)CryptographicOperations.ZeroMemory(encrypted); }
     }
     // Synthetic process harnesses can pipe an ephemeral random test password only for a separately marked
     // short-lived fixture. This is not a trusted identity or bypass; all normal pin and chain checks still run.
-    internal bool IsSyntheticFixture() =>
-        Leaf.GetNameInfo(X509NameType.SimpleName, false) == "NEXORA Connect synthetic leaf" &&
-        Root.GetNameInfo(X509NameType.SimpleName, false) == "NEXORA Connect synthetic root" &&
-        Leaf.NotAfter - Leaf.NotBefore <= TimeSpan.FromHours(2) &&
-        Root.NotAfter - Root.NotBefore <= TimeSpan.FromHours(2);
+    static bool IsSyntheticFixture(X509Certificate2 leaf,X509Certificate2 root) =>
+        leaf.GetNameInfo(X509NameType.SimpleName, false) == "NEXORA Connect synthetic leaf" &&
+        root.GetNameInfo(X509NameType.SimpleName, false) == "NEXORA Connect synthetic root" &&
+        leaf.NotAfter - leaf.NotBefore <= TimeSpan.FromHours(2) &&
+        root.NotAfter - root.NotBefore <= TimeSpan.FromHours(2);
     internal static string? ReadPassword(bool fixtureStdin)
     {
         if (fixtureStdin)

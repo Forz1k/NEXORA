@@ -1,5 +1,6 @@
 """Python stdlib, real TLS handshake and owner console; synthetic localhost traffic only."""
-import argparse, hashlib, http.client, json, os, queue, socket, ssl, subprocess, threading
+import argparse, hashlib, http.client, json, os, queue, socket, ssl, subprocess, threading, time
+from pathlib import Path
 from urllib.parse import urlsplit
 from tls_fixture import args, context, fixtures
 p=argparse.ArgumentParser();p.add_argument("--dotnet", default="dotnet");p.add_argument("--dll",required=True);a=p.parse_args()
@@ -10,7 +11,16 @@ def start_fail(f, arguments, password=None):
  result=subprocess.run(arguments,input=(password or f["password"])+"\n",text=True,capture_output=True,timeout=8)
  return result.returncode==3 and "CONNECT " not in result.stdout and "CERTIFICATE_REJECTED" in result.stdout and f["password"] not in result.stdout+result.stderr
 
+def windows_key_files():
+ # Only filename/identity metadata in the current disposable hosted-runner user key dirs.
+ # Do not log paths/identifiers, open key files, or delete anything.
+ if os.name!="nt":return set()
+ assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
+ root=Path(os.environ["APPDATA"])/"Microsoft"/"Crypto"
+ return {str(p.relative_to(root)) for d in (root/"Keys",root/"RSA") if d.exists() for p in d.rglob("*") if p.is_file()}
+
 def main(f):
+ before=windows_key_files()
  check("default no listener",subprocess.run([a.dotnet,a.dll],capture_output=True,timeout=8).returncode==0)
  check("legacy HTTP refused",subprocess.run([a.dotnet,a.dll,"--loopback"],capture_output=True,timeout=8).returncode==2)
  check("LAN option refused",subprocess.run([a.dotnet,a.dll,"--lan"],capture_output=True,timeout=8).returncode==2)
@@ -37,6 +47,8 @@ def main(f):
  try:
   command(f["password"]);url=line("CONNECT https://127.0.0.1:").split()[1];host=urlsplit(url).netloc;port=urlsplit(url).port
   line("Owner console:");check("only explicit HTTPS loopback endpoint",port not in (53187,53188))
+  if os.name=="nt":
+   check("observed temporary hosted user-key-container metadata",bool(windows_key_files()-before))
   cx=context(f)
   for force12 in [False,True]:
    c=context(f)
@@ -101,6 +113,10 @@ def main(f):
   statuses=[post("status",{},ticket)[0] for _ in range(84)];check("rate limit enforced",429 in statuses and statuses[-1]==429)
   command("quit");check("worker exit",s.wait(timeout=5)==0)
   check("no password in errors",f["password"] not in s.stderr.read())
+  if os.name=="nt":
+   deadline=time.monotonic()+3
+   while windows_key_files()-before and time.monotonic()<deadline:time.sleep(.1)
+   check("no residual new user-key files after normal exit",not(windows_key_files()-before))
  finally:
   if s.poll() is None:s.stdin.close()
   try:s.wait(timeout=5)

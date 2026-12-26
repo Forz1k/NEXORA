@@ -14,12 +14,16 @@ if ((args.Length != 5 && !fixtureStdin) || args[0] != "--tls-loopback") {
     Console.WriteLine("NEXORA Connect: --tls-loopback LEAF.pfx CA.pem LEAF_SHA256 CA_SHA256 (HTTPS only, no LAN listener).");
     return args.Length==0?0:2;
 }
+if(OperatingSystem.IsWindows() && (!fixtureStdin || Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
+    Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted")){
+    Console.WriteLine("CERTIFICATE_REJECTED; ordinary Windows TLS enrollment blocked; no listener started.");
+    return 3;
+}
 ServerIdentity identity;
 try {
     var password=ServerIdentity.ReadPassword(fixtureStdin);
     if(password is null) throw new InvalidOperationException();
-    identity=ServerIdentity.Load(args[1],args[2],args[3],args[4],password);
-    if(fixtureStdin && !identity.IsSyntheticFixture()) { identity.Dispose(); throw new InvalidOperationException(); }
+    identity=ServerIdentity.Load(args[1],args[2],args[3],args[4],password,fixtureStdin);
 } catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException) {
     // No path, password, certificate subject, inner exception or other sensitive material in logs.
     Console.WriteLine("CERTIFICATE_REJECTED; no listener started.");
