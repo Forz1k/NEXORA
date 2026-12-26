@@ -99,6 +99,7 @@ public partial class MainWindow : Window
             if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
         }
         ready = true;
+        InitializeAppearanceCatalog();
         InitializeAuroraProposal();
         IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
         LeaveRgbPage();

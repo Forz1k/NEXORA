@@ -1,0 +1,12 @@
+# V31 — private integration candidate
+Exact predecessor V30 94971818da82c2f3f2a9215d82209ca91bac689e/tree cfa1c1339d7070d9c73aae27173f1942e95a4b8b, 244/244 hosted Foundation and five focused CI green (appearance exact retry after reproduced test race). No merge or release.
+
+| Scope | Implementation and evidence | Boundary |
+|---|---|---|
+| Appearance catalog | Persistent named 1–8 closed typed appearance steps, maximum 32 records, save-new/open into explicit draft/rename/remove confirmed, no auto apply or scheduler, same-profile cooperating raw-byte CAS/non-overwrite create, strict schema/UTF8/names/IDs and gates. Existing profiles, import/export, preview and explicit apply/undo retained. | Synthetic hosted and local profiles only; no owner data or system changes. |
+| Durability | Initial hosted feature PASS but independent review rejected documented potential Windows ReplaceFileW partial failure/data loss. Corrected independent exact old/new guard before publication, same-volume nonnull backup, pinned verified committed identity/bytes, verified backup/guard cleanup by exact handle, stranded fixed artifacts gate recovery across restart; explicitly no implicit overwrite/retry/repair. Native FILE_DISPOSITION_INFO exact one-byte BOOLEAN in integrated source. | Cooperating app-owned writers only, not global filesystem CAS, physical crash/power loss and actual 1176/1177 NOT_RUN (injected fault tests only). No claims real owner data loss occurred. |
+| Session safety | Catalog + sequence editing requires shared successful session/power registration; removal/failure invalidates preview, fresh re-register; safe/read-only/lock/gaming guard. | Hosted synthetic failure and real registration, no physical lock/suspend. |
+| Regression | Network subscription test only: wait existing post-fanout delay before reading both subscribers; original checks unchanged and broker unchanged. Reproduced 59/100k original fails, 99/100k diagnostic monitor3/desktop2, corrected100k/100k. | Not a change to network metrics, not real internet/ping/FPS. |
+| Integration | Root local 250/250 Foundation, WPF cross-build warning-as-error0/0, lab24/24. Final feature actual Windows gate passed before root one-byte ABI correction; integrated exact CI pending. | Physical and release NOT_RUN. |
+
+No main merge, public installer or final acceptance. Historical initial feature green but rejected after independent safety review; final corrected scope and exact CI distinct.

@@ -2123,6 +2123,29 @@
                                 <Button x:Name="SequenceRemove" Click="SequenceRemoveStep" Content="Удалить шаг" Margin="0,0,6,5" IsEnabled="False"/>
                                 <Button x:Name="SequenceNew" Click="SequenceNewDraft" Content="Новый сценарий" Margin="0,0,6,5"/>
                             </WrapPanel>
+                            <Expander x:Name="SequenceCatalogPanel" Margin="0,0,0,10">
+                                <Expander.Header><TextBlock Text="Сохранённые сценарии"/></Expander.Header>
+                                <StackPanel Margin="0,8,0,0">
+                                    <TextBlock Text="До 32 локальных сценариев. Сохранение создаёт новую запись; открытие меняет только черновик."
+                                               Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="SequenceCatalogList" DisplayMemberPath="Label" MaxDropDownHeight="240"
+                                              SelectionChanged="SequenceCatalogSelected" AutomationProperties.Name="Сохранённый сценарий" Margin="0,0,0,6"/>
+                                    <WrapPanel Margin="0,0,0,4">
+                                        <Button x:Name="SequenceCatalogSave" Content="Сохранить в каталог" Click="SequenceCatalogSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                        <Button x:Name="SequenceCatalogOpen" Content="Открыть в черновике" Click="SequenceCatalogOpenClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                        <Button x:Name="SequenceCatalogRefresh" Content="Обновить список" Click="SequenceCatalogRefreshClicked" Margin="0,0,6,5"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="Новое название записи" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="SequenceCatalogRenameName" MaxLength="48" TextChanged="SequenceCatalogRenameChanged"
+                                             AutomationProperties.Name="Новое название записи" IsEnabled="False" Margin="0,0,0,6"/>
+                                    <WrapPanel Margin="0,0,0,2">
+                                        <Button x:Name="SequenceCatalogRename" Content="Переименовать запись" Click="SequenceCatalogRenameClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                        <Button x:Name="SequenceCatalogRemove" Content="Удалить из каталога" Click="SequenceCatalogRemoveClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                        <TextBlock x:Name="SequenceCatalogCount" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,0,5"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="SequenceCatalogStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Expander>
                             <WrapPanel Margin="0,0,0,8">
                                 <Button x:Name="SequenceImport" Click="SequenceImportClicked" Content="Открыть сценарий…" Margin="0,0,6,5"/>
                                 <Button x:Name="SequenceExport" Click="SequenceExportClicked" Content="Сохранить сценарий…" Margin="0,0,6,5" IsEnabled="False"/>

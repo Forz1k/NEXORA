@@ -1,7 +1,7 @@
 name: Monthly desktop widget QA (actual WPF editor and owned worker)
 on:
   push:
-    branches: [feature/nexora-month-widget, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29, integration/intelligent-desktop-v30]
+    branches: [feature/nexora-month-widget, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29, integration/intelligent-desktop-v30, integration/intelligent-desktop-v31]
   workflow_dispatch:
 permissions:
   contents: read
