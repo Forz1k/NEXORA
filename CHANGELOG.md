@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — V26 media selection, Connect and appearance lab
+
+- Add bounded, explicit selection of actual GSMTC session objects; disarm fixed choice on topology changes, no app-ID/title rebinding.
+- Add explicit read-only selection of an already-provisioned Windows user leaf/key, sticky observed revocation, standalone hosted fixture cleanup. No trust store actions in normal app.
+- Add separately gated memory-only HTTPS transfer fixture with streaming digest, approval, cancellation and revocation. No actual file publication, LAN or phone.
+- Add typed appearance sequence lab (test-owned profile only), preview, explicit consent, history and existing CAS undo. No arbitrary commands.
+- Preserve V25, existing product and native dependency lock; no release or client claims.
+
 ## Unreleased — V25 focused ecosystem experiments
 
 - Add separate opt-in Windows GSMTC Island media build; event-driven session metadata and explicit supported control. Default native Host stays offline and without WinRT dependencies.

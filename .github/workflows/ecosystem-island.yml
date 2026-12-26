@@ -1,7 +1,7 @@
 name: Native Island entry point
 on:
   push:
-    branches: [feature/nexora-island-media, integration/intelligent-desktop-v25]
+    branches: [feature/nexora-island-session, integration/intelligent-desktop-v26]
     paths: ['native/**', 'setup/ecosystem-island/**', '.github/workflows/ecosystem-island.yml']
   workflow_dispatch:
 permissions:
@@ -38,6 +38,11 @@ jobs:
         env:
           NEXORA_ISLAND_HOSTED_HWND: '1'
         run: cargo test --locked --offline --manifest-path media-experiment/Cargo.toml --bin nexora-host native_media_owned_fixture -- --ignored --test-threads=1 --nocapture
+        working-directory: native
+      - name: Two real synthetic SMTC sessions if exposed by hosted shell (no audio)
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: cargo test --locked --offline --manifest-path media-experiment/Cargo.toml --bin nexora-host native_media_selection_two_owned_sessions -- --ignored --test-threads=1 --nocapture
         working-directory: native
       - run: cargo build --locked --offline --release --manifest-path media-experiment/Cargo.toml
         working-directory: native
