@@ -130,6 +130,11 @@
 Календарь — переместить	Calendar — move
 Календарь — изменить размер	Calendar — resize
 Календарь	Calendar
+Календарь месяца	Month calendar
+Текущий локальный месяц, без событий и подключения к сервисам.	Current local month in Russian, matching the desktop renderer; no events or connected services.
+Монитор для календаря месяца	Display for month calendar
+Горизонтальная позиция календаря месяца	Month calendar horizontal position
+Вертикальная позиция календаря месяца	Month calendar vertical position
 Локальный календарь	Local calendar
 Сегодня	Today
 Перейти к сегодняшней дате	Go to today

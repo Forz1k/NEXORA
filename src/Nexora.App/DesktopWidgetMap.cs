@@ -36,6 +36,7 @@ public partial class MainWindow
         mapRows = [
             new("clock",DesktopClockCheck,DesktopClockMonitor,DesktopClockX,DesktopClockY),
             new("calendar",DesktopCalendarCheck,DesktopCalendarMonitor,DesktopCalendarX,DesktopCalendarY),
+            new("month",DesktopMonthCheck,DesktopMonthMonitor,DesktopMonthX,DesktopMonthY),
             new("disk",DesktopDiskCheck,DesktopDiskMonitor,DesktopDiskX,DesktopDiskY),
             new("cpu",DesktopCpuCheck,DesktopCpuMonitor,DesktopCpuX,DesktopCpuY),
             new("ram",DesktopRamCheck,DesktopRamMonitor,DesktopRamX,DesktopRamY),
@@ -50,7 +51,7 @@ public partial class MainWindow
         foreach (var row in mapRows)
         {
             string glyph=row.Kind switch {
-                "clock"=>"M12 2a10 10 0 1 1-0.01 0 M12 6v6l4 2", "calendar"=>"M3 5h18v16H3z M6 2v5 M18 2v5 M3 10h18",
+                "clock"=>"M12 2a10 10 0 1 1-0.01 0 M12 6v6l4 2", "calendar"=>"M3 5h18v16H3z M6 2v5 M18 2v5 M3 10h18", "month"=>"M3 5h18v16H3z M7 2v5 M17 2v5 M3 10h18 M8 13v1 M12 13v1 M16 13v1 M8 17v1 M12 17v1 M16 17v1",
                 "disk"=>"M5 4h14l3 11v4H2v-4z M2 15h20 M16 17h1",
                 "cpu"=>"M5 5h14v14H5z M9 9h6v6H9z M8 2v3 M12 2v3 M16 2v3 M2 8h3 M2 12h3 M2 16h3",
                 "ram"=>"M2 7h20v10H2z M6 10v4 M10 10v4 M14 10v4 M18 10v4",
@@ -317,7 +318,9 @@ public partial class MainWindow
             foreach (var r in mapRows.Where(r => r != active && r.Enabled.IsChecked == true && Equals(r.Monitor.SelectedItem,screen)).Append(active))
             {
                 double factor = WidgetScale(r.Key)/100d;
-                double w=Math.Min(WidgetMap.ActualWidth, Math.Clamp(WidgetMap.ActualWidth*.35,149,223)*factor), h=Math.Min(WidgetMap.ActualHeight,82*factor);
+                var size=DesktopWidgetLayout.CardSize(r.Kind);
+                double w=Math.Min(WidgetMap.ActualWidth, Math.Clamp(WidgetMap.ActualWidth*.35,149,223)*factor*(size.Width/210d)),
+                    h=Math.Min(WidgetMap.ActualHeight,82*factor*(size.Height/98d));
                 string fullName = TranslateStudio(r.ToString());
                 string shortName = (r.Slot == 0 ? r.Kind : string.Empty) switch
                 {

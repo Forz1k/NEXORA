@@ -21,6 +21,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private const int Transparent = 0x20, Layered = 0x80000, NoActivate = 0x08000000;
     private readonly List<HwndSource> sources = [];
     private readonly List<(TextBlock Value, TextBlock Detail, string Kind)> labels = [];
+    private readonly List<DesktopMonthCard> monthCards = [];
+    private DateOnly? lastMonthDate;
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly IntPtr parent;
     private readonly DesktopWidgetPlacement[] placements;
@@ -31,7 +33,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private readonly DesktopWidgetGeometryCadence geometry = new();
     private readonly Func<long> monotonicMilliseconds;
     private readonly Func<DateTime> wallClock;
-    private readonly bool needsClock, needsCpu, needsMemory, needsUptime, needsGpu, needsDisk, needsNetwork, needsPower, hasLiveMetrics;
+    private readonly bool needsClock, needsMonth, needsCpu, needsMemory, needsUptime, needsGpu, needsDisk, needsNetwork, needsPower, hasLiveMetrics;
     private readonly Func<WidgetPowerReading?> readPower;
     private readonly DesktopWidgetCost cost = new();
     private readonly uint parentThread, parentProcess;
@@ -83,6 +85,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         monotonicMilliseconds = clock ?? (() => Environment.TickCount64);
         wallClock = localWallClock ?? (() => DateTime.Now);
         needsClock = placements.Any(x => x.Kind is "clock" or "calendar");
+        needsMonth = placements.Any(x => x.Kind == "month");
         needsCpu = placements.Any(x => x.Kind is "cpu" or "summary");
         needsMemory = placements.Any(x => x.Kind is "ram" or "summary");
         needsUptime = placements.Any(x => x.Kind == "uptime");
@@ -307,13 +310,72 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     }
 
     // The test factory may only parent to this process's already visible synthetic window.
-    internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired)
+    internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired,
+        Func<DateTime>? localWallClock = null, Func<long>? clock = null)
     {
         var handle = new WindowInteropHelper(surface).Handle;
         if (handle == IntPtr.Zero || !IsWindowVisible(handle) ||
             GetWindowThreadProcessId(handle, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Expected an owned visible QA surface.");
-        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible);
+        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible, localWallClock: localWallClock, clock: clock);
+    }
+
+    // Explicit, same-process synthetic HWND only. Validate the actual WPF child
+    // cells, highlight, dimensions and shared date observation; never Explorer.
+    private void RequireOwnedMonthQa(Window surface)
+    {
+        if (disposed || new WindowInteropHelper(surface).Handle != parent ||
+            !IsWindowVisible(parent) || GetWindowThreadProcessId(parent, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
+            throw new InvalidOperationException("Expected the exact live owned month QA parent.");
+    }
+
+    internal void TickOwnedMonthQa(Window surface)
+    {
+        RequireOwnedMonthQa(surface);
+        CheckAndRefresh(null, EventArgs.Empty);
+    }
+
+    internal IntPtr[] ReadOwnedMonthHandles(Window surface)
+    {
+        RequireOwnedMonthQa(surface);
+        return sources.Select(s => s.Handle).ToArray();
+    }
+
+    internal static bool OwnedMonthHandlesGone(IntPtr[] handles) =>
+        handles.Length > 0 && handles.Distinct().Count() == handles.Length && handles.All(h => h != IntPtr.Zero && !IsWindow(h));
+
+    internal double VerifyOwnedMonthCards(Window surface, DateOnly date, int count)
+    {
+        RequireOwnedMonthQa(surface);
+        if (count < 1 || monthCards.Count != count || sources.Count != placements.Length ||
+            ReadStamp(parent) is not { } stamp || VerifiedChildren() != placements.Length)
+            throw new InvalidOperationException("Owned month card count or geometry mismatch.");
+        var expected = DesktopMonthCalendar.Build(date);
+        var indices = Enumerable.Range(0, placements.Length).Where(i => placements[i].Kind == "month").ToArray();
+        if (indices.Length != count || monthCards.Any(c => !ReferenceEquals(c.Reading, monthCards[0].Reading)))
+            throw new InvalidOperationException("Copies did not consume one shared actual date model.");
+        var origin = new Point32();
+        if (!ClientToScreen(parent, ref origin)) throw new InvalidOperationException("Owned month parent origin unavailable.");
+        for (int j = 0; j < indices.Length; j++)
+        {
+            int i = indices[j];
+            var source = sources[i]; var card = monthCards[j]; card.UpdateLayout();
+            var childOrigin = new Point32();
+            var size = DesktopWidgetLayout.CardSize("month"); double scale = stamp.Dpi / 96d * placements[i].Scale / 100d;
+            if (!ReferenceEquals(source.RootVisual, card) || !IsWindowVisible(source.Handle) ||
+                !ClientToScreen(source.Handle, ref childOrigin) || childOrigin.X - origin.X != rectangles[i].X ||
+                childOrigin.Y - origin.Y != rectangles[i].Y ||
+                !GetClientRect(source.Handle, out var area) || area.Right != (int)Math.Ceiling(size.Width * scale) ||
+                area.Bottom != (int)Math.Ceiling(size.Height * scale) || card.ActualWidth <= 0 || card.ActualHeight <= 0 ||
+                card.DayTiles.Any(tile => tile.ActualWidth <= 0 || tile.ActualHeight <= 0) || card.Reading?.Date != date ||
+                card.MonthText.Text != expected.Month || card.TodayText.Text != expected.Today ||
+                !card.WeekText.Select(t => t.Text).SequenceEqual(expected.Weekdays) ||
+                !card.DayText.Select(t => t.Text).SequenceEqual(expected.Days.Select(d => d == 0 ? "" : d.ToString(System.Globalization.CultureInfo.InvariantCulture))) ||
+                card.DayTiles.Count(t => t.Background != null) != 1 || card.DayTiles[expected.TodayIndex].Background == null ||
+                card.DayText[expected.TodayIndex].FontWeight != FontWeights.SemiBold)
+                throw new InvalidOperationException("Actual visible owned month cells, emphasis or bounds differ from the local calendar.");
+        }
+        return timer.Interval.TotalMilliseconds;
     }
 
     internal static (DesktopWidgetCostSnapshot Before, DesktopWidgetCostSnapshot After) VerifyStableCost(Window surface,
@@ -371,6 +433,13 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private FrameworkElement RenderCard(DesktopWidgetPlacement placement)
     {
         string kind = placement.Kind;
+        if (kind == "month")
+        {
+            var month = new DesktopMonthCard(placement.Panel, placement.Font);
+            monthCards.Add(month);
+            labels.Add((month.MonthText, month.TodayText, kind));
+            return month;
+        }
         double textScale = placement.Font switch { 1 => .9, 2 => 1.12, _ => 1 };
         var title = new TextBlock { Text = kind switch
         {
@@ -503,7 +572,13 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         // Measurements are acquired once per board observation, not once per card.
         // Format a single pair per selected kind even with duplicated widgets.
         labelPairs.Clear();
-        var now = needsClock ? wallClock() : default;
+        var now = needsClock || needsMonth ? wallClock() : default;
+        if (needsMonth && lastMonthDate != DateOnly.FromDateTime(now))
+        {
+            var calendar = DesktopMonthCalendar.Build(DateOnly.FromDateTime(now));
+            foreach (var card in monthCards) card.Update(calendar, SetLabel);
+            lastMonthDate = calendar.Date;
+        }
         if (needsClock && (now.Date != lastWallDate || now.Hour != lastWallHour || now.Minute != lastWallMinute))
         {
             (clockLabel, dateLabel) = WidgetClockLabel.Format(now);
@@ -546,6 +621,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         }
         foreach (var (value, detail, kind) in labels)
         {
+            if (kind == "month") continue; // date-driven shared calendar grid above
             if (kind == "network")
             {
                 if (value.Text.Length == 0) DesktopNetworkBadge.Render(value, detail, null, null);
@@ -578,10 +654,13 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     {
         var tick = monotonicMilliseconds();
         int? wallMinuteMs = null;
-        if (visible && needsClock)
+        if (visible && (needsClock || needsMonth))
         {
             var now = wallClock();
-            wallMinuteMs = now.Second * 1000 + now.Millisecond;
+            // Month-only boards retain quiet geometry cadence except an imminent
+            // local midnight. No per-second timer or additional source observation.
+            if (needsClock || (needsMonth && now.Hour == 23 && now.Minute == 59))
+                wallMinuteMs = now.Second * 1000 + now.Millisecond;
         }
         var delay = DesktopWidgetTickPolicy.Delay(visible, hasLiveMetrics, wallMinuteMs,
             needsUptime ? tick : null, geometry.Remaining(tick));
@@ -671,7 +750,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         foreach (var widget in placements)
         {
             double scale = stamp.Dpi / 96d * widget.Scale / 100d;
-            int w = (int)Math.Ceiling(210 * scale), h = (int)Math.Ceiling(98 * scale);
+            var size = DesktopWidgetLayout.CardSize(widget.Kind);
+            int w = (int)Math.Ceiling(size.Width * scale), h = (int)Math.Ceiling(size.Height * scale);
             var monitor = screens.FirstOrDefault(x => x.DeviceName == widget.Display);
             if (monitor is null) return null;
             var work = Rectangle.Intersect(monitor.WorkingArea, hostRect);
@@ -747,6 +827,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             sources.Clear();
             ReleaseNetworkSampling();
             labels.Clear();
+            monthCards.Clear();
         }
         finally
         {
