@@ -15,6 +15,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Nexora.Core/Nexora.Core.csproj" />
+    <!-- One reviewed protocol source, with no console EXE or additional deployment
+         assembly in Studio's established app-local package. -->
+    <Compile Include="../Nexora.AuroraBridge/AuroraProposalSession.cs" Link="Bridge/AuroraProposalSession.cs" />
     <Resource Include="nexora.ico" />
     <Resource Include="Assets/StudioScenes/*.jpg" />
     <Resource Include="Assets/liquid-aurora-wallpaper.png" />

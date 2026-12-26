@@ -1,0 +1,54 @@
+name: Aurora local proposal Studio QA (real WPF, owned loopback)
+on:
+  push:
+    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proposal:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Existing protocol and Foundation regressions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+          if ($LASTEXITCODE) { throw 'Foundation checks failed.' }
+          dotnet run --configuration Release --project tests/AuroraBridge
+          if ($LASTEXITCODE) { throw 'Existing local SDK checks failed.' }
+      - name: Compile exact Studio and exercise actual WPF local-proposal panel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release --disable-build-servers -warnaserror
+          if ($LASTEXITCODE) { throw 'WPF build failed.' }
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-aurora-proposal-'+[Guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--qa-aurora-proposal-studio-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(-not $proc.WaitForExit(120000)) { throw 'Timed out before actual Studio-proposal receipt.' }
+            if($proc.ExitCode -ne 0) { throw "Studio proposal exited $($proc.ExitCode)." }
+            $raw=Get-Content -Raw (Join-Path $dir 'aurora-proposal-studio-result.json')
+            Write-Output "AURORA_STUDIO_RESULT=$raw"
+            $r=$raw|ConvertFrom-Json
+            $expected=@('masked_input_preview_validation_no_connection','actual_ticket_owner_fixture_grant_encrypted_offer_receipt',
+              'revocation_no_offer','bad_grant_no_offer','lost_or_bad_receipt_not_success','explicit_cancels_clears_and_no_offer',
+              'profile_cancels_clears_and_no_offer','route_cancels_clears_and_no_offer','hidden_cancels_clears_and_no_offer',
+              'gaming_cancels_clears_and_no_offer','safe_mode_disabled','readonly_disabled','synthetic_code_text_absent_from_owned_fixture_files')
+            if($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or $r.hosted -ne $true -or
+              $r.syntheticOwnerPeer -ne $true -or $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or
+              $r.codeAndTextLogged -ne $false -or $r.checkedScenarios -ne $expected.Count -or
+              ($r.checks -join ',') -cne ($expected -join ',')) {throw 'Actual WPF proposal evidence incomplete.'}
+            if(Test-Path (Join-Path (Split-Path $app) 'Nexora.AuroraBridge.exe')) {throw 'Studio bundled a console executable.'}
+          } finally {
+            if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }
+            if(Test-Path (Join-Path $dir 'aurora-proposal-error.txt')) { Get-Content (Join-Path $dir 'aurora-proposal-error.txt') }
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            $p=[ordered]@{commit=$env:GITHUB_SHA; tree=$tree; appHostSha256=(Get-FileHash $app).Hash; assemblySha256=(Get-FileHash (Join-Path (Split-Path $app) 'Nexora.dll')).Hash; sharedProtocolSourceSha256=(Get-FileHash 'src/Nexora.AuroraBridge/AuroraProposalSession.cs').Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion}
+            Write-Output ('AURORA_STUDIO_PROVENANCE='+($p|ConvertTo-Json -Compress))
+          }

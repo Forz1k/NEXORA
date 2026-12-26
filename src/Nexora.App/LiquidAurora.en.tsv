@@ -781,3 +781,30 @@ Deep Clean и Gaming Clean · анализ	Deep Clean and Gaming Clean · analys
 Предпросмотр устарел. Открой его заново.	Preview expired. Preview again.
 Оформление изменилось. Ничего не перезаписано.	Appearance changed. Nothing was overwritten.
 Настройки недоступны; изменения не выполнялись.	Settings unavailable; no changes were made.
+Локальное предложение	Local proposal
+Передать текст в Aurora	Send text to Aurora
+Открой в Aurora Desktop раздел «Интеллект», затем «Разовый ChatGPT» и локальный приём на 90 секунд. Здесь доступен только локальный черновик.	In Aurora Desktop, open Intelligence, then One-time ChatGPT and local receiving for 90 seconds. This is a local draft only.
+Текст предложения	Proposal text
+Текст предложения для Aurora	Proposal text for Aurora
+До 2048 байт UTF-8. Предпросмотр ничего не отправляет.	Up to 2048 UTF-8 bytes. Preview sends nothing.
+Порт из окна Aurora	Port from Aurora's window
+Локальный порт Aurora	Aurora local port
+Одноразовый код (32 шестнадцатеричных символа)	One-use code (32 hexadecimal characters)
+Одноразовый код Aurora	Aurora one-use code
+Именно этот текст будет предложен локально	This exact text will be proposed locally
+Проверяемый текст предложения	Proposal text to review
+Отправить локальное предложение	Send local proposal
+Отменить и очистить	Cancel and clear
+Сверь номер в обоих окнах	Compare the number in both windows
+Номер сравнения Aurora	Aurora comparison number
+Разрешение на локальный черновик выдаётся только в Aurora. Запуск модели требует отдельного подтверждения там.	Only Aurora can approve the local draft. Model use requires separate confirmation there.
+Предпросмотр не создаёт соединение.	Preview makes no connection.
+Проверь текст. Для передачи понадобится одноразовый код из Aurora.	Review the text. A one-use code from Aurora is required to send it.
+Проверка локального сопряжения…	Checking local pairing…
+Ожидается подтверждение локального приёма в Aurora.	Waiting for approval of local receipt in Aurora.
+Aurora подтвердила приём по локальному каналу. Проверь предложение в Aurora. Это не отправка модели и не её ответ.	Aurora acknowledged receipt over the local channel. Check the proposal in Aurora. This is not a model submission or response.
+Подтверждение не получено. Текст мог дойти до Aurora; проверь там, автоматического повтора нет.	No confirmed receipt. Text may have reached Aurora; check there. No automatic retry.
+Отменено. Если текст уже был передан, проверь локальный черновик в Aurora.	Cancelled. If the text was already sent, check Aurora's local draft.
+Проверь локальный порт, текст до 2048 байт UTF-8 и код из 32 шестнадцатеричных символов.	Check the local port, text up to 2048 UTF-8 bytes and 32-character hexadecimal code.
+Недоступно в текущем режиме или без поддерживаемой криптографии.	Unavailable in this mode or without supported cryptography.
+Только по запросу. До отправки соединение с Aurora не проверяется.	On request only. Aurora connectivity is not checked before sending.

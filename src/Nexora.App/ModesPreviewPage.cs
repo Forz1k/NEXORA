@@ -132,6 +132,7 @@ public partial class MainWindow
 
     private void ShowModePreferences(Preferences next)
     {
+        InvalidateAuroraProposal();
         prefs = next;
         SyncControls();
         ApplyTheme();

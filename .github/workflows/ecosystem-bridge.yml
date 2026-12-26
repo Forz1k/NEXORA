@@ -1,7 +1,7 @@
 name: Ecosystem Aurora Bridge
 on:
   push:
-    branches: [feature/nexora-aurora-proposal-v2, integration/intelligent-desktop-v28]
+    branches: [feature/nexora-aurora-proposal-v2, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29]
     paths: ['src/Nexora.AuroraBridge/**', 'tests/AuroraBridge/**', '.github/workflows/ecosystem-bridge.yml']
 permissions:
   contents: read

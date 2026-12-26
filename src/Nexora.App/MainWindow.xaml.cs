@@ -99,6 +99,7 @@ public partial class MainWindow : Window
             if (readOnly) ShowNotice("Сохранение недоступно. Исходные настройки не будут перезаписаны.");
         }
         ready = true;
+        InitializeAuroraProposal();
         IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
         LeaveRgbPage();
         HomeNav.IsChecked = true;
@@ -370,6 +371,7 @@ public partial class MainWindow : Window
     private void Change(Preferences next)
     {
         if (next == prefs) return;
+        InvalidateAuroraProposal();
         modeUndo = null;
         InvalidateAppearanceSequenceState();
         ModeWriteStatusText.Text = string.Empty;
