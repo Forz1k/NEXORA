@@ -49,6 +49,7 @@ public partial class MainWindow
         ModeExport.IsEnabled = !safeMode && !readOnly && preset is not null;
         ModeApply.IsEnabled = !safeMode && !readOnly && next is not null && next != prefs;
         ModeUndo.IsEnabled = !safeMode && !readOnly && modeUndo is not null && modeUndo.Applied == prefs;
+        RenderAppearanceSequence();
         ModeExampleReason.Text = fullscreen == true ? "Полноэкранный режим · приоритет 90" :
             hour is >= 22 or < 6 ? "Ночной интервал 22:00–06:00 · приоритет 50" :
             battery == true ? "Работа от батареи · приоритет 20" : "Ни одно из выбранных условий не сработало.";
@@ -104,6 +105,7 @@ public partial class MainWindow
         var status = ModeProfileTransaction.Apply(profile, prefs, store.SaveIfUnchanged, out var undo);
         if (status == ModeWriteStatus.Saved && undo is not null)
         {
+            InvalidateAppearanceSequenceState();
             modeUndo = undo;
             ShowModePreferences(undo.Applied);
         }
@@ -117,6 +119,7 @@ public partial class MainWindow
         if (status == ModeWriteStatus.Saved)
         {
             modeUndo = null;
+            InvalidateAppearanceSequenceState();
             ShowModePreferences(previous.Previous);
         }
         else if (status == ModeWriteStatus.Conflict)
@@ -148,7 +151,7 @@ public partial class MainWindow
     private void VerifyModesPreviewSmoke()
     {
         var before = prefs;
-        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled)
+        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled)
             throw new InvalidOperationException("Protected mode enabled profile writes.");
         ModePresetSelect.SelectedIndex = 3;
         ModeExampleFullscreen.IsChecked = false;

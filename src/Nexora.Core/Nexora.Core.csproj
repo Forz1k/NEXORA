@@ -8,6 +8,8 @@
     <InternalsVisibleTo Include="Nexora.Foundation.Tests" />
     <InternalsVisibleTo Include="Nexora.NativePilotBench" />
     <InternalsVisibleTo Include="Nexora" />
+    <InternalsVisibleTo Include="Nexora.AppearanceSequenceLab" />
+    <InternalsVisibleTo Include="Nexora.AppearanceSequenceLab.Tests" />
   </ItemGroup>
   <PropertyGroup Condition="'$(NexoraBenchmarkStackBuffers)' == 'true'">
     <DefineConstants>$(DefineConstants);NEXORA_BENCH_STACK_BUFFERS</DefineConstants>

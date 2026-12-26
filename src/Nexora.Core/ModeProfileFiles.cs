@@ -2,15 +2,18 @@ namespace Nexora.Core;
 
 public static class ModeProfileFiles
 {
-    public static ModeProfile? Import(string selectedPath)
+    public static ModeProfile? Import(string selectedPath) =>
+        ReadLocalJson(selectedPath,ModeProfileDocument.MaximumBytes) is { } data ? ModeProfileDocument.Read(data) : null;
+
+    internal static byte[]? ReadLocalJson(string selectedPath, int maximumBytes)
     {
         try
         {
             string target = ResolveLocalTarget(selectedPath);
             if ((File.GetAttributes(target) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
             using var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length is < 2 or > ModeProfileDocument.MaximumBytes) return null;
-            byte[] data = new byte[ModeProfileDocument.MaximumBytes + 1];
+            if (stream.Length < 2 || stream.Length > maximumBytes) return null;
+            byte[] data = new byte[maximumBytes + 1];
             int length = 0;
             while (length < data.Length)
             {
@@ -18,7 +21,7 @@ public static class ModeProfileFiles
                 if (read == 0) break;
                 length += read;
             }
-            return ModeProfileDocument.Read(data.AsMemory(0, length));
+            return length is >= 2 && length <= maximumBytes ? data[..length] : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return null; }
@@ -26,12 +29,17 @@ public static class ModeProfileFiles
 
     public static bool ExportNew(string selectedPath, ModeProfile profile)
     {
+        try { return ModeProfileDocument.Write(profile) is { } data && ExportNewJson(selectedPath,data,ModeProfileDocument.MaximumBytes); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
+
+    internal static bool ExportNewJson(string selectedPath, byte[] data, int maximumBytes)
+    {
         string? pending = null;
         bool created = false;
         try
         {
-            byte[]? data = ModeProfileDocument.Write(profile);
-            if (data is null) return false;
+            if (data.Length < 2 || data.Length > maximumBytes) return false;
             string target = ResolveLocalTarget(selectedPath);
             if (File.Exists(target) || Directory.Exists(target)) return false;
             pending = Path.Combine(Path.GetDirectoryName(target)!, $".nexora-profile-{Guid.NewGuid():N}.tmp");

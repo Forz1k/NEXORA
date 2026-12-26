@@ -1,13 +1,12 @@
-using Nexora.Core;
 
-namespace Nexora.AppearanceSequenceLab;
+namespace Nexora.Core;
 
 internal enum SessionOutcome { Previewed, Saved, Unchanged, Cancelled, Expired, Conflict, Unavailable, NotAuthorized, Restored }
 internal sealed record HistoryEntry(DateTimeOffset At, string Outcome);
 
 // Single local trusted UI owns this session. A pasted JSON document never
 // grants authority. An approval is only for the exact, immutable preview.
-internal sealed class AppearanceSession(SettingsStore store, TimeProvider clock)
+internal sealed class AppearanceSession(SettingsStore store, TimeProvider clock, bool permitInitialDefault = false)
 {
     internal static readonly TimeSpan ApprovalTtl = TimeSpan.FromSeconds(60);
     private readonly object gate = new();
@@ -16,6 +15,7 @@ internal sealed class AppearanceSession(SettingsStore store, TimeProvider clock)
     private bool prepared, consumed;
     private ModeProfileUndo? undo;
     private long started;
+    private SettingsStatus initialStatus;
 
     internal HistoryEntry[] History { get { lock (gate) return history.ToArray(); } }
     private SessionOutcome Record(SessionOutcome result)
@@ -35,7 +35,9 @@ internal sealed class AppearanceSession(SettingsStore store, TimeProvider clock)
             if (prepared) return Record(SessionOutcome.NotAuthorized);
             prepared = true;
             var current = store.Load();
-            if (current.Status != SettingsStatus.Loaded) return Record(SessionOutcome.Unavailable);
+            if (current.Status != SettingsStatus.Loaded && !(permitInitialDefault && current.Status == SettingsStatus.Default))
+                return Record(SessionOutcome.Unavailable);
+            initialStatus = current.Status;
             offered = preview = sequence.Preview(current.Value);
             started = clock.GetTimestamp();
             return Record(SessionOutcome.Previewed);
@@ -55,7 +57,7 @@ internal sealed class AppearanceSession(SettingsStore store, TimeProvider clock)
             if (now < started || clock.GetElapsedTime(started, now) >= ApprovalTtl) return Record(SessionOutcome.Expired);
             if (!confirmed || token.IsCancellationRequested) return Record(SessionOutcome.Cancelled);
             var current = store.Load();
-            if (current.Status != SettingsStatus.Loaded) return Record(SessionOutcome.Unavailable);
+            if (current.Status != initialStatus) return Record(SessionOutcome.Unavailable);
             if (current.Value != exact.Before) return Record(SessionOutcome.Conflict);
             if (token.IsCancellationRequested) return Record(SessionOutcome.Cancelled);
             // Commit boundary: one existing CAS-backed appearance write, never

@@ -371,6 +371,7 @@ public partial class MainWindow : Window
     {
         if (next == prefs) return;
         modeUndo = null;
+        InvalidateAppearanceSequenceState();
         ModeWriteStatusText.Text = string.Empty;
         prefs = next;
         SyncControls();

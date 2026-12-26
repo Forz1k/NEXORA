@@ -2,9 +2,8 @@ using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Nexora.Core;
 
-namespace Nexora.AppearanceSequenceLab;
+namespace Nexora.Core;
 
 internal enum StepKind { Preset, Theme, Accent, Motion }
 internal sealed class AppearanceStep

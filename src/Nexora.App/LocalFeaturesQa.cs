@@ -127,6 +127,9 @@ public partial class App
                         phase = "studio-design";
                         await window.VerifyStudioDesignAsync(target);
                         proof.Write("studio_design_hosted_verified");
+                        phase = "appearance-sequence";
+                        window.VerifyAppearanceSequenceHosted(target,guard);
+                        proof.Write("appearance_sequence_hosted_verified");
                     }
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)
