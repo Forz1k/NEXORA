@@ -1,0 +1,51 @@
+name: Monthly desktop widget QA (actual WPF editor and owned worker)
+on:
+  push:
+    branches: [feature/nexora-month-widget, integration/intelligent-desktop-v28]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  month:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Foundation regression checks including local Gregorian month
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+          if ($LASTEXITCODE) { throw 'Foundation checks failed.' }
+      - name: Compile exact product and exercise isolated month editor and worker
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release --disable-build-servers -warnaserror
+          if ($LASTEXITCODE) { throw 'WPF build failed.' }
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-month-widget-'+[Guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--qa-month-widget-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(-not $proc.WaitForExit(90000)) { throw 'Timed out before monthly widget receipt.' }
+            if($proc.ExitCode -ne 0) { throw "Monthly widget exited $($proc.ExitCode)." }
+            $raw=Get-Content -Raw (Join-Path $dir 'month-widget-result.json')
+            Write-Output "MONTH_WIDGET_RESULT=$raw"
+            $r=$raw|ConvertFrom-Json
+            if($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or
+              $r.editor -ne $true -or $r.actualOwnedWorkerChildren -ne 2 -or $r.leap -ne $true -or
+              $r.dateRollover -ne $true -or $r.clockJump -ne $true -or $r.midnightDelayMs -ne 1000 -or
+              $r.quietDelayMs -le 1000 -or $r.quietDelayMs -gt 5000 -or $r.stableWrites -ne 0 -or
+              $r.sensorRequests -ne 0 -or $r.gamingHold -ne $true -or $r.restored -ne $true -or
+              $r.removedChildren -ne $true -or $r.exactOptInMarker -ne $true -or
+              $r.oldPhysicalGateUnchanged -ne $true -or ($r.stable.Ticks-$r.before.Ticks) -ne 5 -or
+              $r.rollover.LabelWrites -le $r.stable.LabelWrites) {throw 'Actual monthly widget evidence incomplete.'}
+          } finally {
+            if(-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit(5000) | Out-Null }
+            if(Test-Path (Join-Path $dir 'month-widget-error.txt')) { Get-Content (Join-Path $dir 'month-widget-error.txt') }
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            $p=[ordered]@{commit=$env:GITHUB_SHA; tree=$tree; appHostSha256=(Get-FileHash $app).Hash; assemblySha256=(Get-FileHash (Join-Path (Split-Path $app) 'Nexora.dll')).Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion}
+            Write-Output ('MONTH_WIDGET_PROVENANCE='+($p|ConvertTo-Json -Compress))
+          }

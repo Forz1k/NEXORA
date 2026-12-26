@@ -193,6 +193,7 @@ public partial class MainWindow
             DesktopWidgetIndependent.IsChecked = DesktopWorkerWidgetSettings.Enabled(store.DirectoryPath);
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
+            PopulateDesktopWidgetRow("month", DesktopMonthCheck, DesktopMonthMonitor, DesktopMonthX, DesktopMonthY, saved);
             PopulateDesktopWidgetRow("disk", DesktopDiskCheck, DesktopDiskMonitor, DesktopDiskX, DesktopDiskY, saved);
             PopulateDesktopWidgetRow("cpu", DesktopCpuCheck, DesktopCpuMonitor, DesktopCpuX, DesktopCpuY, saved);
             PopulateDesktopWidgetRow("ram", DesktopRamCheck, DesktopRamMonitor, DesktopRamX, DesktopRamY, saved);
@@ -224,7 +225,7 @@ public partial class MainWindow
         RefreshDesktopWidgetMonitor(monitor, all.Select(s => s.DeviceName).ToArray());
         enabled.IsChecked = row is not null;
         x.Value = row?.X ?? (kind is "cpu" or "ram" or "uptime" or "summary" or "network" ? 10 : 90);
-        y.Value = row?.Y ?? (kind is "clock" or "cpu" ? 9 : kind is "disk" or "uptime" ? 55 : kind == "summary" ? 76 : kind == "network" ? 50 : 32);
+        y.Value = row?.Y ?? (kind is "clock" or "cpu" ? 9 : kind is "disk" or "uptime" ? 55 : kind == "summary" ? 76 : kind == "network" ? 50 : kind == "month" ? 64 : 32);
     }
 
     private static void RefreshDesktopWidgetMonitor(ComboBox monitor, string[] displays)

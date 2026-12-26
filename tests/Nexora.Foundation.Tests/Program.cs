@@ -167,6 +167,9 @@ var tests = new (string Name, Action<string> Run)[]
             catch (Exception ex) when (ex is JsonException or InvalidDataException) {}
         }
     }),
+    ("Month calendar renders a local Gregorian Monday-first grid including leap and year boundaries", DesktopMonthCalendarChecks.Calendar),
+    ("Month widget layout round-trips copies and preserves exact legacy date-card rollback", DesktopMonthCalendarChecks.Layout),
+    ("Month grid geometry leaves existing cards unchanged and respects quiet midnight cadence", DesktopMonthCalendarChecks.SizeAndCadence),
     ("Desktop rollback preserves the exact first V19 layout, never silently downgrades or opts in", root =>
         DesktopWidgetRollbackTests.Verify(root)),
     ("Desktop sampler shares one pending read and does not poll without demand", _ =>

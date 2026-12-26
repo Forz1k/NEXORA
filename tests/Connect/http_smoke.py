@@ -60,6 +60,8 @@ def main(f):
  try:
   command(f["password"]);url=line("CONNECT https://127.0.0.1:").split()[1];host=urlsplit(url).netloc;port=urlsplit(url).port
   line("Owner console:");check("only explicit HTTPS loopback endpoint",port not in (53187,53188))
+  command("qr");check("redirected fixture QR only exact manual URL",line("QR_URL_ONLY ")=="QR_URL_ONLY "+url)
+  check("redirected fixture never renders QR art in log",line("QR_UNAVAILABLE;").startswith("QR_UNAVAILABLE; terminal"))
   if os.name=="nt":
    check("observed temporary hosted user-key-container metadata",bool(windows_key_files()-before))
    check("exact fixture CA and leaf absent while listening",windows_cert_absent(f))
