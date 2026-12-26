@@ -106,6 +106,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
+        InvalidateAuroraProposal();
         SyncDashboardSubscription();
         WallSceneChoices.IsEnabled=!safeMode && !readOnly && !gaming && !importInProgress;
         NamedRuntimePilot.SetGamingCadence(enable);

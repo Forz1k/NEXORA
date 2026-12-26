@@ -55,6 +55,7 @@ public partial class MainWindow
     private void UpdateStudioOptions(StudioOptions value)
     {
         if (safeMode || readOnly || value == studioOptions) return;
+        InvalidateAuroraProposal();
         studioOptions = value;
         string folder = store.DirectoryPath;
         string pending = Path.Combine(folder, $".studio-{Guid.NewGuid():N}.tmp");

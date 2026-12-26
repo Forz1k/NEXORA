@@ -1,3 +1,7 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
@@ -83,9 +87,12 @@ public static class AuroraProposalSession
             var net = sock.GetStream();
             byte[] grant = await Receive(net, Grant, TagBytes + 1, lifetime.Token);
             RejectUnlessAck(oneUseKey.Span, transcript, Grant, grant);
+            // Revocation during a buffered grant must be observed before offering
+            // any text. As always, an offer already written cannot be unsent.
+            lifetime.Token.ThrowIfCancellationRequested();
             using var request = Bounded(lifetime.Token, IoTimeout);
             byte[] envelope = Seal(oneUseKey.Span, transcript, Offer, payload);
-            try { await Send(net, Offer, envelope, request.Token); }
+            try { request.Token.ThrowIfCancellationRequested(); await Send(net, Offer, envelope, request.Token); }
             finally { CryptographicOperations.ZeroMemory(envelope); }
             byte[] receipt = await Receive(net, Receipt, TagBytes + 1, request.Token);
             RejectUnlessAck(oneUseKey.Span, transcript, Receipt, receipt);

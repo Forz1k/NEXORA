@@ -489,6 +489,54 @@
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="AURORA AI · LOCAL" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                            <TextBlock Text="Локальное предложение" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="AuroraProposalAvailability" Foreground="{DynamicResource Muted}" Margin="0,5,0,6" AutomationProperties.LiveSetting="Polite"/>
+                            <Expander x:Name="AuroraProposalPanel" IsExpanded="False" IsEnabled="False">
+                                <Expander.Header><TextBlock Text="Передать текст в Aurora" FontWeight="SemiBold"/></Expander.Header>
+                                <StackPanel Margin="0,8,0,0">
+                                    <TextBlock Text="Открой в Aurora Desktop раздел «Интеллект», затем «Разовый ChatGPT» и локальный приём на 90 секунд. Здесь доступен только локальный черновик." Foreground="{DynamicResource Muted}"/>
+                                    <TextBlock Text="Текст предложения" FontWeight="SemiBold" Margin="0,12,0,3"/>
+                                    <TextBox x:Name="AuroraProposalInput" MaxLength="2048" AcceptsReturn="True" TextWrapping="Wrap" Height="82"
+                                             VerticalScrollBarVisibility="Auto" IsUndoEnabled="False" SpellCheck.IsEnabled="False"
+                                             AutomationProperties.Name="Текст предложения для Aurora" TextChanged="AuroraProposalEdited"/>
+                                    <TextBlock Text="До 2048 байт UTF-8. Предпросмотр ничего не отправляет." Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,4,0,10"/>
+                                    <TextBlock Text="Порт из окна Aurora" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                                    <TextBox x:Name="AuroraProposalPort" MaxLength="5" Width="110" HorizontalAlignment="Left"
+                                             IsUndoEnabled="False" AutomationProperties.Name="Локальный порт Aurora" TextChanged="AuroraProposalEdited"/>
+                                    <TextBlock Text="Одноразовый код (32 шестнадцатеричных символа)" FontWeight="SemiBold" Margin="0,10,0,3"/>
+                                    <PasswordBox x:Name="AuroraProposalKey" MaxLength="32" MinHeight="30" Padding="8,4"
+                                                 Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}"
+                                                 CaretBrush="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" BorderThickness="1"
+                                                 AutomationProperties.Name="Одноразовый код Aurora" PasswordChanged="AuroraProposalKeyChanged"/>
+                                    <Button x:Name="AuroraProposalPreviewButton" Content="Предпросмотр" HorizontalAlignment="Left" Margin="0,10,0,8"
+                                            IsEnabled="False" Click="PreviewAuroraProposal"/>
+                                    <StackPanel x:Name="AuroraProposalPreviewPanel" Visibility="Collapsed">
+                                        <TextBlock Text="Именно этот текст будет предложен локально" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="AuroraProposalPreviewText" IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap" Height="82"
+                                                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Проверяемый текст предложения"/>
+                                    </StackPanel>
+                                    <WrapPanel Margin="0,10,0,4">
+                                        <Button x:Name="AuroraProposalSend" Content="Отправить локальное предложение" Style="{StaticResource Primary}" IsEnabled="False"
+                                                Margin="0,0,6,6" Click="SendAuroraProposal"/>
+                                        <Button x:Name="AuroraProposalCancel" Content="Отменить и очистить" IsEnabled="False" Margin="0,0,0,6" Click="CancelAuroraProposal"/>
+                                    </WrapPanel>
+                                    <Border x:Name="AuroraProposalTicketPanel" Visibility="Collapsed" CornerRadius="8" Padding="10" Background="{DynamicResource Elevated}" Margin="0,2,0,6">
+                                        <StackPanel>
+                                            <TextBlock Text="Сверь номер в обоих окнах" FontWeight="SemiBold"/>
+                                            <TextBox x:Name="AuroraProposalTicket" IsReadOnly="True" IsUndoEnabled="False" HorizontalAlignment="Left"
+                                                     FontFamily="Consolas" FontSize="20" MinWidth="118" Margin="0,5"
+                                                     AutomationProperties.Name="Номер сравнения Aurora"/>
+                                            <TextBlock Text="Разрешение на локальный черновик выдаётся только в Aurora. Запуск модели требует отдельного подтверждения там." Foreground="{DynamicResource Muted}"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock x:Name="AuroraProposalStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
                 </StackPanel><StackPanel x:Name="SettingsColumnsRight" Grid.Column="1"><Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10" Background="{DynamicResource SceneRailSurface}"><StackPanel><Path Data="{StaticResource IconSettingsNav}" Style="{StaticResource RailGlyph}" Width="33" Height="33" HorizontalAlignment="Left" Margin="0,0,0,12"/>
 <TextBlock Text="О приложении" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="NEXORA Studio" FontSize="15" Foreground="{DynamicResource Muted}" Margin="0,5,0,12"/>
 <DockPanel Margin="0,5"><TextBlock DockPanel.Dock="Right" Text="{Binding Text,ElementName=AppVersionLabel}" FontWeight="SemiBold"/><TextBlock Text="Версия сборки" Foreground="{DynamicResource Muted}"/></DockPanel>
