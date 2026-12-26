@@ -152,7 +152,7 @@ public partial class MainWindow
     private void VerifyModesPreviewSmoke()
     {
         var before = prefs;
-        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled)
+        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled || SequenceCatalogPanel.IsEnabled || SequenceCatalogSave.IsEnabled || SequenceCatalogRemove.IsEnabled)
             throw new InvalidOperationException("Protected mode enabled profile writes.");
         ModePresetSelect.SelectedIndex = 3;
         ModeExampleFullscreen.IsChecked = false;

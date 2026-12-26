@@ -76,12 +76,14 @@ internal static class NetworkSubscriptionChecks
         var recovered = Next(calls.Reader);
         timer.Set(7000);
         recovered.Complete.SetResult(Reading(" adapter ",7000,100,100));
+        // Sample invokes delay only after publishing to every subscriber. Reading
+        // monitor first is not a barrier: its write precedes desktop's write.
+        var pauseThree = Next(delays.Reader);
         var three = Next(monitor.Channel.Reader);
         var skipped = Next(desktop.Channel.Reader);
         Check(three == skipped && skipped.Sequence == 3 && !skipped.IsAdjacentTo(one.Sequence) &&
               skipped.Reading?.MeasuredTimestamp == 7000 && !desktop.TryRead(out _),
               "slow subscriber retained a backlog or concealed a skipped/outage publication");
-        var pauseThree = Next(delays.Reader);
 
         using var late = broker.TrySubscribe(" adapter ")!;
         Check(Next(late.Channel.Reader) == three && !calls.Reader.TryRead(out _), "fresh replay duplicated a physical read");
