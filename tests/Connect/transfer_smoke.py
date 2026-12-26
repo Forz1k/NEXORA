@@ -88,10 +88,10 @@ with fixtures(a.dotnet) as f:
   check("cancel verified receipt",post("transfer/cancel",{"id":id},s1)[0]==204)
   if link_mode=="symlink":
    target.unlink();os.link(sentinel,target)
-   before=target.stat().st_ino
+   inode_before=target.stat().st_ino
    rc,x=offer(s1);assert rc==200;id=x["id"];command("transfer-approve "+id);read("TRANSFER_APPROVED")
    for i in range(0,len(DATA),512):rc,x=chunk(s1,id,i,DATA[i:i+512]);assert rc==200
-   check("hard link sentinel untouched after full upload",x["phase"]=="verified" and target.stat().st_ino==before and sentinel.read_bytes()==b"synthetic unrelated sentinel" and os.path.samefile(sentinel,target))
+   check("hard link sentinel untouched after full upload",x["phase"]=="verified" and target.stat().st_ino==inode_before and sentinel.read_bytes()==b"synthetic unrelated sentinel" and os.path.samefile(sentinel,target))
    post("transfer/cancel",{"id":id},s1)
   rc,x=offer(s1);id=x["id"];command("transfer-approve "+id);read("TRANSFER_APPROVED")
   check("altered bytes fail closed",chunk(s1,id,0,b"X"+DATA[1:512])[0]==409 and post("transfer/status",{"id":id},s1)[0]==403)
