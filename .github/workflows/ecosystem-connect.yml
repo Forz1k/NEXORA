@@ -1,7 +1,7 @@
-name: Ecosystem Connect loopback
+name: Ecosystem Connect HTTPS loopback
 on:
   push:
-    branches: [feature/nexora-connect, integration/intelligent-desktop]
+    branches: [feature/nexora-connect-tls, integration/intelligent-desktop-v25]
     paths: ['src/Nexora.Connect/**', 'tests/Connect/**', '.github/workflows/ecosystem-connect.yml']
 permissions:
   contents: read
@@ -15,5 +15,6 @@ jobs:
           persist-credentials: false
       - run: dotnet run --project tests/Connect/ProtocolChecks -c Release
       - run: dotnet build src/Nexora.Connect -c Release
+      - run: dotnet build tests/Connect/CertificateFixture -c Release
       - run: python tests/Connect/http_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
       - run: dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained true -o "${{ runner.temp }}/connect"

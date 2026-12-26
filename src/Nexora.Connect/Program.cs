@@ -1,14 +1,38 @@
 using System.Net;
 using System.Reflection;
-using System.Text;
+using System.Security.Authentication;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Nexora.Connect;
 
-if (!args.SequenceEqual(new[]{"--loopback"})) {
-    Console.WriteLine("NEXORA Connect · local device pairing. Start explicitly with --loopback. No LAN listener.");
+var fixtureStdin = args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
+if ((args.Length != 5 && !fixtureStdin) || args[0] != "--tls-loopback") {
+    Console.WriteLine("NEXORA Connect: --tls-loopback LEAF.pfx CA.pem LEAF_SHA256 CA_SHA256 (HTTPS only, no LAN listener).");
     return args.Length==0?0:2;
+}
+ServerIdentity identity;
+try {
+    var password=ServerIdentity.ReadPassword(fixtureStdin);
+    if(password is null) throw new InvalidOperationException();
+    identity=ServerIdentity.Load(args[1],args[2],args[3],args[4],password);
+    if(fixtureStdin && !identity.IsSyntheticFixture()) { identity.Dispose(); throw new InvalidOperationException(); }
+} catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException) {
+    // No path, password, certificate subject, inner exception or other sensitive material in logs.
+    Console.WriteLine("CERTIFICATE_REJECTED; no listener started.");
+    return 3;
+}
+using var selectedIdentity=identity;
+// Supply the complete local chain offline; never ask Kestrel/SslStream to fetch an issuer.
+SslStreamCertificateContext certificateContext;
+try {
+    certificateContext=SslStreamCertificateContext.Create(identity.Leaf,new X509Certificate2Collection(identity.Root),offline:true);
+} catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or InvalidOperationException or NotSupportedException) {
+    Console.WriteLine("TLS_CONTEXT_REJECTED; no listener started.");
+    return 3;
 }
 var state=new Pairing(TimeProvider.System);
 var start=TimeProvider.System.GetTimestamp();
@@ -18,7 +42,22 @@ builder.WebHost.UseKestrel(options=>{
     options.Limits.MaxConcurrentConnections=24;options.Limits.MaxRequestBodySize=1024;
     options.Limits.MaxRequestHeadersTotalSize=4096; options.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(5);
     options.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(10);
-    options.Listen(IPAddress.Loopback,0, ep=>ep.Protocols=Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1);
+    options.Listen(IPAddress.Loopback,0, ep=>{
+        ep.Protocols=Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1;
+        ep.UseHttps(new TlsHandshakeCallbackOptions{
+            HandshakeTimeout=TimeSpan.FromSeconds(5),
+            OnConnection=_=>{
+                if(!identity.IsCurrent())throw new AuthenticationException("Certificate expired");
+                return ValueTask.FromResult(new SslServerAuthenticationOptions{
+                    ServerCertificateContext=certificateContext,
+                    EnabledSslProtocols=SslProtocols.Tls12 | SslProtocols.Tls13,
+                    CertificateRevocationCheckMode=X509RevocationMode.NoCheck,
+                    ClientCertificateRequired=false,
+                    AllowRenegotiation=false
+                });
+            }
+        });
+    });
 });
 builder.Logging.ClearProviders();
 await using var app=builder.Build();
@@ -34,11 +73,11 @@ app.Run(async c=>{
     c.Response.Headers["Permissions-Policy"]="microphone=(), camera=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=()";
     c.Response.Headers.ContentSecurityPolicy="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
     var host="127.0.0.1:"+c.Connection.LocalPort;
-    if(c.Connection.RemoteIpAddress is not {} ip || !IPAddress.IsLoopback(ip) || c.Request.Host.Value!=host || c.Request.QueryString.HasValue){c.Response.StatusCode=403;return;}
+    if(c.Connection.RemoteIpAddress is not {} ip || !IPAddress.Loopback.Equals(ip) || !c.Request.IsHttps || !identity.IsCurrent() || c.Request.Host.Value!=host || c.Request.QueryString.HasValue){c.Response.StatusCode=403;return;}
     var path=c.Request.Path.Value??"";
     if(c.Request.Method=="GET"&&resources.TryGetValue(path,out var item)){c.Response.ContentType=item.Mime+"; charset=utf-8";await c.Response.Body.WriteAsync(item.Bytes,c.RequestAborted);return;}
     if(c.Request.Method!="POST" || path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect")){c.Response.StatusCode=404;return;}
-    if(c.Request.Headers.Origin.Count!=1 || c.Request.Headers.Origin[0]!="http://"+host || c.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") || c.Request.ContentType!="application/json"){c.Response.StatusCode=403;return;}
+    if(c.Request.Headers.Origin.Count!=1 || c.Request.Headers.Origin[0]!="https://"+host || c.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") || c.Request.ContentType!="application/json"){c.Response.StatusCode=403;return;}
     // Bounded global budget. IP-based limits provide no distinct identities for loopback.
     lock(rateSync){
         var now=TimeProvider.System.GetTimestamp();
@@ -67,10 +106,13 @@ app.Run(async c=>{
     if(path=="/v1/cancel"){c.Response.StatusCode=state.Cancel(secret)?204:403;return;}
     if(path=="/v1/disconnect"){c.Response.StatusCode=state.Disconnect(secret)?204:403;return;}
     if(state.Status(secret) is not {} device){c.Response.StatusCode=403;return;}
-    await c.Response.WriteAsJsonAsync(new{version=1,device,transport="loopback",capabilities=new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
+    await c.Response.WriteAsJsonAsync(new{version=1,device,transport="tls-loopback",capabilities=new[]{"connect.status","connect.disconnect"},uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
 await app.StartAsync();
 var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+if(!address.StartsWith("https://127.0.0.1:",StringComparison.Ordinal)){await app.StopAsync();return 4;}
+Console.WriteLine("\nENROLLED LEAF_SHA256 "+identity.Leaf.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
+Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("CONNECT "+address);
 Console.WriteLine("Owner console: invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
 for(string? line;(line=await Console.In.ReadLineAsync())!=null && line!="quit";){
