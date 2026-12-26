@@ -20,6 +20,11 @@ jobs:
         working-directory: native
       - run: cargo test --locked -p nexora-host
         working-directory: native
+      - name: Tray-owned HWND, real hit test and deterministic teardown
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: cargo test --locked -p nexora-host --bin nexora-host native_owner_hit_test_and_release -- --ignored --test-threads=1
+        working-directory: native
       - run: cargo build --locked --release -p nexora-host
         working-directory: native
       - name: Explicit user entry point; no desktop capture, real files or global input

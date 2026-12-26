@@ -830,3 +830,79 @@ pub(in crate::tray) fn standalone() -> u8 {
         };
     }
 }
+
+#[cfg(test)]
+mod hosted_qualification {
+    use super::*;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn WindowFromPoint(pt: Point) -> Raw;
+        fn IsWindowVisible(w: Raw) -> i32;
+    }
+    #[test]
+    #[ignore = "explicit hosted Windows HWND only"]
+    fn native_owner_hit_test_and_release() {
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref(),
+            Ok("1")
+        );
+        let foreground = unsafe { GetForegroundWindow() };
+        let island = Island::open(false).expect("opt-in tray-owned Island");
+        let w = island.data.window.get();
+        let mut pid = 0;
+        assert!(
+            !w.is_null() && unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) } != 0
+        );
+        assert_eq!(pid, std::process::id());
+        assert!(island.live());
+        assert_ne!(unsafe { IsWindowVisible(w) }, 0);
+        assert_eq!(
+            unsafe { GetWindowLongPtrW(w, -20) } & 0x0808_0080,
+            0x0808_0080
+        );
+        let hit = || {
+            let mut rect = Rect::default();
+            assert_ne!(unsafe { GetWindowRect(w, &mut rect) }, 0);
+            let pt = Point {
+                x: (rect.l + rect.r) / 2,
+                y: (rect.t + rect.b) / 2,
+            };
+            unsafe { WindowFromPoint(pt) }
+        };
+        assert_eq!(
+            hit(),
+            w,
+            "owned center should be a normal hit target initially"
+        );
+        island.pass_through();
+        assert_ne!(unsafe { GetWindowLongPtrW(w, -20) } & 0x20, 0);
+        assert_ne!(
+            hit(),
+            w,
+            "layered transparent Island must yield the actual hit target"
+        );
+        island.pass_through();
+        assert_eq!(hit(), w, "tray restores pointer interaction");
+        island.reduced();
+        island.toggle_pin();
+        assert_eq!(island.data.curve.get().value(Instant::now()), 1.0);
+        island.toggle_timer();
+        assert!(matches!(island.data.focus.get(), Focus::Running(_)));
+        island.hide_for_game(true);
+        assert_eq!(unsafe { IsWindowVisible(w) }, 0);
+        island.hide_for_game(false);
+        assert_ne!(unsafe { IsWindowVisible(w) }, 0);
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        let reopened =
+            Island::open(false).expect("same tray thread can reopen after owned teardown");
+        assert!(reopened.live());
+        drop(reopened);
+    }
+}
