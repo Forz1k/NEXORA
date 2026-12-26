@@ -1,7 +1,7 @@
 name: Aurora local proposal Studio QA (real WPF, owned loopback)
 on:
   push:
-    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29]
+    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29, feature/nexora-island-aurora-route]
   workflow_dispatch:
 permissions:
   contents: read
