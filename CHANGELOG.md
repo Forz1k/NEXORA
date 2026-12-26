@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — V25 focused ecosystem experiments
+
+- Add separate opt-in Windows GSMTC Island media build; event-driven session metadata and explicit supported control. Default native Host stays offline and without WinRT dependencies.
+- Add pure local typed authorization experiment for two built-in Core previews. Not an Aurora Desktop or command transport.
+- Add HTTPS-only Connect loopback, strict certificate and pin validation, Windows synthetic-only transient key lifecycle and no implicit certificate-store enrollment. Ordinary Windows PKI startup and real LAN remain blocked pending provisioning review.
+- Add declarative desktop Power/Battery widget to existing Studio and Desktop Worker, demand sampling and V19 rollback.
+- Freeze V24 and all previous QA, no release.
+
 ## Unreleased — V24 Intelligent Desktop Ecosystem (first engineering slice)
 
 - Add an explicit opt-in native Island in the existing Host tray lifecycle and standalone test entrypoint: compact/expanded, focus timer, power state, bounded/reduced motion and suppression. Media, voice and full client acceptance remain open.

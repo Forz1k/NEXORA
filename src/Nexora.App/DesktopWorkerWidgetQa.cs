@@ -70,6 +70,25 @@ internal static class DesktopWorkerWidgetQa
             worker.SetGaming(false);
             if (worker.Attached || creates != 3 || !File.ReadAllBytes(layout).SequenceEqual(bytes))
                 throw new InvalidOperationException("Revoked board resumed or lost settings.");
+            // New kind is admitted by the normal declarative board, but the prior physical
+            // QA allowlist remains unchanged. This test has its own synthetic parent only.
+            DesktopWidgetPlacement[] powerRows = [.. rows.Take(5), new("power", display, 50, 60)];
+            if (DesktopWidgetHost.QaLayoutKinds(powerRows))
+                throw new InvalidOperationException("Existing physical consent unexpectedly widened to power widgets.");
+            var powerBytes = JsonSerializer.SerializeToUtf8Bytes(powerRows);
+            File.WriteAllBytes(layout, powerBytes);
+            if (worker.ApplyConfigured() || creates != 3)
+                throw new InvalidOperationException("New kind auto-enabled without the exact layout marker.");
+            DesktopWorkerWidgetSettings.Save(root, powerBytes);
+            if (!DesktopWorkerWidgetSettings.TryRead(root).SequenceEqual(powerRows) || !worker.ApplyConfigured() ||
+                lastHost?.VerifiedChildren() != powerRows.Length || creates != 4)
+                throw new InvalidOperationException("Power card did not reach the shared independent worker renderer.");
+            worker.SetGaming(true);
+            if (worker.Attached || lastHost?.VerifiedChildren() != 0)
+                throw new InvalidOperationException("Gaming hold retained power widgets.");
+            worker.SetGaming(false);
+            if (!worker.Attached || lastHost?.VerifiedChildren() != powerRows.Length || creates != 5)
+                throw new InvalidOperationException("Gaming release did not recover exactly the power board.");
         }
         finally
         {

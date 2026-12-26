@@ -201,6 +201,7 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("gpu", DesktopGpuCheck, DesktopGpuMonitor, DesktopGpuX, DesktopGpuY, saved);
             PopulateDesktopWidgetRow("vram", DesktopVramCheck, DesktopVramMonitor, DesktopVramX, DesktopVramY, saved);
             PopulateDesktopWidgetRow("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY, saved);
+            PopulateDesktopWidgetRow("power", DesktopPowerCheck, DesktopPowerMonitor, DesktopPowerX, DesktopPowerY, saved);
             InitializeWidgetMap(saved);
             desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
             DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = desktopWidgetsReady;

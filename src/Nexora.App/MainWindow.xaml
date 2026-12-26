@@ -1251,6 +1251,19 @@
                                     <TextBlock Text="{Binding Value, ElementName=DesktopVramY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
 
+                                <CheckBox x:Name="DesktopPowerCheck" Content="Питание" ToolTip="Состояние питания Windows и заряд батареи, если доступны. Только чтение." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopPowerMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для питания"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopPowerX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция: Питание" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopPowerX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopPowerY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция: Питание" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopPowerY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
+
                                 </StackPanel></Expander><WrapPanel>
                                     <CheckBox x:Name="DesktopWidgetIndependent" Content="Оставлять виджеты после закрытия Studio" IsEnabled="False"
                                               ToolTip="Требуется полная переносимая сборка и явный запуск рабочего стола из нативного трея." Margin="0,0,10,5"/>

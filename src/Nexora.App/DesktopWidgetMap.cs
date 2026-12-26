@@ -43,7 +43,8 @@ public partial class MainWindow
             new("summary",DesktopSummaryCheck,DesktopSummaryMonitor,DesktopSummaryX,DesktopSummaryY),
             new("gpu",DesktopGpuCheck,DesktopGpuMonitor,DesktopGpuX,DesktopGpuY),
             new("vram",DesktopVramCheck,DesktopVramMonitor,DesktopVramX,DesktopVramY),
-            new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY)
+            new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY),
+            new("power",DesktopPowerCheck,DesktopPowerMonitor,DesktopPowerX,DesktopPowerY)
         ];
         foreach (var r in mapRows) WatchMapRow(r);
         foreach (var row in mapRows)
@@ -57,6 +58,7 @@ public partial class MainWindow
                 "summary"=>"M2 3h20v17H2z M4 14h4l2-5 4 7 3-4h3",
                 "gpu"=>"M2 5h20v12H2z M9 17v3 M14 17v3 M17 8a3 3 0 1 1-6 0a3 3 0 1 1 6 0",
                 "vram"=>"M3 5h18v12H3z M6 9h4v4H6z M14 9h4v4h-4z M8 17v3 M15 17v3",
+                "power"=>"M2 6h18v12H2z M20 10h2v4h-2 M6 12h10",
                 _=>"M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h6 M10 6h8v9"};
             var button=new Button{Content=row,Tag=Geometry.Parse(glyph),ContentTemplate=(DataTemplate)FindResource("WidgetLibraryEntry"),
                 Margin=new Thickness(1,1,2,3),Padding=new Thickness(2,5,2,5),MinHeight=48,
@@ -116,6 +118,28 @@ public partial class MainWindow
             throw new InvalidOperationException("V10 Network card could not preview on an isolated desktop map.");
         CaptureWindow(Path.Combine(directory,"studio-v10-network-widget.png"));
         network.Enabled.IsChecked=false;
+        var power = mapRows.Single(r => r.Key == "power");
+        WidgetMapTarget.SelectedItem = power;
+        power.Enabled.IsChecked = true;
+        draftReadout.Remove("power");
+        RenderWidgetMap(); UpdateLayout();
+        var powerTile = WidgetMap.Children.OfType<Border>().Single();
+        if (powerTile.Child is not DraftWidgetView powerView || powerView.Title.Text != TranslateStudio("Питание") ||
+            powerView.Value.Text != "—" || DesktopWidgetApply.IsEnabled || desktopWidgets != null)
+            throw new InvalidOperationException("Power card preview manufactured a sample or applied to Explorer.");
+        KeepDraftReading("power", "63 %");
+        RenderWidgetMap(); UpdateLayout();
+        if (WidgetMap.Children.OfType<Border>().Single().Child is not DraftWidgetView sampled || sampled.Value.Text != "63 %")
+            throw new InvalidOperationException("Power preview did not reuse the synthetic cached reading.");
+        WidgetMapClone.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (WidgetMapTarget.SelectedItem is not MapRow powerCopy || powerCopy.Kind != "power" || powerCopy.Slot != 1 ||
+            DesktopWidgetLayout.Import(DesktopWidgetLayout.Export(DesktopWidgetDraft())).Count(x => x.Kind == "power") != 2 ||
+            File.Exists(DesktopWidgetFile) || DesktopWidgetApply.IsEnabled || desktopWidgets != null)
+            throw new InvalidOperationException("Power copy or read-only preview failed.");
+        WidgetMapRemove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        CaptureWindow(Path.Combine(directory,"studio-power-widget.png"));
+        power.Enabled.IsChecked = false;
+        draftReadout.Remove("power");
         var gpu = mapRows.Single(r => r.Key == "gpu");
         var vram = mapRows.Single(r => r.Key == "vram");
         WidgetMapTarget.SelectedItem = gpu;
