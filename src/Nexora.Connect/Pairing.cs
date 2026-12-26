@@ -1,0 +1,80 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Globalization;
+
+namespace Nexora.Connect;
+
+// All mutable state belongs to this single worker; no registry, disks, cookies or external identity.
+internal sealed class Pairing(TimeProvider clock)
+{
+    internal const int Limit = 4;
+    private readonly object gate = new();
+    private sealed record Invite(byte[] Digest, long Since) { public int Misses; }
+    private sealed record Pending(string Id, string Label, byte[] Proof, long Since) { public bool Allowed; }
+    private sealed record Device(string Id, string Label, byte[] Session, byte[] RequestProof, long Since);
+    private Invite? invite;
+    private Pending? pending;
+    private readonly List<Device> devices = [];
+    static string Secret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    static byte[] Hash(string text) => SHA256.HashData(Encoding.UTF8.GetBytes(text));
+    static bool Matches(byte[] hash, string text) => CryptographicOperations.FixedTimeEquals(hash, Hash(text));
+    static string Code() => RandomNumberGenerator.GetInt32(100_000_000).ToString("D8", CultureInfo.InvariantCulture);
+    private void Expire() {
+        var now = clock.GetTimestamp();
+        bool Old(long since, int seconds) => clock.GetElapsedTime(since, now) >= TimeSpan.FromSeconds(seconds);
+        if (invite != null && Old(invite.Since, 90)) invite = null;
+        if (pending != null && Old(pending.Since, 90)) pending = null;
+        devices.RemoveAll(s => Old(s.Since, 900));
+    }
+    internal string? InviteCode() {
+        lock (gate) {
+            Expire();
+            if (devices.Count >= Limit) return null;
+            var code = Code(); invite = new(Hash(code), clock.GetTimestamp()); pending = null;
+            return code;
+        }
+    }
+    internal static bool ValidLabel(string text) => text.Length is >= 1 and <= 28 && text.Trim()==text &&
+        text.All(c=> c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or >= 'А' and <= 'я' or 'Ё' or 'ё' or '-' or ' ');
+    internal (string Id,string Ticket)? Begin(string code, string label) {
+        lock (gate) {
+            Expire(); if (invite==null || !ValidLabel(label) || code.Length!=8 || !code.All(char.IsAsciiDigit)) return null;
+            if (!Matches(invite.Digest, code)) { if (++invite.Misses>=5) invite=null; return null; }
+            invite=null;
+            string id; do { id=Convert.ToHexString(RandomNumberGenerator.GetBytes(4)); } while(devices.Any(s=>s.Id==id));
+            var proof=Secret(); pending=new(id,label,Hash(proof),clock.GetTimestamp()); return (id,proof);
+        }
+    }
+    internal bool Cancel(string proof) {
+        lock(gate){
+            Expire(); if(proof.Length!=64)return false;
+            if(pending!=null && Matches(pending.Proof,proof)){pending=null;return true;}
+            // A cancellation can coincide with a successful claim whose reply has not reached the client.
+            return devices.RemoveAll(s=>Matches(s.RequestProof,proof))==1;
+        }
+    }
+    internal bool Approve(string id) {
+        lock (gate) { Expire(); if(pending?.Id!=id || pending.Allowed || devices.Count>=Limit)return false; pending.Allowed=true; return true; }
+    }
+    internal (string Status,string? Session) Claim(string proof) {
+        lock (gate) {
+            Expire(); if(pending==null || proof.Length!=64 || !Matches(pending.Proof,proof))return ("invalid",null);
+            if(!pending.Allowed)return ("waiting",null);
+            if(devices.Count>=Limit){pending=null;return ("invalid",null);}
+            var token=Secret(); devices.Add(new(pending.Id,pending.Label,Hash(token),pending.Proof,clock.GetTimestamp())); pending=null;
+            return ("connected",token);
+        }
+    }
+    internal string? Status(string token) {
+        lock(gate){Expire(); if(token.Length!=64)return null;return devices.Find(x=>Matches(x.Session,token))?.Label;}
+    }
+    internal bool Disconnect(string token) {
+        lock(gate){Expire();return token.Length==64 && devices.RemoveAll(x=>Matches(x.Session,token))==1;}
+    }
+    internal bool Revoke(string id) {
+        lock(gate){Expire(); if(pending?.Id==id){pending=null;return true;}return devices.RemoveAll(x=>x.Id==id)==1;}
+    }
+    internal string[] List() {
+        lock(gate){Expire();return devices.Select(x=>$"DEVICE {x.Id} {x.Label}").Concat(pending is null?[]:[$"REQUEST {pending.Id} {pending.Label}"]).ToArray();}
+    }
+}
