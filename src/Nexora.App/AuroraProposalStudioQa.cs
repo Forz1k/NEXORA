@@ -6,6 +6,7 @@ using System.IO.Pipes;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +25,9 @@ namespace Nexora.App;
 // Not Aurora Desktop, a provider, ChatGPT, a system service, or a physical test.
 public partial class MainWindow
 {
+    [DllImport("user32.dll", EntryPoint = "IsWindow")]
+    private static extern bool IsProposalFixtureWindow(IntPtr hwnd);
+
     internal async Task VerifyAuroraProposalStudioAsync(string root)
     {
         if (safeMode || readOnly || gaming || desktopWidgetsReady || desktopWidgets != null ||
@@ -224,6 +228,9 @@ public partial class MainWindow
         Require(IsVisible && auroraProposalActive is null, "owned window restored");
 
         // Protected Studio instances are isolated to new synthetic profiles.
+        // Leave owned auxiliaries hidden until App.Stop closes the complete
+        // fixture: MainWindow's normal Close is intentionally application exit.
+        var fixtureWindows = new List<MainWindow> { this };
         foreach (bool safe in new[] { true, false })
         {
             string sub = Path.Combine(root, safe ? "safe-proposal" : "readonly-proposal");
@@ -233,6 +240,7 @@ public partial class MainWindow
             var protectedWindow = new MainWindow(fixtureStore, fixtureLog,
                 new SettingsRead(new Preferences(), safe ? SettingsStatus.Default : SettingsStatus.NewerVersion),
                 safe, isolatedQa: true) { ShowActivated = false, ShowInTaskbar = false, IsHitTestVisible = false };
+            fixtureWindows.Add(protectedWindow);
             try
             {
                 protectedWindow.Show(); protectedWindow.SettingsNav.IsChecked = true;
@@ -243,9 +251,12 @@ public partial class MainWindow
                     !protectedWindow.OpenAuroraFromOriginalTray(),
                     safe ? "safe mode gate" : "read-only gate");
             }
-            finally { protectedWindow.Close(); }
+            finally { protectedWindow.Hide(); }
             checks.Add(safe ? "safe_mode_disabled" : "readonly_disabled");
         }
+        Require(ReferenceEquals(Application.Current.MainWindow, this) && !Dispatcher.HasShutdownStarted &&
+            IsVisible && fixtureWindows.Skip(1).All(w => !w.IsVisible && w.IsLoaded),
+            "primary dispatcher stays alive while protected fixtures are hidden");
 
         // A real private anonymous byte pipe in the hosted fixture exercises the
         // exact production command reader and WPF navigation. The owner predicate
@@ -299,6 +310,25 @@ public partial class MainWindow
                     data.AsSpan().IndexOf(Encoding.Unicode.GetBytes(needle)) < 0, "synthetic input not persisted or logged");
         }
         checks.Add("synthetic_code_text_absent_from_owned_fixture_files");
+
+        // Independently record actual final teardown on Application.Exit, after
+        // the successful scenario receipt and existing App.Stop. No window
+        // handles, profile paths or data are exposed to the log.
+        IntPtr[] ownedHandles = fixtureWindows.Select(w => new WindowInteropHelper(w).Handle).ToArray();
+        Require(ownedHandles.Length == 3 && ownedHandles.Distinct().Count() == 3 &&
+            ownedHandles.All(h => h != IntPtr.Zero && IsProposalFixtureWindow(h)), "all three exact owned fixture windows exist before teardown");
+        int closedEvents = 0;
+        foreach (var window in fixtureWindows) window.Closed += (_, _) => closedEvents++;
+        Application.Current.Exit += (_, exit) =>
+        {
+            using var final = new FileStream(Path.Combine(root, "aurora-proposal-studio-teardown.json"), FileMode.CreateNew, FileAccess.Write);
+            JsonSerializer.Serialize(final, new
+            {
+                buildCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), physical = false,
+                ownedWindows = ownedHandles.Length, closedEvents, liveOwnedHwnds = ownedHandles.Count(IsProposalFixtureWindow),
+                exitCode = exit.ApplicationExitCode
+            });
+        };
         using var report = new FileStream(Path.Combine(root, "aurora-proposal-studio-result.json"), FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(report, new
         {
