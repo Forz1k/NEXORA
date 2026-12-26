@@ -190,6 +190,7 @@ public partial class MainWindow
     private void ApplyDesktopActivityHold()
     {
         var locked = desktopSessionLocked;
+        RefreshSequenceAvailability();
         // Reuse the already registered aggregate session lock/suspend hold.
         // On release the proposal stays cleared; never resume a private send.
         InvalidateAuroraProposal();

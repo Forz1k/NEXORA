@@ -809,3 +809,25 @@ Aurora подтвердила приём по локальному каналу.
 Недоступно в текущем режиме или без поддерживаемой криптографии.	Unavailable in this mode or without supported cryptography.
 Недоступно: нет уведомлений Windows о блокировке и сне.	Unavailable: Windows lock and sleep notifications are not registered.
 Только по запросу. До отправки соединение с Aurora не проверяется.	On request only. Aurora connectivity is not checked before sending.
+Сохранённые сценарии	Saved sequences
+До 32 локальных сценариев. Сохранение создаёт новую запись; открытие меняет только черновик.	Up to 32 local sequences. Saving creates a new entry; opening changes only the draft.
+Сохранённый сценарий	Saved sequence
+Сохранить в каталог	Save to catalog
+Открыть в черновике	Open as draft
+Обновить список	Refresh list
+Новое название записи	New entry name
+Переименовать запись	Rename entry
+Удалить из каталога	Remove from catalog
+Каталог недоступен. Исходный файл сохранён без изменений.	Catalog unavailable. Original file left unchanged.
+Каталог пуст.	Catalog is empty.
+Каталог открыт. Настройки не изменены.	Catalog opened. Settings unchanged.
+Новая запись сохранена локально. Настройки не изменены.	New entry saved locally. Settings unchanged.
+Заменить текущий черновик выбранным сохранённым сценарием?	Replace the current draft with the selected saved sequence?
+Запись переименована. Черновик и оформление не изменены.	Entry renamed. Draft and appearance unchanged.
+Удалить выбранную запись только из локального каталога?	Remove the selected entry from the local catalog only?
+Запись удалена из каталога. Черновик и оформление не изменены.	Entry removed from catalog. Draft and appearance unchanged.
+Запись уже имеет это название.	Entry already has this name.
+Каталог изменился. Операция не выполнена; проверь список.	Catalog changed. No operation was performed; review the list.
+Это название уже занято. Выбери другое.	This name is already in use. Choose another.
+Каталог заполнен: максимум 32 сценария.	Catalog is full: 32 sequences maximum.
+Недопустимое название или запись.	Invalid name or entry.

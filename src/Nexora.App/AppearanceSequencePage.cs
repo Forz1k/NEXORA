@@ -22,7 +22,8 @@ public partial class MainWindow
     // Set only by the existing isolated hosted QA scenario; no command-line or
     // configuration path can replace the production modal owner confirmation.
     private Func<string,bool>? sequenceHostedConsent;
-    private bool CanEditSequence => ready && !safeMode && !readOnly && ModesPage.IsVisible;
+    private bool CanEditSequence => ready && !safeMode && !readOnly && !gaming && !desktopSessionLocked &&
+        IsVisible && WindowState != WindowState.Minimized && ModesPage.IsVisible;
     private sealed record SequenceChoice(string Value,string Label);
     private string? SequenceKindValue => (SequenceKind.SelectedItem as ComboBoxItem)?.Tag as string;
     private AppearanceSequence? DraftSequence() => AppearanceSequence.Create(SequenceName.Text,sequenceDraft);
@@ -31,7 +32,7 @@ public partial class MainWindow
     {
         if (SequenceCard is null) return;
         bool can = CanEditSequence;
-        if (sequenceOffer is not null && sequenceOffer.Before != prefs) ClearSequenceOffer();
+        if (sequenceOffer is not null && (!can || sequenceOffer.Before != prefs)) ClearSequenceOffer();
         if (sequenceUndo is { } undo && undo.Preview.After != prefs) sequenceUndo = null;
         if (SequenceValue.ItemsSource is null || sequenceChoiceLanguage!=studioOptions.English)
         {
@@ -52,6 +53,7 @@ public partial class MainWindow
         SequencePreview.IsEnabled = SequenceExport.IsEnabled = can && DraftSequence() is not null;
         SequenceApply.IsEnabled = can && sequenceSession is not null && sequenceOffer is not null;
         SequenceUndo.IsEnabled = can && sequenceUndo is not null;
+        RenderSequenceCatalog();
     }
 
     private void PopulateSequenceChoices()
@@ -257,6 +259,8 @@ public partial class MainWindow
             Require(!SequenceApply.IsEnabled && prefs==before && store.Load().Value==before);
             Click(SequenceNew);
             Require(sequenceHistory.Count>0 && File.ReadAllBytes(store.FilePath).SequenceEqual(beforeBytes));
+            VerifyAppearanceSequenceCatalogHosted(fixtureRoot,guard,beforeBytes);
+            log.Write("appearance_catalog_hosted_verified");
         }
         finally { sequenceHostedConsent=null; InvalidateAppearanceSequenceState(); }
     }
