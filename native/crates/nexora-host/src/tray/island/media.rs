@@ -254,10 +254,11 @@ fn watch_session(session: Session, signal: &Arc<Signal>) -> Option<SessionWatch>
     Some(w)
 }
 fn current(manager: &Manager) -> windows::core::Result<Option<Session>> {
-    // A null current session is returned by some shell configurations even if the manager is healthy.
+    // windows-core 0.62 maps a successful null interface (`Type::from_abi`) to
+    // windows-result Error::empty(), whose public HRESULT is S_OK. Preserve actual failures.
     match manager.GetCurrentSession() {
         Ok(s) => Ok(Some(s)),
-        Err(e) if e.code().0 == 0x80004003u32 as i32 => Ok(None),
+        Err(e) if e.code().0 == 0 => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -480,6 +481,7 @@ mod hosted {
     unsafe extern "system" {
         fn PeekMessageW(msg: *mut Msg, w: Raw, min: u32, max: u32, flags: u32) -> i32;
         fn UpdateWindow(w: Raw) -> i32;
+        fn SendMessageW(w: Raw, m: u32, a: usize, b: isize) -> isize;
     }
     #[link(name = "shell32")]
     unsafe extern "system" {
@@ -550,6 +552,9 @@ mod hosted {
         let initial = Manager::RequestAsync()
             .ok()
             .and_then(|op| bounded(op, &signal));
+        let empty_confirmed = initial
+            .as_ref()
+            .is_some_and(|manager| matches!(current(manager), Ok(None)));
         if initial
             .as_ref()
             .is_some_and(|manager| matches!(current(manager), Ok(Some(_))))
@@ -566,6 +571,12 @@ mod hosted {
             "honest real empty/unavailable adapter state"
         );
         assert_eq!(island.data.media_view.borrow().actions, 0);
+        if empty_confirmed {
+            assert_eq!(
+                island.data.media_view.borrow().state,
+                "Нет активной медиасессии"
+            );
+        }
         island.toggle_media();
         assert!(
             until(|| !ACTIVE.load(Ordering::Acquire)),
@@ -671,22 +682,74 @@ mod hosted {
             rx.try_recv().is_err(),
             "no unsolicited or unsupported controls"
         );
-        // Click exact owned control through the production window procedure, not global input.
-        assert_ne!(
+        // Click exact owned controls through production WndProc, never global input.
+        let press = |action: Action, button: Button, x: i32| {
+            let mut shown = 0;
+            assert!(
+                until(|| {
+                    unsafe { UpdateWindow(w) };
+                    let v = d.media_view.borrow();
+                    let req = Request {
+                        generation: d.media_presented.get(),
+                        action,
+                    };
+                    if v.source == app_id
+                        && matches!(
+                            v.title.as_str(),
+                            "NEXORA synthetic cue (silent)" | "NEXORA synthetic cue 2"
+                        )
+                        && v.accepts(req)
+                    {
+                        shown = v.generation;
+                        true
+                    } else {
+                        false
+                    }
+                }),
+                "supported fixture control must be presented"
+            );
+            // Synchronous same-thread message to this test-owned HWND. Do not pump an
+            // unrelated new snapshot between fixture identity qualification and command.
+            assert!(current(&manager).ok().flatten().is_some_and(|session| {
+                session
+                    .SourceAppUserModelId()
+                    .ok()
+                    .is_some_and(|v| v.to_string_lossy() == app_id)
+            }));
+            assert_eq!(d.media_presented.get(), shown);
+            assert_eq!(d.media_view.borrow().source, app_id);
             unsafe {
-                PostMessageW(
+                SendMessageW(
                     w,
                     0x202,
                     0,
-                    ((d.dip(218) as isize) << 16) | (d.dip(150) as isize),
-                )
-            },
-            0
-        );
-        assert!(
-            until(|| rx.try_recv() == Ok(Button::Pause)),
-            "fixture received explicit Pause"
-        );
+                    ((d.dip(218) as isize) << 16) | (d.dip(x) as isize),
+                );
+            }
+
+            let mut received = None;
+            assert!(
+                until(|| match rx.try_recv() {
+                    Ok(actual) => {
+                        received = Some(actual);
+                        true
+                    }
+                    Err(_) => false,
+                }),
+                "own fixture control event missing"
+            );
+            assert_eq!(
+                received,
+                Some(button),
+                "no unexpected command instead of explicit action"
+            );
+            assert!(
+                until(|| d.media_view.borrow().generation != shown),
+                "actual session refreshed after command"
+            );
+            assert!(rx.try_recv().is_err(), "no extra fixture control events");
+        };
+        press(Action::Pause, Button::Pause, 150);
         fixture.0.SetPlaybackStatus(LocalStatus::Paused).unwrap();
         assert!(
             until(|| d.media_view.borrow().state == "На паузе"
@@ -708,6 +771,19 @@ mod hosted {
             generation,
             action: Action::Pause
         }));
+        press(Action::Play, Button::Play, 150);
+        fixture.0.SetPlaybackStatus(LocalStatus::Playing).unwrap();
+        // Start with Next/Previous disabled, then change advertised capability in our fixture.
+        fixture.0.SetIsPreviousEnabled(true).unwrap();
+        fixture.0.SetIsNextEnabled(true).unwrap();
+        assert!(
+            until(|| d.media_view.borrow().state == "Воспроизводится"
+                && d.media_view.borrow().actions
+                    == (Action::Previous.bit() | Action::Pause.bit() | Action::Next.bit())),
+            "real changed capability set"
+        );
+        press(Action::Previous, Button::Previous, 55);
+        press(Action::Next, Button::Next, 255);
         d.toggle_media();
         assert!(d.media_client.borrow().is_none());
         assert!(
@@ -717,7 +793,7 @@ mod hosted {
         drop(fixture);
         drop(island);
         println!(
-            "ISLAND_MEDIA_PASS=owned_silent_metadata_capability_explicit_pause_updates_and_teardown"
+            "ISLAND_MEDIA_PASS=owned_silent_metadata_capability_explicit_all_four_controls_updates_and_teardown"
         );
     }
 }
