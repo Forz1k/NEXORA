@@ -23,11 +23,14 @@ public static class DesktopWidgetLayout
         MaxDepth = 8
     };
 
+    // Only the new monthly grid has a larger footprint; existing geometry does not move.
+    public static (int Width, int Height) CardSize(string kind) => kind == "month" ? (240, 218) : (210, 98);
+
     private sealed record Exchange(int Schema, DesktopWidgetPlacement[] Cards);
     public static bool IsValid(DesktopWidgetPlacement[] items) =>
         items.Length <= MaxCards &&
         items.All(p => p is not null &&
-            p.Kind is ("clock" or "calendar" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network" or "gpu" or "vram" or "power") &&
+            p.Kind is ("clock" or "calendar" or "month" or "disk" or "cpu" or "ram" or "uptime" or "summary" or "network" or "gpu" or "vram" or "power") &&
             p.Scale is (80 or 100 or 125) && p.Slot is >= 0 and < MaxCards &&
             p.Panel is >= 0 and <= 2 && p.Font is >= 0 and <= 2 &&
             p.Display is { Length: > 0 and <= 128 } && !p.Display.Any(char.IsControl) &&

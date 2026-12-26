@@ -1,7 +1,7 @@
 name: Static wallpaper import QA (actual WPF gallery)
 on:
   push:
-    branches: [feature/nexora-static-wallpaper, integration/intelligent-desktop-v27]
+    branches: [feature/nexora-static-wallpaper, integration/intelligent-desktop-v27, integration/intelligent-desktop-v28]
   workflow_dispatch:
 permissions:
   contents: read

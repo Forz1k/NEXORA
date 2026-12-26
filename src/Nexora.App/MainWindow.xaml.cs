@@ -470,18 +470,8 @@ public partial class MainWindow : Window
         if (desktopWidgetsReady)
         {
             var displays = monitors.Select(screen => screen.DeviceName).ToArray();
-            RefreshDesktopWidgetMonitor(DesktopClockMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopCalendarMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopDiskMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopCpuMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopRamMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopUptimeMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopSummaryMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopNetworkMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopGpuMonitor, displays);
-            RefreshDesktopWidgetMonitor(DesktopVramMonitor, displays);
-            foreach (var row in mapRows.Where(r => r.Slot != 0))
-                RefreshDesktopWidgetMonitor(row.Monitor, displays);
+            // Every initialized base row and copy, including newer widget kinds.
+            foreach (var row in mapRows) RefreshDesktopWidgetMonitor(row.Monitor, displays);
         }
         if (monitors.Length == 0)
         {

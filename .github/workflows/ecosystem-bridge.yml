@@ -1,7 +1,7 @@
 name: Ecosystem Aurora Bridge
 on:
   push:
-    branches: [feature/aurora-bridge, integration/intelligent-desktop]
+    branches: [feature/nexora-aurora-proposal-v2, integration/intelligent-desktop-v28]
     paths: ['src/Nexora.AuroraBridge/**', 'tests/AuroraBridge/**', '.github/workflows/ecosystem-bridge.yml']
 permissions:
   contents: read
@@ -23,4 +23,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Capabilities failed.' }
           $p = Start-Process -FilePath $exe -ArgumentList '--connect' -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'bridge-out.txt') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'bridge-err.txt') -PassThru -Wait
           if ($p.ExitCode -ne 2) { throw "Noninteractive connect was not blocked: $($p.ExitCode)" }
+          $p2 = Start-Process -FilePath $exe -ArgumentList '--propose-v2' -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'proposal-out.txt') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'proposal-err.txt') -PassThru -Wait
+          if ($p2.ExitCode -ne 2) { throw "Noninteractive proposal was not blocked: $($p2.ExitCode)" }
+          Write-Output 'PROPOSAL_REDIRECT_DENIED=2'
           Get-FileHash $exe -Algorithm SHA256

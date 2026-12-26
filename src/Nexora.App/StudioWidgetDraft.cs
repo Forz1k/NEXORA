@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Nexora.Core;
 
 namespace Nexora.App;
 
@@ -24,9 +25,18 @@ public partial class MainWindow
     {
         internal readonly TextBlock Title=new(), Value=new(), Source=new();
     }
-    private DraftWidgetView BuildWidgetDraft(MapRow row,string title,double factor)
+    private FrameworkElement BuildWidgetDraft(MapRow row,string title,double factor)
     {
         var clock=DateTime.Now;
+        if (row.Kind=="month")
+        {
+            var size=DesktopWidgetLayout.CardSize(row.Kind);
+            var month=new DesktopMonthCard(WidgetPanelStyle(row.Key),WidgetFontStyle(row.Key)) { Width=size.Width, Height=size.Height };
+            // Match the existing independent worker's Russian desktop labels, even
+            // when the Studio shell itself is translated.
+            month.Update(DesktopMonthCalendar.Build(DateOnly.FromDateTime(clock)),(label,text)=>label.Text=text);
+            return new Viewbox { Child=month, Stretch=Stretch.Uniform, IsHitTestVisible=false };
+        }
         var draft=new DraftWidgetView { Margin=new Thickness(10*factor,5*factor,7*factor,4*factor),
             VerticalAlignment=VerticalAlignment.Center, IsHitTestVisible=false };
         var chosenFont=WidgetFontStyle(row.Key) switch { 1=>.87,2=>1.09,_=>1.0 };

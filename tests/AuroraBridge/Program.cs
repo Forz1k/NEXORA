@@ -97,3 +97,4 @@ foreach (var pair in new[]{ (0,16), (1,0), (1,15), (1,17) })
     throw new Exception("Invalid input accepted.");
 }
 Console.WriteLine("AUTOMATED 14/14 protocol and input scenarios, isolated synthetic only.");
+await ProposalFixture.Run();

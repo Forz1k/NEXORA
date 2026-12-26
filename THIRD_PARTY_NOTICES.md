@@ -60,3 +60,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Connect offline QR generator (optional Connect executable only)
+
+Net.Codecrete.QrCodeGenerator 3.2.1, MIT, exact NuGet locked dependency with no transitive dependencies. See [module provenance](src/Nexora.Connect/QR_DEPENDENCY.md) and [full upstream MIT notice](src/Nexora.Connect/QR_LICENSE.txt), distributed as a sidecar with Connect. Not a dependency of Studio or the default native Host.
