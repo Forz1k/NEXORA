@@ -1,6 +1,6 @@
 # Connect v2 · authenticated HTTPS loopback rehearsal
 
-**Not LAN or phone-to-PC transport.** This next-candidate worker is explicitly HTTPS-only; the previous V24 `--loopback` HTTP rehearsal is not a fallback. No arguments prints help and exits; `--loopback`, `--lan` and malformed invocation refuse to start. No changes to Studio, Runtime startup, firewall, trusted certificates or discovery. No other listener, automatic certificate generation, CA distribution, auto-trust, installation or normal background service. An explicit `quit` or closed owner input ends the worker and invalidates every session.
+**Hosted/local qualification is loopback-only; physical LAN and phone-to-PC are NOT_RUN.** This worker is explicitly HTTPS-only; the previous V24 `--loopback` HTTP rehearsal is not a fallback. No arguments prints help and exits; `--loopback`, `--lan` and malformed invocation refuse to start. No changes to Studio, Runtime startup, firewall, trusted certificates or discovery. No other listener, automatic certificate generation, CA distribution, auto-trust, installation or normal background service. An explicit `quit` or closed owner input ends the worker and invalidates every session.
 
 ## Windows enrollment gate
 
@@ -37,7 +37,7 @@ python tests/Connect/e2e.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.
 ```
 CertificateFixture creates test-only RSA-2048 CA and leaf; CA private key never exported, leaf PFX encrypted with random password passed through test-owned stdin pipe; private directory destroyed by context manager. No root key, password, PFX, browser profile or device sessions in QA materials. An explicitly marked `--synthetic-fixture-stdin` test invocation supports the hosted test-owned pipe (both leaf/CA have exact synthetic subjects and lifetimes <=2 h; identical chain, pin and TLS checks). Never use it to enter a real certificate password. Ordinary owner mode independently proved via PTY, using a distinct non-fixture CA.
 
-The browser test verifies that unknown CA fails, then adds only the public ephemeral test CA to a new disposable NSS database, loads HTTPS with normal certificate checks, and verifies pairing/disconnect/revoke. No `ignore_https_errors`, proxy or TLS exception; no permanent trust change. Browser is a test dependency, never distributed in the app. No third-party code or UI assets copied.
+The browser test verifies that unknown CA fails, then adds only the public ephemeral test CA to a new disposable NSS database, loads HTTPS with normal certificate checks, and verifies pairing/disconnect/revoke. No `ignore_https_errors`, proxy or TLS exception; no permanent trust change. Browser is a test dependency, never distributed in the app. No copied third-party UI assets; the separately pinned, licensed offline QR encoder is documented below.
 
 ## Build
 `dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o PRIVATE_OUTPUT`.
@@ -90,8 +90,60 @@ The CurrentUser/My certificate store path, including its synthetic fixture marke
 1. Provide the exact canonical assigned RFC1918 IPv4 address of the intended approved physical Ethernet/Wi-Fi adapter, not a guessed IP/hostname, wildcard, loopback, public, multicast, link-local, VPN or IPv6. Current scope intentionally allows actual observed private /24–/30 only; broader prefixes, point-to-point /31, /32 and network/broadcast addresses rejected. No fallback or automatic selection. Private address space does **not** make a shared network trusted.
 2. The worker must independently observe exactly one matching assigned IPv4 on an up adapter, DAD preferred; read-only Windows x64 GetIfEntry2Ex(NormalWithoutStatistics) state confirms same index/GUID/LUID, nonempty network GUID, hardware interface and connector present, active connected/admin-up/oper-up, physical 802.3/native WLAN medium, no tunnel/filter/disconnected/paused/unauthenticated/endpoint indicators. Unknown/unavailable/ambiguous state fails closed. It does not claim ability to detect every VPN or unsafe routed/bridged network and does not change Windows network profile/category. Operator must independently identify the intended private subnet. API calls are synchronous, delayed observations refused (>2s recorded), no hard driver-call timeout or physical performance qualification.
 3. Pre-provision one owner-controlled RSA CNG software-key leaf in CurrentUser/My; exact SHA256 and separate CA PEM pin obtained out of band from trusted provisioning. All previously documented read-only store checks apply, except leaf must have **one exact selected IPv4 SAN**. No CN, alternative IP, DNS, IPv6 or any other SAN GeneralName accepted. Direct root signing, EKU, key constraints, expiry, no network retrieval hints. No root install, automatic trust, transfer of private key or certificate exception. User must independently qualify client trust: if the phone/browser cannot authenticate the intended CA, stop, do not click through. iOS manual certificate/profile full trust can affect system trust and needs separate explicit owner authorization; no such action performed here.
-4. Only after address/interface and cert eligibility succeed, the visible console displays scope, actual prefix, risks, and exact confirmation `BIND <selected IPv4>`. Anything else exits; no listener until this second consent. Recheck cert/interface after consent and before/after bind. HTTPS random port on exactly one selected IPv4, no UPnP, firewall change, proxy, relay, wildcard binding, DNS discovery or automatic network configuration. The operator gets URL only, no secret in URL or QR; QR deferred rather than use an external service. If Windows firewall blocks reachability, do not automatically change it.
+4. Only after address/interface and cert eligibility succeed, the visible console displays scope, actual prefix, risks, and exact confirmation `BIND <selected IPv4>`. Anything else exits; no listener until this second consent. Recheck cert/interface after consent and before/after bind. HTTPS random port on exactly one selected IPv4, no UPnP, firewall change, proxy, relay, wildcard binding, DNS discovery or automatic network configuration. The operator gets the exact URL; type `qr` locally for an offline origin-only symbol (see below). No code, credential, trust pin or other data in URL/QR. If Windows firewall blocks reachability, do not automatically change it.
 5. The experimental authorization lease lasts at most 15 minutes from successful interface eligibility acquisition, including confirmation time. Stop listener at expiry, observed interface invalidation or observed certificate invalidation; new explicit launch required. Exact local endpoint and private same-subnet usable host peer checked before TLS and HTTP; strict exact Host, HTTPS Origin and Fetch-Site remain. Lease checks exact address, prefix, index, GUID, LUID, network GUID and observed link flags per handshake/request. An observed mismatch, missing state or query error latches denial even if restored; no claim to detect network changes made/restored entirely between checks. No background interface polling or real adapter monitoring. A routed/spoofed peer appearing on same subnet is not trusted by address; TLS cert/authenticated bearer and explicit invitation+owner approval remain mandatory.
 6. Only own session status and disconnect capabilities. LAN cannot enable synthetic transfer fixture or owner-store test flags; no commands, real files, clipboard, camera, microphone, system telemetry, remote input, process/power, desktop access. Peer IP is not a hardware identity; device label not trusted identity, no mTLS/channel binding/secure persistent device enrollment. Separate LAN-only monotonic budgets prefilter same-subnet peers and cap handshakes at 32/10s and all HTTP requests (including GET) at 80/10s before expensive native/store rechecks; rate pressure does not revoke the lease, and request throttling returns 429. Existing POST/connection budget and short one-use invitation remain; hostile shared peers may still cause denial of service.
 
 **Validation scope**: deterministic address/subnet/adapter/flags/peer/consent/lease and actual generated certificate SAN tests, managed/native x64 buffer layout checks; actual hosted Windows probe reads only the known loopback interface state via GetIfEntry2Ex (no non-loopback listener or private interface query), existing real HTTPS/transfer/store qualification remains loopback-only. A redirected/test invocation of the LAN CLI must refuse before any adapter query or bind, even with synthetic credentials. Actual physical Windows 10 adapter/network/driver eligibility, selected LAN bind, firewall reachability, CA provisioning on iPhone, Safari TLS and phone pairing remain **NOT_RUN / BLOCKED for release**. No real LAN/IP, certificate/trust changes or owner hardware used in this work.
+
+## Owner-console pairing QR (P3.5)
+
+Once the exact listener has started and passed the identity/eligibility checks, type
+`qr` in the same private operator console. The symbol encodes **only** the exact
+HTTPS origin `https://<bound IPv4>:<assigned port>` (no trailing path, query, userinfo,
+fragment, invite, ticket, session, certificate/CA fingerprint or credentials).
+The printed URL is also visible. For loopback, scan/open only on the same host;
+a phone scanning 127.0.0.1 would open its own device, not this PC. For the
+experimental LAN path, an ordinary explicit qualified adapter + pre-provisioned
+identity + separate BIND consent is still required. No discovery or new listener
+is created by the QR command.
+
+QR opens the page, **not an authenticated session or certificate trust**.
+Independently verify the previously enrolled CA/server identity; never bypass
+a TLS warning. Then issue the separate `invite` command, enter the short one-use
+code in the trusted client, and explicitly approve the matching request ID on
+the local console. QR rendering does not mutate pairing state. A new listening
+port gets a new origin; an old QR is not a persistent reconnect grant.
+No new web route, screenshot capture, outside QR service, automatic trust,
+clipboard, file output, private-data reading, persistent QR cache or network
+request is introduced.
+
+The console renders QR Model 2 locally with black modules on white background
+and four modules of quiet zone. For unsupported/no-color/redirected or narrow
+terminals, the app prints the exact text URL and explains the fallback instead
+of pretending a symbol is scannable. Color attributes are restored to previously
+known Console colors (terminal defaults where unknown). Custom terminal palettes,
+font glyph/physical display quality and a real iPhone camera scan are not qualified;
+use the exact text URL if contrast or scan quality is inadequate.
+
+The sole new app dependency is [Net.Codecrete.QrCodeGenerator 3.2.1](https://www.nuget.org/packages/Net.Codecrete.QrCodeGenerator/3.2.1),
+MIT, zero declared transitive dependencies; official NuGet package, exact
+version and content hash in framework-dependent and win-x64 publish lock files.
+The full upstream license `QR_LICENSE.txt` is copied into build/publish output.
+See `QR_DEPENDENCY.md` for provenance. No runtime network access is needed for QR.
+
+Linux synthetic owner-console reproduction (existing .NET SDK, Python stdlib
+and independently available system libzbar, no install by the app):
+```
+dotnet build src/Nexora.Connect -c Release
+dotnet build tests/Connect/CertificateFixture -c Release
+python tests/Connect/qr_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
+```
+Optional `--qr-image PRIVATE_TEST_DIRECTORY/qr.png` saves a lossless diagnostic
+raster of the QR actually printed to the **synthetic** PTY. It is not a physical
+screenshot. The test decodes the observed terminal cells with independent ZBar,
+confirms the exact bound origin, uses that verified loopback URL over normal
+authenticated TLS, and checks consent, origin, query, revocation and terminal
+fallbacks. No real LAN or mobile is activated; physical Windows terminal/camera
+qualification remains NOT_RUN. Hosted redirected smoke confirms URL-only
+fallback without printing QR art in captured logs.

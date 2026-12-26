@@ -227,8 +227,8 @@ if(!Uri.TryCreate(address,UriKind.Absolute,out var bound)||bound.Scheme!="https"
 Console.WriteLine("\nENROLLED LEAF_SHA256 "+identity.Leaf.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("CONNECT "+address);
-if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL). Use only a separately trusted TLS client.");
-Console.WriteLine("Owner console: invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
+if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL/QR). Use only a separately trusted TLS client.");
+Console.WriteLine("Owner console: qr | invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
 if(transferLab)Console.WriteLine("Synthetic transfer lab. No disk destination. transfer-list | transfer-approve ID | transfer-reject ID");
 async Task<string?> NextOwnerLine(){
     if(lan==null)return await Console.In.ReadLineAsync();
@@ -240,7 +240,18 @@ async Task<string?> NextOwnerLine(){
 }
 for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
     if(lan!=null&&(!lan.IsCurrent()||!identity.IsCurrent())){lan.Revoke();break;}
-    if(line=="invite"){var code=state.InviteCode();Console.WriteLine(code==null?"LIMIT":"INVITE "+code+" (90s)");}
+    if(line=="qr"){
+        // Read-only owner action, never creates or consumes an invitation or session.
+        // Existing endpoint, TLS identity and LAN lease remain the only trust boundary.
+        if(!identity.IsCurrent()){lan?.Revoke();Console.WriteLine("QR_UNAVAILABLE; server identity revoked.");if(lan!=null)break;continue;}
+        var qr=PairingQr.Create(bindAddress,bound.Port);
+        if(qr==null){Console.WriteLine("QR_UNAVAILABLE; endpoint not qualified.");continue;}
+        Console.WriteLine("QR_URL_ONLY "+qr.Origin);
+        if(!qr.TryWriteOwner())
+            Console.WriteLine("QR_UNAVAILABLE; terminal cannot display the QR. Enter the exact HTTPS URL manually.");
+        Console.WriteLine("QR opens URL only; independently verify TLS trust, then type invite for the separate one-use code and approve the matching request ID.");
+    }
+    else if(line=="invite"){var code=state.InviteCode();Console.WriteLine(code==null?"LIMIT":"INVITE "+code+" (90s)");}
     else if(line=="list"){foreach(var entry in state.List())Console.WriteLine(entry);Console.WriteLine("LIST_END");}
     else if(line.StartsWith("approve ",StringComparison.Ordinal)){Console.WriteLine(state.Approve(line[8..])?"APPROVED":"DENIED");}
     else if(line.StartsWith("revoke ",StringComparison.Ordinal)){Console.WriteLine(state.Revoke(line[7..])?"REVOKED":"NOT_FOUND");}

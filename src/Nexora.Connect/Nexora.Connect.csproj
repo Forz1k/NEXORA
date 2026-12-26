@@ -8,6 +8,13 @@
     <PublishIISAssets>false</PublishIISAssets>
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <AssemblyName>Nexora.Connect</AssemblyName>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'win-x64'">packages.win-x64.lock.json</NuGetLockFilePath>
   </PropertyGroup>
-  <ItemGroup><EmbeddedResource Include="Web/*" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Web/*" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="[3.2.1]" />
+    <None Update="QR_LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
 </Project>
