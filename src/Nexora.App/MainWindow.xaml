@@ -2512,6 +2512,29 @@
                                     <Button x:Name="WorkflowReview" DockPanel.Dock="Right" Content="Показать шаги" Click="WorkflowReviewClicked" IsEnabled="False" Margin="6,0,0,0"/>
                                     <TextBox x:Name="WorkflowCommandInput" MaxLength="128" IsUndoEnabled="False" AutomationProperties.Name="Ввод фразы локального сценария" PreviewKeyDown="WorkflowCommandKey"/>
                                 </DockPanel>
+                                <Expander x:Name="AuroraWorkflowPanel" Header="Aurora · предложение локальной команды" IsExpanded="False" Foreground="{DynamicResource Ink}" Margin="0,0,0,8">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Только одна точная фраза сохранённого сценария с этого компьютера. Сначала разреши передачу в Aurora, затем открой шаги и отдельно подтверди выполнение здесь. 60 секунд с начала приёма." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Локальный порт" Foreground="{DynamicResource Ink}" Margin="0,5,0,2"/>
+                                        <TextBox x:Name="AuroraWorkflowPort" MaxLength="5" IsUndoEnabled="False" TextChanged="AuroraWorkflowPortChanged" AutomationProperties.Name="Порт предложения локальной команды Aurora"/>
+                                        <TextBlock Text="Одноразовый код Aurora" Foreground="{DynamicResource Ink}" Margin="0,5,0,2"/>
+                                        <PasswordBox x:Name="AuroraWorkflowKey" MaxLength="32" PasswordChanged="AuroraWorkflowKeyChanged" AutomationProperties.Name="Одноразовый код предложения локальной команды Aurora"/>
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button x:Name="AuroraWorkflowReceive" Content="Принять предложение" Click="ReceiveAuroraWorkflow" IsEnabled="False" Style="{StaticResource Primary}" Margin="0,0,6,5"/>
+                                            <Button x:Name="AuroraWorkflowCancel" Content="Закрыть предложение" Click="CancelAuroraWorkflow" IsEnabled="False" Margin="0,0,6,5"/>
+                                        </WrapPanel>
+                                        <StackPanel x:Name="AuroraWorkflowTicketPanel" Visibility="Collapsed">
+                                            <TextBlock Text="Сверь номер в Aurora" Foreground="{DynamicResource Ink}"/>
+                                            <TextBox x:Name="AuroraWorkflowTicket" IsReadOnly="True" IsUndoEnabled="False" AutomationProperties.Name="Номер сверки предложения локальной команды"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="AuroraWorkflowReviewPanel" Visibility="Collapsed">
+                                            <TextBlock Text="Совпавший локальный сценарий:" Foreground="{DynamicResource Ink}"/>
+                                            <TextBlock x:Name="AuroraWorkflowMatched" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+                                            <Button x:Name="AuroraWorkflowReview" Content="Открыть все шаги (не выполнять)" Click="ReviewAuroraWorkflow" IsEnabled="False" HorizontalAlignment="Left" Margin="0,5,0,5"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="AuroraWorkflowStatus" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                </Expander>
                                 <Border Background="{DynamicResource Elevated}" CornerRadius="8" Padding="11" Margin="0,0,0,6"><TextBlock x:Name="WorkflowPreviewText" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Border>
                                 <WrapPanel><Button x:Name="WorkflowExecute" Content="Выполнить один раз" Style="{StaticResource Primary}" Click="WorkflowExecuteClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowCancel" Content="Отменить сценарий" Click="WorkflowCancelClicked" IsEnabled="False" Margin="0,0,6,5"/></WrapPanel>

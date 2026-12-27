@@ -53,6 +53,7 @@ public partial class MainWindow
         workflowCatalog=new(store);
         if(!safeMode&&!readOnly)LoadWorkflowCatalog();
         else RefreshWorkflowBook(null);
+        InitializeAuroraWorkflow();
         RefreshWorkflowDraft(-1);
     }
     private string WorkflowLabel(WorkflowStep step)=>TranslateStudio(step switch
@@ -109,6 +110,7 @@ public partial class MainWindow
         });
         WorkflowPreviewText.Text=workflowTicket?.State is WorkflowState.Review or WorkflowState.Running?DescribeWorkflow(workflowTicket.Recipe):TranslateStudio("Введи точную фразу сохранённого сценария для предпросмотра.");
         WorkflowHistory.Text=string.Join("\n",workflowHistory.OrderByDescending(h=>h.Run).ThenBy(h=>h.Index).Select(h=>$"#{h.Run} · {h.Index+1}. {WorkflowLabel(h.Step)} · {TranslateStudio(h.Result)}"));
+        RenderAuroraWorkflow();
     }
     private void RefreshWorkflowBook(LocalWorkflow? selected)
     {
@@ -175,13 +177,16 @@ public partial class MainWindow
             CancelWorkflow(WorkflowState.Cancelled);
         if(!ModesPage.IsVisible||!IsVisible||desktopSessionLocked||gaming)WorkflowCommandInput.Clear();
         if(!IsVisible||desktopSessionLocked||WindowState==WindowState.Minimized)WorkflowExchangeText.Clear();
+        RefreshAuroraWorkflowAvailability();
         RenderWorkflow();
     }
     private void ObserveWorkflowNavigation(){if(!workflowOwnRoute)CancelWorkflow(WorkflowState.Conflict);}
     private void CancelWorkflowForManualChange(){if(!workflowOwnRoute)CancelWorkflow(WorkflowState.Conflict);}
     private void CancelWorkflow(WorkflowState reason)
     {
-        if(!workflowReady||workflowTicket is not {} run)return;
+        if(!workflowReady)return;
+        CancelAuroraWorkflowFromLocal(reason);
+        if(workflowTicket is not {} run)return;
         run.Cancel(reason);workflowReviewWake.Stop();workflowCancellation?.Cancel();
         if(!workflowExecuting){workflowTicket=null;workflowStatus=WorkflowStateText(run.State);}
         else workflowStatus=WorkflowStateText(run.State);
@@ -290,7 +295,7 @@ public partial class MainWindow
     }
     private WorkflowObservation ObserveWorkflow(WorkflowRun run,bool withPower)
     {
-        bool permitted=CanRunWorkflow;
+        bool permitted=CanRunWorkflow&&AuroraWorkflowPermitsReview(run);
         var revision=permitted&&WorkflowCatalogCurrent()?workflowBook!.Revision:Guid.Empty;
         return new(permitted,revision,prefs,SmartStoredProfileMatches(),
             !withPower||run.Recipe.Power==WorkflowPower.Any?null:ReadSmartPower() switch{SmartPower.Ac or SmartPower.NoBattery=>false,SmartPower.Battery=>true,_=>null});
@@ -304,8 +309,12 @@ public partial class MainWindow
         if(recipe is null){workflowStatus="Фраза не совпала с сохранённым сценарием.";RenderWorkflow();return;}
         var run=new WorkflowRun(recipe,basis.Revision,prefs,workflowClock);
         if(!run.ReviewValid(ObserveWorkflow(run,false))){workflowStatus=WorkflowStateText(run.State);RenderWorkflow();return;}
+        InstallWorkflowReview(run,WorkflowRun.ReviewLifetime);
+    }
+    private void InstallWorkflowReview(WorkflowRun run,TimeSpan remaining)
+    {
         workflowTicket=run;workflowStatus="Проверь все шаги. Для выполнения нужна отдельная команда.";
-        workflowReviewWake.Stop();workflowReviewWake.Interval=WorkflowRun.ReviewLifetime;workflowReviewWake.Start();RenderWorkflow();
+        workflowReviewWake.Stop();workflowReviewWake.Interval=remaining;workflowReviewWake.Start();RenderWorkflow();
     }
     private void WorkflowCommandKey(object sender,KeyEventArgs e)
     {if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat)WorkflowReviewClicked(sender,e);}}
@@ -353,6 +362,7 @@ public partial class MainWindow
         finally{workflowConfirming=false;}
         if(!ReferenceEquals(workflowTicket,run)||!CanEditWorkflow||!run.Begin(confirmed,ObserveWorkflow(run,true)))
         {if(ReferenceEquals(workflowTicket,run))CancelWorkflow(run.State==WorkflowState.Review?WorkflowState.Cancelled:run.State);RenderWorkflow();return;}
+        FinishAuroraWorkflowReview(run);
         workflowReviewWake.Stop();workflowExecuting=true;workflowCancellation=new CancellationTokenSource();var token=workflowCancellation.Token;
         int id=++workflowRunNumber,recorded=0;bool attempting=false;
         workflowStatus="Сценарий выполняется. Можно остановить оставшиеся шаги.";RenderWorkflow();
