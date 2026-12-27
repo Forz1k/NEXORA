@@ -128,6 +128,10 @@ public partial class App
                         phase = "desktop-widget-position-keys";
                         window.VerifyDesktopWidgetPositionCommands();
                         proof.Write("desktop_widget_position_commands_verified");
+                        phase="widget-canvas";
+                        try{window.VerifyDesktopCanvasHosted(target,guard);}
+                        catch(Exception ex){File.WriteAllText(Path.Combine(target,"widget-canvas-error.txt"),ex.ToString());throw;}
+                        proof.Write("studio_widget_canvas_hosted_verified");
                         phase = "wallpaper-and-widget-v9";
                         await window.VerifyV9StudioWorkflows(target);
                         proof.Write("studio_v9_collections_editor_verified");

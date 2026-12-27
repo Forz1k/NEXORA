@@ -88,7 +88,7 @@ public partial class MainWindow
             log.Write("live_wallpaper_session_notifications_unavailable");
         }
         RefreshAuroraProposalControls();
-        RefreshSequenceAvailability(); RefreshChecklistProtection();
+        RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
     }
 
     private void RemoveDesktopNotifications()
@@ -100,7 +100,7 @@ public partial class MainWindow
             SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
             SystemEvents.PowerModeChanged -= SystemDesktopPowerChanged;
         }
-        finally { InvalidateAuroraProposal(); RefreshSequenceAvailability(); RefreshChecklistProtection(); }
+        finally { InvalidateAuroraProposal(); RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability(); }
     }
 
     private void SystemDesktopPowerChanged(object sender, PowerModeChangedEventArgs e)
@@ -191,7 +191,7 @@ public partial class MainWindow
     private void ApplyDesktopActivityHold()
     {
         var locked = desktopSessionLocked;
-        RefreshSequenceAvailability(); RefreshChecklistProtection();
+        RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
         // Reuse the already registered aggregate session lock/suspend hold.
         // On release the proposal stays cleared; never resume a private send.
         InvalidateAuroraProposal();

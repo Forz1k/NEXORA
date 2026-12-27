@@ -26,7 +26,7 @@ public partial class MainWindow
     private readonly Dictionary<string,int> widgetFonts = new(StringComparer.Ordinal);
     private readonly HashSet<string> lockedWidgets = new(StringComparer.Ordinal);
     private bool IsWidgetPositionLocked(string key) => lockedWidgets.Contains(key);
-    private bool mapSync, mapDragging;
+    private bool mapSync;
     private int WidgetScale(string key) => widgetScales.GetValueOrDefault(key, 100);
     private int WidgetPanelStyle(string key) => widgetPanels.GetValueOrDefault(key);
     private int WidgetFontStyle(string key) => widgetFonts.GetValueOrDefault(key);
@@ -73,6 +73,7 @@ public partial class MainWindow
             button.Click+=(_,_)=>{ if(WidgetMapTarget.Items.Contains(row)) WidgetMapTarget.SelectedItem=row; };
             WidgetStripItems.Children.Add(button);
         }
+        InitializeMapGestures();
         LoadMapDraft(saved);
     }
 
@@ -271,7 +272,7 @@ public partial class MainWindow
     private void WidgetMapChanged(object sender, RoutedEventArgs e) => RenderWidgetMap();
     private void WidgetScaleChanged(object sender, RoutedEventArgs e)
     {
-        if (mapSync || WidgetMapTarget?.SelectedItem is not MapRow row || WidgetMapScale.SelectedIndex < 0) return;
+        if (mapSync || WidgetMapTarget?.SelectedItem is not MapRow row || WidgetMapScale.SelectedIndex < 0 || IsWidgetPositionLocked(row.Key)) return;
         widgetScales[row.Key] = WidgetMapScale.SelectedIndex switch { 0 => 80, 2 => 125, _ => 100 };
         RenderWidgetMap();
     }
@@ -286,7 +287,14 @@ public partial class MainWindow
 
     private void RenderWidgetMap()
     {
-        if (mapSync || mapDragging || WidgetMap == null || WidgetMapTarget?.SelectedItem is not MapRow active) return;
+        if (mapSync || WidgetMap == null || WidgetMapTarget?.SelectedItem is not MapRow active) return;
+        // A rebuild is a new presentation, not a continuation of an older drag.
+        // Preserve focus only for the same selected card or an explicit canvas click.
+        bool restoreFocus=ReferenceEquals(mapFocusRequested,active)||
+            (mapActiveThumb?.IsKeyboardFocused==true&&ReferenceEquals(mapActiveThumb.Tag,active));
+        mapFocusRequested=null;
+        InvalidateMapDrag();
+        mapActiveThumb=null;
         mapSync = true;
         try
         {
@@ -343,33 +351,18 @@ public partial class MainWindow
                 double x=(WidgetMap.ActualWidth-w)*r.X.Value/100, y=(WidgetMap.ActualHeight-h)*r.Y.Value/100;
                 void Position(UIElement element,double left,double top) { Canvas.SetLeft(element,left); Canvas.SetTop(element,top); }
                 WidgetMap.Children.Add(tile); Position(tile,x,y);
-                if (r!=active || IsWidgetPositionLocked(r.Key)) continue;
-                var thumb = new Thumb { Width=w, Height=h, Opacity=0, Cursor=Cursors.SizeAll, Focusable=false,
-                    ToolTip=fullName + "\n" + TranslateStudio("Перетащи на схеме. Точное положение можно задать стрелками на ползунках.") };
-                WidgetMap.Children.Add(thumb); Position(thumb,x,y);
-                Point initial=default, last=default;
-                thumb.DragStarted += (_,_) => { mapDragging=true; initial=Mouse.GetPosition(WidgetMap); last=initial; };
-                thumb.DragDelta += (_,_) =>
+                // Clicking an already-enabled visible sibling selects only that
+                // draft. It does not enable, apply or reorder saved placements.
+                if(r!=active)
                 {
-                    last=Mouse.GetPosition(WidgetMap);
-                    bool snap=WidgetMapSnap.IsChecked==true;
-                    if (WidgetMapGeometry.Percent(x+last.X-initial.X,WidgetMap.ActualWidth,w,snap) is not int px ||
-                        WidgetMapGeometry.Percent(y+last.Y-initial.Y,WidgetMap.ActualHeight,h,snap) is not int py) return;
-                    double left=(WidgetMap.ActualWidth-w)*px/100, top=(WidgetMap.ActualHeight-h)*py/100;
-                    Position(tile,left,top); Position(thumb,left,top);
-                };
-                thumb.DragCompleted += (_,ev) =>
-                {
-                    mapDragging=false;
-                    if (!ev.Canceled && Equals(r.Monitor.SelectedItem,screen))
-                    {
-                        bool snap=WidgetMapSnap.IsChecked==true;
-                        if (WidgetMapGeometry.Percent(Canvas.GetLeft(tile), WidgetMap.ActualWidth,w,snap) is int px &&
-                            WidgetMapGeometry.Percent(Canvas.GetTop(tile), WidgetMap.ActualHeight,h,snap) is int py)
-                        { mapSync=true; try { r.X.Value=px; r.Y.Value=py; } finally { mapSync=false; } }
-                    }
-                    RenderWidgetMap();
-                };
+                    tile.Cursor=Cursors.Hand;
+                    tile.MouseLeftButtonDown+=(_,ev)=>SelectMapCard(r,tile,screen,ev);
+                    continue;
+                }
+                if(IsWidgetPositionLocked(r.Key))continue;
+                var thumb=AddMapGesture(r,tile,screen,w,h,x,y,fullName);
+                mapActiveThumb=thumb;
+                if(restoreFocus&&thumb.IsEnabled)thumb.Focus();
             }
         }
         finally { mapSync=false; }
