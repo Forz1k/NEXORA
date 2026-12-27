@@ -117,7 +117,15 @@ public partial class MainWindow
     private sealed record PlanRow(string Name, long Bytes)
     {
         // Name remains the exact original opaque key for exclusions. Presentation is one-way only.
-        public string DisplayName {get;}=Name.Contains(" / ",StringComparison.Ordinal)?Name[(Name.LastIndexOf(" / ",StringComparison.Ordinal)+3)..]:Name;
+        public string DisplayName {get;}=FileLabel(Name);
+        private static string FileLabel(string id)
+        {
+            int prefix=id.LastIndexOf(" / ",StringComparison.Ordinal);
+            var key=prefix>=0?id[(prefix+3)..]:id;
+            var leaf=key[(Math.Max(key.LastIndexOf('/'),key.LastIndexOf('\\'))+1)..];
+            if(leaf.Length==0)return "—";
+            return leaf.Length<=46?leaf:leaf[..29]+"…"+leaf[^12..];
+        }
         public string Category {get;}=Name.Contains(" / ",StringComparison.Ordinal)?Name[..Name.IndexOf(" / ",StringComparison.Ordinal)]:"—";
         public string Size {get;}=CareVolume(Bytes);
         public override string ToString() => $"Исключить: {Name} · {Bytes:N0} байт";
@@ -169,6 +177,7 @@ public partial class MainWindow
     private void DiscardCacheCarePlan()
     {
         cacheCareOperation?.Cancel();
+        ClearCareFileDetail();
         PermitCache.IsChecked = false;
         if (cachePlan is not null)
         {

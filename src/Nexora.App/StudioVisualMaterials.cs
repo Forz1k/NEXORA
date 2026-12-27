@@ -103,7 +103,7 @@ public partial class MainWindow
         shellMoving=true;try { shellCursor=n;shellTrail[n].IsChecked=true; } finally{shellMoving=false;}
         if (n == auroraHistoryIndex && shellTrail[n] == SettingsNav) FocusAuroraSettings();
     }
-    private void OpenShellSettings(object sender,RoutedEventArgs e)=>SelectBaseStudioRoute(SettingsNav);
+    private void OpenShellSettings(object sender,RoutedEventArgs e)=>EnterSettingsCategory(sender==HeaderSettings?65:66);
 
     private void LayoutStudioFidelity()
     {

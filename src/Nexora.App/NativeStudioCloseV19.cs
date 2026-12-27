@@ -94,7 +94,7 @@ public partial class MainWindow
         // inherited pipe. This operation is only local UI navigation.
         if (!AuroraProposalAvailable || !IsEnabled || Dispatcher.HasShutdownStarted) return false;
         Open(); // existing explicit tray activation: restore/show the same WPF Window
-        SettingsNav.IsChecked = true;
+        SelectBaseStudioRoute(SettingsNav);
         AuroraProposalPanel.IsExpanded = true;
         AuroraProposalPanel.BringIntoView();
         UpdateLayout();

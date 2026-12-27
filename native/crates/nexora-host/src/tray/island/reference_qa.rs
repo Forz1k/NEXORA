@@ -7,7 +7,14 @@ use std::path::Path;
 #[link(name = "gdi32")]
 unsafe extern "system" {
     fn CreateCompatibleDC(dc: Raw) -> Raw;
-    fn CreateDIBSection(dc: Raw, header: *const u8, usage: u32, bits: *mut Raw, section: Raw, offset: u32) -> Raw;
+    fn CreateDIBSection(
+        dc: Raw,
+        header: *const u8,
+        usage: u32,
+        bits: *mut Raw,
+        section: Raw,
+        offset: u32,
+    ) -> Raw;
     fn SelectObject(dc: Raw, object: Raw) -> Raw;
     fn DeleteDC(dc: Raw) -> i32;
     fn GdiFlush() -> i32;
@@ -22,7 +29,10 @@ fn capture(island: &Island, dir: &Path, name: &str) {
     let mut pid = 0;
     let mut r = Rect::default();
     assert!(island.live() && !w.is_null());
-    assert_ne!(unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) }, 0);
+    assert_ne!(
+        unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+        0
+    );
     assert_eq!(pid, std::process::id());
     assert_ne!(unsafe { IsWindowVisible(w) }, 0);
     assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
@@ -55,8 +65,16 @@ fn capture(island: &Island, dir: &Path, name: &str) {
         DeleteObject(bmp);
         DeleteDC(dc);
     }
-    assert!(pixels.chunks_exact(4).any(|p| p[0] != pixels[0] || p[1] != pixels[1] || p[2] != pixels[2]));
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)).unwrap();
+    assert!(
+        pixels
+            .chunks_exact(4)
+            .any(|p| p[0] != pixels[0] || p[1] != pixels[1] || p[2] != pixels[2])
+    );
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(name))
+        .unwrap();
     f.write_all(b"BM").unwrap();
     f.write_all(&((54 + bytes) as u32).to_le_bytes()).unwrap();
     f.write_all(&[0; 4]).unwrap();
@@ -69,13 +87,17 @@ fn capture(island: &Island, dir: &Path, name: &str) {
 #[ignore = "explicit owned Island rendering on a disposable hosted runner only"]
 fn native_reference_owned_frames() {
     for (name, value) in [
-        ("GITHUB_ACTIONS", "true"), ("GITHUB_EVENT_NAME", "push"),
-        ("RUNNER_ENVIRONMENT", "github-hosted"), ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
-        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"), ("NEXORA_ISLAND_HOSTED_HWND", "1")
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));
     }
-    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("island-reference-bmp");
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-reference-bmp");
     std::fs::create_dir(&dir).expect("Fresh test-owned output directory");
     let island = Island::open(false).expect("Owned GDI Island");
     let d = &island.data;
@@ -97,16 +119,25 @@ fn native_reference_owned_frames() {
     assert!(d.media_client.borrow().is_none());
     d.media_enabled.set(true);
     *d.media_view.borrow_mut() = Snapshot {
-        generation: 1, title: "Тестовый трек".into(), artist: "NEXORA Fixture".into(),
-        source: "Тестовый плеер".into(), state: "Пауза",
-        actions: Action::Play.bit() | Action::Next.bit(), ..Snapshot::default()
+        generation: 1,
+        title: "Тестовый трек".into(),
+        artist: "NEXORA Fixture".into(),
+        source: "Тестовый плеер".into(),
+        state: "Пауза",
+        actions: Action::Play.bit() | Action::Next.bit(),
+        ..Snapshot::default()
     };
     d.paint_layout(true);
     capture(&island, &dir, "089-media.bmp");
-    *d.media_view.borrow_mut() = Snapshot {state:"Источник недоступен",..Snapshot::default()};
+    *d.media_view.borrow_mut() = Snapshot {
+        state: "Источник недоступен",
+        ..Snapshot::default()
+    };
     capture(&island, &dir, "089-unavailable.bmp");
     d.media_enabled.set(false);
     assert!(d.media_client.borrow().is_none());
     drop(island);
-    println!("NEXORA_ISLAND_REFERENCE=PASS;frames=6;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;audio=NOT_OPENED;desktop=NOT_CAPTURED");
+    println!(
+        "NEXORA_ISLAND_REFERENCE=PASS;frames=6;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;audio=NOT_OPENED;desktop=NOT_CAPTURED"
+    );
 }

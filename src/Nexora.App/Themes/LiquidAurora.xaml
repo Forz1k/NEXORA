@@ -104,16 +104,19 @@
         <!-- The binary controls remain genuine CheckBox / Slider / TextBox with their original UIA peers.
              High Contrast uses the system's native template rather than a simulated control. -->
         <Style x:Key="StudioSwitch" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-         <Setter Property="MinHeight" Value="28"/><Style.Triggers><DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False"><Setter Property="Template"><Setter.Value>
-          <ControlTemplate TargetType="CheckBox"><DockPanel Background="Transparent" Margin="1,2">
+         <Setter Property="MinHeight" Value="28"/><Setter Property="local:StudioNavSelection.SystemContrast" Value="{DynamicResource {x:Static SystemParameters.HighContrastKey}}"/><Style.Triggers><Trigger Property="local:StudioNavSelection.SystemContrast" Value="False"><Setter Property="Template"><Setter.Value>
+          <ControlTemplate TargetType="CheckBox"><Border x:Name="SwitchChrome"><DockPanel Background="Transparent" Margin="1,2">
            <Border x:Name="SwitchRail" DockPanel.Dock="Left" Width="37" Height="21" VerticalAlignment="Center" CornerRadius="11" BorderThickness="1" BorderBrush="{DynamicResource Muted}" Background="{DynamicResource Ground}" Margin="0,0,9,0">
             <Ellipse x:Name="SwitchThumb" Width="12" Height="12" Margin="3,0" Fill="{DynamicResource Muted}" HorizontalAlignment="Left" VerticalAlignment="Center"/></Border>
-           <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" TextElement.Foreground="{DynamicResource Ink}"/></DockPanel>
-          <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="SwitchRail" Property="Background" Value="{DynamicResource SceneAction}"/><Setter TargetName="SwitchRail" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SwitchThumb" Property="Fill" Value="{DynamicResource SceneActionText}"/><Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
+           <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" TextElement.Foreground="{DynamicResource Ink}"/></DockPanel></Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="Tag" Value="ReferenceSettingsRow"><Setter TargetName="SwitchChrome" Property="Background" Value="{DynamicResource Ground}"/><Setter TargetName="SwitchChrome" Property="CornerRadius" Value="9"/><Setter TargetName="SwitchChrome" Property="Padding" Value="12,7"/><Setter TargetName="SwitchRail" Property="DockPanel.Dock" Value="Right"/><Setter TargetName="SwitchRail" Property="Margin" Value="10,0,0,0"/></Trigger>
+           <Trigger Property="IsChecked" Value="True"><Setter TargetName="SwitchRail" Property="Background" Value="{DynamicResource SceneAction}"/><Setter TargetName="SwitchRail" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SwitchThumb" Property="Fill" Value="{DynamicResource SceneActionText}"/><Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right"/></Trigger>
            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SwitchRail" Property="BorderThickness" Value="2"/><Setter TargetName="SwitchRail" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger>
           </ControlTemplate.Triggers></ControlTemplate>
-         </Setter.Value></Setter></DataTrigger></Style.Triggers></Style>
+         </Setter.Value></Setter></Trigger></Style.Triggers></Style>
+        <Style x:Key="StudioSettingSwitchRow" TargetType="CheckBox" BasedOn="{StaticResource StudioSwitch}"><Setter Property="Tag" Value="ReferenceSettingsRow"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/></DataTemplate></Setter.Value></Setter></Style>
         <Style x:Key="StudioSlider" TargetType="Slider"><Setter Property="MinHeight" Value="25"/>
          <Style.Triggers><DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False">
           <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">

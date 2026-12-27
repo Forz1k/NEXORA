@@ -15,7 +15,7 @@ public partial class MainWindow
     private void SelectCareRoute(int route)
     {
         if(route is <29 or >32 || !SystemCarePage.IsVisible || (route!=careRoute && (cacheCareBusy || diskScan!=null || binActive)))return;
-        if(route!=careRoute)PermitCache.IsChecked=false;
+        if(route!=careRoute){PermitCache.IsChecked=false;ClearCareFileDetail();}
         careRoute=route;
         CareOverviewGrid.Visibility=CareFolderPane.Visibility=CareToolsPane.Visibility=route==29?Visibility.Visible:Visibility.Collapsed;
         CareAnalysisPane.Visibility=route==30?Visibility.Visible:Visibility.Collapsed;
@@ -58,5 +58,18 @@ public partial class MainWindow
     private void CareFileSelectionChanged(object sender,SelectionChangedEventArgs e)
     {
         if(PermitCache!=null)PermitCache.IsChecked=false;
+        ClearCareFileDetail();if(CareFileDetails!=null)CareFileDetails.IsEnabled=MayShowCareFileDetail;
     }
+    private bool MayShowCareFileDetail=>careRoute==31&&CareFilesPane.IsVisible&&IsVisible&&WindowState!=WindowState.Minimized&&!desktopSessionLocked&&!gaming&&cachePlan!=null&&!cacheCareBusy&&CachePlanItems.SelectedItems.Count==1&&CachePlanItems.SelectedItem is PlanRow;
+    private void ClearCareFileDetail()
+    {
+        if(CareFileDetails==null)return;
+        CareFileDetails.IsExpanded=false;CareFileDetailValue.Text="";CareFileDetails.IsEnabled=false;
+    }
+    private void InspectCareDetail(object sender,RoutedEventArgs e)
+    {
+        if(!MayShowCareFileDetail||CachePlanItems.SelectedItem is not PlanRow row){ClearCareFileDetail();return;}
+        CareFileDetailValue.Text=row.Name;
+    }
+    private void CloseCareDetail(object sender,RoutedEventArgs e){if(CareFileDetailValue!=null)CareFileDetailValue.Text="";}
 }

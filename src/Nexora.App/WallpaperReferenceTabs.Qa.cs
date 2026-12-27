@@ -288,7 +288,7 @@ public partial class MainWindow
             var button=CardButton(GameCardList.ItemContainerGenerator.ContainerFromIndex(0));
             Test(button is {IsVisible:true,IsEnabled:true},"025 realized profile configuration action");
             Click(button!);Test(SelectedGame==gameLibrary.Games[1]&&!gaming&&!gameProbeTimer.IsEnabled,"025 selects that same saved profile without activating it");
-            await Idle();Test(GameProfilePane.IsVisible&&!GameCollectionPane.IsVisible&&!GameAdditionalOptions.IsExpanded&&GameRuleProfileName.Text==gameLibrary.Games[1].Name&&!pauseProfileSampler.IsEnabled,"026 saved identity and real rule controls, no arm in isolated preview");await Shot("026_game-profile");
+            await Idle();Test(GameProfilePane.IsVisible&&!GameCollectionPane.IsVisible&&!GameAdditionalOptions.IsExpanded&&GameRuleProfileName.Text==gameLibrary.Games[1].Name&&!pauseProfileSampler.IsEnabled&&new[]{pauseProfileSampler,ownOnlyProfile,foregroundOnlyProfile,cpuRamProfile}.All(x=>x.Style==FindResource("StudioSettingSwitchRow")),"026 saved identity and real rule controls, no arm in isolated preview");await Shot("026_game-profile");
             Click(GameShowSettings);await Idle();Test(GameAdditionalOptions.IsExpanded&&GamePicker.IsVisible&&GameAuto.IsChecked!=true&&!gaming,"026 real profile editor opens without running the saved game");
             Click(GameTab25);await Idle();Test(!GameAdditionalOptions.IsExpanded&&GameCardSearch.Text=="игра B","025 return preserves filter and closes details");
             GameCardSearch.Text="no-match";Test(GameCardList.Items.Count==0&&GameCardsEmpty.IsVisible,"025 truthful no-matches state");
@@ -317,6 +317,7 @@ public partial class MainWindow
         Test(CareFilesPane.IsVisible&&CachePlanItems.Items.Count==2&&CachePlanItems.Items.Cast<PlanRow>().All(row=>row.Category!="—"&&row.DisplayName!=row.Name&&row.Bytes==fixtureMedia.LongLength)&&PermitCache.IsEnabled,"031 actual review binds two candidates");await Shot("031_cleanup-files");
         PermitCache.IsChecked=true;CachePlanItems.SelectedIndex=0;
         Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled&&fixtureLeaves.All(File.Exists),"031 changing exclusions invalidates prior consent");
+        CareFileDetails.IsExpanded=true;Test(CareFileDetailValue.Text==((PlanRow)CachePlanItems.SelectedItem).Name&&!QuickClean.IsEnabled,"031 local explicit detail retains opaque exclusion key, grants nothing");CareFileDetails.IsExpanded=false;Test(CareFileDetailValue.Text=="","031 detail collapse erases full name");
         PermitCache.IsChecked=true;Click(CareTab32);Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled,"032 history revokes file consent");
         Click(CareTab31);PermitCache.IsChecked=true;SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);
         Test(cachePlan==null&&!QuickClean.IsEnabled&&CachePlanItems.Items.Count==0&&fixtureLeaves.All(File.Exists),"031 lock discards real plan and preserves fixture files");
@@ -348,7 +349,7 @@ public partial class MainWindow
         FinishDraftFile(lockScope,edited,deniedPath);Test(!File.Exists(deniedPath),"044 unlock cannot revive stale export");
         Click(ProfileTab43);await Idle();Test(StudioModeCards.IsVisible&&!ProfileEditorRef.IsVisible&&prefs==originalPrefs,"043 original selection and apply/undo surfaces restored");
         WorkshopNav.IsChecked=true;await Idle();
-        Test(WorkshopShortcuts.Children.OfType<Button>().Count()==4,"051 four actual local destinations");await Shot("051_workshop");
+        Test(WorkshopShortcuts.Children.OfType<Button>().Count(x=>x.Content is StackPanel sp && sp.Children.OfType<System.Windows.Shapes.Path>().Any(g=>g.Data!=null))==4,"051 four actual local destinations");await Shot("051_workshop");
         Test(!WorkshopExamplesExpand.IsExpanded&&!WorkshopQuery.IsVisible,"051 local samples optional");WorkshopExamplesExpand.IsExpanded=true;await Idle();
         Test(WorkshopQuery.IsVisible&&WorkshopItems.Items.Count>0,"051 real offline catalogue remains reachable");WorkshopExamplesExpand.IsExpanded=false;
         foreach(var link in WorkshopShortcuts.Children.OfType<Button>())
@@ -380,7 +381,7 @@ public partial class MainWindow
         Click(HubAction);await Idle();
         AuroraProposalPort.Text="1";AuroraProposalInput.Text="fixture";Click(HeaderSettings);await Idle();
         Test(hubRoute==0&&SettingsPage.IsVisible&&!ReferenceHub.IsVisible&&!AuroraProposalPanel.IsExpanded&&AuroraProposalInput.Text==""&&AuroraProposalPort.Text==""&&auroraProposalActive==null,"033 ordinary Settings link revokes private entry without transport");
-        Click(AuroraLink);Click(HubTab(36));HubPhrase.Text="fixture";WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
+        Click(CategoryBackStudio);await Idle();Click(AuroraLink);Click(HubTab(36));HubPhrase.Text="fixture";WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
         Test(HubPhrase.Text==""&&HubMatchText.Text==""&&auroraProposalActive==null,"036 minimize clears phrase and never resumes private transfer");
         Click(WorkflowLink);await Idle();Test(automationRoute==47&&ModesNav.IsChecked==true&&!OwnerBeacon(ModesNav)&&AutomationSummaryRows.Items.Count==2&&!workflowExecuting&&!WorkflowPanel.IsVisible,"047 separated local catalogs");await Shot("047_automation");
         Click(AutomationAction);await Idle();Test(automationRoute==48&&ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&WorkflowPanel.IsVisible&&!workflowExecuting,"048 original editor with explicit review and execution");await Shot("048_automation-editor");
@@ -400,6 +401,31 @@ public partial class MainWindow
         Click(MenuOpenFullSearch);await Idle();Test(StudioSearchPanel.IsVisible,"124 opens actual global command palette");CloseStudioSearch();Click(MenuActivity);await Idle();Test(ActivityPanel.IsVisible,"124 opens actual current-session activity panel");Click(CloseActivityButton);
         SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(MenuReferenceQuery.Text==""&&MenuReferenceQuery.IsEnabled&&MenuReferenceRows.Items.Count is >0 and <=3,"124 session lock clears search text");
         Click(MenuIslandDetails);await Idle();Test(!referenceMenusOpen&&SettingsColumnsGrid.IsVisible&&IslandGuide.IsExpanded&&connectWindow==null,"124 information link opens original Island settings only");
+        Click(HeaderSettings);await Idle();Test(settingsCategory==65&&SettingsCategoryBody.IsVisible&&(!StudioNavScroll.IsVisible||SettingsCategoryCompact.IsVisible)&&!SettingsColumnsGrid.IsVisible&&connectWindow==null&&auroraProposalActive==null,"065 real settings rail, private legacy inputs closed");
+        static IEnumerable<T> VisualDescendants<T>(DependencyObject root) where T:DependencyObject
+        {
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var child=VisualTreeHelper.GetChild(root,i);if(child is T typed)yield return typed;foreach(var inner in VisualDescendants<T>(child))yield return inner;}
+        }
+        var originalIntro=StudioIntroCheck.IsChecked;
+        var introSetting=VisualDescendants<CheckBox>(SettingsCategoryBody).Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)==TranslateStudio("Логотип при запуске"));
+        var toggler=(System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(introSetting).GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)!;
+        Test(introSetting.IsEnabled&&introSetting.IsVisible,"065 original intro preference available");toggler.Toggle();await Idle();Test(StudioIntroCheck.IsChecked!=originalIntro&&studioOptions.SkipIntro==(StudioIntroCheck.IsChecked!=true),"065 actual accessible switch updates only existing Studio intro setting");toggler.Toggle();await Idle();Test(StudioIntroCheck.IsChecked==originalIntro,"065 restored fixture preference");
+        Button Area(int id)=>CategoryRailList.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
+        await Viewport(1600,1000);await Shot("065_settings-general");
+        var settingsOriginal=prefs;var settingsScene=CurrentScene.Id;
+        foreach(var (id,name,height) in new[]{(66,"066_settings-appearance",1000),(67,"067_settings-island",1196),(69,"069_settings-season",1000),(70,"070_settings-desktop",1386),(73,"073_settings-games",1000),(75,"075_settings-aurora",1000),(76,"076_settings-connect",1000),(77,"077_settings-automation",1000),(78,"078_settings-performance",1000),(79,"079_settings-privacy",1000),(80,"080_settings-hotkeys",1000),(81,"081_settings-data",1000),(82,"082_settings-diagnostics",1000),(83,"083_settings-about",1000)}){
+            Click(Area(id));await Idle();Test(settingsCategory==id&&SettingsCategoryBody.IsVisible&&prefs==settingsOriginal&&CurrentScene.Id==settingsScene&&auroraProposalActive==null&&connectWindow==null&&!workflowExecuting&&!EffectRunning&&wallpaperSessions.Snapshot().Length==0,"Category navigation has no hidden actions "+id);await Viewport(1600,height);await Shot(name);
+        }
+        var notice=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,TranslateStudio("Просмотреть")));Click(notice);await Idle();
+        Test(VisualDescendants<TextBox>(SettingsCategoryBody).Any(t=>t.IsVisible&&t.IsReadOnly&&t.Text.Contains("Lucide",StringComparison.OrdinalIgnoreCase)),"083 actual bounded embedded notices, no file chooser or external URL");
+        SetWallpaperSessionLocked(true);Test(!SettingsCategoryBody.IsEnabled&&connectWindow==null,"Settings lock prevents editing and external actions");SetWallpaperSessionLocked(false);
+        Click(Area(80));await Idle();var hotkey=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,"Ctrl+K"));Click(hotkey);Test(StudioSearchPanel.IsVisible,"080 actual command palette");CloseStudioSearch();
+        Click(Area(66));var themePick=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b).EndsWith("Obsidian",StringComparison.Ordinal));Click(themePick);await Idle();
+        Test(settingsCategory==0&&AppearanceThemesPane.IsVisible&&stagedTheme=="obsidian"&&CurrentScene.Id==settingsScene,"066 theme opens actual existing draft, no apply");
+        Click(HeaderSettings);await Idle();await Viewport(720,720);await Idle();Test(SettingsCategoryCompact.IsVisible&&CategoryPicker.IsVisible&&StudioNavScroll.IsVisible,"065 narrow compact selector and real Studio shortcuts remain accessible");
+        CategoryPicker.SelectedItem=CategoryPicker.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,79));await Idle();Test(settingsCategory==79&&SettingsCategoryBody.IsVisible,"079 compact native category selector");
+        var privacy=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,TranslateStudio("Разрешения")));Click(privacy);await Idle();
+        Test(settingsCategory==0&&PrivacyContent.IsVisible&&DesktopNotePreview.Text==""&&DesktopPhotoPreview.Source==null,"079 real privacy page, no implicit publication");await Viewport(1600,1296);
         var shellTheme=prefs.Theme;bool shellOled=studioOptions.Oled;
         LooksNav.IsChecked=true;LightTheme.IsChecked=true;HomeNav.IsChecked=true;await Viewport(1600,1296);await Idle();Test(prefs.Theme=="Light"&&!studioOptions.Oled&&OverviewPage.IsVisible,"125 actual light Studio theme");await Shot("125_shell-light");
         LooksNav.IsChecked=true;OledTheme.IsChecked=true;HomeNav.IsChecked=true;await Idle();Test(prefs.Theme=="Dark"&&studioOptions.Oled&&ResourceBrush("Ground") is SolidColorBrush {Color:{R:0,G:0,B:0}},"126 real OLED black surface");await Shot("126_shell-oled");

@@ -1,7 +1,8 @@
 //! Double-buffered GDI render; no desktop capture, transparency or render loop.
 //! WM_PRINTCLIENT paints only our own scene, also used by synthetic hosted QA.
 use super::{
-    CreateRoundRectRgn, Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect, high_contrast, wide,
+    CreateRoundRectRgn, Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect,
+    high_contrast, wide,
 };
 #[cfg(feature = "gsmtc-media")]
 use crate::island_model::media::{Action, Mode};
@@ -96,7 +97,12 @@ fn rounded(dc: Raw, r: Rect, diameter: i32, color: u32) {
     }
 }
 fn inset(r: Rect, size: i32) -> Rect {
-    Rect { l: r.l + size, t: r.t + size, r: r.r - size, b: r.b - size }
+    Rect {
+        l: r.l + size,
+        t: r.t + size,
+        r: r.r - size,
+        b: r.b - size,
+    }
 }
 fn label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32) {
     let font = unsafe {
@@ -223,13 +229,30 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
     rounded(surface, inset(r, dp(1).max(1)), diameter, bg);
     let chip = |rect: Rect, primary: bool| {
         let diameter = dp(10);
-        let edge = if hc { ink } else if primary { accent } else { rule };
-        let face = if hc { bg } else if primary { accent } else { rgb(0x202231) };
+        let edge = if hc {
+            ink
+        } else if primary {
+            accent
+        } else {
+            rule
+        };
+        let face = if hc {
+            bg
+        } else if primary {
+            accent
+        } else {
+            rgb(0x202231)
+        };
         rounded(surface, rect, diameter, edge);
         rounded(surface, inset(rect, dp(1).max(1)), diameter, face);
     };
     // Small native dial: independent of media state, so it never implies playback or amplitude.
-    rounded(surface, rr(15, 11, 33, 29), dp(18), if hc { ink } else { accent });
+    rounded(
+        surface,
+        rr(15, 11, 33, 29),
+        dp(18),
+        if hc { ink } else { accent },
+    );
     rounded(surface, rr(16, 12, 32, 28), dp(16), bg);
     fill(surface, rr(23, 15, 25, 21), ink);
     fill(surface, rr(24, 20, 28, 22), ink);
@@ -287,7 +310,10 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
             if hc { ink } else { rgb(0x151321) },
         );
         if cancel {
-            chip(rr(super::CANCEL_X + 2, 98, super::OPTIONS_X - 4, 126), false);
+            chip(
+                rr(super::CANCEL_X + 2, 98, super::OPTIONS_X - 4, 126),
+                false,
+            );
             label(
                 surface,
                 "Отмена",

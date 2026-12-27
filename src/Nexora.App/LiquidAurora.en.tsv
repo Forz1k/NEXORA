@@ -1584,3 +1584,59 @@ QR и подтверждение доступны в проверенном Conn
 Нажми заголовок нативного Island ещё раз, чтобы свернуть его. В режиме пропуска нажатий используй меню трея.	Click the native Island header again to collapse it. In click-through mode, use the tray menu.
 В меню «Таймер» самого Island выбери длительность. Пауза, продолжение и отмена доступны только для запущенного отсчёта.	Choose a duration in the native Island timer menu. Pause, resume and cancel apply only to an active countdown.
 В сборке с поддержкой медиасессий источник выбирают в меню Island. Без источника нет команд воспроизведения. Studio не обращается к плееру.	On media-enabled builds, select the source in the native Island menu. No source means no playback actions. Studio does not access the player.
+НАСТРОЙКИ	SETTINGS
+Общие	General
+Внешний вид	Appearance
+Назад в Studio	Back to Studio
+Раздел настроек	Settings category
+Производительность	Performance
+Конфиденциальность	Privacy
+Горячие клавиши	Keyboard shortcuts
+Данные	Data
+О программе	About
+Запуск и окно	Startup and window
+Запускать вместе с Windows	Start with Windows
+Настройка запуска доступна в установленном приложении.	Startup is available in the installed application.
+Логотип при запуске	Show logo at startup
+Язык и управление	Language and navigation
+Все параметры Studio	All Studio settings
+Нативная панель	Native panel
+Внешний вид и режимы	Appearance and modes
+Схемы компактного и раскрытого Island.	Guides to the compact and expanded Island.
+Таймер и медиасессии	Timer and media sessions
+Инструкция	Guide
+Управление находится в нативном меню трея.	Use the native tray menu for these controls.
+Локальная галерея	Local gallery
+Переход не запускает эффект на рабочем столе.	Opening the gallery does not start a desktop effect.
+Плавность интерфейса	Interface motion
+Оформление рабочего стола	Desktop appearance
+Размещение виджетов	Widget layout
+Профили включаются и изменяются отдельно.	Profiles are enabled and edited separately.
+Локальный обмен	Local exchange
+Входящие и исходящие предложения требуют отдельного действия.	Sending or receiving a proposal requires a separate action.
+Это не запускает Connect и не открывает сетевой порт.	Opening this page does not start Connect or open a network port.
+Измерения Studio	Studio metrics
+Использование ресурсов	Resource usage
+Измерение запускается только по отдельному запросу.	Measurement starts only on a separate request.
+Источники данных	Data sources
+Заметка, фото и задачи	Note, photo and tasks
+Публикация содержимого требует отдельного подтверждения.	Publishing content requires separate confirmation.
+Предложения Авроры	Aurora proposals
+Подключённые устройства	Connected devices
+Команды Studio	Studio commands
+Переназначение сочетаний	Custom shortcuts
+Перенос оформления	Transfer appearance
+Экспорт и импорт профиля	Export or import profile
+Файл описывает только поддерживаемые параметры оформления.	The file describes only supported appearance settings.
+Обмен с браузером	Browser exchange
+Диагностика Studio	Studio diagnostics
+Ресурсы приложения	App resources
+Тема Studio	Studio theme
+Уведомления о компонентах	Component notices
+Справочный реестр, не полный перечень зависимостей установленного пакета.	Reference register, not a complete list of the installed package's dependencies.
+Полный идентификатор выбранного исключения	Full identifier of the selected exclusion
+Имя файла	File name
+Категория	Category
+Объём	Size
+Файлы	Files
+Состояние	State

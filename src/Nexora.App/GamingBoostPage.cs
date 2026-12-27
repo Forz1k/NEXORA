@@ -265,6 +265,7 @@ public partial class MainWindow
         var editor=(StackPanel)GameAuto.Parent; editor.Children.Insert(editor.Children.IndexOf(GameAuto)+1,section);
         var limits=new StackPanel();
         limits.Children.Add(new TextBlock { Text="Действует при подтверждённом автозапуске. Пока идут несколько игр, сохраняются ограничения каждой. После игры мониторинг вернётся, только если он всё ещё включён.", TextWrapping=TextWrapping.Wrap });
+        foreach(var rule in new[]{pauseProfileSampler,ownOnlyProfile,foregroundOnlyProfile,cpuRamProfile})rule.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         limits.Children.Add(pauseProfileSampler); limits.Children.Add(ownOnlyProfile);
         limits.Children.Add(foregroundOnlyProfile); limits.Children.Add(cpuRamProfile);
         limits.Children.Add(new TextBlock { Text="Отпускание фокуса подтверждается повторным замером, поэтому переключение окна не меняет режим сразу. Другие игры с авто-режимом могут удерживать режим.", TextWrapping=TextWrapping.Wrap });

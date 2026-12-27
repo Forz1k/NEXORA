@@ -214,7 +214,7 @@ public partial class MainWindow
     private void OpenStudioWidgets(object sender, RoutedEventArgs e) => WidgetsNav.IsChecked = true;
     private void SelectBaseStudioRoute(RadioButton nav)
     {
-        if(nav.IsChecked==true && ((nav==SettingsNav && (hubRoute!=0||referenceMenusOpen||islandReferenceOpen))||(nav==ModesNav && (automationRoute!=0||profileReferenceRoute is >=44 and <=46))))
+        if(nav.IsChecked==true && ((nav==SettingsNav && (hubRoute!=0||referenceMenusOpen||islandReferenceOpen||settingsCategory!=0))||(nav==ModesNav && (automationRoute!=0||profileReferenceRoute is >=44 and <=46))))
             Navigate(nav,new RoutedEventArgs());
         else nav.IsChecked=true;
     }
@@ -223,7 +223,7 @@ public partial class MainWindow
 
     private void OpenAuroraSettings(object sender, RoutedEventArgs e)
     {
-        SettingsNav.IsChecked = true;
+        LeaveSettingsCategory();SettingsNav.IsChecked = true;
         LeaveIslandReference();LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
         auroraHistoryIndex = shellCursor;
         FocusAuroraSettings();
@@ -231,7 +231,7 @@ public partial class MainWindow
 
     private void OpenModuleShortcut(object sender,RoutedEventArgs e)
     {
-        LeaveIslandReference();LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
+        LeaveSettingsCategory();LeaveIslandReference();LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
         if(sender==AuroraLink||sender==DeviceLink){SettingsNav.IsChecked=true;SetHubRoute(sender==AuroraLink?33:38);return;}
         if(sender==WorkflowLink){ModesNav.IsChecked=true;SetAutomationRoute(47);return;}
         if(sender==IslandLink){SelectBaseStudioRoute(SettingsNav);OpenIslandReference();}

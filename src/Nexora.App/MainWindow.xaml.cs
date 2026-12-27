@@ -42,7 +42,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
-        SettingsNav.Click+=(_,_)=>{if(hubRoute!=0||referenceMenusOpen||islandReferenceOpen)Navigate(SettingsNav,new RoutedEventArgs());};
+        SettingsNav.Click+=(_,_)=>EnterSettingsCategory(65);
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
@@ -134,6 +134,7 @@ public partial class MainWindow : Window
         ShellWordmarkIcon.Visibility = StudioIconsOnly && !SystemParameters.HighContrast ? Visibility.Visible : Visibility.Collapsed;
         Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? 224 : 192;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(5, 0, 3, 8) : new Thickness(11, 23, 11, 12);
+        LayoutSettingsCategory();
         ArrangeStudioBento();
         LayoutSceneDashboard();
         LayoutModuleCards();
@@ -285,6 +286,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        LeaveSettingsCategory();
         if(hubRoute!=0)LeaveReferenceHub();
         LeaveIslandReference();LeaveReferenceMenus();
         if(automationRoute!=0)LeaveAutomationHub();
