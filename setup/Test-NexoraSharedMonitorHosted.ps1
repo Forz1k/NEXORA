@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 # panel paths. Never normal guided owner entry, installed profile or LAN.
 if(!$IsWindows -or ![Environment]::Is64BitProcess -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
    $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or
-   $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-connect-normal-monitor','refs/heads/integration/intelligent-desktop-v61')){throw 'Exact owned hosted scope required.'}
+   $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-connect-normal-monitor','refs/heads/integration/intelligent-desktop-v61','refs/heads/integration/intelligent-desktop-rc')){throw 'Exact owned hosted scope required.'}
 $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
 if($event.after -cne $env:GITHUB_SHA -or $event.ref -cne $env:GITHUB_REF -or $event.repository.full_name -cne $env:GITHUB_REPOSITORY -or $event.deleted -ne $false){throw 'Wrong source event.'}
 $repo=Split-Path -Parent $PSScriptRoot

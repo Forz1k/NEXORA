@@ -188,6 +188,12 @@ public partial class App : Application
             StartLocalFeaturesQa(fixture, hosted:true, smartModesOnly:true);
             return;
         }
+        if (e.Args.FirstOrDefault() is "--qa-aurora-workflow-hosted" or "--qa-aurora-workflow-cross-hosted")
+        {
+            bool cross=e.Args[0]=="--qa-aurora-workflow-cross-hosted";
+            if(e.Args is not [_,"--data-dir",var fixture]||!Path.IsPathFullyQualified(fixture)||cross&&(!Console.IsInputRedirected||!Console.IsOutputRedirected)) {Stop(2);return;}
+            StartLocalFeaturesQa(fixture,hosted:true,auroraWorkflowOnly:true,auroraWorkflowCross:cross);return;
+        }
         if (e.Args.FirstOrDefault() == "--qa-aurora-appearance-cross-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture) || !Console.IsInputRedirected || !Console.IsOutputRedirected) { Stop(2); return; }

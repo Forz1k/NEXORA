@@ -59,7 +59,7 @@ tokio={version="=%s", features=["rt","net","macros","time","sync","io-util"]}
         # Resolve against the supplied workspace lock, then verify every actual
         # resolved package identity/checksum before running any code. Official
         # source cache may be prepared separately; no provider credentials.
-        run("cargo","metadata","--format-version","1",cwd=root,stdout=subprocess.DEVNULL)
+        run("cargo","metadata","--offline","--format-version","1",cwd=root,stdout=subprocess.DEVNULL)
         known={(p["name"],p["version"],p.get("source"),p.get("checksum")) for p in versions}
         for p in tomllib.loads((root/"Cargo.lock").read_text())["package"]:
             if p.get("source"): assert (p["name"],p["version"],p.get("source"),p.get("checksum")) in known,"fixture dependency differs from Aurora"
@@ -67,5 +67,7 @@ tokio={version="=%s", features=["rt","net","macros","time","sync","io-util"]}
         env=dict(os.environ,NEXORA_PROPOSAL_QA_DOTNET=shutil.which("dotnet"),NEXORA_PROPOSAL_QA_DLL=str(dll))
         run("cargo","test","--locked","--offline","appearance_ui_explicit_copy_start_and_cancel","--","--nocapture",cwd=root,env=env)
         run("cargo","test","--locked","--offline","appearance_ui_cross_language_owner_allow","--","--ignored","--nocapture",cwd=root,env=env)
+        run("cargo","test","--locked","--offline","workflow_ui_typed_start_cancel_and_scope","--","--nocapture",cwd=root,env=env)
+        run("cargo","test","--locked","--offline","workflow_ui_cross_language_owner_allow","--","--ignored","--nocapture",cwd=root,env=env)
 
 if __name__=="__main__": main()

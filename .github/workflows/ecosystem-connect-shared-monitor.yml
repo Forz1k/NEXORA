@@ -1,7 +1,7 @@
 name: Connect protected read-only monitor (separate synthetic sibling proof)
 on:
   push:
-    branches: [feature/nexora-connect-normal-monitor, integration/intelligent-desktop-v61]
+    branches: [feature/nexora-connect-normal-monitor, integration/intelligent-desktop-v61, integration/intelligent-desktop-rc]
 permissions:
   contents: read
 jobs:

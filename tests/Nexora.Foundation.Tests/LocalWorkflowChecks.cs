@@ -49,6 +49,10 @@ internal static class LocalWorkflowChecks
         var clock=new Clock();var rev=Guid.NewGuid();var recipe=Make(WorkflowStep.Notepad);var run=new WorkflowRun(recipe,rev,Before,clock);
         Check(run.ReviewValid(Ok(rev))&&!run.Begin(false,Ok(rev))&&run.State==WorkflowState.Cancelled&&!run.Begin(true,Ok(rev)),"decline/replay");
         run=new(recipe,rev,Before,clock);clock.Step(60);Check(!run.Begin(true,Ok(rev))&&run.State==WorkflowState.Expired,"review TTL exclusive");
+        long proposalOrigin=clock.GetTimestamp();clock.Step(59);
+        run=new(recipe,rev,Before,clock,proposalOrigin);Check(run.ReviewValid(Ok(rev)),"external proposal only has one second left for full local review");
+        clock.Step(1);Check(!run.Begin(true,Ok(rev))&&run.State==WorkflowState.Expired,"proposal transport does not renew local Run review lifetime");
+        run=new(recipe,rev,Before,clock,clock.GetTimestamp()+1);Check(!run.ReviewValid(Ok(rev))&&run.State==WorkflowState.Expired,"future proposal origin denied");
         run=new(recipe,rev,Before,clock);Check(run.ReviewValid(Ok(rev)),"valid review");clock.Step(-1);Check(!run.Begin(true,Ok(rev))&&run.State==WorkflowState.Expired,"monotonic reversal");
         run=new(recipe,rev,Before,clock);Check(!run.Begin(true,Ok(Guid.NewGuid()))&&run.State==WorkflowState.Conflict,"catalog revision drift");
         run=new(recipe,rev,Before,clock);Check(!run.Begin(true,Ok(rev) with {Current=Before with {Accent="#123456"}})&&run.State==WorkflowState.Conflict,"baseline drift");
