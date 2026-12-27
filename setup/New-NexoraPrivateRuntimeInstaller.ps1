@@ -3,7 +3,8 @@ param([Parameter(Mandatory)][string]$VerificationRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 # Same-job production of a private unsigned RC. Never installs on a user PC.
-if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA') { throw 'Private Windows build job required.' }
+. (Join-Path $PSScriptRoot 'NexoraPrivateInstallerEvent.ps1')
+Assert-NexoraPrivateInstallerEvent
 $root=Split-Path -Parent $PSScriptRoot
 function checked([string]$tool,[string[]]$argv) {
   & $tool @argv | Out-Host

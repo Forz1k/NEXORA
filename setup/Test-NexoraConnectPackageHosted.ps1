@@ -8,9 +8,11 @@ $ErrorActionPreference='Stop'
 if(!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -cne 'true' -or
  $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
  $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
- $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-connect-package','refs/heads/integration/intelligent-desktop-v53')){throw 'Exact isolated hosted direct push required.'}
+ $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-connect-package','refs/heads/integration/intelligent-desktop-v53',
+   'refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59')){throw 'Exact isolated hosted direct push required.'}
 $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
 if($event.repository.full_name -cne $env:GITHUB_REPOSITORY -or $event.ref -cne $env:GITHUB_REF -or $event.after -cne $env:GITHUB_SHA -or $event.deleted -ne $false){throw 'Wrong source event.'}
+$integrated=$env:GITHUB_REF -cin @('refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59')
 $root=Split-Path -Parent $PSScriptRoot
 $identity=& (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root
 if($identity.sourceCommit -cne $env:GITHUB_SHA -or $identity.testedCommit -cne $env:GITHUB_SHA -or
@@ -18,6 +20,11 @@ if($identity.sourceCommit -cne $env:GITHUB_SHA -or $identity.testedCommit -cne $
 function Checked([string]$tool,[string[]]$argv){& $tool @argv | Out-Host;if($LASTEXITCODE -ne 0){throw "$tool failed: $LASTEXITCODE"}}
 function Digest([string]$path){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}
 function RequirePlain([string]$path){
+ if($integrated){
+  if(![IO.Path]::IsPathFullyQualified($path) -or $path.StartsWith('\\')){throw 'Fixed local directory required.'}
+  $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($path))
+  if($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -cne 'NTFS'){throw 'Fixed NTFS required.'}
+ }
  for($p=[IO.DirectoryInfo]::new($path);$null -ne $p;$p=$p.Parent){
   if(!$p.Exists -or ($p.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected scratch ancestor.'}
  }
@@ -46,13 +53,18 @@ $success=$false;$cleanup=$false
 try {
  $source=$identity.sourceCommit;$tree=$identity.sourceTree
  $project=Join-Path $root 'src/Nexora.App/Nexora.App.csproj'
- $unanchored=Join-Path $scratch 'ordinary'
- Checked dotnet @('publish',$project,'-c','Release','-r','win-x64','--self-contained','false','--disable-build-servers','-warnaserror','-m:1','-o',$unanchored)
- & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $unanchored 'Nexora.exe') -Packaged $false -Evidence (Join-Path $evidence 'ordinary')
+ # The older V53 gate retains its separate ordinary negative baseline;
+ # the integrated lane qualifies exactly one normal app-local build.
+ if(!$integrated){
+  $unanchored=Join-Path $scratch 'ordinary'
+  Checked dotnet @('publish',$project,'-c','Release','-r','win-x64','--self-contained','false','--disable-build-servers','-warnaserror','-m:1','-o',$unanchored)
+  & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $unanchored 'Nexora.exe') -Packaged $false -Evidence (Join-Path $evidence 'ordinary')
+ }
  $connect=Join-Path $scratch 'connect-stage'
  & (Join-Path $PSScriptRoot 'Stage-NexoraConnectPackage.ps1') -OutputDirectory $connect -SourceCommit $source
  $connectHash=Digest (Join-Path $connect 'Nexora.Connect.exe')
- foreach($name in @('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CARGO_BUILD_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER')){
+ foreach($name in @('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CARGO_BUILD_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER',
+   'NEXORA_V15_SCAN_BENCH','NEXORA_V16_LARGE_FIXTURE','NEXORA_V18_APP_LOCAL_ARTIFACT')){
   if([Environment]::GetEnvironmentVariable($name)){throw 'Unexpected overriding Rust compiler flags.'}
  }
  $ver='1.100.1';$triple='x86_64-pc-windows-msvc'
@@ -77,7 +89,7 @@ try {
  $notices=Join-Path $scratch 'rust-notices'
  Checked python @('-B',(Join-Path $PSScriptRoot 'stage_rust_notices.py'),$sysroot,$notices)
  $publish=@('publish',$project,'-c','Release','-r','win-x64','--self-contained','true','--disable-build-servers','-m:1','-warnaserror',
-  '-p:NexoraOwnedLabBuild=false','-p:DebugType=none','-p:DebugSymbols=false','-p:NexoraConnectPackage=true',
+  '-p:NexoraOwnedLabBuild=false','-p:PublishSingleFile=false','-p:DebugType=none','-p:DebugSymbols=false','-p:NexoraConnectPackage=true',
   "-p:SourceRevisionId=$source","-p:NexoraNativePilotFile=$ffi","-p:NexoraNativePilotSha256=$ffiHash",
   "-p:NexoraRuntimeHostFile=$hostExe","-p:NexoraRuntimeHostSha256=$hostHash")
  function CopyClosure([string]$dest){
@@ -96,18 +108,62 @@ try {
   (Digest (Join-Path $final 'connect/Nexora.Connect.exe')) -cne $connectHash -or
   (Digest (Join-Path $final 'native-runtime/nexora-host.exe')) -cne $hostHash -or
   (Digest (Join-Path $final 'native-pilot/nexora_native_ffi.dll')) -cne $ffiHash){throw 'Closure identity differs.'}
+ # Independent all-file inventory complements (does not replace) the native manifest.
+ . (Join-Path $PSScriptRoot 'NexoraIntegratedPackageInventory.ps1')
+ $before=$null
+ if($integrated){$before=Get-NexoraIntegratedInventory $final}
  & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $final 'Nexora.exe') -Packaged $true -Evidence (Join-Path $evidence 'packaged')
+ if($integrated){
+  & (Join-Path $PSScriptRoot 'Test-NexoraIntegratedPackageFixtures.ps1') -PayloadDirectory $final -EvidenceDirectory $evidence -SourceCommit $source -SourceTree $tree -ManifestSha256 $pin -StudioExeSha256 ($before.files['Nexora.exe'].sha256) -StudioAssemblySha256 ($before.files['Nexora.dll'].sha256)
+  $after=Get-NexoraIntegratedInventory $final;Assert-NexoraIntegratedInventory $before $after
+  $verified=& (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root
+  if($verified.sourceCommit -cne $source -or $verified.testedCommit -cne $source -or $verified.sourceTree -cne $tree -or $verified.treesEquivalent -ne $true){throw 'Source changed during package fixtures.'}
+  $metrics=Get-NexoraIntegratedManifestMetrics -Inventory $before -Manifest $manifest
+  $inventory=[ordered]@{schema='nexora.integrated-package-inventory.v59';commit=$source;tree=$tree;manifestSha256=$pin;
+   manifestedFiles=$metrics.manifestedFiles;manifestedBytes=$metrics.manifestedBytes;maxManifestedFileBytes=$metrics.maxManifestedFileBytes;manifestFileBytes=$metrics.manifestFileBytes;
+   allFiles=$before.files.Count;allBytes=$before.bytes;directories=@($before.directories|Sort-Object);files=$before.files;
+   sameAllBytesAfterFixtures=$true;physical=$false;installed=$false}
+  $inventory|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $evidence 'package-inventory.json')
+ }
  Checked python @('-B',$generator,'verify',$final,$manifest)
  $connectFiles=@(Get-ChildItem -LiteralPath (Join-Path $final 'connect') -File -Recurse)
  $receipt=[ordered]@{commit=$source;tree=$tree;connectExeSha256=$connectHash;appManifestSha256=$pin;hostSha256=$hostHash;ffiSha256=$ffiHash;
     connectFiles=$connectFiles.Count;connectBytes=($connectFiles|Measure-Object -Property Length -Sum).Sum;normalSelfContained=$true;
     actualOwnedStudio=$true;actualNormalConnectChild=$true;normalHostedOwnerSetupRefused=$true;installed=$false;physical=$false;listener=$false;phone=$false}
+ if($integrated){
+  $receipt['schema']='nexora.integrated-app-local.v59';$receipt['repositoryPrivate']=[bool]$event.repository.private;$receipt['actualSamePackageNativeAndStudio']=$true
+  $receipt['fullInventoryUnchanged']=$true;$receipt['manifestedFiles']=$inventory.manifestedFiles;$receipt['manifestedBytes']=$inventory.manifestedBytes
+  $receipt['allFiles']=$inventory.allFiles;$receipt['allBytes']=$inventory.allBytes
+  $receipt['legacyAnchorFilesIncludedInInventory']=$true;$receipt['frameworkDependentBaselineBuilt']=$false
+  $receipt['privateInstaller']='NOT_RUN_PRIVATE_EVENT_GUARD';$receipt['windows10Client']='NOT_RUN';$receipt['releaseApproved']=$false
+ }
  $receipt|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $evidence 'package-proof.json')
  Write-Output ('NEXORA_CONNECT_PACKAGE_PROOF='+($receipt|ConvertTo-Json -Compress))
  # Retain exclusively generated synthetic receipts and one owned WPF preview.
- $output=Join-Path $parent 'nexora-connect-package-evidence'
+ $output=Join-Path $parent $(if($integrated){'nexora-integrated-package-evidence'}else{'nexora-connect-package-evidence'})
  if(Test-Path -LiteralPath $output){throw 'Evidence already exists.'}
- Copy-Item -LiteralPath $evidence -Destination $output -Recurse
+ if($integrated){
+  # The public-safe output is an exact allowlist of synthetic receipts/images,
+  # including no package tree, executables, installers, raw profile or logs.
+  $allow=@('package-proof.json','package-inventory.json','integration-proof.json','packaged/connect-studio-result.json','packaged/connect-studio-synthetic.png',
+   'smart-modes/smart-modes-result.json','smart-modes/studio-smart-modes-dark.png','smart-modes/studio-smart-modes-light.png','smart-modes/studio-smart-modes-editor-draft.png','smart-modes/studio-smart-modes-editor-dark.png','smart-modes/studio-smart-modes-editor-light.png',
+   'playlist/playlist-worker-result.json','playlist/playlist-first.png','playlist/playlist-video.png','playlist/playlist-last.png',
+   'workflow/workflow-result.json','workflow/studio-workflow-editor.png','workflow/studio-workflow-review.png','workflow/studio-workflow-result.png','workflow/workflow-reopen-result.json','workflow/studio-workflow-reopened.png')
+  $proofTree=Get-NexoraIntegratedInventory $evidence
+  if($proofTree.files.Count -ne $allow.Count -or @($proofTree.files.Keys|Where-Object {$_ -cnotin $allow}).Count -or
+   !$proofTree.directories.SetEquals([string[]]@('packaged','smart-modes','playlist','workflow'))){throw 'Unexpected evidence set; no artifact copied.'}
+  [void](New-Item -ItemType Directory -Path $output)
+  foreach($relative in $allow){
+   $file=Join-Path $evidence $relative;$destination=Join-Path $output $relative
+   if($proofTree.files[$relative].bytes -gt 32MB){throw 'Evidence exceeds bounded synthetic size.'}
+   $folder=Split-Path -Parent $destination
+   if(!(Test-Path -LiteralPath $folder)){[void](New-Item -ItemType Directory -Path $folder)}
+   RequirePlain $folder
+   Copy-Item -LiteralPath $file -Destination $destination
+   if((Digest $destination) -cne $proofTree.files[$relative].sha256){throw 'Evidence copy changed.'}
+  }
+  Assert-NexoraIntegratedInventory $proofTree (Get-NexoraIntegratedInventory $output)
+ }else{Copy-Item -LiteralPath $evidence -Destination $output -Recurse}
  $success=$true
 } finally {
  RequireVirgin
@@ -123,5 +179,6 @@ try {
  if(Test-Path -LiteralPath $scratch){throw 'Owned scratch remains.'}
  $cleanup=$true
  Write-Output 'NEXORA_CONNECT_PACKAGE_CLEANUP=VERIFIED;no_remaining_product_process_or_profile'
+ if($integrated){Write-Output 'NEXORA_INTEGRATED_PACKAGE_CLEANUP=VERIFIED;normal_package_removed;no_remaining_product_process_or_profile'}
 }
 if(!$success -or !$cleanup){throw 'Incomplete app-local proof.'}
