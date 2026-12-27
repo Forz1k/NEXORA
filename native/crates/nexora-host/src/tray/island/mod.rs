@@ -11,7 +11,7 @@ use super::{
 };
 #[cfg(feature = "gsmtc-media")]
 use crate::island_model::media::{Action, Choice, MAX_SESSIONS, Mode, Request, Select, Snapshot};
-use crate::island_model::{FOCUS, Focus, Transition, power_label};
+use crate::island_model::{Focus, FocusCommand, Transition, power_label};
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
@@ -400,6 +400,7 @@ impl Data {
         let s = match self.focus.get() {
             Focus::Idle => "NEXORA Island",
             Focus::Running(_) => "NEXORA Island · Таймер запущен",
+            Focus::Paused(_) => "NEXORA Island · Таймер на паузе",
             Focus::Done => "NEXORA Island · Время вышло",
         };
         unsafe { SetWindowTextW(self.window.get(), wide(s).as_ptr()) };
@@ -517,18 +518,34 @@ impl Data {
         let w = self.window.get();
         if matches!(self.focus.get(), Focus::Running(_)) && !self.suppressed.get() {
             if unsafe { SetTimer(w, FOCUS_TICK, 1000, null_mut()) } == 0 {
-                self.focus.set(Focus::Idle);
+                self.focus
+                    .set(self.focus.get().apply(Instant::now(), FocusCommand::Pause));
             }
         } else {
             unsafe { KillTimer(w, FOCUS_TICK) };
         }
     }
-    fn toggle_focus(&self) {
-        let now = Instant::now();
-        self.focus.set(match self.focus.get().tick(now) {
-            Focus::Running(_) => Focus::Idle,
-            _ => Focus::Running(now + FOCUS),
-        });
+    fn focus_pointer_available(&self, w: Raw) -> bool {
+        !w.is_null()
+            && self.window.get() == w
+            && !self.suppressed.get()
+            && !self.passthrough.get()
+            && unsafe { IsWindowVisible(w) } != 0
+    }
+    fn dispatch_focus_pointer(&self, w: Raw, id: u32) {
+        if self.focus_pointer_available(w)
+            && let Some(command) = FocusCommand::from_menu(id)
+        {
+            self.set_focus(command);
+        }
+    }
+    fn set_focus(&self, command: FocusCommand) {
+        let before = self.focus.get();
+        let after = before.apply(Instant::now(), command);
+        if after == before {
+            return;
+        }
+        self.focus.set(after);
         self.arm_timer();
         self.announce_timer();
         self.redraw();
@@ -556,10 +573,41 @@ impl Data {
             #[cfg(feature = "gsmtc-media")]
             self.open_media();
             self.focus.set(self.focus.get().tick(Instant::now()));
+            self.arm_timer();
             self.announce_timer();
             self.target();
             self.paint_layout(true);
-            self.arm_timer();
+        }
+    }
+}
+
+// Shared paint and hit bounds in device-independent units.
+const CANCEL_X: i32 = 144;
+const OPTIONS_X: i32 = 232;
+
+/// The tray may run a nested modal message loop. Fence its menu to the actual Instance,
+/// even if its HWND value is later recycled. Weak does not prolong the Island lifetime.
+pub(super) struct FocusMenu {
+    state: Focus,
+    target: Weak<Data>,
+}
+impl FocusMenu {
+    pub(super) fn state(&self) -> Focus {
+        self.state
+    }
+    pub(super) fn dispatch(self, command: FocusCommand) {
+        if !self.state.allows(command) {
+            return;
+        }
+        if let Some(data) = self.target.upgrade() {
+            let w = data.window.get();
+            if !w.is_null()
+                && unsafe { GetWindowLongPtrW(w, -21) } == (&*data as *const Data as isize)
+            {
+                // Tray is an explicit keyboard-accessible path, intentionally usable even
+                // with click-through or hidden Island. The deadline is rechecked here.
+                data.set_focus(command);
+            }
         }
     }
 }
@@ -701,8 +749,14 @@ impl Island {
         self.data.pinned.set(!self.data.pinned.get());
         self.data.target();
     }
-    pub(in crate::tray) fn toggle_timer(&self) {
-        self.data.toggle_focus();
+    fn focus(&self) -> Focus {
+        self.data.focus.get().tick(Instant::now())
+    }
+    pub(super) fn focus_menu(&self) -> FocusMenu {
+        FocusMenu {
+            state: self.focus(),
+            target: Rc::downgrade(&self.data),
+        }
     }
     #[cfg(feature = "gsmtc-media")]
     pub(in crate::tray) fn toggle_media(&self) {
@@ -876,8 +930,24 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                     return Some(0);
                 }
                 if d.curve.get().to == 1. && y >= d.dip(95) {
-                    if d.aurora_route.is_none() || y < d.dip(134) {
-                        d.toggle_focus();
+                    let mut area = Rect::default();
+                    if d.focus_pointer_available(w)
+                        && unsafe { GetClientRect(w, &mut area) } != 0
+                        && area.r >= d.dip(317)
+                        && area.b >= d.dip(126)
+                        && x >= d.dip(15)
+                        && x < d.dip(317)
+                        && y >= d.dip(98)
+                        && y < d.dip(126)
+                    {
+                        if x >= d.dip(OPTIONS_X) {
+                            focus_popup(w, d);
+                        } else if x >= d.dip(CANCEL_X) && d.focus.get().allows(FocusCommand::Cancel)
+                        {
+                            d.set_focus(FocusCommand::Cancel);
+                        } else {
+                            d.set_focus(d.focus.get().primary());
+                        }
                     }
                 } else {
                     d.pinned.set(!d.pinned.get());
@@ -898,13 +968,18 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x113 if a == FOCUS_TICK => {
-                let focus = d.focus.get().tick(Instant::now());
-                d.focus.set(focus);
-                if !matches!(focus, Focus::Running(_)) {
-                    d.arm_timer();
-                    d.announce_timer();
+                // KillTimer does not discard an already queued WM_TIMER.
+                if !d.suppressed.get()
+                    && let Focus::Running(_) = d.focus.get()
+                {
+                    let next = d.focus.get().tick(Instant::now());
+                    if next == Focus::Done {
+                        d.focus.set(next);
+                        d.arm_timer();
+                        d.announce_timer();
+                    }
+                    d.redraw();
                 }
-                d.redraw();
                 Some(0)
             }
             #[cfg(feature = "gsmtc-media")]
@@ -982,8 +1057,61 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
         unsafe { DefWindowProcW(w, m, a, b) }
     }
 }
+// A native HMENU is keyboard-navigable and exposed to Win32 accessibility clients.
+// No timers, callbacks, network or audio are created by the menu.
+fn make_focus_menu(focus: Focus) -> Raw {
+    use super::{AppendMenuW, CreatePopupMenu, DestroyMenu};
+    let menu = unsafe { CreatePopupMenu() };
+    if !menu.is_null()
+        && !FocusCommand::ENTRIES
+            .iter()
+            .filter(|(cmd, _)| focus.allows(*cmd))
+            .all(|(cmd, text)| unsafe {
+                AppendMenuW(menu, 0, *cmd as usize, wide(text).as_ptr()) != 0
+            })
+    {
+        unsafe { DestroyMenu(menu) };
+        return null_mut();
+    }
+    menu
+}
+pub(super) fn append_focus_menu(parent: Raw, focus: Focus) -> bool {
+    use super::{AppendMenuW, DestroyMenu};
+    let sub = make_focus_menu(focus);
+    if sub.is_null() {
+        return false;
+    }
+    // A successful MF_POPUP append transfers the submenu to its parent.
+    if unsafe { AppendMenuW(parent, 0x10, sub as usize, wide("Фокус-таймер").as_ptr()) } == 0
+    {
+        unsafe { DestroyMenu(sub) };
+        return false;
+    }
+    true
+}
+fn focus_popup(w: Raw, d: &Data) {
+    use super::{DestroyMenu, TrackPopupMenuEx};
+    if !d.focus_pointer_available(w) {
+        return;
+    }
+    let menu = make_focus_menu(d.focus.get().tick(Instant::now()));
+    if menu.is_null() {
+        return;
+    }
+    let mut cursor = Point::default();
+    let id = if unsafe { GetCursorPos(&mut cursor) } != 0 {
+        unsafe { TrackPopupMenuEx(menu, 0x0102, cursor.x, cursor.y, w, null_mut()) }
+    } else {
+        0
+    };
+    unsafe { DestroyMenu(menu) };
+    d.dispatch_focus_pointer(w, id);
+}
 fn popup(w: Raw, d: &Data) {
     use super::{AppendMenuW, CreatePopupMenu, DestroyMenu, TrackPopupMenuEx};
+    if !d.focus_pointer_available(w) {
+        return;
+    }
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {
         return;
@@ -996,14 +1124,6 @@ fn popup(w: Raw, d: &Data) {
                 "Свернуть"
             } else {
                 "Закрепить раскрытым"
-            },
-        ),
-        (
-            2,
-            if matches!(d.focus.get(), Focus::Running(_)) {
-                "Отменить таймер"
-            } else {
-                "Таймер на 5 минут"
             },
         ),
         (3, "Сменить положение"),
@@ -1019,14 +1139,15 @@ fn popup(w: Raw, d: &Data) {
             },
         ),
     ];
-    let ready = entries.iter().all(|(id, text)| unsafe {
-        AppendMenuW(
-            menu,
-            if *id == 4 && d.no_motion.get() { 8 } else { 0 },
-            *id,
-            wide(text).as_ptr(),
-        ) != 0
-    });
+    let ready = append_focus_menu(menu, d.focus.get().tick(Instant::now()))
+        && entries.iter().all(|(id, text)| unsafe {
+            AppendMenuW(
+                menu,
+                if *id == 4 && d.no_motion.get() { 8 } else { 0 },
+                *id,
+                wide(text).as_ptr(),
+            ) != 0
+        });
     #[cfg(feature = "gsmtc-media")]
     let ready = ready
         && (!d.media_enabled.get()
@@ -1040,7 +1161,7 @@ fn popup(w: Raw, d: &Data) {
         0
     };
     unsafe { DestroyMenu(menu) };
-    if d.window.get() != w {
+    if !d.focus_pointer_available(w) {
         return;
     }
     match cmd {
@@ -1048,7 +1169,6 @@ fn popup(w: Raw, d: &Data) {
             d.pinned.set(!d.pinned.get());
             d.target()
         }
-        2 => d.toggle_focus(),
         3 => {
             d.position.set((d.position.get() + 1) % 3);
             d.paint_layout(true)
@@ -1064,7 +1184,7 @@ fn popup(w: Raw, d: &Data) {
         6 => d.toggle_media(),
         #[cfg(feature = "gsmtc-media")]
         7 => media_popup(w, d),
-        _ => {}
+        id => d.dispatch_focus_pointer(w, id),
     }
 }
 
@@ -1249,7 +1369,7 @@ mod hosted_qualification {
         island.reduced();
         island.toggle_pin();
         assert_eq!(island.data.curve.get().value(Instant::now()), 1.0);
-        island.toggle_timer();
+        island.focus_menu().dispatch(FocusCommand::Five);
         assert!(matches!(island.data.focus.get(), Focus::Running(_)));
         island.hide_for_game(true);
         assert_eq!(unsafe { IsWindowVisible(w) }, 0);
@@ -1262,6 +1382,167 @@ mod hosted_qualification {
             Island::open(false).expect("same tray thread can reopen after owned teardown");
         assert!(reopened.live());
         drop(reopened);
+    }
+
+    #[test]
+    #[ignore = "explicit hosted Windows HWND only"]
+    fn native_focus_owned_menu_and_countdown() {
+        use super::super::{CreatePopupMenu, DestroyMenu};
+        use FocusCommand::*;
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn PeekMessageW(msg: *mut Msg, w: Raw, min: u32, max: u32, flags: u32) -> i32;
+            fn GetSubMenu(menu: Raw, pos: i32) -> Raw;
+            fn GetMenuItemCount(menu: Raw) -> i32;
+            fn GetMenuItemID(menu: Raw, pos: i32) -> u32;
+            fn GetWindowTextW(w: Raw, text: *mut u16, max: i32) -> i32;
+            fn ValidateRect(w: Raw, rect: *const Rect) -> i32;
+            fn GetUpdateRect(w: Raw, rect: *mut Rect, erase: i32) -> i32;
+        }
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref(),
+            Ok("1")
+        );
+        let foreground = unsafe { GetForegroundWindow() };
+        let island = Island::open(false).expect("owned HWND");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        island.reduced();
+        island.toggle_pin();
+        let click = || {
+            let pt = (d.dip(108) as isize) << 16 | d.dip(85) as isize;
+            unsafe { SendMessageW(w, 0x202, 0, pt) };
+        };
+        let name = || {
+            let mut s = [0u16; 128];
+            let n = unsafe { GetWindowTextW(w, s.as_mut_ptr(), s.len() as i32) };
+            assert!(n > 0);
+            String::from_utf16(&s[..n as usize]).unwrap()
+        };
+        // Query actual native menu objects, rather than proving IDs exist only in Rust.
+        let menu = || {
+            let parent = unsafe { CreatePopupMenu() };
+            assert!(!parent.is_null());
+            assert!(append_focus_menu(parent, island.focus()));
+            let sub = unsafe { GetSubMenu(parent, 0) };
+            assert!(!sub.is_null());
+            let n = unsafe { GetMenuItemCount(sub) };
+            let commands: Vec<_> = (0..n)
+                .map(|p| FocusCommand::from_menu(unsafe { GetMenuItemID(sub, p) }).unwrap())
+                .collect();
+            assert_ne!(unsafe { DestroyMenu(parent) }, 0);
+            commands
+        };
+        assert_eq!(menu(), [Five, Fifteen, TwentyFive, FortyFive]);
+        click();
+        assert!(matches!(d.focus.get(), Focus::Running(_)));
+        assert_eq!(menu(), [Pause, Cancel]);
+        click();
+        let paused = d.focus.get();
+        assert!(matches!(paused, Focus::Paused(_)));
+        assert!(name().contains("на паузе"));
+        assert_eq!(menu(), [Resume, Cancel]);
+        let menu_resume = island.focus_menu();
+        island.hide_for_game(true);
+        assert_eq!(unsafe { IsWindowVisible(w) }, 0);
+        // Delivery after the context menu opened but the Island became suppressed.
+        d.dispatch_focus_pointer(w, Resume as u32);
+        click();
+        assert_eq!(d.focus.get(), paused);
+        // The separate explicit tray remains usable; a hidden Island never catches clicks.
+        menu_resume.dispatch(Resume);
+        assert!(matches!(d.focus.get(), Focus::Running(_)));
+        island.focus_menu().dispatch(Pause);
+        let paused = d.focus.get();
+        island.hide_for_game(false);
+        assert_eq!(d.focus.get(), paused);
+        island.pass_through();
+        d.dispatch_focus_pointer(w, Resume as u32);
+        assert_eq!(d.focus.get(), paused);
+        island.pass_through();
+        click();
+        assert!(matches!(d.focus.get(), Focus::Running(_)));
+        island.focus_menu().dispatch(Cancel);
+        for (command, seconds) in [
+            (Five, 300),
+            (Fifteen, 900),
+            (TwentyFive, 1500),
+            (FortyFive, 2700),
+        ] {
+            let picked = menu().into_iter().find(|c| *c == command).unwrap();
+            island.focus_menu().dispatch(picked);
+            let remain = island.focus().remaining(Instant::now()).unwrap();
+            assert!((seconds - 2..=seconds).contains(&remain));
+            island.focus_menu().dispatch(Cancel);
+        }
+        // User entry starts a real OS timer. Advance only the test-owned deadline;
+        // observe its actual queued WM_TIMER without sleeping for 5 minutes.
+        click();
+        assert!(matches!(d.focus.get(), Focus::Running(_)));
+        d.focus.set(Focus::Running(Instant::now()));
+        let bound = Instant::now() + std::time::Duration::from_secs(8);
+        let mut got_os_tick = false;
+        while Instant::now() < bound {
+            let mut msg: Msg = unsafe { zeroed() };
+            if unsafe { PeekMessageW(&mut msg, w, 0x113, 0x113, 1) } != 0 && msg.w == FOCUS_TICK {
+                unsafe { DispatchMessageW(&msg) };
+                got_os_tick = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        assert!(
+            got_os_tick,
+            "real timer message not observed on owned window"
+        );
+        assert_eq!(island.focus(), Focus::Done);
+        assert!(name().contains("Время вышло"));
+        assert_eq!(menu(), [Five, Fifteen, TwentyFive, FortyFive, Dismiss]);
+        assert_ne!(unsafe { ValidateRect(w, null()) }, 0);
+        unsafe { SendMessageW(w, 0x113, FOCUS_TICK, 0) };
+        assert_eq!(
+            unsafe { GetUpdateRect(w, null_mut(), 0) },
+            0,
+            "stale tick redrew done"
+        );
+        click();
+        assert_eq!(island.focus(), Focus::Idle);
+        assert_eq!(name(), "NEXORA Island");
+        unsafe {
+            ValidateRect(w, null());
+            SendMessageW(w, 0x113, FOCUS_TICK, 0);
+        }
+        assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+        let old_menu = island.focus_menu();
+        let old_data = island.data.clone();
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        let reopened = Island::open(false).expect("same tray thread reopens Island");
+        old_menu.dispatch(TwentyFive);
+        old_data.dispatch_focus_pointer(w, TwentyFive as u32);
+        assert_eq!(old_data.focus.get(), Focus::Idle);
+        assert_eq!(
+            reopened.focus(),
+            Focus::Idle,
+            "stale menu must not start a timer in replacement Island"
+        );
+        drop(reopened);
+
+        println!(
+            "NEXORA_FOCUS_OWNED_V35=PASS;presets=5,15,25,45;popup=HMENU_IDS;input=OWNED_WM_LBUTTONUP;expiry=SEEDED_DEADLINE_REAL_WM_TIMER;idle_repaint=0;lifecycle_dispatch=EXACT_INSTANCE;keyboard_automation=NOT_RUN"
+        );
     }
 
     #[test]

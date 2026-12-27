@@ -113,7 +113,10 @@ def run(exe, out):
         click(101,108);check("visible_timer_started",label(w).endswith("Таймер запущен"))
         images.append(capture(p,w,"03-timer.png"))
         check("timer_changes_visible_scene",images[-1]["sha256"]!=images[-2]["sha256"])
-        click(101,108);check("timer_cancelled",label(w)=="NEXORA Island")
+        click(101,108);check("visible_timer_paused",label(w).endswith("Таймер на паузе"))
+        images.append(capture(p,w,"03b-paused.png"))
+        click(101,108);check("visible_timer_resumed",label(w).endswith("Таймер запущен"))
+        click(180,108);check("timer_cancelled",label(w)=="NEXORA Island")
         click(52,19);check("actual_hwnd_collapses",wait_width(compact))
         # Interrupt an active transition repeatedly (native, fixed-target messages).
         for _ in range(7):

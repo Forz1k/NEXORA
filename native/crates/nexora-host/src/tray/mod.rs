@@ -31,7 +31,7 @@ const GAME_ON: u32 = 6;
 const GAME_OFF: u32 = 7;
 const TOGGLE_ISLAND: u32 = 8;
 const EXPAND_ISLAND: u32 = 9;
-const TIMER_ISLAND: u32 = 10;
+use crate::island_model::{Focus, FocusCommand};
 const ANCHOR_ISLAND: u32 = 11;
 const MOTION_ISLAND: u32 = 12;
 const MONITOR_ISLAND: u32 = 13;
@@ -362,7 +362,7 @@ fn menu(
     window: Raw,
     supported: bool,
     active: bool,
-    island_live: bool,
+    focus: Option<Focus>,
     status: Option<&str>,
 ) -> u32 {
     // SAFETY: Win32 allocates a temporary menu, destroyed before returning.
@@ -408,20 +408,17 @@ fn menu(
                 menu,
                 0,
                 TOGGLE_ISLAND as usize,
-                wide(if island_live {
+                wide(if focus.is_some() {
                     "Закрыть NEXORA Island"
                 } else {
                     "Показать NEXORA Island"
                 })
                 .as_ptr(),
             ) == 0
-            || (island_live
+            || focus.is_some_and(|f| !island::append_focus_menu(menu, f))
+            || (focus.is_some()
                 && [
                     (EXPAND_ISLAND, "Island: закрепить / свернуть"),
-                    (
-                        TIMER_ISLAND,
-                        "Island: запустить / отменить таймер на 5 минут",
-                    ),
                     (ANCHOR_ISLAND, "Island: следующее положение"),
                     (MONITOR_ISLAND, "Island: монитор под курсором"),
                     (PASS_ISLAND, "Island: пропускать / принимать нажатия"),
@@ -466,7 +463,7 @@ unsafe extern "system" fn window_proc(
                 let click = (right & 0xffff) as u16;
                 if click == 0x0202 {
                     context.launch();
-                } else if click == 0x0205 {
+                } else if matches!(click, 0x0205 | 0x007b) {
                     let active = context.desktop_live();
                     // Copy the status before TrackPopupMenu: modal Win32 callbacks may re-enter.
                     let stopping = context
@@ -479,11 +476,18 @@ unsafe extern "system" fn window_proc(
                     } else {
                         context.last_desktop_stop.borrow().clone()
                     };
+                    // Keep RefCell borrows out of the native modal message loop.
+                    let focus_menu = context
+                        .island
+                        .borrow()
+                        .as_ref()
+                        .filter(|i| i.live())
+                        .map(island::Island::focus_menu);
                     match menu(
                         window,
                         context.persistent && context.package.desktop_available(),
                         active,
-                        context.island_live(),
+                        focus_menu.as_ref().map(island::FocusMenu::state),
                         status.as_deref(),
                     ) {
                         OPEN_STUDIO => context.launch(),
@@ -504,12 +508,11 @@ unsafe extern "system" fn window_proc(
                         GAME_ON => context.manual_game(true),
                         GAME_OFF => context.manual_game(false),
                         TOGGLE_ISLAND => context.toggle_island(),
-                        command_island @ (EXPAND_ISLAND | TIMER_ISLAND | ANCHOR_ISLAND
-                        | MOTION_ISLAND | MONITOR_ISLAND | PASS_ISLAND) => {
+                        command_island @ (EXPAND_ISLAND | ANCHOR_ISLAND | MOTION_ISLAND
+                        | MONITOR_ISLAND | PASS_ISLAND) => {
                             if let Some(i) = context.island.borrow().as_ref().filter(|i| i.live()) {
                                 match command_island {
                                     EXPAND_ISLAND => i.toggle_pin(),
-                                    TIMER_ISLAND => i.toggle_timer(),
                                     ANCHOR_ISLAND => i.move_anchor(),
                                     MOTION_ISLAND => i.reduced(),
                                     PASS_ISLAND => i.pass_through(),
@@ -531,7 +534,13 @@ unsafe extern "system" fn window_proc(
                             // SAFETY: closing our own window using an asynchronous message avoids mutating within menu dispatch.
                             unsafe { PostMessageW(window, CLOSE, 0, 0) };
                         }
-                        _ => {}
+                        id => {
+                            if let Some(cmd) = FocusCommand::from_menu(id)
+                                && let Some(menu) = focus_menu
+                            {
+                                menu.dispatch(cmd);
+                            }
+                        }
                     }
                 }
                 Some(0)

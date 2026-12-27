@@ -1,0 +1,59 @@
+name: Local Island focus timer
+on:
+  push:
+    branches: [integration/intelligent-desktop-v35]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focus:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+        working-directory: native
+      - run: cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+        working-directory: native
+      - run: cargo test --locked -p nexora-host
+        working-directory: native
+      - name: Real owned HWND, HMENU, WM_TIMER and previous Island guards
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/island-focus" | Out-Null
+          $out="$env:RUNNER_TEMP/island-focus"
+          $env:RUST_BACKTRACE='1'
+          $tests=@('native_focus_owned_menu_and_countdown','native_owner_hit_test_and_release','native_aurora_owned_click_private_pipe')
+          foreach ($case in $tests) {
+            cargo test --locked -p nexora-host --bin nexora-host $case -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object "$out/$case.log"
+            if ($LASTEXITCODE -ne 0) { throw "$case failed" }
+            $log = Get-Content -Raw "$out/$case.log"
+            if ($log -notmatch 'test result: ok\. 1 passed; 0 failed') { throw "$case did not run exactly once" }
+            if ($case -eq $tests[0] -and $log -notmatch 'NEXORA_FOCUS_OWNED_V35=PASS;presets=5,15,25,45;popup=HMENU_IDS;input=OWNED_WM_LBUTTONUP;expiry=SEEDED_DEADLINE_REAL_WM_TIMER;idle_repaint=0;lifecycle_dispatch=EXACT_INSTANCE;keyboard_automation=NOT_RUN') { throw 'missing owned focus evidence' }
+          }
+      - name: Locked optional media host compatibility, no actual source opened
+        working-directory: native
+        run: cargo clippy --locked --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+      - run: cargo build --locked --release -p nexora-host
+        working-directory: native
+      - name: Standalone opt-in entry, closedown and provenance
+        shell: pwsh
+        run: |
+          $out="$env:RUNNER_TEMP/island-focus"
+          python setup/ecosystem-island/hosted_smoke.py --exe native/target/release/nexora-host.exe --out "$out/standalone"
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone user entry failed' }
+          $info=[ordered]@{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); hostSha256=(Get-FileHash 'native/target/release/nexora-host.exe').Hash; run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion; evidence='HOSTED_WINDOWS_ONLY'; ownerPc='NOT_RUN'}
+          $info | ConvertTo-Json | Tee-Object "$out/provenance.json"
+      - name: Preserve bounded hosted logs (no binary or personal data)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-v35-island-focus-evidence
+          path: ${{ runner.temp }}/island-focus
+          retention-days: 7
+          if-no-files-found: warn

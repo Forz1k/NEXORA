@@ -2,23 +2,95 @@
 use std::time::{Duration, Instant};
 
 pub(crate) const MOTION: Duration = Duration::from_millis(180);
-pub(crate) const FOCUS: Duration = Duration::from_secs(5 * 60);
+// These are local menu IDs, not an IPC protocol or a public extension point.
+#[derive(Clone, Copy, Eq, PartialEq, Debug)]
+#[repr(u32)]
+pub(crate) enum FocusCommand {
+    Five = 0x4918,
+    Fifteen,
+    TwentyFive,
+    FortyFive,
+    Pause,
+    Resume,
+    Cancel,
+    Dismiss,
+}
+impl FocusCommand {
+    pub(crate) const ENTRIES: [(Self, &'static str); 8] = [
+        (Self::Five, "Старт: 5 минут"),
+        (Self::Fifteen, "Старт: 15 минут"),
+        (Self::TwentyFive, "Старт: 25 минут"),
+        (Self::FortyFive, "Старт: 45 минут"),
+        (Self::Pause, "Приостановить"),
+        (Self::Resume, "Продолжить"),
+        (Self::Cancel, "Отменить отсчёт"),
+        (Self::Dismiss, "Скрыть результат"),
+    ];
+    pub(crate) fn from_menu(id: u32) -> Option<Self> {
+        Self::ENTRIES
+            .iter()
+            .map(|(c, _)| *c)
+            .find(|c| *c as u32 == id)
+    }
+    fn minutes(self) -> Option<u64> {
+        match self {
+            Self::Five => Some(5),
+            Self::Fifteen => Some(15),
+            Self::TwentyFive => Some(25),
+            Self::FortyFive => Some(45),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Focus {
     Idle,
     Running(Instant),
+    Paused(Duration),
     Done,
 }
 impl Focus {
-    pub(crate) fn remaining(self, now: Instant) -> Option<u64> {
-        match self {
-            Self::Running(deadline) => {
-                let left = deadline.saturating_duration_since(now);
-                Some(left.as_secs() + u64::from(left.subsec_nanos() != 0))
-            }
-            _ => None,
+    pub(crate) fn allows(self, command: FocusCommand) -> bool {
+        use FocusCommand::*;
+        match command {
+            Five | Fifteen | TwentyFive | FortyFive => matches!(self, Self::Idle | Self::Done),
+            Pause => matches!(self, Self::Running(_)),
+            Resume => matches!(self, Self::Paused(_)),
+            Cancel => matches!(self, Self::Running(_) | Self::Paused(_)),
+            Dismiss => self == Self::Done,
         }
+    }
+    pub(crate) fn primary(self) -> FocusCommand {
+        match self {
+            Self::Idle => FocusCommand::Five,
+            Self::Running(_) => FocusCommand::Pause,
+            Self::Paused(_) => FocusCommand::Resume,
+            Self::Done => FocusCommand::Dismiss,
+        }
+    }
+    pub(crate) fn apply(self, now: Instant, command: FocusCommand) -> Self {
+        let settled = self.tick(now);
+        if !settled.allows(command) {
+            return settled;
+        }
+        if let Some(minutes) = command.minutes() {
+            return Self::Running(now + Duration::from_secs(minutes * 60));
+        }
+        match (settled, command) {
+            (Self::Running(end), FocusCommand::Pause) => Self::Paused(end.duration_since(now)),
+            (Self::Paused(left), FocusCommand::Resume) => Self::Running(now + left),
+            (_, FocusCommand::Cancel | FocusCommand::Dismiss) => Self::Idle,
+            _ => settled,
+        }
+    }
+    pub(crate) fn remaining(self, now: Instant) -> Option<u64> {
+        let left = match self {
+            Self::Running(deadline) => deadline.saturating_duration_since(now),
+            Self::Paused(left) => left,
+            _ => return None,
+        };
+        Some(left.as_secs() + u64::from(left.subsec_nanos() != 0))
     }
     pub(crate) fn tick(self, now: Instant) -> Self {
         match self {
@@ -110,11 +182,52 @@ mod tests {
     #[test]
     fn timer_uses_elapsed_deadline_and_does_not_count_down_in_ticks() {
         let t = Instant::now();
-        let f = Focus::Running(t + FOCUS);
+        let length = Duration::from_secs(300);
+        let f = Focus::Idle.apply(t, FocusCommand::Five);
         assert_eq!(f.remaining(t + Duration::from_millis(100)), Some(300));
-        assert_eq!(f.tick(t + FOCUS), Focus::Done);
-        assert_eq!(f.tick(t + FOCUS * 3), Focus::Done);
+        assert_eq!(f.tick(t + length), Focus::Done);
+        assert_eq!(f.tick(t + length * 3), Focus::Done);
         assert_eq!(Focus::Idle.remaining(t), None);
+    }
+    #[test]
+    fn focus_exact_time_pauses_resume_cancel_and_stale_commands() {
+        use FocusCommand::*;
+        let t = Instant::now();
+        for (start, minutes) in [(Five, 5), (Fifteen, 15), (TwentyFive, 25), (FortyFive, 45)] {
+            let selected = FocusCommand::from_menu(start as u32).unwrap();
+            let running = Focus::Idle.apply(t, selected);
+            let d = Duration::from_secs(minutes * 60);
+            assert_eq!(running, Focus::Running(t + d));
+            assert_eq!(running.apply(t, Five), running); // no live reset
+            let spent = Duration::from_millis(1234);
+            let pause = running.apply(t + spent, Pause);
+            assert_eq!(pause, Focus::Paused(d - spent));
+            let later = t + Duration::from_secs(86400);
+            assert_eq!(pause.tick(later), pause);
+            assert_eq!(pause.apply(later, Pause), pause);
+            assert_eq!(pause.remaining(later), Some(minutes * 60 - 1));
+            let resumed = pause.apply(later, Resume);
+            assert_eq!(resumed.apply(later, Resume), resumed);
+            assert_eq!(resumed.tick(later + d - spent), Focus::Done);
+            assert_eq!(running.apply(t + d, Pause), Focus::Done);
+            assert_eq!(running.apply(t + d, Cancel), Focus::Done);
+            assert_eq!(pause.apply(later, Cancel), Focus::Idle);
+            assert_eq!(resumed.apply(later, Cancel), Focus::Idle);
+            assert_eq!(Focus::Done.apply(later, Dismiss), Focus::Idle);
+            assert_eq!(
+                Focus::Done.apply(later, TwentyFive),
+                Focus::Running(later + Duration::from_secs(1500))
+            );
+        }
+        assert_eq!(FocusCommand::from_menu(0), None);
+        for f in [
+            Focus::Idle,
+            Focus::Running(t),
+            Focus::Paused(Duration::from_secs(7)),
+            Focus::Done,
+        ] {
+            assert!(f.allows(f.primary()));
+        }
     }
     #[test]
     fn real_zero_and_unknown_are_distinct() {
