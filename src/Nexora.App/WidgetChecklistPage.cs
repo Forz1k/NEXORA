@@ -34,6 +34,7 @@ public partial class MainWindow
     private void RefreshChecklistProtection()
     {
         if(ChecklistCard is null)return;
+        if(!ChecklistAvailable)taskProgressConsentGeneration++;
         if(!ChecklistAvailable || ChecklistTile is null) HideChecklist();
         AddChecklistWidget.Visibility=ChecklistTile is null?Visibility.Visible:Visibility.Collapsed;
         AddChecklistWidget.IsEnabled=ChecklistAvailable&&ChecklistTile is null;

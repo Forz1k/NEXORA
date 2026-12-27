@@ -119,3 +119,7 @@ Validate the cloud WPF design candidate against the owner's concept: 13 routes, 
 ### V36 checklist widget
 
 Studio-only local task list implemented. Independent desktop-worker task rendering and opt-in privacy transport remain deferred. See [V36 implementation and tests](docs/local-checklist-widget.md).
+
+### V38 desktop checklist aggregate snapshot
+
+Read-only opted-in progress counts are implemented in the desktop renderer; full private checklist content/editing on desktop, live synchronization and broad physical acceptance remain separate. See [the snapshot guide](docs/desktop-task-progress.md).

@@ -168,3 +168,7 @@ Desktop widgets: independent CPU, memory and uptime placement. Physical desktop 
 ## V36 candidate — optional local checklist widget
 
 Add a private, local, explicitly created Studio-board task card with add/complete/reopen/confirmed delete, same-board persistence and geometry. No background or desktop-worker output; every reveal is explicit. See [checklist scope](docs/local-checklist-widget.md).
+
+## V38 candidate — desktop task progress snapshot
+
+A new optional desktop card displays only explicitly shared completed/total counts, timestamp and bounded expiry. No raw checklist or task text in desktop worker. Uses current opt-in layout, real desktop widget host, throttled existing refresh, revoke and layout invalidation. See [snapshot widget](docs/desktop-task-progress.md).

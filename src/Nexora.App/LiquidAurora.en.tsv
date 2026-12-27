@@ -886,3 +886,22 @@ Aurora подтвердила приём по локальному каналу.
 Получен один завершённый текст из Aurora. Команды не выполняются.	One completed text received from Aurora. No commands are executed.
 Ответ не подтверждён. Повтор возможен только с новым одноразовым кодом.	Reply not confirmed. Retrying requires a new one-time code.
 Приём отменён. Никаких действий не выполнено.	Receiving cancelled. No actions executed.
+Прогресс задач	Task progress
+Монитор для прогресса задач	Task progress monitor
+Горизонтальная позиция: Прогресс задач	Horizontal position: Task progress
+Вертикальная позиция: Прогресс задач	Vertical position: Task progress
+Только явно опубликованный снимок количества задач, без названий.	Only an explicitly published count snapshot; no task names.
+Передать снимок прогресса задач	Publish task progress snapshot
+Отозвать снимок	Revoke snapshot
+Прогресс задач: сначала сохрани раскладку с этой карточкой. Цифры передаются только по твоей команде, без названий; снимок истекает через 5 минут.	Task progress: first save a layout with this card. Only counts are shared, on request, and the snapshot expires in 5 minutes.
+Снимок после применения	Snapshot after apply
+Нужны локальный список задач и сохранённая раскладка с карточкой прогресса.	A local checklist and saved layout with the progress card are required.
+Показать на рабочем столе только эти числа на срок до 5 минут? Названия задач не передаются.	Show only these counts on the desktop for up to 5 minutes? Task names are never shared.
+Новый снимок не передан. Прежний снимок не обновлён.	Not published. The previous snapshot was not updated.
+Данные изменились. Новый снимок не передан.	Data changed. The new snapshot was not published.
+Снимок передан на 5 минут. Видимые карточки обновятся при очередной тихой проверке.	Snapshot published for 5 minutes. Visible cards update at the next quiet check.
+Снимок не передан. Проверь локальный файл и раскладку.	Snapshot not published. Check local files and layout.
+Снимок отозван. Видимые карточки очистят цифры при очередной тихой проверке.	Snapshot revoked. Visible cards clear counts at the next quiet check.
+Не удалось отозвать снимок. Сними карточку или дождись истечения срока.	Could not revoke the snapshot. Remove the card or wait for expiry.
+Не удалось отозвать снимок. Фоновая раскладка отключена; перечитай настройки в трее.	Could not revoke the snapshot. Background layout disabled; reload desktop settings from the tray.
+Виджеты скрыты, но снимок не удалось отозвать.	Widgets hidden, but the snapshot could not be revoked.
