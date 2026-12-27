@@ -2366,8 +2366,39 @@
                             <TextBlock x:Name="SmartModesEditorHeading" Text="Автоматическое оформление" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
                             <TextBlock Text="Правила временно меняют только тему и акцент этого окна. Уменьшение движения можно только усилить. Настройки не записываются; после отключения вернётся сохранённый вид. Правила не сохраняются после закрытия Studio."
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,10"/>
-                            <ListBox x:Name="SmartModeList" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" SelectionChanged="SmartModeSelectionChanged" AutomationProperties.Name="Правила автоматического оформления" Margin="0,0,0,8">
-                                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Ground}"/><Setter Property="Padding" Value="8,4"/><Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="Background" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
+                            <ListBox x:Name="SmartModeList" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" SelectionChanged="SmartModeSelectionChanged" AutomationProperties.Name="Правила автоматического оформления" Margin="0,0,0,8">
+                                <!-- Keep native selector/scroll/keyboard behavior, without the system
+                                     disabled selection chrome turning active rules white on dark. -->
+                                <ListBox.Template><ControlTemplate TargetType="ListBox">
+                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
+                                        <ScrollViewer Focusable="False" CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="{TemplateBinding Padding}"><ItemsPresenter/></ScrollViewer>
+                                    </Border>
+                                </ControlTemplate></ListBox.Template>
+                                <ListBox.ItemTemplate><DataTemplate>
+                                    <TextBlock x:Name="SmartModeRowText" Text="{Binding}" TextWrapping="Wrap" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                                </DataTemplate></ListBox.ItemTemplate>
+                                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Ground}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="BorderThickness" Value="1"/>
+                                    <Setter Property="Padding" Value="8,4"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="SmartModeRowChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter x:Name="SmartModeRowContent" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers><MultiTrigger><MultiTrigger.Conditions><Condition Property="IsEnabled" Value="True"/><Condition Property="IsKeyboardFocusWithin" Value="True"/></MultiTrigger.Conditions>
+                                            <Setter TargetName="SmartModeRowChrome" Property="BorderBrush" Value="{DynamicResource Ink}"/><Setter TargetName="SmartModeRowChrome" Property="BorderThickness" Value="2"/>
+                                        </MultiTrigger></ControlTemplate.Triggers>
+                                    </ControlTemplate></Setter.Value></Setter>
+                                    <Style.Triggers>
+                                        <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsEnabled" Value="True"/><Condition Property="IsMouseOver" Value="True"/><Condition Property="IsSelected" Value="False"/></MultiTrigger.Conditions>
+                                            <Setter Property="Background" Value="{DynamicResource Elevated}"/>
+                                        </MultiTrigger>
+                                        <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                                        <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsSelected" Value="True"/><Condition Property="IsEnabled" Value="False"/></MultiTrigger.Conditions>
+                                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Elevated}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                        </MultiTrigger>
+                                    </Style.Triggers>
+                                </Style></ListBox.ItemContainerStyle>
                             </ListBox>
                             <TextBlock Text="Профиль и условие" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
                             <WrapPanel>

@@ -83,6 +83,18 @@ public partial class MainWindow
         void CaptureEditor(string name,bool active)
         {
             Modes();SequenceCatalogPanel.IsExpanded=false;AuroraAppearancePanel.IsExpanded=false;UpdateLayout();
+            SmartModeList.UpdateLayout();
+            // Native ListBox still owns selection/focus. Inspect the actual
+            // templated row surfaces and text, not the Style's intended values.
+            if(SmartModeList.Items.Count!=3||SmartModeList.SelectedIndex<0)throw new InvalidOperationException("Expected three owned Smart Modes rules.");
+            var items=Enumerable.Range(0,SmartModeList.Items.Count).Select(i=>SmartModeList.ItemContainerGenerator.ContainerFromIndex(i) as ListBoxItem
+                ??throw new InvalidOperationException("Actual Smart Modes rule container missing.")).ToArray();
+            var selectedItem=items[SmartModeList.SelectedIndex];bool selectedFocus=false;
+            if(!active)
+            {
+                selectedItem.Focus();FocusManager.SetFocusedElement(FocusManager.GetFocusScope(selectedItem),selectedItem);
+                selectedFocus=selectedItem.IsKeyboardFocusWithin||ReferenceEquals(FocusManager.GetFocusedElement(FocusManager.GetFocusScope(selectedItem)),selectedItem);
+            }
             var viewport=PositionSection(SmartModesEditorCard);
             FrameworkElement[] controls=[SmartModesEditorHeading,SmartModeList,SmartModePreset,SmartModeTrigger,SmartModePriority,
                 SmartModeStart,SmartModeEnd,SmartModeAdd,SmartModeUpdate,SmartModeRemove,SmartModeEnable,SmartModeStop,SmartModeStatus,SmartModeSources];
@@ -92,8 +104,31 @@ public partial class MainWindow
             Require(whole&&titleRatio>=4.5&&SmartModesBanner.IsVisible==active&&
                 (active?SmartModeStop.IsEnabled&&!SmartModeEnable.IsEnabled:SmartModeEnable.IsEnabled&&SmartModeAdd.IsEnabled&&!SmartModeStop.IsEnabled),
                 name+" actual Smart Modes editor fully visible");
+            var rowRatios=new List<double>();bool selectedDisabled=false;double selectedContrast=0;
+            for(int i=0;i<items.Length;i++)
+            {
+                var item=items[i];item.ApplyTemplate();
+                var chrome=item.Template.FindName("SmartModeRowChrome",item) as Border;
+                var presenter=item.Template.FindName("SmartModeRowContent",item) as ContentPresenter;
+                var label=presenter?.ContentTemplate?.FindName("SmartModeRowText",presenter) as TextBlock;
+                if(chrome?.Background is not SolidColorBrush fill||chrome.BorderBrush is not SolidColorBrush edge||
+                    label?.Foreground is not SolidColorBrush ink)throw new InvalidOperationException("Actual Smart Modes painted row missing.");
+                bool selected=i==SmartModeList.SelectedIndex;
+                double ratio=StudioContrast(ink.Color,fill.Color);
+                bool surface=selected?(active?fill.Color==Tone("Elevated")&&ink.Color==Tone("Ink")&&edge.Color==Tone("Accent"):
+                    fill.Color==Tone("Accent")&&ink.Color==Tone("OnAccent")):
+                    (fill.Color==Tone("Ground")||!active&&fill.Color==Tone("Elevated"))&&ink.Color==Tone("Ink");
+                if(!surface||ratio<4.5||item.IsSelected!=selected||item.IsEnabled==active||label.Text!=(string)SmartModeList.Items[i]||
+                    item.Opacity!=1||chrome.Opacity!=1||label.Opacity!=1||!FullyInside(SmartModeList,item)||!FullyInside(item,label)||!item.Focusable)
+                    throw new InvalidOperationException($"Smart Modes row {i} visual check failed: selected={selected}; active={active}; contrast={ratio:F2}; surface={surface}.");
+                rowRatios.Add(ratio);
+                if(selected){selectedDisabled=!item.IsEnabled;selectedContrast=ratio;}
+            }
+            Require(selectedDisabled==active&&rowRatios.Count==3&&selectedContrast>=4.5&&
+                (active||selectedFocus),name+" actual three rule rows contrast and selected state");
             editorViews.Add(new{view=name,active,entireCard=whole,controls=controls.Length,headingContrast=titleRatio,
-                viewportWidth=viewport.ActualWidth,viewportHeight=viewport.ActualHeight,cardHeight=SmartModesEditorCard.ActualHeight});
+                viewportWidth=viewport.ActualWidth,viewportHeight=viewport.ActualHeight,cardHeight=SmartModesEditorCard.ActualHeight,
+                rowCount=rowRatios.Count,rowContrasts=rowRatios.ToArray(),selectedContrast,selectedDisabled,selectedFocus});
             CaptureWindow(Path.Combine(root,"studio-smart-modes-editor-"+name+".png"));
         }
         void CheckModesContrast(string name)

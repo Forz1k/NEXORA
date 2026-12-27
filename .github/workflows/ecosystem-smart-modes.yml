@@ -64,7 +64,9 @@ jobs:
                     $r.actualWpfControls -ne $true -or $r.windowResourceOverlay -ne $true -or $r.appGlobalResourcesUnchanged -ne $true -or
                     $r.automaticWrites -ne $false -or (!$r.keyboardFocus -and !$r.logicalFocus) -or $r.count -ne @($r.checks).Count -or $r.count -lt 30 -or
                     @($r.contrast).Count -ne 2 -or @($r.contrast|Where-Object {$_.labelMinimum -lt 4.5 -or $_.catalogHeader -lt 4.5 -or $_.password -lt 4.5 -or $_.wholeBridgeRow -ne $true}).Count -or
-                    @($r.editorViews).Count -ne 3 -or @($r.editorViews|Where-Object {$_.entireCard -ne $true -or $_.controls -ne 14 -or $_.headingContrast -lt 4.5}).Count -or
+                    @($r.editorViews).Count -ne 3 -or @($r.editorViews|Where-Object {$_.entireCard -ne $true -or $_.controls -ne 14 -or $_.headingContrast -lt 4.5 -or
+                        $_.rowCount -ne 3 -or @($_.rowContrasts).Count -ne 3 -or @($_.rowContrasts|Where-Object {$_ -lt 4.5}).Count -or
+                        $_.selectedContrast -lt 4.5 -or $_.selectedDisabled -ne $_.active -or (!$_.active -and !$_.selectedFocus)}).Count -or
                     @($r.editorViews|Where-Object {$_.view -ceq "draft" -and $_.active -eq $false}).Count -ne 1 -or
                     @($r.editorViews|Where-Object {$_.view -ceq "dark" -and $_.active -eq $true}).Count -ne 1 -or
                     @($r.editorViews|Where-Object {$_.view -ceq "light" -and $_.active -eq $true}).Count -ne 1){throw 'Incomplete Smart Modes receipt'}
@@ -75,7 +77,8 @@ jobs:
                     'explicit manual saved edit disarms overlay','battery-only uses existing event not polling','dark actual Modes labels/password contrast masking and keyboard eligibility',
                     'light actual Modes labels/password contrast masking and keyboard eligibility',
                     'dark actual catalog header contrast and whole bridge input row visible','light actual catalog header contrast and whole bridge input row visible',
-                    'draft actual Smart Modes editor fully visible','dark actual Smart Modes editor fully visible','light actual Smart Modes editor fully visible')
+                    'draft actual Smart Modes editor fully visible','dark actual Smart Modes editor fully visible','light actual Smart Modes editor fully visible',
+                    'draft actual three rule rows contrast and selected state','dark actual three rule rows contrast and selected state','light actual three rule rows contrast and selected state')
                 foreach($check in $required){if($r.checks -cnotcontains $check){throw 'Missing mandatory actual Smart Modes scenario'}}
                 Get-Content -LiteralPath $f
               }
