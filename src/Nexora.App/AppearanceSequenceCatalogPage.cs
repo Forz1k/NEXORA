@@ -17,6 +17,7 @@ public partial class MainWindow
     private void InitializeAppearanceCatalog()
     {
         // No startup catalog read, background polling, or auto-apply.
+        InitializeAppearanceReminder();
         SequenceCatalogPanel.Expanded += (_, _) => { if (CanEditSequence) RefreshSequenceCatalog(); };
         ModesPage.IsVisibleChanged += (_, _) => RefreshSequenceAvailability();
         StateChanged += (_, _) => RefreshSequenceAvailability();
@@ -26,6 +27,7 @@ public partial class MainWindow
     private void RefreshSequenceAvailability()
     {
         if (!ready) return;
+        CancelReminderForUnavailableWindow();
         if (!CanEditSequence) ClearSequenceOffer();
         const string unavailable = "Недоступно: нет уведомлений Windows о блокировке и сне.";
         if (!desktopNotificationsActive && !safeMode && !readOnly)
@@ -47,6 +49,7 @@ public partial class MainWindow
         SequenceCatalogOpen.IsEnabled = SequenceCatalogRemove.IsEnabled = SequenceCatalogRenameName.IsEnabled = selected;
         SequenceCatalogRename.IsEnabled = selected && !string.IsNullOrEmpty(SequenceCatalogRenameName.Text);
         SequenceCatalogRefresh.IsEnabled = edit;
+        RenderReminder();
     }
 
     private void RefreshSequenceCatalog()
@@ -65,6 +68,12 @@ public partial class MainWindow
     {
         sequenceCatalogRead = true;
         sequenceCatalogSnapshot = current;
+        if(appearanceReminder is {Live:true} r && (current is null || current.Stamp!=r.Snapshot.Stamp || current.Scope!=r.Snapshot.Scope))
+        {
+            r.InvalidateCatalog();reminderWake.Stop();
+            if(ReferenceEquals(r,reminderPreviewOrigin))ClearSequenceOffer();
+            UpdateReminderStatus();
+        }
         var choices = current?.Entries.Select(e => new CatalogChoice(e.Id, e.Sequence.Name)).ToArray() ?? [];
         syncingSequenceCatalog = true;
         try

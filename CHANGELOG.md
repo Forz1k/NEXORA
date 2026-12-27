@@ -1,5 +1,9 @@
 # Changelog
 
+## V34 candidate: one-time Studio appearance reminder
+
+Added a local time reminder to the existing saved appearance sequences. Crossing the deadline only offers a preview; manual confirmation and preferences undo are unchanged. No OS task, background process or scheduled writes.
+
 ## Unreleased — V26 media selection, Connect and appearance lab
 
 - Add bounded, explicit selection of actual GSMTC session objects; disarm fixed choice on topology changes, no app-ID/title rebinding.

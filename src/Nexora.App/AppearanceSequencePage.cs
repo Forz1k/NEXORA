@@ -100,6 +100,11 @@ public partial class MainWindow
     }
     private void ClearSequenceOffer()
     {
+        if(reminderPreviewOrigin is {} reminder)
+        {
+            if(reminder.State==ReminderState.Reviewed)reminder.Cancel();
+            reminderPreviewOrigin=null;reminderWake.Stop();UpdateReminderStatus();RenderReminder();
+        }
         sequenceSession=null; sequenceOffer=null;
         if (SequencePreviewText is not null) SequencePreviewText.Text=TranslateStudio("Добавь шаги и открой предпросмотр.");
     }
@@ -181,10 +186,11 @@ public partial class MainWindow
         MessageBox.Show(this,text,TranslateStudio("Сценарии оформления"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     private void SequenceApplyClicked(object sender,RoutedEventArgs e)
     {
-        if (!CanEditSequence || sequenceSession is not { } session || sequenceOffer is not { } offer || prefs!=offer.Before) return;
+        if (!CanEditSequence || sequenceSession is not { } session || sequenceOffer is not { } offer || prefs!=offer.Before || !CheckReminderPreview()) return;
         bool confirmed=ConfirmAppearanceSequence(TranslateStudio("Применить только итоговое оформление NEXORA? Настройки Windows не меняются.")+"\n\n"+DescribeSequencePrefs(offer.After));
-        if (!CanEditSequence || !ReferenceEquals(sequenceSession,session) || !ReferenceEquals(sequenceOffer,offer) || prefs!=offer.Before) confirmed=false;
+        if (!CanEditSequence || !ReferenceEquals(sequenceSession,session) || !ReferenceEquals(sequenceOffer,offer) || prefs!=offer.Before || !CheckReminderPreview()) confirmed=false;
         var result=session.Commit(offer,confirmed,default);
+        if(result is SessionOutcome.Saved or SessionOutcome.Unchanged)reminderPreviewOrigin?.Finish();
         ClearSequenceOffer();
         if (result==SessionOutcome.Saved)
         {
@@ -261,6 +267,8 @@ public partial class MainWindow
             Require(sequenceHistory.Count>0 && File.ReadAllBytes(store.FilePath).SequenceEqual(beforeBytes));
             VerifyAppearanceSequenceCatalogHosted(fixtureRoot,guard,beforeBytes);
             log.Write("appearance_catalog_hosted_verified");
+            VerifyAppearanceReminderHosted(fixtureRoot,guard,beforeBytes);
+            log.Write("appearance_reminder_hosted_verified");
         }
         finally { sequenceHostedConsent=null; InvalidateAppearanceSequenceState(); }
     }

@@ -1,7 +1,7 @@
 name: Ecosystem Appearance sequence Studio
 on:
   push:
-    branches: [feature/nexora-automation-gui, integration/intelligent-desktop-v27, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29, integration/intelligent-desktop-v30, feature/nexora-appearance-catalog, integration/intelligent-desktop-v31]
+    branches: [feature/nexora-automation-gui, integration/intelligent-desktop-v27, integration/intelligent-desktop-v28, integration/intelligent-desktop-v29, integration/intelligent-desktop-v30, feature/nexora-appearance-catalog, integration/intelligent-desktop-v31, feature/nexora-appearance-reminder, integration/intelligent-desktop-v34]
     paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'experiments/appearance-sequence-lab/**', 'setup/verify-windows.ps1', 'tests/Nexora.Foundation.Tests/**', '.github/workflows/ecosystem-appearance-gui.yml']
 permissions:
   contents: read
@@ -28,13 +28,15 @@ jobs:
             if (!$p.WaitForExit(150000)) {throw 'Owned QA timed out'}
             if ($p.ExitCode -ne 0) { Get-Content (Join-Path $dir 'nexora.log') -ErrorAction SilentlyContinue; throw "Owned QA failed: $($p.ExitCode)" }
             $log=Join-Path $dir 'nexora.log'
-            if (!(Select-String -Quiet -LiteralPath $log -Pattern ' local_features_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_sequence_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_catalog_hosted_verified$')) {throw 'No complete owned appearance/catalog receipt'}
+            if (!(Select-String -Quiet -LiteralPath $log -Pattern ' local_features_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_sequence_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_catalog_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_reminder_hosted_verified$')) {throw 'No complete owned appearance/catalog/reminder receipt'}
             $frame=Join-Path $dir 'studio-appearance-sequence.png'
             if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {throw 'Missing appearance sequence frame'}
             $catalogFrame=Join-Path $dir 'studio-appearance-catalog.png'
             if (!(Test-Path -LiteralPath $catalogFrame -PathType Leaf) -or (Get-Item -LiteralPath $catalogFrame).Length -lt 1000) {throw 'Missing appearance catalog frame'}
-            Get-Content -LiteralPath $log | Where-Object {$_ -match 'appearance_sequence|appearance_catalog|local_features_hosted_verified'}
-            Get-FileHash $frame,$catalogFrame -Algorithm SHA256
+            $reminderFrame=Join-Path $dir 'studio-appearance-reminder.png'
+            if (!(Test-Path -LiteralPath $reminderFrame -PathType Leaf) -or (Get-Item -LiteralPath $reminderFrame).Length -lt 1000) {throw 'Missing reminder frame'}
+            Get-Content -LiteralPath $log | Where-Object {$_ -match 'appearance_sequence|appearance_catalog|appearance_reminder|local_features_hosted_verified'}
+            Get-FileHash $frame,$catalogFrame,$reminderFrame -Algorithm SHA256
           } finally {
             if (!$p.HasExited) {$p.Kill(); $p.WaitForExit()}
           }
