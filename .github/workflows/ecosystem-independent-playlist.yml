@@ -63,6 +63,16 @@ jobs:
             }
             $r=Get-Content -Raw -LiteralPath (Join-Path $dir 'playlist-worker-result.json')|ConvertFrom-Json
             if($r.commit -cne $env:GITHUB_SHA -or !$r.actualWindowsDecoders -or !$r.actualSharedRotation -or !$r.actualOwnedChild -or !$r.actualStudioMapper -or $r.actualExplorerAttachment -or $r.physical -or $r.fullProtectedWorker -or $r.studioClosedPhysical -or $r.checkedScenarios -lt 25 -or $r.opens -ne 3 -or $r.retired -ne 3){throw 'Unexpected receipt scope.'}
+            $expected=[ordered]@{first_gif_palette_render=16711680;mp4_rgb_render=3227617;last_gif_palette_render=14729216}
+            $colors=@()
+            foreach($name in $expected.Keys){
+              $marker=@($r.events | Where-Object { $_.kind -ceq $name })
+              if($marker.Count -ne 1 -or $marker[0].expectedRgb -ne $expected[$name] -or $marker[0].renderedRgb -ne $marker[0].decodedRgb -or $marker[0].samples -lt 1 -or $marker[0].commit -lt 1 -or ('actual_'+$name+'_unique_rendered') -cnotin $r.checks){throw 'Missing exact owned renderer color proof.'}
+              $color=[int]$marker[0].decodedRgb; $target=[int]$expected[$name]; $tolerance=if($name -eq 'mp4_rgb_render'){16}else{0}
+              foreach($shift in @(0,8,16)){if([Math]::Abs((($color -shr $shift) -band 255)-(($target -shr $shift) -band 255)) -gt $tolerance){throw 'Decoded color outside known synthetic fixture range.'}}
+              $colors+=$color
+            }
+            if(@($colors | Sort-Object -Unique).Count -ne 3){throw 'Owned renderer captures are not distinct expected entries.'}
             Write-Output ('NEXORA_PLAYLIST_WORKER_OWNED_RESULT='+($r|ConvertTo-Json -Compress -Depth 6))
             $proof=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;physical=$false}
             Write-Output ('NEXORA_PLAYLIST_WORKER_PROVENANCE='+($proof|ConvertTo-Json -Compress))

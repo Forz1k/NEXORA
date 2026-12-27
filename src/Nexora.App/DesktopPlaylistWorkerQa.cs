@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -31,7 +32,12 @@ public partial class MainWindow
         async Task Wait(Func<bool> done,string name,int limit=10000){var sw=Stopwatch.StartNew();while(!done()&&sw.ElapsedMilliseconds<limit)await Task.Delay(20);Require(done(),name);}
         var library=new StudioLibrary(root);var config=new DesktopWallpaperSelectionStore(root);
         var keys=new List<string>();
-        byte[] gifA=BuildOwnedGif(false),gifB=(byte[])gifA.Clone(),bad=(byte[])gifA.Clone();gifB[16]=128;gifB[17]=128;bad[16]=96;
+        // The last synthetic marker must be unique and satisfy the existing
+        // screenshot brightness guard (>128 in a non-alpha channel). The old
+        // RGB(128,128,0) frame could never satisfy it even when rendered exactly.
+        const int lastMarker=0xe0c000;
+        byte[] gifA=BuildOwnedGif(false),gifB=(byte[])gifA.Clone(),bad=(byte[])gifA.Clone();
+        gifB[16]=224;gifB[17]=192;bad[16]=96;
         foreach(var (name,bytes) in new[]{("first",gifA),("invalidated",bad),("last",gifB)})
         {
             string original=Path.Combine(root,name+".gif");File.WriteAllBytes(original,bytes);
@@ -135,6 +141,54 @@ public partial class MainWindow
             Require(!failed&&fresh==1&&Visible(),"actual_native_frame_"+choice.SourceKind+"_stage_"+(movie?.CurrentDecodeStage.ToString()??"gif"));
             return true;
         }
+        static bool NearRgb(int actual,int expected,int tolerance)=>actual>=0&&
+            Math.Abs((actual>>16&255)-(expected>>16&255))<=tolerance&&
+            Math.Abs((actual>>8&255)-(expected>>8&255))<=tolerance&&Math.Abs((actual&255)-(expected&255))<=tolerance;
+        async Task CaptureOwnedFrame(int entry,int expected,int tolerance,string name,string path)
+        {
+            // A committed decoder frame is not itself proof of a rendered
+            // child. Wait for the distinct entry marker on BOTH the actual
+            // decoded frame and the exact still-owned WPF surface. The very
+            // same verified render is encoded, with the old strict brightness
+            // check still enforced. No alternate visual/fixture.
+            var owned=child??throw new InvalidOperationException("Owned child unavailable.");
+            var surface=visual??throw new InvalidOperationException("Owned visual unavailable.");
+            IntPtr id=owned.Handle;var elapsed=Stopwatch.StartNew();int decoded=-1,rendered=-1,samples=0;
+            BitmapSource? Frame()=>gif?.Frame??movie?.Source as BitmapSource;
+            long Commits()=>gif?.CommittedFrames??movie?.Counters[3]??0;
+            while(elapsed.ElapsedMilliseconds<4000)
+            {
+                if(!guard()||child!=owned||owned.IsDisposed||owned.Handle!=id||GifQaParent(id)!=parent||
+                    !ReferenceEquals(owned.RootVisual,surface)||run.Target!=snapshot.Entries[entry]||!run.Matches(config.LoadConfiguration()))
+                    throw new InvalidOperationException("Owned playlist surface or snapshot changed.");
+                if(failed)throw new InvalidOperationException("Native decoder failed before rendered proof.");
+                if(Visible()&&Frame() is {} frame)
+                {
+                    decoded=ReadGifRgb(frame,frame.PixelWidth/2,frame.PixelHeight/2);
+                    if(NearRgb(decoded,expected,tolerance))
+                    {
+                        long commit=Commits();
+                        surface.UpdateLayout();var dpi=VisualTreeHelper.GetDpi(surface);
+                        int w=(int)Math.Ceiling(surface.ActualWidth*dpi.DpiScaleX),h=(int)Math.Ceiling(surface.ActualHeight*dpi.DpiScaleY);
+                        if(w is >=32 and <=1024&&h is >=32 and <=1024)
+                        {
+                            var capture=RenderGifQaVisual(surface);samples++;
+                            rendered=ReadGifRgb(capture,capture.PixelWidth/2,capture.PixelHeight/2);
+                            if(rendered==decoded&&commit>0&&Commits()==commit&&ReferenceEquals(Frame(),frame)&&Visible())
+                            {
+                                SaveGifQaVisual(capture,Path.Combine(root,path));
+                                Require(Visible()&&GifQaParent(id)==parent,"actual_"+name+"_unique_rendered");
+                                events.Add(new{kind=name,expectedRgb=expected,decodedRgb=decoded,renderedRgb=rendered,
+                                    samples,ms=timer.ElapsedMilliseconds,commit});
+                                return;
+                            }
+                        }
+                    }
+                }
+                await Task.Delay(20);
+            }
+            throw new InvalidOperationException($"Owned {name} marker unavailable: expected={expected:X6},decoded={decoded:X6},rendered={rendered:X6},samples={samples}.");
+        }
         async Task Due(string name,int max=13000)
         {
             var sw=Stopwatch.StartNew();bool due=false;
@@ -145,9 +199,10 @@ public partial class MainWindow
         {
             Require(run.SelectNext()&&run.Target==snapshot.Entries[0]&&await Open(run.Target!),"actual_order_first_gif");
             Require(!Tick(),"fresh_frame_arms_interval");
-            long firstAt=timer.ElapsedMilliseconds;while(timer.ElapsedMilliseconds-firstAt<2300){if(Tick())throw new InvalidOperationException("Playlist advanced before interval.");await Task.Delay(200);}
+            long firstAt=timer.ElapsedMilliseconds;
+            await CaptureOwnedFrame(0,0xff0000,0,"first_gif_palette_render","playlist-first.png");
+            while(timer.ElapsedMilliseconds-firstAt<2300){if(Tick())throw new InvalidOperationException("Playlist advanced before interval.");await Task.Delay(200);}
             Require(!Tick(),"not_due_early");
-            SaveGifQaVisual(visual!,Path.Combine(root,"playlist-first.png"));
             long commits=gif!.CommittedFrames;int starts=gif.DecodeStarts;
             var holds=new DesktopRuntimeHoldsV20(value=>
             {
@@ -171,10 +226,14 @@ public partial class MainWindow
             Require(run.Rejected==1&&run.SelectNext()&&run.Target==snapshot.Entries[2],"reject_once_then_next_mp4");
             Require(await Open(run.Target!),"actual_mixed_mp4_decoder_start");
             Require(movie is {UsingGpu:false,NaturalVideoWidth:64,NaturalVideoHeight:64}&&movie.Counters[3]>0,"actual_media_foundation_rgb_frame");
-            SaveGifQaVisual(visual!,Path.Combine(root,"playlist-video.png"));
-            Require(!Tick(),"mp4_interval_armed_on_actual_frame");await Due("actual_mp4_visible_interval_due");
+            Require(!Tick(),"mp4_interval_armed_on_actual_frame");
+            // Independently decoded FFmpeg fixture RGB is (49,63,225).
+            // Permit bounded YUV-to-RGB matrix rounding on Media Foundation,
+            // but require exact equality of its decoded and rendered pixels.
+            await CaptureOwnedFrame(2,0x313fe1,16,"mp4_rgb_render","playlist-video.png");
+            await Due("actual_mp4_visible_interval_due");
             Require(run.SelectNext()&&run.Target==snapshot.Entries[3],"next_exact_gif_after_mp4");await Retire();
-            Require(await Open(run.Target!),"actual_last_gif_after_mp4_retired");SaveGifQaVisual(visual!,Path.Combine(root,"playlist-last.png"));
+            Require(await Open(run.Target!),"actual_last_gif_after_mp4_retired");await CaptureOwnedFrame(3,lastMarker,0,"last_gif_palette_render","playlist-last.png");
             Require(opens==retired+1&&gif!.PeakActiveDecoders==1&&run.Rejected==1,"one_live_decoder_mixed_rotation");
             // Exact pending source opened while the owner disables/replaces
             // configuration. The same snapshot fence used by the worker must
