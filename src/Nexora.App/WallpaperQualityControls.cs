@@ -196,7 +196,7 @@ public partial class MainWindow
 
     private void ApplyDesktopActivityHold()
     {
-        var locked = desktopSessionLocked;
+        var locked = desktopSessionLocked;RefreshSystemReferenceAccess();
         UpdatePerformanceSampling();UpdateNetworkControls();if(locked)LeaveMonitorProcesses();
         if(CustomizerPage.IsVisible)ReloadStudioDockOrder(null,null);
         RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();

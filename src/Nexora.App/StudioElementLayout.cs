@@ -25,8 +25,10 @@ public partial class MainWindow
         ReferenceEffectsInspector.Margin=ReferenceEffectsReaction.Margin=new Thickness(pairedEffects?7:0,0,0,10);
         double effectsWidth=StudioClientWidth-Sidebar.Width-60;
         EffectSceneGallery.Tag=effectsWidth>=900?3:effectsWidth>=530?2:1;
-        Pair(AppearanceAccentBox,AppearanceSampleBox,AppearanceColorsColumn);
+        AppearanceColorsColumn.Width=new GridLength(0);Grid.SetColumn(AppearanceSampleBox,0);Grid.SetRow(AppearanceSampleBox,1);
+        AppearanceAccentBox.Margin=new Thickness(0,0,0,12);AppearanceSampleBox.Margin=new Thickness(0);
         Pair(AppearanceExportBox,AppearanceImportBox,AppearanceBrowserColumn);
+        if(roomy)AppearanceBrowserColumn.Width=new GridLength(.5,GridUnitType.Star);
         Pair(SettingsColumnsLeft,SettingsColumnsRight,SettingsColumnsColumn);
         WorkshopItems.Tag=roomy?3:StudioClientWidth>=900?2:1;
         LooksScenes.Columns=roomy?6:StudioClientWidth>=900?3:2;

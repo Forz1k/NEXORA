@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
+using System.Windows.Media.Imaging;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -154,6 +156,7 @@ public partial class MainWindow
             return;
         }
 
+        PopulateEffectStills();
         if (SystemParameters.HighContrast)
         {
             effectsGradient = null;
@@ -177,14 +180,9 @@ public partial class MainWindow
             "Предпросмотр остановлен. Сам не запустится.";
     }
 
-    private void PaintEffect(bool rebuild, bool transition = false)
+    private static LinearGradientBrush EffectBackground(int preset)
     {
-        if (SystemParameters.HighContrast || !EffectsPage.IsVisible) return;
-        int preset = EffectPreset.SelectedIndex;
-        if (rebuild || effectsGradient is null)
-        {
-            var previous = effectsGradient;
-            (Color left, Color middle, Color right) = EffectPreset.SelectedIndex switch
+            (Color left, Color middle, Color right) = preset switch
             {
                 1 => (C("#062635"), C("#087F83"), C("#87DACC")),
                 2 => (C("#351929"), C("#A4514C"), C("#EAC083")),
@@ -193,11 +191,37 @@ public partial class MainWindow
                 5 => (C("#0C1726"), C("#273F59"), C("#173942")),
                 _ => (C("#101830"), C("#6451A8"), C("#F995A5"))
             };
-            effectsGradient = new LinearGradientBrush
+            return new LinearGradientBrush
             {
                 StartPoint = new Point(0.06, 0.19), EndPoint = new Point(0.94, 0.86),
                 GradientStops = [new GradientStop(left, 0), new GradientStop(middle, 0.5), new GradientStop(right, 1)]
             };
+    }
+
+    private void PopulateEffectStills()
+    {
+        if(!EffectsPage.IsVisible||SystemParameters.HighContrast)return;
+        // Six lazy 256×112 stills from the actual compositor. No animation clock or worker is started.
+        int index=0;
+        foreach(var card in EffectSceneGallery.Items.OfType<ListBoxItem>()){
+            int preset=index++;if(card.Content is not StackPanel view||view.Children[0] is not Border {Child:Image image}||image.Source!=null)continue;
+            const int w=256,h=112;const long t=1250;
+            var scene=new EffectAtmosphere();scene.Update(preset,t,default,EffectsQuality.FromSelection(1));
+            var backdrop=EffectBackground(preset);backdrop.GradientStops[1].Offset=preset==3?.5:EffectsPreviewMotion.GradientCenter(t);
+            var frame=new Border{Width=w,Height=h,Background=backdrop,Child=scene};
+            frame.Measure(new Size(w,h));frame.Arrange(new Rect(0,0,w,h));frame.UpdateLayout();
+            var still=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);still.Render(frame);still.Freeze();image.Source=still;
+        }
+    }
+
+    private void PaintEffect(bool rebuild, bool transition = false)
+    {
+        if (SystemParameters.HighContrast || !EffectsPage.IsVisible) return;
+        int preset = EffectPreset.SelectedIndex;
+        if (rebuild || effectsGradient is null)
+        {
+            var previous = effectsGradient;
+            effectsGradient = EffectBackground(preset);
             EffectSurface.Background = effectsGradient;
             if (transition && previous is not null)
             {

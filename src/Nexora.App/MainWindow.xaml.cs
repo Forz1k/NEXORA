@@ -38,8 +38,9 @@ public partial class MainWindow : Window
         readOnly = read.Status is SettingsStatus.NewerVersion or SettingsStatus.Unavailable;
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
+        systemReferencesIsolated=isolatedQa;
         InitializeComponent();
-        StateChanged+=(_,_)=>RefreshCaptionAction();
+        StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();};
         InitializeStudioUi();
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
@@ -405,6 +406,7 @@ public partial class MainWindow : Window
         (studioOptions.Oled && prefs.Theme == "Dark" ? OledTheme :
             prefs.Theme == "Light" ? LightTheme : prefs.Theme == "Dark" ? DarkTheme : SystemTheme).IsChecked = true;
         ReduceMotionCheck.IsChecked = prefs.ReduceMotion;
+        foreach(var swatch in ReferenceAccentSwatches.Children.OfType<Button>()){bool picked=Equals(swatch.Tag,StudioAccentChoice);swatch.SetResourceReference(BorderBrushProperty,picked?"Ink":"Divider");swatch.BorderThickness=new Thickness(picked?2:1);}
         AccentName.Text = TranslateStudio("Текущий акцент: ") + StudioAccentChoice;
         if (!StudioAccentInput.IsKeyboardFocusWithin) StudioAccentInput.Text = StudioAccentChoice;
         syncing = false;

@@ -242,15 +242,17 @@ public partial class MainWindow
                 }
             }
 
+            var workingMiB=process.WorkingSet64/(1024d*1024);
+            MonitorStudioWorkingSet.Text=$"{workingMiB:F1} "+(studioOptions.English?"MiB":"МиБ");
             DiagnosticsValue.Text = string.Format(CultureInfo.CurrentCulture,
                 TranslateStudio("Рабочий набор: {0:F1} МиБ · частная память: {1:F1} МиБ"),
-                process.WorkingSet64 / (1024d * 1024), process.PrivateMemorySize64 / (1024d * 1024));
+                workingMiB, process.PrivateMemorySize64 / (1024d * 1024));
             DiagnosticsCpuTime.Text = string.Format(CultureInfo.CurrentCulture,
                 TranslateStudio("CPU с запуска: {0:F2} с"), cpu.TotalSeconds);
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
         {
-            DiagnosticsValue.Text = DiagnosticsCpuTime.Text = DiagnosticsCpu.Text = unavailable;
+            MonitorStudioWorkingSet.Text="—";DiagnosticsValue.Text = DiagnosticsCpuTime.Text = DiagnosticsCpu.Text = unavailable;
             lastPerformanceSample = null;
         }
     }

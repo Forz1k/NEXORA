@@ -344,7 +344,8 @@ public partial class MainWindow
         CareCapacity.Text = available is double gb ?
             (studioOptions.English ? $"{gb:F1} GiB free" : $"{gb:F1} ГиБ свободно") : TranslateStudio("Недоступно");
         CareCapacityPercent.Text = pct is double p ? $"{p:F0}%" : "—";
-        CareUsedArc.Data=CapacityArc(pct);
+        CareVolumeLabel.Text=available.HasValue&&path is {Length:3}&&char.IsAsciiLetter(path[0])&&path[1]==':'?TranslateStudio("Том профиля")+" ("+path[0]+":)":TranslateStudio("Том профиля");
+        CareVolumeBar.Visibility=pct.HasValue?Visibility.Visible:Visibility.Hidden;CareVolumeBar.Value=pct??0;
         CareCapacityPercent.ToolTip=TranslateStudio("Использовано");
     }
     private async void ReadDashboard()

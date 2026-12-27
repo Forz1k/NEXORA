@@ -10,6 +10,28 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
+    private readonly bool systemReferencesIsolated;
+    private bool MayUseExternalStudioReference=>MayUseAppearancePanel&&!systemReferencesIsolated&&!gaming&&WindowState!=WindowState.Minimized;
+    private void RefreshSystemReferenceAccess()
+    {
+        if(WindowsReferenceRows==null||SoundReferenceRows==null)return;
+        foreach(var b in SystemReferenceButtons(WindowsReferenceRows).Concat(SystemReferenceButtons(SoundReferenceRows)))b.IsEnabled=MayUseExternalStudioReference;
+    }
+    private static IEnumerable<Button> SystemReferenceButtons(Panel rows)=>rows.Children.OfType<Border>().Select(x=>x.Child).OfType<DockPanel>().SelectMany(x=>x.Children.OfType<Button>());
+    private static System.Media.SystemSound? ReferenceSignal(string key)=>key switch{
+        "open"=>System.Media.SystemSounds.Asterisk,"confirm"=>System.Media.SystemSounds.Beep,
+        "timer"=>System.Media.SystemSounds.Exclamation,"error"=>System.Media.SystemSounds.Hand,_=>null};
+    private void StudioSystemReferenceAction(object sender,RoutedEventArgs e)
+    {
+        if(!MayUseExternalStudioReference||sender is not Button {IsEnabled:true,Tag:string key} button)return;
+        if(AppearanceWindowsPane.IsVisible&&SystemReferenceButtons(WindowsReferenceRows).Contains(button)&&
+            key is "colors" or "background" or "taskbar"&&WindowsAppearanceLinks.Find(key) is{} link)
+            StudioWindowsResult.Text=TranslateStudio(WindowsSettingsLinks.RequestSystemPage(link)?"Запрос открытия передан Windows.":"Не удалось открыть «Параметры».");
+        if(AppearanceSoundsPane.IsVisible&&SystemReferenceButtons(SoundReferenceRows).Contains(button)&&ReferenceSignal(key) is{} sample){
+            try{sample.Play();StudioSoundsResult.Text=TranslateStudio("Сигнал запрошен. Звук зависит от выбранной схемы Windows.");}
+            catch(Exception ex) when(ex is InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException){StudioSoundsResult.Text=TranslateStudio("Не удалось запросить звуковой сигнал.");}
+        }
+    }
     private bool MayUseAppearancePanel=>ready&&!safeMode&&!readOnly&&!desktopSessionLocked;
     private void RevokeAppearanceDraft(){appearancePickerScope=new();stagedTheme=null;if(AppearanceApplyScene!=null)AppearanceApplyScene.IsEnabled=false;}
     private string? stagedTheme;
@@ -21,18 +43,20 @@ public partial class MainWindow
     {
         if(!LooksPage.IsVisible)return;
         appearancePickerScope=new();
-        bool themes=sender==AppearanceThemesTab, colors=sender==AppearanceColorsTab, browser=sender==AppearanceBrowserTab;
-        if(!themes&&!colors&&!browser)return;
+        bool themes=sender==AppearanceThemesTab, colors=sender==AppearanceColorsTab, browser=sender==AppearanceBrowserTab, windows=sender==AppearanceWindowsTab, sounds=sender==AppearanceSoundsTab;
+        if(!themes&&!colors&&!browser&&!windows&&!sounds)return;
+        AppearanceWindowsPane.Visibility=windows?Visibility.Visible:Visibility.Collapsed;AppearanceSoundsPane.Visibility=sounds?Visibility.Visible:Visibility.Collapsed;
+        StudioWindowsResult.Text=StudioSoundsResult.Text="";RefreshSystemReferenceAccess();
         AppearanceThemesPane.Visibility=themes?Visibility.Visible:Visibility.Collapsed;
         AppearanceColorsPane.Visibility=colors?Visibility.Visible:Visibility.Collapsed;
         AppearanceBrowserPane.Visibility=browser?Visibility.Visible:Visibility.Collapsed;
         if(!themes)stagedTheme=null;
-        foreach(var tab in new[]{AppearanceThemesTab,AppearanceColorsTab,AppearanceBrowserTab}){
+        foreach(var tab in new[]{AppearanceThemesTab,AppearanceColorsTab,AppearanceWindowsTab,AppearanceSoundsTab,AppearanceBrowserTab}){
             tab.SetResourceReference(BorderBrushProperty,tab==sender?"Accent":"Ground");
             tab.SetResourceReference(ForegroundProperty,tab==sender?"Ink":"Muted");tab.FontWeight=tab==sender?FontWeights.SemiBold:FontWeights.Normal;
         }
-        PageTitle.Text=TranslateStudio(themes?"Оформление":colors?"Цвета и материалы":"Связь с NEXORA Browser");
-        PageSubtitle.Text=TranslateStudio(themes?"Темы и палитра Studio.":colors?"Акцент и образцы элементов Studio.":"Локальный обмен профилем без передачи истории и аккаунтов.");
+        PageTitle.Text=TranslateStudio(themes?"Оформление":colors?"Цвета и материалы":windows?"Оформление Windows":sounds?"Звуки интерфейса":"Связь с NEXORA Browser");
+        PageSubtitle.Text=TranslateStudio(themes?"Темы и палитра Studio.":colors?"Акцент и образцы элементов Studio.":windows?"Поддерживаемые страницы настроек Windows.":sounds?"Предпрослушивание отдельных сигналов.":"Локальный обмен профилем без передачи истории и аккаунтов.");
         AppearanceColorsPane.IsEnabled=!safeMode&&!readOnly;
         AppearanceModeTiles.IsEnabled=!safeMode&&!readOnly;
         if(themes)RefreshAppearanceSample();

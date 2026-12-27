@@ -140,7 +140,7 @@ public partial class MainWindow
 
     private void RefreshCleanupHistory()
     {
-        if (safeMode) { CleanupHistory.ItemsSource = null; return; }
+        if (safeMode) { CleanupHistory.ItemsSource = null;CareLatestResult.Text=TranslateStudio("Недоступно в безопасном режиме");return; }
         CleanupHistory.ItemsSource = log.ReadCleanupHistory().Select(entry =>
         {
             string outcome = entry.Outcome switch
@@ -154,6 +154,8 @@ public partial class MainWindow
                 row += $" · удалено: {removed} · пропущено: {skipped} · {bytes:N0} байт";
             return row;
         }).ToArray();
+        CareLatestResult.Text=CleanupHistory.Items.Cast<string>().FirstOrDefault()??TranslateStudio("Нет сохранённых итогов очистки.");
+
     }
 
     private void DiscardCacheCarePlan()

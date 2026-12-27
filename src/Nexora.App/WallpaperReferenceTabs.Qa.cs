@@ -211,9 +211,16 @@ public partial class MainWindow
         Test(CurrentScene.Id=="pure" && ReadStudioOptions(dir,false).Scene=="pure" && !desktopAllowed,"013 apply persists only the Studio theme");
         Click(LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,preScene)));Click(AppearanceApplyScene);
         await Viewport(1600,1000);Click(AppearanceColorsTab);await Idle();
-        Test(AppearanceColorsPane.IsVisible&&!AppearanceThemesPane.IsVisible&&StudioAccentInput.IsVisible,"014 real hex and controls isolated from theme page");await Shot("014_appearance-colors");
+        Test(AppearanceColorsPane.IsVisible&&!AppearanceThemesPane.IsVisible&&StudioAccentInput.IsVisible&&ReferenceAccentSwatches.Children.Count==7&&Grid.GetRow(AppearanceSampleBox)==1,"014 seven named choices, real hex, stacked sample");await Shot("014_appearance-colors");
         string accentBefore=prefs.Accent;StudioAccentInput.Text="error";ApplyStudioAccent(this,new RoutedEventArgs());
         Test(prefs.Accent==accentBefore&&StudioAccentStatus.Text.Length>0,"014 bad hex leaves preferences untouched");StudioAccentInput.Text=StudioAccentChoice;
+        var preLocalPane=prefs;Click(AppearanceWindowsTab);await Idle();
+        var systemLinks=SystemReferenceButtons(WindowsReferenceRows).ToArray();
+        Test(AppearanceWindowsPane.IsVisible&&systemLinks.Length==3&&systemLinks.All(x=>!x.IsEnabled&&WindowsAppearanceLinks.Find(x.Tag as string)!=null),"015 three allowlisted system routes, external handoff blocked in isolated QA");await Shot("015_appearance-windows");
+        foreach(var x in systemLinks)Click(x);Test(StudioWindowsResult.Text==""&&prefs==preLocalPane,"015 no external launch or appearance write in isolated profile");
+        Click(AppearanceSoundsTab);await Idle();var soundButtons=SystemReferenceButtons(SoundReferenceRows).ToArray();
+        Test(AppearanceSoundsPane.IsVisible&&soundButtons.Length==4&&soundButtons.All(x=>!x.IsEnabled&&ReferenceSignal((string)x.Tag)!=null)&&ReferenceSignal("unknown")==null,"016 four fixed sound preview routes; no automatic signal");await Shot("016_appearance-sounds");
+        foreach(var x in soundButtons)Click(x);Test(StudioSoundsResult.Text==""&&prefs==preLocalPane,"016 isolated run silent, no mixer or preference write");
         Click(AppearanceBrowserTab);await Idle();Test(AppearanceBrowserPane.IsVisible&&AppearanceOpenImport.IsEnabled&&AppearanceOpenExport.IsEnabled&&AppearanceBrowserPreset.Items.Count>=5,"017 typed export and preview-only import");
         await Shot("017_appearance-browser");
         var consent=appearancePickerScope;var exchange=CurrentBrowserExchangeProfile()!;
@@ -226,11 +233,18 @@ public partial class MainWindow
         Test(!File.Exists(denied),"017 reopened pane cannot revive stale picker");
         FinishAppearanceImport(appearancePickerScope,transfer);
         Test(ModesPage.IsVisible&&SelectedMode()==exchange&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeExchange),"017 supported file opened established preview; no auto apply or browser launch");
-        EffectsNav.IsChecked=true;await Idle();Test(EffectSceneGallery.Items.Count==6&&EffectSurface.IsVisible&&!EffectRunning,"018 six accessible real effects with separate non-playing inspector");
+        EffectsNav.IsChecked=true;await Idle();Test(EffectSceneGallery.Items.Count==6&&EffectSurface.IsVisible&&!EffectRunning&&EffectSceneGallery.Items.OfType<ListBoxItem>().All(item=>item.Content is StackPanel sp&&sp.Children[0] is Border{Child:Image {Source:BitmapSource {PixelWidth:256,PixelHeight:112,IsFrozen:true}}}),"018 six accessible real effects with separate non-playing inspector");
         EffectSceneGallery.SelectedIndex=3;await Idle();Test(EffectPreset.SelectedIndex==3&&!EffectRunning,"018 choosing a scene cannot start the compositor");
         await Shot("018_effects");EffectSceneGallery.SelectedIndex=0;
         await Viewport(1600,1302);CustomizerNav.IsChecked=true;await Idle();
         Test(ReferenceDockItems.Items.Count==4&&ReferenceDockSymbols.Children.Count==4&&dock==null,"019 actual ordered built-in catalog without opening a desktop window");await Shot("019_dock");
+        bool ThemedRow(ItemsControl list,int index,string templatePart)
+        {
+            if(list.ItemContainerGenerator.ContainerFromIndex(index) is not Control item)return false;
+            item.ApplyTemplate();if(item.Template.FindName(templatePart,item) is not Border {Background:SolidColorBrush fill}||item.Foreground is not SolidColorBrush ink)return false;
+            return StudioContrast(fill.Color,ink.Color)>=4.5;
+        }
+        Test(ReferenceDockItems.Background is SolidColorBrush dw&&dw.Color==((SolidColorBrush)ResourceBrush("Ground")).Color&&ThemedRow(ReferenceDockItems,0,"Surface"),"019 actual list background, row and text follow palette");
         var dockStart=studioDockOriginal!.ToArray();ReferenceDockItems.SelectedIndex=1;Click(DockEarlier);
         Test(!studioDockDraft!.SequenceEqual(dockStart)&&StudioDockOrderStore().Load().SequenceEqual(dockStart)&&dock==null,"019 draft does not publish or launch");
         Click(DockSaveOrder);Test(StudioDockOrderStore().Load().SequenceEqual(studioDockDraft!)&&!studioDockOriginal!.SequenceEqual(dockStart),"019 real saved id order");
@@ -246,16 +260,53 @@ public partial class MainWindow
         await Viewport(1600,1000);Click(MonitorRouteProcesses);await Idle();Test(visibleProcessRows.Count==0&&ProcessListScope.SelectedIndex==0,"021 no automatic process enumeration");
         ProcessListScope.SelectedIndex=1;Test(visibleProcessRows.Count==0&&activeProcessCapture==null,"021 choosing a broader scope is not a request");ProcessListScope.SelectedIndex=0;
         Click(ProcessListCapture);for(int i=0;i<100&&activeProcessCapture!=null;i++)await Task.Delay(50);
-        Test(visibleProcessRows.Count==1&&visibleProcessRows[0].Pid==Environment.ProcessId&&visibleProcessRows[0].Ram>0,"021 default self-only uses a real owned process");await Shot("021_monitor-processes");ProcessListFilter.Text="no-match-synthetic";Test(ProcessReferenceTable.Items.Count==0,"021 local text filter");ProcessListFilter.Clear();
+        Test(visibleProcessRows.Count==1&&visibleProcessRows[0].Pid==Environment.ProcessId&&visibleProcessRows[0].Ram>0,"021 default self-only uses a real owned process");await Shot("021_monitor-processes");Test(ProcessReferenceTable.Background is SolidColorBrush tableBase&&tableBase.Color==((SolidColorBrush)ResourceBrush("Ground")).Color&&ThemedRow(ProcessReferenceTable,0,"Surface"),"021 themed actual row has readable contrast");ProcessListFilter.Text="no-match-synthetic";Test(ProcessReferenceTable.Items.Count==0,"021 local text filter");ProcessListFilter.Clear();
         SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(visibleProcessRows.Count==0&&ProcessListScope.SelectedIndex==0&&ProcessListCapture.IsEnabled,"021 locking clears own snapshot, unlock reads nothing");
 
         Click(ProcessListCapture);Test(activeProcessCapture!=null,"021 second owned snapshot started before navigation");
-        Click(MonitorRouteNetwork);await Idle();Test(visibleProcessRows.Count==0&&canMeasureNetwork&&monitoring==null&&tcpRead==null&&networkMeasurement==null&&bitsRead==null,"022 entering network clears process rows and sends no packets");await Shot("022_monitor-network");
+        Click(MonitorRouteNetwork);await Idle();Test(visibleProcessRows.Count==0&&canMeasureNetwork&&monitoring==null&&tcpRead==null&&networkMeasurement==null&&bitsRead==null&&NetworkRxCurve.Points.Count==0&&NetworkTxCurve.Points.Count==0&&NetworkRxReadout.Text=="Нет измерения","022 entering network clears process rows and sends no packets");await Shot("022_monitor-network");
         for(int i=0;i<30&&activeProcessCapture!=null;i++)await Task.Delay(50);Test(activeProcessCapture==null&&visibleProcessRows.Count==0,"021 leaving cancels the future result");
-        Click(MonitorRouteSelf);await Idle();Test(MonitorSelfPane.IsVisible&&DiagnosticsValue.Text.Length>0&&!canMeasureNetwork&&!MonitorActiveProbe.IsExpanded&&!MonitorNetworkDetails.IsExpanded,"023 Studio counters separated from adapter and total device");await Shot("023_monitor-nexora");
+        Click(MonitorRouteSelf);await Idle();Test(MonitorSelfPane.IsVisible&&DiagnosticsValue.Text.Length>0&&MonitorStudioWorkingSet.Text.Length>0&&!canMeasureNetwork&&!MonitorActiveProbe.IsExpanded&&!MonitorNetworkDetails.IsExpanded,"023 Studio counters separated from adapter and total device");await Shot("023_monitor-nexora");
         Click(MonitorRouteHistory);await Idle();Test(savedMonitorSnapshots.Count==0&&!MonitorClearReadings.IsEnabled,"024 honest unsaved state");await Shot("024_monitor-history");
         for(int i=0;i<60&&!MonitorKeepReading.IsEnabled;i++)await Task.Delay(100);
         Click(MonitorKeepReading);Test(savedMonitorSnapshots.Count==1&&MonitorClearReadings.IsEnabled,"024 explicit local in-memory snapshot");Click(MonitorClearReadings);Test(savedMonitorSnapshots.Count==0,"024 clear session snapshots");
+        var originalGames=gameLibrary;
+        try
+        {
+            gameLibrary=new([new("Тестовая игра A",Path.Combine(dir,"SyntheticA.exe")),new("Тестовая игра B",Path.Combine(dir,"SyntheticB.exe")),new("Тестовая игра C",Path.Combine(dir,"SyntheticC.exe"))],[]);
+            GamingNav.IsChecked=true;await Idle();
+            Test(GameCardList.Items.Count==3&&!GameCardsAdd.IsEnabled&&!gaming&&!gameProbeTimer.IsEnabled,"025 three explicitly synthetic manual profiles; no discovery, process start or auto mode");
+            await Shot("025_gaming");
+            GameCardSearch.Text="игра B";await Idle();
+            Test(GameCardList.Items.Count==1&&!GameCardsEmpty.IsVisible,"025 real title filter");
+            static Button? CardButton(DependencyObject node)
+            {
+                if(node is Button b)return b;
+                for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)if(CardButton(VisualTreeHelper.GetChild(node,i)) is{} found)return found;
+                return null;
+            }
+            var button=CardButton(GameCardList.ItemContainerGenerator.ContainerFromIndex(0));
+            Test(button is {IsVisible:true,IsEnabled:true},"025 realized profile configuration action");
+            Click(button!);Test(SelectedGame==gameLibrary.Games[1]&&!gaming&&!gameProbeTimer.IsEnabled,"025 selects that same saved profile without activating it");
+            GameCardSearch.Text="no-match";Test(GameCardList.Items.Count==0&&GameCardsEmpty.IsVisible,"025 truthful no-matches state");
+        }
+        finally{gameLibrary=originalGames;GameCardSearch.Clear();SyncGameBoost();}
+        SystemCareNav.IsChecked=true;await Idle();
+        Test(CareLatestResult.Text.Length>0&&CareCapacityPercent.Text.Length>0&&(CareVolumeBar.IsVisible==(CareCapacityPercent.Text!="—"))&&PermitCache.IsChecked!=true,"029 real aggregate history, volume value or unavailable; no permission");
+        await Shot("029_cleanup");Click(CareHistoryLink);await Idle();
+        Test(CareHistoryDetails.IsExpanded&&cacheCareOperation==null&&diskScan==null&&PermitCache.IsChecked!=true,"029 history does not start a scan or authorize deletion");CareHistoryDetails.IsExpanded=false;
+        ModesNav.IsChecked=true;await Idle();var originalPrefs=prefs;int beforeMode=StudioModeCards.SelectedIndex;
+        StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible)>=5,"043 visible real preset cards and preview selection");
+        await Shot("043_profiles");StudioModeCards.SelectedIndex=3;await Idle();
+        Test(ModePresetSelect.SelectedIndex==3&&prefs==originalPrefs&&!gaming,"043 choosing a preset does not apply or launch");StudioModeCards.SelectedIndex=beforeMode;
+        WorkshopNav.IsChecked=true;await Idle();
+        Test(WorkshopShortcuts.Children.OfType<Button>().Count()==4,"051 four actual local destinations");await Shot("051_workshop");
+        foreach(var link in WorkshopShortcuts.Children.OfType<Button>())
+        {
+            Click(link);await Idle();
+            Test((link.Tag switch{"media"=>WallpaperPage.IsVisible,"widgets"=>WidgetsPage.IsVisible,"themes"=>LooksPage.IsVisible,"effects"=>EffectsPage.IsVisible,_=>false})&&!EffectRunning&&wallpaperSessions.Snapshot().Length==0,"051 local navigation only: "+link.Tag);
+            WorkshopNav.IsChecked=true;await Idle();
+        }
         Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&ConnectPanel.IsExpanded&&connectWindow==null&&!connectOpening,"sidebar devices opens an idle configuration only");
         ConnectPanel.IsExpanded=false;Click(AuroraLink);await Idle();Test(AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"sidebar Aurora opens availability with no transfer");
         Click(WorkflowLink);await Idle();Test(ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&!workflowExecuting,"sidebar automation opens editor without invoking a recipe");

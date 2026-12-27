@@ -231,7 +231,11 @@ public partial class MainWindow
 
     private void RoundTile(object sender, SizeChangedEventArgs e)
     {
-        if (sender is Grid image) image.Clip = new RectangleGeometry(new Rect(e.NewSize), 7, 7);
+        if (sender is FrameworkElement image)
+        {
+            var radius=image is Border b ? b.CornerRadius.TopLeft : 7;
+            image.Clip = new RectangleGeometry(new Rect(e.NewSize),radius,radius);
+        }
     }
 
     private void ShowStillReview(object sender, RoutedEventArgs e)

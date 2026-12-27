@@ -47,8 +47,6 @@ public partial class MainWindow
     private readonly TextBlock socketsReport = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button monitorButton = new() { Content = "Начать мониторинг", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
     private readonly TextBlock monitorReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Выбери адаптер. Монитор читает счётчики без передачи пакетов." };
-    private readonly Canvas trafficChart = new() { Height = 112, MinWidth = 100, ClipToBounds = true, Margin = new(0,6,0,6),
-        ToolTip = "Последние 30 интервалов. Сплошная линия: приём. Пунктир: передача. Шкала общая для обеих линий." };
     private readonly Button bitsButton=new(){Content="Проверить фоновые загрузки BITS",HorizontalAlignment=HorizontalAlignment.Left, Margin=new(0,8,0,4)};
     private readonly TextBlock bitsReport=new(){TextWrapping=TextWrapping.Wrap,Text="Только свои задания службы Windows. Адреса и имена файлов не собираются."};
     private CancellationTokenSource? bitsRead;
@@ -56,18 +54,17 @@ public partial class MainWindow
     private bool monitorHasMeasuredInterval;
     private void DrawTraffic(System.Collections.Generic.IReadOnlyList<NetworkMonitorHistory.Point> points)
     {
-        trafficChart.Children.Clear();
-        if (points.Count < 2 || trafficChart.ActualWidth <= 0) return;
-        var peak = Math.Max(.001, points.Max(p => Math.Max(p.RxMbps, p.TxMbps)));
-        foreach (bool rx in new[]{true,false})
-        {
-            var line=new System.Windows.Shapes.Polyline { StrokeThickness=2, IsHitTestVisible=false };
-            line.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, rx ? "Accent" : "Muted");
-            if (!rx) line.StrokeDashArray = new System.Windows.Media.DoubleCollection { 2, 2 };
-            for(int i=0; i<points.Count; i++)
-                line.Points.Add(new Point(2 + (trafficChart.ActualWidth-4)*i/(points.Count-1),
-                    (trafficChart.Height-2) - (trafficChart.Height-4)*(rx?points[i].RxMbps:points[i].TxMbps)/peak));
-            trafficChart.Children.Add(line);
+        NetworkRxCurve.Points.Clear();NetworkTxCurve.Points.Clear();
+        var last=points.Count>0?points[points.Count-1]:null;
+        NetworkRxReadout.Text=last==null?TranslateStudio("Нет измерения"):$"{last.RxMbps:F2} "+TranslateStudio("Мбит/с");
+        NetworkTxReadout.Text=last==null?TranslateStudio("Нет измерения"):$"{last.TxMbps:F2} "+TranslateStudio("Мбит/с");
+        if(points.Count<2)return;
+        // Two separate graphs share the same scale; gaps are removed by NetworkMonitorHistory.
+        double peak=Math.Max(.001,points.Max(p=>Math.Max(p.RxMbps,p.TxMbps)));
+        for(int i=0;i<points.Count;i++){
+            double x=2+276d*i/(points.Count-1);
+            NetworkRxCurve.Points.Add(new Point(x,54-52*points[i].RxMbps/peak));
+            NetworkTxCurve.Points.Add(new Point(x,54-52*points[i].TxMbps/peak));
         }
     }
 
@@ -86,7 +83,6 @@ public partial class MainWindow
             networkAdapter.DropDownOpened += (_, _) => ReadNetworkAdapters();
             panel.Children.Add(networkAdapter);
             panel.Children.Add(monitorButton);
-            panel.Children.Add(trafficChart);
             panel.Children.Add(monitorReport);
             monitorButton.Click += MonitorClick;
             networkAdapter.SelectionChanged += (_, _) => { monitoring?.Cancel(); UpdateNetworkControls(); };
@@ -134,7 +130,7 @@ public partial class MainWindow
         readTcpHistory.Content = tcpHistoryRunning ? "Отменить запись TCP" : "Записать историю TCP";
         if (!allow)
         {
-            ++networkViewEpoch;monitoring?.Cancel(); bitsRead?.Cancel(); tcpRead?.Cancel();
+            ++networkViewEpoch;DrawTraffic([]);monitoring?.Cancel(); bitsRead?.Cancel(); tcpRead?.Cancel();
             tcpTrafficReport.Text = "";
             tcpHistoryReport.Text = "";
         }
@@ -206,11 +202,11 @@ public partial class MainWindow
                 }
             }
             monitorHasMeasuredInterval = false;
-            trafficChart.Children.Clear();
+            DrawTraffic([]);
             monitorReport.Text = "Подписка завершилась: новых замеров нет.";
         }
         catch (OperationCanceledException) when (session.IsCancellationRequested)
-        { trafficChart.Children.Clear(); monitorReport.Text = "Мониторинг остановлен. Новых измерений нет."; }
+        { DrawTraffic([]); monitorReport.Text = "Мониторинг остановлен. Новых измерений нет."; }
         finally { monitoring = null; UpdateNetworkControls(); }
     }
 

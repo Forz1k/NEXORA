@@ -331,6 +331,7 @@ public partial class MainWindow
         }
         finally { gameControlsSyncing = false; }
 
+        RenderGameCards();
         bool hasArmed=ArmedGames.Length>0;
         RefreshProfileRestrictions(syncConsumers:hasArmed || !gameBoost.OwnsSession || !gaming);
         if (hasArmed)

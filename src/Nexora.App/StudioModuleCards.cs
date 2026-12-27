@@ -24,6 +24,9 @@ public partial class MainWindow
         }
         Pair(CareVolumeCard,CareShortcuts,CareSideColumn,2);
         Pair(GamingHeroCard,GameLibraryCard,GameLibraryColumn,5);
+        GameCardList.Tag=StudioClientWidth>=1190?3:StudioClientWidth>=850?2:1;
+        WorkshopShortcuts.Columns=StudioClientWidth>=900?4:2;
+        NetworkReferenceCharts.Columns=StudioClientWidth>=850?2:1;
         MonitoringCards.Columns=StudioClientWidth>=850 ? 2 : 1;
         MonitorTopTiles.Columns=StudioClientWidth>=1000?4:2;
         ReferenceDockCanvas.Height=Math.Clamp((StudioClientWidth-Sidebar.Width-100)*.36,180,520);
@@ -36,23 +39,6 @@ public partial class MainWindow
         if (!SystemCarePage.IsVisible || careOptions.Children.Count==0) return;
         careOptions.BringIntoView();
         if (careOptions.Children[0] is Border {Child: CheckBox option} && option.IsEnabled) option.Focus();
-    }
-
-    private static Geometry? CapacityArc(double? percent)
-    {
-        if(percent is not (>0 and <=100)) return null;
-        const double r=44.5, c=53;
-        if(percent==100) return new EllipseGeometry(new Point(c,c),r,r);
-        double angle=percent.Value*Math.PI/50;
-        var path=new StreamGeometry();
-        using(var dc=path.Open())
-        {
-            dc.BeginFigure(new Point(c,c-r),false,false);
-            dc.ArcTo(new Point(c+r*Math.Sin(angle),c-r*Math.Cos(angle)),new Size(r,r),0,
-                percent>50,SweepDirection.Clockwise,true,false);
-        }
-        path.Freeze();
-        return path;
     }
 
     // Existing visible-only performance timer drives these charts; retain only fresh, valid observations.

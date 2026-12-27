@@ -1383,3 +1383,55 @@ Island · управление в трее	Island · tray controls
 Диагностика задержки · ICMP	Latency diagnostics · ICMP
 Дополнительные локальные показатели	Additional local metrics
 Интерфейс	Interface
+Ёмкость тома профиля. Это не прогноз очистки.	Capacity of the profile volume, not a cleanup estimate.
+Диагностика без удаления	Read-only diagnostics
+Диски	Volumes
+Добавить игру	Add game
+Игровая библиотека	Game library
+История	History
+Карточки сохранённых игр	Saved game cards
+Каталог сообщества	Community catalog
+Локальная библиотека	Local library
+Мои профили	My profiles
+Поиск по названию игры	Search by game title
+Последняя очистка	Last cleanup
+Сетевой каталог не подключён. Ниже только встроенные примеры NEXORA.	The online catalog is not connected. Only built-in NEXORA examples are shown below.
+Том профиля	Profile volume
+Автоматически	Automatic
+Вручную	Manual
+Список недоступен. Исходные профили не изменены.	List unavailable. Original profiles were not changed.
+Пока нет сохранённых игр. Добавь игру для настройки профиля.	No saved games yet. Add one to configure its profile.
+Нет игр по этому запросу.	No games match this search.
+Нет сохранённых итогов очистки.	No saved cleanup results.
+Звуки	Sounds
+Оформление Windows	Windows appearance
+Звуки интерфейса	Interface sounds
+Поддерживаемые страницы настроек Windows.	Supported Windows Settings pages.
+Предпрослушивание отдельных сигналов.	Preview individual sounds.
+Скрыть ярлыки	Hide shortcuts
+Не поддерживается	Not supported
+Цвета Windows	Windows colors
+Открыть в Windows	Open in Windows
+Studio только открывает выбранную страницу «Параметров». Значения Windows и файлы рабочего стола не изменяются.	Studio only opens the selected Settings page. Windows preferences and desktop files remain unchanged.
+Запрос открытия передан Windows.	Windows received the open request.
+Не удалось открыть «Параметры».	Could not open Settings.
+Звуковой профиль	Sound profile
+Звук интерфейса	Interface sounds
+Только по запросу	Only on request
+Громкость	Volume
+Из звуковой схемы Windows	Windows sound scheme
+Раскрытие Island	Expand Island
+Подтверждение	Confirmation
+Ошибка	Error
+▷  Прослушать	▷  Listen
+Это только образцы системных сигналов. Они не назначаются событиям Island или Studio. Общая громкость Windows не меняется.	These are system sound samples, not assigned to Island or Studio events. Windows volume does not change.
+Сигнал запрошен. Звук зависит от выбранной схемы Windows.	Sound requested. Audibility depends on the Windows sound scheme.
+Не удалось запросить звуковой сигнал.	Could not request the sound.
+Компонент	Component
+Рабочий набор	Working set
+Процессы NEXORA	NEXORA processes
+Отдельные показатели Runtime и Island в этой таблице недоступны.	Separate Runtime and Island resource readings are not available in this table.
+Скорость получения	Receive rate
+Скорость отправки	Send rate
+Нет измерения	Not measured
+Мбит/с	Mbps

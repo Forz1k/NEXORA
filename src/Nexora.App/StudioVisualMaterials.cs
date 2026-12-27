@@ -15,6 +15,8 @@ public partial class MainWindow
     {
         bool hc=SystemParameters.HighContrast;
         var r=StudioThemeResources;
+        r["ReferenceArtVisibility"]=hc?Visibility.Collapsed:Visibility.Visible;
+        if(ready)RenderGameCards();
         Color Tone(string key)=>((SolidColorBrush)ResourceBrush(key)).Color;
         var bg=Tone("Ground"); var panel=Tone("Panel"); var upper=Tone("Elevated"); var accent=Tone("Accent");
         bool light=bg.R>145;
