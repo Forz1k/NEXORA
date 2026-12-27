@@ -12,6 +12,17 @@ namespace Nexora.Connect;
 internal sealed class OwnedPublication
 {
     internal enum Result { Denied, Published, Failed, CleanupUnconfirmed, PublicationUnconfirmed }
+    internal enum Phase { NotReached, Authorization, Pin, Empty, Create, InitialIdentity, Write,
+        StageVerify, PinRecheck, Namespace, FinalAuthorization, Rename, PostRename, Complete }
+    internal readonly record struct Diagnostic(Phase Phase, int? NtStatus, int? IoStatus,
+        uint? Win32Code, int? CleanupWin32Code)
+    {
+        internal string Line => $"TRANSFER_PUBLICATION_DIAGNOSTIC phase={Phase} ntstatus={NtStatus?.ToString("X8")??"-"} " +
+            $"iostatus={IoStatus?.ToString("X8")??"-"} win32={Win32Code?.ToString()??"-"} cleanup={CleanupWin32Code?.ToString()??"-"}";
+    }
+    internal Diagnostic LastDiagnostic {get;private set;}
+    internal void ResetDiagnostic()=>LastDiagnostic=default;
+    private void At(Phase phase)=>LastDiagnostic=LastDiagnostic with {Phase=phase};
     private readonly string path;
     private readonly Identity approved;
     private readonly TimeProvider clock;
@@ -48,6 +59,7 @@ internal sealed class OwnedPublication
 
     internal Result Publish(ReadOnlySpan<byte> exact,Func<bool> valid)
     {
+        ResetDiagnostic();At(Phase.Authorization);
         if(!Available||!valid()||!SyntheticTransferLab.IsExactFixture(exact))return Result.Denied;
         used=true; // one authorized attempt; neither failed nor lost receipt can retry
         SafeFileHandle? staged=null;
@@ -55,32 +67,47 @@ internal sealed class OwnedPublication
         Result result=Result.Failed;
         try
         {
+            At(Phase.Pin);
             using var pins=Pins.Open(path);
             if(pins.Identity!=approved)return Result.Denied;
-            RequireEmpty(path);
+            At(Phase.Empty);RequireEmpty(path);
             if(!valid())return Result.Denied;
             string leaf=".nexora-stage-"+Convert.ToHexString(RandomNumberGenerator.GetBytes(16))+".tmp";
             string stagingPath=Path.Combine(path,leaf);
-            staged=CreateRelative(pins.Root,leaf);
+            At(Phase.Create);staged=CreateRelative(pins.Root,leaf);
             // FILE_CREATE cannot open or overwrite a preexisting object. Check
             // identity, volume, type, link count, path and empty unnamed stream
             // using the very same exclusive handle before any data is written.
+            At(Phase.InitialIdentity);
             Identity stage=Inspect(staged,stagingPath,approved.Volume,0);
-            RandomAccess.Write(staged,exact,0);
+            At(Phase.Write);RandomAccess.Write(staged,exact,0);
             RandomAccess.FlushToDisk(staged);
+            At(Phase.StageVerify);
             if(Inspect(staged,stagingPath,approved.Volume,exact.Length)!=stage||!ReadExact(staged,exact))
                 throw new IOException("Staged data not verified.");
-            pins.Recheck();
+            At(Phase.PinRecheck);pins.Recheck();
             // The initially empty selected directory must still contain only
             // this stage. Final rename itself atomically refuses a collision.
+            At(Phase.Namespace);
             if(!Directory.EnumerateFileSystemEntries(path).SequenceEqual([stagingPath],StringComparer.OrdinalIgnoreCase))
                 throw new IOException("Publication fixture changed.");
+            At(Phase.FinalAuthorization);
             if(!valid()||!pins.StillExact())throw new IOException("Publication authorization changed.");
-            RenameRelative(staged,pins.Root,SyntheticTransferLab.Name);
-            renamed=true; // never delete a published file or use path deletion as fallback
+            At(Phase.Rename);
+            var (status,ioStatus)=RenameSameDirectory(staged);
+            // The stage handle is synchronous. Any unusual nonnegative
+            // status is uncertain, not a license to retry or delete a
+            // potentially renamed file. Never delete after success.
+            renamed=status>=0;
+            LastDiagnostic=LastDiagnostic with {NtStatus=status,IoStatus=ioStatus,
+                Win32Code=RtlNtStatusToDosError(status!=0?status:ioStatus)};
+            if(status<0)throw new IOException("Atomic create-new publication refused.");
+            if(status!=0||ioStatus!=0)return Result.PublicationUnconfirmed;
+            At(Phase.PostRename);pins.Recheck();
             if(Inspect(staged,Path.Combine(path,SyntheticTransferLab.Name),approved.Volume,exact.Length)!=stage||
                 !ReadExact(staged,exact))
                 return Result.PublicationUnconfirmed;
+            At(Phase.Complete);
             return Result.Published;
         }
         catch(Exception ex) when(IsExpectedBoundaryFailure(ex))
@@ -96,7 +123,10 @@ internal sealed class OwnedPublication
                     // existing-object cleanup, or later opportunistic sweep.
                     int mark=1;
                     if(!SetDisposition(staged,4,ref mark,4))
+                    {
+                        LastDiagnostic=LastDiagnostic with {CleanupWin32Code=Marshal.GetLastPInvokeError()};
                         result=Result.CleanupUnconfirmed;
+                    }
                 }
                 staged.Dispose();
             }
@@ -251,24 +281,27 @@ internal sealed class OwnedPublication
         }
         finally{if(name!=IntPtr.Zero)Marshal.FreeHGlobal(name);Marshal.FreeHGlobal(characters);GC.KeepAlive(directory);}
     }
-    private static void RenameRelative(SafeFileHandle file,SafeFileHandle directory,string leaf)
+    private static (int Status,int IoStatus) RenameSameDirectory(SafeFileHandle file)
     {
-        // FILE_RENAME_INFO on Windows x64: BOOLEAN/flags at 0, root handle
-        // at 8, filename byte length at 16, UTF-16 filename at 20.
-        byte[] bytes=Encoding.Unicode.GetBytes(leaf);
+        // Native FILE_RENAME_INFORMATION on Windows x64, FileRenameInformation
+        // class 10. Microsoft documents a bare filename with RootDirectory=NULL
+        // as a rename in the source HANDLE's existing parent (not process CWD).
+        // Both that parent and its ancestors are still pinned by Publish.
+        // Using a target directory handle there would cause a second target
+        // open with write access, conflicting with our read-sharing-only pin.
+        byte[] bytes=Encoding.Unicode.GetBytes(SyntheticTransferLab.Name);
         IntPtr data=Marshal.AllocHGlobal(24+bytes.Length);
         try
         {
             Marshal.Copy(new byte[24+bytes.Length],0,data,24+bytes.Length);
-            Marshal.WriteIntPtr(data,8,directory.DangerousGetHandle());
+            // ReplaceIfExists=FALSE and RootDirectory=NULL remain zero.
+            // Fixed single basename only; no absolute or relative path fallback.
             Marshal.WriteInt32(data,16,bytes.Length);
             Marshal.Copy(bytes,0,data+20,bytes.Length);
-            // ReplaceIfExists remains FALSE. Source and target directory
-            // are referenced by held handles; no pathname rename fallback.
-            if(!SetFileInformationByHandle(file,3,data,(uint)(24+bytes.Length)))
-                throw new IOException("Atomic create-new publication refused.");
+            int status=NtSetInformationFile(file,out var io,data,(uint)(24+bytes.Length),10);
+            return (status,unchecked((int)io.Status.ToInt64()));
         }
-        finally{Marshal.FreeHGlobal(data);GC.KeepAlive(directory);}
+        finally{Marshal.FreeHGlobal(data);}
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct UnicodeString{internal ushort Length,MaximumLength;internal IntPtr Buffer;}
@@ -277,6 +310,8 @@ internal sealed class OwnedPublication
     [StructLayout(LayoutKind.Sequential)] private struct IoStatusBlock{internal IntPtr Status;internal nuint Information;}
     [StructLayout(LayoutKind.Sequential)] private struct Info
     {internal uint Attributes,CreationLow,CreationHigh,AccessLow,AccessHigh,WriteLow,WriteHigh,Volume,SizeHigh,SizeLow,Links,IdHigh,IdLow;}
+    [DllImport("ntdll.dll")] private static extern int NtSetInformationFile(SafeFileHandle file,out IoStatusBlock status,IntPtr data,uint size,int informationClass);
+    [DllImport("ntdll.dll")] private static extern uint RtlNtStatusToDosError(int status);
     [DllImport("ntdll.dll")] private static extern int NtCreateFile(out IntPtr handle,uint access,ref ObjectAttributes attributes,out IoStatusBlock status,IntPtr allocation,uint fileAttributes,uint share,uint disposition,uint options,IntPtr ea,uint eaLength);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
     private static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,uint disposition,uint flags,IntPtr template);
@@ -288,8 +323,6 @@ internal sealed class OwnedPublication
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle h,StringBuilder path,uint size,uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)] [return:MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetVolumeInformationByHandleW(SafeFileHandle h,StringBuilder? name,uint nameSize,out uint serial,out uint max,out uint flags,StringBuilder filesystem,uint filesystemSize);
-    [DllImport("kernel32.dll",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetFileInformationByHandle(SafeFileHandle h,int cls,IntPtr data,uint size);
     [DllImport("kernel32.dll",EntryPoint="SetFileInformationByHandle",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetDisposition(SafeFileHandle h,int cls,ref int data,uint size);
 }

@@ -316,7 +316,9 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
     else if(transferLab && line.StartsWith("transfer-approve ",StringComparison.Ordinal)){Console.WriteLine(state.ApproveTransfer(line[17..])?"TRANSFER_APPROVED":"TRANSFER_DENIED");}
     else if(publishLab && line.StartsWith("transfer-publish ",StringComparison.Ordinal))
     {
+        publication!.ResetDiagnostic();
         var result=state.PublishTransfer(line[17..],()=>identity.IsCurrent()&&!app.Lifetime.ApplicationStopping.IsCancellationRequested);
+        Console.WriteLine(publication.LastDiagnostic.Line); // exact hosted lab, enum/status codes only
         Console.WriteLine("TRANSFER_PUBLICATION "+result.ToString().ToUpperInvariant());
     }
     else if(transferLab && line.StartsWith("transfer-reject ",StringComparison.Ordinal)){Console.WriteLine(state.RejectTransfer(line[16..])?"TRANSFER_REJECTED":"TRANSFER_NOT_FOUND");}

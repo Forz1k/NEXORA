@@ -27,6 +27,7 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Owned NTFS handle fixture failed'}
           $log=Get-Content -Raw "$out/handle-fixture.log"
           if(!$log.Contains('NEXORA_PUBLICATION_HANDLE_FIXTURE=PASS;cancel_after_real_stage=true;physical=NOT_RUN')){throw 'Stage cleanup evidence missing'}
+          if(!$log.Contains('NEXORA_PUBLICATION_POSITIVE=PASS')){throw 'Actual positive handle rename evidence missing'}
           if(!$log.Contains('NEXORA_PUBLICATION_COLLISION=PASS') -and !$log.Contains('NEXORA_PUBLICATION_COLLISION_NOT_RUN=')){throw 'Missing exact collision result'}
       - name: Actual synthetic TLS through the dedicated NTFS receipt
         shell: pwsh

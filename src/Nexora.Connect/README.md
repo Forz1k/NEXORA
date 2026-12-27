@@ -246,8 +246,11 @@ temporary fixed-size verified stage is created with `NtCreateFile`
 Validate its identity/type/volume/one link/unnamed stream before writing;
 flush and verify the complete length and actual readback on the same
 source handle. Publish to the fixed `nexora-connect-fixture.txt` basename
-using handle-relative `SetFileInformationByHandle(FileRenameInfo)`,
-ReplaceIfExists FALSE. No path-based rename, overwrite, file reopen, or
+using native `NtSetInformationFile(FileRenameInformation)` on the exact
+source handle, with a bare fixed basename and NULL RootDirectory: the
+documented same-parent rename (not process CWD). ReplaceIfExists FALSE.
+The parent/ancestor pins remain held; they are not relaxed to permit a
+second target-directory open. No path-based rename, overwrite, file reopen, or
 fallback deletion. Existing target names including links collide and
 cannot be replaced. On pre-rename error, cancellation or collision the
 only deletion request is for the exact newly created staging handle.
@@ -266,10 +269,16 @@ transfers, and physical Windows acceptance remain separate gates.
 
 Official Windows APIs:
 [NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile),
-[FILE_RENAME_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info),
-[SetFileInformationByHandle](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle).
+[FILE_RENAME_INFORMATION](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information),
+[NtSetInformationFile](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntsetinformationfile),
+[RtlNtStatusToDosError](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-rtlntstatustodoserror).
+The explicit hosted owner console reports only bounded phase, NTSTATUS,
+I/O status and mapped Win32 codes for publication attempts (no paths,
+tokens, keys, or exception messages).
 Hosted workflow `ecosystem-connect-publication-lab.yml` verifies actual
-stage cancel and injected final collision in a dedicated temp dir, actual
+stage cancel, positive same-directory handle rename and injected final
+collision (exact collision status, not merely arbitrary failure) in a
+dedicated temp dir, actual
 HTTPS loopback transfer/publish/receipt, cancellation/revoke, replaced
 directory identity, reparse and hardlink sentinels, cleanup and baseline
 memory-only tests. A blocked collision injection is explicitly NOT_RUN;

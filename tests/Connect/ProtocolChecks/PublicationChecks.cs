@@ -53,6 +53,20 @@ internal static class PublicationChecks
             "validation exception after real stage produces failed result with exact cleanup");
         Directory.Delete(dir);Directory.Delete(parent);
 
+        // Prove the positive operation on the exact native API before testing
+        // collisions: exclusive owner stage, same-handle rename, readback and
+        // one final entry. This would fail if rename always returned an error.
+        dir=New(out parent);target=OwnedPublication.Enroll(dir,runner,TimeProvider.System);
+        string positiveFinal=Path.Combine(dir,SyntheticTransferLab.Name);
+        var published=target.Publish(fixture,()=>true);
+        Console.WriteLine(target.LastDiagnostic.Line);
+        Check(published==OwnedPublication.Result.Published&&
+            target.LastDiagnostic is {Phase:OwnedPublication.Phase.Complete,NtStatus:0,IoStatus:0,Win32Code:0}&&
+            Directory.EnumerateFileSystemEntries(dir).SequenceEqual([positiveFinal],StringComparer.OrdinalIgnoreCase)&&
+            File.ReadAllBytes(positiveFinal).SequenceEqual(fixture),"actual positive same-directory source-handle rename and exact readback");
+        Console.WriteLine("NEXORA_PUBLICATION_POSITIVE=PASS");
+        File.Delete(positiveFinal);Directory.Delete(dir);Directory.Delete(parent);
+
         // Inject a preexisting final basename *after* initial emptiness checks
         // and after the complete stage has been verified, before handle rename.
         dir=New(out parent);target=OwnedPublication.Enroll(dir,runner,TimeProvider.System);
@@ -68,11 +82,16 @@ internal static class PublicationChecks
             }
             return true;
         });
+        Console.WriteLine(target.LastDiagnostic.Line);
         Check(calls==3&&collision==OwnedPublication.Result.Failed,"publication denied at final commit");
         if(inserted)
         {
-            Check(File.ReadAllBytes(final).SequenceEqual(sentinel)&&Directory.EnumerateFileSystemEntries(dir).SequenceEqual([final],StringComparer.OrdinalIgnoreCase),
-                "actual atomic target collision refused; unrelated sentinel untouched and stage removed");
+            // Reject false PASS when the operation fails for an unrelated
+            // reason (sharing/access/invalid parameter/etc.). This is the
+            // documented STATUS_OBJECT_NAME_COLLISION, not any refusal.
+            Check(target.LastDiagnostic is {Phase:OwnedPublication.Phase.Rename,NtStatus:unchecked((int)0xC0000035),CleanupWin32Code:null}&&
+                File.ReadAllBytes(final).SequenceEqual(sentinel)&&Directory.EnumerateFileSystemEntries(dir).SequenceEqual([final],StringComparer.OrdinalIgnoreCase),
+                "actual atomic target collision refused with STATUS_OBJECT_NAME_COLLISION; unrelated sentinel untouched and stage removed");
             File.Delete(final); // exact test-owned sentinel only
             Console.WriteLine("NEXORA_PUBLICATION_COLLISION=PASS");
         }

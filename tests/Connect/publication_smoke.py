@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import subprocess
 import tempfile
 import threading
@@ -109,7 +110,13 @@ def main():
                 self.command("transfer-approve "+id);self.read("TRANSFER_APPROVED")
             def publish(self,id):
                 self.command("transfer-publish "+id)
-                return self.read("TRANSFER_PUBLICATION ").split()[-1]
+                diagnostic=self.read("TRANSFER_PUBLICATION_DIAGNOSTIC ")
+                # Print only a fixed enum and bounded native numeric codes.
+                assert re.fullmatch(r"TRANSFER_PUBLICATION_DIAGNOSTIC phase=(?:NotReached|Authorization|Pin|Empty|Create|InitialIdentity|Write|StageVerify|PinRecheck|Namespace|FinalAuthorization|Rename|PostRename|Complete) ntstatus=(?:-|[0-9A-F]{8}) iostatus=(?:-|[0-9A-F]{8}) win32=(?:-|[0-9]{1,10}) cleanup=(?:-|[0-9]{1,10})",diagnostic)
+                result=self.read("TRANSFER_PUBLICATION ").split()[-1]
+                assert result in {"DENIED","PUBLISHED","FAILED","CLEANUPUNCONFIRMED","PUBLICATIONUNCONFIRMED"}
+                print(diagnostic+" result="+result,flush=True)
+                return result
             def verified(self,session):
                 rc,x=self.request(session);assert rc==200;id=x["id"];self.permit(id)
                 for off in range(0,len(DATA),512):
