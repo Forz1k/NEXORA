@@ -199,18 +199,31 @@ function RequireChecks($r,[string[]]$required,[int]$minimum){
  if(@($r.checks).Count -lt $minimum){throw 'Insufficient owned Studio checks.'}
  foreach($check in $required){if($r.checks -cnotcontains $check){throw "Missing owned Studio check: $check"}}
 }
-function SaveEvidence([string]$dir,[string]$name,[string[]]$files){
+function SaveEvidence([string]$dir,[string]$name,[string[]]$files,[Collections.IDictionary]$playlistRgb=$null){
  $out=Join-Path $evidence $name
  if(Test-Path -LiteralPath $out){throw 'Fresh fixture evidence required.'}
  [void](New-Item -ItemType Directory -Path $out)
  foreach($file in $files){
   if($file -cnotmatch '^[a-z0-9][a-z0-9-]*\.(json|png)$'){throw 'Unapproved evidence file.'}
   $path=Join-Path $dir $file;RequireFile $path
-  if($file.EndsWith('.png')){
+  $playlistFrame=$name -ceq 'playlist' -and $file -cin @('playlist-first.png','playlist-video.png','playlist-last.png')
+  if($file.EndsWith('.png') -and !$playlistFrame){
+   # Preserve the existing UI screenshot minimum/signature requirement.
    $bytes=[IO.File]::ReadAllBytes($path)
    if($bytes.Length -lt 1000 -or [BitConverter]::ToString($bytes,0,8) -cne '89-50-4E-47-0D-0A-1A-0A'){throw 'Missing actual PNG receipt.'}
   }
+  $digest=Get-NexoraQaSha256 $path
   Copy-Item -LiteralPath $path -Destination $out
+  $copied=Join-Path $out $file
+  if((Get-NexoraQaSha256 $copied) -cne $digest -or (Get-NexoraQaSha256 $path) -cne $digest){throw 'Owned evidence copy changed.'}
+  if($playlistFrame){
+   if($null -eq $playlistRgb -or $playlistRgb.Count -ne 3 -or !$playlistRgb.Contains($file)){throw 'Missing exact playlist render receipt.'}
+   $verified=& python -B (Join-Path $PSScriptRoot 'verify_integrated_playlist_png.py') $copied ([int]$playlistRgb[$file]).ToString([Globalization.CultureInfo]::InvariantCulture)
+   if($LASTEXITCODE -ne 0 -or $verified -cnotmatch ('^NEXORA_INTEGRATED_PLAYLIST_PNG='+[regex]::Escape($file)+';[1-9][0-9]{0,5};192x144;'+([int]$playlistRgb[$file]).ToString('X6')+'$')){
+    throw 'Exact owned playlist PNG decode or receipt mismatch.'
+   }
+   Write-Host $verified
+  }
   Get-FileHash -LiteralPath $path -Algorithm SHA256|Out-Host
  }
 }
@@ -260,7 +273,8 @@ try{
   $colors+=$color
  }
  if(@($colors|Sort-Object -Unique).Count -ne 3){throw 'Three actual distinct owned frames required.'}
- SaveEvidence $dir 'playlist' @('playlist-worker-result.json','playlist-first.png','playlist-video.png','playlist-last.png')
+ $playlistRgb=[ordered]@{'playlist-first.png'=$colors[0];'playlist-video.png'=$colors[1];'playlist-last.png'=$colors[2]}
+ SaveEvidence $dir 'playlist' @('playlist-worker-result.json','playlist-first.png','playlist-video.png','playlist-last.png') $playlistRgb
  $studio.Add([ordered]@{name='playlist';process=$p;checks=$r.checkedScenarios;opens=$r.opens;retired=$r.retired;renderedRgb=$colors})
 }finally{CleanProfile $dir}
 $dir=Join-Path $temp ('NEXORA-local-workflow-'+[Guid]::NewGuid().ToString('N'))

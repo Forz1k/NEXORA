@@ -33,6 +33,9 @@ jobs:
           $exitTest=& ./setup/Test-NexoraIntegratedProcessExit.ps1
           if($exitTest -cne 'NEXORA_INTEGRATED_EXIT_TEST=12/12;exact_signaled_generation;no_process_started'){throw 'Exact retired process tests failed.'}
           Write-Host $exitTest
+          $pngTest=& python -B ./setup/verify_integrated_playlist_png.py --self-test
+          if($LASTEXITCODE -ne 0 -or $pngTest -cne 'NEXORA_INTEGRATED_PLAYLIST_PNG_TEST=9/9;fixed_geometry_and_exact_rgb;synthetic_only'){throw 'Fixed owned playlist PNG verifier tests failed.'}
+          Write-Host $pngTest
       # Do not rebuild the framework-dependent Studio or rerun Foundation
       # here. The exact branch has separate full/source and focused CI lanes.
       # This job's goal is one coherent normal protected app-local payload.
