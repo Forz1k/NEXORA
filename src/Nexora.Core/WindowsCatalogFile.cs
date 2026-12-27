@@ -40,6 +40,49 @@ internal static class WindowsCatalogFile
             throw new IOException("Catalog artifact deletion was not confirmed.");
     }
 
+    // Used only by the fixed local note snapshot writer. Keep the newly created
+    // source (and DELETE access) on the same handle until publication or cleanup.
+    internal static FileStream CreateOwnedStage(string path)
+    {
+        var handle = CreateFileW(@"\\?\" + path, 0xC0010000u, 1, IntPtr.Zero, 1, 0x00200000, IntPtr.Zero);
+        if (handle.IsInvalid) { handle.Dispose(); throw new IOException("Profile stage could not be created."); }
+        try { return new FileStream(handle, FileAccess.ReadWrite); }
+        catch
+        {
+            byte delete=1;
+            _=SetFileInformationByHandle(handle,4,ref delete,sizeof(byte));
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    internal static (int Status,int IoStatus) RenameNoteStage(FileStream stream, string fixedName, bool replace)
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
+            !string.Equals(fixedName, DesktopNoteStore.FileName, StringComparison.Ordinal))
+            throw new InvalidDataException("Unsupported note stage target.");
+        // FILE_RENAME_INFORMATION (x64), RootDirectory=NULL, one fixed bare
+        // basename in the exact source handle's existing parent. No path fallback.
+        byte[] name = System.Text.Encoding.Unicode.GetBytes(fixedName);
+        IntPtr data = Marshal.AllocHGlobal(24 + name.Length);
+        try
+        {
+            Marshal.Copy(new byte[24 + name.Length], 0, data, 24 + name.Length);
+            Marshal.WriteByte(data, replace ? (byte)1 : (byte)0);
+            Marshal.WriteInt32(data, 16, name.Length);
+            Marshal.Copy(name, 0, data + 20, name.Length);
+            int status = NtSetInformationFile(stream.SafeFileHandle, out var io, data, (uint)(24 + name.Length), 10);
+            return (status, unchecked((int)io.Status.ToInt64()));
+        }
+        finally { Marshal.FreeHGlobal(data); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoStatusBlock { internal IntPtr Status; internal nuint Information; }
+    [DllImport("ntdll.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int NtSetInformationFile(SafeFileHandle file, out IoStatusBlock io, IntPtr data, uint size, int kind);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct FileInfoNative
     {

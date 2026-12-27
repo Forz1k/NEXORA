@@ -74,7 +74,7 @@ public partial class MainWindow
 
     private void CloneDesktopWidget(object sender, RoutedEventArgs e)
     {
-        if (mapSync || WidgetMapTarget.SelectedItem is not MapRow row ||
+        if (mapSync || WidgetMapTarget.SelectedItem is not MapRow row || row.Kind == "note" ||
             row.Monitor.SelectedItem is not string display ||
             mapRows.Count(r => r.Enabled.IsChecked == true) >= DesktopWidgetLayout.MaxCards ||
             mapRows.Count(r => r.Slot != 0) >= DesktopWidgetLayout.MaxCards - 1) return;

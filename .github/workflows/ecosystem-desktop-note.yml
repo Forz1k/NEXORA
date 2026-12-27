@@ -1,0 +1,90 @@
+name: Ecosystem local desktop note
+on:
+  push:
+    branches: [integration/intelligent-desktop-v50, feature/nexora-desktop-note]
+    paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'tests/Nexora.Foundation.Tests/**', '.github/workflows/ecosystem-desktop-note.yml']
+permissions:
+  contents: read
+jobs:
+  desktop-note:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Windows Foundation (actual NTFS positive, replacement, collision, hardlink, reparse when supported)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          dotnet run --project tests/Nexora.Foundation.Tests -c Release 2>&1 | Tee-Object evidence/foundation.log
+          if($LASTEXITCODE -ne 0){throw 'Foundation failed'}
+          if(!(Select-String -Quiet -LiteralPath evidence/foundation.log -Pattern '^NEXORA_NOTE_NATIVE_IDENTITY=actual_windows_collision_and_hardlink$')){throw 'Missing Windows native identity receipt'}
+          if(!(Select-String -Quiet -LiteralPath evidence/foundation.log -Pattern '^NEXORA_NOTE_STAGE_CLEANUP=actual_windows_locked_destination$')){throw 'Missing Windows owned stage cleanup receipt'}
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Actual owned Studio and note child lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-note-widget-'+[Guid]::NewGuid().ToString('N'))
+          function RequirePlainAncestors([string]$path){
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Redirected or missing fixture ancestor'}
+            }
+          }
+          function RequireNoNexoraProcess {
+            if (@(Get-Process -Name Nexora,nexora-host -ErrorAction SilentlyContinue).Count){throw 'Unexpected NEXORA process in disposable fixture'}
+          }
+          RequirePlainAncestors $temp
+          RequireNoNexoraProcess
+          if(Test-Path -LiteralPath $dir){throw 'Fixture already exists'}
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-note-widget-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(!$p.WaitForExit(90000)){throw 'Owned note QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if(Test-Path $log){Get-Content $log | Tee-Object evidence/note.log}
+            if($p.ExitCode -ne 0){Get-Content (Join-Path $dir 'note-widget-error.txt') -ErrorAction SilentlyContinue;throw "Note QA failed: $($p.ExitCode)"}
+            foreach($marker in @('desktop_note_studio_hosted_verified','desktop_note_worker_owned_hosted_verified')) {
+              if(!(Select-String -Quiet -LiteralPath $log -Pattern (' '+$marker+'$'))){throw "Missing $marker"}
+            }
+            foreach($name in @('note-studio-result.json','note-worker-result.json','note-owned-visual.png','studio-note-preview-synthetic.png')) {
+              $file=Join-Path $dir $name
+              if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing synthetic $name"}
+              Copy-Item -LiteralPath $file -Destination evidence
+              if($name.EndsWith('.json')){Get-Content -LiteralPath $file}
+              Get-FileHash -LiteralPath $file -Algorithm SHA256
+            }
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            $proof=[ordered]@{commit=$env:GITHUB_SHA;tree=$tree;appHostSha256=(Get-FileHash $exe).Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;runner=$env:ImageVersion;physical=$false}
+            Write-Output ('DESKTOP_NOTE_PROVENANCE='+($proof|ConvertTo-Json -Compress))
+          } finally {
+            if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned QA process still running'}}
+            $p.Dispose()
+            RequireNoNexoraProcess
+            if(Test-Path -LiteralPath $dir){
+              RequirePlainAncestors $dir
+              $stack=[Collections.Generic.Stack[string]]::new()
+              $stack.Push($dir);$count=0
+              while($stack.Count){
+                foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force){
+                  $count++
+                  if($count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Refuse cleanup of redirected/oversized owned fixture'}
+                  if($item.PSIsContainer){$stack.Push($item.FullName)}
+                }
+              }
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains'}
+            Write-Output 'DESKTOP_NOTE_OWNED_PROCESS_AND_FIXTURE_CLEANUP_VERIFIED'
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: desktop-note-synthetic-evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 1

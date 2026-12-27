@@ -32,7 +32,7 @@ public partial class MainWindow
         if (safeMode || readOnly || !widgetNoteAvailable) return;
         bool hide = !widgetNoteHidden;
         // Never delay obscuring the text while writing a preference. A failed reveal stays hidden.
-        if (hide) ApplyWidgetNotePrivacy(true);
+        if (hide) { RevokeDesktopNoteForPrivacy(); ApplyWidgetNotePrivacy(true); }
         try
         {
             NotePrivacyStore.SaveHidden(hide);
@@ -69,6 +69,7 @@ public partial class MainWindow
         WidgetSave.IsEnabled = !hide && EditLayout.IsEnabled;
         WidgetNoteHidden.Visibility = hide ? Visibility.Visible : Visibility.Collapsed;
         WidgetNotePrivacy.Content = hide ? "Показать текст" : "Скрыть текст";
+        RefreshDesktopNoteProtection();
     }
 
     internal void RunWidgetNotePrivacyQa()

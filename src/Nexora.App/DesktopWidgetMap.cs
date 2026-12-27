@@ -47,7 +47,8 @@ public partial class MainWindow
             new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY),
             new("power",DesktopPowerCheck,DesktopPowerMonitor,DesktopPowerX,DesktopPowerY),
             new("tasks",DesktopTaskProgressCheck,DesktopTaskProgressMonitor,DesktopTaskProgressX,DesktopTaskProgressY),
-            new("photo",DesktopPhotoCheck,DesktopPhotoMonitor,DesktopPhotoX,DesktopPhotoY)
+            new("photo",DesktopPhotoCheck,DesktopPhotoMonitor,DesktopPhotoX,DesktopPhotoY),
+            new("note",DesktopNoteCheck,DesktopNoteMonitor,DesktopNoteX,DesktopNoteY)
         ];
         foreach (var r in mapRows) WatchMapRow(r);
         foreach (var row in mapRows)
@@ -64,6 +65,7 @@ public partial class MainWindow
                 "power"=>"M2 6h18v12H2z M20 10h2v4h-2 M6 12h10",
                 "tasks"=>"M3 5l2 2 4-4 M3 12l2 2 4-4 M12 5h9 M12 12h9 M12 19h9",
                 "photo"=>"M2 4h20v16H2z M5 17l5-6 4 5 3-3 3 4 M17 8h1v1h-1z",
+                "note"=>"M4 3h16v13l-5 5H4z M15 21v-5h5 M7 7h10 M7 11h10",
                 _=>"M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h6 M10 6h8v9"};
             var button=new Button{Content=row,Tag=Geometry.Parse(glyph),ContentTemplate=(DataTemplate)FindResource("WidgetLibraryEntry"),
                 Margin=new Thickness(1,1,2,3),Padding=new Thickness(2,5,2,5),MinHeight=48,
@@ -308,7 +310,7 @@ public partial class MainWindow
             WidgetMapScale.SelectedIndex = WidgetScale(active.Key) switch { 80 => 0, 125 => 2, _ => 1 };
             WidgetMapPanel.SelectedIndex = WidgetPanelStyle(active.Key);
             WidgetMapFont.SelectedIndex = WidgetFontStyle(active.Key);
-            WidgetMapClone.IsEnabled = mapRows.Count(r => r.Enabled.IsChecked == true) < DesktopWidgetLayout.MaxCards &&
+            WidgetMapClone.IsEnabled = active.Kind != "note" && mapRows.Count(r => r.Enabled.IsChecked == true) < DesktopWidgetLayout.MaxCards &&
                 mapRows.Count(r => r.Slot != 0) < DesktopWidgetLayout.MaxCards - 1 &&
                 active.Monitor.SelectedItem is string;
             WidgetMapRemove.IsEnabled = active.Slot != 0;

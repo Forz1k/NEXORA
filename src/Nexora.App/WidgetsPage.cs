@@ -113,7 +113,8 @@ public partial class MainWindow
     {
         if (safeMode || readOnly || widgetNoteHidden || !WidgetSave.IsEnabled) return;
         var tiles = board.Tiles.Select(t => t.Id == NoteTileId ? t with { Note = WidgetNote.Text } : t).ToArray();
-        SaveBoard(new(1, tiles), "Заметка сохранена на этом компьютере.");
+        if (SaveBoard(new(1, tiles), "Заметка сохранена на этом компьютере."))
+        { DropDesktopNotePreview(); noteDraftDirty = false; RefreshDesktopNoteProtection(); }
     }
 
     private bool SaveBoard(WidgetBoard next, string success)

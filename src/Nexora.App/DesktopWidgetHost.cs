@@ -24,6 +24,9 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private readonly List<(TextBlock Value, TextBlock Detail, string Kind)> labels = [];
     private readonly List<DesktopMonthCard> monthCards = [];
     private readonly List<DesktopPhotoCard> photoCards=[];
+    private DesktopNoteCard? noteCard;
+    private HwndSource? noteSource;
+    private readonly DesktopNotePoller? notePoller;
     private readonly DesktopPhotoBinding? photoBinding;
     private string? photoStamp;
     private long photoChecked;
@@ -75,7 +78,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null, string? profileRoot = null)
         : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView,
             production: true, onlySyntheticSecondary: onlySyntheticSecondary, expectedQaTarget: expectedQaTarget,
-            taskReader: ProgressReader(profileRoot,placements),photoSource:DesktopPhotoBinding.Create(profileRoot,placements)) { }
+            taskReader: ProgressReader(profileRoot,placements),photoSource:DesktopPhotoBinding.Create(profileRoot,placements),
+            noteReader: NoteReader(profileRoot,placements)) { }
 
     private static Func<TaskProgressReading>? ProgressReader(string? profile,DesktopWidgetPlacement[] items)
     {
@@ -84,12 +88,21 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         return ()=>store.ReadForLayout(layout);
     }
 
+    private static Func<DesktopNoteReading>? NoteReader(string? profile, DesktopWidgetPlacement[] items)
+    {
+        if (profile is null || !items.Any(p => p.Kind == "note")) return null;
+        var store = new DesktopNoteStore(profile);
+        var layout = DesktopTaskProgressStore.LayoutBytes(items);
+        return () => store.ReadForLayout(layout);
+    }
+
     private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired,
         Func<IntPtr, HostVisibility> observeHost,
         Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null,
         Func<long>? clock = null, bool production = false, bool onlySyntheticSecondary = false, string? expectedQaTarget = null,
         Func<DateTime>? localWallClock = null, Func<WidgetPowerReading?>? powerReader = null,
-        Func<TaskProgressReading>? taskReader = null, Func<long>? utcClock = null,DesktopPhotoBinding? photoSource=null)
+        Func<TaskProgressReading>? taskReader = null, Func<long>? utcClock = null,DesktopPhotoBinding? photoSource=null,
+        Func<DesktopNoteReading>? noteReader = null)
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
         photoBinding=photoSource;
@@ -115,6 +128,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         readPower = powerReader ?? (() => ReadOnlySystemPower.Get().Value);
         utcMilliseconds=utcClock??(()=>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         if(placements.Any(p=>p.Kind=="tasks"))taskProgress=new(taskReader??(()=>new(TaskProgressStatus.Missing)));
+        if(placements.Any(p=>p.Kind=="note"))notePoller=new(noteReader??(()=>new(DesktopNoteStatus.Hidden)),monotonicMilliseconds());
         hasLiveMetrics = needsGpu || needsCpu || needsMemory || needsNetwork;
         if (parent == IntPtr.Zero ||
             (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
@@ -160,6 +174,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
                     card.LayoutTransform = transform;
                 }
                 source.RootVisual = card;
+                if(placements[i].Kind=="note"){noteSource=source;source.AddHook(NoteVisibilityMessage);}
             }
             ReloadPhoto();
             RefreshLabels();
@@ -170,6 +185,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
                 if (!SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                     throw new InvalidOperationException("Desktop widget could not be shown.");
             }
+            // The note source must actually be visible before it may read a snapshot.
+            RefreshNoteCard();
             ScheduleNextTick(visible: true);
             timer.Tick += CheckAndRefresh;
             timer.Start();
@@ -333,13 +350,14 @@ internal sealed partial class DesktopWidgetHost : IDisposable
 
     // The test factory may only parent to this process's already visible synthetic window.
     internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired,
-        Func<DateTime>? localWallClock = null, Func<long>? clock = null, Func<TaskProgressReading>? taskReader=null,Func<long>? utcClock=null,DesktopPhotoBinding? photoSource=null)
+        Func<DateTime>? localWallClock = null, Func<long>? clock = null, Func<TaskProgressReading>? taskReader=null,Func<long>? utcClock=null,DesktopPhotoBinding? photoSource=null,
+        Func<DesktopNoteReading>? noteReader=null,Func<bool>? noteVisibleHost=null)
     {
         var handle = new WindowInteropHelper(surface).Handle;
         if (handle == IntPtr.Zero || !IsWindowVisible(handle) ||
             GetWindowThreadProcessId(handle, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Expected an owned visible QA surface.");
-        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock,photoSource:photoSource);
+        return new DesktopWidgetHost(handle, items, retired, _ => noteVisibleHost?.Invoke() == false ? HostVisibility.Hidden : HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock,photoSource:photoSource,noteReader:noteReader);
     }
 
     // Explicit, same-process synthetic HWND only. Validate the actual WPF child
@@ -456,6 +474,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     {
         string kind = placement.Kind;
         if(kind=="photo"){var photo=new DesktopPhotoCard(placement);photoCards.Add(photo);return photo;}
+        if(kind=="note")return noteCard=new DesktopNoteCard(placement.Panel,placement.Font);
         if (kind == "month")
         {
             var month = new DesktopMonthCard(placement.Panel, placement.Font);
@@ -621,11 +640,47 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         {ClearPhotoCards();}
     }
 
+    // This hook belongs only to our note child, never to Explorer. A hide message
+    // clears on both visibility boundaries, even before the periodic parent check.
+    private IntPtr NoteVisibilityMessage(IntPtr hwnd,int message,IntPtr wparam,IntPtr lparam,ref bool handled)
+    {
+        if(!disposed && message==0x0018)ClearNoteCard();
+        return IntPtr.Zero;
+    }
+
+    private void ClearNoteCard()
+    {
+        notePoller?.Invalidate(monotonicMilliseconds());
+        noteCard?.Update(new(DesktopNoteStatus.Hidden), SetLabel);
+    }
+
+    private bool NoteChildVisible => noteSource is { IsDisposed:false } source && IsWindowVisible(parent) && IsWindowVisible(source.Handle);
+
+    private void RefreshNoteCard()
+    {
+        if(noteCard is null || notePoller is null)return;
+        if(!NoteChildVisible){ClearNoteCard();return;}
+        noteCard.Update(notePoller.Observe(utcMilliseconds(),monotonicMilliseconds()), SetLabel);
+    }
+
+    internal void ReloadNote(bool revokeDisplay = false)
+    {
+        if(disposed||notePoller is null)return;
+        if(revokeDisplay || observeHost(parent)!=HostVisibility.Visible || !NoteChildVisible)
+        { ClearNoteCard(); return; }
+        try { RequireSameParent(); VerifyChild(noteSource!); }
+        catch(InvalidOperationException){ClearNoteCard();return;}
+        notePoller.RequestRead();
+        RefreshNoteCard();
+        ScheduleNextTick(visible:true);
+    }
+
     private readonly Dictionary<string, (string Value, string Detail)> labelPairs = new(StringComparer.Ordinal);
     private void RefreshLabels()
     {
         cost.SampleCycles++;
         RefreshPhotoConsent();
+        RefreshNoteCard();
         // Measurements are acquired once per board observation, not once per card.
         // Format a single pair per selected kind even with duplicated widgets.
         labelPairs.Clear();
@@ -723,6 +778,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         }
         var delay = DesktopWidgetTickPolicy.Delay(visible, hasLiveMetrics, wallMinuteMs,
             needsUptime ? tick : null, geometry.Remaining(tick));
+        if(visible && notePoller is not null && notePoller.Remaining(utcMilliseconds(),tick) is > 0 and var remaining)
+            delay=(int)Math.Min(delay,Math.Max(1L,remaining));
         var interval = TimeSpan.FromMilliseconds(delay);
         if (timer.Interval != interval) timer.Interval = interval;
     }
@@ -741,6 +798,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             if (state != HostVisibility.Visible) geometry.Invalidate();
             if (state == HostVisibility.Hidden)
             {
+                ClearNoteCard();
                 // In-flight work is read-only and completes on its worker, but cannot update hidden cards.
                 if (!networkHidden)
                 {
@@ -878,6 +936,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         if (disposed) return;
         disposed = true;
         ClearPhotoCards();photoCards.Clear();
+        ClearNoteCard();noteCard=null;noteSource=null;
         OnIsolatedFrame = null;
         timer.Stop();
         timer.Tick -= CheckAndRefresh;

@@ -970,3 +970,28 @@ Aurora подтвердила приём по локальному каналу.
 Редактирование позиции и размера	Edit position and size
 Раскладка или монитор изменились. Проверь черновик и открой редактор заново.	Layout or monitor changed. Check the draft and reopen the editor.
 Положение и размер черновика изменены. Рабочий стол не изменён.	Draft position and size changed. Desktop unchanged.
+Заметка на рабочем столе	Desktop note
+Текст скрыт до отдельной публикации сохранённой заметки.	Text stays hidden until you explicitly publish your saved note.
+Монитор для заметки	Display for note
+Горизонтальная позиция заметки	Horizontal note position
+Вертикальная позиция заметки	Vertical note position
+ЗАМЕТКА НА РАБОЧЕМ СТОЛЕ	DESKTOP NOTE
+Добавь и примени карточку заметки; сохрани и открой локальную заметку ниже. Только выбранный снимок (до 120 символов и 4 строк) отображается до 5 минут после отдельного подтверждения. Новая генерация виджета всегда скрывает прежний текст.	Apply the note card, then save and reveal your local note below. Only the chosen snapshot (up to 120 characters and 4 lines) appears for up to 5 minutes after separate confirmation. A new card instance always hides old text.
+Подготовить заметку	Prepare note
+Показать на рабочем столе	Show on desktop
+Скрыть заметку с рабочего стола	Hide desktop note
+Только на этом компьютере. По умолчанию не выводится на рабочий стол.	Only on this computer. Not shown on the desktop by default.
+Нужна применённая раскладка с карточкой и открытая сохранённая заметка до 120 символов и 4 строк. Несохранённый текст не передаётся.	Apply a note-card layout and reveal a saved note of up to 120 characters and 4 lines. Unsaved text is not shared.
+Это только предпросмотр. На рабочем столе ничего не изменено.	Preview only. Nothing on the desktop has changed.
+Предпросмотр заметки недоступен. Исходная заметка не изменена.	Note preview unavailable. Your original note is unchanged.
+Показать этот текст на рабочем столе до 5 минут? Его смогут увидеть люди рядом. Отдельная локальная незашифрованная копия остаётся до отзыва или замены; истечение срока скрывает только отображение.	Show this text on the desktop for up to 5 minutes? People nearby could see it. A separate local unencrypted copy remains until revoked or replaced; expiry only hides the display.
+Публикация отменена.	Publication cancelled.
+Состояние изменилось. Заметка не передана.	State changed. Note not shared.
+Снимок передан локально. Карточка должна уже работать; после новой генерации виджета опубликуй заново.	Snapshot shared locally. The card must already be running; publish again after a new card instance.
+Не удалось подтвердить публикацию заметки. Исходный текст не изменён.	Could not confirm note publication. Original text unchanged.
+Снимок отозван. Фоновая карточка скроет текст при ближайшей проверке.	Snapshot revoked. The background card hides text at the next check.
+Не удалось отозвать локальный снимок. Скрытие произойдёт при остановке карточки или истечении срока.	Could not revoke the local snapshot. Text hides when the card stops or expires.
+Не удалось отозвать снимок, фото или заметку. Фоновая раскладка отключена; перечитай настройки в трее.	Could not revoke the snapshot, photo or note. Background layout disabled; reload settings from the tray.
+Виджеты скрыты, но снимок, фото или заметку не удалось отозвать.	Widgets hidden, but the snapshot, photo or note could not be revoked.
+Отменить предпросмотр заметки	Cancel note preview
+Предпросмотр отменён. Опубликованный снимок не изменён.	Preview cancelled. Published snapshot unchanged.

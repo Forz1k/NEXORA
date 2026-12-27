@@ -1359,6 +1359,18 @@
                                     <TextBlock Text="{Binding Value, ElementName=DesktopPhotoY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
 
+                                <CheckBox x:Name="DesktopNoteCheck" Content="Заметка на рабочем столе" ToolTip="Текст скрыт до отдельной публикации сохранённой заметки." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopNoteMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для заметки"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopNoteX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция заметки" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopNoteX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopNoteY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция заметки" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopNoteY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
                                 </StackPanel></Expander><WrapPanel>
                                     <CheckBox x:Name="DesktopWidgetIndependent" Content="Оставлять виджеты после закрытия Studio" IsEnabled="False"
                                               ToolTip="Требуется полная переносимая сборка и явный запуск рабочего стола из нативного трея." Margin="0,0,10,5"/>
@@ -1377,6 +1389,19 @@
                                 </WrapPanel>
                                 <TextBlock Text="Фото: сохрани раскладку с фотокарточкой, выбери и подтверди PNG. Путь исходника не сохраняется." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                                 <Image x:Name="DesktopPhotoPreview" Visibility="Collapsed" Stretch="Uniform" Width="192" Height="110" HorizontalAlignment="Left" Margin="0,6,0,0" AutomationProperties.Name="Предпросмотр выбранного фото"/>
+                                <TextBlock Text="ЗАМЕТКА НА РАБОЧЕМ СТОЛЕ" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,15,0,4"/>
+                                <TextBlock Text="Добавь и примени карточку заметки; сохрани и открой локальную заметку ниже. Только выбранный снимок (до 120 символов и 4 строк) отображается до 5 минут после отдельного подтверждения. Новая генерация виджета всегда скрывает прежний текст." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button x:Name="DesktopNotePrepare" Content="Подготовить заметку" Click="PrepareDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="DesktopNotePublish" Content="Показать на рабочем столе" Click="PublishDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="DesktopNoteCancel" Content="Отменить предпросмотр заметки" Click="CancelDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="DesktopNoteRevoke" Content="Скрыть заметку с рабочего стола" Click="RevokeDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                </WrapPanel>
+                                <Border x:Name="DesktopNotePreviewFrame" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12" Margin="0,5,0,3" HorizontalAlignment="Left" MinWidth="160" MaxWidth="400">
+                                    <TextBlock x:Name="DesktopNotePreview" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                                </Border>
+                                <TextBlock x:Name="DesktopNoteStatus" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite"/>
+
 
 
                             </StackPanel>
@@ -1594,7 +1619,7 @@
                                                     <TextBlock Text="Локальная заметка" FontSize="14" FontWeight="SemiBold"/>
                                                 </StackPanel>
                                             </DockPanel>
-                                <TextBlock Text="Только на этом компьютере. Не выводится на рабочий стол."
+                                <TextBlock Text="Только на этом компьютере. По умолчанию не выводится на рабочий стол."
                                            Foreground="{DynamicResource Muted}" Margin="0,5,0,10"/>
                                 <Button x:Name="WidgetNotePrivacy" Content="Показать текст" HorizontalAlignment="Left"
                                         Margin="0,0,0,5" Click="ToggleWidgetNotePrivacy" IsEnabled="False"/>

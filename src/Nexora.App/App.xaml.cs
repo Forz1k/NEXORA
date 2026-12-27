@@ -158,6 +158,12 @@ public partial class App : Application
             StartLocalFeaturesQa(fixture, hosted: true, auroraProposalOnly: true);
             return;
         }
+        if (e.Args.FirstOrDefault() == "--qa-note-widget-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartLocalFeaturesQa(fixture, hosted: true, noteWidgetOnly: true);
+            return;
+        }
         if (e.Args.FirstOrDefault() == "--qa-month-widget-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
