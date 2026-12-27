@@ -1970,3 +1970,6 @@ mod hosted_qualification {
         );
     }
 }
+
+#[cfg(all(test, feature = "gsmtc-media"))]
+mod reference_qa;

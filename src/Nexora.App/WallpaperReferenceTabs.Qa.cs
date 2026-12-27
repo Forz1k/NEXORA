@@ -371,6 +371,13 @@ public partial class MainWindow
         Click(HubTab(37));await Idle();Test(!HubSearchPanel.IsVisible&&!AuroraProposalPanel.IsExpanded&&HubRows.Items.Count==3,"037 real scope, no invented permission toggles");await Shot("037_aurora-permissions");
         Click(HubAction);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"037 return cannot send or open private entry");
         Click(HubAction);await Idle();Test(AuroraProposalPanel.IsExpanded,"033 explicit private editor opens");
+        AuroraProposalPort.Text="1";AuroraProposalInput.Text="island-fixture";await Idle();
+        Test(AuroraProposalPreviewButton.IsEnabled,"085 synthetic proposal can be previewed only after explicit entry");Click(AuroraProposalPreviewButton);await Idle();
+        Test(auroraPreview!=null&&AuroraProposalPreviewPanel.IsVisible&&auroraProposalActive==null&&!AuroraProposalSend.IsEnabled,"085 staged real preview is not permission to transmit");
+        Click(IslandLink);await Idle();
+        Test(islandReferenceOpen&&!OwnerBeacon(SettingsNav)&&hubRoute==0&&auroraPreview==null&&!AuroraProposalPanel.IsExpanded&&!AuroraProposalPreviewPanel.IsVisible&&AuroraProposalInput.Text==""&&AuroraProposalPort.Text==""&&AuroraProposalPreviewText.Text==""&&!AuroraProposalSend.IsEnabled&&auroraProposalActive==null&&connectWindow==null&&!connectOpening,"085 crossing to Island clears staged proposal and stops hidden submission");
+        Click(AuroraLink);await Idle();Test(!islandReferenceOpen&&hubRoute==33&&!AuroraProposalPanel.IsExpanded&&auroraPreview==null&&AuroraProposalInput.Text==""&&auroraProposalActive==null,"085 returning to Aurora cannot revive the private entry");
+        Click(HubAction);await Idle();
         AuroraProposalPort.Text="1";AuroraProposalInput.Text="fixture";Click(HeaderSettings);await Idle();
         Test(hubRoute==0&&SettingsPage.IsVisible&&!ReferenceHub.IsVisible&&!AuroraProposalPanel.IsExpanded&&AuroraProposalInput.Text==""&&AuroraProposalPort.Text==""&&auroraProposalActive==null,"033 ordinary Settings link revokes private entry without transport");
         Click(AuroraLink);Click(HubTab(36));HubPhrase.Text="fixture";WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
@@ -382,7 +389,12 @@ public partial class MainWindow
         Click(AutomationTab(48));await Idle();
         ModesNav.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));await Idle();
         Test(automationRoute==0&&OwnerBeacon(ModesNav)&&!AutomationHub.IsVisible&&ModesPage.IsVisible&&!WorkflowPanel.IsExpanded&&workflowTicket==null,"048 ordinary Profiles navigation clears review");
-        Click(IslandLink);await Idle();Test(SettingsPage.IsVisible&&IslandGuide.IsExpanded&&IslandGuide.IsVisible,"sidebar Island provides accurate tray instructions only");
+        RgbNav.IsChecked=true;await Idle();Test(RgbPage.IsVisible&&RgbReferenceSwatches.Children.Count==5&&RgbDevices.Items.Count==0&&rgbRequest==null,"052 unqueried RGB inventory and five real palettes");
+        if(RgbReferenceSwatches.Children[2] is not Button rgbSunset)throw new InvalidOperationException("052 palette not reachable");
+        Click(rgbSunset);await Idle();Test(RgbPreviewPreset.SelectedIndex==2&&RgbKeyboardText.Text==RgbPalettePreview.Get(RgbPreviewProfile.Sunset,RgbPreviewGroup.All,RgbPreviewZone.Keyboard,(int)Math.Round(RgbPreviewBrightness.Value)).Color.Hex&&rgbRequest==null,"052 selects actual offline swatch without opening OpenRGB");await Viewport(1600,1000);await Shot("052_rgb");
+        SetWallpaperSessionLocked(true);Test(!RgbRefresh.IsEnabled&&RgbDevices.Items.Count==0&&rgbRequest==null,"052 lock prevents RGB reading");SetWallpaperSessionLocked(false);Test(RgbRefresh.IsEnabled&&rgbRequest==null,"052 unlock does not open a probe");
+        Click(IslandLink);await Idle();Test(SettingsPage.IsVisible&&islandReferenceOpen&&IslandReferenceGrid.Children.Count==4&&!SettingsColumnsGrid.IsVisible&&connectWindow==null&&auroraProposalActive==null,"085 WPF guides only, no Host launch or connection");await Viewport(1600,1000);await Shot("085_island");
+        Click(IslandGuideAccess);await Idle();Test(!islandReferenceOpen&&SettingsPage.IsVisible&&IslandGuide.IsExpanded&&IslandGuide.IsVisible,"sidebar Island reaches original tray instructions only");
         Click(MenuReferenceLink);await Idle();Test(referenceMenusOpen&&MenuReferencePage.IsVisible&&ReferenceMenuGrid.Children.Count==4&&!SettingsColumnsGrid.IsVisible&&connectWindow==null&&auroraProposalActive==null,"124 four real Studio information and navigation areas, no host/Connect start");
         MenuReferenceQuery.Text="обои";await Idle();Test(MenuReferenceRows.Items.Count is >0 and <=3,"124 searches actual enabled Studio routes");await Viewport(1600,1000);await Shot("124_component-menus");
         Click(MenuOpenFullSearch);await Idle();Test(StudioSearchPanel.IsVisible,"124 opens actual global command palette");CloseStudioSearch();Click(MenuActivity);await Idle();Test(ActivityPanel.IsVisible,"124 opens actual current-session activity panel");Click(CloseActivityButton);

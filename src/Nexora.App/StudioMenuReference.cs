@@ -50,7 +50,7 @@ public partial class MainWindow
         switch(b.Tag){
             case "search":OpenStudioSearch(StudioSearchButton,e);break;
             case "activity":if(!ActivityPanel.IsVisible)ToggleActivityPanel(ActivityButton,e);break;
-            case "island":SelectBaseStudioRoute(SettingsNav);OpenModuleShortcut(IslandLink,e);break;
+            case "island":OpenIslandOriginalGuide();break;
             case "resources":DiagnosticsNav.IsChecked=true;SelectMonitorReference(MonitorRouteSelf,e);break;
         }
     }

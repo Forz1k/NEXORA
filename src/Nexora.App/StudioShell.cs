@@ -214,7 +214,7 @@ public partial class MainWindow
     private void OpenStudioWidgets(object sender, RoutedEventArgs e) => WidgetsNav.IsChecked = true;
     private void SelectBaseStudioRoute(RadioButton nav)
     {
-        if(nav.IsChecked==true && ((nav==SettingsNav && (hubRoute!=0||referenceMenusOpen))||(nav==ModesNav && (automationRoute!=0||profileReferenceRoute is >=44 and <=46))))
+        if(nav.IsChecked==true && ((nav==SettingsNav && (hubRoute!=0||referenceMenusOpen||islandReferenceOpen))||(nav==ModesNav && (automationRoute!=0||profileReferenceRoute is >=44 and <=46))))
             Navigate(nav,new RoutedEventArgs());
         else nav.IsChecked=true;
     }
@@ -224,21 +224,17 @@ public partial class MainWindow
     private void OpenAuroraSettings(object sender, RoutedEventArgs e)
     {
         SettingsNav.IsChecked = true;
-        LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
+        LeaveIslandReference();LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
         auroraHistoryIndex = shellCursor;
         FocusAuroraSettings();
     }
 
     private void OpenModuleShortcut(object sender,RoutedEventArgs e)
     {
+        LeaveIslandReference();LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
         if(sender==AuroraLink||sender==DeviceLink){SettingsNav.IsChecked=true;SetHubRoute(sender==AuroraLink?33:38);return;}
-        LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
         if(sender==WorkflowLink){ModesNav.IsChecked=true;SetAutomationRoute(47);return;}
-        var pane=sender==IslandLink ? IslandGuide : sender==DeviceLink ? ConnectPanel : sender==WorkflowLink ? WorkflowPanel : null;
-        if(pane is null)return;
-        if(pane==WorkflowPanel)ModesNav.IsChecked=true;else SettingsNav.IsChecked=true;
-        pane.IsExpanded=true;
-        Dispatcher.BeginInvoke(()=>{if(!pane.IsVisible)return;pane.BringIntoView();pane.Focus();},System.Windows.Threading.DispatcherPriority.Loaded);
+        if(sender==IslandLink){SelectBaseStudioRoute(SettingsNav);OpenIslandReference();}
     }
 
     private void OpenIslandPreview(object sender,RoutedEventArgs e)

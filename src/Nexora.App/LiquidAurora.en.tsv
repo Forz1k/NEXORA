@@ -1561,3 +1561,26 @@ QR и подтверждение доступны в проверенном Conn
 Меню принадлежит нативному Island. Здесь можно открыть его настройки, не выводя Island на рабочий стол.	The native Island owns its context menu. Open its settings here without placing it on the desktop.
 Открытие Studio, управление фоном и выход доступны из меню запущенного Native Host. Эта страница не запускает Host.	The running Native Host tray opens Studio, controls the background and exits. This page does not start the Host.
 Показать имена из открытого каталога	Show names from the open catalog
+Контроллеры подсветки	Lighting controllers
+Только чтение. Цвета устройств и настройки Windows не меняются.	Read only. Device lighting and Windows settings are not changed.
+Предпросмотр палитр	Palette preview
+Выбери палитру для трёх условных зон. Это образец в Studio, не профиль устройства.	Choose a palette for three sample zones. This is a Studio preview, not a device profile.
+Палитры подсветки	Lighting palettes
+Зоны и яркость предпросмотра	Preview zones and brightness
+Компактный режим	Compact mode
+Размещение и управление в меню области уведомлений.	Placement and controls in the notification area.
+Управление в трее	Tray controls
+Раскрытие	Expanded view
+Питание · Таймер	Power · Timer
+В настоящем Island нажми на заголовок, чтобы раскрыть панель.	In the native Island, click its header to expand the panel.
+Как раскрыть	How to expand
+5, 15, 25 или 45 минут. Отсчёт работает в нативном Host.	5, 15, 25 or 45 minutes. The native Host runs the countdown.
+Действия таймера	Timer controls
+Медиасессии	Media sessions
+Список и действия зависят от сборки Host, выбора плеера и возможностей Windows.	Availability depends on the Host build, selected player and Windows capabilities.
+Что доступно	Available controls
+К настройкам и инструкции	Settings and instructions
+Режимы и управление нативной панелью. Изображения ниже — схемы, не рабочий стол.	Native panel modes and controls. The examples below are diagrams, not your desktop.
+Нажми заголовок нативного Island ещё раз, чтобы свернуть его. В режиме пропуска нажатий используй меню трея.	Click the native Island header again to collapse it. In click-through mode, use the tray menu.
+В меню «Таймер» самого Island выбери длительность. Пауза, продолжение и отмена доступны только для запущенного отсчёта.	Choose a duration in the native Island timer menu. Pause, resume and cancel apply only to an active countdown.
+В сборке с поддержкой медиасессий источник выбирают в меню Island. Без источника нет команд воспроизведения. Studio не обращается к плееру.	On media-enabled builds, select the source in the native Island menu. No source means no playback actions. Studio does not access the player.

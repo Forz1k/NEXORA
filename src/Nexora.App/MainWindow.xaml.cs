@@ -42,7 +42,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
-        SettingsNav.Click+=(_,_)=>{if(hubRoute!=0||referenceMenusOpen)Navigate(SettingsNav,new RoutedEventArgs());};
+        SettingsNav.Click+=(_,_)=>{if(hubRoute!=0||referenceMenusOpen||islandReferenceOpen)Navigate(SettingsNav,new RoutedEventArgs());};
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
@@ -286,7 +286,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
         if(hubRoute!=0)LeaveReferenceHub();
-        LeaveReferenceMenus();
+        LeaveIslandReference();LeaveReferenceMenus();
         if(automationRoute!=0)LeaveAutomationHub();
         LeaveProfileReference();
         ObserveWorkflowNavigation();

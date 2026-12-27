@@ -14,6 +14,26 @@ public partial class MainWindow
     internal async Task RunEffectsMotionSmokeAsync(string directory)
     {
         hostedMotionProbe = true;
+        // The probe owns its synthetic pointer trajectory. A real Windows mouse move over a
+        // repainted window must not replace the injected target. No global pointer is read,
+        // moved or synthesized; ordinary production handlers are restored in finally.
+        int unsolicitedMoves=0,unsolicitedLeaves=0,frames=0;
+        void ObserveMove(object sender,System.Windows.Input.MouseEventArgs e)=>unsolicitedMoves++;
+        void ObserveLeave(object sender,System.Windows.Input.MouseEventArgs e)=>unsolicitedLeaves++;
+        void ObserveFrame()=>frames++;
+        EffectSurface.MouseMove-=EffectPointerMoved;EffectSurface.MouseLeave-=EffectPointerLeft;
+        EffectSurface.MouseMove+=ObserveMove;EffectSurface.MouseLeave+=ObserveLeave;
+        effectsFrameMeasured+=ObserveFrame;
+        int phaseFrames=0;
+        long phaseStart=0;
+        void Probe(string stage)
+        {
+            // Fixed numeric diagnostics from the isolated synthetic scene only. No global
+            // pointer coordinates, private state, paths, exception messages or other windows.
+            static int Bound(long n)=>(int)Math.Clamp(n,0,9999);
+            static int Axis(double n)=>double.IsFinite(n)?(int)Math.Round(Math.Clamp(n,-1,1)*1000):0;
+            log.Write(FormattableString.Invariant($"effects_pointer_{stage};x={Axis(pointerOffset.X)};y={Axis(pointerOffset.Y)};tx={Axis(pointerTarget.X)};ty={Axis(pointerTarget.Y)};elapsed={Bound(effectsClock.ElapsedMilliseconds-phaseStart)};frames={Bound(frames-phaseFrames)};moves={Bound(unsolicitedMoves)};leaves={Bound(unsolicitedLeaves)};glows={Bound(atmosphere?.VisibleCursorGlows??0)}"));
+        }
         try
         {
             log.Write("effects_probe_phase_start");
@@ -53,20 +73,31 @@ public partial class MainWindow
             if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
                 throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
             log.Write("effects_probe_phase_pointer_leave");
+            phaseFrames=frames;phaseStart=effectsClock.ElapsedMilliseconds;
             EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
             await Task.Delay(850);
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
+            {
+                Probe("return_failed");
                 throw new InvalidOperationException("Scene did not return smoothly after the pointer left.");
+            }
+            Probe("return_pass");
             EffectPointerToggle.IsChecked = false;
             if (EffectTrailToggle.IsChecked == true || atmosphere.VisibleCursorGlows != 0)
+            {
+                Probe("trail_default_failed");
                 throw new InvalidOperationException("Cursor glow was not off by default.");
+            }
             log.Write("effects_probe_phase_trail");
             EffectTrailToggle.IsChecked = true;
             TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.6, EffectSurface.ActualHeight * 0.5));
             await Task.Delay(100);
             if (atmosphere.VisibleCursorGlows != 1 || Math.Abs(pointerOffset.X) >= 0.08 ||
                 Math.Abs(pointerOffset.Y) >= 0.08)
+            {
+                Probe("trail_render_failed");
                 throw new InvalidOperationException("Installed cursor glow did not render independently of parallax.");
+            }
             CaptureEffectSample(Path.Combine(directory, "effects-cursor-glow.png"));
             await Task.Delay(500);
             if (atmosphere.VisibleCursorGlows != 0)
@@ -148,6 +179,9 @@ public partial class MainWindow
         }
         finally
         {
+            effectsFrameMeasured-=ObserveFrame;
+            EffectSurface.MouseMove-=ObserveMove;EffectSurface.MouseLeave-=ObserveLeave;
+            EffectSurface.MouseMove+=EffectPointerMoved;EffectSurface.MouseLeave+=EffectPointerLeft;
             StopEffects();
             hostedMotionProbe = false;
             audioPeakFixture = null;

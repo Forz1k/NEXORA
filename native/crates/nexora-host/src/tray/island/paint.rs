@@ -1,7 +1,7 @@
 //! Double-buffered GDI render; no desktop capture, transparency or render loop.
 //! WM_PRINTCLIENT paints only our own scene, also used by synthetic hosted QA.
 use super::{
-    Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect, high_contrast, wide,
+    CreateRoundRectRgn, Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect, high_contrast, wide,
 };
 #[cfg(feature = "gsmtc-media")]
 use crate::island_model::media::{Action, Mode};
@@ -43,6 +43,7 @@ unsafe extern "system" {
         rop: u32,
     ) -> i32;
     fn CreateSolidBrush(color: u32) -> Raw;
+    fn FillRgn(dc: Raw, region: Raw, brush: Raw) -> i32;
     fn CreateFontW(
         height: i32,
         width: i32,
@@ -73,6 +74,29 @@ fn fill(dc: Raw, r: Rect, c: u32) {
             DeleteObject(brush)
         };
     }
+}
+// Own both handles only until FillRgn returns; never select them into the target DC.
+// Failure leaves a flat readable fallback. Unlike SetWindowRgn, FillRgn does not own its region.
+fn rounded(dc: Raw, r: Rect, diameter: i32, color: u32) {
+    if r.r <= r.l || r.b <= r.t {
+        return;
+    }
+    let diameter = diameter.clamp(1, (r.r - r.l).min(r.b - r.t));
+    let region = unsafe { CreateRoundRectRgn(r.l, r.t, r.r + 1, r.b + 1, diameter, diameter) };
+    let brush = unsafe { CreateSolidBrush(color) };
+    let drawn = !region.is_null() && !brush.is_null() && unsafe { FillRgn(dc, region, brush) } != 0;
+    if !region.is_null() {
+        unsafe { DeleteObject(region) };
+    }
+    if !brush.is_null() {
+        unsafe { DeleteObject(brush) };
+    }
+    if !drawn {
+        fill(dc, r, color);
+    }
+}
+fn inset(r: Rect, size: i32) -> Rect {
+    Rect { l: r.l + size, t: r.t + size, r: r.r - size, b: r.b - size }
 }
 fn label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32) {
     let font = unsafe {
@@ -177,11 +201,11 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         }
     } else {
         (
-            rgb(0x121521),
-            rgb(0xf3f5ff),
-            rgb(0xadbad1),
-            rgb(0xad98ff),
-            rgb(0x36324b),
+            rgb(0x0d0e17),
+            rgb(0xf1f0fa),
+            rgb(0xb9b7cb),
+            rgb(0xa58cff),
+            rgb(0x4b435f),
         )
     };
     fill(surface, r, bg);
@@ -192,10 +216,23 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         r: dp(right).min(r.r),
         b: dp(bottom).min(r.b),
     };
-    // Three separate uprights form a small registered NEXORA signal, not a fake audio waveform.
-    for (l, t, b) in [(16, 18, 23), (21, 13, 27), (26, 16, 24)] {
-        fill(surface, rr(l, t, l + 3, b), accent);
-    }
+    // This is the actual owned GDI client. Match its existing OS region diameter, do not
+    // paint a desktop backdrop, simulated notifications, clock time, or unavailable volume.
+    let diameter = dp(36).min(r.b);
+    rounded(surface, r, diameter, rule);
+    rounded(surface, inset(r, dp(1).max(1)), diameter, bg);
+    let chip = |rect: Rect, primary: bool| {
+        let diameter = dp(10);
+        let edge = if hc { ink } else if primary { accent } else { rule };
+        let face = if hc { bg } else if primary { accent } else { rgb(0x202231) };
+        rounded(surface, rect, diameter, edge);
+        rounded(surface, inset(rect, dp(1).max(1)), diameter, face);
+    };
+    // Small native dial: independent of media state, so it never implies playback or amplitude.
+    rounded(surface, rr(15, 11, 33, 29), dp(18), if hc { ink } else { accent });
+    rounded(surface, rr(16, 12, 32, 28), dp(16), bg);
+    fill(surface, rr(23, 15, 25, 21), ink);
+    fill(surface, rr(24, 20, 28, 22), ink);
     let focus = d.focus.get();
     let head = match focus {
         Focus::Running(_) | Focus::Paused(_) => {
@@ -210,10 +247,13 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         Focus::Done => "Время вышло".to_string(),
         Focus::Idle => "NEXORA Island".to_string(),
     };
-    label(surface, &head, rr(40, 0, 303, 40), dp(15), 600, ink);
+    label(surface, &head, rr(43, 0, 153, 40), dp(14), 600, ink);
+    if r.b <= dp(62) {
+        label(surface, "›", rr(154, 0, 175, 40), dp(18), 400, low);
+    }
     if r.b > dp(62) {
         fill(surface, rr(16, 43, 316, 44), rule);
-        label(surface, "СИСТЕМА", rr(18, 50, 304, 68), dp(10), 600, low);
+        label(surface, "ПИТАНИЕ", rr(18, 50, 304, 68), dp(10), 600, low);
         label(
             surface,
             &d.power.borrow(),
@@ -224,11 +264,6 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         );
     }
     if r.b > dp(100) {
-        fill(
-            surface,
-            rr(15, 98, 317, 126),
-            if hc { bg } else { rgb(0x28253c) },
-        );
         let action = match focus {
             Focus::Idle => "Старт · 5 минут",
             Focus::Running(_) => "Приостановить",
@@ -241,20 +276,18 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         } else {
             super::OPTIONS_X
         };
+        chip(rr(15, 98, edge - 4, 126), true);
+        chip(rr(super::OPTIONS_X + 2, 98, 317, 126), false);
         label(
             surface,
             action,
             rr(25, 97, edge - 4, 127),
             dp(13),
             600,
-            if hc { ink } else { accent },
+            if hc { ink } else { rgb(0x151321) },
         );
         if cancel {
-            fill(
-                surface,
-                rr(super::CANCEL_X - 1, 102, super::CANCEL_X, 122),
-                rule,
-            );
+            chip(rr(super::CANCEL_X + 2, 98, super::OPTIONS_X - 4, 126), false);
             label(
                 surface,
                 "Отмена",
@@ -264,11 +297,6 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
                 ink,
             );
         }
-        fill(
-            surface,
-            rr(super::OPTIONS_X - 1, 102, super::OPTIONS_X, 122),
-            rule,
-        );
         label(
             surface,
             "Таймер ▾",
@@ -279,11 +307,7 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
         );
     }
     if d.aurora_route.is_some() && r.r >= dp(317) && r.b >= dp(164) {
-        fill(
-            surface,
-            rr(15, 134, 317, 164),
-            if hc { bg } else { rgb(0x28253c) },
-        );
+        chip(rr(15, 134, 317, 164), false);
         label(
             surface,
             d.aurora_result.get().label(),
@@ -316,11 +340,7 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
             low,
         );
         if picker {
-            fill(
-                surface,
-                media_rr(242, 140, 314, 159),
-                if hc { bg } else { rgb(0x28253c) },
-            );
+            chip(media_rr(242, 140, 314, 159), false);
             label(
                 surface,
                 "Плееры",
@@ -353,11 +373,7 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
                     Action::Play | Action::Pause => 120,
                     Action::Next => 222,
                 };
-                fill(
-                    surface,
-                    media_rr(x, 207, x + 90, 233),
-                    if hc { bg } else { rgb(0x28253c) },
-                );
+                chip(media_rr(x, 207, x + 90, 233), false);
                 label(
                     surface,
                     action.label(),

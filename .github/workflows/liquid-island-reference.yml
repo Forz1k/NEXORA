@@ -1,0 +1,65 @@
+name: Liquid Aurora native Island surfaces
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+    paths:
+      - native/crates/nexora-host/src/tray/island/paint.rs
+      - native/crates/nexora-host/src/tray/island/reference_qa.rs
+      - .github/workflows/liquid-island-reference.yml
+permissions:
+  contents: read
+jobs:
+  island:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/liquid-reference-rc'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify ordinary Host and scoped native controls
+        shell: pwsh
+        working-directory: native
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact hosted source only'}
+          cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Ordinary native Host build'}
+          foreach($case in @('native_owner_hit_test_and_release','native_focus_owned_menu_and_countdown','native_volume_owned_menu_fence')){
+            $output=cargo test --locked -p nexora-host --bin nexora-host $case -- --ignored --test-threads=1
+            if($LASTEXITCODE -or ($output -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw "Native fixture $case failed"}
+            Write-Host "OWNED_NATIVE_FIXTURE=PASS;case=$case"
+          }
+      - name: Print six synthetic client states, no real music or audio endpoint
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          $bin=Join-Path $env:RUNNER_TEMP 'island-reference-bmp'
+          $out=Join-Path $env:RUNNER_TEMP 'island-reference-png'
+          if((Test-Path -LiteralPath $bin) -or (Test-Path -LiteralPath $out)){throw 'Fresh fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_reference_owned_frames -- --ignored --test-threads=1 --nocapture
+          if($LASTEXITCODE -or ($result -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed' -or ($result -join "`n") -notmatch 'NEXORA_ISLAND_REFERENCE=PASS;frames=6;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;audio=NOT_OPENED;desktop=NOT_CAPTURED'){throw 'Missing exact native proof'}
+          Add-Type -AssemblyName System.Drawing
+          [void](New-Item -ItemType Directory -Path $out)
+          $meta=@()
+          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable')){
+            $f=Get-Item -LiteralPath (Join-Path $bin ($name+'.bmp'))
+            if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{
+              if($im.Width -notin (48..1200) -or $im.Height -notin (15..1000)){throw 'Unexpected client size'}
+              $dest=Join-Path $out ($name+'.png');$im.Save($dest,[Drawing.Imaging.ImageFormat]::Png)
+              $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
+            }finally{$im.Dispose()}
+          }
+          if(@($meta.sha256|Sort-Object -Unique).Count -ne 6){throw 'Duplicate native state'}
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-native-island-owned
+          path: ${{ runner.temp }}/island-reference-png/
+          if-no-files-found: error
+          retention-days: 1

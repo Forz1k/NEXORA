@@ -19,7 +19,7 @@ public partial class MainWindow
     private void ClearHubMatch(object sender,TextChangedEventArgs e){if(HubMatchText!=null)HubMatchText.Text="";}
     private void RefreshReferenceHubPrivacy()
     {
-        RefreshProfileReferenceAccess();
+        RefreshRgbAccess();RefreshProfileReferenceAccess();
         if(referenceMenusOpen){if(!MayInspectMenuReference)MenuReferenceQuery.Clear();RefreshMenuReference();}
         if(HubMatch!=null)HubMatch.IsEnabled=HubPhrase.IsEnabled=MayInspectReferenceCommand;
         if(!MayInspectReferenceCommand)ClearReferenceHubPrivate();
