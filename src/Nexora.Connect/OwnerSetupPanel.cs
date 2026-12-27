@@ -69,9 +69,12 @@ internal sealed class OwnerSetupPanel
             if(window==0)return new(Status.Unavailable);
             Label(200,"Выбери режим подключения. Сейчас сервер выключен.",18,14,704,26);
             Label(201,"Требуется заранее подготовленный сертификат владельца и два независимо полученных SHA-256 отпечатка.",18,42,704,42);
-            Add("BUTTON","Локальный браузер (только этот ПК)",Local,18,89,704,28,Tab|0x20000|9);
-            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,Tab|9);
-            Label(202,"Точный IPv4 для сети:",18,158,200,26);
+            // Manual radio buttons: focus or dialog navigation must not
+            // synthesize a default check. Only our exact BN_CLICKED handler
+            // selects a mode and synchronizes its visual check.
+            Add("BUTTON","Локальный браузер (только этот ПК)",Local,18,89,704,28,Tab|0x20000|4);
+            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,Tab|4);
+            Add("STATIC","Точный IPv4 для сети:",202,18,158,200,26,0x20000); // end radio group
             Edit(Address,220,154,502,27,16);
             Label(203,"Локальный PEM-файл CA:",18,194,200,26);
             Edit(CaPath,220,190,502,27,241);
@@ -83,11 +86,16 @@ internal sealed class OwnerSetupPanel
             Label(Message,"Выбери режим и введи данные существующего сертификата.",18,361,704,34);
             Add("BUTTON","Проверить и продолжить",Continue,18,401,352,34,Tab);
             Add("BUTTON","Отмена",Cancel,382,401,340,34,Tab);
+            Native.SendMessageW(controls[Local],0xF1,0,0);
+            Native.SendMessageW(controls[Lan],0xF1,0,0);
             Native.EnableWindow(controls[Address],false);
             dpi=(int)Math.Max(96,Native.GetDpiForWindow(window));
             Resize(0);
             outcome=new(Status.Cancelled);
-            Native.ShowWindow(window,5);Native.UpdateWindow(window);Native.SetFocus(controls[Local]);
+            Native.ShowWindow(window,5);Native.UpdateWindow(window);
+            // Safe neutral initial focus, distinct from either choice. Tab
+            // advances into the manual radio group; Space activates a choice.
+            Native.SetFocus(controls[Cancel]);
             int get;
             while((get=Native.GetMessageW(out var msg,0,0,0))>0)
                 if(!Native.IsDialogMessageW(window,ref msg)){Native.TranslateMessage(ref msg);Native.DispatchMessageW(ref msg);}

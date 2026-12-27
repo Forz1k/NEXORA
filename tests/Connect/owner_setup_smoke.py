@@ -35,6 +35,12 @@ def main():
     cls=fn(user,"GetClassNameW",I,P,C.c_wchar_p,I)
     getchild=fn(user,"GetDlgItem",P,P,I);visible=fn(user,"IsWindowVisible",I,P);enabled=fn(user,"IsWindowEnabled",I,P)
     send_timeout=fn(user,"SendMessageTimeoutW",P,P,U,UP,LP,U,U,C.POINTER(UP))
+    style=fn(user,"GetWindowLongPtrW",LP,P,I)
+    post=fn(user,"PostMessageW",I,P,U,UP,LP)
+    class GuiInfo(C.Structure):
+        _fields_=[("size",U),("flags",U),("active",P),("focus",P),("capture",P),
+                  ("menuOwner",P),("moveSize",P),("caret",P),("caretRect",W.RECT)]
+    guiinfo=fn(user,"GetGUIThreadInfo",I,U,C.POINTER(GuiInfo))
     rect=fn(user,"GetClientRect",I,P,C.POINTER(W.RECT))
     callback=C.WINFUNCTYPE(I,P,LP);enum=fn(user,"EnumWindows",I,callback,LP)
     def run_case(case,action):
@@ -76,7 +82,41 @@ def main():
                 def click(id):
                     c=child(id);assert enabled(c);send(c,0xf5)
                 def live():return proc.poll() is None and visible(w)
-                check("owned setup starts blank/no mode/no listener fixture",all(text(i)=="" for i in [103,104,105,106]) and send(child(101),0xf0)==send(child(102),0xf0)==0 and not enabled(child(103)))
+                empty=[text(i)=="" for i in [103,104,105,106]]
+                unchecked=[send(child(i),0xf0)==0 for i in (101,102)]
+                disabled=not enabled(child(103))
+                print("NEXORA_OWNER_SETUP_BLANK_FLAGS="+json.dumps({"addressEmpty":empty[0],"caPathEmpty":empty[1],
+                    "leafPinEmpty":empty[2],"caPinEmpty":empty[3],"localUnchecked":unchecked[0],
+                    "lanUnchecked":unchecked[1],"addressDisabled":disabled},separators=(",",":")),flush=True)
+                check("owned setup starts blank/no mode/no listener fixture",all(empty) and all(unchecked) and disabled)
+                check("manual native radio controls are keyboard tab stops",all((style(child(i),-16)&0xf)==4 and (style(child(i),-16)&0x10000)!=0 for i in (101,102)))
+                def keyboard_local():
+                    # Only the owned worker's GUI thread and controls. Never
+                    # attach input queues, foreground other windows, or send
+                    # global keyboard input. If hosted focus is unavailable,
+                    # explicitly report that keyboard evidence is not run.
+                    pid=U();thread=pidof(w,C.byref(pid));assert pid.value==proc.pid
+                    def focus():
+                        g=GuiInfo();g.size=C.sizeof(g)
+                        return g.focus if guiinfo(thread,C.byref(g)) and own(g.focus) else None
+                    current=focus()
+                    if not current:
+                        print("NEXORA_OWNER_SETUP_KEYBOARD_NOT_RUN=owned_focus_unavailable",flush=True);return False
+                    def key(target,k):
+                        assert own(target)
+                        assert post(target,0x100,k,1) and post(target,0x101,k,0xc0000001)
+                    # Standard IsDialogMessage navigation should reach the
+                    # first radio from a neutral initial focus, without any
+                    # mode being checked until explicit keyboard activation.
+                    for _ in range(8):
+                        if current==child(101):break
+                        before=current;key(current,9)
+                        current=wait(lambda:focus() if focus()!=before else None,"owned Tab focus did not advance")
+                    check("owned Tab reaches local radio without auto-selection",current==child(101) and send(child(101),0xf0)==send(child(102),0xf0)==0)
+                    key(current,32)
+                    wait(lambda:send(child(101),0xf0)==1,"owned Space did not select local radio")
+                    check("owned Space explicitly selects local radio",send(child(102),0xf0)==0 and not enabled(child(103)))
+                    return True
                 def capture():
                     if not a.evidence:return
                     r=W.RECT();assert own(w) and rect(w,C.byref(r))
@@ -99,25 +139,26 @@ def main():
                     png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(scan))+chunk(b"IEND",b"")
                     a.evidence.mkdir(exist_ok=True,parents=True);(a.evidence/"owned-setup-blank.png").write_bytes(png)
                     (a.evidence/"capture.json").write_text(json.dumps({"scope":"OWNED HWND PrintWindow blank synthetic form","size":[width,height],"sha256":hashlib.sha256(png).hexdigest()},indent=2))
-                action(w,send,child,text,put,click,live,capture)
+                action(w,send,child,text,put,click,live,capture,keyboard_local)
                 out,err=proc.communicate(timeout=10)
                 expected={"cancel":b"OWNED_SETUP_CANCELLED","local":b"OWNED_SETUP_EXACT_LOCAL","lan":b"OWNED_SETUP_EXACT_LAN"}[case]
                 check("owned setup outcome exact "+case,proc.returncode==0 and expected in out and b"CONNECT " not in out and not windows())
             finally:
                 if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
-    def cancel(w,send,child,text,put,click,live,capture):
+    def cancel(w,send,child,text,put,click,live,capture,keyboard):
         capture()
         click(107);check("continue without mode remains form",live() and "Сначала" in text(109))
         click(101);put(104,r"\\server\share\root.pem");put(105,LEAF);put(106,CA)
         click(107);check("actual rejected UNC form input does not submit",live() and "локальный" in text(109))
         click(108)
-    def local(w,send,child,text,put,click,live,capture):
-        click(102);check("LAN selection enables exact IP only",enabled(child(103)))
+    def local(w,send,child,text,put,click,live,capture,keyboard):
+        keyboard()
+        click(102);check("LAN selection enables exact IP only",enabled(child(103)) and send(child(102),0xf0)==1 and send(child(101),0xf0)==0)
         put(103,IP);click(101)
-        check("mode change clears hidden address",text(103)=="" and not enabled(child(103)))
+        check("mode change clears hidden address",text(103)=="" and not enabled(child(103)) and send(child(101),0xf0)==1 and send(child(102),0xf0)==0)
         put(104,TEXT);put(105,LEAF);put(106,CA)
         check("valid-looking fields alone never submit",live());click(107)
-    def lan(w,send,child,text,put,click,live,capture):
+    def lan(w,send,child,text,put,click,live,capture,keyboard):
         click(102);put(103,"127.0.0.1");put(104,TEXT);put(105,LEAF);put(106,CA)
         click(107);check("loopback is not a phone LAN choice",live() and "частный" in text(109))
         put(103,IP);put(106,"G"*64);click(107)
