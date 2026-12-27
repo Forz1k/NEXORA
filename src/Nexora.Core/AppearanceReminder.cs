@@ -9,7 +9,7 @@ internal sealed class AppearanceReminder
     private readonly TimeProvider clock;
     private readonly DateTimeOffset started;
     private readonly long timestamp;
-    internal SequenceCatalogSnapshot Snapshot { get; }
+    internal SequenceCatalogSnapshot Snapshot { get; private set; }
     internal Guid EntryId { get; }
     internal string Name { get; }
     internal DateTimeOffset Due { get; }
@@ -26,6 +26,27 @@ internal sealed class AppearanceReminder
         try {due=new DateTimeOffset(local,zone.GetUtcOffset(local));} catch(ArgumentException){return null;}
         var delay=due-now;
         return delay>TimeSpan.Zero && delay<=Horizon ? new(snapshot,entry,due,clock,now,ticks) : null;
+    }
+
+    // Reuses the one-time monotonic/expiry machinery for the next eligible
+    // date. No 24h restriction here: a DST gap/overlap can skip a whole date.
+    internal static AppearanceReminder? CreateDaily(SequenceCatalogSnapshot snapshot,TimeZoneInfo zone,TimeProvider clock)
+    {
+        var ticks=clock.GetTimestamp();var now=clock.GetUtcNow();
+        if(snapshot.Daily is not {} rule||rule.Next(zone,now) is not {} due||
+            snapshot.Entries.SingleOrDefault(x=>x.Id==rule.EntryId) is not {} entry)return null;
+        return new(snapshot,entry,due,clock,now,ticks);
+    }
+
+    // The persistent rule's claim must succeed and bind this exact same day
+    // before showing the offer. Its new catalog revision fences review/apply.
+    internal bool BindClaim(SequenceCatalogSnapshot snapshot,TimeZoneInfo zone)
+    {
+        if(State!=ReminderState.Ready||Snapshot.Daily is not {} prior||
+           snapshot.Scope!=Snapshot.Scope||snapshot.Stamp==Snapshot.Stamp||
+           snapshot.Daily is not {} rule||rule!=prior with {ConsumedThrough=DateOnly.FromDateTime(Due.DateTime)}||
+           !rule.InWindow(Due,zone,clock.GetUtcNow(),claimed:true))return false;
+        Snapshot=snapshot;return true;
     }
 
     internal bool Live => State is ReminderState.Waiting or ReminderState.Ready or ReminderState.Reviewed;

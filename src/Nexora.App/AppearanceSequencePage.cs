@@ -101,6 +101,7 @@ public partial class MainWindow
     private void ClearSequenceOffer()
     {
         DropLocalCommandPreview();
+        DropDailyPreview();
         if(reminderPreviewOrigin is {} reminder)
         {
             if(reminder.State==ReminderState.Reviewed)reminder.Cancel();
@@ -187,11 +188,11 @@ public partial class MainWindow
         MessageBox.Show(this,text,TranslateStudio("Сценарии оформления"),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     private void SequenceApplyClicked(object sender,RoutedEventArgs e)
     {
-        if (!CanEditSequence || sequenceSession is not { } session || sequenceOffer is not { } offer || prefs!=offer.Before || !CheckReminderPreview() || !CheckLocalCommandPreview()) return;
+        if (!CanEditSequence || sequenceSession is not { } session || sequenceOffer is not { } offer || prefs!=offer.Before || !CheckReminderPreview() || !CheckLocalCommandPreview() || !CheckDailyPreview()) return;
         bool confirmed=ConfirmAppearanceSequence(TranslateStudio("Применить только итоговое оформление NEXORA? Настройки Windows не меняются.")+"\n\n"+DescribeSequencePrefs(offer.After));
-        if (!CanEditSequence || !ReferenceEquals(sequenceSession,session) || !ReferenceEquals(sequenceOffer,offer) || prefs!=offer.Before || !CheckReminderPreview() || !CheckLocalCommandPreview()) confirmed=false;
+        if (!CanEditSequence || !ReferenceEquals(sequenceSession,session) || !ReferenceEquals(sequenceOffer,offer) || prefs!=offer.Before || !CheckReminderPreview() || !CheckLocalCommandPreview() || !CheckDailyPreview()) confirmed=false;
         var result=session.Commit(offer,confirmed,default);
-        if(result is SessionOutcome.Saved or SessionOutcome.Unchanged)reminderPreviewOrigin?.Finish();
+        if(result is SessionOutcome.Saved or SessionOutcome.Unchanged){reminderPreviewOrigin?.Finish();dailyPreviewOrigin?.Finish();}
         bool commandApplied=localCommandPreview is not null && result is (SessionOutcome.Saved or SessionOutcome.Unchanged);
         ClearSequenceOffer();
         if(commandApplied)SequenceCommandStatus.Text=TranslateStudio("Команда подтверждена. Итоговое оформление проверено.");
@@ -275,6 +276,9 @@ public partial class MainWindow
             try{VerifyLocalAppearanceCommandHosted(fixtureRoot,guard,beforeBytes);}
             catch(Exception ex){File.WriteAllText(Path.Combine(fixtureRoot,"local-command-error.txt"),ex.ToString());throw;}
             log.Write("appearance_local_command_hosted_verified");
+            try{VerifyAppearanceDailyReminderHosted(fixtureRoot,guard,beforeBytes);}
+            catch(Exception ex){File.WriteAllText(Path.Combine(fixtureRoot,"daily-reminder-error.txt"),ex.ToString());throw;}
+            log.Write("appearance_daily_reminder_hosted_verified");
         }
         finally { sequenceHostedConsent=null; InvalidateAppearanceSequenceState(); }
     }

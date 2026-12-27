@@ -31,11 +31,11 @@ public partial class MainWindow
         if(SequenceReminderArm is null)return;
         var state=appearanceReminder?.State;
         bool live=appearanceReminder?.Live==true;
-        SequenceReminderArm.IsEnabled=CanUseCatalog && SelectedCatalogChoice is not null && !live;
+        SequenceReminderArm.IsEnabled=CanUseCatalog && SelectedCatalogChoice is not null && !live && !DailyHasRule;
         SequenceReminderCancel.IsEnabled=ReminderWindowAvailable && live;
         SequenceReminderReview.IsEnabled=CanEditSequence && state==ReminderState.Ready;
         ReminderHeaderButton.Visibility=ReminderWindowAvailable && state==ReminderState.Ready?Visibility.Visible:Visibility.Collapsed;
-        SequenceReminderDate.IsEnabled=SequenceReminderTime.IsEnabled=CanUseCatalog && !live;
+        SequenceReminderDate.IsEnabled=SequenceReminderTime.IsEnabled=CanUseCatalog && !live && !DailyHasRule;
     }
 
     private void UpdateReminderStatus()
@@ -82,7 +82,7 @@ public partial class MainWindow
 
     private void SequenceReminderArmClicked(object sender,RoutedEventArgs e)
     {
-        if(!CanUseCatalog||appearanceReminder?.Live==true||SelectedCatalogChoice is not {} choice||
+        if(!CanUseCatalog||DailyHasRule||appearanceReminder?.Live==true||SelectedCatalogChoice is not {} choice||
             sequenceCatalogSnapshot is not {} snapshot)return;
         if(!DateTime.TryParseExact(SequenceReminderDate.Text.Trim(),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day) ||
             !DateTime.TryParseExact(SequenceReminderTime.Text.Trim(),"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var time) ||
