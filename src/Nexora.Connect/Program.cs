@@ -100,7 +100,7 @@ if(publishLab)
     {
         publication=OwnedPublication.Enroll(args[8],Environment.GetEnvironmentVariable("RUNNER_TEMP")??"",TimeProvider.System);
     }
-    catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+    catch(Exception e) when(OwnedPublication.IsExpectedBoundaryFailure(e))
     {
         Console.WriteLine("PUBLICATION_DESTINATION_REJECTED; no listener started.");return 3;
     }

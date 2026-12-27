@@ -50,7 +50,17 @@ def main():
             return args(a.dotnet,dll,f)+["--synthetic-transfer-lab","--synthetic-publish-lab",str(dest)]
         def denied(dest):
             r=subprocess.run(argv(dest),input=f["password"]+"\n",text=True,capture_output=True,timeout=12)
-            return r.returncode==3 and "PUBLICATION_DESTINATION_REJECTED" in r.stdout and "CONNECT " not in r.stdout
+            rejected=r.returncode==3 and "PUBLICATION_DESTINATION_REJECTED" in r.stdout and "CONNECT " not in r.stdout
+            if not rejected:
+                # Only a coarse marker, never raw subprocess output (which may
+                # include a location, invitation or credential).
+                state=("unexpected_listener" if "CONNECT " in r.stdout else
+                       "certificate_rejected" if "CERTIFICATE_REJECTED" in r.stdout else
+                       "lab_rejected" if "PUBLICATION_LAB_REJECTED" in r.stdout else
+                       "destination_marker_wrong_exit" if "PUBLICATION_DESTINATION_REJECTED" in r.stdout else
+                       "unexpected_exit")
+                print("NEXORA_PUBLICATION_DENIAL_DIAGNOSTIC="+state,flush=True)
+            return rejected
         class Worker:
             def __init__(self,dest):
                 self.proc=subprocess.Popen(argv(dest),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=1,text=True)
@@ -124,6 +134,7 @@ def main():
         # existing files, and reparse roots before starting the listener.
         with owned_dir() as (root,dest):
             check("outside fixture destination rejected",denied(root))
+            check("noncanonical fixture path rejected",denied(str(dest)+"\\..\\receipt") and not list(dest.iterdir()))
             sentinel=dest/NAME;sentinel.write_bytes(b"existing fixture trap")
             check("nonempty directory rejected without touching existing file",denied(dest) and sentinel.read_bytes()==b"existing fixture trap")
         with owned_dir() as (root,dest):

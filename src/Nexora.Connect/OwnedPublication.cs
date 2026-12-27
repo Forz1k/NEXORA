@@ -21,6 +21,13 @@ internal sealed class OwnedPublication
     {this.path=path;this.approved=approved;this.clock=clock;since=clock.GetTimestamp();}
     internal bool Available => !used && clock.GetElapsedTime(since)<TimeSpan.FromMinutes(5);
 
+    // InvalidDataException derives SystemException, not IOException. The
+    // path/handle trust checks deliberately throw it; classify these expected
+    // validation failures without swallowing unrelated programming bugs.
+    internal static bool IsExpectedBoundaryFailure(Exception ex) =>
+        ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or NotSupportedException or System.Security.SecurityException;
+
     internal static OwnedPublication Enroll(string selected, string allowedRunnerRoot,TimeProvider clock)
     {
         if(!OperatingSystem.IsWindows()||RuntimeInformation.ProcessArchitecture!=Architecture.X64)
@@ -76,8 +83,7 @@ internal sealed class OwnedPublication
                 return Result.PublicationUnconfirmed;
             return Result.Published;
         }
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or
-            InvalidOperationException or NotSupportedException or System.Security.SecurityException)
+        catch(Exception ex) when(IsExpectedBoundaryFailure(ex))
         {result=renamed?Result.PublicationUnconfirmed:Result.Failed;}
         finally
         {
@@ -217,7 +223,7 @@ internal sealed class OwnedPublication
         }
         internal bool StillExact()
         {
-            try{Recheck();return true;}catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){return false;}
+            try{Recheck();return true;}catch(Exception ex) when(IsExpectedBoundaryFailure(ex)){return false;}
         }
         public void Dispose()
         {

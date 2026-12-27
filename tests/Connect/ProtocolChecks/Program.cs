@@ -59,6 +59,7 @@ panelState.InviteCode();panelState.OwnerRevokeAll();
 Check(panelState.Status(fresh)==null&&panelState.OwnerSnapshot() is {Rows.Length:0,InviteSeconds:0},"explicit revoke-all clears grants and invite");
 MonitorChecks.Run(Check);
 TransferChecks.Run(Check);
+PublicationChecks.BoundaryFilters(Check);
 LanChecks.Run(Check);
 QrChecks.Run(Check);
 Console.WriteLine($"TOTAL {count}");

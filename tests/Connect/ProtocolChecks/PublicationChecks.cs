@@ -4,6 +4,17 @@ using Nexora.Connect;
 // No arbitrary user directory, no personal file reads, and no global cleanup.
 internal static class PublicationChecks
 {
+    internal static void BoundaryFilters(Action<bool,string> check)
+    {
+        check(typeof(InvalidDataException).BaseType==typeof(SystemException)&&
+            !typeof(IOException).IsAssignableFrom(typeof(InvalidDataException))&&
+            OwnedPublication.IsExpectedBoundaryFailure(new InvalidDataException()),
+            "publication validation failure reaches explicit fail-closed boundary");
+        check(OwnedPublication.IsExpectedBoundaryFailure(new IOException())&&
+            OwnedPublication.IsExpectedBoundaryFailure(new UnauthorizedAccessException())&&
+            !OwnedPublication.IsExpectedBoundaryFailure(new NullReferenceException()),
+            "publication boundary does not swallow unrelated runtime errors");
+    }
     internal static void Run()
     {
         if(!OperatingSystem.IsWindows()||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||
@@ -27,6 +38,19 @@ internal static class PublicationChecks
         if(calls<3)Console.WriteLine("NEXORA_PUBLICATION_HANDLE_NOT_RUN=stage_create_or_verify_unavailable");
         Check(calls==3&&canceled==OwnedPublication.Result.Failed&&!Directory.EnumerateFileSystemEntries(dir).Any(),
             "abort after actual stage write deletes only the exact stage handle, no final file");
+        Directory.Delete(dir);Directory.Delete(parent);
+
+        // Fault injection at the final validation boundary, after real stage
+        // write and verification: the scope's InvalidDataException must
+        // fail cleanly and remove only that stage, not terminate the worker.
+        dir=New(out parent);target=OwnedPublication.Enroll(dir,runner,TimeProvider.System);
+        calls=0;
+        var invalid=target.Publish(fixture,()=>{
+            if(++calls==3)throw new InvalidDataException("Owned validation fault");
+            return true;
+        });
+        Check(calls==3&&invalid==OwnedPublication.Result.Failed&&!Directory.EnumerateFileSystemEntries(dir).Any(),
+            "validation exception after real stage produces failed result with exact cleanup");
         Directory.Delete(dir);Directory.Delete(parent);
 
         // Inject a preexisting final basename *after* initial emptiness checks
