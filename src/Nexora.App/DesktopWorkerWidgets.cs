@@ -23,7 +23,7 @@ internal sealed class DesktopWorkerWidgets : IDisposable
 
     internal DesktopWorkerWidgets(string profileRoot, bool onlySyntheticSecondary) : this(profileRoot,
         (layout, retired) => new DesktopWidgetHost(layout, retired, onlySyntheticSecondary,
-            onlySyntheticSecondary ? DesktopWorkerWidgetSettings.ReadPinnedQaTarget(profileRoot) : null))
+            onlySyntheticSecondary ? DesktopWorkerWidgetSettings.ReadPinnedQaTarget(profileRoot) : null, profileRoot))
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
         if (onlySyntheticSecondary) capture = DesktopWidgetSurfaceCapture.OptIn(profileRoot);

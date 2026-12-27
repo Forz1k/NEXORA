@@ -161,6 +161,9 @@ public partial class App
                         phase = "studio-checklist";
                         window.VerifyChecklistHosted(target,guard);
                         proof.Write("studio_checklist_hosted_verified");
+                        phase = "studio-task-progress";
+                        window.VerifyTaskProgressHosted(target,guard);
+                        proof.Write("studio_task_progress_hosted_verified");
                     }
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)

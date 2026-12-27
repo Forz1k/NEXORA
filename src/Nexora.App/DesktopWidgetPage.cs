@@ -39,7 +39,7 @@ public partial class MainWindow
     private DesktopWidgetHost CreateDesktopHost(DesktopWidgetPlacement[] layout)
     {
         DesktopWidgetHost? candidate = null;
-        candidate = new(layout, () => DesktopHostRetired(candidate));
+        candidate = new(layout, () => DesktopHostRetired(candidate), profileRoot:store.DirectoryPath);
         return candidate;
     }
 
@@ -205,6 +205,7 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("vram", DesktopVramCheck, DesktopVramMonitor, DesktopVramX, DesktopVramY, saved);
             PopulateDesktopWidgetRow("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY, saved);
             PopulateDesktopWidgetRow("power", DesktopPowerCheck, DesktopPowerMonitor, DesktopPowerX, DesktopPowerY, saved);
+            PopulateDesktopWidgetRow("tasks", DesktopTaskProgressCheck, DesktopTaskProgressMonitor, DesktopTaskProgressX, DesktopTaskProgressY, saved);
             InitializeWidgetMap(saved);
             desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
             DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = desktopWidgetsReady;
@@ -359,6 +360,16 @@ public partial class MainWindow
             throw new IOException("Desktop layout changed externally.");
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(next);
         if (data.Length > DesktopWidgetLayout.MaxBytes) throw new InvalidDataException("Invalid layout length.");
+        if(current is null||!current.SequenceEqual(data))
+        {
+            // A new task layout cannot reinstate an old matching hash. Revoke before any
+            // different task-enabled publication; removing the kind remains possible even
+            // if an obsolete snapshot file is inaccessible. Its old hash cannot match.
+            var progress=new DesktopTaskProgressStore(store.DirectoryPath);
+            if(next.Any(p=>p.Kind=="tasks"))progress.Revoke();
+            else if(current is not null&&JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(current,DesktopWidgetLayout.Json)?.Any(p=>p.Kind=="tasks")==true)
+                try{progress.Revoke();}catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){}
+        }
         DesktopWidgetRollback.PreserveBeforeWrite(store.DirectoryPath, current, data);
         // Keep the existing stale-draft fence across the additional disk IO.
         var afterSnapshot = ReadDesktopWidgetFile();
@@ -391,14 +402,19 @@ public partial class MainWindow
         desktopWidgets = null;
         try
         {
+            bool revoked=true;
+            if(desktopWidgetsReady&&!safeMode&&!readOnly)
+                try{new DesktopTaskProgressStore(store.DirectoryPath).Revoke();}
+                catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){revoked=false;}
             if (DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
             {
                 DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
                 DesktopWidgetIndependent.IsChecked = false;
-                DesktopWidgetStatus.Text = "Фоновая раскладка отключена. Для уже работающего Desktop Runtime выбери в трее «Перечитать настройки рабочего стола».";
+                DesktopWidgetStatus.Text = revoked?"Фоновая раскладка отключена. Для уже работающего Desktop Runtime выбери в трее «Перечитать настройки рабочего стола».":
+                    TranslateStudio("Не удалось отозвать снимок. Фоновая раскладка отключена; перечитай настройки в трее.");
                 return;
             }
-            DesktopWidgetStatus.Text = "Виджеты скрыты. Раскладка сохранена.";
+            DesktopWidgetStatus.Text = revoked?"Виджеты скрыты. Раскладка сохранена.":TranslateStudio("Виджеты скрыты, но снимок не удалось отозвать.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { DesktopWidgetStatus.Text = "Не удалось отключить фоновую раскладку. Можно остановить рабочий стол через нативный трей."; }

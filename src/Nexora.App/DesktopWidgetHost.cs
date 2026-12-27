@@ -35,6 +35,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private readonly Func<DateTime> wallClock;
     private readonly bool needsClock, needsMonth, needsCpu, needsMemory, needsUptime, needsGpu, needsDisk, needsNetwork, needsPower, hasLiveMetrics;
     private readonly Func<WidgetPowerReading?> readPower;
+    private readonly DesktopTaskProgressPoller? taskProgress;
+    private readonly Func<long> utcMilliseconds;
     private readonly DesktopWidgetCost cost = new();
     private readonly uint parentThread, parentProcess;
     private bool disposed;
@@ -63,15 +65,24 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     }
 
 
-    internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null)
+    internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null, string? profileRoot = null)
         : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView,
-            production: true, onlySyntheticSecondary: onlySyntheticSecondary, expectedQaTarget: expectedQaTarget) { }
+            production: true, onlySyntheticSecondary: onlySyntheticSecondary, expectedQaTarget: expectedQaTarget,
+            taskReader: ProgressReader(profileRoot,placements)) { }
+
+    private static Func<TaskProgressReading>? ProgressReader(string? profile,DesktopWidgetPlacement[] items)
+    {
+        if(profile is null||!items.Any(p=>p.Kind=="tasks"))return null;
+        var store=new DesktopTaskProgressStore(profile);var layout=DesktopTaskProgressStore.LayoutBytes(items);
+        return ()=>store.ReadForLayout(layout);
+    }
 
     private DesktopWidgetHost(IntPtr parent, DesktopWidgetPlacement[] placements, Action retired,
         Func<IntPtr, HostVisibility> observeHost,
         Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null,
         Func<long>? clock = null, bool production = false, bool onlySyntheticSecondary = false, string? expectedQaTarget = null,
-        Func<DateTime>? localWallClock = null, Func<WidgetPowerReading?>? powerReader = null)
+        Func<DateTime>? localWallClock = null, Func<WidgetPowerReading?>? powerReader = null,
+        Func<TaskProgressReading>? taskReader = null, Func<long>? utcClock = null)
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
         this.expectedQaTarget = expectedQaTarget;
@@ -94,6 +105,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         needsNetwork = placements.Any(x => x.Kind == "network");
         needsPower = placements.Any(x => x.Kind == "power");
         readPower = powerReader ?? (() => ReadOnlySystemPower.Get().Value);
+        utcMilliseconds=utcClock??(()=>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        if(placements.Any(p=>p.Kind=="tasks"))taskProgress=new(taskReader??(()=>new(TaskProgressStatus.Missing)));
         hasLiveMetrics = needsGpu || needsCpu || needsMemory || needsNetwork;
         if (parent == IntPtr.Zero ||
             (parentThread = GetWindowThreadProcessId(parent, out parentProcess)) == 0 || parentProcess == 0 ||
@@ -311,13 +324,13 @@ internal sealed partial class DesktopWidgetHost : IDisposable
 
     // The test factory may only parent to this process's already visible synthetic window.
     internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired,
-        Func<DateTime>? localWallClock = null, Func<long>? clock = null)
+        Func<DateTime>? localWallClock = null, Func<long>? clock = null, Func<TaskProgressReading>? taskReader=null,Func<long>? utcClock=null)
     {
         var handle = new WindowInteropHelper(surface).Handle;
         if (handle == IntPtr.Zero || !IsWindowVisible(handle) ||
             GetWindowThreadProcessId(handle, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Expected an owned visible QA surface.");
-        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible, localWallClock: localWallClock, clock: clock);
+        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock);
     }
 
     // Explicit, same-process synthetic HWND only. Validate the actual WPF child
@@ -445,7 +458,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         {
             "gpu" => "ГРАФИЧЕСКИЙ ПРОЦЕССОР", "vram" => "ВИДЕОПАМЯТЬ",
             "network" => "СКОРОСТЬ СЕТИ", "summary" => "СИСТЕМА", "cpu" => "ПРОЦЕССОР", "ram" => "ПАМЯТЬ", "uptime" => "ВРЕМЯ РАБОТЫ",
-            "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", "power" => "ПИТАНИЕ", _ => "КАЛЕНДАРЬ"
+            "clock" => "ЧАСЫ", "disk" => "СИСТЕМНЫЙ ДИСК", "power" => "ПИТАНИЕ", "tasks" => "ПРОГРЕСС ЗАДАЧ", _ => "КАЛЕНДАРЬ"
         }, FontSize = 11 * textScale, TextTrimming = TextTrimming.CharacterEllipsis };
         var value = new TextBlock { FontSize = (kind is "disk" or "summary" or "network" or "vram" or "power" ? 17 : 28) * textScale,
             FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -596,6 +609,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             ? recent.Value : null;
         if (needsDisk) diskLabel = DesktopWidgetDisk.Shared.Get().Value;
         var power = WidgetPowerLabel.DesktopFields(needsPower ? readPower() : null);
+        var tasks=taskProgress?.Observe(utcMilliseconds(),monotonicMilliseconds()).Labels()??new TaskProgressReading(TaskProgressStatus.Missing).Labels();
         (string, string) Format(string kind) => kind switch
         {
             "gpu" => (gpu?.Usage is double busy ? $"{busy:F0} %" : "—",
@@ -612,6 +626,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             "disk" => (diskLabel, "Свободно / всего"),
             "clock" => (clockLabel, dateLabel),
             "power" => power,
+            "tasks" => tasks,
             _ => (calendarLabel, dateLabel)
         };
         static (string, string) Uptime()

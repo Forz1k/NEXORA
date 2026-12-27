@@ -68,6 +68,7 @@ public partial class MainWindow
             "calendar"=>(clock.ToString("d MMMM",culture),clock.ToString("ddd · yyyy",culture)+" · "+snapshot),
             "uptime"=>(TimeSpan.FromMilliseconds(Environment.TickCount64).ToString(@"d\.hh\:mm"),studioOptions.English?"System uptime · d.hh:mm":"С момента запуска · д.чч:мм"),
             "power"=>(TranslateStudio(reading),reading=="—"?missing:stamped),
+            "tasks"=>("—",TranslateStudio("Снимок после применения")),
             "summary"=>("CPU "+RecentDraftReading("cpu")+"     RAM "+RecentDraftReading("ram"),
                 RecentDraftReading("cpu")=="—" && RecentDraftReading("ram")=="—"?missing:(studioOptions.English?"Most recent readings":"Последние показания")),
             _=>(reading,reading=="—"?missing:stamped)};

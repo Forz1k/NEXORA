@@ -1332,6 +1332,18 @@
                                             AutomationProperties.Name="Вертикальная позиция: Питание" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopPowerY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
+                                <CheckBox x:Name="DesktopTaskProgressCheck" Content="Прогресс задач" ToolTip="Только явно опубликованный снимок количества задач, без названий." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopTaskProgressMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для прогресса задач"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopTaskProgressX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция: Прогресс задач" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopTaskProgressX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopTaskProgressY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция: Прогресс задач" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopTaskProgressY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
 
                                 </StackPanel></Expander><WrapPanel>
                                     <CheckBox x:Name="DesktopWidgetIndependent" Content="Оставлять виджеты после закрытия Studio" IsEnabled="False"
@@ -1339,6 +1351,12 @@
                                     <Button x:Name="DesktopWidgetApply" Content="Применить к рабочему столу" Click="ApplyDesktopWidgetLayout" Margin="0,0,6,5"/>
                                     <Button x:Name="DesktopWidgetHide" Content="Скрыть виджеты" Click="HideDesktopWidgets" Margin="0,0,6,5"/>
                                 </WrapPanel>
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button x:Name="TaskProgressPublish" Content="Передать снимок прогресса задач" Click="PublishTaskProgressClicked" Margin="0,0,6,5"/>
+                                    <Button x:Name="TaskProgressRevoke" Content="Отозвать снимок" Click="RevokeTaskProgressClicked" Margin="0,0,6,5"/>
+                                </WrapPanel>
+                                <TextBlock Text="Прогресс задач: сначала сохрани раскладку с этой карточкой. Цифры передаются только по твоей команде, без названий; снимок истекает через 5 минут." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+
                             </StackPanel>
                             <Button Content="Сохранить копию для V19…" Click="ExportDesktopWidgetRollback"
                                     HorizontalAlignment="Left" Margin="0,3,0,6"
