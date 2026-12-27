@@ -1,5 +1,11 @@
 # NEXORA roadmap
 
+## Studio V2 · Liquid Aurora (private draft)
+B0/B1 candidate on the V57 draft stack. Keep C (gallery and widget redesign) gated by Windows, accessibility and independent review. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
+
+## Liquid Aurora Studio · design V1
+[Scope and acceptance](specs/052-liquid-aurora-studio/spec.md). WPF navigation, appearance tokens and Overview on the V52 draft. Gallery, widgets, native Island, system and ecosystem redesigns remain separate. Do not promote without independent native Windows review.
+
 ## V45 appearance automation
 
 One-time Studio-open reminders and an explicitly opted-in, bounded daily local-time preview rule for saved typed sequences are implemented; the existing isolated hosted Windows fixture is the UI acceptance gate. No unattended appearance application, scheduling while closed, catch-up or general automation service. See [daily reminder](docs/daily-appearance-reminder.md) and [one-time reminder](docs/profile-sequence-catalog.md#one-time-reminder-in-the-open-studio-v34).

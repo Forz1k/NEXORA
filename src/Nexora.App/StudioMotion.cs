@@ -20,11 +20,14 @@ public partial class MainWindow
     {
         bool wide = StudioClientWidth >= 790 && !SystemParameters.HighContrast;
         StudioArt.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
-        StudioArtColumn.Width = wide ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
-        bool ample = StudioClientWidth >= 900;
-        StudioHeroCopy.Margin = ample ? new Thickness(StudioClientWidth >= 1460 ? 42 : StudioClientWidth >= 1280 ? 37 : 25, 20, 13, 19) : new Thickness(16, 15, 16, 14);
-        StudioHeroTitle.FontSize = StudioClientWidth >= 1280 ? 44 : ample ? 34 : StudioClientWidth >= 630 ? 26 : 23;
-        PageTitle.FontSize = ample ? 35 : StudioClientWidth >= 630 ? 30 : 26;
+        PreviewShade.Visibility = StudioArt.Visibility;
+        WorkspaceCaption.Text = studioOptions.English ? "Schematic preview" : "Схематический предпросмотр";
+        PreviewSystem.Visibility = wide && StudioClientWidth >= 960 ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceClock.SetResourceReference(ForegroundProperty, wide ? "SceneTitle" : "Ink");
+        WorkspaceDay.SetResourceReference(ForegroundProperty, wide ? "SceneTitle" : "Ink");
+        StudioHeroCopy.Margin = new Thickness(StudioClientWidth >= 900 ? 51 : 14, 12, 12, wide ? Math.Min(204,WorkspacePreview.Height*.45) : 12);
+        WorkspaceClock.FontSize = StudioClientWidth >= 1280 ? 68 : StudioClientWidth >= 790 ? 40 : 34;
+        PageTitle.FontSize = StudioClientWidth >= 900 ? 32 : StudioClientWidth >= 630 ? 28 : 23;
         if (!wide && studioArtOffset is not null) StopStudioMotion();
     }
 

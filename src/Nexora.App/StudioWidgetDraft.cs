@@ -79,8 +79,21 @@ public partial class MainWindow
                 RecentDraftReading("cpu")=="—" && RecentDraftReading("ram")=="—"?missing:(studioOptions.English?"Most recent readings":"Последние показания")),
             _=>(reading,reading=="—"?missing:stamped)};
         draft.Value.FontSize=(row.Kind=="summary"?14:row.Kind=="clock"?31:22)*chosenFont*factor;
-        draft.Value.FontWeight=FontWeights.SemiBold;draft.Value.Margin=new Thickness(0,1,0,0);
-        draft.Source.FontSize=10.5*factor;draft.Source.Opacity=.88;
+        if (row.Kind=="clock")
+        {
+            draft.Children.Clear();
+            draft.Value.FontSize=39*chosenFont*factor;
+            draft.Source.Text=clock.ToString("dddd, d MMMM",culture);
+            draft.Value.FontWeight=FontWeights.Light;
+            draft.Source.FontSize=12*factor;
+        }
+        else
+        {
+            draft.Value.FontWeight=FontWeights.SemiBold;
+            draft.Source.FontSize=10.5*factor;
+        }
+        draft.Value.Margin=new Thickness(0,1,0,0);
+        draft.Source.Opacity=.88;
         draft.Children.Add(draft.Value);draft.Children.Add(draft.Source);return draft;
     }
 }

@@ -152,15 +152,27 @@ public partial class MainWindow
             StudioNavScroll.ScrollToEnd();
             await Task.Delay(70);
             UpdateLayout();
-            var lastIcon = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
-            if (lastIcon.Y < -1 || lastIcon.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 1)
-                throw new InvalidOperationException("Diagnostics is clipped in the short icon rail.");
+            var lastIcon = SettingsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (lastIcon.Y < -1 || lastIcon.Y + SettingsNav.ActualHeight > StudioNavScroll.ViewportHeight + 1)
+                throw new InvalidOperationException("Settings is clipped in the short icon rail.");
             CaptureStudioClient(Path.Combine(directory, "studio-icons-short.png"));
             StudioNavScroll.ScrollToTop();
+            // The compact toggle is hidden under 700 DIP. Restore the user's
+            // choice where the toggle is visible, then verify both thresholds.
+            Width = 740 + ActualWidth - StudioRoot.ActualWidth;
+            UpdateLayout();
+            VerifyIconNavigation();
             StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             UpdateLayout();
             if (StudioIconsOnly || !StudioWordmark.IsVisible)
                 throw new InvalidOperationException("Expanded Studio navigation was not restored.");
+            Width = 650 + ActualWidth - StudioRoot.ActualWidth;
+            UpdateLayout();
+            VerifyIconNavigation();
+            Width = 740 + ActualWidth - StudioRoot.ActualWidth;
+            UpdateLayout();
+            if (StudioIconsOnly || !StudioWordmark.IsVisible)
+                throw new InvalidOperationException("Temporary collapse persisted after widening.");
             VerifyStudioFrame(wide: false);
             if (StudioHeroTitle.ActualHeight > 120 || PageScroll.ViewportWidth <= 0 ||
                 PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1)
@@ -169,10 +181,16 @@ public partial class MainWindow
             StudioNavScroll.ScrollToEnd();
             await Task.Delay(70);
             UpdateLayout();
-            var diagnosticPosition = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
-            if (StudioNavScroll.ScrollableHeight <= 0 || diagnosticPosition.Y < 0 ||
-                diagnosticPosition.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 2)
+            var lastPosition = SettingsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (StudioNavScroll.ScrollableHeight <= 0 || lastPosition.Y < 0 ||
+                lastPosition.Y + SettingsNav.ActualHeight > StudioNavScroll.ViewportHeight + 2)
                 throw new InvalidOperationException("The last navigation item cannot be reached in the compact viewport.");
+            DiagnosticsNav.BringIntoView();
+            await Task.Delay(70);
+            UpdateLayout();
+            var diagnostics = DiagnosticsNav.TranslatePoint(new Point(), StudioNavScroll);
+            if (diagnostics.Y < -1 || diagnostics.Y + DiagnosticsNav.ActualHeight > StudioNavScroll.ViewportHeight + 2)
+                throw new InvalidOperationException("The regrouped monitoring route cannot be reached.");
             StudioNavScroll.ScrollToTop();
             CaptureAdvancedModulesCompact(directory);
             HomeNav.IsChecked = true;

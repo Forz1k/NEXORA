@@ -60,12 +60,19 @@ public partial class MainWindow
             .Select(pair => pair.Value.Host is { IsDisposed: false } host ? host.Handle : IntPtr.Zero)
             .Where(handle => handle != IntPtr.Zero).ToHashSet());
 
+    private void RefreshWallpaperBarVisibility()
+    {
+        if(WallpaperSessionBar is null || GalleryBody is null || StopDesktopVideo is null)return;
+        WallpaperSessionBar.Visibility=GalleryBody.Visibility==Visibility.Visible || StopDesktopVideo.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void RefreshWallpaperSessionControls()
     {
         UpdateWorkerWallpaperControls();
         var session = SelectedWallpaperSession;
         StopDesktopVideo.IsEnabled = session != null || playlistRuns.ContainsKey(ScreenName);
         PauseDesktop.IsEnabled = session is { Visible: true } && (session.Movie != null || session.Animation != null);
+        RefreshWallpaperBarVisibility();
         PauseDesktop.Content = TranslateStudio(session?.UserPaused == true ? "Продолжить" : "Пауза");
         StopDesktopVideo.ToolTip = "Остановить обои на выбранном мониторе";
         StartDesktopVideo.IsEnabled = CanStartWallpaper && !videoOpening && ProjectVideos.SelectedItem != null;

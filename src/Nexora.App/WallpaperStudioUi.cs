@@ -84,13 +84,15 @@ public partial class MainWindow
         // itself holds only small frozen thumbnails and reuses them when scrolling back.
         var viewport = WallpaperPage.IsVisible && !safeMode && WallpaperListViewToggle.IsChecked != true
             ? FindWallpaperStudioViewport(WallpaperList) : null;
+        var collectionViewport = CollectionTiles.IsVisible && !safeMode ? FindWallpaperStudioViewport(CollectionTools) : null;
         var mediaViewport = MediaGrid.IsVisible && !safeMode ? FindWallpaperStudioViewport(MediaGrid) : null;
         WallpaperEntry? pending = null;
         foreach (var image in wallpaperStudioImages.ToArray())
         {
             var card = image.DataContext as GalleryCard;
-            var target = card == null ? viewport : mediaViewport;
-            var entry = card?.Item.Picture ?? image.DataContext as WallpaperEntry;
+            var collection = image.DataContext as WallCollectionCard;
+            var target = collection != null ? collectionViewport : card == null ? viewport : mediaViewport;
+            var entry = collection?.Cover ?? card?.Item.Picture ?? image.DataContext as WallpaperEntry;
             if (card != null && entry == null)
             {
                 if (!Equals(image.Tag, card.Item.Key))

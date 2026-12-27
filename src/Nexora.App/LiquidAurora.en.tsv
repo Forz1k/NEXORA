@@ -1,4 +1,28 @@
-РАБОЧЕЕ ПРОСТРАНСТВО	Workspace
+Аврора	Aurora
+Локальный обмен текстом по запросу.	Local text exchange on request.
+Настройки обмена	Exchange settings
+ПРОЧЕЕ	OTHER
+Версия	Version
+Рабочее пространство	Workspace
+Оформление рабочего стола и состояние компьютера.	Desktop appearance and system status.
+Предпросмотр рабочего стола	Desktop preview
+Выбрать обои	Choose wallpaper
+Видеопамять устройства	Device video memory
+Редактор виджетов	Widget editor
+Ежедневный	Daily preview
+Разовый	One-time preview
+Образец из коллекции Studio. Схема доски не показывает содержимое экрана.	Studio sample. The board diagram contains no screen content.
+Пример с обоями из коллекции Studio. Содержимое экрана скрыто.	Sample from the Studio collection. Screen contents are hidden.
+Прочерк означает, что измерение недоступно.	A dash indicates an unavailable reading.
+Оформление Studio	Studio appearance
+Настроить	Customize
+Все профили	All profiles
+Игры	Games
+Поиск команд	Search commands
+Обычный режим	Normal mode
+Пока нет действий.	No activity yet.
+Компактный предпросмотр без фонового изображения.	Compact preview without a background image.
+РАБОЧЕЕ ПРОСТРАНСТВО	WORKSPACE
 Обзор	Overview
 Оформление	Appearance
 Обои	Wallpapers
@@ -1226,3 +1250,32 @@ Aurora · предложение локальной команды	Aurora · loc
 Проверка локального сопряжения команды…	Verifying local workflow pairing…
 Предложение получено. Ничего не выполнено. Открой все шаги отдельной кнопкой.	Proposal received. Nothing executed. Review all steps with the separate button.
 Открыты все шаги. Для выполнения нужно отдельное подтверждение в Studio.	All steps shown. Execution requires separate confirmation in Studio.
+Образец из коллекции Studio.	Sample from the Studio collection.
+Коллекции обоев	Wallpaper collections
+Организация локальной библиотеки.	Organize your local library.
+Настрой порядок и условия смены обоев.	Set the order and playback options for your wallpapers.
+Выбор источника и проверка совместимости.	Choose a source and check compatibility.
+Обои, которые ты отметил.	Wallpapers you have marked as favorites.
+Пока нет коллекций. Выбери обои из библиотеки для первой коллекции.	No collections yet. Choose a wallpaper from the library to start one.
+Выбери первые обои и назови коллекцию.	Choose the first wallpaper and name your collection.
+Выбери обои для исключения. Сам файл останется в библиотеке.	Choose a wallpaper to remove. The file stays in your library.
+Выбрано файлов	Files selected
+Формат и размер проверяются до добавления в библиотеку.	The format and size are checked before adding the file to your library.
+Защищённый импорт	Validated import
+Выбери локальный файл	Choose a local file
+Проверить и добавить	Check and add
+Отменить выбор	Clear selection
+Локальный файл	Local file
+Выбрать файл	Choose file
+PNG, JPEG, BMP, WebP, GIF и MP4. Доступность WebP зависит от системного кодека.	PNG, JPEG, BMP, WebP, GIF and MP4. WebP requires an available system codec.
+Другие источники и скрытые обои	Other sources and hidden wallpapers
+Открыть коллекцию	Open collection
+Мои коллекции	My collections
+Исключить обои	Remove wallpaper
+Создать коллекцию	Create collection
+Порядок обоев	Wallpaper order
+ПОРЯДОК	ORDER
+ОБОИ	WALLPAPER
+ТИП	TYPE
+Воспроизведение	Playback
+Добавить из коллекции	Add from a collection

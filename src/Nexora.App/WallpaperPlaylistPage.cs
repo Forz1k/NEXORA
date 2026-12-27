@@ -12,7 +12,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private sealed record PlaylistDisplayOption(string Id, string Title);
-    private sealed record PlaylistTile(string Key, string Title);
+    private sealed record PlaylistTile(string Key, string Title, int Order, string Kind);
     private WallpaperPlaylistData playlists = WallpaperPlaylistData.Empty();
     private readonly List<string> playlistDraft = [];
     private bool playlistReadOnly, playlistLoaded, editingPlaylist, playlistDraftInitialized;
@@ -131,9 +131,9 @@ public partial class MainWindow
 
     private void RenderPlaylistItems(int selected)
     {
-        var labels = catalogItems.ToDictionary(x => x.Key, x => x.Title, StringComparer.Ordinal);
-        PlaylistItems.ItemsSource = playlistDraft.Select(key =>
-            new PlaylistTile(key, labels.GetValueOrDefault(key, "Недоступные обои"))).ToArray();
+        var items = catalogItems.ToDictionary(x => x.Key, StringComparer.Ordinal);
+        PlaylistItems.ItemsSource = playlistDraft.Select((key,index) =>
+            new PlaylistTile(key, items.GetValueOrDefault(key)?.Title ?? TranslateStudio("Недоступные обои"), index+1, items.GetValueOrDefault(key)?.Kind ?? "—")).ToArray();
         if (selected >= 0 && selected < playlistDraft.Count) PlaylistItems.SelectedIndex = selected;
     }
 

@@ -122,20 +122,21 @@ public partial class MainWindow : Window
 
     private void ResizeLayout()
     {
-        // Full-size typography and scrollbar need more room than the compact 13-DIP rail.
-        // Match the source design at 1672 while retaining all RU/EN route titles at intermediate sizes.
-        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 1120 ? Math.Clamp(StudioClientWidth * 0.155, 248, 258) :
-            StudioClientWidth >= 900 ? 195 : StudioClientWidth >= 630 ? 180 : 120;
-        Sidebar.Padding = StudioIconsOnly ? new Thickness(6, 12, 6, 8) :
-            StudioClientWidth >= 1460 ? new Thickness(6,18,4,14) : StudioClientWidth >= 1170 ? new Thickness(16, 18, 14, 14) : StudioClientWidth >= 630 ? new Thickness(9,12,8,9) : new Thickness(8, 12, 6, 8);
+        // A temporary collapse at the minimum width must not rewrite the saved preference.
+        bool narrow = StudioClientWidth < 700;
+        SetValue(StudioIconsOnlyProperty, narrow || studioOptions.Compact);
+        StudioNavCompact.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        StudioWordmark.Visibility = StudioIconsOnly ? Visibility.Collapsed : Visibility.Visible;
+        ShellWordmarkIcon.Visibility = StudioIconsOnly && !SystemParameters.HighContrast ? Visibility.Visible : Visibility.Collapsed;
+        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? 224 : 192;
+        Sidebar.Padding = StudioIconsOnly ? new Thickness(5, 0, 3, 8) : new Thickness(11, 23, 11, 12);
         ArrangeStudioBento();
         LayoutSceneDashboard();
         LayoutModuleCards();
         LayoutStudioFidelity();
         LayoutStudioElements();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
-        MainContent.Margin = StudioClientWidth>=1460 && HomeNav.IsChecked==true
-            ? new Thickness(25,11,0,12) : StudioClientWidth>=1460 && WallpaperNav.IsChecked==true ? new Thickness(86,36,13,12) : new Thickness(gutter, StudioClientWidth>=1120?20:StudioClientWidth>=630?23:15,gutter,12);
+        MainContent.Margin = new Thickness(gutter,26,StudioClientWidth >= 900 && PageScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 11 : gutter,16);
         UpdateStudioLayout();
     }
 
@@ -268,10 +269,10 @@ public partial class MainWindow : Window
 
         var entries = new (string Id, FrameworkElement Page, string Title, string Subtitle)[]
         {
-            ("overview", OverviewPage, "Обзор", "Твоё рабочее пространство. Под твоим контролем."),
+            ("overview", OverviewPage, "Рабочее пространство", "Твоя персонализация и управление компьютером."),
             ("appearance", LooksPage, "Оформление", "Выбери тему и акцент NEXORA."),
-            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и предпросмотр без смены рабочего стола."),
-            ("widgets", WidgetsPage, "Виджеты", "Виджеты рабочего стола и предпросмотр."),
+            ("wallpaper", WallpaperPage, "Обои", "Локальная библиотека и назначение по мониторам."),
+            ("widgets", WidgetsPage, "Виджеты", "Прямое редактирование холста и сохранение размещения."),
             ("effects", EffectsPage, "Эффекты", "Локальный предпросмотр. Рабочий стол не меняется."),
             ("modes", ModesPage, "Профили", "Локальные профили внешнего вида."),
             ("gaming", GamingPage, "Игровой режим", "Управление нагрузкой NEXORA во время игры."),
@@ -286,9 +287,14 @@ public partial class MainWindow : Window
         if (routeId == "system-care") { ReadCapacity(); SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.FontSize = StudioClientWidth >= 1120 ? 35 : StudioClientWidth >= 900 ? 32 : 27;
-        PageKicker.Visibility = PageTitle.Visibility = routeId is "overview" or "wallpaper" ? Visibility.Collapsed : Visibility.Visible;
-        PageSubtitle.Visibility = routeId is "wallpaper" or "overview" ? Visibility.Collapsed : Visibility.Visible;
+        PageKicker.Visibility = Visibility.Visible;
+        PageTitle.Visibility = Visibility.Visible;
+        PageSubtitle.Visibility = Visibility.Visible;
+        if (StillReview.Visibility == Visibility.Visible)
+        {
+            StillReview.Visibility = Visibility.Collapsed;
+            GalleryWorkspace.Visibility = Visibility.Visible;
+        }
         PageTitle.Text = active.Title;
         ResizeLayout();
         PageSubtitle.Text = active.Subtitle;
@@ -305,8 +311,10 @@ public partial class MainWindow : Window
             SetupWindowsSettingsLinks();
         }
         PageScroll.ScrollToTop();
+        if(routeId!="wallpaper") { ClearPendingWallFiles(); CloseCollectionEdit(); }
         if (routeId == "wallpaper")
         {
+            SetWallpaperPageHeading(ImportPanel.Visibility==Visibility.Visible?AddMedia:PlaylistPanel.Visibility==Visibility.Visible?PlaylistTab:CollectionTools.Visibility==Visibility.Visible?CollectionsTab:starsOnly?StarMedia:AllMedia);
             ReloadWallpapers();
             LoadGallery();
             RefreshWallpaperTargets();
@@ -320,7 +328,11 @@ public partial class MainWindow : Window
         RefreshEffects();
         ApplyStudioLanguage();
         PlayStudioTransition(active.Page);
-        if (sender is RadioButton navigation) AnimateStudioSelection(navigation);
+        if (sender is RadioButton navigation)
+        {
+            AnimateStudioSelection(navigation);
+            if (navigation.IsVisible) navigation.BringIntoView();
+        }
     }
 
     private void OpenStudioEffects(object sender, RoutedEventArgs e) => EffectsNav.IsChecked = true;
@@ -406,16 +418,17 @@ public partial class MainWindow : Window
         static Color Mix(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));
         bool oled = !light && studioOptions.Oled && rendered.Theme == "Dark";
         Color ground = C(light ? scene.LightSurface : oled ? "#000000" : scene.Ground);
-        Color panel = C(light ? "#FFFFFF" : oled ? "#090B12" : scene.Panel);
-        Color accent = light ? Mix(raw, 0.57) : raw;
-        if (StudioContrast(accent, panel) < 4.5 || StudioContrast(accent, ground) < 4.5)
+        Color panel = C(light ? "#FFFFFF" : oled ? "#0E1016" : scene.Panel);
+        Color accent = !light ? raw : raw == C("#9D87FF") ? C("#6346C6") : Mix(raw, 0.57);
+        Color elevated = C(light ? "#E8EDF7" : oled ? "#151923" : scene.Elevated);
+        if (StudioContrast(accent, panel) < 4.5 || StudioContrast(accent, ground) < 4.5 || StudioContrast(accent, elevated) < 3)
             accent = C(light ? "#5140A9" : "#A99AFF");
         Color accentInk = StudioContrast(accent, Colors.White) >= StudioContrast(accent, Colors.Black)
             ? Colors.White : Colors.Black;
         Color[] colors = [
-            ground, panel, C(light ? "#E7ECF8" : oled ? "#141824" : scene.Elevated),
-            C(light ? "#BBB7C3" : scene.Divider), C(light ? "#152038" : "#F3F5FF"), C(light ? "#495A75" : "#9EA7BF"),
-            accent, accentInk, C(light ? "#126459" : "#7CEAD1")
+            ground, panel, elevated,
+            C(light ? "#C4CEDE" : scene.Divider), C(light ? "#192238" : "#F3F5FF"), C(light ? "#4E5E77" : "#9EA7BF"),
+            accent, accentInk, C(light ? "#126B62" : "#65DFD2")
         ];
         if (SystemParameters.HighContrast)
             colors = [SystemColors.WindowColor, SystemColors.WindowColor, SystemColors.ControlColor,
@@ -424,6 +437,13 @@ public partial class MainWindow : Window
         for (int i = 0; i < BrushNames.Length; i++)
             StudioThemeResources[BrushNames[i]] = new SolidColorBrush(colors[i]);
         PaintStudioScene(scene);
+        bool high = SystemParameters.HighContrast;
+        // Removing a temporary window dictionary also restores the wordmark.
+        StudioThemeResources["ActiveStudioBrand"] = FindResource(light ? "StudioBrandLight" : "StudioBrandDark");
+        RenderedThemeLabel.Text = StudioThemeLabel();
+        ShellBrandName.Visibility = high ? Visibility.Collapsed : Visibility.Visible;
+        BrandAccessible.Visibility = high ? Visibility.Visible : Visibility.Collapsed;
+        ShellWordmarkIcon.Visibility = StudioIconsOnly && !high ? Visibility.Visible : Visibility.Collapsed;
         PaintStudioMaterials(scene);
         UpdateStudioLayout();
         if (!StudioMotionAvailable) StopStudioMotion();
@@ -476,6 +496,7 @@ public partial class MainWindow : Window
     private void RefreshMonitors()
     {
         DisplayMap.Children.Clear();
+        PreviewMonitors.Children.Clear();
         MonitorList.Children.Clear();
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
         if (WallpaperPage.IsVisible && !safeMode) { RefreshGalleryScreens(); RefreshPlaylistDisplays(); }
@@ -485,6 +506,7 @@ public partial class MainWindow : Window
             // Every initialized base row and copy, including newer widget kinds.
             foreach (var row in mapRows) RefreshDesktopWidgetMonitor(row.Monitor, displays);
         }
+        primaryDisplayKnown = monitors.FirstOrDefault()?.Primary == true;
         if (monitors.Length == 0)
         {
             MonitorDetails.Text = TranslateStudio("Windows не сообщила об активных экранах.");
@@ -512,14 +534,27 @@ public partial class MainWindow : Window
             var diagram = new Border
             {
                 Width = Math.Max(1, bounds.Width * scale - 4), Height = Math.Max(1, bounds.Height * scale - 4),
-                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(selected ? 2 : 1),
+                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(selected ? 4 : 2),
                 Child = new TextBlock { Text = number.ToString(), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
             };
-            diagram.SetResourceReference(Border.BorderBrushProperty, selected ? "Accent" : "Divider");
+            diagram.SetResourceReference(Border.BorderBrushProperty, selected ? "Accent" : "ControlBorder");
             diagram.SetResourceReference(Border.BackgroundProperty, "Elevated");
             Canvas.SetLeft(diagram, (600 - width * scale) / 2 + (bounds.X - left) * scale + 2);
             Canvas.SetTop(diagram, (208 - height * scale) / 2 + (bounds.Y - top) * scale + 2);
             DisplayMap.Children.Add(diagram);
+            // Geometry only. Neither display names nor pixels are part of the preview.
+            var screen = new Border
+            {
+                Width = diagram.Width, Height = diagram.Height, CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(5),
+                Child = new TextBlock { Text = number.ToString(), FontSize = 34,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            };
+            screen.SetResourceReference(Border.BorderBrushProperty, monitor.Primary ? "Accent" : "ControlBorder");
+            screen.SetResourceReference(Border.BackgroundProperty, "Ground");
+            Canvas.SetLeft(screen, Canvas.GetLeft(diagram));
+            Canvas.SetTop(screen, Canvas.GetTop(diagram));
+            PreviewMonitors.Children.Add(screen);
             if (selected) MonitorDetails.Text = $"{label} · {bounds.Width} × {bounds.Height} · позиция {bounds.X}, {bounds.Y}";
         }
     }

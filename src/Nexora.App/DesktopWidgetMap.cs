@@ -68,15 +68,77 @@ public partial class MainWindow
                 "note"=>"M4 3h16v13l-5 5H4z M15 21v-5h5 M7 7h10 M7 11h10",
                 _=>"M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h6 M10 6h8v9"};
             var button=new Button{Content=row,Tag=Geometry.Parse(glyph),ContentTemplate=(DataTemplate)FindResource("WidgetLibraryEntry"),
-                Margin=new Thickness(1,1,2,3),Padding=new Thickness(2,5,2,5),MinHeight=48,
+                Margin=new Thickness(0,0,0,4),Padding=new Thickness(3,5,3,5),MinHeight=53,
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 ToolTip="Выбрать в редакторе без применения к рабочему столу"};
             System.Windows.Automation.AutomationProperties.SetName(button,row.ToString());
             button.SetResourceReference(BackgroundProperty,"ShellSoft");
-            button.Click+=(_,_)=>{ if(WidgetMapTarget.Items.Contains(row)) WidgetMapTarget.SelectedItem=row; };
+            button.Click+=(_,_)=>SelectDraftItem(row);
             WidgetStripItems.Children.Add(button);
         }
         InitializeMapGestures();
         LoadMapDraft(saved);
+    }
+
+    private bool expandedWidgetLibrary;
+
+    private void SelectWidgetPane(object sender, RoutedEventArgs e)
+    {
+        if (noteConfirmationOpen) return;
+        InvalidateMapDrag();
+        if (notePreview != null && sender != PrivacyTab) DropDesktopNotePreview();
+        bool privacy = sender == PrivacyTab;
+        bool boardOnly = sender == TemplatesTab || sender == BoardTab;
+        expandedWidgetLibrary = sender == LibraryTab || sender == AllWidgets;
+        foreach (var b in new[] { EditorTab, LibraryTab, TemplatesTab, PrivacyTab, BoardTab })
+        {
+            bool current = b == sender || (b == LibraryTab && expandedWidgetLibrary);
+            if (current) b.SetResourceReference(BorderBrushProperty,"Accent"); else b.BorderBrush=Brushes.Transparent;
+            b.SetResourceReference(ForegroundProperty,current ? "Ink" : "Muted");
+            b.FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+        WidgetMapEditor.Visibility = privacy || boardOnly ? Visibility.Collapsed : Visibility.Visible;
+        WidgetMapEditor.IsExpanded = true;
+        MapToolbar.Visibility = WidgetCanvasFrame.Visibility = StudioWidgetInspector.Visibility =
+            expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
+        AllWidgets.Visibility = expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
+        LibraryHeading.Text = TranslateStudio(expandedWidgetLibrary ? "Библиотека виджетов" : "Элементы");
+        ExactPosition.Visibility = boardOnly || privacy || expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
+        PrivacyContent.Visibility = privacy ? Visibility.Visible : Visibility.Collapsed;
+        BoardContent.Visibility = boardOnly || privacy ? Visibility.Visible : Visibility.Collapsed;
+        LayoutWidgetLibrary(StudioClientWidth >= 1190);
+        PageScroll.ScrollToTop();
+        if (sender == TemplatesTab && EditLayout.IsEnabled) EditLayout.Focus();
+    }
+
+    private void SelectDraftItem(MapRow row)
+    {
+        if (!WidgetMapTarget.Items.Contains(row) || !DesktopWidgetControls.IsEnabled || !WidgetsPage.IsVisible) return;
+        if (expandedWidgetLibrary) SelectWidgetPane(EditorTab,new RoutedEventArgs());
+        WidgetMapTarget.SelectedItem=row;
+        if (readOnly || safeMode || !row.Enabled.IsEnabled || row.Enabled.IsChecked == true) return;
+        if (row.Monitor.SelectedItem == null || mapRows.Count(x=>x.Enabled.IsChecked==true) >= DesktopWidgetLayout.MaxCards)
+        {
+            DesktopWidgetStatus.Text=TranslateStudio("Проверь монитор и лимит виджетов.");
+            return;
+        }
+        row.Enabled.IsChecked=true;
+    }
+
+    private void ChooseMapScreen(object sender, SelectionChangedEventArgs e)
+    {
+        if (mapSync || !MapScreen.IsEnabled || WidgetMapTarget.SelectedItem is not MapRow active ||
+            IsWidgetPositionLocked(active.Key) || MapScreen.SelectedItem is not string display ||
+            !active.Monitor.Items.Contains(display)) return;
+        active.Monitor.SelectedItem=display;
+    }
+
+    private void MapCoordinate(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (mapSync || sender is not Slider { IsEnabled:true } slider ||
+            WidgetMapTarget?.SelectedItem is not MapRow active || IsWidgetPositionLocked(active.Key)) return;
+        var axis = slider == MapX ? active.X : active.Y;
+        if (axis.IsEnabled) axis.Value=e.NewValue;
     }
 
     private void WatchMapRow(MapRow row)
@@ -305,6 +367,13 @@ public partial class MainWindow
                 bool edit = !IsWidgetPositionLocked(r.Key);
                 r.X.IsEnabled = r.Y.IsEnabled = r.Monitor.IsEnabled = edit;
             }
+            MapScreen.ItemsSource = active.Monitor.ItemsSource;
+            MapScreen.SelectedItem = active.Monitor.SelectedItem;
+            MapScreen.IsEnabled = MapX.IsEnabled = MapY.IsEnabled = !IsWidgetPositionLocked(active.Key);
+            MapX.Value = active.X.Value;
+            MapY.Value = active.Y.Value;
+            MapPosition.Text = $"{active.X.Value:0}% / {active.Y.Value:0}%";
+            StudioWidgetInspectorTitle.Text = TranslateStudio("Свойства") + " · " + active;
             WidgetMapPositionLock.IsChecked = IsWidgetPositionLocked(active.Key);
             WidgetMapScale.IsEnabled = !IsWidgetPositionLocked(active.Key);
             WidgetMapScale.SelectedIndex = WidgetScale(active.Key) switch { 80 => 0, 125 => 2, _ => 1 };

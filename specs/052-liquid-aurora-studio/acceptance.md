@@ -1,0 +1,3 @@
+# Review criteria
+
+At 1672 × 941 DIP require a 224 DIP rail, 62 DIP on request, no search/history collision, measured preview art, legible headings and controls, a right column and actual sample history only. At 760 DIP stack the rail. Test 610 DIP and the minimum width. Check 13 route labels in RU/EN, snapshots for Dark, Light, OLED, System, command search and dismissal, recommendation navigation, back/forward and close. Keep exact LF tests, all negative checks and original installer gates. A raster scale check cannot substitute for switching monitor DPI or Windows High Contrast. No release without actual CI, scoped owner approval and independent verification.

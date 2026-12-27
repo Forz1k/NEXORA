@@ -32,21 +32,32 @@ public partial class MainWindow
         Grid.SetColumn(ActivityStatus,roomy?1:0);Grid.SetRow(ActivityStatus,roomy?0:1);
         ActivityStatus.Margin=roomy?new Thickness(10,0,0,0):new Thickness(0,8,0,0);
         StudioSearchPanel.Width=Math.Min(540,contentWidth);
+        // Grid's star row gives the list exactly the remaining space below active banners.
+        bool shortPanel = StudioClientHeight < 490;
+        SearchHeading.Visibility = shortPanel ? Visibility.Collapsed : Visibility.Visible;
+        StudioSearchPanel.Padding = new Thickness(shortPanel ? 7 : 16);
+        StudioCommandHint.Visibility = StudioClientHeight >= 410 || StudioCommands.Items.Count == 0
+            ? Visibility.Visible : Visibility.Collapsed;
         ActivityPanel.MaxHeight=Math.Max(150,StudioClientHeight-92);
         LayoutWidgetLibrary(roomy);
     }
     private void LayoutWidgetLibrary(bool roomy)
     {
-        int across=roomy?2:StudioClientWidth>=900?5:3;
-        WidgetLibraryColumn.Width=roomy?new GridLength(166):new GridLength(0);
-        bool beside=StudioClientWidth>=970;
-        StudioWidgetInspectorColumn.Width=beside?new GridLength(2,GridUnitType.Star):new GridLength(0);
-        WidgetStripItems.Columns=across;WidgetStrip.Visibility=Visibility.Visible;
-        WidgetStrip.MaxHeight=roomy?430:124;
-        Grid.SetColumn(WidgetLibrary,roomy?0:1);Grid.SetColumnSpan(WidgetLibrary,roomy?1:2);
-        Grid.SetRow(WidgetCanvasFrame,roomy?0:1);Grid.SetColumn(WidgetCanvasFrame,1);
-        Grid.SetRow(StudioWidgetInspector,roomy?0:beside?1:2);Grid.SetColumn(StudioWidgetInspector,beside?2:1);
-        WidgetLibrary.Margin=roomy?new Thickness(0,0,9,0):new Thickness(0,0,0,8);
-        StudioWidgetInspector.Margin=beside?new Thickness(9,0,0,0):new Thickness(0,7,0,0);
+        bool library = expandedWidgetLibrary;
+        bool beside = StudioClientWidth >= 990;
+        bool triple = roomy && !library;
+        WidgetLibraryColumn.Width = triple ? new GridLength(1.03, GridUnitType.Star) : new GridLength(0);
+        StudioWidgetInspectorColumn.Width = beside && !library ? new GridLength(1.34, GridUnitType.Star) : new GridLength(0);
+        WidgetStripItems.Columns = triple ? 1 : StudioClientWidth >= 1300 ? 4 : StudioClientWidth >= 850 ? 2 : 1;
+        WidgetStrip.MaxHeight = library ? 750 : triple ? 342 : 135;
+        Grid.SetColumn(WidgetLibrary,triple ? 0 : 1);
+        Grid.SetColumnSpan(WidgetLibrary,triple ? 1 : 2);
+        Grid.SetRow(WidgetCanvasFrame,triple ? 0 : 1);
+        Grid.SetColumn(WidgetCanvasFrame,1);
+        Grid.SetRow(StudioWidgetInspector,triple ? 0 : beside ? 1 : 2);
+        Grid.SetColumn(StudioWidgetInspector,beside ? 2 : 1);
+        WidgetLibrary.Margin=triple?new Thickness(0,0,9,0):new Thickness(0,0,0,14);
+        WidgetCanvasFrame.Margin=triple?new Thickness(5,0,2,0):new Thickness(0,0,0,14);
+        StudioWidgetInspector.Margin=beside?new Thickness(12,0,0,0):new Thickness(0);
     }
 }

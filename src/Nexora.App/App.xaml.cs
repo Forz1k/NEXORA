@@ -230,6 +230,12 @@ public partial class App : Application
             StartLocalFeaturesQa(fixture, hosted: true, staticImportOnly: true);
             return;
         }
+        if (e.Args.FirstOrDefault()=="--qa-liquid-reference-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartLocalFeaturesQa(fixture,hosted:true,referenceOnly:true);
+            return;
+        }
         if (e.Args.FirstOrDefault()=="--qa-studio-scenes-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }

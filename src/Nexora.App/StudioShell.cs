@@ -194,6 +194,9 @@ public partial class MainWindow
         if (StudioWidgetSummary is null || StudioResourceSummary is null || !ready) return;
         StudioWidgetSummary.Text = studioOptions.English ?
             $"Widgets on the board: {board.Tiles.Count()}." : $"Виджетов на доске: {board.Tiles.Count()}.";
+        RenderedThemeLabel.Text = StudioThemeLabel();
+        RefreshBoardDiagram();
+        RefreshWorkspaceSnapshot();
         using var current = Process.GetCurrentProcess();
         double memory = current.WorkingSet64 / (1024d * 1024d);
         StudioResourceSummary.Text = studioOptions.English ?
@@ -211,6 +214,30 @@ public partial class MainWindow
     private void OpenStudioModes(object sender, RoutedEventArgs e) => ModesNav.IsChecked = true;
     private void OpenStudioDiagnostics(object sender, RoutedEventArgs e) => DiagnosticsNav.IsChecked = true;
 
+    private void OpenAuroraSettings(object sender, RoutedEventArgs e)
+    {
+        SettingsNav.IsChecked = true;
+        auroraHistoryIndex = shellCursor;
+        FocusAuroraSettings();
+    }
+
+    private void FocusAuroraSettings()
+    {
+        // Navigate to the availability notice only. Never expand, start a session, or submit a draft.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!SettingsPage.IsVisible || WindowState == WindowState.Minimized) return;
+            PageScroll.UpdateLayout();
+            AuroraSettingsHeading.Focus();
+            PageScroll.UpdateLayout();
+            var top = AuroraSettingsHeading.TranslatePoint(new Point(), PageScroll).Y;
+            // Keep the entire Settings title when the collapsed card already fits.
+            double fromStart = PageScroll.VerticalOffset + top;
+            PageScroll.ScrollToVerticalOffset(fromStart + 130 <= PageScroll.ViewportHeight
+                ? 0 : Math.Max(0, fromStart - 32));
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void StudioWindowKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
@@ -227,8 +254,11 @@ public partial class MainWindow
         }
     }
 
+    private UIElement? searchReturnFocus;
     private void OpenStudioSearch(object sender, RoutedEventArgs e)
     {
+        if (!StudioSearchPanel.IsVisible)
+            searchReturnFocus = Keyboard.FocusedElement as UIElement;
         ActivityPanel.Visibility=Visibility.Collapsed;
         StudioSearchPanel.Visibility = Visibility.Visible;
         FindStudioCommands(StudioSearchBox, null!);
@@ -239,7 +269,9 @@ public partial class MainWindow
     private void CloseStudioSearch()
     {
         StudioSearchPanel.Visibility = Visibility.Collapsed;
-        StudioSearchButton.Focus();
+        var target = searchReturnFocus;
+        searchReturnFocus = null;
+        if (target is not { IsVisible: true, IsEnabled: true } || !target.Focus()) StudioSearchButton.Focus();
     }
 
     private void FindStudioCommands(object sender, TextChangedEventArgs e)
@@ -251,6 +283,9 @@ public partial class MainWindow
                 .Contains(query, StringComparison.OrdinalIgnoreCase))
             .Select(command => command with { Label = TranslateStudio(command.Label) }).ToArray();
         StudioCommands.SelectedIndex = StudioCommands.Items.Count == 0 ? -1 : 0;
+        if (StudioCommands.SelectedItem is { } first) StudioCommands.ScrollIntoView(first);
+        StudioCommandHint.Visibility = StudioCommands.Items.Count == 0 || StudioClientHeight >= 410
+            ? Visibility.Visible : Visibility.Collapsed;
         StudioCommandHint.Text = TranslateStudio(StudioCommands.Items.Count == 0 ? "Команды не найдены." :
             "Стрелки для выбора, Enter для открытия, Esc для закрытия.");
     }
@@ -258,8 +293,11 @@ public partial class MainWindow
     private void StudioSearchKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) { RunStudioCommand(); e.Handled = true; }
-        else if (e.Key == Key.Down && ReferenceEquals(sender, StudioSearchBox) && StudioCommands.Items.Count > 0)
+        else if (e.Key is Key.Down or Key.Up && ReferenceEquals(sender, StudioSearchBox) && StudioCommands.Items.Count > 0)
         {
+            StudioCommands.SelectedIndex = e.Key == Key.Up ? StudioCommands.Items.Count - 1 : 0;
+            StudioCommands.ScrollIntoView(StudioCommands.SelectedItem);
+            StudioCommands.UpdateLayout();
             StudioCommands.Focus();
             if (StudioCommands.ItemContainerGenerator.ContainerFromIndex(Math.Max(0, StudioCommands.SelectedIndex)) is ListBoxItem item)
                 item.Focus();
@@ -271,7 +309,7 @@ public partial class MainWindow
 
     private void RunStudioCommand()
     {
-        if (StudioCommands.SelectedItem is not StudioCommand command) return;
+        if (StudioCommands.SelectedItem is not StudioCommand command || !command.Route.IsEnabled) return;
         CloseStudioSearch();
         command.Route.IsChecked = true;
         command.Route.BringIntoView();

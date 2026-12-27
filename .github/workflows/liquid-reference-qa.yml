@@ -1,0 +1,48 @@
+name: Liquid Aurora reference Studio
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build -c Release -warnaserror src/Nexora.App/Nexora.App.csproj
+      - name: Foundation regression
+        run: dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+      - name: Actual disposable WPF reference surfaces
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cne 'refs/heads/design/liquid-reference-rc' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Exact hosted source required'}
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-liquid-reference-'+[Guid]::NewGuid().ToString('N'))
+          if(Test-Path -LiteralPath $dir){throw 'Fresh fixture required'}
+          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=Start-Process -FilePath $app -ArgumentList @('--qa-liquid-reference-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(150000)){throw 'Owned WPF timed out'}
+            if($p.ExitCode -ne 0){
+              $err=Join-Path $dir 'design-error.txt';if(Test-Path -LiteralPath $err){Get-Content -LiteralPath $err}
+              throw "Owned WPF exited $($p.ExitCode)"
+            }
+            $result=Get-Content -Raw -LiteralPath (Join-Path $dir 'views/result.json')|ConvertFrom-Json
+            if($result.commit -cne $env:GITHUB_SHA -or !$result.nativeOwnedWindow -or $result.physical -or $result.desktopChanged -or $result.frames.Count -ne 6 -or $result.checks.Count -lt 28){throw 'Incomplete reference evidence'}
+            $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'liquid-reference-proof')
+            foreach($n in '001_overview.png','002_wallpapers.png','003_wallpaper-collections.png','004_wallpaper-playlists.png','005_wallpaper-import.png','004_compact.png','result.json'){
+              $file=Get-Item -LiteralPath (Join-Path $dir ('views/'+$n))
+              if($file.Length -le 0 -or $file.Length -gt 12MB -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected evidence'}
+              Copy-Item -LiteralPath $file.FullName -Destination $out
+            }
+            $result|ConvertTo-Json -Depth 6
+          }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit(5000)|Out-Null};$p.Dispose()}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-reference-owned-window
+          path: ${{ runner.temp }}/liquid-reference-proof/
+          retention-days: 1
+          if-no-files-found: error

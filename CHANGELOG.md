@@ -1,5 +1,13 @@
 # Changelog
 
+## Studio V2 · Liquid Aurora (private draft)
+Fit the overview around a bounded preview and anonymous geometry, keep both cancellation controls above search, restore temporary theme branding, and anchor local Aurora settings. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
+
+## Liquid Aurora Studio · unreleased
+- Grouped the thirteen existing destinations. Preserved history, offline search, native window controls and the compact preference.
+- Replaced the Overview campaign banner with an explicitly illustrative workspace, status, device VRAM when reported, a shortcut to local Aurora settings and bundled wallpaper recommendations.
+- Applied original static V5 branding and a restrained shell palette. No new host, device access, startup task, installer or account.
+
 ## V47 candidate: direct desktop widget canvas editing
 
 Select visible enabled cards directly, keyboard grid/fine positioning and existing scale presets, visible focus/travel-origin guides, fixed-origin pointer snapping and cancel-safe stale capture. No new layout schema, renderer or automatic Apply; existing precise sliders, import/export and explicit desktop commit remain.

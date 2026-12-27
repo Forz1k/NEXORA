@@ -316,7 +316,7 @@ public partial class MainWindow
                 await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Capture("reference-layout-"+scene.Id);
             }
-            if(StudioHeroTitle.FontSize<44 || HomeNav.ActualHeight<46 || HeaderShortcut.Visibility!=Visibility.Visible ||
+            if(PageTitle.FontSize!=34 || StudioHeroTitle.FontSize!=18 || HomeNav.ActualHeight!=40 || HeaderShortcut.Visibility!=Visibility.Visible ||
                !(StudioArt.Background is ImageBrush {ImageSource: not null}) || RailThemePreview.ActualHeight<85 ||
                WidgetStripItems.Children.Count<5 || TrendCpu.Points.Count>24 ||
                (TrendCpu.Points.Count>=2 && FillCpu.Points.Count!=TrendCpu.Points.Count+2))
@@ -343,17 +343,30 @@ public partial class MainWindow
                 header=Rect(SceneHeader),firstMetric=Rect((FrameworkElement)DashMetrics.Children[0]),firstAction=Rect((FrameworkElement)DashActions.Children[0]),firstCover=Rect((FrameworkElement)DashScenes.Children[0]),feature=Rect(RailFeatureButton)
 
             },new JsonSerializerOptions{WriteIndented=true}));
-            if(Math.Abs(WallpaperShortcut.ActualWidth-274)>1 || Math.Abs(StudioEffectsShortcut.ActualWidth-200)>1 ||
-                Math.Abs(WallpaperShortcut.ActualHeight-48)>1 || Math.Abs(StudioSearchButton.ActualWidth-592)>1 ||
-                Math.Abs(HomeNav.ActualHeight-51)>1)
-                throw new InvalidOperationException("Wide reference control dimensions changed.");
             static bool Matches(double actual,double target,double tolerance)=>Math.Abs(actual-target)<=tolerance;
             double T(FrameworkElement el)=>el.TranslatePoint(new Point(),StudioRoot).Y;
-            if(!Matches(T(WallpaperShortcut),327,3) || !Matches(T((FrameworkElement)DashMetrics.Children[0]),428,3) ||
-                !Matches(T((FrameworkElement)DashActions.Children[0]),606,3) || !Matches(T((FrameworkElement)DashScenes.Children[0]),752,3) ||
-                !Matches(T(SceneRail)+SceneRail.ActualHeight,924,3) || !Matches(T(RailFeatureButton),679,5) ||
-                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3) || NavPerformanceSection.Text!=TranslateStudio("ПРОИЗВОДИТЕЛЬНОСТЬ"))
-                throw new InvalidOperationException($"Reference rhythm: CTA {T(WallpaperShortcut):F1}, KPI {T((FrameworkElement)DashMetrics.Children[0]):F1}, actions {T((FrameworkElement)DashActions.Children[0]):F1}, covers {T((FrameworkElement)DashScenes.Children[0]):F1}, rail bottom {T(SceneRail)+SceneRail.ActualHeight:F1}, feature {T(RailFeatureButton):F1}.");
+            // Design V1 replaces the 2.0 promotional banner with a sample and a separate action rail.
+            // Text widths depend on the Segoe UI fallback. Measure containment and spacing in DIPs.
+            double X(FrameworkElement el)=>el.TranslatePoint(new Point(),StudioRoot).X;
+            if (!Matches(Sidebar.ActualWidth,224,1) || !Matches(HomeNav.ActualHeight,40,1) ||
+                !Matches(StudioSearchButton.ActualWidth,480,1) || !Matches(StudioSearchButton.ActualHeight,40,1) ||
+                !Matches(WallpaperShortcut.ActualHeight,40,1) || !Matches(StudioEffectsShortcut.ActualHeight,40,1) ||
+                WallpaperShortcut.ActualWidth<100 || StudioEffectsShortcut.ActualWidth<74 ||
+                !Matches(X(StudioEffectsShortcut)-X(WallpaperShortcut)-WallpaperShortcut.ActualWidth,8,1) ||
+                !Matches(X(StudioHero),252,1) || !Matches(X(SceneRail)-X(StudioHero)-StudioHero.ActualWidth,16,1))
+                throw new InvalidOperationException("Wide Studio workspace dimensions changed.");
+            var firstMetric=(FrameworkElement)DashMetrics.Children[0];
+            var firstAction=(FrameworkElement)DashActions.Children[0];
+            var firstCover=(FrameworkElement)DashScenes.Children[0];
+            if (!Matches(T(WallpaperShortcut)-T(WorkspacePreview)-WorkspacePreview.ActualHeight,12,1) ||
+                !Matches(T(firstMetric)-T(StudioHero)-StudioHero.ActualHeight,73,4) ||
+                !Matches(T(firstAction)-T(DashQuickHeading)-DashQuickHeading.ActualHeight,12,1) ||
+                !Matches(T(firstCover)-T(DashCoversHeading)-DashCoversHeading.ActualHeight,15,1) ||
+                !Matches(T(SceneRail),T(StudioHero),1) || !Matches(T(RailFeatureButton)-T(SceneRail),53,3) ||
+                T(DashScenes)<T(SceneRail)+SceneRail.ActualHeight || X(DashActions)<X(SceneRail) ||
+                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3) ||
+                NavPerformanceSection.Text!=TranslateStudio("СИСТЕМА"))
+                throw new InvalidOperationException("Workspace preview, metric, action or collection alignment changed.");
             // Sample the capture itself, not resource declarations; colour coordinates follow real control
             // layout and avoid text, focus rings and antialiased corners. The original reference RGB is read
             // from the owner's artwork during independent packaging, never embedded as an image of the UI.
@@ -370,11 +383,11 @@ public partial class MainWindow
                     throw new InvalidOperationException($"Rendered {role} at {x},{y}: {data[2]},{data[1]},{data[0]}.");
                 return new{role,x,y,rgb=new[]{(int)data[2],data[1],data[0]},target=new[]{rr,(int)gg,bb},tolerance};
             }
-            var rasterAudit=new[]{CheckPixel("primary-left",WallpaperShortcut,.055,.29,165,105,244,17),
-                CheckPixel("primary-right",WallpaperShortcut,.92,.28,115,67,213,14),
-                CheckPixel("secondary",StudioEffectsShortcut,.88,.25,28,28,48,13),
-                CheckPixel("rail",SceneRail,.94,.33,17,17,27,17),
-                CheckPixel("search",StudioSearchButton,.61,.41,29,29,43,12)};
+            var rasterAudit=new[]{CheckPixel("primary-left",WallpaperShortcut,.08,.28,157,135,255,12),
+                CheckPixel("primary-right",WallpaperShortcut,.91,.27,157,135,255,12),
+                CheckPixel("secondary",StudioEffectsShortcut,.88,.25,29,34,51,12),
+                CheckPixel("rail",SceneRail,.98,.015,20,24,36,12),
+                CheckPixel("search",StudioSearchButton,.61,.41,20,24,36,12)};
             File.WriteAllText(Path.Combine(proof,"reference-control-pixels.json"),JsonSerializer.Serialize(rasterAudit));
             WallpaperNav.IsChecked=true; await WaitForGalleryPaint(true); Capture("reference-layout-wallpapers");
             if(Inspector.TranslatePoint(new Point(),StudioRoot).Y>WallTitle.TranslatePoint(new Point(),StudioRoot).Y+10 ||

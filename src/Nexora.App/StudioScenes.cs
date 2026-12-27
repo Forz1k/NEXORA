@@ -17,7 +17,7 @@ public partial class MainWindow
     private sealed record StudioScene(string Id, string Name, string Ground, string Panel,
         string Elevated, string Divider, string Accent, string LightSurface);
     private static readonly StudioScene[] Scenes = [
-        new("aurora", "Liquid Aurora", "#0C0D17", "#151522", "#222032", "#383448", "#B18BEF", "#F5F2FA"),
+        new("aurora", "Liquid Aurora", "#090B12", "#141824", "#1D2233", "#2C3447", "#9D87FF", "#F0F3F9"),
         new("sakura", "Сакура", "#1A111B", "#251B26", "#372837", "#493849", "#E89DC1", "#FCF2F6"),
         new("abyss", "Бездна", "#09151F", "#10212D", "#19303C", "#304854", "#70D1D1", "#EDF7F8"),
         new("ember", "Угли", "#191415", "#251C1D", "#352929", "#4A3938", "#E9A465", "#FBF3EE")
@@ -64,7 +64,7 @@ public partial class MainWindow
         bool high = SystemParameters.HighContrast;
         var resources = StudioThemeResources;
         Brush cover = high ? SystemColors.WindowBrush : SceneCover(scene);
-        resources["SceneCover"] = cover;
+        resources["SceneCover"] = high || scene.Id!="aurora" ? cover : FindResource("ProfileSample");
         var tint = ((SolidColorBrush)ResourceBrush("Accent")).Color;
         Color rainbow=scene.Id switch {"aurora"=>C("#D4A3E6"),"sakura"=>C("#F2BEC4"),"abyss"=>C("#8EDCE7"),_=>C("#FFD29E")};
         resources["SceneBrand"]= high ? SystemColors.WindowTextBrush : new LinearGradientBrush(tint,rainbow,20);
@@ -75,6 +75,7 @@ public partial class MainWindow
             dark,Color.FromRgb((byte)(dark.R*.78),(byte)(dark.G*.74),(byte)(dark.B*.88)),12);
         resources["SceneActionText"]=high ? SystemColors.HighlightTextBrush : Brushes.White;
         resources["SceneNavFill"] = high ? SystemColors.ControlBrush : new SolidColorBrush(Color.FromArgb(42,tint.R,tint.G,tint.B));
+        resources["EditorArtwork"] = high ? SystemColors.WindowBrush : FindResource("ProfileSample");
         resources["SceneCanvas"] = high ? SystemColors.ControlBrush : cover;
         resources["SceneVeil"] = high ? SystemColors.WindowBrush : new LinearGradientBrush(
             new GradientStopCollection { new(C("#ED11101B"),0), new(C("#C91A1526"),.37), new(C("#60251A30"),.65), new(C("#08151026"),1) },
@@ -121,7 +122,7 @@ public partial class MainWindow
         var matches=MediaGrid.Items.OfType<GalleryCard>().Where(c=>c.Item.Kind=="PNG" &&
             string.Equals(c.Title,art.Name,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         if(matches.Length==1) { MediaGrid.SelectedItem=matches[0];MediaGrid.ScrollIntoView(matches[0]);OpenInspector(sender,e); }
-        else {StudioSceneGallery.IsExpanded=true;WallSceneChoices.Children.OfType<Button>().FirstOrDefault(b=>Equals(b.Tag,id))?.Focus();}
+        else {GalleryTab(CollectionsTab,e);StudioSceneGallery.IsExpanded=true;WallSceneChoices.Children.OfType<Button>().FirstOrDefault(b=>Equals(b.Tag,id))?.Focus();}
     }
     private void ChooseStudioScene(object sender, RoutedEventArgs e)
     {
@@ -133,33 +134,111 @@ public partial class MainWindow
         RememberStudioNotice(TranslateStudio("Оформление") + ": " + TranslateStudio(target.Name));
         PlayStudioThemeChange();
     }
+    private void AlignStudioViewport(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource != PageScroll || MainContent is null || StudioClientWidth < 900) return;
+        var m = MainContent.Margin;
+        m.Right = Math.Max(8, 28 - (PageScroll.ActualWidth - PageScroll.ViewportWidth));
+        MainContent.Margin = m;
+    }
+
+    private void PreviewArtwork(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id } button || SystemParameters.HighContrast ||
+            id is not ("aurora" or "obsidian" or "ocean" or "sakura" or "pure" or "ember")) return;
+        var bitmap = new BitmapImage(new Uri($"pack://application:,,,/Nexora;component/Assets/Aurora/{id}.png"));
+        bitmap.Freeze();
+        StudioArt.Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
+        foreach (Button sample in StudioSamples.Children)
+            sample.SetResourceReference(BorderBrushProperty, sample == button ? "Accent" : "Divider");
+    }
+
     private void LayoutSceneDashboard()
     {
-        bool wide = StudioClientWidth >= 1120;
-        bool roomy=wide && StudioClientHeight>=720;
-        SceneHeader.MinHeight=roomy ? 69 : 0;
-        StudioHero.MinHeight = wide ? Math.Clamp(StudioClientHeight * (roomy ? .35 : .33),225,335) : StudioClientWidth>=790 ? 192 : 0;
-        DashMetrics.MinHeight=roomy ? 124 : 0;
-        DashActions.MinHeight=roomy ? 80 : 0;
-        DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(2,17,0,9) : new Thickness(3,18,0,6);
-        bool reference=StudioClientWidth>=1460 && StudioClientHeight>=820;
-        StudioHero.Margin=new Thickness(0,0,0,reference?16:7);
-        if(reference) DashCoversHeading.Margin=new Thickness(2,29,0,9);
-        SceneRail.MinHeight=reference?Math.Max(0,StudioClientHeight-88):0;
-        // The reference rail continues below its feature tile: fill the column but do not move the feature to the bottom.
-        RailFeatureButton.Margin=reference?new Thickness(-1,8,-17,49):new Thickness(0,8,0,0);
-        SceneRailColumn.Width = wide ? new GridLength(StudioClientWidth>=1460?1.074:1, GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(SceneRail,wide ? 0 : 1);
-        Grid.SetColumn(SceneRail,wide ? 1 : 0);
-        SceneRail.Margin = wide ? new Thickness(StudioClientWidth>=1460?16:12,StudioClientWidth>=1460?-9:0,0,0) : new Thickness(0,10,0,0);
-        int columns = StudioClientWidth >= 900 ? 4 : StudioClientWidth >= 600 ? 2 : 1;
-        DashMetrics.Columns = DashScenes.Columns = LooksScenes.Columns = DashActions.Columns = WallSceneChoices.Columns = columns;
+        double available = StudioClientWidth - Sidebar.Width - (StudioClientWidth >= 900 ? 56 : 38);
+        bool wide = available >= 820;
+        SceneHeader.MinHeight = 62;
+        SceneRailColumn.Width = wide ? new GridLength(1 - 14 / available, GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(SceneRail, wide ? 0 : 1);
+        Grid.SetColumn(SceneRail, wide ? 1 : 0);
+        SceneRail.Margin = new Thickness(0);
+        var left = (FrameworkElement)SceneDashboard.Children[0];
+        left.Margin = new Thickness(0,0,wide ? 14 : 0,0);
+        double previewWidth = (wide ? (available - 14) * 2.1 / 3.1 : available) - 38;
+        WorkspacePreview.Height = Math.Clamp(previewWidth / 1.8 - 2, 170, 590);
+        DashMetrics.Columns = previewWidth >= 540 ? 4 : 2;
+        StudioSamples.Columns = available >= 820 ? 6 : available >= 430 ? 3 : 2;
+        DashActions.Columns = (wide ? available / 3.1 - 50 : available - 34) >= 320 ? 4 : 2;
+        DashScenes.Columns = WallSceneChoices.Columns = available >= 630 ? 4 : available >= 320 ? 2 : 1;
     }
+
+    private string StudioThemeLabel()
+    {
+        var rendered = RenderedStudioAppearance;
+        bool en = studioOptions.English;
+        string mode = SystemParameters.HighContrast ? (en ? "High contrast" : "Высокая контрастность")
+            : rendered.Theme switch
+            {
+                "Light" => en ? "Light" : "Светлая",
+                "Dark" when studioOptions.Oled => "OLED",
+                "Dark" => en ? "Dark" : "Тёмная",
+                _ => en ? "System" : "Системная"
+            };
+        return smartWindowAppearance != null
+            ? (en ? $"Temporary theme · {mode}" : $"Временная тема · {mode}")
+            : (en ? $"Studio theme · {mode}" : $"Тема Studio · {mode}");
+    }
+
+    private void RefreshBoardDiagram()
+    {
+        PreviewBoard.Children.Clear();
+        int rows = Math.Max(1, board.Tiles.Select(t => t.Row + t.Height).DefaultIfEmpty().Max());
+        double dx = PreviewBoard.Width / WidgetBoardStore.Columns;
+        double dy = PreviewBoard.Height / rows;
+        foreach (var t in board.Tiles)
+        {
+            // Only grid coordinates. Never bind a tile, its text, task list or photo.
+            var box = new Border
+            {
+                Width = Math.Max(1, t.Width * dx - 7), Height = Math.Max(1, t.Height * dy - 7),
+                BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(8)
+            };
+            box.SetResourceReference(Border.BackgroundProperty, "ShellNavSelected");
+            box.SetResourceReference(Border.BorderBrushProperty, "Accent");
+            Canvas.SetLeft(box, t.Column * dx + 3);
+            Canvas.SetTop(box, t.Row * dy + 3);
+            PreviewBoard.Children.Add(box);
+        }
+    }
+
+    private void ClearVram()
+    {
+        DashVram.Text = "—";
+        VramCapacity.Text = string.Empty;
+    }
+
+    private bool primaryDisplayKnown;
+
+    private void RefreshWorkspaceSnapshot()
+    {
+        var now = DateTime.Now;
+        var culture = System.Globalization.CultureInfo.GetCultureInfo(studioOptions.English ? "en-US" : "ru-RU");
+        WorkspaceClock.Text = now.ToString("HH:mm", culture);
+        var day = now.ToString(studioOptions.English ? "dddd, MMMM d" : "dddd, d MMMM", culture);
+        WorkspaceDay.Text = char.ToUpper(day[0], culture) + day[1..];
+        DashMode.Text = TranslateStudio(gaming ? "Игровой режим" : "Обычный режим");
+        DashDisplays.Text = studioOptions.English ? $"Displays: {MonitorList.Children.Count}" : $"Мониторы: {MonitorList.Children.Count}";
+        if (primaryDisplayKnown)
+            DashDisplays.Text += studioOptions.English ? " · Primary 1" : " · Главный 1";
+        DashWidgetCount.Text = StudioWidgetSummary.Text;
+        EditBoard.Content = studioOptions.English ? "Edit" : "Редактировать";
+    }
+
     private void OpenSceneRoute(object sender, RoutedEventArgs e)
     {
         if (sender is Button {Tag: string id})
         {
-            var route = id switch { "gaming" => GamingNav,"system-care" => SystemCareNav,"modes" => ModesNav,"widgets" => WidgetsNav,_ => null };
+            var route = id switch { "gaming" => GamingNav,"system-care" => SystemCareNav,"modes" => ModesNav,"dock" => CustomizerNav,_ => null };
             if (route is not null) route.IsChecked = true;
         }
     }
@@ -204,6 +283,7 @@ public partial class MainWindow
         dashCpuObservation.Reset();
         if (!DashboardVisible)
         {
+            ClearVram();
             foreach (var (label,bar) in new[]{ (DashCpu,BarCpu), (DashGpu,BarGpu), (DashRam,BarRam), (DashDisk,BarDisk) })
                 SetGauge(label,bar,null);
             return;
@@ -215,6 +295,9 @@ public partial class MainWindow
     {
         bool valid = value is >=0 and <=100;
         text.Text = valid ? description ?? $"{value:F0} %" : "—";
+        string metric = bar == BarCpu ? "CPU" : bar == BarGpu ? "GPU" : bar == BarRam ? "RAM" : TranslateStudio("Диск");
+        System.Windows.Automation.AutomationProperties.SetName(text, metric + " " +
+            (valid ? text.Text : TranslateStudio("Недоступно")));
         // Do not turn a route change into a reading or erase its recent snapshot.
         if(DashboardVisible) KeepDraftReading(bar==BarCpu?"cpu":bar==BarGpu?"gpu":bar==BarRam?"ram":"disk",valid?text.Text:null);
         bar.Visibility = valid ? Visibility.Visible : Visibility.Hidden;
@@ -264,9 +347,7 @@ public partial class MainWindow
     private async void ReadDashboard()
     {
         if (!DashboardVisible) { if (dashTimer?.IsEnabled==true) SyncDashboardSubscription(); return; }
-        DashMode.Text = TranslateStudio(gaming ? "Игровой режим" : "Обычный режим");
-        DashDisplays.Text = studioOptions.English ? $"Displays: {MonitorList.Children.Count}" : $"Мониторы: {MonitorList.Children.Count}";
-        DashWidgetCount.Text=StudioWidgetSummary.Text;
+        RefreshWorkspaceSnapshot();
         // The dashboard consumes existing demand brokers only. It never enumerates processes or user files.
         var shared=NamedRuntimePilot.ReadV14SystemOnDemand();
         SetGauge(DashCpu,BarCpu,dashCpuObservation.Observe(ReadOnlySystemCounters.Cpu(shared)));
@@ -282,12 +363,21 @@ public partial class MainWindow
             if (DashboardVisible && epoch==dashGeneration)
             {
                 SetGauge(DashGpu,BarGpu,gpu.Value.Usage);
-                KeepDraftReading("vram",gpu.Value.UsedBytes is ulong bytes && gpu.Value.CapacityBytes is ulong cap && cap>0 && bytes<=cap
-                    ? $"{bytes/1073741824d:F1} GiB" : null);
+                if (gpu.Value.UsedBytes is ulong bytes && gpu.Value.CapacityBytes is ulong cap && cap > 0 && bytes <= cap)
+                {
+                    KeepDraftReading("vram", $"{bytes/1073741824d:F1} GiB");
+                    DashVram.Text = $"{bytes/1073741824d:F1}";
+                    VramCapacity.Text = $"/ {cap/1073741824d:F1} GiB";
+                }
+                else
+                {
+                    KeepDraftReading("vram", null);
+                    ClearVram();
+                }
             }
         }
         catch(Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
-        { if (DashboardVisible && epoch==dashGeneration) { SetGauge(DashGpu,BarGpu,null); KeepDraftReading("vram",null); } }
+        { if (DashboardVisible && epoch==dashGeneration) { SetGauge(DashGpu,BarGpu,null); KeepDraftReading("vram",null); ClearVram(); } }
         finally { dashReadPending=false; }
     }
 

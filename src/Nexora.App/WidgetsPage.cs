@@ -31,7 +31,7 @@ public partial class MainWindow
             jump.Click += (_, _) => card.BringIntoView();
             index.Children.Add(jump);
         }
-        WidgetsPage.Children.Insert(1, index);
+        BoardContent.Children.Insert(0, index);
         InitializeChecklist();
         TimerControls.IsEnabled = !safeMode && !readOnly;
         widgetClockTimer.Tick += (_, _) =>

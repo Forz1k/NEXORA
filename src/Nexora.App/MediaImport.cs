@@ -24,7 +24,9 @@ public partial class MainWindow
 
     private async void DropGallery(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) await ImportGalleryFilesAsync(files);
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        if (ImportPanel.IsVisible) StagePendingWallFiles(files);
+        else await ImportGalleryFilesAsync(files);
     }
 
     private sealed record GalleryImportReceipt(int Added, int Duplicates, int Failed, int Unsupported, int WebpUnavailable, bool Cancelled);
