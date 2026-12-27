@@ -198,9 +198,14 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
     }
     let focus = d.focus.get();
     let head = match focus {
-        Focus::Running(_) => {
+        Focus::Running(_) | Focus::Paused(_) => {
             let seconds = focus.remaining(Instant::now()).unwrap_or_default();
-            format!("Таймер  {:02}:{:02}", seconds / 60, seconds % 60)
+            let caption = if matches!(focus, Focus::Paused(_)) {
+                "Пауза"
+            } else {
+                "Таймер"
+            };
+            format!("{caption}  {:02}:{:02}", seconds / 60, seconds % 60)
         }
         Focus::Done => "Время вышло".to_string(),
         Focus::Idle => "NEXORA Island".to_string(),
@@ -224,18 +229,53 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
             rr(15, 98, 317, 126),
             if hc { bg } else { rgb(0x28253c) },
         );
-        let action = if matches!(focus, Focus::Running(_)) {
-            "Отменить таймер"
+        let action = match focus {
+            Focus::Idle => "Старт · 5 минут",
+            Focus::Running(_) => "Приостановить",
+            Focus::Paused(_) => "Продолжить",
+            Focus::Done => "Скрыть результат",
+        };
+        let cancel = focus.allows(super::FocusCommand::Cancel);
+        let edge = if cancel {
+            super::CANCEL_X
         } else {
-            "Запустить таймер на 5 минут"
+            super::OPTIONS_X
         };
         label(
             surface,
             action,
-            rr(25, 97, 304, 127),
+            rr(25, 97, edge - 4, 127),
             dp(13),
             600,
             if hc { ink } else { accent },
+        );
+        if cancel {
+            fill(
+                surface,
+                rr(super::CANCEL_X - 1, 102, super::CANCEL_X, 122),
+                rule,
+            );
+            label(
+                surface,
+                "Отмена",
+                rr(super::CANCEL_X + 10, 97, super::OPTIONS_X - 4, 127),
+                dp(13),
+                600,
+                ink,
+            );
+        }
+        fill(
+            surface,
+            rr(super::OPTIONS_X - 1, 102, super::OPTIONS_X, 122),
+            rule,
+        );
+        label(
+            surface,
+            "Таймер ▾",
+            rr(super::OPTIONS_X + 8, 97, 315, 127),
+            dp(13),
+            600,
+            ink,
         );
     }
     if d.aurora_route.is_some() && r.r >= dp(317) && r.b >= dp(164) {
