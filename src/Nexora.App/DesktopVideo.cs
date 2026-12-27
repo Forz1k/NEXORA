@@ -63,7 +63,7 @@ public partial class MainWindow
     private void RefreshWallpaperBarVisibility()
     {
         if(WallpaperSessionBar is null || GalleryBody is null || StopDesktopVideo is null)return;
-        WallpaperSessionBar.Visibility=GalleryBody.Visibility==Visibility.Visible || StopDesktopVideo.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        WallpaperSessionBar.Visibility=StopDesktopVideo.IsEnabled || PauseDesktop.IsEnabled || wallpaperSessions.Snapshot().Length!=0 || playlistRuns.Count!=0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RefreshWallpaperSessionControls()

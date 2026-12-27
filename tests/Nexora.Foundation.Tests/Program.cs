@@ -1234,8 +1234,9 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllBytes(path, MakeGif(2));
         Throws<InvalidDataException>(() => catalog.AddGif(path, _ => throw new InvalidDataException()));
         Check(catalog.List([], []).Length == 0, "rejected GIF published");
-        Check(catalog.AddGif(path) && !catalog.AddGif(path), "GIF duplicate");
+        Check(catalog.AddGif(path,null,out var newKey) && !catalog.AddGif(path,null,out var duplicateKey) && duplicateKey==null,"GIF duplicate cannot supply assignment identity");
         var entry = catalog.List([], []).Single();
+        Check(newKey==entry.Key,"GIF publication receipt matches actual catalog key");
         Check(entry.Matches("CLOUD") && entry.Matches("gif") && entry.Animation != path, "GIF catalog entry");
         Check(StudioLibrary.ReadAnimation(entry.Animation!).FrameMilliseconds.Length == 2, "GIF read");
         File.WriteAllBytes(entry.Animation!, MakeGif(3));
@@ -1481,8 +1482,10 @@ var tests = new (string Name, Action<string> Run)[]
         var path = Path.Combine(dir, "standalone.mp4");
         File.WriteAllBytes(path,media);
         var library = new WallpaperProjects(dir);
-        library.ImportVideo(path, default);
+        library.ImportVideo(path,default,out var newKey);
         Check(library.List().Single().Info.Title == "standalone", "missing video");
+        Check(new StudioLibrary(dir).List([],library.List()).Single().Key==newKey &&
+            library.ImportVideo(path,default,out var duplicateKey)=="дубликат" && duplicateKey==null,"MP4 first receipt identifies published catalog entry only");
     }),
     ("Local project import persists metadata, deduplicates content and preserves sources", dir =>
     {

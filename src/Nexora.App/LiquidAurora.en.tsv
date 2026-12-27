@@ -1305,3 +1305,18 @@ PNG, JPEG, BMP, WebP, GIF и MP4. Доступность WebP зависит о�
 Island · управление в трее	Island · tray controls
 Посмотреть расположение на схеме	See placement in preview
 Если Native Host уже запущен, открой его меню в области уведомлений Windows и выбери Island. В меню доступны фокус-таймер и управление громкостью. Открытие этой справки не запускает Host.	If Native Host is running, choose Island in its Windows notification area menu. The menu provides a focus timer and volume controls. Opening this help does not launch Host.
+Без коллекции	No collection
+Коллекция для новых файлов	Collection for new files
+Добавленные файлы оставлены без коллекции.	New files were left unassigned.
+Обои добавлены без назначения: коллекция изменилась или недоступна.	Wallpapers were imported without assignment: the collection changed or is unavailable.
+Шаблоны размещения	Layout templates
+Личные виджеты	Private widgets
+Текст здесь не отображается	No note text appears in this illustration
+Только счётчик	Counts only
+Личное фото	Private photo
+ИНТЕРВАЛ	INTERVAL
+Интервал смены обоев, не длительность видео	Time between wallpaper changes, not clip duration
+Иллюстрация Island и панели задач, не рабочий стол	Preview of Island and the taskbar, not the desktop
+Направляющие рабочего стола	Desktop guides
+Открыть параметры применения	Open apply settings
+Проверка выбранного дисплея перед применением.	Review the selected display before applying.

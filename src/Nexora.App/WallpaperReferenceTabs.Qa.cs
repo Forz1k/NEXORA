@@ -101,7 +101,11 @@ public partial class MainWindow
             }
         }
         await Viewport(1600,1296);Change(prefs with{Theme="Dark",Accent="#9D87FF",ReduceMotion=true});
-        HomeNav.IsChecked=true;await Idle();await Shot("001_overview");
+        HomeNav.IsChecked=true;await Idle();
+        // Wait on the normal demand-driven 5s sampler, never seed points to decorate a screenshot.
+        for(int tick=0;tick<36 && TrendRam.Points.Count<3;tick++)await Task.Delay(350);
+        Test(TrendRam.Points.Count<=24 && (BarRam.Visibility!=Visibility.Visible || TrendRam.Points.Count>=2),"001 bounded genuine active samples; unavailable stays empty");
+        await Shot("001_overview");
         await Viewport(1600,1000);WallpaperNav.IsChecked=true;Click(CollectionsTab);await Idle();
         Test(CollectionTools.IsVisible && !GalleryBody.IsVisible && !MediaTools.IsVisible && CollectionEmpty.IsVisible &&
             !CollectionCreate.IsEnabled && WallLibrary.List().Length==0,"003 empty collection profile is truthful");
@@ -131,9 +135,15 @@ public partial class MainWindow
         Click(CollectionRemove);CancelCollectionEdit(this,new RoutedEventArgs());Test(SelectedGalleryCollection=="Aurora QA" && WallLibrary.List().Length==6,"003 cancel preserved membership");
         Click(CollectionRemove);CommitCollectionEdit(this,new RoutedEventArgs());Test(WallLibrary.List().Length==6 && CollectionTiles.Items.Count==5,"003 removal only unlinks membership");
         Click(AllMedia);GalleryCollection.SelectedIndex=0;await Idle();await Shot("002_wallpapers");
+        Click(ReviewImage);await Idle();
+        Test(StillReview.IsVisible && !GalleryWorkspace.IsVisible && StillMonitorHeading.Text.Contains("×",StringComparison.Ordinal) &&
+            StillGuideLayer.IsVisible && StillSystemSnapshot.Text.Contains("CPU",StringComparison.Ordinal),"007 selected still and true display resolution");
+        await Shot("007_wallpaper-preview");StillGuideToggle.IsChecked=false;
+        Test(!StillGuideLayer.IsVisible && MediaStill.Source!=null,"007 optional overlay hides without touching actual image");
+        StillGuideToggle.IsChecked=true;Click(StillToInspector);await Idle();Test(!StillReview.IsVisible&&Inspector.IsVisible&&wallpaperSessions.Snapshot().Length==0,"007 return to real monitor settings never applies");
         Click(PlaylistTab);await Idle();Click(PlaylistNew);PlaylistName.Text="Вечерняя коллекция";PlaylistSeconds.Text="900";
         foreach(string title in titles.Take(4)){PlaylistMedia.SelectedItem=catalogItems.Single(x=>x.Title==title);Click(PlaylistAdd);}
-        Test(playlistDraft.Count==4 && PlaylistItems.Items.OfType<PlaylistTile>().Select(x=>x.Order).SequenceEqual([1,2,3,4]),"004 four real ordered entries");
+        Test(playlistDraft.Count==4 && PlaylistItems.Items.OfType<PlaylistTile>().All(x=>x.IntervalLabel=="15:00") && PlaylistItems.Items.OfType<PlaylistTile>().Select(x=>x.Order).SequenceEqual([1,2,3,4]),"004 four real ordered entries");
         PlaylistItems.SelectedIndex=3;Click(PlaylistUp);Click(PlaylistSave);
         Test(PlaylistStore.Load().Lists.Any(x=>x.Name=="Вечерняя коллекция" && x.Keys.SequenceEqual(playlistDraft)) && playlistRuns.Count==0,"004 saved order; no playback");
         await Shot("004_wallpaper-playlists");
@@ -149,7 +159,20 @@ public partial class MainWindow
         Click(AddMedia);StagePendingWallFiles([Path.Combine(dir,"unknown.dat")]);Click(CommitWallFiles);
         for(int i=0;i<150 && importCancellation!=null;i++)await Task.Delay(40);
         Test(ImportPanel.IsVisible && WallLibrary.List().Length==6 && ProjectReport.Text.Contains("1",StringComparison.Ordinal),"005 invalid extension rejected without mutation");
-        WidgetsNav.IsChecked=true;Click(LibraryTab);await Idle();
+        Click(AddMedia);var oldScope=stagedImportGeneration;Click(CollectionsTab);Click(AddMedia);await Idle();
+        Test(!StagedScopeIsCurrent(oldScope) && await ImportGalleryFilesAsync([Path.Combine(dir,titles[0]+".png")],titles[1],oldScope)==null,"005 revisiting import cannot revive an earlier intent");
+        var png=Path.Combine(dir,"Synthetic copper tile.png");
+        using(var file=File.Create(png)){var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2,2,96,96,PixelFormats.Bgr32,null,new byte[]{9,20,110,0,6,40,130,0,1,55,142,0,4,50,125,0},8)));enc.Save(file);}
+        void PickDestination()=>WallImportCollection.SelectedItem=WallImportCollection.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,titles[1]));
+        PickDestination();StagePendingWallFiles([png]);Click(CommitWallFiles);
+        for(int i=0;i<220&&stagedImportInFlight;i++)await Task.Delay(30);
+        var copper=catalogItems.Single(x=>x.Title=="Synthetic copper tile");
+        Test(WallLibrary.List().Length==7 && Catalog.ReadChoices()[copper.Key].Collection==titles[1],"005 true imported identity linked only to selected collection");
+        Click(AddMedia);PickDestination();var savedChoices=Catalog.ReadChoices();StagePendingWallFiles([Path.Combine(dir,titles[0]+".png")]);Click(CommitWallFiles);
+        for(int i=0;i<220&&stagedImportInFlight;i++)await Task.Delay(30);
+        var nowChoices=Catalog.ReadChoices();Test(savedChoices.Count==nowChoices.Count&&savedChoices.All(e=>nowChoices.TryGetValue(e.Key,out var next)&&e.Value==next),"005 duplicate cannot assign an existing wallpaper");
+        WidgetsNav.IsChecked=true;Click(EditorTab);await Idle();Test(WidgetMapEditor.IsVisible&&StudioWidgetInspector.IsVisible,"008 real editor and properties");await Shot("008_widgets");
+        Click(LibraryTab);await Idle();
         Test(WidgetCatalogPage.IsVisible && !BoardContent.IsVisible && WidgetCatalogTiles.Children.Count==mapRows.Count(r=>r.Slot==0),"009 catalog lists real available base widget rows");
         await Shot("009_widget-library");
         WidgetCatalogFilter.SelectedIndex=3;WidgetCatalogQuery.Text="note";await Idle();
@@ -157,7 +180,7 @@ public partial class MainWindow
         Click((Button)WidgetCatalogTiles.Children[0]);await Idle();
         Test(WidgetMapEditor.IsVisible && WidgetMapTarget.SelectedItem is MapRow {Kind:"note"}&&!File.Exists(DesktopWidgetFile),"009 actual selected draft never published");
         WidgetCatalogQuery.Clear();WidgetCatalogFilter.SelectedIndex=0;
-        Click(TemplatesTab);await Idle();var priorDraft=DesktopWidgetDraft();
+        await Viewport(1600,1285);Click(TemplatesTab);await Idle();var priorDraft=DesktopWidgetDraft();
         foreach(var pick in WidgetTemplateChoices.Children.OfType<Button>()){
             Click(pick);await Idle();Test(widgetStageArtId==pick.Tag as string && WidgetTemplateCanvas.Children.OfType<Canvas>().Single().Children.Count==currentLayoutChoice.Places.Length,
                 "010 actual independent template placements "+pick.Tag);
@@ -169,7 +192,7 @@ public partial class MainWindow
         var other=new DesktopWidgetPlacement("clock","Synthetic other display",11,22,125,true,0,2,2);
         var merged=MergeReferenceLayout([other],"Synthetic target",LayoutChoices[0]);
         Test(merged!=null && merged.Contains(other) && merged.Any(p=>p.Display=="Synthetic target"&&p.Kind=="clock"&&p.Slot==1),"010 pure policy kept other monitor and allocated free slot");
-        Click(PrivacyTab);await Idle();
+        await Viewport(1600,1000);Click(PrivacyTab);await Idle();
         Test(PrivacyContent.IsVisible&&PrivacyContent.Children.Count==3&&PrivacyTasksBoard.IsVisible&&PrivacyNoteBoard.IsVisible&&DesktopPhotoChoose.IsVisible&&
             !BoardContent.IsVisible&&DesktopNotePreview.Text==""&&DesktopPhotoPreview.Source==null,"012 three isolated permission cards with no private content");
         await Shot("012_widget-privacy");bool savedVisibility=widgetNoteHidden;Click(PrivacyNoteBoard);await Idle();

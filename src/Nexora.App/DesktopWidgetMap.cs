@@ -109,8 +109,8 @@ public partial class MainWindow
         if(expandedWidgetLibrary) RenderWidgetReferenceCatalog();
         if(templates) RenderWidgetReferenceTemplates();
         var heading=expandedWidgetLibrary?("Библиотека виджетов","Встроенные виджеты и доступные источники."):
-            templates?("Шаблоны виджетов","Готовые композиции с предпросмотром."):
-            privacy?("Личные данные","Заметки, список задач и фото с явным согласием."):
+            templates?("Шаблоны размещения","Готовые композиции с предпросмотром."):
+            privacy?("Личные виджеты","Заметки, список задач и фото с явным согласием."):
             boardOnly?("Доска Studio","Локальные карточки и заметки в Studio."):
             ("Виджеты","Настрой виджеты на рабочем столе.");
         PageTitle.Text=TranslateStudio(heading.Item1);PageSubtitle.Text=TranslateStudio(heading.Item2);

@@ -203,6 +203,7 @@ public partial class MainWindow
         InvalidateAuroraProposal();
         if (locked)
         {
+            RevokeStagedImport();
             RevokeDesktopNoteForPrivacy();
             recoveryTimer.Stop();
             var host = desktopWidgets;

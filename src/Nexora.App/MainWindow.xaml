@@ -69,10 +69,9 @@
                     <StackPanel>
                         <TextBlock Text="РАБОЧЕЕ ПРОСТРАНСТВО" Style="{StaticResource NavSection}" Margin="10,2,0,6"/>
                         <RadioButton x:Name="HomeNav" Content="Обзор" Tag="{StaticResource IconHomeNav}" TabIndex="0" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <Button x:Name="IslandLink" Content="Island" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M7 6H17Q21 6 21 10V14Q21 18 17 18H7Q3 18 3 14V10Q3 6 7 6Z M8 12H11</Geometry></Button.Tag></Button>
                         <RadioButton x:Name="WallpaperNav" Content="Обои" Tag="{StaticResource IconWallpaperNav}" TabIndex="1" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="WidgetsNav" Content="Виджеты" Tag="{StaticResource IconWidgetsNav}" TabIndex="2" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <Button x:Name="IslandLink" Content="Island" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M7 6H17Q21 6 21 10V14Q21 18 17 18H7Q3 18 3 14V10Q3 6 7 6Z M8 12H11</Geometry></Button.Tag></Button>
-<Button x:Name="AuroraLink" Content="Аврора" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z</Geometry></Button.Tag></Button>
 <TextBlock Text="ПЕРСОНАЛИЗАЦИЯ" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
                         <RadioButton x:Name="LooksNav" Content="Оформление" Tag="{StaticResource IconLooksNav}" TabIndex="3" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="EffectsNav" Content="Эффекты" Tag="{StaticResource IconEffectsNav}" TabIndex="4" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
@@ -82,6 +81,7 @@
                         <RadioButton x:Name="GamingNav" Content="Игровой режим" Tag="{StaticResource IconGamingNav}" TabIndex="7" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="SystemCareNav" Content="Очистка" Tag="{StaticResource IconSystemCareNav}" TabIndex="8" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <TextBlock Text="ЭКОСИСТЕМА" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
+                        <Button x:Name="AuroraLink" Content="Аврора" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z</Geometry></Button.Tag></Button>
                         <Button x:Name="DeviceLink" Content="Устройства" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M3 4H15V14H3Z M6 18H11 M17 9H22V20H17Z</Geometry></Button.Tag></Button>
 <Button x:Name="WorkflowLink" Content="Автоматизации" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M4 5H10V10H4Z M14 14H20V19H14Z M7 10V16H14</Geometry></Button.Tag></Button>
 <RadioButton x:Name="ModesNav" Content="Профили" Tag="{StaticResource IconModesNav}" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
@@ -684,16 +684,21 @@
                 <StackPanel x:Name="WallpaperPage" Visibility="Collapsed">
                     <Border x:Name="StillReview" Visibility="Collapsed" Style="{StaticResource WorkspaceCard}" PreviewKeyDown="StillReviewKey">
 <StackPanel>
-<TextBlock Style="{StaticResource WorkspaceHeading}" Text="{Binding Text,ElementName=GalleryScreen}"/>
+<TextBlock x:Name="StillMonitorHeading" Focusable="True" KeyboardNavigation.IsTabStop="False" Style="{StaticResource WorkspaceHeading}" Text="{Binding SelectedItem.Content,ElementName=GalleryScreen}"/>
 <Grid x:Name="FullPreviewFrame" SizeChanged="RoundTile" Height="710" Background="{DynamicResource Ground}">
 <Image Source="{Binding Source,ElementName=MediaStill}" Stretch="{Binding Stretch,ElementName=MediaStill}"/>
-<Border VerticalAlignment="Top" HorizontalAlignment="Center" CornerRadius="16" Background="#DE090B12" Margin="0,28,0,0" Padding="16,7"><TextBlock Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F3F5FF" FontSize="11"/></Border>
+<Grid x:Name="StillGuideLayer" IsHitTestVisible="False"><Border VerticalAlignment="Top" HorizontalAlignment="Center" CornerRadius="16" Background="#DE090B12" Margin="0,22,0,0" Padding="16,7"><TextBlock Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F3F5FF" FontSize="11"/></Border>
 <StackPanel VerticalAlignment="Top" HorizontalAlignment="Left" Margin="70,130,0,0"><TextBlock Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F3F5FF" FontSize="68"/><TextBlock Text="{Binding Text,ElementName=WorkspaceDay}" Foreground="#F3F5FF" FontSize="12"/></StackPanel>
-<Border VerticalAlignment="Bottom" Background="#EA090B12" Height="32" Padding="12,0"><TextBlock Text="{Binding Text,ElementName=MediaTitle}" Foreground="#F3F5FF" FontSize="12" VerticalAlignment="Center"/></Border>
+<Border x:Name="StillSystemCard" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,0" CornerRadius="9" Width="177" Padding="11,8" Background="#ED13192C" BorderBrush="#7684A5" BorderThickness="1">
+<StackPanel><TextBlock Foreground="#DBDFF1" FontSize="10" FontWeight="SemiBold" Text="СИСТЕМА"/><TextBlock x:Name="StillSystemSnapshot" Foreground="#F4F4FC" FontSize="12" TextWrapping="Wrap" Margin="0,4"/><TextBlock Text="Последний доступный снимок" Foreground="#CAD1E6" FontSize="10"/></StackPanel></Border>
+<Border VerticalAlignment="Bottom" Background="#E9090B12" Height="32" Padding="12,0"><DockPanel>
+<TextBlock DockPanel.Dock="Right" Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F3F5FF" FontSize="11" VerticalAlignment="Center"/>
+<StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconHomeNav}" Stretch="Uniform" Stroke="#CFD8ED" Width="14" Height="14" Margin="0,0,13,0"/><Path Data="{StaticResource IconWallpaperNav}" Stretch="Uniform" Stroke="#CFD8ED" Width="14" Height="14" Margin="0,0,13,0"/><Path Data="{StaticResource IconWidgetsNav}" Stretch="Uniform" Stroke="#CFD8ED" Width="14" Height="14" Margin="0,0,13,0"/><TextBlock Text="{Binding Text,ElementName=MediaTitle}" Foreground="#F3F5FF" FontSize="11" VerticalAlignment="Center"/></StackPanel></DockPanel></Border></Grid>
 </Grid>
-<TextBlock Text="Статический предпросмотр. Рабочий стол не изменён." Margin="0,15" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+<DockPanel Margin="0,12,0,6"><CheckBox x:Name="StillGuideToggle" DockPanel.Dock="Right" Content="Схема рабочего стола" IsChecked="True" Checked="ChangeStillGuides" Unchecked="ChangeStillGuides" AutomationProperties.Name="Показать схему Island и виджетов"/><TextBlock Text="Режим: статическое изображение" FontWeight="SemiBold" TextWrapping="Wrap"/></DockPanel>
+<TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Схема не показывает личные окна и не запускает виджеты. Прочерк означает, что свежего показания нет."/>
 <WrapPanel><Button x:Name="StillBack" Click="HideStillReview" Content="Назад" Style="{StaticResource StudioSecondary}"/>
-<Button Content="К параметрам применения" Click="HideStillReview" Style="{StaticResource StudioPrimary}" Margin="6,0,0,0"/></WrapPanel>
+<Button x:Name="StillToInspector" Content="К параметрам применения" Click="OpenStillApplySettings" Style="{StaticResource StudioPrimary}" Margin="6,0,0,0"/></WrapPanel>
 </StackPanel></Border>
 <Grid x:Name="GalleryWorkspace" SizeChanged="ResizeGallery" AllowDrop="True" Drop="DropGallery">
                         <Grid.Resources>
@@ -730,6 +735,14 @@
                             <Button x:Name="PauseDesktop" DockPanel.Dock="Right" Content="Пауза" Click="ToggleDesktopPause" IsEnabled="False" Padding="10,4" Margin="0,0,6,0"/>
                             <TextBlock x:Name="BackgroundStatus" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="Рабочий стол Windows без изменений" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                         </DockPanel>
+<TextBlock Text="{Binding Text,ElementName=BackgroundStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite">
+<TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Margin" Value="0,0,0,6"/><Style.Triggers>
+<DataTrigger Binding="{Binding Visibility,ElementName=WallpaperSessionBar}" Value="Visible"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+<DataTrigger Binding="{Binding Visibility,ElementName=GalleryBody}" Value="Collapsed"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+<DataTrigger Binding="{Binding Text,ElementName=BackgroundStatus}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+<DataTrigger Binding="{Binding Text,ElementName=BackgroundStatus}" Value="Рабочий стол Windows без изменений"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+<DataTrigger Binding="{Binding Text,ElementName=BackgroundStatus}" Value="Windows desktop unchanged"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+</Style.Triggers></Style></TextBlock.Style></TextBlock>
 <Grid x:Name="MediaTools" Margin="0,0,0,14">
 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -988,11 +1001,11 @@
 <Border Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel><TextBlock Style="{StaticResource WorkspaceHeading}" Text="Порядок обоев" Margin="0,0,0,13"/>
 <Grid Background="{DynamicResource Elevated}" Margin="0,0,0,3" Height="34">
 <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition/><ColumnDefinition Width="80"/></Grid.ColumnDefinitions>
-<TextBlock Text="ПОРЯДОК" Margin="7,0" FontSize="10" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="ОБОИ" FontSize="10" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="ТИП" FontSize="10" VerticalAlignment="Center"/></Grid>
+<TextBlock Text="ПОРЯДОК" Margin="7,0" FontSize="10" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="ОБОИ" FontSize="10" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="ИНТЕРВАЛ" ToolTip="Интервал смены обоев, не длительность видео" FontSize="10" VerticalAlignment="Center"/></Grid>
 <ListBox x:Name="PlaylistItems" MinHeight="90" MaxHeight="270" Margin="0,0,0,9" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Порядок обоев" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
 <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="RowShell" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Divider}" Padding="7,0" Background="Transparent"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="RowShell" Property="Background" Value="{DynamicResource Elevated}"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="RowShell" Property="Background" Value="{DynamicResource ShellSoft}"/><Setter TargetName="RowShell" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="RowShell" Property="BorderThickness" Value="1"/><Setter TargetName="RowShell" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
 <ListBox.ItemTemplate><DataTemplate><Grid Height="42"><Grid.ColumnDefinitions><ColumnDefinition Width="65"/><ColumnDefinition/><ColumnDefinition Width="72"/></Grid.ColumnDefinitions>
-<TextBlock Text="{Binding Order}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding Kind}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+<TextBlock Text="{Binding Order}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding IntervalLabel}" ToolTip="{Binding Kind}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
 <WrapPanel><ComboBox x:Name="PlaylistMedia" DisplayMemberPath="Title" IsTextSearchEnabled="True" MinWidth="162" MaxWidth="255" Margin="0,0,6,6" AutomationProperties.Name="Обои из библиотеки"/><Button x:Name="PlaylistAdd" Content="Добавить" Click="EditPlaylistItems" Margin="0,0,5,6"/><Button x:Name="PlaylistUp" Content="↑" AutomationProperties.Name="Поднять вверх" Click="EditPlaylistItems" Margin="0,0,5,6"/><Button x:Name="PlaylistDown" Content="↓" AutomationProperties.Name="Опустить вниз" Click="EditPlaylistItems" Margin="0,0,5,6"/><Button x:Name="PlaylistRemove" Content="Убрать из списка" Click="EditPlaylistItems" Margin="0,0,5,6"/></WrapPanel>
 <Expander Header="Добавить из коллекции"> <StackPanel><WrapPanel><ComboBox x:Name="PlaylistCollection" IsTextSearchEnabled="True" MinWidth="162" MaxWidth="255"
                                                   Margin="0,0,6,6" SelectionChanged="PlaylistCollectionChanged" AutomationProperties.Name="Коллекция для плейлиста"/><Button x:Name="PlaylistAddCollection" Content="Добавить коллекцию" Click="AddPlaylistCollection"
@@ -1014,6 +1027,8 @@
 <TextBlock x:Name="WallImportSummary" Text="Формат и размер проверяются до добавления в библиотеку." TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,0,0,10"/>
 <Button x:Name="StageWallFiles" Content="Выбрать файл" Style="{StaticResource StudioPrimary}" Click="PickPendingWallFiles" HorizontalAlignment="Center"/></StackPanel></Border>
 <DockPanel Margin="0,15,0,10"><TextBlock DockPanel.Dock="Right" Text="Локальный файл" Foreground="{DynamicResource Muted}"/><TextBlock Text="Источник" FontWeight="SemiBold"/></DockPanel>
+<Border Height="1" Background="{DynamicResource Divider}"/>
+<DockPanel Margin="0,9,0,9"><ComboBox x:Name="WallImportCollection" DockPanel.Dock="Right" MinWidth="155" MaxWidth="235" AutomationProperties.Name="Добавить новые обои в коллекцию"/><TextBlock Text="Коллекция" VerticalAlignment="Center" FontWeight="SemiBold"/></DockPanel>
 <Border Height="1" Background="{DynamicResource Divider}"/><TextBlock Text="PNG, JPEG, BMP, WebP, GIF и MP4. Доступность WebP зависит от системного кодека." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12"/>
 <WrapPanel><Button x:Name="CommitWallFiles" Content="Проверить и добавить" IsEnabled="False" Style="{StaticResource StudioPrimary}" Click="CommitPendingWallFiles" Margin="0,0,6,4"/>
 <Button x:Name="ClearWallFiles" Content="Отменить выбор" IsEnabled="False" Style="{StaticResource StudioSecondary}" Click="ClearPendingWallAction" Margin="0,0,6,4"/><Button x:Name="CancelProjects" Content="Остановить" Click="CancelVideos" IsEnabled="False" Margin="0,0,8,6"/></WrapPanel>
@@ -1289,7 +1304,13 @@
 <UniformGrid x:Name="WidgetTemplateChoices" Columns="6" Margin="0,0,0,14"/>
 <Border Style="{StaticResource WorkspaceCard}"><StackPanel>
 <TextBlock Text="Предпросмотр шаблона" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/>
-<Grid x:Name="WidgetTemplateCanvas" Height="360" ClipToBounds="True" SizeChanged="ReferenceTemplateResized"/>
+<Grid ClipToBounds="True" SizeChanged="RoundTile"><Grid x:Name="WidgetTemplateCanvas" Height="360" ClipToBounds="True" SizeChanged="ReferenceTemplateResized"/>
+<Grid IsHitTestVisible="False" AutomationProperties.Name="Иллюстрация Island и панели задач, не рабочий стол">
+<Border VerticalAlignment="Top" HorizontalAlignment="Center" CornerRadius="16" Background="#DB080A12" Margin="0,19,0,0" Padding="16,6">
+<TextBlock Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F6F7FF" FontSize="11"/></Border>
+<Border VerticalAlignment="Bottom" Background="#D8111522" Padding="11,6"><DockPanel>
+<TextBlock DockPanel.Dock="Right" Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F2F4FF" FontSize="11"/>
+<StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconHomeNav}" Width="13" Height="13" Margin="0,0,12,0" Stroke="#D5DDF0" Stretch="Uniform"/><Path Data="{StaticResource IconWallpaperNav}" Width="13" Height="13" Margin="0,0,12,0" Stroke="#D5DDF0" Stretch="Uniform"/><Path Data="{StaticResource IconWorkshopNav}" Width="13" Height="13" Margin="0,0,12,0" Stroke="#D5DDF0" Stretch="Uniform"/><Path Data="{StaticResource IconEffectsNav}" Width="13" Height="13" Margin="0,0,12,0" Stroke="#D5DDF0" Stretch="Uniform"/><Path Data="{StaticResource IconWidgetsNav}" Width="13" Height="13" Margin="0,0,12,0" Stroke="#D5DDF0" Stretch="Uniform"/></StackPanel></DockPanel></Border></Grid></Grid>
 <TextBlock x:Name="WidgetTemplateHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,5"/>
 <WrapPanel><Button x:Name="WidgetTemplateUse" Style="{StaticResource StudioPrimary}" Content="Применить к черновику" Click="UseReferenceWidgetTemplate" Margin="0,0,6,5"/>
 <Button x:Name="WidgetTemplateUndo" Content="Отменить шаблон" IsEnabled="False" Click="UndoReferenceWidgetTemplate" Margin="0,0,6,5"/>
@@ -1537,7 +1558,7 @@
                                     <Button x:Name="TaskProgressRevoke" Content="Отозвать снимок" Click="RevokeTaskProgressClicked" Margin="0,0,6,5"/>
                                 </WrapPanel>
                                 </StackPanel></Border>
-<Border Style="{StaticResource WorkspaceCard}" Margin="0,0,9,10" VerticalAlignment="Top"><StackPanel><TextBlock Style="{StaticResource WorkspaceHeading}" Text="Заметка"/><Border Background="{DynamicResource Elevated}" CornerRadius="7" Padding="12" Margin="0,10,0,5"><TextBlock Text="Только выбранный сохранённый текст, до 120 символов и 4 строк. Для показа нужно отдельное подтверждение." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></Border><Button x:Name="PrivacyNoteBoard" Content="Открыть заметку в Studio" Click="OpenPrivateBoardCard" HorizontalAlignment="Left" Margin="0,6"/><WrapPanel Margin="0,6,0,0">
+<Border Style="{StaticResource WorkspaceCard}" Margin="0,0,9,10" VerticalAlignment="Top"><StackPanel><TextBlock Style="{StaticResource WorkspaceHeading}" Text="Заметка"/><Border Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="9" Padding="8" Margin="0,10,0,8" MinHeight="116"><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><Path Data="M5 10H19V21H5ZM8 10V6A4 4 0 0 1 16 6V10" Stroke="{DynamicResource Accent}" StrokeThickness="1.6" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Текст здесь не отображается" Foreground="{DynamicResource Muted}" TextAlignment="Center" Margin="0,7,0,0"/></StackPanel></Border><TextBlock Text="Только выбранный сохранённый текст, до 120 символов и 4 строк. Для показа нужно отдельное подтверждение." Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/><Button x:Name="PrivacyNoteBoard" Content="Открыть заметку в Studio" Click="OpenPrivateBoardCard" HorizontalAlignment="Left" Margin="0,6"/><WrapPanel Margin="0,6,0,0">
                                     <Button x:Name="DesktopNotePrepare" Content="Подготовить заметку" Click="PrepareDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="DesktopNotePublish" Content="Показать на рабочем столе" Click="PublishDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="DesktopNoteCancel" Content="Отменить предпросмотр заметки" Click="CancelDesktopNoteClicked" IsEnabled="False" Margin="0,0,6,5"/>
@@ -1548,7 +1569,7 @@
                                 </Border>
                                 <TextBlock x:Name="DesktopNoteStatus" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite"/>
 </StackPanel></Border>
-<Border Style="{StaticResource WorkspaceCard}" Margin="0,0,9,10" VerticalAlignment="Top"><StackPanel><TextBlock Style="{StaticResource WorkspaceHeading}" Text="Фотография"/><Border Background="{DynamicResource Elevated}" CornerRadius="7" Padding="12" Margin="0,10,0,5"><TextBlock Text="Локальный файл выбирается отдельно. Исходный путь не сохраняется." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/></Border><WrapPanel Margin="0,6,0,0">
+<Border Style="{StaticResource WorkspaceCard}" Margin="0,0,9,10" VerticalAlignment="Top"><StackPanel><TextBlock Style="{StaticResource WorkspaceHeading}" Text="Фотография"/><Border Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="9" Padding="8" Margin="0,10,0,8" MinHeight="116"><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><Path Data="M3 4H21V20H3ZM4 17L10 11 14 15 18 10 21 13" Stroke="{DynamicResource Accent}" StrokeThickness="1.6" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Фото выбирается отдельно" Foreground="{DynamicResource Muted}" TextAlignment="Center" Margin="0,7,0,0"/></StackPanel></Border><TextBlock Text="Локальный файл выбирается отдельно. Исходный путь не сохраняется." Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/><WrapPanel Margin="0,6,0,0">
                                     <Button x:Name="DesktopPhotoChoose" Content="Выбрать локальное фото…" Click="ChooseDesktopPhotoClicked" Margin="0,0,6,5"/>
                                     <Button x:Name="DesktopPhotoPublish" Content="Показать выбранное фото" Click="PublishDesktopPhotoClicked" Margin="0,0,6,5" IsEnabled="False"/>
                                     <Button x:Name="DesktopPhotoClear" Content="Убрать фото" Click="RevokeDesktopPhotoClicked" Margin="0,0,6,5"/>

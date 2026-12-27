@@ -88,7 +88,7 @@ public partial class MainWindow
         MediaType.Width = stack ? 136 : 195;
         MediaSort.Width = 117;
         Inspector.Width = Math.Max(0,hide ? 0 : narrow ? width : col.Width.Value);
-        GalleryPreviewFrame.Height = width < 930 ? 102 : 128;
+
         ApplyMedia.Margin = new Thickness(0);
         GalleryLeft.Margin = new Thickness(0,0,-12,0);
         Inspector.Visibility = hide || !library ? Visibility.Collapsed : Visibility.Visible;
@@ -212,7 +212,9 @@ public partial class MainWindow
     private void ResizeTiles(object sender, RoutedEventArgs e)
     {
         if (ThumbSize == null || MediaGrid == null) return;
-        double space = Math.Max(115, GalleryLeft.ActualWidth - (MediaGrid.Items.Count > 6 ? 19 : 1));
+        // Reserve the scrollbar even for a short gallery: vertically overflowing six large
+        // covers can otherwise measure at a two-column width but wrap into a single column.
+        double space = Math.Max(115, GalleryLeft.ActualWidth - Math.Max(19,SystemParameters.VerticalScrollBarWidth+2));
         // The middle of the existing density slider denotes the default layout. A larger
         // physical viewport shows larger covers, not seven postage stamps. Manual zoom remains relative.
         bool compactBeside = StudioClientWidth is >= 900 and < 1200 && !narrowGallery &&
@@ -236,13 +238,35 @@ public partial class MainWindow
     {
         if (SelectedMedia?.Kind != "PNG" || MediaStill.Source is null || !ReviewImage.IsEnabled) return;
         RefreshWorkspaceSnapshot();
-        FullPreviewFrame.Height = Math.Clamp((GalleryWorkspace.ActualWidth - 38) / 1.8, 205, 810);
+        LayoutStillSurface(GalleryWorkspace.ActualWidth);
         StillReview.Visibility = Visibility.Visible;
         GalleryWorkspace.Visibility = Visibility.Collapsed;
         PageTitle.Text = TranslateStudio("Предпросмотр обоев");
         PageSubtitle.Text = TranslateStudio("Проверка выбранного дисплея перед применением.");
         PageScroll.ScrollToTop();
-        StillBack.Focus();
+        StillSystemSnapshot.Text="CPU   "+RecentDraftReading("cpu")+"     GPU   "+RecentDraftReading("gpu")+"\nRAM   "+RecentDraftReading("ram");
+
+        ChangeStillGuides(this,new RoutedEventArgs());StillMonitorHeading.Focus();PageScroll.ScrollToTop();
+    }
+
+    private void LayoutStillSurface(double width)
+    {
+        FullPreviewFrame.Height=Math.Clamp((width-38)/1.8,205,810);
+        StillSystemCard.Visibility=width>=610?Visibility.Visible:Visibility.Collapsed;
+    }
+
+    private void ChangeStillGuides(object sender,RoutedEventArgs e)
+    {
+        if(StillGuideLayer!=null)StillGuideLayer.Visibility=StillGuideToggle?.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+    }
+
+    private void OpenStillApplySettings(object sender,RoutedEventArgs e)
+    {
+        if(!StillReview.IsVisible)return;
+        HideStillReview(sender,e);UpdateLayout();
+        if(narrowGallery)narrowInspectorOpen=true;else wideInspectorHidden=false;
+        ResizeGallery(null!,null!);UpdateLayout();
+        GalleryScreen.BringIntoView();GalleryScreen.Focus(); // just review the target; never apply from the preview
     }
 
     private void HideStillReview(object sender, RoutedEventArgs e)
@@ -267,7 +291,7 @@ public partial class MainWindow
         bool viewingPlaylists = sender == PlaylistTab;
         bool collections = sender == CollectionsTab;
         if(importing && ImportPanel.Visibility!=Visibility.Visible && !importInProgress && importCancellation==null) ProjectReport.Text="";
-        if(!importing) ClearPendingWallFiles();
+        if(!importing)LeaveStagedImport();else if(!stagedImportInFlight)RefreshImportDestinations();
         if(!collections) CloseCollectionEdit();
         SetWallpaperPageHeading(sender);
         ImportPanel.Visibility = importing ? Visibility.Visible : Visibility.Collapsed;
@@ -304,7 +328,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
         {
-            preferencesLocked = true;
+            preferencesLocked = true; RevokeStagedImport();
             BackgroundStatus.Text = "Не удалось прочитать библиотеку. Настройки защищены от записи.";
         }
         ResizeGallery(null!, null!);

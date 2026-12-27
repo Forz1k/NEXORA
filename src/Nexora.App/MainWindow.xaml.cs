@@ -330,7 +330,7 @@ public partial class MainWindow : Window
             SetupWindowsSettingsLinks();
         }
         PageScroll.ScrollToTop();
-        if(routeId!="wallpaper") { ClearPendingWallFiles(); CloseCollectionEdit(); }
+        if(routeId!="wallpaper") { LeaveStagedImport(); CloseCollectionEdit(); }
         if (routeId == "wallpaper")
         {
             SetWallpaperPageHeading(ImportPanel.Visibility==Visibility.Visible?AddMedia:PlaylistPanel.Visibility==Visibility.Visible?PlaylistTab:CollectionTools.Visibility==Visibility.Visible?CollectionsTab:starsOnly?StarMedia:AllMedia);

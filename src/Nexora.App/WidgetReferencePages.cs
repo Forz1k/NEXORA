@@ -40,6 +40,22 @@ public partial class MainWindow
     {
         if(WidgetCatalogPage?.IsVisible==true) RenderWidgetReferenceCatalog();
     }
+    private FrameworkElement WidgetLibraryFace(MapRow row)
+    {
+        var art=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+        var glyph=WidgetStripItems.Children.OfType<Button>().FirstOrDefault(b=>b.Content is MapRow candidate && candidate.Kind==row.Kind)?.Tag as Geometry;
+        if(glyph!=null){
+            var icon=new System.Windows.Shapes.Path{Data=glyph,Stretch=Stretch.Uniform,Width=23,Height=23,StrokeThickness=1.6,HorizontalAlignment=HorizontalAlignment.Center};
+            icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Accent");art.Children.Add(icon);
+        }
+        // A catalog always redacts personal content, even after consent was given on the privacy page.
+        string sample=row.Kind switch{
+            "note"=>TranslateStudio("Текст скрыт"),"tasks"=>TranslateStudio("Только счётчик"),"photo"=>TranslateStudio("Личное фото"),
+            "month"=>DateTime.Now.ToString("MMMM",studioOptions.English?System.Globalization.CultureInfo.GetCultureInfo("en-US"):System.Globalization.CultureInfo.GetCultureInfo("ru-RU")),
+            _=>BuildWidgetDraft(row,TranslateStudio(CatalogLabel(row)),1) is DraftWidgetView draft?draft.Value.Text:"—"};
+        var value=new TextBlock{Text=sample,FontSize=17,FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(5,5,5,0)};
+        value.SetResourceReference(TextBlock.ForegroundProperty,"Ink");art.Children.Add(value);return art;
+    }
     private void RenderWidgetReferenceCatalog()
     {
         WidgetCatalogTiles.Children.Clear();
@@ -50,14 +66,14 @@ public partial class MainWindow
             string label=TranslateStudio(CatalogLabel(row));
             if(!label.Contains(query,StringComparison.CurrentCultureIgnoreCase) && !row.Kind.Contains(query,StringComparison.OrdinalIgnoreCase))continue;
             var content=new StackPanel();
-            var preview=new Border{Child=BuildWidgetDraft(row,label,0.8),Height=82,CornerRadius=new CornerRadius(8),ClipToBounds=true};
-            preview.SetResourceReference(Border.BackgroundProperty,"Elevated");
+            var preview=new Border{Child=WidgetLibraryFace(row),Height=78,CornerRadius=new CornerRadius(8),ClipToBounds=true};
+            preview.SetResourceReference(Border.BackgroundProperty,"Ground");
             var footer=new DockPanel{Margin=new Thickness(9,8,7,5)};
             var add=new TextBlock{Text="＋",HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(add,Dock.Right);
             footer.Children.Add(add);footer.Children.Add(new TextBlock{Text=label,TextTrimming=TextTrimming.CharacterEllipsis,FontWeight=FontWeights.SemiBold});
             content.Children.Add(preview);content.Children.Add(footer);
             var button=new Button{Content=content,Tag=row.Key,Margin=new Thickness(0,0,9,10),Padding=new Thickness(5),HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip=TranslateStudio("Выбрать в редакторе без применения к рабочему столу")};
-            button.SetResourceReference(BackgroundProperty,"Panel");AutomationProperties.SetName(button,label+" · "+TranslateStudio("Открыть редактор"));
+            button.SetResourceReference(BackgroundProperty,"Elevated");AutomationProperties.SetName(button,label+" · "+TranslateStudio("Открыть редактор"));
             button.Click+=(_,_)=>SelectDraftItem(row);WidgetCatalogTiles.Children.Add(button);
         }
         WidgetCatalogEmpty.Visibility=WidgetCatalogTiles.Children.Count==0?Visibility.Visible:Visibility.Collapsed;
@@ -109,7 +125,14 @@ public partial class MainWindow
             var size=DesktopWidgetLayout.CardSize(row.Kind);double factor=Math.Clamp(width/1330,.47,1);
             double w=Math.Min(width,size.Width*factor),h=Math.Min(height,size.Height*factor);
             var card=new Border{Width=w,Height=h,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Child=BuildWidgetDraft(row,TranslateStudio(CatalogLabel(row)),factor)};
-            card.SetResourceReference(Border.BackgroundProperty,"Panel");card.SetResourceReference(Border.BorderBrushProperty,"Divider");
+            if(row.Kind=="clock" && !SystemParameters.HighContrast && card.Child is DraftWidgetView clock)
+            {
+                card.BorderThickness=new Thickness(0);card.Background=Brushes.Transparent;
+                clock.Value.FontSize=51*factor;clock.Value.Foreground=Brushes.White;clock.Source.Foreground=Brushes.White;
+                clock.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1,Opacity=.85};
+            }else{
+                card.SetResourceReference(Border.BackgroundProperty,"Panel");card.SetResourceReference(Border.BorderBrushProperty,"Divider");
+            }
             Canvas.SetLeft(card,(width-w)*pos.X/100);Canvas.SetTop(card,(height-h)*pos.Y/100);layer.Children.Add(card);
         }
     }

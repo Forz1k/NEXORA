@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -32,10 +34,16 @@ public partial class MainWindow
     private sealed record GalleryImportReceipt(int Added, int Duplicates, int Failed, int Unsupported, int WebpUnavailable, bool Cancelled);
 
     // Shared by real Add/drop actions and isolated hosted WPF QA of those same imports.
-    private async Task<GalleryImportReceipt?> ImportGalleryFilesAsync(string[] paths)
+    private async Task<GalleryImportReceipt?> ImportGalleryFilesAsync(string[] paths,string? destination=null,object? stageToken=null)
     {
         if (safeMode || readOnly || gaming || importCancellation != null || importInProgress) return null;
         if (paths.Length > MaxPngsPerImport) { BackgroundStatus.Text = "До 96 файлов за раз."; return null; }
+        bool staged=stageToken!=null;
+        if(staged && !StagedScopeIsCurrent(stageToken))return null;
+        if(destination!=null && (!staged || !WallpaperCollections.Names(catalogItems,choices).Contains(destination,StringComparer.Ordinal)))return null;
+        var basis=destination==null?null:new Dictionary<string,StudioChoice>(choices);
+        var addedKeys=new List<string>();
+        bool assignmentConflict=false;
         using var cancel = new CancellationTokenSource();
         importCancellation = cancel;
         GalleryTab(AddMedia, new());
@@ -53,29 +61,31 @@ public partial class MainWindow
                 ProjectReport.Text = $"{added + duplicates + failed + 1} / {paths.Length}   ·   {Path.GetFileName(path)}";
                 try
                 {
+                    string? key=null;
+                    bool NewStill(WallpaperImportOutcome result){if(result.Added)key=result.Entry.FileName;return result.Added;}
                     bool ok = await Task.Run(() =>
                     {
                         switch (Path.GetExtension(path).ToLowerInvariant())
                         {
                             case ".mp4":
-                                var status = videos.ImportVideo(path, cancel.Token);
+                                var status = videos.ImportVideo(path, cancel.Token,out key);
                                 if (status == "библиотека заполнена") throw new InvalidDataException();
                                 return status != "дубликат";
-                            case ".gif": return gifs.AddGif(path, source => DecodeGif(source, cancel.Token));
+                            case ".gif": return gifs.AddGif(path, source => DecodeGif(source, cancel.Token),out key);
                             case ".jpg": case ".jpeg":
-                                return library.Import(path, ConvertJpeg(path)).Added;
+                                return NewStill(library.Import(path, ConvertJpeg(path)));
                             case ".webp": case ".bmp":
                                 var normalized = StillWallpaperImport.Normalize(path, cancel.Token);
                                 cancel.Token.ThrowIfCancellationRequested();
-                                return library.Import(path, normalized).Added;
+                                return NewStill(library.Import(path, normalized));
                             case ".png":
                                 var png = WallpaperLibrary.ReadPng(path);
                                 _ = DecodeWallpaper(png);
-                                return library.Import(path, png).Added;
+                                return NewStill(library.Import(path, png));
                             default: throw new InvalidDataException();
                         }
                     });
-                    if (ok) added++; else duplicates++;
+                    if (ok){added++;if(key!=null)addedKeys.Add(key);}else duplicates++;
                 }
                 catch (StillWallpaperCodecUnavailableException) { failed++; webpUnavailable++; }
                 catch (UnsupportedStillWallpaperException) { failed++; unsupported++; }
@@ -92,10 +102,25 @@ public partial class MainWindow
                 $"{TranslateStudio("Добавлено")} {added}   ·   {TranslateStudio("Дубликаты")} {duplicates}   ·   {TranslateStudio("Ошибки")} {failed}" +
                 (unsupported == 0 ? "" : $"   ·   {TranslateStudio("Неподдерживаемый вариант изображения")} {unsupported}") +
                 (webpUnavailable == 0 ? "" : $"   ·   {TranslateStudio("WebP: кодек WIC недоступен")} {webpUnavailable}");
+            if(destination!=null && basis!=null && addedKeys.Count>0 && !cancel.IsCancellationRequested && failed==0 && StagedScopeIsCurrent(stageToken))
+            {
+                try{
+                    // CAS against the exact choice state the owner saw, never update duplicate/previous media.
+                    var next=new Dictionary<string,StudioChoice>(basis);
+                    foreach(var key in addedKeys){
+                        if(basis.ContainsKey(key)){assignmentConflict=true;break;}
+                        next.Add(key,new StudioChoice(Collection:destination));
+                    }
+                    assignmentConflict=assignmentConflict || addedKeys.Count!=added || !Catalog.TrySaveChoices(basis,next);
+                }catch(Exception ex) when(IsWallpaperError(ex)||ex is System.Text.Json.JsonException){assignmentConflict=true;}
+                if(assignmentConflict)ProjectReport.Text+=" · "+TranslateStudio("Обои добавлены без назначения: коллекция изменилась или недоступна.");
+            }
+            else if(destination!=null && added>0)
+                ProjectReport.Text+=" · "+TranslateStudio("Добавленные файлы оставлены без коллекции.");
             ReloadWallpapers();
             RefreshVideos();
             LoadGallery();
-            if (failed == 0 && !cancel.IsCancellationRequested)
+            if (failed == 0 && !assignmentConflict && !cancel.IsCancellationRequested && (!staged||StagedScopeIsCurrent(stageToken)))
             {
                 MediaQuery.Clear();
                 MediaType.SelectedIndex = 0;

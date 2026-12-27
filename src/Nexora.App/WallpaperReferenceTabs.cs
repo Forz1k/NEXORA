@@ -13,7 +13,32 @@ public partial class MainWindow
     private sealed record WallCollectionCard(string Name,string Kind,WallpaperEntry? Cover);
     private string[] pendingWallFiles=[];
     private string? collectionEditSource;
-    private bool syncingCollectionTiles;
+    private bool syncingCollectionTiles,stagedImportInFlight;
+    private object stagedImportGeneration=new();
+    private void RevokeStagedImport()
+    {
+        stagedImportGeneration=new();
+        if(stagedImportInFlight)importCancellation?.Cancel();
+        ClearPendingWallFiles();
+    }
+    private bool StagedScopeIsCurrent(object? expected)=>ReferenceEquals(expected,stagedImportGeneration) &&
+        ImportPanel.IsVisible && !safeMode && !readOnly && !preferencesLocked && !desktopSessionLocked && !gaming;
+    private void RefreshImportDestinations()
+    {
+        if(WallImportCollection==null)return;
+        string? selected=(WallImportCollection.SelectedItem as ComboBoxItem)?.Tag as string;
+        WallImportCollection.Items.Clear();WallImportCollection.Items.Add(new ComboBoxItem{Content=TranslateStudio("Без коллекции")});
+        WallImportCollection.SelectedIndex=0;
+        foreach(var name in WallpaperCollections.Names(catalogItems,choices)){
+            var row=new ComboBoxItem{Content=name,Tag=name};WallImportCollection.Items.Add(row);
+            if(name==selected)WallImportCollection.SelectedItem=row;
+        }
+    }
+    private void LeaveStagedImport()
+    {
+        RevokeStagedImport();
+        if(WallImportCollection!=null)WallImportCollection.SelectedIndex=0;
+    }
 
     private void SetWallpaperPageHeading(object tab)
     {
@@ -103,7 +128,7 @@ public partial class MainWindow
         CloseCollectionEdit();RefreshGalleryCollections(selected);FilterGallery();CollectionTiles.Focus();
     }
 
-    private bool MayStageWallFiles=>!safeMode && !readOnly && !gaming && !importInProgress && importCancellation==null;
+    private bool MayStageWallFiles=>!safeMode && !readOnly && !preferencesLocked && !desktopSessionLocked && !gaming && !importInProgress && importCancellation==null;
     private void StagePendingWallFiles(string[] files)
     {
         ClearPendingWallFiles();
@@ -132,7 +157,10 @@ public partial class MainWindow
     private async void CommitPendingWallFiles(object sender,RoutedEventArgs e)
     {
         if(!ImportPanel.IsVisible || !MayStageWallFiles || pendingWallFiles.Length==0)return;
-        var paths=pendingWallFiles;ClearPendingWallFiles();StageWallFiles.IsEnabled=false;
-        try{await ImportGalleryFilesAsync(paths);}finally{StageWallFiles.IsEnabled=MayStageWallFiles;}
+        var paths=pendingWallFiles;
+        string? destination=(WallImportCollection.SelectedItem as ComboBoxItem)?.Tag as string;
+        ClearPendingWallFiles();StageWallFiles.IsEnabled=WallImportCollection.IsEnabled=false;stagedImportInFlight=true;
+        try{await ImportGalleryFilesAsync(paths,destination,stagedImportGeneration);}
+        finally{stagedImportInFlight=false;StageWallFiles.IsEnabled=WallImportCollection.IsEnabled=MayStageWallFiles;}
     }
 }
