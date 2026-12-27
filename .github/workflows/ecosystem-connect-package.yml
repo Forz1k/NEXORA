@@ -1,0 +1,42 @@
+name: Connect user-facing pinned app-local package
+on:
+  push:
+    branches: [feature/nexora-connect-package, integration/intelligent-desktop-v53]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact Windows package parser and native hold regression
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet run --project tests/Nexora.Foundation.Tests -c Release 2>&1 | Tee-Object -Variable lines
+          if($LASTEXITCODE -ne 0 -or !($lines -match '^CONNECT_NATIVE_PACKAGE_PIN=actual_windows_held_files_tamper_missing_extra_hardlink$')){throw 'Actual Windows file identity proof missing.'}
+      - name: Parse exact PowerShell source
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($script in @('Stage-NexoraConnectPackage.ps1','Test-NexoraConnectLaunchFixture.ps1','Test-NexoraConnectPackageHosted.ps1','New-NexoraPrivateRuntimeInstaller.ps1','Test-NexoraRuntimeInstallerMigration.ps1')){
+            $tokens=$null;$errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD ('setup/'+$script)),[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){$errors|Out-Host;throw 'Invalid PowerShell source'}
+          }
+      - name: Actual ordinary self-contained Connect in protected app-local Studio
+        run: ./setup/Test-NexoraConnectPackageHosted.ps1
+      # Public repository may retain only synthetic UI and proof; never EXE,
+      # DLL, installer, private package, TLS credentials or runtime logs.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: nexora-connect-package-synthetic-proof
+          path: ${{ runner.temp }}/nexora-connect-package-evidence/
+          if-no-files-found: error
+          retention-days: 1

@@ -35,6 +35,7 @@ public partial class MainWindow
         RefreshDailyAvailability();
         RefreshLocalCommandAvailability();
         RefreshAuroraAppearanceAvailability();
+        RefreshConnectLaunch();
         if (!CanEditSequence) ClearSequenceOffer();
         const string unavailable = "Недоступно: нет уведомлений Windows о блокировке и сне.";
         if (!desktopNotificationsActive && !safeMode && !readOnly)

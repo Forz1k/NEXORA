@@ -146,7 +146,7 @@ begin
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Services := Locator.ConnectServer('', 'root\CIMV2');
     Matches := Services.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE ' +
-      '(Name = ''nexora-host.exe'' OR Name = ''Nexora.exe'') AND SessionId = ' + IntToStr(Session));
+      '(Name = ''nexora-host.exe'' OR Name = ''Nexora.exe'' OR Name = ''Nexora.Connect.exe'') AND SessionId = ' + IntToStr(Session));
     Count := Matches.Count;
     if (Count < 0) or (Count > 128) then Exit;
     DefaultRoot := ExpandConstant('{localappdata}\Programs\NEXORA');
@@ -173,7 +173,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not RuntimeStopped(ExpandConstant('{app}')) then
-    Result := 'Exit NEXORA completely from the native tray before updating.';
+    Result := 'Exit NEXORA and its Connect window completely before updating.';
 end;
 #endif
 
@@ -190,7 +190,7 @@ begin
   if not RuntimeStopped('') then begin
     Result := False;
     Log('NEXORA runtime check blocked installer.');
-    if not WizardSilent then MsgBox('Exit NEXORA completely from the tray, then retry. No processes were stopped.', mbError, MB_OK);
+    if not WizardSilent then MsgBox('Exit NEXORA and Connect completely, then retry. No processes were stopped.', mbError, MB_OK);
     Exit;
   end;
 #endif
@@ -208,7 +208,7 @@ begin
   if not RuntimeStopped(ExpandConstant('{app}')) then begin
     Result := False;
     Log('NEXORA runtime check blocked uninstaller.');
-    if not UninstallSilent then MsgBox('Exit NEXORA completely from the tray before uninstalling.', mbError, MB_OK);
+    if not UninstallSilent then MsgBox('Exit NEXORA and Connect completely before uninstalling.', mbError, MB_OK);
     Exit;
   end;
 #endif

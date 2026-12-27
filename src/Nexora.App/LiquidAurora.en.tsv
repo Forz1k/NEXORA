@@ -1024,3 +1024,24 @@ Aurora · предложение сценария	Aurora · scenario proposal
 Предпросмотр из Aurora закрыт.	Aurora preview closed.
 Оформление из Aurora применено после подтверждения.	Aurora appearance applied after confirmation.
 Оформление из Aurora подтверждено; изменений не потребовалось.	Aurora appearance confirmed; no changes needed.
+Пульт с телефона	Phone remote
+Локальное сопряжение Connect	Local Connect pairing
+Открой отдельное окно настройки. Нужен уже подготовленный сертификат и проверенное устройство. QR ведёт только к странице сопряжения, не выдаёт доступ.	Open the separate setup window. An enrolled certificate and independently trusted device are required. The QR opens only the pairing page and grants no access.
+Studio должна оставаться запущенной. Закрытие, блокировка, сон и игровой режим останавливают Connect. Автозапуска нет.	Studio must remain running. Closing, locking, sleep and Gaming stop Connect. No auto-start.
+Открыть Connect	Open Connect
+Остановить Connect	Stop Connect
+Connect открывается только по твоей команде. Сеть не запускается автоматически.	Connect opens only by your command. Networking does not start automatically.
+Connect недоступен: нужен проверенный комплект установки.	Connect unavailable: a verified installation package is required.
+Connect недоступен в текущем состоянии.	Connect unavailable in the current state.
+Проверенный локальный комплект Connect.	Verified local Connect package.
+Проверяется целостность Connect…	Verifying Connect integrity…
+Открытие Connect отменено.	Opening Connect cancelled.
+Открыт Connect. Выбери параметры в его отдельном окне; Studio должна оставаться запущенной.	Connect opened. Choose settings in its separate window; Studio must remain running.
+Не удалось открыть проверенный Connect. Ничего не запущено автоматически.	Could not open verified Connect. Nothing started automatically.
+Connect остановлен.	Connect stopped.
+Connect закрыт.	Connect closed.
+Connect завершился без подтверждённого запуска. Проверь его окно.	Connect ended without confirmed startup. Check its window.
+Connect останавливается…	Connect is stopping…
+Запуск Connect не подтверждён. Ожидается завершение собственного процесса.	Connect startup not confirmed. Waiting for the owned process to exit.
+Завершение Connect не подтверждено. Повторный запуск заблокирован.	Connect exit not confirmed. Restart is blocked.
+Запуск Connect не подтверждён; собственный процесс завершён.	Connect startup not confirmed; the owned process has exited.
