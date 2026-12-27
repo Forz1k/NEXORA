@@ -73,7 +73,7 @@ internal sealed class OwnerSetupPanel
             // synthesize a default check. Only our exact BN_CLICKED handler
             // selects a mode and synchronizes its visual check.
             Add("BUTTON","Локальный браузер (только этот ПК)",Local,18,89,704,28,Tab|0x20000|4);
-            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,Tab|4);
+            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,4);
             Add("STATIC","Точный IPv4 для сети:",202,18,158,200,26,0x20000); // end radio group
             Edit(Address,220,154,502,27,16);
             Label(203,"Локальный PEM-файл CA:",18,194,200,26);
@@ -88,6 +88,10 @@ internal sealed class OwnerSetupPanel
             Add("BUTTON","Отмена",Cancel,382,401,340,34,Tab);
             Native.SendMessageW(controls[Local],0xF1,0,0);
             Native.SendMessageW(controls[Lan],0xF1,0,0);
+            // Native BM_SETCHECK can move/clear WS_TABSTOP. With neither
+            // option checked there must still be a keyboard entry to the
+            // group, without preselecting a mode.
+            RadioTabAnchor(Local);
             Native.EnableWindow(controls[Address],false);
             dpi=(int)Math.Max(96,Native.GetDpiForWindow(window));
             Resize(0);
@@ -156,11 +160,35 @@ internal sealed class OwnerSetupPanel
     }
     private void End(Outcome result)
     {outcome=result;Native.DestroyWindow(window);}
+    private void RadioTabAnchor(int anchor)
+    {
+        // Standard Win32 grouped radio navigation: only the first (when
+        // blank) or selected radio is a tab stop; arrows reach its sibling.
+        // Set only WS_TABSTOP on the two known child HWNDs, never check them.
+        foreach(int id in new[]{Local,Lan})
+        {
+            nint button=controls[id];
+            long old=GetWindowLongPtrW(button,-16).ToInt64();
+            if((old&0xf)!=4)throw new InvalidOperationException("Owner setup radio control unavailable");
+            long desired=id==anchor?old|Tab:old&~(long)Tab;
+            if(old!=desired)
+            {
+                _=SetWindowLongPtrW(button,-16,(nint)desired);
+                if(GetWindowLongPtrW(button,-16).ToInt64()!=desired)
+                    throw new InvalidOperationException("Owner setup radio navigation unavailable");
+            }
+        }
+    }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+    private static extern nint GetWindowLongPtrW(nint window,int index);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+    private static extern nint SetWindowLongPtrW(nint window,int index,nint value);
     private void Select(Mode next)
     {
         mode=next;
         Native.SendMessageW(controls[Local],0xF1,next==Mode.Local?1:0,0);
         Native.SendMessageW(controls[Lan],0xF1,next==Mode.PrivateLan?1:0,0);
+        RadioTabAnchor(next==Mode.Local?Local:Lan);
         if(next!=Mode.PrivateLan)Text(Address,""); // no stale hidden IP
         Native.EnableWindow(controls[Address],next==Mode.PrivateLan);
         Text(Message,next==Mode.Local?"Локальный HTTPS после проверки сертификата. Телефон не подключится к этому адресу.":

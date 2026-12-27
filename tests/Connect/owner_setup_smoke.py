@@ -36,6 +36,8 @@ def main():
     getchild=fn(user,"GetDlgItem",P,P,I);visible=fn(user,"IsWindowVisible",I,P);enabled=fn(user,"IsWindowEnabled",I,P)
     send_timeout=fn(user,"SendMessageTimeoutW",P,P,U,UP,LP,U,U,C.POINTER(UP))
     style=fn(user,"GetWindowLongPtrW",LP,P,I)
+    next_tab=fn(user,"GetNextDlgTabItem",P,P,P,I)
+    next_group=fn(user,"GetNextDlgGroupItem",P,P,P,I)
     post=fn(user,"PostMessageW",I,P,U,UP,LP)
     class GuiInfo(C.Structure):
         _fields_=[("size",U),("flags",U),("active",P),("focus",P),("capture",P),
@@ -89,7 +91,17 @@ def main():
                     "leafPinEmpty":empty[2],"caPinEmpty":empty[3],"localUnchecked":unchecked[0],
                     "lanUnchecked":unchecked[1],"addressDisabled":disabled},separators=(",",":")),flush=True)
                 check("owned setup starts blank/no mode/no listener fixture",all(empty) and all(unchecked) and disabled)
-                check("manual native radio controls are keyboard tab stops",all((style(child(i),-16)&0xf)==4 and (style(child(i),-16)&0x10000)!=0 for i in (101,102)))
+                kinds=[style(child(i),-16)&0xf for i in (101,102)]
+                tabs=[bool(style(child(i),-16)&0x10000) for i in (101,102)]
+                groups=[bool(style(child(i),-16)&0x20000) for i in (101,102)]
+                print("NEXORA_OWNER_SETUP_RADIO_FLAGS="+json.dumps({"kind":kinds,"tabStop":tabs,"groupStart":groups},separators=(",",":")),flush=True)
+                # Win32 radio groups have ONE tab stop; system moves it
+                # between members. Verify the actual group and reachable
+                # path, not two independent WS_TABSTOP bits.
+                check("manual radio group has one neutral keyboard entry",
+                      kinds==[4,4] and tabs==[True,False] and groups==[True,False] and
+                      next_tab(w,child(108),0)==child(101) and next_tab(w,child(101),0)==child(104) and
+                      next_group(w,child(101),0)==child(102) and next_group(w,child(102),0)==child(101))
                 def keyboard_local():
                     # Only the owned worker's GUI thread and controls. Never
                     # attach input queues, foreground other windows, or send
@@ -116,6 +128,18 @@ def main():
                     key(current,32)
                     wait(lambda:send(child(101),0xf0)==1,"owned Space did not select local radio")
                     check("owned Space explicitly selects local radio",send(child(102),0xf0)==0 and not enabled(child(103)))
+                    # Manual radio style lets the arrow move focus inside
+                    # the group without auto-checking; Space then explicitly
+                    # chooses the LAN option. Tab leaves the group.
+                    key(current,0x28)
+                    current=wait(lambda:focus() if focus()==child(102) else None,"owned arrow did not reach LAN radio")
+                    check("owned arrow reaches LAN without auto-selection",send(child(101),0xf0)==1 and send(child(102),0xf0)==0)
+                    key(current,32)
+                    wait(lambda:send(child(102),0xf0)==1,"owned Space did not select LAN radio")
+                    check("owned Space explicitly selects LAN radio",send(child(101),0xf0)==0 and enabled(child(103)))
+                    key(current,9)
+                    wait(lambda:focus() if focus()==child(103) else None,"owned Tab did not exit radio group")
+                    check("owned Tab exits selected LAN group to IP field",focus()==child(103))
                     return True
                 def capture():
                     if not a.evidence:return
