@@ -3,7 +3,7 @@ import argparse, hashlib, http.client, json, os, queue, socket, ssl, subprocess,
 from pathlib import Path
 from urllib.parse import urlsplit
 from tls_fixture import FIXTURE_DLL, fixtures
-p=argparse.ArgumentParser();p.add_argument("--dotnet",default="dotnet");p.add_argument("--dll",required=True);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument("--dotnet",default="dotnet");p.add_argument("--dll",required=True);p.add_argument("--owner-panel",action="store_true");p.add_argument("--panel-evidence",type=Path);a=p.parse_args()
 if os.name!="nt":
  print("NOT_RUN: Windows CurrentUser/My fixture only");raise SystemExit(0)
 assert os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
@@ -113,7 +113,13 @@ with tempfile.TemporaryDirectory(prefix="nexora-connect-owned-store-") as tmp:
   rc,d=post("pair",{"code":code,"label":"New Store QA"});assert rc==200;requestId=d["id"];ticket=d["ticket"];read(out,"REQUEST ")
   command(worker,"approve "+requestId);read(out,"APPROVED");rc,d=post("claim",{},ticket);assert rc==200
   check("fresh launch and explicit approval allow only a new session",d["session"]!=session and post("status",{},d["session"])[0]==200)
-  command(worker,"quit");check("fresh store worker exits normally",worker.wait(timeout=5)==0)
+  if a.owner_panel:
+   from owner_panel_checks import exercise
+   qr_dll=FIXTURE_DLL.parents[4]/"ProtocolChecks"/"bin"/"Release"/"net10.0"/"Nexora.Connect.ProtocolChecks.dll"
+   assert qr_dll.is_file()
+   exercise(worker,command,read,out,post,d["session"],url,check,a.dotnet,qr_dll,a.panel_evidence)
+  else:
+   command(worker,"quit");check("fresh store worker exits normally",worker.wait(timeout=5)==0)
  finally:
   if worker is not None and worker.poll() is None:
    worker.stdin.close()

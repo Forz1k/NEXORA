@@ -245,6 +245,10 @@ Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.S
 Console.WriteLine("CONNECT "+address);
 if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL/QR). Use only a separately trusted TLS client.");
 Console.WriteLine("Owner console: qr | invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
+var ownerPanelSupported=OperatingSystem.IsWindows() && !transferLab && !monitorLab &&
+    (!Console.IsInputRedirected && !Console.IsOutputRedirected && !Console.IsErrorRedirected ||
+     hosted && storeFixture);
+if(ownerPanelSupported)Console.WriteLine("Windows owner panel: panel (QR, invitations and exact device approval; no admin endpoint).");
 if(monitor!=null)Console.WriteLine("Synthetic hosted monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID");
 if(transferLab)Console.WriteLine("Synthetic transfer lab. No disk destination. transfer-list | transfer-approve ID | transfer-reject ID");
 async Task<string?> NextOwnerLine(){
@@ -267,6 +271,15 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
         if(!qr.TryWriteOwner())
             Console.WriteLine("QR_UNAVAILABLE; terminal cannot display the QR. Enter the exact HTTPS URL manually.");
         Console.WriteLine("QR opens URL only; independently verify TLS trust, then type invite for the separate one-use code and approve the matching request ID.");
+    }
+    else if(line=="panel"){
+        if(!ownerPanelSupported || !OperatingSystem.IsWindows() || !identity.IsCurrent() ||
+            PairingQr.Create(bindAddress,bound.Port) is not {} qr)
+        {Console.WriteLine("PANEL_UNAVAILABLE");continue;}
+        var outcome=await OwnerPanel.ShowAsync(state,qr,
+            ()=>identity.IsCurrent()&&(lan==null||lan.IsCurrent()),app.Lifetime.ApplicationStopping);
+        Console.WriteLine(outcome==OwnerPanel.Result.Unavailable?"PANEL_UNAVAILABLE":"PANEL_CLOSED");
+        if(outcome==OwnerPanel.Result.Stop)break;
     }
     else if(line=="invite"){var code=state.InviteCode();Console.WriteLine(code==null?"LIMIT":"INVITE "+code+" (90s)");}
     else if(line=="list"){foreach(var entry in state.List())Console.WriteLine(entry);Console.WriteLine("LIST_END");}

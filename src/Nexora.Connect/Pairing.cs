@@ -10,9 +10,9 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
     internal const int Limit = 4;
     private readonly object gate = new();
     private sealed record Invite(byte[] Digest, long Since) { public int Misses; }
-    private sealed record Pending(string Id, string Label, byte[] Proof, long Since) { public bool Allowed; }
+    private sealed record Pending(string Id, string Label, byte[] Proof, long Since) { public bool Allowed; internal object Identity {get;}=new(); }
     private sealed record Device(string Id, string Label, byte[] Session, byte[] RequestProof, long Since)
-    { internal MonitorGrant? Monitor; }
+    { internal object Identity {get;}=new(); internal MonitorGrant? Monitor; }
     internal sealed record MonitorGrant(object Scope,long Since);
     internal sealed record MonitorPermit(object Device,MonitorGrant Grant);
     // Internal opaque references only; no credential or generation leaves the worker.
@@ -140,6 +140,49 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
         lock(gate){Expire();var d=Authenticated(token);return d!=null?transfers?.AddChunk(d.Id,id,offset,bytes):null;}
     }
     internal string[] TransferList(){lock(gate){Expire();return transfers?.List()??[];}}
+    // Owner UI only: immutable, credential-free rows. The opaque reference is
+    // an exact lifetime fence, not an identifier a network peer can construct.
+    internal enum OwnerPhase { Request, Approved, Connected }
+    internal sealed record OwnerRow(object Identity,string Id,string Label,OwnerPhase Phase,int Seconds);
+    internal sealed record OwnerView(int InviteSeconds,OwnerRow[] Rows);
+    internal OwnerView OwnerSnapshot()
+    {
+        lock(gate)
+        {
+            Expire();
+            int Remaining(long since,int limit) => Math.Max(0,(int)Math.Ceiling(limit-clock.GetElapsedTime(since).TotalSeconds));
+            var rows=devices.Select(d=>new OwnerRow(d.Identity,d.Id,d.Label,OwnerPhase.Connected,Remaining(d.Since,900))).ToList();
+            if(pending is {} p)rows.Insert(0,new(p.Identity,p.Id,p.Label,p.Allowed?OwnerPhase.Approved:OwnerPhase.Request,Remaining(p.Since,90)));
+            return new(invite is {} i?Remaining(i.Since,90):0,rows.ToArray());
+        }
+    }
+    internal bool OwnerApprove(OwnerRow row)
+    {
+        lock(gate)
+        {
+            Expire();
+            if(!ReferenceEquals(pending?.Identity,row.Identity)||pending is not {Allowed:false} p||row.Phase!=OwnerPhase.Request||devices.Count>=Limit)return false;
+            p.Allowed=true;return true;
+        }
+    }
+    internal bool OwnerRevoke(OwnerRow row)
+    {
+        lock(gate)
+        {
+            Expire();
+            if(ReferenceEquals(pending?.Identity,row.Identity)){pending=null;return true;}
+            return RemoveDevices(d=>ReferenceEquals(d.Identity,row.Identity))==1;
+        }
+    }
+    internal void OwnerCancelUnclaimed()
+    {
+        lock(gate){invite=null;pending=null;}
+    }
+    internal void OwnerRevokeAll()
+    {
+        lock(gate){invite=null;pending=null;RemoveDevices(_=>true);}
+    }
+
     internal string[] List() {
         lock(gate){Expire();return devices.Select(x=>$"DEVICE {x.Id} {x.Label}").Concat(pending is null?[]:[$"REQUEST {pending.Id} {pending.Label}"]).ToArray();}
     }
