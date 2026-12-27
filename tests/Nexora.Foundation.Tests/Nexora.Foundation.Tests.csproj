@@ -11,5 +11,6 @@
     <ProjectReference Include="../../src/Nexora.Core/Nexora.Core.csproj" />
     <EmbeddedResource Include="../../native/crates/nexora-cleanup/fixtures/diagnostic-parity.tsv"
                       LogicalName="Nexora.SystemCare.DiagnosticParity.tsv" />
+    <EmbeddedResource Include="Fixtures/nexora-mode-export-v47.json" LogicalName="Nexora.ModeHandoff.V47.json" />
   </ItemGroup>
 </Project>
