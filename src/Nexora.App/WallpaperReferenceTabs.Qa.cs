@@ -105,7 +105,17 @@ public partial class MainWindow
         // Wait on the normal demand-driven 5s sampler, never seed points to decorate a screenshot.
         for(int tick=0;tick<36 && TrendRam.Points.Count<3;tick++)await Task.Delay(350);
         Test(TrendRam.Points.Count<=24 && (BarRam.Visibility!=Visibility.Visible || TrendRam.Points.Count>=2),"001 bounded genuine active samples; unavailable stays empty");
+        Test(BarRam.Visibility!=Visibility.Visible || DashRam.Text.Contains(" / ",StringComparison.Ordinal),"001 RAM reports used and total memory only from the same real reading");
+        Test(DashVram.Text!="—" || TrendVram.Points.Count==0,"001 unavailable device VRAM has no manufactured trend");
+        Test(TrendCpu.Stroke is SolidColorBrush&&TrendRam.Stroke is SolidColorBrush&&TrendVram.Stroke is SolidColorBrush,"001 real metric roles resolve to theme-aware brushes");
+        Test(DashActions.Children.OfType<Button>().Select(x=>x.Tag as string).SequenceEqual(["gaming","care-analysis","local-timer","widget-map"]),"001 four reference actions, no substitution with hidden operations");
         await Shot("001_overview");
+        Button Quick(string id)=>DashActions.Children.OfType<Button>().Single(x=>Equals(x.Tag,id));
+        Click(Quick("care-analysis"));await Idle();Test(careRoute==30&&CacheAnalysis.IsVisible&&!cacheCareBusy&&diskScan==null&&!PermitCache.IsChecked.GetValueOrDefault(),"001 Analysis opens plan builder, not a scan or delete");
+        HomeNav.IsChecked=true;await Idle();Click(Quick("local-timer"));await Idle();Test(toolRoute==59&&!countdown.IsRunning,"001 timer opens paused-ready without starting");HomeNav.IsChecked=true;await Idle();
+        Click(Quick("widget-map"));await Idle();Test(WidgetsPage.IsVisible&&EditorTab.IsVisible&&!desktopAllowed&&desktopWidgets==null,"001 Widgets opens the real editor, no desktop apply");HomeNav.IsChecked=true;await Idle();
+        SetWallpaperSessionLocked(true);Test(dashTimer?.IsEnabled!=true&&TrendVram.Points.Count==0&&DashRam.Text=="—","001 lock stops dashboard polling and clears measurement history");SetWallpaperSessionLocked(false);
+
         await Viewport(1600,1000);WallpaperNav.IsChecked=true;Click(CollectionsTab);await Idle();
         Test(CollectionTools.IsVisible && !GalleryBody.IsVisible && !MediaTools.IsVisible && CollectionEmpty.IsVisible &&
             !CollectionCreate.IsEnabled && WallLibrary.List().Length==0,"003 empty collection profile is truthful");
@@ -418,6 +428,7 @@ public partial class MainWindow
             if(id is 67 or 70){
                 var schema=VisualDescendants<Border>(SettingsCategoryBody).Single(x=>Equals(x.Tag,id==67?"category-island-diagram":"category-desktop-diagram"));
                 Test(schema.IsVisible&&schema.Child is Grid g&&g.Children.Count==(id==67?1:3)&&desktopWidgets==null,"Owned WPF schematic only "+id);
+                if(id==70&&schema.ActualWidth>2)Test(schema.Child is Grid diagram&&Math.Abs(diagram.ActualHeight-Math.Clamp((schema.ActualWidth-2)*9d/16d,140,680))<2,"070 real-width uncropped 16:9 schematic within bounded maximum");
             }
             if(id==69){
                 var tiles=VisualDescendants<Button>(SettingsCategoryBody).Where(b=>b.Tag is int).ToArray();
@@ -447,6 +458,30 @@ public partial class MainWindow
         CategoryPicker.SelectedItem=CategoryPicker.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,79));await Idle();Test(settingsCategory==79&&SettingsCategoryBody.IsVisible,"079 compact native category selector");
         var privacy=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,TranslateStudio("Разрешения")));Click(privacy);await Idle();
         Test(settingsCategory==0&&PrivacyContent.IsVisible&&DesktopNotePreview.Text==""&&DesktopPhotoPreview.Source==null,"079 real privacy page, no implicit publication");await Viewport(1600,1296);
+        // A tools route is not permission to read the clipboard, start the native Island, publish
+        // a note, or arm capture. Exercise only an empty disposable note and one synthetic edit.
+        ToolsNav.IsChecked=true;await Idle();await Viewport(1600,1086);
+        Button Tool(int id)=>VisualDescendants<Button>(ToolCatalogue).Single(b=>Equals(b.Tag,id));
+        Test(toolRoute==53&&ToolsPage.IsVisible&&ToolCatalogue.Children.Count==4&&ToolNoteSlot.Content==null&&notePreview==null&&!widgetClockTimer.IsEnabled,"053 catalogue has four working local destinations, no implicit note read or timer sampling");await Shot("053_tools");
+        Click(Tool(59));await Viewport(1600,1000);await Idle();Click(ToolTimerFive);
+        Test(toolRoute==59&&TimerValue.Text=="05:00"&&!countdown.IsRunning&&ToolTimerToggle.IsEnabled&&widgetClockTimer.IsEnabled,"059 real shared five-minute silent countdown, not auto-started");await Shot("059_tool-timer");
+        Click(ToolTimerToggle);await Task.Delay(1100);Click(ToolTimerToggle);
+        Test(countdown.IsPaused&&!countdown.IsRunning&&countdown.SecondsRemaining(Environment.TickCount64) is >0 and <300,"059 original monotonic timer runs and pauses");
+        var oldWindowState=WindowState;try{WindowState=WindowState.Minimized;await Idle();Test(!widgetClockTimer.IsEnabled&&countdown.IsPaused,"059 minimizing stops display sampling without resetting the paused clock");}
+        finally{WindowState=oldWindowState;await Idle();}
+        Click(ToolCatalogueBack);Test(!widgetClockTimer.IsEnabled,"053 leaving timer stops sampling");Click(Tool(59));Test(countdown.IsPaused,"059 returning preserves paused session");
+        Click(ToolTimerReset);Click(ToolCatalogueBack);Click(Tool(61));await Idle();
+        Test(toolRoute==61&&ToolNoteSlot.Content==null&&!WidgetNote.IsVisible&&DesktopNotePreview.Text==""&&notePreview==null,"061 note landing does not read into a new control or publish");
+        Click(ToolNoteOpen);await Idle();Test(ToolNoteSlot.Content==PortableNoteEditor&&BoardNoteSlot.Content==null,"061 exact original note editor moved only by click");
+        if(widgetNoteHidden)Click(WidgetNotePrivacy);
+        const string fixtureNote="Синтетическая заметка Studio";WidgetNote.Text=fixtureNote;Click(WidgetSave);await Idle();
+        Test(WidgetNote.IsVisible&&WidgetStore.Load().Tiles.Single(t=>t.Id==NoteTileId).Note==fixtureNote&&notePreview==null,"061 actual bounded save through original store, no desktop apply");await Shot("061_tool-notes");
+        bool priorToolLock=desktopSessionLocked;try{SetWallpaperSessionLocked(true);Test(ToolNoteSlot.Content==null&&BoardNoteSlot.Content==PortableNoteEditor&&!WidgetNote.IsVisible,"061 lock removes live editor from this pane");}
+        finally{SetWallpaperSessionLocked(priorToolLock);}
+        Test(ToolNoteSlot.Content==null,"061 unlock does not reveal prior note");Click(ToolNoteToPreview);await Idle();
+        Test(noteReferenceOpen&&ToolNoteSlot.Content==null&&notePreview==null&&DesktopNotePreview.Text.Length==0,"061 desktop link enters actual 129 without preparing private text or opening confirmation");
+        ToolsNav.IsChecked=true;await Idle();Click(Tool(1));await Idle();Test(BoardContent.IsVisible&&CalendarCard.IsVisible,"053 calendar is a real board destination");
+        ToolsNav.IsChecked=true;await Idle();Click(Tool(2));await Idle();Test(PrivacyContent.IsVisible&&!checklistRevealed,"053 checklist entry opens actual privacy controls without revealing text");
         var shellTheme=prefs.Theme;bool shellOled=studioOptions.Oled;
         LooksNav.IsChecked=true;LightTheme.IsChecked=true;HomeNav.IsChecked=true;await Viewport(1600,1296);await Idle();Test(prefs.Theme=="Light"&&!studioOptions.Oled&&OverviewPage.IsVisible,"125 actual light Studio theme");await Shot("125_shell-light");
         LooksNav.IsChecked=true;OledTheme.IsChecked=true;HomeNav.IsChecked=true;await Idle();Test(prefs.Theme=="Dark"&&studioOptions.Oled&&ResourceBrush("Ground") is SolidColorBrush {Color:{R:0,G:0,B:0}},"126 real OLED black surface");await Shot("126_shell-oled");

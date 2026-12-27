@@ -21,7 +21,7 @@ public partial class MainWindow
     {
         if(CareFileDetails!=null&&!MayShowCareFileDetail)ClearCareFileDetail();
         if(SettingsCategoryBody!=null)SettingsCategoryBody.IsEnabled=!desktopSessionLocked&&!gaming&&WindowState!=WindowState.Minimized;
-        RefreshRgbAccess();RefreshProfileReferenceAccess();
+        RefreshRgbAccess();RefreshProfileReferenceAccess();RefreshToolReferenceAccess();
         if(referenceMenusOpen){if(!MayInspectMenuReference)MenuReferenceQuery.Clear();RefreshMenuReference();}
         if(HubMatch!=null)HubMatch.IsEnabled=HubPhrase.IsEnabled=MayInspectReferenceCommand;
         if(!MayInspectReferenceCommand)ClearReferenceHubPrivate();

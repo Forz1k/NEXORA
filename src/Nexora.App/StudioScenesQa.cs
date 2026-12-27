@@ -526,7 +526,7 @@ public partial class MainWindow
             var activityBounds=Rect(ActivityPanel);var activityStatusBounds=Rect(ActivityStatus);
             Capture("reference-layout-activity");CloseActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             StudioSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));StudioSearchBox.Text="";UpdateLayout();
-            if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count!=13)throw new InvalidOperationException("Search must expose all actual routes.");
+            if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count!=14 || !studioCommands.Any(c=>c.Route==ToolsNav))throw new InvalidOperationException("Search must expose all actual routes.");
             Capture("reference-layout-search");CloseStudioSearch();
             foreach(var (route,file) in new[]{(CustomizerNav,"dock"),(WorkshopNav,"workshop"),(EffectsNav,"effects"),(RgbNav,"rgb")})
             {route.IsChecked=true;UpdateLayout();Capture("reference-layout-"+file);}

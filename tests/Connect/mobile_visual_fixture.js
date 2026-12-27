@@ -29,6 +29,10 @@
        ins(($("nav-files").disabled)===(scenario!=="files")&&($("nav-appearance").disabled)===(scenario!=="appearance"));
      }
    }else ins(!$("join").hidden&&$("active").hidden&&$("nav-files").disabled);
+   if(scenario==="home")ins(!$("quick-connection").hidden && $("quick-files").hidden && $("quick-appearance").hidden && !document.querySelector(".home-art").closest("section[hidden]"));
+   if(scenario==="files")ins(!$("transferempty").hidden && document.querySelector(".sample-file strong").textContent==="nexora-connect-fixture.txt");
+   if(scenario==="appearance")ins(!document.querySelector(".night-art").closest("section[hidden]") && $("previewstart").classList.contains("primary"));
+   if(scenario==="connection")ins($("grant-files").textContent==="Недоступно" && !$("leave").closest("[hidden]"));
    const expected=scenario==="join"?[]:scenario==="waiting"?["/v1/pair","/v1/claim"]:["/v1/pair","/v1/claim","/v1/status"];
    ins(JSON.stringify(calls)===JSON.stringify(expected));ins(!$("code").value);
    ins(document.documentElement.scrollWidth<=innerWidth&&innerWidth===402&&innerHeight===874);

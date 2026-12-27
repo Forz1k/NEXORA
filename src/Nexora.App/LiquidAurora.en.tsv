@@ -1681,3 +1681,20 @@ CPU с запуска	CPU time since launch
 Обновить снимок	Take a sample
 Фоновые компоненты	Background components
 Этот снимок не ищет и не запускает другие процессы.	This sample does not find or launch other processes.
+Инструменты	Tools
+Быстрые утилиты Studio.	Local Studio tools.
+Заметки	Notes
+Локальные записи.	Local notes.
+Локальный обратный отсчёт.	Local countdown.
+Локальный обратный отсчёт без звука.	Silent local countdown.
+Одна локальная заметка с отдельным разрешением на показ.	One local note with separate desktop display consent.
+Открыть календарь на доске Studio.	Open the calendar on the Studio board.
+Открыть управление локальным списком без раскрытия его содержимого.	Open the local checklist controls without revealing its contents.
+Редактор открывается только по твоему действию. Сохранение и показ на рабочем столе — разные действия.	Open the editor explicitly. Saving and showing a note on the desktop are separate actions.
+Предпросмотр на рабочем столе	Desktop preview
+‹   Все инструменты	‹   All tools
+Снимки и запись экрана, буфер обмена, распознавание текста и диктовка в этой сборке не предлагаются.	Screen capture, recording, clipboard, OCR and dictation are not available in this build.
+Редактор недоступен. Исходная заметка не изменена.	The editor is unavailable. The original note was not changed.
+ГиБ	GiB
+Анализ	Analyze
+История использования памяти всего устройства	Device-wide memory usage history

@@ -40,9 +40,11 @@ public partial class MainWindow : Window
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         systemReferencesIsolated=isolatedQa;
         InitializeComponent();
+        IsVisibleChanged+=(_,_)=>RefreshToolReferenceAccess();
         StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
         SettingsNav.Click+=(_,_)=>EnterSettingsCategory(65);
+        ToolsNav.Click+=(_,_)=>{if(toolRoute==59||toolRoute==61)SelectToolRoute(53);};
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
@@ -139,7 +141,7 @@ public partial class MainWindow : Window
         LayoutSceneDashboard();
         LayoutModuleCards();
         LayoutStudioFidelity();
-        LayoutStudioElements();
+        LayoutStudioElements();LayoutToolCatalog();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter,26,StudioClientWidth >= 900 && PageScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 11 : gutter,16);
         UpdateStudioLayout();
@@ -266,7 +268,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke((Action)(() => { CancelWorkflowForManualChange(); StopSmartModes("Настройки среды изменились. Включи автоматическое оформление заново."); ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
-        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("gaming", "gaming", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
+        [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("gaming", "gaming", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("tools", "widgets", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
         []);
 
     private void Navigate(object sender, RoutedEventArgs e)
@@ -281,11 +283,13 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, GamingNav) ? "gaming" :
             ReferenceEquals(sender, RgbNav) ? "rgb" :
             ReferenceEquals(sender, WorkshopNav) ? "workshop" :
+            ReferenceEquals(sender, ToolsNav) ? "tools" :
             ReferenceEquals(sender, CustomizerNav) ? "dock" :
             ReferenceEquals(sender, SystemCareNav) ? "system-care" :
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        if(toolRoute!=0)LeaveToolReference();
         if(noteReferenceOpen)LeaveNoteReference();
         LeaveSettingsCategory();
         if(hubRoute!=0)LeaveReferenceHub();
@@ -306,6 +310,7 @@ public partial class MainWindow : Window
             ("modes", ModesPage, "Профили", "Локальные профили внешнего вида."),
             ("gaming", GamingPage, "Игровой режим", "Управление нагрузкой NEXORA во время игры."),
             ("rgb", RgbPage, "Подсветка", "Предпросмотр палитр и проверка локальных контроллеров."),
+            ("tools", ToolsPage, "Инструменты", "Быстрые утилиты Studio."),
             ("workshop", WorkshopPage, "Мастерская", "Встроенные примеры без подключения к сети."),
             ("dock", CustomizerPage, "Панель запуска", "Отдельный Dock без изменения панели задач Windows."),
             ("system-care", SystemCarePage, "Очистка", "Хранилище NEXORA: анализ и безопасная очистка."),
@@ -334,6 +339,7 @@ public partial class MainWindow : Window
         if(routeId=="appearance") SelectAppearancePane(AppearanceThemesTab,new RoutedEventArgs());
         if (routeId == "overview") RefreshStudioFacts();
         if (routeId == "workshop") RenderWorkshopOffline();
+        if (routeId == "tools") SelectToolRoute(53);
         if (routeId == "modes") { RenderModesPreview();SetProfileReference(43); }
         if (routeId == "gaming") { SyncGameBoost(); ShowGameRoute(false); }
         if (routeId == "rgb") RenderRgbPalette();

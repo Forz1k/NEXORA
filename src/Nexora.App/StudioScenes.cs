@@ -83,6 +83,9 @@ public partial class MainWindow
         resources["SceneVeil"] = high ? SystemColors.WindowBrush : new LinearGradientBrush(
             new GradientStopCollection { new(C("#ED11101B"),0), new(C("#C91A1526"),.37), new(C("#60251A30"),.65), new(C("#08151026"),1) },
             new Point(0,.5),new Point(1,.5));
+        bool light=RenderedStudioAppearance.Theme=="Light" || (RenderedStudioAppearance.Theme=="System" && ((SolidColorBrush)ResourceBrush("Ground")).Color.R>128);
+        foreach(var (key,day,night) in new[]{("RoleCpuInk","#514298","#B9AEFF"),("RoleGpuInk","#186B63","#81D7C6"),("RoleRamInk","#694393","#C3A6FF"),("RoleDiskInk","#2C6789","#8CC8EF"),("RoleVramInk","#885722","#EFB980")})
+            resources[key]=high?SystemColors.WindowTextBrush:new SolidColorBrush(C(light?day:night));
         resources["SceneTitle"] = high ? SystemColors.WindowTextBrush : Brushes.White;
         resources["SceneOverline"] = high ? SystemColors.WindowTextBrush : new SolidColorBrush(C(scene.Accent));
         SceneLabel.Text = TranslateStudio(scene.Name);
@@ -218,6 +221,7 @@ public partial class MainWindow
     {
         DashVram.Text = "—";
         VramCapacity.Text = string.Empty;
+        SetMeasuredTrend(TrendVram,FillVram,null);
     }
 
     private bool primaryDisplayKnown;
@@ -241,6 +245,9 @@ public partial class MainWindow
     {
         if (sender is Button {Tag: string id})
         {
+            if(id=="care-analysis"){SelectBaseStudioRoute(SystemCareNav);SelectCareRoute(30);return;}
+            if(id=="local-timer"){SelectBaseStudioRoute(ToolsNav);SelectToolRoute(59);return;}
+            if(id=="widget-map"){SelectBaseStudioRoute(WidgetsNav);SelectWidgetPane(EditorTab,e);return;}
             var route = id switch { "gaming" => GamingNav,"system-care" => SystemCareNav,"modes" => ModesNav,"dock" => CustomizerNav,_ => null };
             if (route is not null) route.IsChecked = true;
         }
@@ -276,7 +283,7 @@ public partial class MainWindow
         StateChanged += (_,_) => SyncDashboardSubscription();
         Closed += (_,_) => { ++dashGeneration; t.Stop(); };
     }
-    private bool DashboardVisible => ready && !safeMode && !readOnly && !gaming && IsVisible &&
+    private bool DashboardVisible => ready && !safeMode && !readOnly && !gaming && !desktopSessionLocked && IsVisible &&
         WindowState != WindowState.Minimized && OverviewPage.IsVisible;
     private void SyncDashboardSubscription()
     {
@@ -303,14 +310,17 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetName(text, metric + " " +
             (valid ? text.Text : TranslateStudio("Недоступно")));
         // Do not turn a route change into a reading or erase its recent snapshot.
-        if(DashboardVisible) KeepDraftReading(bar==BarCpu?"cpu":bar==BarGpu?"gpu":bar==BarRam?"ram":"disk",valid?text.Text:null);
+        if(DashboardVisible) KeepDraftReading(bar==BarCpu?"cpu":bar==BarGpu?"gpu":bar==BarRam?"ram":"disk",valid?(bar==BarRam?$"{value:F0} %":text.Text):null);
         bar.Visibility = valid ? Visibility.Visible : Visibility.Hidden;
         bar.Value = valid ? value!.Value : 0;
         var line = bar == BarCpu ? TrendCpu : bar == BarGpu ? TrendGpu : bar == BarRam ? TrendRam : TrendDisk;
+        SetMeasuredTrend(line,bar==BarCpu?FillCpu:bar==BarGpu?FillGpu:bar==BarRam?FillRam:null,valid?value:null);
+    }
+    private static void SetMeasuredTrend(System.Windows.Shapes.Polyline line,System.Windows.Shapes.Polygon? fill,double? value)
+    {
         if (line.Tag is not Queue<double> history) line.Tag = history = new();
-        var fill=bar==BarCpu?FillCpu:bar==BarGpu?FillGpu:bar==BarRam?FillRam:null;
         fill?.Points.Clear();
-        if (!valid) { history.Clear(); line.Points.Clear(); return; }
+        if (value is not (>=0 and <=100)) { history.Clear(); line.Points.Clear(); return; }
         if(history.Count==24) history.Dequeue();
         history.Enqueue(value!.Value);
         line.Points.Clear();
@@ -357,7 +367,9 @@ public partial class MainWindow
         var shared=NamedRuntimePilot.ReadV14SystemOnDemand();
         SetGauge(DashCpu,BarCpu,dashCpuObservation.Observe(ReadOnlySystemCounters.Cpu(shared)));
         var ram=ReadOnlySystemCounters.Memory(shared);
-        SetGauge(DashRam,BarRam,ram is { } m ? 100.0*(m.Total-m.Available)/m.Total : null);
+        if(ram is {} m && m.Total>0 && m.Available<=m.Total)
+            SetGauge(DashRam,BarRam,100d*(m.Total-m.Available)/m.Total,$"{(m.Total-m.Available)/1073741824d:F1} / {m.Total/1073741824d:F1} {TranslateStudio("ГиБ")}");
+        else SetGauge(DashRam,BarRam,null);
         ReadCapacity();
         if (dashReadPending) return;
         int epoch=dashGeneration;
@@ -371,8 +383,9 @@ public partial class MainWindow
                 if (gpu.Value.UsedBytes is ulong bytes && gpu.Value.CapacityBytes is ulong cap && cap > 0 && bytes <= cap)
                 {
                     KeepDraftReading("vram", $"{bytes/1073741824d:F1} GiB");
-                    DashVram.Text = $"{bytes/1073741824d:F1}";
-                    VramCapacity.Text = $"/ {cap/1073741824d:F1} GiB";
+                    VramCapacity.Text = $"{cap/1073741824d:F1} {TranslateStudio("ГиБ")}";
+                    DashVram.Text = $"{bytes/1073741824d:F1} / {VramCapacity.Text}";
+                    SetMeasuredTrend(TrendVram,FillVram,100d*bytes/cap);
                 }
                 else
                 {

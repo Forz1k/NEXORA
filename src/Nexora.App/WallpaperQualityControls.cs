@@ -197,7 +197,7 @@ public partial class MainWindow
     private void ApplyDesktopActivityHold()
     {
         var locked = desktopSessionLocked;if(locked && SystemCarePage.IsVisible){DiscardCacheCarePlan();CancelDiskScan();}else if(SystemCarePage.IsVisible)SetDiskScanControls();
-        RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();
+        RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();if(OverviewPage.IsVisible)SyncDashboardSubscription();
         UpdatePerformanceSampling();UpdateNetworkControls();if(locked)LeaveMonitorProcesses();
         if(CustomizerPage.IsVisible)ReloadStudioDockOrder(null,null);
         RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();

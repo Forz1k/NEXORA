@@ -14,3 +14,20 @@ nav button{display:grid;gap:2px;justify-items:center;align-content:center;min-he
 @media(min-width:700px){nav{grid-template-columns:repeat(4,minmax(0,125px));justify-content:center}.card,#transferlab,#previewlab,#monitorlab{padding:20px}}
 @media(max-height:500px) and (orientation:landscape){header{min-height:34px;padding-block:4px}main{padding-top:7px}h1{font-size:1.1rem;margin-bottom:5px}.card,#transferlab,#previewlab,#monitorlab{padding:9px 12px}.cardhead .icon{display:none}.cardhead p{display:none}dl{display:grid;grid-template-columns:1fr 1fr;column-gap:18px;margin-top:3px}dl div{padding:2px 0}.primary,.secondary{margin-top:5px}nav button{min-height:42px}footer{margin-top:6px}}
 @media(forced-colors:active){button,input,.card,.inset,nav,header,#transferlab,#monitorlab,#previewlab{border:1px solid CanvasText}button[aria-current=page]{border:2px solid Highlight}button:disabled{color:GrayText}}
+
+/* Only local CSS geometry: original scenery, never wallpaper/desktop pixels or another resource. */
+figure.landscape{position:relative;isolation:isolate;overflow:hidden;height:102px;margin:12px 0 3px;border:1px solid #383d55;border-radius:8px;
+background:linear-gradient(153deg,#0d132a 3%,#244443 28%,#395563 39%,#374258 54%,#5e557c 68%,#24203c 83%,#10182b)}
+figure.landscape:before,figure.landscape:after,figure.landscape i{content:"";position:absolute;inset:0;pointer-events:none}
+figure.landscape:before{background:#46516b;clip-path:polygon(0 90%,16% 54%,29% 78%,46% 30%,55% 52%,64% 16%,77% 65%,87% 45%,100% 83%,100% 100%,0 100%)}
+figure.landscape i{background:#9da7b7;clip-path:polygon(46% 30%,50% 49%,55% 52%,64% 16%,65% 28%,75% 59%,65% 45%,62% 39%,55% 61%,49% 53%)}
+figure.landscape:after{background:#142439;clip-path:polygon(0 72%,15% 50%,27% 76%,44% 51%,62% 91%,77% 65%,89% 78%,100% 61%,100% 100%,0 100%)}
+figure.night-art{height:145px;background:linear-gradient(165deg,#0c1022,#27223f 45%,#534777 65%,#332c50 78%,#15182b)}
+figure.night-art:before{background:#48405f}figure.night-art:after{background:#1c1b33}
+figure.landscape figcaption{position:absolute;z-index:1;bottom:6px;left:8px;color:#edebfa;background:#101421d9;border:1px solid #51546b;padding:2px 6px;border-radius:5px;font-size:.64rem}
+.quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px}.quick{display:grid;gap:4px;place-items:center;min-height:53px;border:1px solid var(--edge);border-radius:8px;background:#1e2132;font-size:.76rem}.quick span{color:#bbabff;font-size:1.05rem}
+.quick:last-child:nth-child(odd),.quick:first-child:has(~button[hidden]):not(:has(~button:not([hidden]))){grid-column:1/-1}
+.sample-file{min-height:140px;margin:12px 0 8px;display:grid;align-content:center;justify-items:center;gap:6px;border:1px solid var(--edge);border-radius:9px;background:var(--well);padding:10px;text-align:center}.sample-file svg{width:32px;height:32px;color:#baa6ff}.sample-file strong{font-family:ui-monospace,monospace;font-size:.82rem;overflow-wrap:anywhere}.sample-file small{color:var(--sub)}
+.cap-list dd{border-radius:5px;padding:1px 5px;background:#202334;font-size:.77rem}.disconnect{color:#ffd3d6;border-color:#735157}
+@media(max-height:500px) and (orientation:landscape){figure.landscape{height:50px}.sample-file{min-height:80px}}
+@media(forced-colors:active){figure.landscape{background:Canvas;border:1px solid CanvasText}figure.landscape:before,figure.landscape:after,figure.landscape i{display:none}.quick,.sample-file,.disconnect{border:1px solid ButtonText}}

@@ -44,6 +44,7 @@
         <Geometry x:Key="IconSystemCareNav">M16 22 L15 18 M19 14 C19.5523 14 20 13.5523 20 13 L20 12 C20 10.8954 19.1046 10 18 10 L15 10 C14.4477 10 14 9.5523 14 9 L14 4 C14 2.8954 13.1046 2 12 2 C10.8954 2 10 2.8954 10 4 L10 9 C10 9.5523 9.5523 10 9 10 L6 10 C4.8954 10 4 10.8954 4 12 L4 13 C4 13.5523 4.4477 14 5 14 M19 14 L5 14 L3.027 20.767 C2.9556 21.0649 3.0247 21.379 3.2145 21.6195 C3.4042 21.8599 3.6937 22.0002 4 22 L20 22 C20.3063 22.0002 20.5958 21.8599 20.7855 21.6195 C20.9753 21.379 21.0444 21.0649 20.973 20.767 L19 14 Z M8 22 L9 18</Geometry>
         <Geometry x:Key="IconModesNav">M12.83 2.18 C12.3028 1.9395 11.6972 1.9395 11.17 2.18 L2.6 6.08 C2.2374 6.2399 2.0035 6.5987 2.0035 6.995 C2.0035 7.3913 2.2374 7.7501 2.6 7.91 L11.18 11.82 C11.7072 12.0605 12.3128 12.0605 12.84 11.82 L21.42 7.92 C21.7826 7.7601 22.0165 7.4013 22.0165 7.005 C22.0165 6.6087 21.7826 6.2499 21.42 6.09 L12.83 2.18 Z M2 12 C1.999 12.3906 2.2255 12.746 2.58 12.91 L11.18 16.82 C11.7044 17.0574 12.3056 17.0574 12.83 16.82 L21.41 12.92 C21.7717 12.7574 22.0031 12.3965 22 12 M2 17 C1.999 17.3906 2.2255 17.746 2.58 17.91 L11.18 21.82 C11.7044 22.0574 12.3056 22.0574 12.83 21.82 L21.41 17.92 C21.7717 17.7574 22.0031 17.3965 22 17</Geometry>
         <Geometry x:Key="IconWorkshopNav">M 5.0 3.0 h 14.0 q 2.0 0 2.0 2.0 v 14.0 q 0 2.0 -2.0 2.0 h -14.0 q -2.0 0 -2.0 -2.0 v -14.0 q 0 -2.0 2.0 -2.0 z M7 7 L7 17 M11 7 L11 17 M15 7 L17 17</Geometry>
+        <Geometry x:Key="IconToolsNav">M4 20L13 11 M12 8A5 5 0 0 1 19 3L16 6L18 8L21 5A5 5 0 0 1 14 12L6 21Z</Geometry>
         <Geometry x:Key="IconRgbNav">M15 14 C15.2 13 15.7 12.3 16.5 11.5 C17.5 10.6 18 9.3 18 8 C18 4.6863 15.3137 2 12 2 C8.6863 2 6 4.6863 6 8 C6 9 6.2 10.2 7.5 11.5 C8.2 12.2 8.8 13 9 14 M9 18 L15 18 M10 22 L14 22</Geometry>
         <Geometry x:Key="IconSettingsNav">M9.671 4.136 C9.7852 2.9348 10.7939 2.0174 12.0005 2.0174 C13.2071 2.0174 14.2158 2.9348 14.33 4.136 C14.3972 4.8959 14.8307 5.5754 15.4915 5.9567 C16.1523 6.3379 16.9574 6.3731 17.649 6.051 C18.7452 5.5533 20.0402 5.9686 20.6425 7.0111 C21.2448 8.0536 20.9577 9.3829 19.979 10.084 C19.3547 10.522 18.983 11.2369 18.983 11.9995 C18.983 12.7621 19.3547 13.477 19.979 13.915 C20.9577 14.6161 21.2448 15.9454 20.6425 16.9879 C20.0402 18.0304 18.7452 18.4457 17.649 17.948 C16.9574 17.6259 16.1523 17.6611 15.4915 18.0423 C14.8307 18.4236 14.3972 19.1031 14.33 19.863 C14.2158 21.0642 13.2071 21.9816 12.0005 21.9816 C10.7939 21.9816 9.7852 21.0642 9.671 19.863 C9.6039 19.1028 9.1703 18.423 8.5092 18.0417 C7.8481 17.6604 7.0427 17.6254 6.351 17.948 C5.2548 18.4457 3.9598 18.0304 3.3575 16.9879 C2.7552 15.9454 3.0423 14.6161 4.021 13.915 C4.6453 13.477 5.017 12.7621 5.017 11.9995 C5.017 11.2369 4.6453 10.522 4.021 10.084 C3.0437 9.3826 2.7574 8.0544 3.359 7.0127 C3.9606 5.971 5.254 5.5551 6.35 6.051 C7.0416 6.3731 7.8467 6.3379 8.5075 5.9567 C9.1683 5.5754 9.6018 4.8959 9.669 4.136 M 9.0 12.0 a 3.0 3.0 0 1 1 6.0 0 a 3.0 3.0 0 1 1 -6.0 0</Geometry>
         <Geometry x:Key="IconDiagnosticsNav">M22 12 L19.52 12 C18.6218 11.9981 17.8325 12.5952 17.59 13.46 L15.24 21.82 C15.2089 21.9267 15.1111 22 15 22 C14.8889 22 14.7911 21.9267 14.76 21.82 L9.24 2.18 C9.2089 2.0733 9.1111 2 9 2 C8.8889 2 8.7911 2.0733 8.76 2.18 L6.41 10.54 C6.1685 11.4013 5.3845 11.9974 4.49 12 L2 12</Geometry>
@@ -83,12 +84,14 @@
                         <TextBlock Text="ЭКОСИСТЕМА" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
                         <Button x:Name="AuroraLink" Content="Аврора" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z</Geometry></Button.Tag></Button>
                         <Button x:Name="DeviceLink" Content="Устройства" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M3 4H15V14H3Z M6 18H11 M17 9H22V20H17Z</Geometry></Button.Tag></Button>
-<Button x:Name="WorkflowLink" Content="Автоматизации" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M4 5H10V10H4Z M14 14H20V19H14Z M7 10V16H14</Geometry></Button.Tag></Button>
 <RadioButton x:Name="ModesNav" Content="Профили" Tag="{StaticResource IconModesNav}" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+<Button x:Name="WorkflowLink" Content="Автоматизации" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M4 5H10V10H4Z M14 14H20V19H14Z M7 10V16H14</Geometry></Button.Tag></Button>
+
                         <RadioButton x:Name="WorkshopNav" Content="Мастерская" Tag="{StaticResource IconWorkshopNav}" TabIndex="10" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <TextBlock Text="ПРОЧЕЕ" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="RgbNav" Content="Подсветка" Tag="{StaticResource IconRgbNav}" TabIndex="11" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="{StaticResource IconSettingsNav}" TabIndex="12" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="ToolsNav" Content="Инструменты" Tag="{StaticResource IconToolsNav}" TabIndex="11" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content,RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="RgbNav" Content="Подсветка" Tag="{StaticResource IconRgbNav}" TabIndex="12" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="{StaticResource IconSettingsNav}" TabIndex="13" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                     </StackPanel>
                 </ScrollViewer>
 <ScrollViewer x:Name="SettingsCategoryRail" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"><ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources><StackPanel>
@@ -187,7 +190,7 @@
 </Grid></Border>
 <DockPanel x:Name="HeroCtas" Margin="0,11,0,4">
 <Button x:Name="EditBoard" DockPanel.Dock="Right" Content="Редактировать" Click="OpenStudioWidgets" Style="{StaticResource StudioPrimary}" MinHeight="36" MinWidth="151" FontSize="13"/>
-<TextBlock x:Name="WorkspaceCaption" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap"/>
+<Border CornerRadius="7" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="7,2"><TextBlock x:Name="WorkspaceCaption" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap"/></Border>
 </DockPanel>
                                 </StackPanel>
                             </Border>
@@ -244,8 +247,9 @@
                                         <Border Style="{StaticResource WorkspaceMetric}" ToolTip="Видеопамять устройства">
                                             <StackPanel>
                                                 <TextBlock Text="VRAM" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"/>
-                                                <TextBlock x:Name="DashVram" Text="—" FontSize="18" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" AutomationProperties.Name="{Binding Text,RelativeSource={RelativeSource Self},StringFormat='VRAM {0}'}"/>
-                                                <TextBlock x:Name="VramCapacity" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Muted}"/>
+                                                <TextBlock x:Name="DashVram" Text="—" FontSize="18" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Ink}" AutomationProperties.Name="{Binding Text,RelativeSource={RelativeSource Self},StringFormat='VRAM {0}'}"/>
+                                                <TextBlock x:Name="VramCapacity" Visibility="Collapsed"/>
+                                                <Viewbox Stretch="Fill" Height="24" HorizontalAlignment="Stretch" Margin="0,3,0,0" ToolTip="История использования памяти всего устройства"><Canvas Width="116" Height="15"><Polygon x:Name="FillVram" Fill="{DynamicResource RoleVramInk}" Opacity=".16"/><Polyline x:Name="TrendVram" Stroke="{DynamicResource RoleVramInk}" StrokeThickness="2" StrokeLineJoin="Round"/></Canvas></Viewbox>
                                             </StackPanel>
                                         </Border>
                                     </UniformGrid>
@@ -276,22 +280,22 @@
                                                 <TextBlock Text="Игры" FontSize="12" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button Click="OpenSceneRoute" Tag="system-care" Style="{StaticResource WorkspaceAction}" AutomationProperties.Name="Очистка">
+                                        <Button Click="OpenSceneRoute" Tag="care-analysis" Style="{StaticResource WorkspaceAction}" AutomationProperties.Name="Анализ">
                                             <StackPanel>
                                                 <Path Data="{StaticResource IconSystemCareNav}" Style="{StaticResource WorkspaceActionGlyph}"/>
-                                                <TextBlock Text="Очистка" FontSize="12" HorizontalAlignment="Center"/>
+                                                <TextBlock Text="Анализ" FontSize="12" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button Click="OpenSceneRoute" Tag="modes" Style="{StaticResource WorkspaceAction}" AutomationProperties.Name="Профили">
+                                        <Button Click="OpenSceneRoute" Tag="local-timer" Style="{StaticResource WorkspaceAction}" AutomationProperties.Name="Таймер">
                                             <StackPanel>
-                                                <Path Data="{StaticResource IconModesNav}" Style="{StaticResource WorkspaceActionGlyph}"/>
-                                                <TextBlock Text="Профили" FontSize="12" HorizontalAlignment="Center"/>
+                                                <Path Data="M12 3V1 M8 1H16 M12 7V12L16 14 M12 3A9 9 0 1 1 11.99 3" Style="{StaticResource WorkspaceActionGlyph}"/>
+                                                <TextBlock Text="Таймер" FontSize="12" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
-                                        <Button Click="OpenSceneRoute" Tag="dock" Style="{StaticResource WorkspaceAction}" AutomationProperties.Name="Панель запуска">
+                                        <Button Click="OpenSceneRoute" Tag="widget-map" Style="{StaticResource WorkspaceAction}" AutomationProperties.Name="Виджеты">
                                             <StackPanel>
-                                                <Path Data="{StaticResource IconCustomizerNav}" Style="{StaticResource WorkspaceActionGlyph}"/>
-                                                <TextBlock Text="Dock" FontSize="12" HorizontalAlignment="Center"/>
+                                                <Path Data="{StaticResource IconWidgetsNav}" Style="{StaticResource WorkspaceActionGlyph}"/>
+                                                <TextBlock Text="Виджеты" FontSize="12" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
                                     </UniformGrid>
@@ -1807,7 +1811,7 @@
                                                     <TextBlock Text="Локальная заметка" FontSize="14" FontWeight="SemiBold"/>
                                                 </StackPanel>
                                             </DockPanel>
-                                <TextBlock Text="Только на этом компьютере. По умолчанию не выводится на рабочий стол."
+                                <ContentControl x:Name="BoardNoteSlot" HorizontalContentAlignment="Stretch"><StackPanel x:Name="PortableNoteEditor"><TextBlock Text="Только на этом компьютере. По умолчанию не выводится на рабочий стол."
                                            Foreground="{DynamicResource Muted}" Margin="0,5,0,10"/>
                                 <Button x:Name="WidgetNotePrivacy" Content="Показать текст" HorizontalAlignment="Left"
                                         Margin="0,0,0,5" Click="ToggleWidgetNotePrivacy" IsEnabled="False"/>
@@ -1817,7 +1821,7 @@
                                          AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                          MinHeight="90" MaxHeight="220" MaxLength="2048" IsEnabled="False"/>
                                 <Button x:Name="WidgetSave" Content="Сохранить заметку" HorizontalAlignment="Left"
-                                        Margin="0,10,0,5" Click="SaveWidgetNote" IsEnabled="False" Visibility="Collapsed"/>
+                                        Margin="0,10,0,5" Click="SaveWidgetNote" IsEnabled="False" Visibility="Collapsed"/></StackPanel></ContentControl>
                             </StackPanel>
                                     </ScrollViewer>
                                 </DockPanel>
@@ -2735,6 +2739,28 @@
                                         ValueChanged="RgbPaletteChanged" VerticalAlignment="Center"/>
                             </DockPanel>
                         </StackPanel></Expander></StackPanel></Border>
+                </StackPanel>
+                <StackPanel x:Name="ToolsPage" Visibility="Collapsed">
+                    <UniformGrid x:Name="ToolCatalogue" Columns="3" Margin="-5,0"/>
+                    <Border x:Name="ToolTimerPanel" Visibility="Collapsed" Style="{StaticResource WorkspaceCard}"><StackPanel>
+                        <TextBlock Text="Таймер" Style="{StaticResource WorkspaceHeading}"/>
+                        <TextBlock Text="{Binding Text,ElementName=TimerValue}" FontSize="36" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Margin="0,6"/>
+                        <TextBlock Text="{Binding Text,ElementName=TimerState}" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                        <WrapPanel Margin="0,14,0,2" IsEnabled="{Binding IsEnabled,ElementName=TimerControls}">
+                            <Button x:Name="ToolTimerFive" Content="5 мин" Tag="5" Click="OnTimerPreset" Margin="0,0,5,4"/><Button Content="10 мин" Tag="10" Click="OnTimerPreset" Margin="0,0,5,4"/><Button Content="25 мин" Tag="25" Click="OnTimerPreset" Margin="0,0,5,4"/>
+                            <Button x:Name="ToolTimerToggle" Content="{Binding Content,ElementName=TimerToggle}" Click="ToggleTimer" Style="{StaticResource StudioPrimary}" Margin="3,0,5,4"/><Button x:Name="ToolTimerReset" Content="Сброс" Click="ResetTimer" Margin="0,0,5,4"/>
+                        </WrapPanel>
+                    </StackPanel></Border>
+                    <Border x:Name="ToolNotePanel" Visibility="Collapsed" Style="{StaticResource WorkspaceCard}"><StackPanel>
+                        <TextBlock Text="Заметки" Style="{StaticResource WorkspaceHeading}"/>
+                        <TextBlock Text="Редактор открывается только по твоему действию. Сохранение и показ на рабочем столе — разные действия." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,8"/>
+                        <ContentControl x:Name="ToolNoteSlot" HorizontalContentAlignment="Stretch"/>
+                        <WrapPanel><Button x:Name="ToolNoteOpen" Content="Открыть редактор" Click="OpenToolNoteEditor" Style="{StaticResource StudioPrimary}" Margin="0,4,6,2"/>
+                            <Button x:Name="ToolNoteToPreview" Content="Предпросмотр на рабочем столе" Click="OpenToolNotePreview" Margin="0,4,0,2"/></WrapPanel>
+                        <TextBlock x:Name="ToolNoteStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel></Border>
+                    <Button x:Name="ToolCatalogueBack" Content="‹   Все инструменты" Click="ReturnToolCatalog" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="ToolCatalogueBoundary" Text="Снимки и запись экрана, буфер обмена, распознавание текста и диктовка в этой сборке не предлагаются." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="WorkshopPage" Visibility="Collapsed">
                     <Border Style="{StaticResource WorkspaceCard}" Margin="0,0,0,11"><StackPanel><TextBlock Text="Локальная библиотека" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/><UniformGrid x:Name="WorkshopShortcuts" Columns="4"><Button AutomationProperties.Name="Обои" Tag="media" Click="OpenLocalWorkshopRoute" Background="{DynamicResource Elevated}" MinHeight="53" Margin="0,0,7,4"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconWallpaperNav}" Style="{StaticResource RailGlyph}" Width="19" Height="19" Margin="0,0,8,0"/><TextBlock VerticalAlignment="Center" Text="Обои"/></StackPanel></Button><Button AutomationProperties.Name="Виджеты" Tag="widgets" Click="OpenLocalWorkshopRoute" Background="{DynamicResource Elevated}" MinHeight="53" Margin="0,0,7,4"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconWidgetsNav}" Style="{StaticResource RailGlyph}" Width="19" Height="19" Margin="0,0,8,0"/><TextBlock VerticalAlignment="Center" Text="Виджеты"/></StackPanel></Button><Button AutomationProperties.Name="Темы" Tag="themes" Click="OpenLocalWorkshopRoute" Background="{DynamicResource Elevated}" MinHeight="53" Margin="0,0,7,4"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconLooksNav}" Style="{StaticResource RailGlyph}" Width="19" Height="19" Margin="0,0,8,0"/><TextBlock VerticalAlignment="Center" Text="Темы"/></StackPanel></Button><Button AutomationProperties.Name="Эффекты" Tag="effects" Click="OpenLocalWorkshopRoute" Background="{DynamicResource Elevated}" MinHeight="53" Margin="0,0,7,4"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconEffectsNav}" Style="{StaticResource RailGlyph}" Width="19" Height="19" Margin="0,0,8,0"/><TextBlock VerticalAlignment="Center" Text="Эффекты"/></StackPanel></Button></UniformGrid></StackPanel></Border>

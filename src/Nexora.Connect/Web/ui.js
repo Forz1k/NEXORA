@@ -78,10 +78,10 @@ $("previewcancel").onclick=async()=>{
 let transferId="",transferTimer=0,transferEpoch=0,transferDigest="",publicationMode=false;
 const fixtureName="nexora-connect-fixture.txt";
 function clearTransfer(){
- transferEpoch++;clearTimeout(transferTimer);transferId="";transferDigest="";$("transferrefresh").hidden=true;$("transferrefresh").disabled=false;$("transferdetails").hidden=true;$("transferstart").disabled=false;
+ transferEpoch++;clearTimeout(transferTimer);transferId="";transferDigest="";$("transferrefresh").hidden=true;$("transferrefresh").disabled=false;$("transferdetails").hidden=true;$("transferempty").hidden=false;$("transferstart").disabled=false;
  $("transferprogress").value=0;$("transferid").textContent="";$("transferstatus").textContent="";$("transfercount").textContent="";
 }
-function transferMessage(msg){$("transferdetails").hidden=false;$("transferstatus").textContent=msg;}
+function transferMessage(msg){$("transferdetails").hidden=false;$("transferempty").hidden=true;$("transferstatus").textContent=msg;}
 
 let mobilePage="home";
 const mobileTitles={home:"Мой компьютер",files:"Файлы",appearance:"Оформление",connection:"Сессия"};
@@ -95,12 +95,16 @@ function renderMobilePage(requested,focus=false){
  for(const key of Object.keys(mobileTitles)){
   $("panel-"+key).hidden=!active||key!==mobilePage;
   const control=$("nav-"+key);control.disabled=!allowed[key];
+  if(key!=="home"){const quick=$("quick-"+key);quick.hidden=!allowed[key];quick.disabled=!allowed[key];}
   if(active&&key===mobilePage)control.setAttribute("aria-current","page");else control.removeAttribute("aria-current");
  }
  $("page-title").textContent=mobileTitles[mobilePage];
  if(focus&&active)$("page-title").focus();
 }
-for(const key of Object.keys(mobileTitles))$("nav-"+key).onclick=()=>renderMobilePage(key,true);
+for(const key of Object.keys(mobileTitles)){
+ $("nav-"+key).onclick=()=>renderMobilePage(key,true);
+ if(key!=="home")$("quick-"+key).onclick=()=>renderMobilePage(key,true);
+}
 function view(id,msg=""){const changed=$(id).hidden;for(const k of ["join","wait","active"])$(k).hidden=k!==id;renderMobilePage(id==="active"?mobilePage:"home");$("info").textContent=msg;if(changed){const target=$(id).querySelector("input,button");if(target)target.focus({preventScroll:true});}}
 function reset(msg){clearMonitor();clearTransfer();clearPreview();publicationMode=false;$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";$("uptime").textContent="";$("checked").textContent="";view("join",msg);}
 async function req(path,body,proof){
@@ -116,6 +120,10 @@ async function status(e){
  if(!transferAllowed)clearTransfer();$("transferlab").hidden=!transferAllowed;publicationMode=x.capabilities.includes("connect.synthetic-publication");
  showMonitor(x.capabilities);
  const previewAllowed=x.capabilities.includes("connect.synthetic-night-preview");showPreview(previewAllowed);renderMobilePage(mobilePage);
+ // These labels describe capabilities in the latest typed response, not an actual or permanent owner grant.
+ $("grant-monitor").textContent=$("monitorlab").hidden?"Недоступно":"По разрешению";
+ $("grant-files").textContent=transferAllowed?"По разрешению":"Недоступно";
+ $("grant-appearance").textContent=previewAllowed?"По разрешению":"Недоступно";
  $("capdescription").textContent=x.capabilities.includes("connect.coarse-monitor")?"Разрешены статус и отдельные измерения CPU/RAM. Управления системой нет.":previewAllowed?"Запрос встроенного локального предпросмотра разрешён; владелец подтверждает его отдельно. Управления системой нет.":$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
  }catch(err){if(e===epoch)reset(err.message);}
 }

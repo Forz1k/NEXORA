@@ -96,6 +96,7 @@ public partial class MainWindow
             new("Игровой режим", "gaming boost game performance игры игровой режим производительность", GamingNav),
             new("Подсветка", "RGB lighting палитра", RgbNav),
             new("Мастерская", "workshop catalog каталог", WorkshopNav),
+            new("Инструменты", "tools утилиты timer notes таймер заметки", ToolsNav),
             new("Панель запуска", "dock launcher программа", CustomizerNav),
             new("Очистка", "system care cleanup cache storage disk очистка кэш хранилище место диск", SystemCareNav),
             new("Настройки", "settings language motion язык движение", SettingsNav),
@@ -214,6 +215,7 @@ public partial class MainWindow
     private void OpenStudioWidgets(object sender, RoutedEventArgs e) => WidgetsNav.IsChecked = true;
     private void SelectBaseStudioRoute(RadioButton nav)
     {
+        if(nav==ToolsNav && nav.IsChecked==true && toolRoute is 59 or 61){SelectToolRoute(53);return;}
         if(nav.IsChecked==true && ((nav==SettingsNav && (hubRoute!=0||referenceMenusOpen||islandReferenceOpen||settingsCategory!=0))||(nav==ModesNav && (automationRoute!=0||profileReferenceRoute is >=44 and <=46))))
             Navigate(nav,new RoutedEventArgs());
         else nav.IsChecked=true;

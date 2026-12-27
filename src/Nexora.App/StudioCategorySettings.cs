@@ -70,6 +70,11 @@ public partial class MainWindow
         var canvas=new Grid{Height=islandOnly?164:258,ClipToBounds=true};
         var frame=new Border{Child=canvas,CornerRadius=new(8),BorderThickness=new(1),Margin=new(0,2,0,6)};
         frame.SetResourceReference(BorderBrushProperty,"Divider");
+        if(!islandOnly){
+            // Match the diagram to the live layout width; never stretch the whole page or sample the desktop.
+            frame.SizeChanged+=(_,eventArgs)=>{if(eventArgs.WidthChanged && eventArgs.NewSize.Width>2)
+                canvas.Height=Math.Clamp((eventArgs.NewSize.Width-2)*9d/16d,140,680);};
+        }
         frame.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:ReferenceSceneCover(CurrentScene.Id);
         Border Chip(string caption,HorizontalAlignment x,VerticalAlignment y,double size,Thickness inset){
             var txt=new TextBlock{Text=caption,FontSize=size,FontWeight=FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap};

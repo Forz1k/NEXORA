@@ -29,7 +29,7 @@ public partial class MainWindow
 
     private void ToggleWidgetNotePrivacy(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly || !widgetNoteAvailable) return;
+        if (safeMode || readOnly || !widgetNoteAvailable || (toolRoute==61&&(!MayUseTool||!WidgetNotePrivacy.IsVisible))) return;
         bool hide = !widgetNoteHidden;
         // Never delay obscuring the text while writing a preference. A failed reveal stays hidden.
         if (hide) { RevokeDesktopNoteForPrivacy(); ApplyWidgetNotePrivacy(true); }
