@@ -62,7 +62,7 @@ public partial class MainWindow
     private void PaintStudioScene(StudioScene scene)
     {
         bool high = SystemParameters.HighContrast;
-        var resources = Application.Current.Resources;
+        var resources = StudioThemeResources;
         Brush cover = high ? SystemColors.WindowBrush : SceneCover(scene);
         resources["SceneCover"] = cover;
         var tint = ((SolidColorBrush)ResourceBrush("Accent")).Color;
@@ -300,7 +300,7 @@ public partial class MainWindow
         var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         if(hwnd==IntPtr.Zero || !OperatingSystem.IsWindowsVersionAtLeast(10,0,19041)) return;
         // Retain genuine system buttons, snap, system menu, keyboard and accessibility.
-        int dark = !SystemParameters.HighContrast && (prefs.Theme=="Dark" || prefs.Theme=="System" && !WindowsIntegration.IsLight()) ? 1:0;
+        int dark = !SystemParameters.HighContrast && (RenderedStudioAppearance.Theme=="Dark" || RenderedStudioAppearance.Theme=="System" && !WindowsIntegration.IsLight()) ? 1:0;
         _=DwmSetWindowAttribute(hwnd,20,ref dark,sizeof(int));
     }
 }

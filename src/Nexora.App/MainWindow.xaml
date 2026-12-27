@@ -77,7 +77,7 @@
                 </ScrollViewer>
             </DockPanel></Grid>
         </Border>
-        <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid Grid.Column="1"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 
             <Border x:Name="SceneHeader" Background="{DynamicResource ShellHeader}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="0,0,0,1" Padding="18,5">
               <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -104,7 +104,13 @@
                 </StackPanel>
               </Grid>
             </Border>
-            <ScrollViewer Grid.Row="1" x:Name="PageScroll" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Border x:Name="SmartModesBanner" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="8" Margin="12,6,12,0" Padding="10,5">
+                <DockPanel LastChildFill="True">
+                    <Button x:Name="SmartModesGlobalStop" DockPanel.Dock="Right" Content="Остановить" Click="StopSmartModesClicked" Margin="8,0,0,0" AutomationProperties.Name="Остановить автоматическое оформление"/>
+                    <TextBlock x:Name="SmartModesGlobalStatus" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+            </Border>
+            <ScrollViewer Grid.Row="2" x:Name="PageScroll" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources>
             <StackPanel x:Name="MainContent" Margin="28,25,28,12">
                 <TextBlock x:Name="PageKicker" Text="NEXORA STUDIO" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
@@ -2265,7 +2271,7 @@
                                     </WrapPanel>
                                     <TextBlock x:Name="SequenceCatalogStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                     <Separator Margin="0,8"/>
-                                    <TextBlock Text="Локальная команда" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Локальная команда" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Введи название сохранённого сценария. Регистр и лишние пробелы не важны; команда только открывает предпросмотр, не применяет настройки."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <DockPanel Margin="0,0,0,5">
@@ -2275,14 +2281,22 @@
                                     </DockPanel>
                                     <TextBlock x:Name="SequenceCommandStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
                                     <Expander x:Name="AuroraAppearancePanel" Margin="0,10,0,3" IsExpanded="False">
-                                        <Expander.Header><TextBlock Text="Aurora · предложение сценария"/></Expander.Header>
+                                        <Expander.Header><TextBlock Text="Aurora · предложение сценария" Foreground="{DynamicResource Ink}"/></Expander.Header>
                                         <StackPanel Margin="0,7,0,0">
                                             <TextBlock Text="Открой разовую передачу сценария в Aurora, затем введи порт и одноразовый код. Получение только предлагает существующее название. Предпросмотр и применение подтверждаются отдельно." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,5"/>
                                             <WrapPanel>
-                                                <TextBlock Text="Порт" VerticalAlignment="Center" Margin="0,0,4,5"/>
+                                                <TextBlock x:Name="AuroraAppearancePortLabel" Text="Порт" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" Margin="0,0,4,5"/>
                                                 <TextBox x:Name="AuroraAppearancePort" MaxLength="5" Width="100" IsUndoEnabled="False" TextChanged="AuroraAppearanceEdited" AutomationProperties.Name="Локальный порт сценария Aurora" Margin="0,0,6,5"/>
-                                                <TextBlock Text="Одноразовый код" VerticalAlignment="Center" Margin="0,0,4,5"/>
-                                                <PasswordBox x:Name="AuroraAppearanceKey" MaxLength="32" Width="180" PasswordChanged="AuroraAppearanceKeyChanged" AutomationProperties.Name="Одноразовый код сценария Aurora" Margin="0,0,6,5"/>
+                                                <TextBlock x:Name="AuroraAppearanceKeyLabel" Text="Одноразовый код" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" Margin="0,0,4,5"/>
+                                                <PasswordBox x:Name="AuroraAppearanceKey" MaxLength="32" Width="180" PasswordChanged="AuroraAppearanceKeyChanged" AutomationProperties.Name="Одноразовый код сценария Aurora" Margin="0,0,6,5">
+                                                    <PasswordBox.Style><Style TargetType="PasswordBox">
+                                                        <Setter Property="Background" Value="{DynamicResource Ground}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                                                        <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="BorderThickness" Value="1"/>
+                                                        <Setter Property="MinHeight" Value="29"/><Setter Property="Padding" Value="8,4"/>
+                                                        <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers>
+                                                    </Style></PasswordBox.Style>
+                                                </PasswordBox>
                                                 <Button x:Name="AuroraAppearanceReceive" Content="Получить предложение" Click="ReceiveAuroraAppearance" IsEnabled="False" Margin="0,0,6,5"/>
                                                 <Button x:Name="AuroraAppearanceCancel" Content="Закрыть предложение" Click="CancelAuroraAppearance" IsEnabled="False" Margin="0,0,6,5"/>
                                             </WrapPanel>
@@ -2301,7 +2315,7 @@
                                         </StackPanel>
                                     </Expander>
                                     <Separator Margin="0,8"/>
-                                    <TextBlock Text="Одноразовый предпросмотр" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="SmartReminderHeading" Text="Одноразовый предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери запись и укажи местное время на ближайшие 24 часа. Предложение действует 2 минуты, пока Studio открыта и не свёрнута. Само ничего не применяется."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <WrapPanel>
@@ -2313,7 +2327,7 @@
                                     </WrapPanel>
                                     <TextBlock x:Name="SequenceReminderStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                     <Separator Margin="0,8"/>
-                                    <TextBlock Text="Ежедневный предпросмотр" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="SmartDailyHeading" Text="Ежедневный предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери один сценарий и местное время. Напоминание сохранится на 30 календарных дней и сработает только в открытой Studio. Пропущенные дни не восполняются; изменения каталога отключают правило."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <WrapPanel>
@@ -2344,6 +2358,47 @@
                             <Expander Header="История сценариев за сеанс" Margin="0,6,0,0">
                                 <TextBlock x:Name="SequenceHistory" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                             </Expander>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="SMART MODES · ТЕКУЩАЯ STUDIO" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
+                            <TextBlock Text="Автоматическое оформление" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                            <TextBlock Text="Правила временно меняют только тему и акцент этого окна. Уменьшение движения можно только усилить. Настройки не записываются; после отключения вернётся сохранённый вид. Правила не сохраняются после закрытия Studio."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+                            <ListBox x:Name="SmartModeList" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" SelectionChanged="SmartModeSelectionChanged" AutomationProperties.Name="Правила автоматического оформления" Margin="0,0,0,8">
+                                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Ground}"/><Setter Property="Padding" Value="8,4"/><Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="Background" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
+                            </ListBox>
+                            <TextBlock Text="Профиль и условие" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <WrapPanel>
+                                <ComboBox x:Name="SmartModePreset" SelectedIndex="3" Width="132" Margin="0,0,7,5" AutomationProperties.Name="Профиль временного оформления">
+                                    <ComboBoxItem Tag="games" Content="Игра"/><ComboBoxItem Tag="work" Content="Работа"/><ComboBoxItem Tag="stream" Content="Стрим"/><ComboBoxItem Tag="night" Content="Ночь"/><ComboBoxItem Tag="music" Content="Музыка"/>
+                                </ComboBox>
+                                <ComboBox x:Name="SmartModeTrigger" SelectedIndex="0" Width="170" Margin="0,0,7,5" SelectionChanged="SmartModeTriggerChanged" AutomationProperties.Name="Условие временного оформления">
+                                    <ComboBoxItem Tag="time" Content="Местное время"/><ComboBoxItem Tag="battery" Content="От батареи"/>
+                                </ComboBox>
+                                <TextBlock Text="Приоритет" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" Margin="0,0,6,5"/>
+                                <TextBox x:Name="SmartModePriority" Text="50" MaxLength="3" Width="54" Margin="0,0,7,5" AutomationProperties.Name="Приоритет от 0 до 100"/>
+                            </WrapPanel>
+                            <WrapPanel>
+                                <TextBlock Text="С" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" Margin="0,0,5,5"/>
+                                <TextBox x:Name="SmartModeStart" Text="22:00" MaxLength="5" Width="72" Margin="0,0,7,5" AutomationProperties.Name="Начало местного интервала ЧЧ:ММ"/>
+                                <TextBlock Text="До" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" Margin="0,0,5,5"/>
+                                <TextBox x:Name="SmartModeEnd" Text="06:00" MaxLength="5" Width="72" Margin="0,0,7,5" AutomationProperties.Name="Конец местного интервала ЧЧ:ММ"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,2,0,9">
+                                <Button x:Name="SmartModeAdd" Click="EditSmartRule" Content="Добавить правило" Margin="0,0,6,5"/>
+                                <Button x:Name="SmartModeUpdate" Click="EditSmartRule" Content="Изменить выбранное" Margin="0,0,6,5"/>
+                                <Button x:Name="SmartModeRemove" Click="RemoveSmartRule" Content="Убрать правило" Margin="0,0,6,5"/>
+                            </WrapPanel>
+                            <TextBlock Text="До 8 правил. Побеждает больший приоритет; при равенстве — стабильный порядок идентификаторов профилей. Интервал может переходить через полночь. Полноэкранный режим и мониторы пока не являются автоматическими условиями."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="SmartModeEnable" Content="Включить на текущий сеанс" Click="EnableSmartModes" Style="{StaticResource Primary}" IsEnabled="False" Margin="0,0,7,5"/>
+                                <Button x:Name="SmartModeStop" Content="Остановить" Click="StopSmartModesClicked" IsEnabled="False" Margin="0,0,7,5"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="SmartModeStatus" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,4"/>
+                            <TextBlock x:Name="SmartModeSources" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

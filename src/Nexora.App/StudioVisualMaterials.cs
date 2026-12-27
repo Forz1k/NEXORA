@@ -14,7 +14,7 @@ public partial class MainWindow
     private void PaintStudioMaterials(StudioScene s)
     {
         bool hc=SystemParameters.HighContrast;
-        var r=Application.Current.Resources;
+        var r=StudioThemeResources;
         Color Tone(string key)=>((SolidColorBrush)ResourceBrush(key)).Color;
         var bg=Tone("Ground"); var panel=Tone("Panel"); var upper=Tone("Elevated"); var accent=Tone("Accent");
         bool light=bg.R>145;
@@ -30,7 +30,7 @@ public partial class MainWindow
             var brush=new SolidColorBrush(c);brush.Freeze();r[k]=brush;
         }
         Linear("StudioBackdrop",Mix(bg,panel,.09),Mix(bg,Colors.Black,light ? .005 : .18),72,SystemColors.WindowBrush);
-        bool oled = !light && studioOptions.Oled && prefs.Theme == "Dark";
+        bool oled = !light && studioOptions.Oled && RenderedStudioAppearance.Theme == "Dark";
         // True black in OLED; outside Liquid Aurora the shell follows the chosen scene's hue.
         var headerStart=light ? panel : oled ? Colors.Black : s.Id=="aurora" ? C("#0B0A12") : Mix(bg,Colors.Black,.17);
         var headerEnd=oled ? Colors.Black : Mix(bg,accent,light ? .035 : .014);

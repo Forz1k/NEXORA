@@ -47,7 +47,7 @@ public partial class MainWindow
 
     private void PaintSignature(StudioScene s,Color bg,Color panel,Color accent,bool light,bool oled,bool hc)
     {
-        var r=Application.Current.Resources;
+        var r=StudioThemeResources;
         static Color Mix(Color a,Color b,double n)=>Color.FromRgb((byte)(a.R+(b.R-a.R)*n),(byte)(a.G+(b.G-a.G)*n),(byte)(a.B+(b.B-a.B)*n));
         void Set(string key,Brush b,Brush fallback){ if(hc){r[key]=fallback;return;} if(b.CanFreeze)b.Freeze();r[key]=b; }
         Color secondary=C(s.Id switch {"sakura"=>"#F98EAD","abyss"=>"#35E4F6","ember"=>"#FF833F",_=>"#9770FF"});
@@ -98,7 +98,7 @@ public partial class MainWindow
         if(!hc && !oled) Slant("SceneAction",top,Mix(top,core,.025),Mix(top,Colors.Black,.26));
         // A neutral cabinet with localised violet accents, sampled from the 1672px Liquid Aurora brief.
         // Do not impose reference colours on a user accent, light / OLED, or system High Contrast.
-        bool target=!hc && !light && !oled && s.Id=="aurora" && StudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
+        bool target=!hc && !light && !oled && s.Id=="aurora" && RenderedStudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
         Set("ShellIdleNavInk",new SolidColorBrush(target?C("#EEEDF6"):((SolidColorBrush)ResourceBrush("Ink")).Color),SystemColors.WindowTextBrush);
         Set("RecommendedSelectionEdge",new SolidColorBrush(target?C("#B66BF5"):accent),SystemColors.HighlightBrush);
         Set("HeroCopyInk",new SolidColorBrush(C("#C6C1D4")),SystemColors.WindowTextBrush);

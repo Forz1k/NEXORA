@@ -27,7 +27,7 @@ public partial class MainWindow
 
     private bool CanAnimateEffects => !gaming && EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
         (effectsNonactivatingGuard is not null ? effectsNonactivatingGuard() : IsActive || hostedMotionProbe),
-        WindowState == WindowState.Minimized, prefs.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
+        WindowState == WindowState.Minimized, RenderedStudioAppearance.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);
 
     private bool EffectRunning => effectsTimer?.IsEnabled == true;
