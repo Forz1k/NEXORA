@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -47,6 +48,50 @@ public partial class MainWindow
                 UIElementAutomationPeer.CreatePeerForElement(AuroraWorkflowKey)?.IsPassword()==true&&!AuroraWorkflowPort.IsUndoEnabled&&
                 AuroraWorkflowTicket.IsReadOnly&&!AuroraWorkflowTicket.IsUndoEnabled,"actual private workflow proposal controls");
         }
+        void VerifyKeyStyle(bool enabled,string state)
+        {
+            // Inspect the painted template chrome, not only the PasswordBox's
+            // dependency properties (the system template had ignored them).
+            AuroraWorkflowKey.ApplyTemplate();UpdateLayout();
+            var chrome=AuroraWorkflowKey.Template.FindName("AuroraWorkflowKeyChrome",AuroraWorkflowKey) as Border;
+            var host=AuroraWorkflowKey.Template.FindName("PART_ContentHost",AuroraWorkflowKey) as ScrollViewer;
+            Color Tone(string key)=>((SolidColorBrush)ResourceBrush(key)).Color;
+            if(chrome?.Background is not SolidColorBrush fill||chrome.BorderBrush is not SolidColorBrush edge||
+                AuroraWorkflowKey.Foreground is not SolidColorBrush ink||host is null)
+                throw new InvalidOperationException("Actual workflow password template chrome missing.");
+            double ratio=StudioContrast(ink.Color,fill.Color);
+            Require(AuroraWorkflowKey.IsVisible&&AuroraWorkflowKey.IsEnabled==enabled&&AuroraWorkflowKey.Password.Length==0&&
+                AuroraWorkflowKey.ActualWidth>0&&AuroraWorkflowKey.ActualHeight>=38&&chrome.ActualHeight>=38&&
+                Math.Abs(AuroraWorkflowKey.ActualWidth-AuroraWorkflowPort.ActualWidth)<1&&chrome.CornerRadius==new CornerRadius(7)&&
+                chrome.Padding==new Thickness(8,4,8,4)&&chrome.Opacity==1&&AuroraWorkflowKey.Opacity==1&&
+                fill.Color==Tone(enabled?"Ground":"Panel")&&ink.Color==Tone(enabled?"Ink":"Muted")&&
+                edge.Color==Tone(enabled&&AuroraWorkflowKey.IsKeyboardFocusWithin?"Accent":"Divider")&&ratio>=4.5&&
+                UIElementAutomationPeer.CreatePeerForElement(AuroraWorkflowKey)?.IsPassword()==true,
+                $"actual password contrast and chrome {state}; contrast={ratio:F2}");
+        }
+        void VerifyKeyThemes()
+        {
+            Require(!SystemParameters.HighContrast,"normal theme comparison (High Contrast uses native template)");
+            var before=prefs;
+            try
+            {
+                foreach(string theme in new[]{"Dark","Light"})
+                {
+                    prefs=before with {Theme=theme};ApplyTheme();Open();RenderAuroraWorkflow();
+                    AuroraWorkflowKey.BringIntoView();UpdateLayout();
+                    VerifyKeyStyle(true,theme+" enabled");
+                    CaptureWindow(Path.Combine(root,"studio-aurora-workflow-key-"+theme.ToLowerInvariant()+"-enabled.png"));
+                    // Visual-only disabled state on the same empty, owned input.
+                    // The actual protocol review separately exercises real disable.
+                    AuroraWorkflowKey.IsEnabled=false;AuroraWorkflowKey.BringIntoView();UpdateLayout();
+                    VerifyKeyStyle(false,theme+" disabled");
+                    CaptureWindow(Path.Combine(root,"studio-aurora-workflow-key-"+theme.ToLowerInvariant()+"-disabled.png"));
+                    RenderAuroraWorkflow();
+                }
+            }
+            finally{prefs=before;ApplyTheme();RenderAuroraWorkflow();}
+            Require(Untouched()&&AuroraWorkflowKey.IsEnabled,"theme-only fixture restored exact profile without writing settings");
+        }
         void Seed()
         {
             ModesNav.IsChecked=true;WorkflowPanel.IsExpanded=true;UpdateLayout();
@@ -76,6 +121,7 @@ public partial class MainWindow
             Require(auroraWorkflowPending?.Phrase==target&&workflowTicket is null&&!WorkflowExecute.IsEnabled&&AuroraWorkflowMatched.Text==target&&Untouched(),"inert matching local recipe only");
             ApplyStudioLanguage();Require(AuroraWorkflowMatched.Text==target&&!studioTranslationStates.TryGetValue(AuroraWorkflowMatched,out _),"canonical matched recipe not transformed or cached by localization");
             Click(AuroraWorkflowReview);UpdateLayout();
+            VerifyKeyStyle(false,"actual pending-to-review disabled");
             Require(WorkflowPreviewText.IsVisible&&WorkflowPreviewText.ActualWidth>0&&WorkflowPreviewText.ActualHeight>0&&auroraWorkflowPending is null&&workflowTicket is {} run&&ReferenceEquals(run,auroraWorkflowRun)&&run.State==WorkflowState.Review&&
                 WorkflowExecute.IsEnabled&&PrivateCleared()&&WorkflowPreviewText.Text.Contains(target,StringComparison.Ordinal)&&
                 WorkflowPreviewText.Text.Contains(WorkflowLabel(WorkflowStep.Overview),StringComparison.Ordinal)&&
@@ -85,6 +131,7 @@ public partial class MainWindow
         try
         {
             Seed();byte[] saved=File.ReadAllBytes(catalogFile);workflowHostedConsent=_=>{consents++;return false;};
+            if(!cross)VerifyKeyThemes();
             if(cross)
             {
                 Open();string? code=Console.ReadLine(),port=Console.ReadLine();

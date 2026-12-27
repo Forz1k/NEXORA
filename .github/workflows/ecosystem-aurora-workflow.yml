@@ -50,7 +50,7 @@ jobs:
             if(Test-Path -LiteralPath $log){RequireOwnReceipt $log;Get-Content -LiteralPath $log | Tee-Object evidence/studio.log}
             if($p.ExitCode -ne 0){$errorFile=Join-Path $dir 'aurora-workflow-error.txt';if(Test-Path -LiteralPath $errorFile){RequireOwnReceipt $errorFile;Get-Content -LiteralPath $errorFile};throw "Owned workflow proposal QA failed: $($p.ExitCode)"}
             if(!(Select-String -Quiet -LiteralPath $log -Pattern ' aurora_workflow_studio_hosted_verified$')){throw 'Missing actual Studio receipt'}
-            foreach($file in @('aurora-workflow-result.json','studio-aurora-workflow-review.png')){
+            foreach($file in @('aurora-workflow-result.json','studio-aurora-workflow-review.png','studio-aurora-workflow-key-dark-enabled.png','studio-aurora-workflow-key-dark-disabled.png','studio-aurora-workflow-key-light-enabled.png','studio-aurora-workflow-key-light-disabled.png')){
               $f=Join-Path $dir $file
               RequireOwnReceipt $f
               Copy-Item -LiteralPath $f -Destination evidence
@@ -58,6 +58,9 @@ jobs:
                 $receipt=Get-Content -Raw -LiteralPath $f|ConvertFrom-Json
                 if($receipt.commit -cne $env:GITHUB_SHA -or !$receipt.actualWpfControls -or $receipt.crossRust -or $receipt.physical -or !$receipt.exactOwnedNavigationOnly -or !$receipt.explicitRunConsent -or $receipt.automaticRun -or $receipt.provider -or $receipt.microphone -or $receipt.privateTextLogged){throw 'Unexpected typed workflow receipt'}
                 foreach($check in @('explicit locally confirmed navigation-only Run terminal','existing exact two navigation steps ran once after local Run','60 seconds inclusive of transport + review + nested Run confirmation','catalog remove/re-add/ABA invalidated pending review','exact settings/catalog unchanged by transfer and review/Run')){if($receipt.checks -cnotcontains $check){throw 'Missing mandatory typed workflow case'}}
+                foreach($state in @('Dark enabled','Dark disabled','Light enabled','Light disabled','actual pending-to-review disabled')){
+                  if(!@($receipt.checks|Where-Object { $_ -clike ('actual password contrast and chrome '+$state+'; contrast=*') }).Count){throw 'Missing actual password visual state'}
+                }
                 Get-Content -LiteralPath $f
               }
               Get-FileHash -LiteralPath $f -Algorithm SHA256

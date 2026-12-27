@@ -2518,7 +2518,27 @@
                                         <TextBlock Text="Локальный порт" Foreground="{DynamicResource Ink}" Margin="0,5,0,2"/>
                                         <TextBox x:Name="AuroraWorkflowPort" MaxLength="5" IsUndoEnabled="False" TextChanged="AuroraWorkflowPortChanged" AutomationProperties.Name="Порт предложения локальной команды Aurora"/>
                                         <TextBlock Text="Одноразовый код Aurora" Foreground="{DynamicResource Ink}" Margin="0,5,0,2"/>
-                                        <PasswordBox x:Name="AuroraWorkflowKey" MaxLength="32" PasswordChanged="AuroraWorkflowKeyChanged" AutomationProperties.Name="Одноразовый код предложения локальной команды Aurora"/>
+                                        <PasswordBox x:Name="AuroraWorkflowKey" MaxLength="32" PasswordChanged="AuroraWorkflowKeyChanged" AutomationProperties.Name="Одноразовый код предложения локальной команды Aurora">
+                                            <PasswordBox.Style>
+                                                <Style TargetType="PasswordBox">
+                                                    <Setter Property="Background" Value="{DynamicResource Ground}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                                                    <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="BorderThickness" Value="1"/>
+                                                    <Setter Property="MinHeight" Value="38"/><Setter Property="Padding" Value="8,4"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False">
+                                                            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
+                                                                <Border x:Name="AuroraWorkflowKeyChrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                                                                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                            </ControlTemplate></Setter.Value></Setter>
+                                                        </DataTrigger>
+                                                        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                                                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource Panel}"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="CaretBrush" Value="{DynamicResource Muted}"/><Setter Property="BorderBrush" Value="{DynamicResource Divider}"/></Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </PasswordBox.Style>
+                                        </PasswordBox>
                                         <WrapPanel Margin="0,6,0,0">
                                             <Button x:Name="AuroraWorkflowReceive" Content="Принять предложение" Click="ReceiveAuroraWorkflow" IsEnabled="False" Style="{StaticResource Primary}" Margin="0,0,6,5"/>
                                             <Button x:Name="AuroraWorkflowCancel" Content="Закрыть предложение" Click="CancelAuroraWorkflow" IsEnabled="False" Margin="0,0,6,5"/>
