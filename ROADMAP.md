@@ -127,3 +127,7 @@ Read-only opted-in progress counts are implemented in the desktop renderer; full
 ### V40 local photo card
 
 Desktop photo card implemented with explicit clean PNG publication and bounded private rendering. Broader image formats, collections, slideshows and physical Explorer acceptance remain separate. See [photo-card guide](docs/local-desktop-photo.md).
+
+### V41 explicit local command entry
+
+Studio-only user-named appearance sequences can be selected by an exact normalized phrase for guarded preview and separately confirmed Apply. Speech recognition, providers, remote invocation and arbitrary actions remain separate. See [scope and tests](docs/local-appearance-command.md).

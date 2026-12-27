@@ -108,16 +108,10 @@ public partial class MainWindow
         var catalog=new AppearanceSequenceCatalog(store);
         var target=r.ReadForReview(catalog,CanEditSequence);
         if(target is null){UpdateReminderStatus();RenderReminder();return;}
-        var current=DraftSequence();
-        bool replaces=(sequenceDraft.Count>0||SequenceName.Text.Length>0) &&
-            (current is null||!current.Export().SequenceEqual(target.Sequence.Export()));
-        if(replaces&&!ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?")))return;
+        if(ReplacesSavedDraft(target.Sequence)&&!ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?")))return;
         if(!ReferenceEquals(r,appearanceReminder)||r.ReadForReview(catalog,CanEditSequence) is not {} fresh||!r.MarkReviewed(CanEditSequence))
         {UpdateReminderStatus();RenderReminder();return;}
-        syncingSequence=true;
-        try{SequenceName.Text=fresh.Sequence.Name;sequenceDraft.Clear();sequenceDraft.AddRange(fresh.Sequence.Steps);}
-        finally{syncingSequence=false;}
-        SetSequenceSteps(0);SequencePreviewClicked(sender,e);
+        LoadSavedDraft(fresh.Sequence);SequencePreviewClicked(sender,e);
         if(sequenceOffer is not null){reminderPreviewOrigin=r;SequencePreviewText.BringIntoView();}
         else r.Cancel();
         UpdateReminderStatus();RenderReminder();QueueReminderWake();

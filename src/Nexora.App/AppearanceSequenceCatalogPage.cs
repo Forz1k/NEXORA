@@ -18,6 +18,7 @@ public partial class MainWindow
     {
         // No startup catalog read, background polling, or auto-apply.
         InitializeAppearanceReminder();
+        InitializeLocalCommand();
         SequenceCatalogPanel.Expanded += (_, _) => { if (CanEditSequence) RefreshSequenceCatalog(); };
         ModesPage.IsVisibleChanged += (_, _) => RefreshSequenceAvailability();
         StateChanged += (_, _) => RefreshSequenceAvailability();
@@ -28,6 +29,7 @@ public partial class MainWindow
     {
         if (!ready) return;
         CancelReminderForUnavailableWindow();
+        RefreshLocalCommandAvailability();
         if (!CanEditSequence) ClearSequenceOffer();
         const string unavailable = "Недоступно: нет уведомлений Windows о блокировке и сне.";
         if (!desktopNotificationsActive && !safeMode && !readOnly)
@@ -50,6 +52,7 @@ public partial class MainWindow
         SequenceCatalogRename.IsEnabled = selected && !string.IsNullOrEmpty(SequenceCatalogRenameName.Text);
         SequenceCatalogRefresh.IsEnabled = edit;
         RenderReminder();
+        RenderLocalCommand();
     }
 
     private void RefreshSequenceCatalog()
@@ -68,6 +71,7 @@ public partial class MainWindow
     {
         sequenceCatalogRead = true;
         sequenceCatalogSnapshot = current;
+        LocalCommandCatalogUpdated(current);
         if(appearanceReminder is {Live:true} r && (current is null || current.Stamp!=r.Snapshot.Stamp || current.Scope!=r.Snapshot.Scope))
         {
             r.InvalidateCatalog();reminderWake.Stop();
@@ -119,18 +123,12 @@ public partial class MainWindow
         // Loading a named entry never changes applied preferences; do not silently
         // discard an existing unsaved editor draft.
         if (snapshot.Entries.SingleOrDefault(x => x.Id == selected.Id) is not { } target) return;
-        var draft = DraftSequence();
-        bool replacesDraft = (sequenceDraft.Count > 0 || !string.IsNullOrEmpty(SequenceName.Text)) &&
-            (draft is null || !draft.Export().SequenceEqual(target.Sequence.Export()));
-        if (replacesDraft && !ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?"))) return;
+        if (ReplacesSavedDraft(target.Sequence) && !ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?"))) return;
         if (!CanUseCatalog || !ReferenceEquals(snapshot, sequenceCatalogSnapshot) || SelectedCatalogChoice?.Id != selected.Id) return;
         var result = new AppearanceSequenceCatalog(store).Open(snapshot, selected.Id);
         if (result.Outcome == CatalogOutcome.Opened && result.Snapshot?.Entries.SingleOrDefault(x => x.Id == selected.Id) is { } entry)
         {
-            syncingSequence = true;
-            try { SequenceName.Text = entry.Sequence.Name; sequenceDraft.Clear(); sequenceDraft.AddRange(entry.Sequence.Steps); }
-            finally { syncingSequence = false; }
-            SetSequenceSteps(0); // discard any previous preview; never apply from the library
+            LoadSavedDraft(entry.Sequence); // discard any previous preview; never apply from the library
         }
         ShowCatalogResult(result, "Сценарий открыт в черновике. Настройки не изменены.");
     }
