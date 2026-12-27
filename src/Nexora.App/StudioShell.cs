@@ -221,6 +221,21 @@ public partial class MainWindow
         FocusAuroraSettings();
     }
 
+    private void OpenModuleShortcut(object sender,RoutedEventArgs e)
+    {
+        if(sender==AuroraLink){OpenAuroraSettings(sender,e);return;}
+        var pane=sender==IslandLink ? IslandGuide : sender==DeviceLink ? ConnectPanel : sender==WorkflowLink ? WorkflowPanel : null;
+        if(pane is null)return;
+        if(pane==WorkflowPanel)ModesNav.IsChecked=true;else SettingsNav.IsChecked=true;
+        pane.IsExpanded=true;
+        Dispatcher.BeginInvoke(()=>{if(!pane.IsVisible)return;pane.BringIntoView();pane.Focus();},System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OpenIslandPreview(object sender,RoutedEventArgs e)
+    {
+        HomeNav.IsChecked=true;PageScroll.ScrollToTop();
+    }
+
     private void FocusAuroraSettings()
     {
         // Navigate to the availability notice only. Never expand, start a session, or submit a draft.

@@ -148,13 +148,14 @@ public partial class MainWindow
         string file=Path.Combine(fixtureRoot,DesktopNoteStore.FileName),profile=store.FilePath;
         byte[] preferences=File.ReadAllBytes(profile);
         const string synthetic="Список задач"; // actual translation key; must remain exact as private content
-        WidgetsNav.IsChecked=true;UpdateLayout();
+        void Pane(Button tab){Click(tab);UpdateLayout();}
+        WidgetsNav.IsChecked=true;Pane(BoardTab);
         Require(widgetNoteAvailable&&!File.Exists(file)&&!File.Exists(DesktopWidgetFile)&&!DesktopNotePreviewFrame.IsVisible,"default no publish or preview");
         if(widgetNoteHidden)Click(WidgetNotePrivacy);
         WidgetNote.Text=synthetic;Click(WidgetSave);
         Require(WidgetStore.Load().Tiles.Single(t=>t.Id==NoteTileId).Note==synthetic,"actual existing local note save");
         var unchanged=File.ReadAllBytes(Path.Combine(fixtureRoot,"widgets","widget-board.json"));
-        WidgetMapEditor.IsExpanded=true;
+        Pane(EditorTab);WidgetMapEditor.IsExpanded=true;
         foreach(var row in mapRows)row.Enabled.IsChecked=false;
         var entry=mapRows.Single(r=>r.Kind=="note");var palette=WidgetStripItems.Children.OfType<Button>().Single(b=>b.Content is MapRow {Kind:"note"});
         Click(palette);entry.Enabled.IsChecked=true;WidgetMapPanel.SelectedIndex=1;WidgetMapFont.SelectedIndex=2;WidgetMapScale.SelectedIndex=0;
@@ -167,11 +168,11 @@ public partial class MainWindow
         var oldConsent=noteHostedConsent;var options=studioOptions;
         try
         {
-            Click(WidgetNotePrivacy);Click(DesktopNotePrepare);Click(DesktopNotePublish);
+            Pane(BoardTab);Click(WidgetNotePrivacy);Pane(PrivacyTab);Click(DesktopNotePrepare);Click(DesktopNotePublish);
             Require(!File.Exists(file)&&DesktopNotePreview.Text.Length==0&&!DesktopNotePrepare.IsEnabled,"hidden note cannot preview or publish");
-            Click(WidgetNotePrivacy);WidgetNote.Text="Unsaved synthetic draft";Click(DesktopNotePrepare);
+            Pane(BoardTab);Click(WidgetNotePrivacy);WidgetNote.Text="Unsaved synthetic draft";Pane(PrivacyTab);Click(DesktopNotePrepare);
             Require(!File.Exists(file)&&DesktopNotePreview.Text.Length==0,"draft never shared");
-            WidgetNote.Text=synthetic;
+            Pane(BoardTab);WidgetNote.Text=synthetic;Pane(PrivacyTab);
             Click(DesktopNotePrepare);Require(DesktopNotePreviewFrame.IsVisible&&DesktopNotePreview.Text==synthetic&&!File.Exists(file),"explicit exact saved preview only");
             studioOptions=studioOptions with{English=true};ApplyStudioLanguage();
             Require(DesktopNotePreview.Text==synthetic&&!studioTranslationStates.TryGetValue(DesktopNotePreview,out _),"private preview unaffected by localization");
@@ -183,7 +184,7 @@ public partial class MainWindow
             noteHostedConsent=()=>false;Click(DesktopNotePublish);
             Require(!File.Exists(file)&&DesktopNotePreview.Text.Length==0&&!DesktopNotePublish.IsEnabled&&
                 (peer?.GetName()??"")!=synthetic,"decline clears retained preview and peer");
-            Click(DesktopNotePrepare);HomeNav.IsChecked=true;UpdateLayout();WidgetsNav.IsChecked=true;UpdateLayout();
+            Click(DesktopNotePrepare);HomeNav.IsChecked=true;UpdateLayout();WidgetsNav.IsChecked=true;Pane(PrivacyTab);
             Require(DesktopNotePreview.Text.Length==0&&!DesktopNotePublish.IsEnabled,"navigation drops preview");
             Click(DesktopNotePrepare);noteHostedConsent=()=>{ SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);return true; };Click(DesktopNotePublish);
             Require(!File.Exists(file)&&DesktopNotePreview.Text.Length==0,"lock during modal invalidates consent");
@@ -196,10 +197,10 @@ public partial class MainWindow
             Require(NoteSnapshotStore.ReadForLayout(exact).Data?.Text==synthetic&&DesktopNotePreview.Text.Length==0,"actual exact approved publication");
             byte[] published=File.ReadAllBytes(file);Click(DesktopNotePrepare);Click(DesktopNoteCancel);
             Require(File.ReadAllBytes(file).SequenceEqual(published),"cancel preserves already authorized snapshot");
-            WidgetNote.Text="Edited after publishing";
+            Pane(BoardTab);WidgetNote.Text="Edited after publishing";
             Require(NoteSnapshotStore.ReadForLayout(exact).Status==Nexora.Core.DesktopNoteStatus.Hidden,"editing revokes published snapshot");WidgetNote.Text=synthetic;
-            Click(DesktopNotePrepare);Click(DesktopNotePublish);Click(WidgetNotePrivacy);
-            Require(NoteSnapshotStore.ReadForLayout(exact).Status==Nexora.Core.DesktopNoteStatus.Hidden,"explicit privacy hide revokes snapshot");Click(WidgetNotePrivacy);
+            Pane(PrivacyTab);Click(DesktopNotePrepare);Click(DesktopNotePublish);Pane(BoardTab);Click(WidgetNotePrivacy);
+            Require(NoteSnapshotStore.ReadForLayout(exact).Status==Nexora.Core.DesktopNoteStatus.Hidden,"explicit privacy hide revokes snapshot");Click(WidgetNotePrivacy);Pane(PrivacyTab);
             Click(DesktopNotePrepare);Click(DesktopNotePublish);SaveDesktopWidgetLayout([]);SaveDesktopWidgetLayout(rows);
             Require(NoteSnapshotStore.ReadForLayout(exact).Status==Nexora.Core.DesktopNoteStatus.Hidden,"exact old layout cannot revive");
             Click(DesktopNotePrepare);Click(DesktopNotePublish);Click(DesktopNoteRevoke);

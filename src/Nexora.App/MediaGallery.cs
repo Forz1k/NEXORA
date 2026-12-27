@@ -266,6 +266,7 @@ public partial class MainWindow
         bool importing = sender == AddMedia;
         bool viewingPlaylists = sender == PlaylistTab;
         bool collections = sender == CollectionsTab;
+        if(importing && ImportPanel.Visibility!=Visibility.Visible && !importInProgress && importCancellation==null) ProjectReport.Text="";
         if(!importing) ClearPendingWallFiles();
         if(!collections) CloseCollectionEdit();
         SetWallpaperPageHeading(sender);
@@ -493,7 +494,7 @@ public partial class MainWindow
         EmptyMedia.Text = TranslateStudio(catalogItems.Length == 0 ? "Перетащи сюда обои или добавь файлы с диска" : "Нет подходящих обоев");
         MediaCount.Text = $"{TranslateStudio("Обои")}   {cards.Length} / {catalogItems.Length}";
         ResizeTiles(null!, null!);
-        if (key != SelectedMedia?.Key || key == null || (SelectedMedia?.Video != null && videoPreview == null && !videoOpening) || (SelectedMedia?.Animation != null && gifClip == null)) ShowGallerySelection();
+        if (key != SelectedMedia?.Key || key == null || (GalleryBody.Visibility==Visibility.Visible && SelectedMedia?.Picture!=null && MediaStill.Source==null) || (SelectedMedia?.Video != null && videoPreview == null && !videoOpening) || (SelectedMedia?.Animation != null && gifClip == null)) ShowGallerySelection();
         else UpdateMediaControls();
         QueueWallpaperStudioThumbnails();
     }

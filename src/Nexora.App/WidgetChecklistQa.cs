@@ -22,7 +22,7 @@ public partial class MainWindow
         void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         string path=Path.Combine(fixtureRoot,"widgets","widget-board.json");
         var profileBytes=File.ReadAllBytes(store.FilePath);
-        WidgetsNav.IsChecked=true;UpdateLayout();
+        WidgetsNav.IsChecked=true;Click(BoardTab);UpdateLayout();
         Require(ChecklistAvailable&&ChecklistTile is null&&AddChecklistWidget.IsEnabled,"legacy board open");
         var beforeTiles=board.Tiles.ToArray();
         Click(AddChecklistWidget);
@@ -72,7 +72,7 @@ public partial class MainWindow
             ChecklistCard.BringIntoView();UpdateLayout();CaptureWindow(Path.Combine(fixtureRoot,"studio-checklist-synthetic.png"));
             ChecklistInput.Text="Do not retain input";HomeNav.IsChecked=true;UpdateLayout();
             Require(Redacted(),"navigation revokes reveal");
-            WidgetsNav.IsChecked=true;UpdateLayout();Require(Redacted(),"no implicit next reveal");
+            WidgetsNav.IsChecked=true;Click(BoardTab);UpdateLayout();Require(Redacted(),"no implicit next reveal");
             widgetNoteOpened=false;OpenWidgets(); // Existing view initializer, not an actual process restart.
             Require(Redacted()&&Current().Items.Single().Id==first&&Current().Items.Single().Completed,"board reload preserves completed task, default hidden");
             Click(ChecklistPrivacy);bool oldGaming=gaming;

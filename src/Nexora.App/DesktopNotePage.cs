@@ -19,7 +19,7 @@ public partial class MainWindow
 
     private bool NotePageAvailable => ready && !safeMode && !readOnly && IsVisible &&
         WindowState != WindowState.Minimized && WidgetsPage.IsVisible;
-    private bool NotePublishAvailable => NotePageAvailable && !gaming && !desktopSessionLocked &&
+    private bool NotePublishAvailable => NotePageAvailable && PrivacyContent.IsVisible && !gaming && !desktopSessionLocked &&
         desktopNotificationsActive && (desktopWidgetsReady || noteHostedQa) && DesktopWidgetControls.IsEnabled && widgetNoteAvailable && !widgetNoteHidden && EditLayout.IsEnabled;
     private DesktopNoteStore NoteSnapshotStore => new(store.DirectoryPath);
     private static string CanonicalNote(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);

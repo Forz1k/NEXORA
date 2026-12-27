@@ -39,6 +39,7 @@ public partial class MainWindow : Window
         prefs = safeMode ? new Preferences { Theme = "Dark", ReduceMotion = true } : read.Value;
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         InitializeComponent();
+        StateChanged+=(_,_)=>RefreshCaptionAction();
         InitializeStudioUi();
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
@@ -146,6 +147,24 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         FitToWorkArea(center: false);
         Activate();
+    }
+
+    private void HandleCaptionAction(object sender,RoutedEventArgs e)
+    {
+        if(sender==CaptionMinimize)SystemCommands.MinimizeWindow(this);
+        else if(sender==CaptionMaximize)
+        {
+            if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);else SystemCommands.MaximizeWindow(this);
+        }
+        else if(sender==CaptionClose)SystemCommands.CloseWindow(this); // existing managed/native tray closing policy
+    }
+    private void RefreshCaptionAction()
+    {
+        if(CaptionMaximize==null)return;
+        bool max=WindowState==WindowState.Maximized;
+        string label=TranslateStudio(max?"Восстановить размер":"Развернуть");
+        System.Windows.Automation.AutomationProperties.SetName(CaptionMaximize,label);CaptionMaximize.ToolTip=label;
+        CaptionSizeGlyph.Data=Geometry.Parse(max?"M8 5h11v11 M5 8h11v11H5z":"M5 5h14v14H5z");
     }
 
     private void WindowClosing(object? sender, CancelEventArgs e)

@@ -122,7 +122,7 @@ public partial class MainWindow
             HomeNav.IsChecked = true;
             Width = Math.Min(1040, SystemParameters.WorkArea.Width);
             UpdateLayout();
-            VerifyStudioFrame(wide: ActualWidth >= 790 && !SystemParameters.HighContrast);
+            VerifyStudioFrame(wide: StudioClientWidth >= 790 && !SystemParameters.HighContrast);
             var accent = ((SolidColorBrush)ResourceBrush("Accent")).Color;
             var panel = ((SolidColorBrush)ResourceBrush("Panel")).Color;
             if (!SystemParameters.HighContrast && StudioContrast(accent, panel) < 4.5)
@@ -199,6 +199,9 @@ public partial class MainWindow
             Height = originalHeight;
             UpdateLayout();
             Change(starting with { ReduceMotion = false });
+            StudioSecondaryActions.IsExpanded=true;UpdateLayout();
+            StudioEffectsShortcut.BringIntoView();UpdateLayout();
+            if(!StudioEffectsShortcut.IsVisible||!StudioEffectsShortcut.IsEnabled)throw new InvalidOperationException("HERO_ACTION_UNREACHABLE");
             StudioEffectsShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!EffectsPage.IsVisible || EffectRunning)
                 throw new InvalidOperationException("The Studio shortcut did not navigate, or started an effect.");
@@ -214,6 +217,9 @@ public partial class MainWindow
                 throw new InvalidOperationException("Studio animations did not return to a stable state.");
 
             Change(starting with { ReduceMotion = true });
+            StudioSecondaryActions.IsExpanded=true;UpdateLayout();
+            WallpaperShortcut.BringIntoView();UpdateLayout();
+            if(!WallpaperShortcut.IsVisible||!WallpaperShortcut.IsEnabled)throw new InvalidOperationException("HERO_ACTION_UNREACHABLE");
             WallpaperShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!WallpaperPage.IsVisible || WallpaperPage.Opacity != 1 || studioMovingPage is not null)
                 throw new InvalidOperationException("Reduced motion did not take immediate effect.");
@@ -249,19 +255,27 @@ public partial class MainWindow
 
         void VerifyStudioFrame(bool wide)
         {
-            if (!OverviewPage.IsVisible || !StudioHero.IsVisible ||
-                !(RuntimeCheckFrame(StudioEffectsShortcut) && RuntimeCheckFrame(WallpaperShortcut)) ||
-                (StudioArt.Visibility == Visibility.Visible) != wide)
-                throw new InvalidOperationException("The Studio hero, responsive artwork, or shortcuts were not laid out.");
+            if (!OverviewPage.IsVisible || !StudioHero.IsVisible || !Inside(EditBoard,StudioHero))
+                throw new InvalidOperationException("HERO_LAYOUT: edit action outside workspace preview card.");
+            if ((StudioArt.Visibility == Visibility.Visible) != wide)
+                throw new InvalidOperationException("HERO_ART: responsive artwork state disagrees.");
+            // The approved dashboard puts these commands in the expandable monitor/tools panel,
+            // not inside the hero. Exercise the visible disclosure and both genuine owners.
+            StudioSecondaryActions.IsExpanded=true;UpdateLayout();
+            try {
+                if(!Inside(WallpaperShortcut,HeroExtraButtons)||!Inside(StudioEffectsShortcut,HeroExtraButtons)||
+                    !Inside(HeroExtraButtons,StudioSecondaryActions))
+                    throw new InvalidOperationException("HERO_ACTIONS: buttons escaped their expanded tools card.");
+            } finally {StudioSecondaryActions.IsExpanded=false;UpdateLayout();}
         }
 
-        bool RuntimeCheckFrame(FrameworkElement child)
+        static bool Inside(FrameworkElement child,FrameworkElement owner)
         {
-            if (child.ActualWidth <= 10 || child.ActualHeight <= 10) return false;
-            var point = child.TranslatePoint(new Point(), StudioHero);
-            return point.X >= 0 && point.Y >= 0 &&
-                point.X + child.ActualWidth <= StudioHero.ActualWidth + 1 &&
-                point.Y + child.ActualHeight <= StudioHero.ActualHeight + 1;
+            if (!child.IsVisible || !owner.IsVisible || !owner.IsAncestorOf(child) || child.ActualWidth <= 10 || child.ActualHeight <= 10) return false;
+            var point = child.TranslatePoint(new Point(), owner);
+            return point.X >= -1 && point.Y >= -1 &&
+                point.X + child.ActualWidth <= owner.ActualWidth + 1 &&
+                point.Y + child.ActualHeight <= owner.ActualHeight + 1;
         }
     }
 }

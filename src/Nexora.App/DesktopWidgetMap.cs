@@ -88,7 +88,11 @@ public partial class MainWindow
         InvalidateMapDrag();
         if (notePreview != null && sender != PrivacyTab) DropDesktopNotePreview();
         bool privacy = sender == PrivacyTab;
-        bool boardOnly = sender == TemplatesTab || sender == BoardTab;
+        if(!privacy && PrivacyContent.IsVisible)DropPhotoDraft();
+        if(sender!=BoardTab && BoardContent.IsVisible && checklistRevealed)HideChecklist();
+        bool boardOnly = sender == BoardTab;
+        bool templates=sender==TemplatesTab;
+        if(sender==WidgetTemplateEdit)sender=EditorTab;
         expandedWidgetLibrary = sender == LibraryTab || sender == AllWidgets;
         foreach (var b in new[] { EditorTab, LibraryTab, TemplatesTab, PrivacyTab, BoardTab })
         {
@@ -97,18 +101,31 @@ public partial class MainWindow
             b.SetResourceReference(ForegroundProperty,current ? "Ink" : "Muted");
             b.FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        WidgetMapEditor.Visibility = privacy || boardOnly ? Visibility.Collapsed : Visibility.Visible;
+        bool editor=!privacy&&!boardOnly&&!templates&&!expandedWidgetLibrary;
+        WidgetMapEditor.Visibility = editor ? Visibility.Visible : Visibility.Collapsed;
+        WidgetIndependentControls.Visibility=WidgetRollbackExport.Visibility=editor?Visibility.Visible:Visibility.Collapsed;
+        WidgetCatalogPage.Visibility=expandedWidgetLibrary?Visibility.Visible:Visibility.Collapsed;
+        WidgetTemplatePage.Visibility=templates?Visibility.Visible:Visibility.Collapsed;
+        if(expandedWidgetLibrary) RenderWidgetReferenceCatalog();
+        if(templates) RenderWidgetReferenceTemplates();
+        var heading=expandedWidgetLibrary?("Библиотека виджетов","Встроенные виджеты и доступные источники."):
+            templates?("Шаблоны виджетов","Готовые композиции с предпросмотром."):
+            privacy?("Личные данные","Заметки, список задач и фото с явным согласием."):
+            boardOnly?("Доска Studio","Локальные карточки и заметки в Studio."):
+            ("Виджеты","Настрой виджеты на рабочем столе.");
+        PageTitle.Text=TranslateStudio(heading.Item1);PageSubtitle.Text=TranslateStudio(heading.Item2);
         WidgetMapEditor.IsExpanded = true;
         MapToolbar.Visibility = WidgetCanvasFrame.Visibility = StudioWidgetInspector.Visibility =
             expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
         AllWidgets.Visibility = expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
         LibraryHeading.Text = TranslateStudio(expandedWidgetLibrary ? "Библиотека виджетов" : "Элементы");
-        ExactPosition.Visibility = boardOnly || privacy || expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
+        ExactPosition.Visibility = editor ? Visibility.Visible : Visibility.Collapsed;
         PrivacyContent.Visibility = privacy ? Visibility.Visible : Visibility.Collapsed;
-        BoardContent.Visibility = boardOnly || privacy ? Visibility.Visible : Visibility.Collapsed;
+        BoardContent.Visibility = boardOnly ? Visibility.Visible : Visibility.Collapsed;
+        RefreshDesktopNoteProtection();RefreshPhotoProtection();
         LayoutWidgetLibrary(StudioClientWidth >= 1190);
         PageScroll.ScrollToTop();
-        if (sender == TemplatesTab && EditLayout.IsEnabled) EditLayout.Focus();
+
     }
 
     private void SelectDraftItem(MapRow row)
@@ -286,7 +303,9 @@ public partial class MainWindow
             CaptureWindow(Path.Combine(directory,"studio-v9-wallpaper-collection.png"));
 
             // Rename through the visible UI; preserve both the filtered selection and the imported assets.
-            if (!OpenCollectionRename.IsEnabled) throw new InvalidOperationException("V10 collection rename was not offered.");
+            CollectionsTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            CollectionTiles.SelectedItem=CollectionTiles.Items.OfType<WallCollectionCard>().Single(x=>x.Name=="Проверка");
+            if (!CollectionTiles.IsVisible || !OpenCollectionRename.IsVisible || !OpenCollectionRename.IsEnabled) throw new InvalidOperationException("V10 collection rename was not offered.");
             OpenCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CollectionRenameName.Text="../unsafe";
             CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -295,6 +314,9 @@ public partial class MainWindow
                 throw new InvalidOperationException("An invalid collection rename reached storage.");
             CollectionRenameName.Text="Архив проверки";
             CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!CollectionTiles.Items.OfType<WallCollectionCard>().Any(x=>x.Name=="Архив проверки"))
+                throw new InvalidOperationException("The real collection card was not renamed.");
+            GalleryTab(AllMedia,new RoutedEventArgs());UpdateLayout();
             if (SelectedGalleryCollection != "Архив проверки" || MediaGrid.Items.Count != 1 ||
                 SelectedMedia?.Key != imported[0].FileName || Catalog.ReadChoices().GetValueOrDefault(imported[0].FileName)?.Collection != "Архив проверки" ||
                 CollectionRenameEditor.Visibility != Visibility.Collapsed || imported.Any(row => WallLibrary.Read(row).Bytes.Length == 0))

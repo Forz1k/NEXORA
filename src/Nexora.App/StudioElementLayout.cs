@@ -43,6 +43,11 @@ public partial class MainWindow
     }
     private void LayoutWidgetLibrary(bool roomy)
     {
+        double width=Math.Max(0,StudioClientWidth-Sidebar.Width-56);
+        WidgetCatalogTiles.Columns=width>=950?4:width>=710?3:width>=420?2:1;
+        WidgetTemplateChoices.Columns=width>=840?6:width>=460?3:2;
+        WidgetTemplateCanvas.Height=Math.Clamp(width/2.5,160,490);
+        PrivacyContent.Columns=width>=850?3:1;
         bool library = expandedWidgetLibrary;
         bool beside = StudioClientWidth >= 990;
         bool triple = roomy && !library;

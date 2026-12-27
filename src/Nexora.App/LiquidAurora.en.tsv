@@ -1279,3 +1279,29 @@ PNG, JPEG, BMP, WebP, GIF и MP4. Доступность WebP зависит о�
 ТИП	TYPE
 Воспроизведение	Playback
 Добавить из коллекции	Add from a collection
+Устройства	Devices
+Автоматизации	Automations
+Доска Studio	Studio board
+Личные данные	Private data
+Текст скрыт	Text hidden
+Поиск виджетов	Search widgets
+Категория виджета	Widget category
+Нет подходящих виджетов.	No matching widgets.
+Перейти в редактор	Open editor
+Открыть редактор	Open editor
+Применить к черновику	Apply to draft
+Предпросмотр шаблона	Template preview
+Открыть список в Studio	Open list in Studio
+Шаблоны виджетов	Widget templates
+Встроенные виджеты и доступные источники.	Built-in widgets and available sources.
+Готовые композиции с предпросмотром.	Review and select a layout.
+Заметки, список задач и фото с явным согласием.	Notes, tasks and photos with explicit sharing.
+Локальные карточки и заметки в Studio.	Local cards and notes inside Studio.
+Настрой виджеты на рабочем столе.	Configure desktop widgets.
+Сначала выбери доступный экран в редакторе.	First select an available display in the editor.
+Изменится только черновик этого экрана. Другие экраны, обои и рабочий стол не изменятся.	Only the draft for this display will change. Other displays, wallpaper and desktop are unchanged.
+Шаблон превышает лимит или текущая раскладка недоступна. Черновик не изменён.	Template exceeds the limit or the layout is unavailable. Draft unchanged.
+Шаблон в черновике. Открой редактор, чтобы проверить и применить раскладку отдельно.	Template is in the draft. Open the editor to review and apply separately.
+Island · управление в трее	Island · tray controls
+Посмотреть расположение на схеме	See placement in preview
+Если Native Host уже запущен, открой его меню в области уведомлений Windows и выбери Island. В меню доступны фокус-таймер и управление громкостью. Открытие этой справки не запускает Host.	If Native Host is running, choose Island in its Windows notification area menu. The menu provides a focus timer and volume controls. Opening this help does not launch Host.

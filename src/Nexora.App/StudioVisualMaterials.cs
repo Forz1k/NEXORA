@@ -113,11 +113,12 @@ public partial class MainWindow
             command.Route.Padding = StudioIconsOnly ? new Thickness(2, 6, 2, 6) : new Thickness(10, 6, 6, 6);
         }
         ShellStatusDetail.Visibility = StudioIconsOnly || StudioClientHeight < 540 ? Visibility.Collapsed : Visibility.Visible;
-        HeaderBack.Visibility = HeaderForward.Visibility = StudioClientWidth >= 680 ? Visibility.Visible : Visibility.Collapsed;
+        HeaderBack.Visibility = HeaderForward.Visibility = StudioClientWidth >= 800 ? Visibility.Visible : Visibility.Collapsed;
         HeaderCrumb.Visibility = StudioClientWidth >= 1060 ? Visibility.Visible : Visibility.Collapsed;
         HeaderShortcut.Visibility = StudioClientWidth >= 850 ? Visibility.Visible : Visibility.Collapsed;
-        BrandStudio.Visibility = StudioClientWidth >= 680 ? Visibility.Visible : Visibility.Collapsed;
-        StudioSearchButton.Width = Math.Clamp(StudioClientWidth - (StudioClientWidth >= 680 ? 460 : 260), 108, 400);
+        BrandStudio.Visibility = StudioClientWidth >= 800 ? Visibility.Visible : Visibility.Collapsed;
+        StudioSearchButton.Width = Math.Clamp(StudioClientWidth - (StudioClientWidth >= 800 ? 570 : 350), 70, 400);
+        if(StudioClientWidth<600){HeaderShortcut.Visibility=Visibility.Collapsed;StudioSearchButton.Width=75;}
         SceneHeader.Padding = new Thickness(StudioClientWidth >= 900 ? 24 : 8, 5, StudioClientWidth >= 900 ? 13 : 8, 5);
         ShellStatusLabel.Text=TranslateStudio("Локальная Studio"); // Not a claim that the optional Rust host is running.
 

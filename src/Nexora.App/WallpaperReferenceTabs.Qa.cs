@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Nexora.Core;
@@ -25,6 +27,14 @@ public partial class MainWindow
         var hwnd=new WindowInteropHelper(this).Handle;
         if(!GetWindowRect(hwnd,out var original))throw new InvalidOperationException("No own window bounds");
         int requestedWidth=0,requestedHeight=0;
+        // Canvas measures children with unbounded constraints. Native client dimensions are bound
+        // normally, except for a separately identified 1:1-DIP full layout render; no scaling.
+        var clipHost=new Canvas{ClipToBounds=true};
+        void NativeExtent(){StudioRoot.Width=Math.Max(1,clipHost.ActualWidth);StudioRoot.Height=Math.Max(1,clipHost.ActualHeight);}
+        bool exactLayout=false;
+        clipHost.SizeChanged+=(_,_)=>{if(!exactLayout)NativeExtent();};
+        Content=null;clipHost.Children.Add(StudioRoot);Content=clipHost;
+        Canvas.SetLeft(StudioRoot,0);Canvas.SetTop(StudioRoot,0);UpdateLayout();NativeExtent();
         try{
         async Task Viewport(int width,int height)
         {
@@ -46,7 +56,20 @@ public partial class MainWindow
         async Task Idle(){await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);UpdateLayout();}
         async Task Shot(string name)
         {
-            PageScroll.ScrollToTop();await Idle();
+            async Task Ready()
+            {
+                Keyboard.ClearFocus();PageScroll.ScrollToTop();if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
+                await Idle();await Task.Delay(45);await Idle();
+                if(name.StartsWith("003_",StringComparison.Ordinal) || name.StartsWith("002_",StringComparison.Ordinal))
+                {
+                    bool ImagesReady()=>name.StartsWith("003_",StringComparison.Ordinal)?
+                        wallpaperStudioImages.Where(x=>x.IsVisible&&x.DataContext is WallCollectionCard {Cover:not null} c && Equals(x.Tag,c.Cover)&&x.Source is BitmapSource {PixelWidth:>0}).Select(x=>x.Tag).Distinct().Count()==6 :
+                        SelectedMedia?.Picture!=null&&MediaTitle.Text==SelectedMedia.Title&&MediaStill.Source is BitmapSource {PixelWidth:>0}&&wallpaperStudioImages.Any(x=>x.IsVisible&&x.DataContext is GalleryCard { Item.Picture:not null } g && Equals(x.Tag,g.Item.Picture)&&x.Source is BitmapSource { PixelWidth:>0 });
+                    for(int i=0;i<150&&!ImagesReady();i++){QueueWallpaperStudioThumbnails();await Task.Delay(40);}
+                    Test(ImagesReady(),"selected actual images ready "+name+(exactLayout?" layout":" window"));
+                }
+            }
+            await Ready();
             Test(owned() && PresentationSource.FromVisual(StudioRoot)==PresentationSource.FromVisual(this) && StudioRoot.IsVisible,"owned frame "+name);
             CaptureStudioClient(Path.Combine(proof,name+".png"));
             var dpi=VisualTreeHelper.GetDpi(StudioRoot);
@@ -54,6 +77,28 @@ public partial class MainWindow
             var monitor=System.Windows.Forms.Screen.FromHandle(hwnd).Bounds;
             bool viewMatches=Math.Abs(StudioRoot.ActualWidth-requestedWidth)<0.51&&Math.Abs(StudioRoot.ActualHeight-requestedHeight)<0.51;
             frames.Add(new{name,requestedWidth,requestedHeight,viewportMatches=viewMatches,entireWindowOnMonitor=monitor.Contains(System.Drawing.Rectangle.FromLTRB(window.Left,window.Top,window.Right,window.Bottom)),nativeClientWidth=client.Right-client.Left,nativeClientHeight=client.Bottom-client.Top,width=StudioRoot.ActualWidth,height=StudioRoot.ActualHeight,pixelWidth=(int)Math.Ceiling(StudioRoot.ActualWidth*dpi.DpiScaleX),pixelHeight=(int)Math.Ceiling(StudioRoot.ActualHeight*dpi.DpiScaleY),dpiX=dpi.PixelsPerInchX,dpiY=dpi.PixelsPerInchY,referencePixelSizeMatch=viewMatches && Math.Abs(dpi.DpiScaleX-1)<0.001 && Math.Abs(dpi.DpiScaleY-1)<0.001});
+            if(requestedWidth>=1500)
+            {
+                exactLayout=true;
+                try{
+                    StudioRoot.Width=requestedWidth;StudioRoot.Height=requestedHeight;
+                    await Idle();ResizeLayout();await Ready();
+                    var unit=StudioRoot.TransformToAncestor(clipHost);
+                    var p0=unit.Transform(new Point(0,0));var p1=unit.Transform(new Point(1,1));
+                    Test(Math.Abs(StudioRoot.ActualWidth-requestedWidth)<.01 && Math.Abs(StudioRoot.ActualHeight-requestedHeight)<.01 &&
+                        Math.Abs(p1.X-p0.X-1)<.00001 && Math.Abs(p1.Y-p0.Y-1)<.00001,
+                        "unscaled WPF layout "+name);
+                    string logical="layout-"+name;
+                    CaptureStudioClient(Path.Combine(proof,logical+".png"));
+                    using var saved=File.OpenRead(Path.Combine(proof,logical+".png"));
+                    var pixels=BitmapDecoder.Create(saved,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
+                    byte[] corner=new byte[4];new FormatConvertedBitmap(pixels,PixelFormats.Bgra32,null,0).CopyPixels(new Int32Rect(pixels.PixelWidth-8,pixels.PixelHeight-8,1,1),corner,4,0);
+                    Test(corner[3]==255,"full far corner rendered "+logical);
+                    frames.Add(new{name=logical,source="independent full WPF layout, clipped on hosted screen; not an HWND-sized screen capture",
+                        requestedWidth,requestedHeight,width=StudioRoot.ActualWidth,height=StudioRoot.ActualHeight,pixelWidth=pixels.PixelWidth,pixelHeight=pixels.PixelHeight,
+                        dpiX=dpi.PixelsPerInchX,dpiY=dpi.PixelsPerInchY,viewportMatches=true,actualHwndViewportMatches=viewMatches,referencePixelSizeMatch=pixels.PixelWidth==requestedWidth&&pixels.PixelHeight==requestedHeight});
+                } finally{exactLayout=false;NativeExtent();await Idle();ResizeLayout();await Idle();}
+            }
         }
         await Viewport(1600,1296);Change(prefs with{Theme="Dark",Accent="#9D87FF",ReduceMotion=true});
         HomeNav.IsChecked=true;await Idle();await Shot("001_overview");
@@ -78,7 +123,6 @@ public partial class MainWindow
         Click(CollectionsTab);await Idle();
         Test(CollectionTiles.Items.Count==6 && !CollectionEmpty.IsVisible && !GalleryBody.IsVisible,"003 six actual tiles without duplicate gallery");
         CollectionTiles.SelectedItem=CollectionTiles.Items.OfType<WallCollectionCard>().Single(x=>x.Name==titles[0]);
-        for(int i=0;i<100 && wallpaperStudioCache.Count<6;i++)await Task.Delay(35);
         await Shot("003_wallpaper-collections");
         Click(OpenCollectionRename);CollectionRenameName.Text="Obsidian";Click(CommitCollectionRename);
         Test(CollectionRenameEditor.IsVisible && CollectionRenameError.Text.Length>0,"003 duplicate rename rejected");
@@ -105,9 +149,45 @@ public partial class MainWindow
         Click(AddMedia);StagePendingWallFiles([Path.Combine(dir,"unknown.dat")]);Click(CommitWallFiles);
         for(int i=0;i<150 && importCancellation!=null;i++)await Task.Delay(40);
         Test(ImportPanel.IsVisible && WallLibrary.List().Length==6 && ProjectReport.Text.Contains("1",StringComparison.Ordinal),"005 invalid extension rejected without mutation");
-        await Viewport(720,720);Click(PlaylistTab);await Idle();
+        WidgetsNav.IsChecked=true;Click(LibraryTab);await Idle();
+        Test(WidgetCatalogPage.IsVisible && !BoardContent.IsVisible && WidgetCatalogTiles.Children.Count==mapRows.Count(r=>r.Slot==0),"009 catalog lists real available base widget rows");
+        await Shot("009_widget-library");
+        WidgetCatalogFilter.SelectedIndex=3;WidgetCatalogQuery.Text="note";await Idle();
+        Test(WidgetCatalogTiles.Children.Count==1 && WidgetCatalogTiles.Children[0] is Button {Tag:"note"},"009 category plus query selects only private note draft");
+        Click((Button)WidgetCatalogTiles.Children[0]);await Idle();
+        Test(WidgetMapEditor.IsVisible && WidgetMapTarget.SelectedItem is MapRow {Kind:"note"}&&!File.Exists(DesktopWidgetFile),"009 actual selected draft never published");
+        WidgetCatalogQuery.Clear();WidgetCatalogFilter.SelectedIndex=0;
+        Click(TemplatesTab);await Idle();var priorDraft=DesktopWidgetDraft();
+        foreach(var pick in WidgetTemplateChoices.Children.OfType<Button>()){
+            Click(pick);await Idle();Test(widgetStageArtId==pick.Tag as string && WidgetTemplateCanvas.Children.OfType<Canvas>().Single().Children.Count==currentLayoutChoice.Places.Length,
+                "010 actual independent template placements "+pick.Tag);
+        }
+        Click(WidgetTemplateChoices.Children.OfType<Button>().First());await Idle();await Shot("010_widget-templates");
+        Test(WidgetTemplateUse.IsEnabled&&WidgetTemplateUse.IsVisible,"010 draft button available");
+        Click(WidgetTemplateUse);Test(MatchesAppliedTemplate&&!File.Exists(DesktopWidgetFile),"010 changed only current draft");
+        Click(WidgetTemplateUse);Click(WidgetTemplateUndo);Test(SameLayout(priorDraft,DesktopWidgetDraft()) && !File.Exists(DesktopWidgetFile),"010 repeated apply then undo gives original draft");
+        var other=new DesktopWidgetPlacement("clock","Synthetic other display",11,22,125,true,0,2,2);
+        var merged=MergeReferenceLayout([other],"Synthetic target",LayoutChoices[0]);
+        Test(merged!=null && merged.Contains(other) && merged.Any(p=>p.Display=="Synthetic target"&&p.Kind=="clock"&&p.Slot==1),"010 pure policy kept other monitor and allocated free slot");
+        Click(PrivacyTab);await Idle();
+        Test(PrivacyContent.IsVisible&&PrivacyContent.Children.Count==3&&PrivacyTasksBoard.IsVisible&&PrivacyNoteBoard.IsVisible&&DesktopPhotoChoose.IsVisible&&
+            !BoardContent.IsVisible&&DesktopNotePreview.Text==""&&DesktopPhotoPreview.Source==null,"012 three isolated permission cards with no private content");
+        await Shot("012_widget-privacy");bool savedVisibility=widgetNoteHidden;Click(PrivacyNoteBoard);await Idle();
+        Test(BoardContent.IsVisible&&!PrivacyContent.IsVisible&&widgetNoteHidden==savedVisibility&&!File.Exists(Path.Combine(dir,DesktopNoteStore.FileName)),"012 board link cannot change note visibility or publish");
+        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&ConnectPanel.IsExpanded&&connectWindow==null&&!connectOpening,"sidebar devices opens an idle configuration only");
+        ConnectPanel.IsExpanded=false;Click(AuroraLink);await Idle();Test(AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"sidebar Aurora opens availability with no transfer");
+        Click(WorkflowLink);await Idle();Test(ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&!workflowExecuting,"sidebar automation opens editor without invoking a recipe");
+        WorkflowPanel.IsExpanded=false;Click(IslandLink);await Idle();Test(SettingsPage.IsVisible&&IslandGuide.IsExpanded&&IslandGuide.IsVisible,"sidebar Island provides accurate tray instructions only");
+        WallpaperNav.IsChecked=true;await Viewport(720,720);Click(PlaylistTab);await Idle();
         Test(Grid.GetRow(PlaylistPlaybackCard)==1 && PlaylistStop.IsVisible,"004 narrow playback controls reflow instead of clipping");
         await Shot("004_compact");
+        foreach(var cap in new[]{CaptionMinimize,CaptionMaximize,CaptionClose})
+        {
+            var bounds=cap.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),cap.RenderSize));
+            Test(cap.Focusable&&cap.IsVisible&&cap.IsEnabled&&bounds.Left>=0&&bounds.Right<=StudioRoot.ActualWidth+1&&bounds.Top>=0,"caption keyboard action inside compact client "+cap.Name);
+        }
+        Click(CaptionMaximize);await Task.Delay(200);await Idle();Test(WindowState==WindowState.Maximized,"own native maximize");
+        Click(CaptionMaximize);await Task.Delay(200);await Idle();Test(WindowState==WindowState.Normal,"own native restore");
         string target=ScreenName;
         Test(target.Length>0, "synthetic fixture has selected hosted display");
         foreach(var tab in new[]{CollectionsTab,AddMedia,PlaylistTab})
@@ -124,9 +204,35 @@ public partial class MainWindow
                 Test(wallpaperSessions.Get(target)==null&&!StopDesktopVideo.IsEnabled,"real Stop releases only the synthetic reservation "+tab.Name);
             }finally{if(wallpaperSessions.IsCurrent(target,ticket)) EndBackground(target,ticket,"",closing:true);}
         }
+        void Reach(Button action,string key){
+            var r=action.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),action.RenderSize));
+            Test(action.IsVisible&&action.IsEnabled&&action.Focusable&&action.IsTabStop&&r.Left>=0&&r.Top>=0&&r.Right<=StudioRoot.ActualWidth+1&&r.Bottom<=StudioRoot.ActualHeight+1,"active stop inside client "+key);
+            var focus=FocusManager.GetFocusScope(action);FocusManager.SetFocusedElement(focus,action);Test(FocusManager.GetFocusedElement(focus)==action,"logical keyboard focus "+key);
+        }
+        byte[] baseProfile=File.ReadAllBytes(store.FilePath);
+        var originalConfirm=workflowHostedConsent;workflowHostedConsent=_=>true;
+        try{
+            Click(WorkflowLink);await Idle();WorkflowPhrase.Text="Синтетическая пауза";
+            foreach(var step in new[]{WorkflowStep.Overview,WorkflowStep.Wait5,WorkflowStep.Appearance})
+            {
+                WorkflowStepChoice.SelectedItem=WorkflowStepChoice.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,step.ToString()));Click(WorkflowAdd);
+            }
+            Test(WorkflowSave.IsEnabled,"typed bounded fixture recipe");Click(WorkflowSave);
+            foreach(int width in new[]{900,700})
+            {
+                await Viewport(width,720);Test(Math.Abs(StudioRoot.ActualWidth-width)<1,"actual responsive safety width "+width);
+                ModesNav.IsChecked=true;await Idle();Click(SmartModeEnable);HomeNav.IsChecked=true;await Idle();
+                Test(smartSession!=null,"real smart rules active "+width);Reach(SmartModesGlobalStop,"smart "+width);Click(SmartModesGlobalStop);
+                Test(smartSession==null&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),"smart stop restored untouched profile "+width);
+                Click(WorkflowLink);await Idle();WorkflowCommandInput.Text="Синтетическая пауза";Click(WorkflowReview);Click(WorkflowExecute);await Idle();
+                Test(workflowExecuting,"real closed workflow executing "+width);Reach(WorkflowGlobalCancel,"workflow "+width);Click(WorkflowGlobalCancel);
+                for(int i=0;i<60&&workflowExecuting;i++)await Task.Delay(20);
+                Test(!workflowExecuting&&workflowTicket==null&&!LooksPage.IsVisible&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),"real cancellation prevented later appearance step "+width);
+            }
+        }finally{workflowHostedConsent=originalConfirm;}
         Test(!desktopAllowed && desktopWidgets==null && playlistRuns.Count==0,"no desktop attachment or hidden playback");
         File.WriteAllText(Path.Combine(proof,"result.json"),JsonSerializer.Serialize(new{commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),
             nativeOwnedWindow=true,ownHwnd=new WindowInteropHelper(this).Handle.ToInt64(),capture="WPF RenderTargetBitmap of the live client of the visible owned HWND, no Viewbox, no root transform, no bitmap resize; not an OS screenshot",physical=false,desktopChanged=false,checks,frames}));
-        }finally{SetWindowPos(hwnd,IntPtr.Zero,original.Left,original.Top,original.Right-original.Left,original.Bottom-original.Top,0x0014);}
+        }finally{exactLayout=true;Content=null;clipHost.Children.Remove(StudioRoot);StudioRoot.ClearValue(WidthProperty);StudioRoot.ClearValue(HeightProperty);Content=StudioRoot;SetWindowPos(hwnd,IntPtr.Zero,original.Left,original.Top,original.Right-original.Left,original.Bottom-original.Top,0x0014);}
     }
 }
