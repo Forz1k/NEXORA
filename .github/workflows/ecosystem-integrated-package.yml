@@ -1,7 +1,7 @@
 name: Integrated normal app-local package (disposable Windows gate)
 on:
   push:
-    branches: [feature/nexora-integrated-app-local, integration/intelligent-desktop-v59, integration/intelligent-desktop-v61, feature/nexora-connect-normal-monitor]
+    branches: [feature/nexora-integrated-app-local, integration/intelligent-desktop-v59, integration/intelligent-desktop-v61, feature/nexora-connect-normal-monitor, integration/intelligent-desktop-rc]
 permissions:
   contents: read
 jobs:

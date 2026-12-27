@@ -1,0 +1,143 @@
+name: Ecosystem typed Aurora workflow proposal
+on:
+  push:
+    branches: [integration/intelligent-desktop-v62, feature/nexora-aurora-workflow, integration/intelligent-desktop-rc]
+permissions:
+  contents: read
+jobs:
+  studio:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Actual synthetic protocol regressions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          dotnet run --project tests/AuroraBridge -c Release 2>&1 | Tee-Object evidence/protocol.log
+          if($LASTEXITCODE -ne 0 -or !(Select-String -Quiet -LiteralPath evidence/protocol.log -Pattern '^WORKFLOW_V2 17/17')){throw 'Typed protocol failed'}
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Real isolated WPF owner review and independently confirmed navigation-only Run
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-aurora-workflow-'+[Guid]::NewGuid().ToString('N'))
+          function RequirePlainAncestors([string]$path){
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture ancestor'}
+            }
+          }
+          function RequireOwnReceipt([string]$path){
+            RequirePlainAncestors $dir
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture receipt'}
+          }
+          function RequireNoProductProcess {
+            if(@(Get-Process -Name Nexora,nexora-host,notepad -ErrorAction SilentlyContinue).Count){throw 'Unexpected product process in disposable fixture'}
+          }
+          RequirePlainAncestors $temp
+          RequireNoProductProcess
+          if(Test-Path -LiteralPath $dir){throw 'Fixture already exists'}
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-aurora-workflow-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(!$p.WaitForExit(120000)){throw 'Owned WPF workflow proposal QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if(Test-Path -LiteralPath $log){RequireOwnReceipt $log;Get-Content -LiteralPath $log | Tee-Object evidence/studio.log}
+            if($p.ExitCode -ne 0){$errorFile=Join-Path $dir 'aurora-workflow-error.txt';if(Test-Path -LiteralPath $errorFile){RequireOwnReceipt $errorFile;Get-Content -LiteralPath $errorFile};throw "Owned workflow proposal QA failed: $($p.ExitCode)"}
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' aurora_workflow_studio_hosted_verified$')){throw 'Missing actual Studio receipt'}
+            foreach($file in @('aurora-workflow-result.json','studio-aurora-workflow-review.png','studio-aurora-workflow-key-dark-enabled.png','studio-aurora-workflow-key-dark-disabled.png','studio-aurora-workflow-key-light-enabled.png','studio-aurora-workflow-key-light-disabled.png')){
+              $f=Join-Path $dir $file
+              RequireOwnReceipt $f
+              Copy-Item -LiteralPath $f -Destination evidence
+              if($file.EndsWith('.json')){
+                $receipt=Get-Content -Raw -LiteralPath $f|ConvertFrom-Json
+                if($receipt.commit -cne $env:GITHUB_SHA -or !$receipt.actualWpfControls -or $receipt.crossRust -or $receipt.physical -or !$receipt.exactOwnedNavigationOnly -or !$receipt.explicitRunConsent -or $receipt.automaticRun -or $receipt.provider -or $receipt.microphone -or $receipt.privateTextLogged){throw 'Unexpected typed workflow receipt'}
+                foreach($check in @('explicit locally confirmed navigation-only Run terminal','existing exact two navigation steps ran once after local Run','60 seconds inclusive of transport + review + nested Run confirmation','catalog remove/re-add/ABA invalidated pending review','exact settings/catalog unchanged by transfer and review/Run')){if($receipt.checks -cnotcontains $check){throw 'Missing mandatory typed workflow case'}}
+                foreach($state in @('Dark enabled','Dark disabled','Light enabled','Light disabled','actual pending-to-review disabled')){
+                  if(!@($receipt.checks|Where-Object { $_ -clike ('actual password contrast and chrome '+$state+'; contrast=*') }).Count){throw 'Missing actual password visual state'}
+                }
+                Get-Content -LiteralPath $f
+              }
+              Get-FileHash -LiteralPath $f -Algorithm SHA256
+            }
+            $prov=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;run=$env:GITHUB_RUN_ID;physical=$false}
+            Write-Output ('NEXORA_WORKFLOW_STUDIO_PROVENANCE='+($prov|ConvertTo-Json -Compress))
+          } finally {
+            if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned QA process still running'}}
+            $p.Dispose()
+            RequireNoProductProcess
+            if(Test-Path -LiteralPath $dir){
+              RequirePlainAncestors $dir
+              $stack=[Collections.Generic.Stack[string]]::new()
+              $stack.Push($dir);$count=0
+              while($stack.Count){
+                foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force){
+                  $count++
+                  if($count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Refuse cleanup of redirected/oversized owned fixture'}
+                  if($item.PSIsContainer){$stack.Push($item.FullName)}
+                }
+              }
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains'}
+            Write-Output 'NEXORA_WORKFLOW_STUDIO_CLEANUP=VERIFIED;exact_owned_process;bounded_plain_scratch'
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: aurora-workflow-synthetic-studio-evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 1
+  exact-cross-repo:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: aurora-pin
+        shell: pwsh
+        run: |
+          $pin=@(Get-Content -LiteralPath tests/AuroraBridge/workflow-source.pin)
+          if($pin.Count -ne 2 -or $pin[0] -cnotmatch '^[0-9a-f]{40}$' -or $pin[1] -cnotmatch '^[0-9a-f]{40}$'){throw 'Root must pin exact integrated Aurora V62 source commit and tree before push'}
+          "sha=$($pin[0])" >> $env:GITHUB_OUTPUT
+          "tree=$($pin[1])" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Forz1k/auroraai
+          ref: ${{ steps.aurora-pin.outputs.sha }}
+          path: aurora-source
+          persist-credentials: false
+      - name: Exact peer source and C# build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required'}
+          if((git -C aurora-source rev-parse HEAD).Trim() -cne '${{ steps.aurora-pin.outputs.sha }}' -or (git -C aurora-source rev-parse 'HEAD^{tree}').Trim() -cne '${{ steps.aurora-pin.outputs.tree }}'){throw 'Aurora source pin mismatch'}
+          dotnet build tests/AuroraBridge -c Release -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'C# protocol fixture build failed'}
+          dotnet build src/Nexora.App -c Release -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Actual WPF fixture build failed'}
+          "NEXORA_PROPOSAL_QA_DOTNET=$((Get-Command dotnet).Source)" >> $env:GITHUB_ENV
+          "NEXORA_PROPOSAL_QA_DLL=$((Resolve-Path 'tests/AuroraBridge/bin/Release/net10.0/AuroraBridge.Tests.dll').Path)" >> $env:GITHUB_ENV
+          "NEXORA_WORKFLOW_QA_STUDIO=$((Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path)" >> $env:GITHUB_ENV
+          $proof=[ordered]@{nexoraCommit=$env:GITHUB_SHA;nexoraTree=(git rev-parse 'HEAD^{tree}').Trim();auroraCommit=(git -C aurora-source rev-parse HEAD).Trim();auroraTree=(git -C aurora-source rev-parse 'HEAD^{tree}').Trim();run=$env:GITHUB_RUN_ID;physical=$false}
+          Write-Output ('WORKFLOW_CROSS_PROVENANCE='+($proof|ConvertTo-Json -Compress))
+      - name: Exact Rust Session to C# and WPF visible full review
+        working-directory: aurora-source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cargo test --locked -p aurora-core workflow_cross_language_owned_client -- --ignored --nocapture
+          if($LASTEXITCODE -ne 0){throw 'Actual Rust to C# cap4 failed'}
+          cargo test --locked -p aurora-core workflow_cross_language_owned_studio -- --ignored --nocapture
+          if($LASTEXITCODE -ne 0){throw 'Actual Rust to WPF workflow review failed'}
+          cargo test --locked -p aurora --bin aurora-desktop workflow_ui_cross_language_owner_allow -- --ignored --nocapture
+          if($LASTEXITCODE -ne 0){throw 'Actual Aurora egui owner controls to C# failed'}
+      # No public binaries, private profile, credentials, or raw request artifacts.

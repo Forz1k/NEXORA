@@ -65,6 +65,7 @@ tokio = { version = "=%s", features=["rt","net","macros","time","sync","io-util"
         run("cargo","test","--locked","--offline",cwd=tmp,env=env)
         run("cargo","test","--locked","--offline","reply_cross_language_owned_client","--","--ignored","--nocapture",cwd=tmp,env=env)
         run("cargo","test","--locked","--offline","appearance_cross_language_owned_client","--","--ignored","--nocapture",cwd=tmp,env=env)
+        run("cargo","test","--locked","--offline","workflow_cross_language_owned_client","--","--ignored","--nocapture",cwd=tmp,env=env)
 
 if __name__=="__main__":
     main()

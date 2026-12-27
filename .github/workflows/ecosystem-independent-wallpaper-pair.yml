@@ -1,7 +1,7 @@
 name: Independent bounded two-monitor wallpapers
 on:
   push:
-    branches: [feature/nexora-independent-pair, integration/intelligent-desktop-v60]
+    branches: [feature/nexora-independent-pair, integration/intelligent-desktop-v60, integration/intelligent-desktop-rc]
 permissions:
   contents: read
 jobs:
@@ -29,7 +29,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
-             $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-independent-pair','refs/heads/integration/intelligent-desktop-v60') -or
+             $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-independent-pair','refs/heads/integration/intelligent-desktop-v60','refs/heads/integration/intelligent-desktop-rc') -or
              (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required.'}
           $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
           if($event.repository.full_name -cne $env:GITHUB_REPOSITORY -or $event.ref -cne $env:GITHUB_REF -or $event.after -cne $env:GITHUB_SHA -or $event.deleted -ne $false){throw 'Wrong source event.'}

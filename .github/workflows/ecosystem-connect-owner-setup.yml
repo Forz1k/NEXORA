@@ -1,7 +1,7 @@
 name: Connect guided owner setup
 on:
   push:
-    branches: [integration/intelligent-desktop-v46, integration/intelligent-desktop-v61]
+    branches: [integration/intelligent-desktop-v46, integration/intelligent-desktop-v61, integration/intelligent-desktop-rc]
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
           $p=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();connectExeSha256=(Get-FileHash "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.exe").Hash;connectDllSha256=(Get-FileHash "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.dll").Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;physical='NOT_RUN';standaloneOnly=$true;listener='NOT_RUN'}
           $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
       - name: Preserve synthetic diagnostics only
-        if: always() && github.ref != 'refs/heads/integration/intelligent-desktop-v61'
+        if: always() && github.ref != 'refs/heads/integration/intelligent-desktop-v61' && github.ref != 'refs/heads/integration/intelligent-desktop-rc'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: nexora-v46-connect-setup-evidence

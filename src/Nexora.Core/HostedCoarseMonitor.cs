@@ -105,7 +105,7 @@ public sealed class HostedCoarseMonitor : IDisposable
             Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")=="push"&&
             Environment.GetEnvironmentVariable("GITHUB_SHA") is {Length:40} sha&&sha.All(char.IsAsciiHexDigit)&&
             Environment.GetEnvironmentVariable("GITHUB_REF") is "refs/heads/feature/nexora-connect-normal-monitor" or
-                "refs/heads/integration/intelligent-desktop-v61" or "refs/heads/integration/intelligent-desktop-v59" or
+                "refs/heads/integration/intelligent-desktop-v61" or "refs/heads/integration/intelligent-desktop-rc" or "refs/heads/integration/intelligent-desktop-v59" or
                 "refs/heads/feature/nexora-integrated-app-local";
     }
 
