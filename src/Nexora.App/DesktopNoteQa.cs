@@ -169,12 +169,19 @@ public partial class MainWindow
         bool exportReference=Environment.GetEnvironmentVariable("NEXORA_DESIGN_NOTE_SURFACES")=="1"&&
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")=="Forz1k/NEXORA"&&Environment.GetEnvironmentVariable("GITHUB_REF")=="refs/heads/design/liquid-reference-rc"&&
             Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")=="push"&&Environment.GetEnvironmentVariable("GITHUB_SHA") is{Length:40} sha&&sha.All(char.IsAsciiHexDigit);
-        static void SaveOwnSurface(FrameworkElement surface,string path)
+        static void SaveOwnSurface(FrameworkElement surface,string path,bool fullOpaque=false)
         {
             if(!surface.IsVisible||PresentationSource.FromVisual(surface) is not HwndSource source||source.Handle==IntPtr.Zero)throw new InvalidOperationException("Expected owned visible WPF surface");
             var dpi=VisualTreeHelper.GetDpi(surface);int width=(int)Math.Ceiling(surface.ActualWidth*dpi.DpiScaleX),height=(int)Math.Ceiling(surface.ActualHeight*dpi.DpiScaleY);
             if(width is <=0 or >4096||height is <=0 or >3000)throw new InvalidOperationException("Invalid bounded surface");
             var raster=new RenderTargetBitmap(width,height,dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);raster.Render(surface);
+            if(fullOpaque){
+                byte[] pixel=new byte[4];
+                foreach(var (x,y) in new[]{(width-8,height-8),(width-8,height/2),(width/2,height-8)}){
+                    raster.CopyPixels(new Int32Rect(x,y,1,1),pixel,4,0);
+                    if(pixel[3]!=255||(pixel[0]|pixel[1]|pixel[2])==0)throw new InvalidOperationException("Expected full opaque non-black reference layout");
+                }
+            }
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(raster));using var fs=new FileStream(path,FileMode.CreateNew);encoder.Save(fs);
         }
         void ActualModal(bool yes,bool capture=false,bool revoke=false)
@@ -198,8 +205,15 @@ public partial class MainWindow
             if(failure!=null)throw new InvalidOperationException("Synthetic modal could not be verified.",failure);
             Require(inspected&&noteConsentWindow==null&&!noteConfirmationOpen,"actual single-use owned modal closed");
         }
+        Canvas? noteClipHost=null;double originalRootWidth=StudioRoot.Width,originalRootHeight=StudioRoot.Height;
         try
         {
+            // Detach only before the synthetic note is prepared. Never detach, retain or duplicate user text.
+            if(exportReference){
+                double clientW=StudioRoot.ActualWidth,clientH=StudioRoot.ActualHeight;noteClipHost=new Canvas{ClipToBounds=true};
+                Content=null;noteClipHost.Children.Add(StudioRoot);Content=noteClipHost;Canvas.SetLeft(StudioRoot,0);Canvas.SetTop(StudioRoot,0);
+                StudioRoot.Width=clientW;StudioRoot.Height=clientH;UpdateLayout();ResizeLayout();UpdateLayout();
+            }
             Pane(BoardTab);Click(WidgetNotePrivacy);Pane(PrivacyTab);Click(DesktopNotePrepare);Click(DesktopNotePublish);
             Require(!File.Exists(file)&&DesktopNotePreview.Text.Length==0&&!DesktopNotePrepare.IsEnabled,"hidden note cannot preview or publish");
             Pane(BoardTab);Click(WidgetNotePrivacy);WidgetNote.Text="Unsaved synthetic draft";Pane(PrivacyTab);Click(DesktopNotePrepare);
@@ -228,10 +242,23 @@ public partial class MainWindow
             Click(DesktopNotePrepare);UpdateLayout();Require(DesktopNotePreviewFrame.IsVisible&&DesktopNotePreview.Text==synthetic,"129 existing exact private preview");PageScroll.ScrollToTop();UpdateLayout();
             if(exportReference){
                 // One genuine native-client-sized render; an explicitly separate fixed-DIP unscaled layout for the exact reference size.
+                void VisibleInFirstFold(FrameworkElement element)
+                {
+                    var r=element.TransformToAncestor(StudioRoot).TransformBounds(new Rect(element.RenderSize));
+                    Require(element.IsVisible&&r.Width>0&&r.Height>0&&r.Left>=0&&r.Top>=0&&r.Right<=StudioRoot.ActualWidth+1&&r.Bottom<=StudioRoot.ActualHeight+1,"129 visible prepared section fully in viewport");
+                }
+                PageScroll.ScrollToTop();UpdateLayout();VisibleInFirstFold(DesktopNotePreview);
                 SaveOwnSurface(StudioRoot,Path.Combine(fixtureRoot,"129-note-own.png"));double oldW=StudioRoot.Width,oldH=StudioRoot.Height;
-                try{StudioRoot.Width=1600;StudioRoot.Height=1000;StudioRoot.Measure(new Size(1600,1000));StudioRoot.Arrange(new Rect(0,0,1600,1000));ResizeLayout();StudioRoot.UpdateLayout();
-                    Require(Math.Abs(StudioRoot.ActualWidth-1600)<1&&Math.Abs(StudioRoot.ActualHeight-1000)<1,"129 exact unscaled layout");SaveOwnSurface(StudioRoot,Path.Combine(fixtureRoot,"129-note-layout.png"));}
-                finally{StudioRoot.Width=oldW;StudioRoot.Height=oldH;StudioRoot.InvalidateMeasure();UpdateLayout();ResizeLayout();}
+                try{
+                    StudioRoot.Width=1600;StudioRoot.Height=1000;UpdateLayout();ResizeLayout();LayoutNoteReference();PageScroll.ScrollToTop();UpdateLayout();
+                    var unit=StudioRoot.TransformToAncestor(noteClipHost!);
+                    var p0=unit.Transform(new Point(0,0));var p1=unit.Transform(new Point(1,1));
+                    Require(Math.Abs(StudioRoot.ActualWidth-1600)<.01&&Math.Abs(StudioRoot.ActualHeight-1000)<.01&&Math.Abs(p1.X-p0.X-1)<.00001&&Math.Abs(p1.Y-p0.Y-1)<.00001&&PresentationSource.FromVisual(StudioRoot)==PresentationSource.FromVisual(this),"129 exact unscaled rooted layout");
+                    VisibleInFirstFold(DesktopNotePreview);VisibleInFirstFold(NoteReferenceInspector);
+                    Require(DesktopNotePreview.Text==synthetic&&notePreview!=null&&!File.Exists(file),"129 single explicit synthetic text in genuine prepared state");
+                    SaveOwnSurface(StudioRoot,Path.Combine(fixtureRoot,"129-note-layout.png"),true);
+                }
+                finally{StudioRoot.Width=oldW;StudioRoot.Height=oldH;UpdateLayout();ResizeLayout();LayoutNoteReference();UpdateLayout();}
             }
             ActualModal(false,true);Require(!File.Exists(file)&&notePreview==null,"130 actual default-deny path writes nothing");
             Click(DesktopNotePrepare);ActualModal(false,revoke:true);Require(!File.Exists(file)&&notePreview==null,"130 real modal lock dismissed; unlock grants nothing");
@@ -251,7 +278,9 @@ public partial class MainWindow
             Require(File.ReadAllBytes(profile).SequenceEqual(preferences)&&File.ReadAllBytes(Path.Combine(fixtureRoot,"widgets","widget-board.json")).SequenceEqual(unchanged)&&
                 desktopWidgets is null&&!DesktopWorkerWidgetSettings.HasMarker(fixtureRoot),"original note/profile untouched and no desktop activation");
         }
-        finally {noteHostedQa=false;noteHostedConsent=oldConsent;studioOptions=options;DropDesktopNotePreview();NoteSnapshotStore.Revoke();RefreshDesktopNoteProtection();}
+        finally {noteHostedQa=false;noteHostedConsent=oldConsent;studioOptions=options;DropDesktopNotePreview();NoteSnapshotStore.Revoke();RefreshDesktopNoteProtection();
+            if(noteClipHost!=null){Content=null;noteClipHost.Children.Remove(StudioRoot);StudioRoot.Width=originalRootWidth;StudioRoot.Height=originalRootHeight;Content=StudioRoot;UpdateLayout();}
+        }
         using var report=new FileStream(Path.Combine(fixtureRoot,"note-studio-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),checks,preview=true,defaultHidden=true,plainText=true,localConsent=true,actualOwnedModal=true,modalDefaultCancel=true,modalContainsPrivateText=false,syntheticReference=exportReference,
             editRevoke=true,hideRevoke=true,layoutRevoke=true,profileUntouched=true});

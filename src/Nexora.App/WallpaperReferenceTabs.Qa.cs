@@ -414,11 +414,32 @@ public partial class MainWindow
         await Viewport(1600,1000);await Shot("065_settings-general");
         var settingsOriginal=prefs;var settingsScene=CurrentScene.Id;
         foreach(var (id,name,height) in new[]{(66,"066_settings-appearance",1000),(67,"067_settings-island",1196),(69,"069_settings-season",1000),(70,"070_settings-desktop",1386),(73,"073_settings-games",1000),(75,"075_settings-aurora",1000),(76,"076_settings-connect",1000),(77,"077_settings-automation",1000),(78,"078_settings-performance",1000),(79,"079_settings-privacy",1000),(80,"080_settings-hotkeys",1000),(81,"081_settings-data",1000),(82,"082_settings-diagnostics",1000),(83,"083_settings-about",1000)}){
-            Click(Area(id));await Idle();Test(settingsCategory==id&&SettingsCategoryBody.IsVisible&&prefs==settingsOriginal&&CurrentScene.Id==settingsScene&&auroraProposalActive==null&&connectWindow==null&&!workflowExecuting&&!EffectRunning&&wallpaperSessions.Snapshot().Length==0,"Category navigation has no hidden actions "+id);await Viewport(1600,height);await Shot(name);
+            Click(Area(id));await Idle();Test(settingsCategory==id&&SettingsCategoryBody.IsVisible&&prefs==settingsOriginal&&CurrentScene.Id==settingsScene&&auroraProposalActive==null&&connectWindow==null&&!workflowExecuting&&!EffectRunning&&wallpaperSessions.Snapshot().Length==0,"Category navigation has no hidden actions "+id);
+            if(id is 67 or 70){
+                var schema=VisualDescendants<Border>(SettingsCategoryBody).Single(x=>Equals(x.Tag,id==67?"category-island-diagram":"category-desktop-diagram"));
+                Test(schema.IsVisible&&schema.Child is Grid g&&g.Children.Count==(id==67?1:3)&&desktopWidgets==null,"Owned WPF schematic only "+id);
+            }
+            if(id==69){
+                var tiles=VisualDescendants<Button>(SettingsCategoryBody).Where(b=>b.Tag is int).ToArray();
+                Test(tiles.Length==6&&tiles.All(b=>VisualDescendants<Image>(b).Any(img=>img.Source is BitmapSource {PixelWidth:256,PixelHeight:112}))&&!EffectRunning,"069 six actual cached compositor stills, no scheduler");
+            }
+            if(id==82){
+                var snapshot=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Tag,"local-studio-snapshot"));
+                Test(VisualDescendants<TextBlock>(SettingsCategoryBody).Any(t=>Equals(t.Text,TranslateStudio("Нет измерения"))),"082 no auto sample");
+                Click(snapshot);await Idle();Test(VisualDescendants<TextBlock>(SettingsCategoryBody).Any(t=>t.Text.EndsWith(studioOptions.English?" MiB":" МиБ",StringComparison.Ordinal)),"082 explicit one-shot current process resident memory only");
+            }
+            await Viewport(1600,height);await Shot(name);
         }
         var notice=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,TranslateStudio("Просмотреть")));Click(notice);await Idle();
         Test(VisualDescendants<TextBox>(SettingsCategoryBody).Any(t=>t.IsVisible&&t.IsReadOnly&&t.Text.Contains("Lucide",StringComparison.OrdinalIgnoreCase)),"083 actual bounded embedded notices, no file chooser or external URL");
         SetWallpaperSessionLocked(true);Test(!SettingsCategoryBody.IsEnabled&&connectWindow==null,"Settings lock prevents editing and external actions");SetWallpaperSessionLocked(false);
+        Click(Area(69));await Idle();var staticWinter=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Tag,3));Click(staticWinter);await Idle();
+        Test(EffectsPage.IsVisible&&EffectPreset.SelectedIndex==3&&!EffectRunning,"069 opens actual winter scene, never starts animation or desktop");
+        Click(HeaderSettings);await Idle();Click(Area(73));await Idle();var rules=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,TranslateStudio("Открыть профиль")));Click(rules);await Idle();
+        Test(GameProfilePane.IsVisible&&!gaming,"073 real selected profile and recovery UI without activation");
+        Click(HeaderSettings);await Idle();Click(Area(78));await Idle();
+        var quality=VisualDescendants<ComboBox>(SettingsCategoryBody).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==TranslateStudio("Качество предпросмотра эффектов"));
+        int qualityBefore=EffectQualitySelection.SelectedIndex;quality.SelectedIndex=(qualityBefore+1)%3;await Idle();Test(EffectQualitySelection.SelectedIndex==quality.SelectedIndex&&!EffectRunning,"078 explicit quality selection changes only existing preview budget");quality.SelectedIndex=qualityBefore;
         Click(Area(80));await Idle();var hotkey=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>Equals(b.Content,"Ctrl+K"));Click(hotkey);Test(StudioSearchPanel.IsVisible,"080 actual command palette");CloseStudioSearch();
         Click(Area(66));var themePick=VisualDescendants<Button>(SettingsCategoryBody).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b).EndsWith("Obsidian",StringComparison.Ordinal));Click(themePick);await Idle();
         Test(settingsCategory==0&&AppearanceThemesPane.IsVisible&&stagedTheme=="obsidian"&&CurrentScene.Id==settingsScene,"066 theme opens actual existing draft, no apply");

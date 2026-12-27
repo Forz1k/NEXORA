@@ -1651,3 +1651,33 @@ QR и подтверждение доступны в проверенном Conn
 Да, показать	Yes, show it
 Подробнее	Details
 ‹   Личные виджеты	‹   Private widgets
+Предпросмотр Island	Island preview
+Поверхность	Surface
+Нативный Host	Native Host
+Схема; эта страница не проверяет и не запускает Host.	Diagram only. This page neither probes nor starts Host.
+Схема компактного Island	Compact Island diagram
+Схема рабочего стола	Desktop diagram
+Композиция	Composition
+Схема оформления Studio; окна, ярлыки и файлы рабочего стола не считываются.	Studio appearance diagram; no desktop windows, shortcuts or files are read.
+Что происходит в игровом режиме	While Gaming Boost is active
+Видеообои и виджеты	Video wallpapers and widgets
+NEXORA приостанавливает собственное воспроизведение и скрывает виджеты.	NEXORA pauses its own playback and hides its widgets.
+Эффекты Studio	Studio effects
+Статично	Static
+Анимации предпросмотра останавливаются. Системные службы и другие приложения не отключаются.	Preview animations stop. System services and other apps are left alone.
+Правила и восстановление	Rules and recovery
+Открыть профиль	Open profile
+Возобновление зависит от снятия последнего активного удержания; открытие профиля не включает Boost.	Resume requires the last active hold to clear. Opening the profile does not enable Boost.
+Отрисовка Studio	Studio rendering
+Движение интерфейса	Interface motion
+Качество предпросмотра эффектов	Effect preview quality
+Экономное · 15 Гц	Economy · 15 Hz
+Сбалансированное · 20 Гц	Balanced · 20 Hz
+Плавное · 30 Гц	Smooth · 30 Hz
+Лимит обновлений предпросмотра в открытом Studio, не игровой FPS.	Update limit for the open Studio preview, not game FPS.
+Текущий процесс Studio	Current Studio process
+CPU с запуска	CPU time since launch
+Время снимка	Sample time
+Обновить снимок	Take a sample
+Фоновые компоненты	Background components
+Этот снимок не ищет и не запускает другие процессы.	This sample does not find or launch other processes.

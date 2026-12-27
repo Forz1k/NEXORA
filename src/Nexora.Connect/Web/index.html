@@ -1,23 +1,36 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><meta name="theme-color" content="#090b12"><title>NEXORA Connect</title>
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#090b15"><title>NEXORA Connect</title>
 <link rel="stylesheet" href="/ui.css"><script defer src="/ui.js"></script></head><body>
-<header><div class="brand"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M5 25V7l22 18V7M5 7l13 0M14 25h13"/></svg><strong>NEXORA</strong><span>Connect</span></div><span class="mode"><i></i>{{CONNECT_MODE}}</span></header>
-<main><section class="intro"><p class="eyebrow">ПУЛЬТ УСТРОЙСТВА</p><h1>Связь с<br>компьютером<span>.</span></h1>
-<p class="lead">{{CONNECT_LEAD}}</p>
-<figure aria-label="Схема локального соединения, не показатель обнаружения телефона">
-<svg viewBox="0 0 320 105" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path class="desktop" d="M35 18h82a6 6 0 0 1 6 6v53H29V24a6 6 0 0 1 6-6Zm41 59v9m-19 0h38"/><path class="wire" d="M126 50h76"/><circle cx="165" cy="50" r="6"/><path class="phone" d="M218 12h26a7 7 0 0 1 7 7v64a7 7 0 0 1-7 7h-26a7 7 0 0 1-7-7V19a7 7 0 0 1 7-7Zm8 6h10m-9 66h8"/></g></svg>
-<figcaption><span>ПК</span><span>{{CONNECT_FIGCAP}}</span></figcaption></figure></section>
-<section class="controls" aria-label="Сопряжение устройства">
-<section id="join"><p class="eyebrow">01 / СОПРЯЖЕНИЕ</p><h2>Подключить пульт</h2><p>На ПК введи <code>invite</code> в консоли Connect. Код действует 90 секунд.</p>
-<form id="pairform"><label for="label">Имя устройства</label><input id="label" required maxlength="28" value="Мой пульт" autocomplete="off" spellcheck="false">
+<header><span class="brand">NEXORA <b>Connect</b></span><span class="mode">{{CONNECT_MODE}}</span></header>
+<main><section id="join"><h1>Подключение</h1>
+<form class="card" id="pairform"><h2>Код приглашения</h2>
+<p class="muted">На ПК нажми «Создать код (90 с)» в окне Connect или введи <code>invite</code> в консоли.</p>
 <label for="code">Одноразовый код</label><input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required placeholder="8 цифр" autocomplete="off">
-<button class="primary" type="submit">Запросить подключение <span aria-hidden="true">→</span></button></form></section>
-<section id="wait" hidden><p class="eyebrow">02 / ПОДТВЕРЖДЕНИЕ</p><h2>Сверь номер заявки</h2><p>На ПК подтверди только этот номер командой <code>approve</code>. Код приглашения повторно вводить не нужно.</p><div id="pairid" class="pairid"></div><button id="cancel" class="secondary">Отменить запрос</button></section>
-<section id="active" hidden><p class="eyebrow">03 / СЕССИЯ</p><h2 id="devname"></h2><p id="capdescription">Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.</p><dl><div><dt>Канал</dt><dd>{{CONNECT_CHANNEL}}</dd></div><div><dt>Работа Connect</dt><dd id="uptime"></dd></div><div><dt>Проверено</dt><dd id="checked"></dd></div></dl><button id="refresh" class="primary">Проверить связь <span aria-hidden="true">↻</span></button><button id="leave" class="secondary">Отключиться</button>
-<div id="transferlab" hidden><div class="lab-heading"><p class="eyebrow">ЛАБОРАТОРИЯ / TXT</p><h3>Тестовая передача</h3></div><p>Только встроенный образец. Проверяем байты и SHA-256 в памяти; файл на диск не сохраняется.</p>
+<label for="label">Имя устройства</label><input id="label" required maxlength="28" value="Мой пульт" autocomplete="off" spellcheck="false">
+<button class="primary" type="submit">Запросить подключение</button>
+<p class="notice">Подтверди устройство на компьютере. Сам код не даёт доступа.</p></form>
+<p class="context">{{CONNECT_LEAD}}</p></section>
+<section id="wait" hidden><h1>Запрос отправлен</h1><div class="card"><h2>Ожидает владельца</h2>
+<div class="inset waiting"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2"/></svg><p>Сверь номер заявки в Connect на ПК.</p><strong id="pairid" class="pairid"></strong></div>
+<p class="muted">Нажми «Одобрить совпавший ID» на ПК или используй <code>approve</code> в консоли. Чужой номер не подтверждай.</p>
+<button id="cancel" class="secondary">Отменить запрос</button></div></section>
+<section id="active" hidden><h1 id="page-title" tabindex="-1">Мой компьютер</h1>
+<section id="panel-home" class="page"><div class="card" aria-labelledby="status-title">
+<div class="cardhead"><span class="icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M7 21h10"/></svg></span><div><h2 id="status-title">Подключение к ПК</h2><p>{{CONNECT_FIGCAP}}</p></div></div>
+<dl><div><dt>Пульт</dt><dd id="devname"></dd></div><div><dt>Канал</dt><dd>{{CONNECT_CHANNEL}}</dd></div>
+<div><dt>Работа Connect</dt><dd id="uptime"></dd></div><div><dt>Проверено</dt><dd id="checked"></dd></div></dl>
+<button id="refresh" class="primary">Проверить связь</button></div><div id="monitorlab" hidden><p id="monitorkind" class="eyebrow">МОНИТОРИНГ</p><h3>Нагрузка ПК</h3><p>Отдельное разрешение владельца на 120 секунд. Только разовые округлённые показатели, без истории и управления.</p><dl><div><dt>CPU</dt><dd id="monitorcpu">—</dd></div><div><dt>RAM</dt><dd id="monitorram">—</dd></div></dl><button id="monitorrefresh" class="secondary">Запросить измерение</button><p id="monitorstatus" role="status" aria-live="polite">Нет измерения</p></div>
+</section>
+<section id="panel-files" class="page" hidden><div id="transferlab" hidden><div class="lab-heading"><p class="eyebrow">ЛАБОРАТОРИЯ / TXT</p><h3>Тестовая передача</h3></div><p>Только встроенный образец. Проверяем байты и SHA-256 в памяти; файл на диск не сохраняется.</p>
 <button id="transferstart" class="secondary">Запросить передачу</button>
-<div id="transferdetails" hidden><div class="transfer-id" id="transferid"></div><progress id="transferprogress" value="0" max="1" aria-label="Проверено байт"></progress><span id="transfercount" class="transfer-id"></span><p id="transferstatus" role="status" aria-live="polite"></p><button id="transferrefresh" class="secondary" hidden>Проверить публикацию</button><button id="transfercancel" class="secondary">Отменить передачу</button></div></div><div id="monitorlab" hidden><p id="monitorkind" class="eyebrow">МОНИТОРИНГ</p><h3>Нагрузка ПК</h3><p>Отдельное разрешение владельца на 120 секунд. Только разовые округлённые показатели, без истории и управления.</p><dl><div><dt>CPU</dt><dd id="monitorcpu">—</dd></div><div><dt>RAM</dt><dd id="monitorram">—</dd></div></dl><button id="monitorrefresh" class="secondary">Запросить измерение</button><p id="monitorstatus" role="status" aria-live="polite">Нет измерения</p></div>
-<div id="previewlab" hidden><p class="eyebrow">ЛАБОРАТОРИЯ / ОФОРМЛЕНИЕ</p><h3>Предпросмотр «Ночь»</h3><p>Один запрос на показ встроенного шаблона на ПК. Владелец отдельно подтверждает номер. Настройки не изменяются.</p>
+<div id="transferdetails" hidden><div class="transfer-id" id="transferid"></div><progress id="transferprogress" value="0" max="1" aria-label="Проверено байт"></progress><span id="transfercount" class="transfer-id"></span><p id="transferstatus" role="status" aria-live="polite"></p><button id="transferrefresh" class="secondary" hidden>Проверить публикацию</button><button id="transfercancel" class="secondary">Отменить передачу</button></div></div></section>
+<section id="panel-appearance" class="page" hidden><div id="previewlab" hidden><p class="eyebrow">ЛАБОРАТОРИЯ / ОФОРМЛЕНИЕ</p><h3>Предпросмотр «Ночь»</h3><p>Один запрос на показ встроенного шаблона на ПК. Владелец отдельно подтверждает номер. Настройки не изменяются.</p>
 <button id="previewstart" class="secondary">Запросить предпросмотр</button><div id="previewdetails" hidden><div id="previewid" class="transfer-id"></div><p id="previewstatus" role="status" aria-live="polite"></p><button id="previewrefresh" class="secondary">Проверить состояние</button><button id="previewcancel" class="secondary">Отменить запрос</button></div></div></section>
-<p id="info" role="status" aria-live="polite"></p></section></main>
-<footer><span class="dot"></span> Без облака и доступа к личным данным</footer></body></html>
+<section id="panel-connection" class="page" hidden><div class="card"><h2>Права этой сессии</h2>
+<p id="capdescription">Разрешён только просмотр состояния. Права на управление системой не выдавались.</p>
+<p class="notice">Для нового устройства нужен отдельный код и подтверждение владельца на ПК.</p></div></section>
+<button id="leave" class="secondary">Отключиться</button></section>
+<p id="info" role="status" aria-live="polite"></p></main>
+<footer><span>Пульт NEXORA</span> · Без облака</footer>
+<nav aria-label="Разделы пульта"><button type="button" id="nav-home" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v9h-6v-6H9v6H3z"/></svg><span>Главная</span></button><button type="button" id="nav-files" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3z"/></svg><span>Файлы</span></button><button type="button" id="nav-appearance" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v14H3z M9 21h6 M12 18v3 M5 15l4-4 3 2 4-6 3 4"/></svg><span>Оформление</span></button><button type="button" id="nav-connection" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h6m4 0h6M4 17h10m4 0h2 M10 4v6m4 4v6"/></svg><span>Сессия</span></button></nav></body></html>

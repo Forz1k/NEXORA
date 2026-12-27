@@ -1,0 +1,40 @@
+name: Liquid Aurora offline mobile Connect
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+    paths:
+      - 'src/Nexora.Connect/Web/**'
+      - 'src/Nexora.Connect/ConnectPage.cs'
+      - 'tests/Connect/mobile_*'
+      - 'tests/Connect/ProtocolChecks/Program.cs'
+      - '.github/workflows/liquid-connect-mobile.yml'
+permissions:
+  contents: read
+jobs:
+  mobile:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/liquid-reference-rc'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build -c Release -warnaserror tests/Connect/ProtocolChecks/ProtocolChecks.csproj
+      - run: dotnet tests/Connect/ProtocolChecks/bin/Release/net10.0/Nexora.Connect.ProtocolChecks.dll
+      - run: node tests/Connect/monitor_leave_ui.cjs
+      - run: node tests/Connect/mobile_pages_ui.cjs
+      - name: Six actual file-only client layouts (no personal PC, profile or network service)
+        run: python tests/Connect/mobile_visual_offline.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-connect-offline-client
+          path: |
+            ${{ runner.temp }}/connect-mobile-layout/098-home.png
+            ${{ runner.temp }}/connect-mobile-layout/100-files.png
+            ${{ runner.temp }}/connect-mobile-layout/101-session.png
+            ${{ runner.temp }}/connect-mobile-layout/102-pair.png
+            ${{ runner.temp }}/connect-mobile-layout/103-appearance.png
+            ${{ runner.temp }}/connect-mobile-layout/104-wait.png
+            ${{ runner.temp }}/connect-mobile-layout/manifest.json
+          retention-days: 1
+          if-no-files-found: error

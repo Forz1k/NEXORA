@@ -215,19 +215,26 @@ public partial class MainWindow
             };
     }
 
+    private readonly BitmapSource?[] effectReferenceStills=new BitmapSource?[6];
+    private BitmapSource EffectReferenceStill(int preset)
+    {
+        if(effectReferenceStills[preset] is {} cached)return cached;
+        const int w=256,h=112;const long t=1250;
+        var scene=new EffectAtmosphere();scene.Update(preset,t,default,EffectsQuality.FromSelection(1));
+        var backdrop=EffectBackground(preset);backdrop.GradientStops[1].Offset=preset==3?.5:EffectsPreviewMotion.GradientCenter(t);
+        var frame=new Border{Width=w,Height=h,Background=backdrop,Child=scene};
+        frame.Measure(new Size(w,h));frame.Arrange(new Rect(0,0,w,h));frame.UpdateLayout();
+        var still=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);still.Render(frame);still.Freeze();
+        return effectReferenceStills[preset]=still;
+    }
     private void PopulateEffectStills()
     {
         if(!EffectsPage.IsVisible||SystemParameters.HighContrast)return;
-        // Six lazy 256×112 stills from the actual compositor. No animation clock or worker is started.
+        // Six lazy 256×112 stills from the actual compositor shared with Settings. No animation clock or worker is started.
         int index=0;
         foreach(var card in EffectSceneGallery.Items.OfType<ListBoxItem>()){
             int preset=index++;if(card.Content is not StackPanel view||view.Children[0] is not Border {Child:Image image}||image.Source!=null)continue;
-            const int w=256,h=112;const long t=1250;
-            var scene=new EffectAtmosphere();scene.Update(preset,t,default,EffectsQuality.FromSelection(1));
-            var backdrop=EffectBackground(preset);backdrop.GradientStops[1].Offset=preset==3?.5:EffectsPreviewMotion.GradientCenter(t);
-            var frame=new Border{Width=w,Height=h,Background=backdrop,Child=scene};
-            frame.Measure(new Size(w,h));frame.Arrange(new Rect(0,0,w,h));frame.UpdateLayout();
-            var still=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);still.Render(frame);still.Freeze();image.Source=still;
+            image.Source=EffectReferenceStill(preset);
         }
     }
 
