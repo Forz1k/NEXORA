@@ -38,3 +38,7 @@ dl{margin:13px 0}dl div{display:flex;align-items:baseline;justify-content:space-
 #monitorlab{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 #monitorlab h3{margin:0;font-size:1.04rem;letter-spacing:-.02em}#monitorlab p:not(.eyebrow){color:var(--sub);font-size:.79rem;margin:7px 0}
 #monitorlab .secondary{width:100%;margin-top:9px;text-align:left}
+
+#previewlab{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#previewlab h3{margin:0;font-size:1.04rem;letter-spacing:-.02em}#previewlab p:not(.eyebrow){color:var(--sub);font-size:.79rem;margin:7px 0}
+#previewlab .secondary{width:100%;margin-top:9px;text-align:left}

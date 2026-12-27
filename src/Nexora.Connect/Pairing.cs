@@ -5,7 +5,7 @@ using System.Globalization;
 namespace Nexora.Connect;
 
 // All mutable state belongs to this single worker; no registry, disks, cookies or external identity.
-internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false,bool monitorEnabled=false,OwnedPublication? publication=null) : IDisposable
+internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false,bool monitorEnabled=false,OwnedPublication? publication=null,bool previewEnabled=false) : IDisposable
 {
     internal const int Limit = 4;
     private readonly object gate = new();
@@ -60,8 +60,9 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
     private Pending? pending;
     private readonly List<Device> devices = [];
     private readonly SyntheticTransferLab? transfers = syntheticTransferEnabled?new(clock,publication):null;
+    private readonly PreviewRequests? previews=previewEnabled?new(clock):null;
     private int RemoveDevices(Predicate<Device> predicate) {
-        foreach(var d in devices.Where(x=>predicate(x)))transfers?.Remove(d.Id);
+        foreach(var d in devices.Where(x=>predicate(x))){transfers?.Remove(d.Id);previews?.Remove(d.Identity);}
         return devices.RemoveAll(predicate);
     }
     private Device? Authenticated(string token) => token.Length==64?devices.Find(x=>Matches(x.Session,token)):null;
@@ -75,7 +76,7 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
         if (invite != null && Old(invite.Since, 90)) invite = null;
         if (pending != null && Old(pending.Since, 90)) pending = null;
         RemoveDevices(s => Old(s.Since, 900));
-        transfers?.Expire();
+        transfers?.Expire();previews?.Expire();
     }
     internal string? InviteCode() {
         lock (gate) {
@@ -148,6 +149,46 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
                 ?? OwnedPublication.Result.Denied;
         }
     }
+    // Existing authenticated device/session fence plus separate local grant
+    // and exact owner approval. All transitions use the same pairing lock.
+    internal bool AllowPreview(string id)
+    {
+        lock(gate){Expire();return devices.Find(d=>d.Id==id) is {} target&&previews?.GrantOnce(target.Identity,target.Id)==true;}
+    }
+    internal bool RevokePreview(string id)
+    {
+        lock(gate){Expire();return devices.Find(d=>d.Id==id) is {} target&&previews?.Remove(target.Identity)==true;}
+    }
+    internal bool PreviewGranted(string token)
+    {
+        lock(gate){Expire();return Authenticated(token) is {} d&&previews?.HasGrant(d.Identity)==true;}
+    }
+    internal PreviewRequests.Receipt? RequestPreview(string token,string kind)
+    {
+        lock(gate){Expire();return Authenticated(token) is {} d?previews?.Begin(d.Identity,kind):null;}
+    }
+    internal PreviewRequests.Receipt? PreviewStatus(string token,string id)
+    {
+        lock(gate){Expire();return Authenticated(token) is {} d?previews?.Status(d.Identity,id):null;}
+    }
+    internal bool CancelPreview(string token,string id)
+    {
+        lock(gate){Expire();return Authenticated(token) is {} d&&previews?.Cancel(d.Identity,id)==true;}
+    }
+    internal PreviewRequests.Permit? ApprovePreview(string id)
+    {lock(gate){Expire();return previews?.Approve(id);}}
+    internal bool RejectPreview(string id)
+    {lock(gate){Expire();return previews?.Reject(id)==true;}}
+    internal bool PreviewCurrent(PreviewRequests.Permit p)
+    {lock(gate){Expire();return previews?.Current(p)==true;}}
+    internal bool OpenPreview(PreviewRequests.Permit p,Func<bool> show)
+    {lock(gate){Expire();return previews?.TryOpen(p,show)==true;}}
+    internal bool PreviewRendered(PreviewRequests.Permit p)
+    {lock(gate){Expire();return previews?.MarkShown(p)==true;}}
+    internal void ClosePreview(PreviewRequests.Permit p)
+    {lock(gate){Expire();previews?.Closed(p);}}
+    internal string[] PreviewList()
+    {lock(gate){Expire();return previews?.List()??[];}}
     public void Dispose()
     {
         lock(gate){invite=null;pending=null;RemoveDevices(_=>true);transfers?.Dispose();}

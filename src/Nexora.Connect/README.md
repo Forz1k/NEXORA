@@ -340,3 +340,62 @@ certificate or binds a listener. Existing actual synthetic TLS tests remain
 separate. Actual owner guided use, installed integration, certificate
 provisioning, trusted mobile CA setup, private network bind and iPhone camera
 pairing remain **NOT_RUN**; this is not product release approval.
+
+## V49 · separate hosted Night preview request, not desktop control
+
+A paired synthetic client may request one fixed built-in `night` appearance
+preview, but only in a separately compiled hosted Windows WPF laboratory.
+The normal Connect binary rejects the extra marker before binding, including
+with the hosted environment set. The marked build rejects every ordinary
+mode, including private LAN and regular guided owner setup; it accepts
+exactly the existing synthetic TLS loopback certificate route plus
+`--synthetic-preview-lab`, only on disposable hosted Windows with
+`NEXORA_CONNECT_PREVIEW_HOSTED=1` and the explicit build marker
+`NexoraConnectHostedPreviewBuild=true`. No new package, service, external
+relay, LAN mode, account, Studio/Host launch or unrestricted command.
+
+1. Complete ordinary authenticated TLS pairing and owner approval. That alone
+   cannot request a preview. Owner issues `allow-preview DEVICE_ID` for one
+   exact connected device (90-second monotonic capability, no implicit
+   renew). Only this device sees the separate preview capability.
+2. Client explicitly requests the fixed Night preview. It receives a public
+   opaque request ID and pending receipt. No window is created and there is
+   no remote owner-approval route. Only one active request across the worker;
+   one request per short grant. Wrong kind/schema, another device, stale
+   requests and replays are denied.
+3. Owner compares exact ID and separately enters
+   `approve-preview REQUEST_ID` (or `reject-preview REQUEST_ID`).
+   Pending/opening lifetime 30 seconds; exact grant/device/request permit
+   checked under Pairing's same gate before opening the local window. The
+   marked build opens one actual WPF window in its own process. It uses
+   the existing typed `ModePresetCatalog.Find("night").PreviewOn(new Preferences())`
+   product calculation on the synthetic default, and **the same extracted
+   WPF presentation source** used by the normal Studio preset preview:
+   name, theme, accent swatch, reduced-motion text. No SettingsStore,
+   user catalog, desktop setting, wallpaper, process or Apply action is used.
+   The remote receipt says shown only after the actual WPF window's rendered
+   event, visible owned handle and exact public fields/brush are verified.
+   Nothing is applied to Studio or Windows.
+4. Client may refresh its own bounded receipt or cancel. Local window Close,
+   owner reject/revoke, session revoke/disconnect/expiration, identity loss,
+   worker stop or 20-second visible lease ends the exact preview. The
+   live WPF window alone reconciles every 250 ms; there is no idle preview
+   timer and no automatic restart. Revocation serialized after a successful
+   show cannot recall the already displayed public image. The visible window
+   closes on the next responsive reconciliation. No claim of hard OS
+   dispatcher watchdog. An explicit fresh grant is needed for another
+   request. `preview-list` shows credential-free public IDs in the owner
+   console; `revoke-preview DEVICE_ID` removes the preview grant without
+   disconnecting the base session.
+
+The WPF implementation is compiled only in the distinct marked build,
+framework-dependent Windows x64, with a separately generated locked
+restore. The normal project does not compile it or link the WPF presentation
+source. The Studio's existing local preview/Apply/Undo behavior remains; no
+new installed inbound interface is asserted. Hosted test exercises actual
+TLS, grants, cancel/revoke/close/expiry and exact rendered WPF control
+evidence. Any capture is limited to the owned fixed public preview window;
+blank/unavailable PrintWindow is explicitly not visual evidence. Test binary
+and installer are never uploaded. Actual owner pre-provisioned guided use,
+installed Studio remote control, physical phone, private network binding and
+all side-effecting remote actions remain NOT_RUN/outside this scope.

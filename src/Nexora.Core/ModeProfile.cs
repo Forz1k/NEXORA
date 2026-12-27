@@ -30,6 +30,8 @@ public static class ModeProfileDocument
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
+        // Canonical exchange bytes across Windows and Unix; the JSON schema and parser remain unchanged.
+        NewLine = "\n",
         PropertyNameCaseInsensitive = false
     };
 

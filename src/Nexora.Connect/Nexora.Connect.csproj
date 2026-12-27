@@ -13,6 +13,25 @@
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'win-x64'">packages.win-x64.lock.json</NuGetLockFilePath>
     <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' == 'win-x64' And '$(PublishSingleFile)' == 'true'">packages.win-x64.single.lock.json</NuGetLockFilePath>
   </PropertyGroup>
+  <!-- Separate hosted-only WPF preview arrives through the exact shared
+       Studio presentation source, not a Studio/desktop process launch. -->
+  <PropertyGroup Condition="'$(NexoraConnectHostedPreviewBuild)' == 'true'">
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <OutputType>Exe</OutputType>
+    <DefineConstants>$(DefineConstants);NEXORA_CONNECT_HOSTED_PREVIEW</DefineConstants>
+    <NuGetLockFilePath>packages.preview-win-x64.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NexoraConnectHostedPreviewBuild)' == 'true'">
+    <AssemblyMetadata Include="NexoraConnectHostedPreview" Value="v49" />
+    <!-- WPF SDK's implicit-usings set omits the Web SDK's ordinary IO import. -->
+    <Using Include="System.IO" />
+    <Compile Include="../Nexora.App/ModePreviewView.cs" Link="Studio/ModePreviewView.cs" />
+  </ItemGroup>
+  <Target Name="ValidateHostedPreviewBuild" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(NexoraConnectHostedPreviewBuild)' == 'true' and ('$(RuntimeIdentifier)' != 'win-x64' or '$(SelfContained)' != 'false' or '$(PublishSingleFile)' == 'true' or '$(NexoraConnectHostedMonitorBuild)' == 'true')" Text="Hosted preview requires a separate framework-dependent non-bundled Windows x64 package." />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="../Nexora.Core/Nexora.Core.csproj" />
     <EmbeddedResource Include="Web/*" />

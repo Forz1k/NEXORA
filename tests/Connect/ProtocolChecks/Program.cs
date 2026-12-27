@@ -71,6 +71,7 @@ MonitorChecks.Run(Check);
 TransferChecks.Run(Check);
 PublicationChecks.BoundaryFilters(Check);
 OwnerSetupChecks.Run(Check);
+PreviewChecks.Run(Check);
 LanChecks.Run(Check);
 QrChecks.Run(Check);
 Console.WriteLine($"TOTAL {count}");

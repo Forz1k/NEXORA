@@ -18,9 +18,13 @@ internal static class ModeHandoffExportChecks
         var settings=new SettingsStore(dir);settings.Save(new Preferences{Theme="Dark",Accent="#112233"});
         var original=File.ReadAllBytes(settings.FilePath);
         string file=Path.Combine(dir,"mode.json");
-        if(!ModeProfileFiles.ExportNew(file,profile)||ModeProfileFiles.ExportNew(file,profile)||
-            !File.ReadAllBytes(file).SequenceEqual(fixture)||!fixture.SequenceEqual(ModeProfileDocument.Write(profile)!)||
-            ModeProfileFiles.Import(file)!=profile||!File.ReadAllBytes(settings.FilePath).SequenceEqual(original))
-            throw new InvalidOperationException("Actual current export, strict roundtrip or original profile differs.");
+        bool created=ModeProfileFiles.ExportNew(file,profile);
+        bool refusedOverwrite=!ModeProfileFiles.ExportNew(file,profile);
+        byte[] fileBytes=File.Exists(file)?File.ReadAllBytes(file):[];
+        byte[] written=ModeProfileDocument.Write(profile)??[];
+        bool roundtrip=ModeProfileFiles.Import(file)==profile;
+        bool originalUnchanged=File.ReadAllBytes(settings.FilePath).SequenceEqual(original);
+        if(!created||!refusedOverwrite||!fileBytes.SequenceEqual(fixture)||!fixture.SequenceEqual(written)||!roundtrip||!originalUnchanged)
+            throw new InvalidOperationException($"Actual synthetic export: created={created}; refusedOverwrite={refusedOverwrite}; fileSha={Convert.ToHexString(SHA256.HashData(fileBytes))}; writerSha={Convert.ToHexString(SHA256.HashData(written))}; roundtrip={roundtrip}; preferencesUnchanged={originalUnchanged}.");
     }
 }

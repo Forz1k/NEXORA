@@ -26,6 +26,47 @@ $("monitorrefresh").onclick=async()=>{
  }catch(err){if(e===monitorEpoch){clearMonitor();$("info").textContent=err.message;}}
  finally{if(e===monitorEpoch)$("monitorrefresh").disabled=false;}
 };
+let previewId="",previewEpoch=0;
+function clearPreview(){
+ previewEpoch++;previewId="";$("previewlab").hidden=true;$("previewdetails").hidden=true;
+ $("previewid").textContent="";$("previewstatus").textContent="";$("previewstart").disabled=false;
+ $("previewrefresh").disabled=false;$("previewcancel").disabled=false;
+}
+function showPreview(available){if(!available)clearPreview();else $("previewlab").hidden=false;}
+function previewReceipt(x){
+ const phases={pending:"Сверь номер запроса на ПК. Ожидается отдельное разрешение владельца.",
+ opening:"Владелец подтвердил запрос. Ожидается открытие окна.",
+ shown:"На ПК показан встроенный предпросмотр. Настройки не изменены.",
+ closed:"Окно предпросмотра закрыто. Настройки не изменены.",
+ cancelled:"Запрос отменён.",denied:"Владелец отказал.",expired:"Время запроса истекло.",
+ unavailable:"Предпросмотр недоступен. Настройки не изменены."};
+ if(!x||x.kind!=="night"||x.id!==previewId||typeof x.phase!=="string"||!Object.hasOwn(phases,x.phase))throw Error("Некорректное подтверждение.");
+ $("previewdetails").hidden=false;$("previewstatus").textContent=phases[x.phase];
+ $("previewcancel").disabled=!["pending","opening","shown"].includes(x.phase);
+}
+$("previewstart").onclick=async()=>{
+ if(!session||$("previewlab").hidden||previewId)return;
+ const e=++previewEpoch,proof=session;$("previewstart").disabled=true;
+ $("previewdetails").hidden=false;$("previewstatus").textContent="Запрос…";
+ try{
+  const x=await req("preview/request",{kind:"night"},proof);if(e!==previewEpoch)return;
+  if(!x||x.phase!=="pending"||typeof x.id!=="string"||!(/^[A-F0-9]{32}$/).test(x.id))throw Error("Запрос не подтверждён.");
+  previewId=x.id;$("previewid").textContent=previewId;previewReceipt(x);
+ }catch(err){if(e===previewEpoch){$("previewstatus").textContent=err.message+" Проверь разрешение на ПК."; $("previewcancel").disabled=true; $("previewrefresh").disabled=true;}}
+};
+$("previewrefresh").onclick=async()=>{
+ if(!session||!previewId)return;
+ const e=previewEpoch,proof=session,id=previewId;$("previewrefresh").disabled=true;
+ try{const x=await req("preview/status",{id},proof);if(e===previewEpoch)previewReceipt(x);}
+ catch(err){if(e===previewEpoch)$("previewstatus").textContent=err.message;}
+ finally{if(e===previewEpoch)$("previewrefresh").disabled=false;}
+};
+$("previewcancel").onclick=async()=>{
+ if(!session||!previewId)return;
+ const e=previewEpoch,proof=session,id=previewId;$("previewcancel").disabled=true;
+ try{await req("preview/cancel",{id},proof);if(e===previewEpoch)$("previewstatus").textContent="Запрос отменён.";}
+ catch(err){if(e===previewEpoch){$("previewstatus").textContent="Отмена не подтверждена. Проверь состояние запроса."; $("previewcancel").disabled=false;}}
+};
 let transferId="",transferTimer=0,transferEpoch=0,transferDigest="",publicationMode=false;
 const fixtureName="nexora-connect-fixture.txt";
 function clearTransfer(){
@@ -35,7 +76,7 @@ function clearTransfer(){
 function transferMessage(msg){$("transferdetails").hidden=false;$("transferstatus").textContent=msg;}
 
 function view(id,msg=""){const changed=$(id).hidden;for(const k of ["join","wait","active"])$(k).hidden=k!==id;$("info").textContent=msg;if(changed){const target=$(id).querySelector("input,button");if(target)target.focus({preventScroll:true});}}
-function reset(msg){clearMonitor();clearTransfer();publicationMode=false;$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";view("join",msg);}
+function reset(msg){clearMonitor();clearTransfer();clearPreview();publicationMode=false;$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";view("join",msg);}
 async function req(path,body,proof){
  const headers={"Content-Type":"application/json"};if(proof)headers["X-Nexora-Proof"]=proof;
  const r=await fetch("/v1/"+path,{method:"POST",headers,body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(6000)});
@@ -47,7 +88,8 @@ async function status(e){
  try{const x=await req("status",{},session);if(e!==epoch)return;
  $("devname").textContent=x.device;$("uptime").textContent=x.uptimeSeconds+" с";$("checked").textContent=new Date().toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit",second:"2-digit"});view("active");$("transferlab").hidden=!x.capabilities.includes("connect.synthetic-transfer");publicationMode=x.capabilities.includes("connect.synthetic-publication");
  showMonitor(x.capabilities.includes("connect.synthetic-coarse-monitor"));
- $("capdescription").textContent=$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
+ const previewAllowed=x.capabilities.includes("connect.synthetic-night-preview");showPreview(previewAllowed);
+ $("capdescription").textContent=previewAllowed?"Запрос встроенного локального предпросмотра разрешён; владелец подтверждает его отдельно. Управления системой нет.":$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
  }catch(err){if(e===epoch)reset(err.message);}
 }
 async function poll(e){
@@ -66,7 +108,7 @@ $("pairform").addEventListener("submit",async ev=>{
 $("cancel").onclick=async()=>{const p=ticket;reset("Отменяем заявку…");const e=epoch;if(p)try{await req("cancel",{},p);if(e===epoch)reset("Заявка отменена.");}catch{if(e===epoch)reset("Подтверждения отмены нет. Отзови заявку на ПК или дождись истечения срока.");}};
 $("refresh").onclick=()=>status(epoch);
 $("leave").onclick=async()=>{const e=epoch,p=session;try{await req("disconnect",{},p);if(e===epoch)reset("Сессия завершена.");}catch(err){if(e===epoch)reset(err.message);}};
-window.addEventListener("pagehide",()=>{clearMonitor();clearTransfer();epoch++;clearTimeout(timer);ticket="";session="";});
+window.addEventListener("pagehide",()=>{clearMonitor();clearTransfer();clearPreview();epoch++;clearTimeout(timer);ticket="";session="";});
 window.addEventListener("pageshow",e=>{if(e.persisted)reset("Для новой сессии запроси код на ПК.");});
 
 async function sendFixture(e,proof,fixture,offset){
