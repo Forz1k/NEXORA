@@ -31,6 +31,7 @@ public partial class MainWindow
     private void RefreshSequenceAvailability()
     {
         if (!ready) return;
+        RefreshSmartModesAvailability();
         CancelReminderForUnavailableWindow();
         RefreshDailyAvailability();
         RefreshLocalCommandAvailability();

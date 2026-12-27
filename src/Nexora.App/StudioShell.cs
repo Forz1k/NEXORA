@@ -54,7 +54,9 @@ public partial class MainWindow
 
     private void UpdateStudioOptions(StudioOptions value)
     {
-        if (safeMode || readOnly || value == studioOptions) return;
+        if (safeMode || readOnly) return;
+        StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
+        if (value == studioOptions) return;
         InvalidateAuroraProposal();
         studioOptions = value;
         string folder = store.DirectoryPath;
@@ -142,6 +144,7 @@ public partial class MainWindow
     {
         if (!ready || syncing || StudioLanguage.SelectedIndex < 0) return;
         UpdateStudioOptions(studioOptions with { English = StudioLanguage.SelectedIndex == 1 });
+        if (smartInitialized) RefreshSmartRuleList(SmartModeList.SelectedIndex);
         SyncControls();
         RefreshMonitors();
         RefreshStudioFacts();

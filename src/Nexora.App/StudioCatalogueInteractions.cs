@@ -9,7 +9,7 @@ public partial class MainWindow
 {
     private bool CanAnimateStudioDetail =>
         ready && IsLoaded && IsVisible && ShowActivated && WindowState == WindowState.Normal &&
-        !safeMode && !readOnly && !prefs.ReduceMotion &&
+        !safeMode && !readOnly && !RenderedStudioAppearance.ReduceMotion &&
         SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
 
     private void StudioModeCardChanged(object sender, SelectionChangedEventArgs e)

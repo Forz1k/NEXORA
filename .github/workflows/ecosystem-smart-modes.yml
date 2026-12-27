@@ -1,0 +1,121 @@
+name: Smart Modes session-only Studio appearance
+on:
+  push:
+    branches: [integration/intelligent-desktop-v54, feature/smart-modes-session]
+permissions:
+  contents: read
+jobs:
+  studio:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Foundation warnings-as-errors and typed rule checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build tests/Nexora.Foundation.Tests -c Release -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Foundation build failed'}
+          dotnet run --no-build --project tests/Nexora.Foundation.Tests -c Release
+          if($LASTEXITCODE -ne 0){throw 'Foundation checks failed'}
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Actual owned WPF local appearance overlay and accessibility
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-smart-modes-'+[Guid]::NewGuid().ToString('N'))
+          function RequirePlainAncestors([string]$path){
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture ancestor'}
+            }
+          }
+          function RequireOwnReceipt([string]$path){
+            RequirePlainAncestors $dir
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture receipt'}
+          }
+          function RequireNoProductProcess {
+            if(@(Get-Process -Name Nexora,nexora-host -ErrorAction SilentlyContinue).Count){throw 'Unexpected product process in disposable fixture'}
+          }
+          RequirePlainAncestors $temp
+          RequireNoProductProcess
+          if(Test-Path -LiteralPath $dir){throw 'Fixture already exists'}
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-smart-modes-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(!$p.WaitForExit(120000)){throw 'Owned WPF Smart Modes QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if(Test-Path -LiteralPath $log){RequireOwnReceipt $log;Get-Content -LiteralPath $log | Tee-Object evidence/studio.log}
+            if($p.ExitCode -ne 0){$errorFile=Join-Path $dir 'smart-modes-error.txt';if(Test-Path -LiteralPath $errorFile){RequireOwnReceipt $errorFile;Get-Content -LiteralPath $errorFile};throw "Owned Smart Modes QA failed: $($p.ExitCode)"}
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' smart_modes_studio_hosted_verified$')){throw 'Missing actual Studio receipt'}
+            foreach($file in @('smart-modes-result.json','studio-smart-modes-dark.png','studio-smart-modes-light.png','studio-smart-modes-editor-draft.png','studio-smart-modes-editor-dark.png','studio-smart-modes-editor-light.png')){
+              $f=Join-Path $dir $file
+              RequireOwnReceipt $f
+              if((Get-Item -LiteralPath $f).Length -le 0 -or (Get-Item -LiteralPath $f).Length -gt 33554432){throw 'Invalid synthetic receipt size'}
+              Copy-Item -LiteralPath $f -Destination evidence
+              if($file.EndsWith('.json')){
+                $r=Get-Content -Raw -LiteralPath $f|ConvertFrom-Json
+                if($r.commit -cne $env:GITHUB_SHA -or $r.physical -ne $false -or $r.syntheticClockPower -ne $true -or $r.realClockRead -ne $true -or
+                    $r.actualWpfControls -ne $true -or $r.windowResourceOverlay -ne $true -or $r.appGlobalResourcesUnchanged -ne $true -or
+                    $r.automaticWrites -ne $false -or (!$r.keyboardFocus -and !$r.logicalFocus) -or $r.count -ne @($r.checks).Count -or $r.count -lt 30 -or
+                    @($r.contrast).Count -ne 2 -or @($r.contrast|Where-Object {$_.labelMinimum -lt 4.5 -or $_.catalogHeader -lt 4.5 -or $_.password -lt 4.5 -or $_.wholeBridgeRow -ne $true}).Count -or
+                    @($r.editorViews).Count -ne 3 -or @($r.editorViews|Where-Object {$_.entireCard -ne $true -or $_.controls -ne 14 -or $_.headingContrast -lt 4.5 -or
+                        $_.rowCount -ne 3 -or @($_.rowContrasts).Count -ne 3 -or @($_.rowContrasts|Where-Object {$_ -lt 4.5}).Count -or
+                        $_.selectedContrast -lt 4.5 -or $_.selectedDisabled -ne $_.active -or (!$_.active -and !$_.selectedFocus)}).Count -or
+                    @($r.editorViews|Where-Object {$_.view -ceq "draft" -and $_.active -eq $false}).Count -ne 1 -or
+                    @($r.editorViews|Where-Object {$_.view -ceq "dark" -and $_.active -eq $true}).Count -ne 1 -or
+                    @($r.editorViews|Where-Object {$_.view -ceq "light" -and $_.active -eq $true}).Count -ne 1){throw 'Incomplete Smart Modes receipt'}
+                $required=@('off by default and no polling','actual dark overlay stable tie and one-minute demand','actual light battery winner after interval changes',
+                    'no match restores exact base while enabled','confirmed no battery is false not guessed true','unknown source fails closed and clears overlay',
+                    'one-click stop remains visible on another page','lock cancels actual session','suspend cancels actual session','gaming guard cancels without starting game',
+                    'owned minimize cancels actual session','owned hide cancels actual session','external profile conflict never overwritten',
+                    'explicit manual saved edit disarms overlay','battery-only uses existing event not polling','dark actual Modes labels/password contrast masking and keyboard eligibility',
+                    'light actual Modes labels/password contrast masking and keyboard eligibility',
+                    'dark actual catalog header contrast and whole bridge input row visible','light actual catalog header contrast and whole bridge input row visible',
+                    'draft actual Smart Modes editor fully visible','dark actual Smart Modes editor fully visible','light actual Smart Modes editor fully visible',
+                    'draft actual three rule rows contrast and selected state','dark actual three rule rows contrast and selected state','light actual three rule rows contrast and selected state')
+                foreach($check in $required){if($r.checks -cnotcontains $check){throw 'Missing mandatory actual Smart Modes scenario'}}
+                Get-Content -LiteralPath $f
+              }
+              Get-FileHash -LiteralPath $f -Algorithm SHA256
+            }
+            $prov=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;run=$env:GITHUB_RUN_ID;physical=$false}
+            Write-Output ('NEXORA_SMART_MODES_PROVENANCE='+($prov|ConvertTo-Json -Compress))
+          } finally {
+            if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned QA process still running'}}
+            $p.Dispose()
+            RequireNoProductProcess
+            if(Test-Path -LiteralPath $dir){
+              RequirePlainAncestors $dir
+              $stack=[Collections.Generic.Stack[string]]::new()
+              $stack.Push($dir);$count=0
+              while($stack.Count){
+                foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force){
+                  $count++
+                  if($count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Refuse cleanup of redirected/oversized owned fixture'}
+                  if($item.PSIsContainer){$stack.Push($item.FullName)}
+                }
+              }
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains'}
+            Write-Output 'NEXORA_SMART_MODES_CLEANUP=VERIFIED;exact_owned_process;bounded_plain_scratch'
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: smart-modes-synthetic-studio-evidence
+          path: |
+            evidence/smart-modes-result.json
+            evidence/studio-smart-modes-dark.png
+            evidence/studio-smart-modes-light.png
+            evidence/studio-smart-modes-editor-draft.png
+            evidence/studio-smart-modes-editor-dark.png
+            evidence/studio-smart-modes-editor-light.png
+          if-no-files-found: error
+          retention-days: 1

@@ -105,7 +105,13 @@ public partial class MainWindow
 
     private void SystemDesktopPowerChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume) || Dispatcher.HasShutdownStarted) return;
+        if (Dispatcher.HasShutdownStarted) return;
+        if (e.Mode == PowerModes.StatusChange)
+        {
+            _ = Dispatcher.BeginInvoke((Action)(() => { if (desktopNotificationsActive) RefreshSmartModesPower(); }));
+            return;
+        }
+        if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume)) return;
         _ = Dispatcher.BeginInvoke((Action)(() =>
         {
             if (desktopNotificationsActive) SetDesktopSuspended(e.Mode == PowerModes.Suspend);

@@ -1045,3 +1045,49 @@ Connect останавливается…	Connect is stopping…
 Запуск Connect не подтверждён. Ожидается завершение собственного процесса.	Connect startup not confirmed. Waiting for the owned process to exit.
 Завершение Connect не подтверждено. Повторный запуск заблокирован.	Connect exit not confirmed. Restart is blocked.
 Запуск Connect не подтверждён; собственный процесс завершён.	Connect startup not confirmed; the owned process has exited.
+SMART MODES · ТЕКУЩАЯ STUDIO	SMART MODES · CURRENT STUDIO
+Автоматическое оформление	Automatic appearance
+Правила временно меняют только тему и акцент этого окна. Уменьшение движения можно только усилить. Настройки не записываются; после отключения вернётся сохранённый вид. Правила не сохраняются после закрытия Studio.	Rules temporarily change only this window’s theme and accent. Reduced motion can only be strengthened. Settings are not saved; disabling returns the saved appearance. Rules are discarded when Studio closes.
+Правила автоматического оформления	Automatic appearance rules
+Профиль и условие	Profile and condition
+Профиль временного оформления	Temporary appearance profile
+Условие временного оформления	Temporary appearance condition
+От батареи	On battery
+Приоритет	Priority
+Приоритет от 0 до 100	Priority 0–100
+С	From
+До	Until
+Начало местного интервала ЧЧ:ММ	Local start time HH:MM
+Конец местного интервала ЧЧ:ММ	Local end time HH:MM
+Добавить правило	Add rule
+Изменить выбранное	Edit selected
+Убрать правило	Remove rule
+До 8 правил. Побеждает больший приоритет; при равенстве — стабильный порядок идентификаторов профилей. Интервал может переходить через полночь. Полноэкранный режим и мониторы пока не являются автоматическими условиями.	Up to 8 rules. Higher priority wins; ties use stable profile-ID ordering. Intervals can cross midnight. Fullscreen and monitors are not automatic conditions yet.
+Включить на текущий сеанс	Enable for this session
+Остановить автоматическое оформление	Stop automatic appearance
+Smart Modes · временно:	Smart Modes · temporary:
+Smart Modes · включено, нет совпавшего правила	Smart Modes · enabled, no matching rule
+Выключено. Правила действуют только после явного включения в текущей Studio.	Off. Rules work only after explicit enabling in the current Studio.
+Источники не запрашиваются, пока автоматическое оформление выключено.	Inputs are not queried while automatic appearance is off.
+Автоматическое оформление остановлено при закрытии окна.	Automatic appearance stopped on closing the window.
+Автоматическое оформление остановлено: окно скрыто, система заблокирована или режим недоступен.	Automatic appearance stopped: the window is hidden, the session is locked, or conditions are unavailable.
+Проверь время ЧЧ:ММ (разные границы), приоритет 0–100 и отсутствие дубликатов.	Check HH:MM times (different boundaries), priority 0–100, and no duplicates.
+Черновик правил изменён только для текущей Studio.	Rule draft changed for the current Studio only.
+Правило убрано только из текущего черновика.	Rule removed from this draft only.
+Автоматическое оформление недоступно: уведомления об изменении времени.	Automatic appearance unavailable: clock change notifications.
+Автоматическое оформление отключено. Возвращён сохранённый вид.	Automatic appearance disabled. Saved appearance restored.
+Местное время:	Local time:
+Питание:	Power:
+не запрошено	not requested
+недоступно	unavailable
+сеть AC	AC power
+от батареи	on battery
+батарея не обнаружена	no battery detected
+Автоматическое оформление остановлено: сохранённый профиль изменился или недоступен.	Automatic appearance stopped: saved profile changed or is unavailable.
+Автоматическое оформление остановлено: источник условия недоступен.	Automatic appearance stopped: rule input unavailable.
+Автоматическое оформление остановлено: не удалось отобразить временную тему.	Automatic appearance stopped: temporary theme could not be displayed.
+Временное оформление активно. Сохранённые настройки не менялись.	Temporary appearance active. Saved settings are unchanged.
+Включено. Пока ни одно правило не совпало; используется сохранённый вид.	Enabled. No rule currently matches; saved appearance is shown.
+Автоматическое оформление остановлено ручным изменением.	Automatic appearance stopped by a manual change.
+Настройки среды изменились. Включи автоматическое оформление заново.	Environment settings changed. Enable automatic appearance again.
+Оформление остановлено; отключение уведомлений не подтверждено. Закрой Studio.	Appearance stopped; clock notification removal could not be confirmed. Close Studio.

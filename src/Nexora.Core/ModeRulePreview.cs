@@ -11,7 +11,9 @@ public static class ModeRulePreview
     private static readonly HashSet<string> Presets = new(StringComparer.Ordinal)
         { "games", "work", "stream", "night", "music" };
 
-    public static string? Select(IReadOnlyCollection<ModePreviewRule> rules, ModePreviewInputs input)
+    public static string? Select(IReadOnlyCollection<ModePreviewRule> rules, ModePreviewInputs input) => SelectRule(rules, input)?.ProfileId;
+
+    internal static ModePreviewRule? SelectRule(IReadOnlyCollection<ModePreviewRule> rules, ModePreviewInputs input)
     {
         if (rules.Count is 0 or > 16) return null;
         ModePreviewRule? winner = null;
@@ -38,7 +40,7 @@ public static class ModeRulePreview
                 (rule.Priority == winner.Value.Priority && string.CompareOrdinal(rule.ProfileId, winner.Value.ProfileId) < 0)))
                 winner = rule;
         }
-        return winner?.ProfileId;
+        return winner;
     }
 
     private static bool InWindow(TimeOnly time, TimeOnly start, TimeOnly end) =>

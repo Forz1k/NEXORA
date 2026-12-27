@@ -100,6 +100,7 @@ public partial class MainWindow : Window
         }
         ready = true;
         InitializeAppearanceCatalog();
+        InitializeSmartModes();
         InitializeAuroraProposal();
         InitializeConnectLaunch();
         IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
@@ -236,7 +237,7 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { StopSmartModes("Настройки среды изменились. Включи автоматическое оформление заново."); ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
         [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("gaming", "gaming", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
@@ -373,6 +374,7 @@ public partial class MainWindow : Window
 
     private void Change(Preferences next)
     {
+        StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         if (next == prefs) return;
         InvalidateAuroraProposal();
         modeUndo = null;
@@ -394,10 +396,11 @@ public partial class MainWindow : Window
     private void ApplyTheme()
     {
         var scene = CurrentScene;
-        bool light = prefs.Theme != "Dark" && (prefs.Theme == "Light" || WindowsIntegration.IsLight());
-        var raw = (Color)ColorConverter.ConvertFromString(StudioAccentChoice);
+        var rendered = RenderedStudioAppearance;
+        bool light = rendered.Theme != "Dark" && (rendered.Theme == "Light" || WindowsIntegration.IsLight());
+        var raw = (Color)ColorConverter.ConvertFromString(RenderedStudioAccentChoice);
         static Color Mix(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));
-        bool oled = !light && studioOptions.Oled && prefs.Theme == "Dark";
+        bool oled = !light && studioOptions.Oled && rendered.Theme == "Dark";
         Color ground = C(light ? scene.LightSurface : oled ? "#000000" : scene.Ground);
         Color panel = C(light ? "#FFFFFF" : oled ? "#090B12" : scene.Panel);
         Color accent = light ? Mix(raw, 0.57) : raw;
@@ -415,7 +418,7 @@ public partial class MainWindow : Window
                 SystemColors.WindowTextColor, SystemColors.WindowTextColor, SystemColors.WindowTextColor,
                 SystemColors.HighlightColor, SystemColors.HighlightTextColor, SystemColors.WindowTextColor];
         for (int i = 0; i < BrushNames.Length; i++)
-            Application.Current.Resources[BrushNames[i]] = new SolidColorBrush(colors[i]);
+            StudioThemeResources[BrushNames[i]] = new SolidColorBrush(colors[i]);
         PaintStudioScene(scene);
         PaintStudioMaterials(scene);
         UpdateStudioLayout();
@@ -497,18 +500,19 @@ public partial class MainWindow : Window
             var card = new Button
             {
                 Content = label, Tag = monitor.DeviceName, Margin = new Thickness(0, 0, 8, 8),
-                Padding = new Thickness(12, 6, 12, 6), FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
-                BorderBrush = ResourceBrush(selected ? "Accent" : "Divider")
+                Padding = new Thickness(12, 6, 12, 6), FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal
             };
+            card.SetResourceReference(BorderBrushProperty, selected ? "Accent" : "Divider");
             card.Click += SelectMonitor;
             MonitorList.Children.Add(card);
             var diagram = new Border
             {
                 Width = Math.Max(1, bounds.Width * scale - 4), Height = Math.Max(1, bounds.Height * scale - 4),
                 CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(selected ? 2 : 1),
-                BorderBrush = ResourceBrush(selected ? "Accent" : "Divider"), Background = ResourceBrush("Elevated"),
                 Child = new TextBlock { Text = number.ToString(), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
             };
+            diagram.SetResourceReference(Border.BorderBrushProperty, selected ? "Accent" : "Divider");
+            diagram.SetResourceReference(Border.BackgroundProperty, "Elevated");
             Canvas.SetLeft(diagram, (600 - width * scale) / 2 + (bounds.X - left) * scale + 2);
             Canvas.SetTop(diagram, (208 - height * scale) / 2 + (bounds.Y - top) * scale + 2);
             DisplayMap.Children.Add(diagram);
