@@ -9,6 +9,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private LocalAppearanceCommandTicket? localCommandPreview;
+    private bool localCommandFromAurora;
     private readonly DispatcherTimer localCommandExpiry=new(DispatcherPriority.Background);
     private TimeProvider localCommandClock=TimeProvider.System;
     private long localCommandGeneration;
@@ -30,7 +31,9 @@ public partial class MainWindow
     private void DropLocalCommandPreview()
     {
         if(localCommandPreview is not {} ticket)return;
-        ticket.Cancel();localCommandPreview=null;localCommandExpiry.Stop();
+        bool fromAurora=localCommandFromAurora;
+        ticket.Cancel();localCommandPreview=null;localCommandFromAurora=false;localCommandExpiry.Stop();
+        if(fromAurora&&auroraAppearanceReady&&!auroraAppearanceResetting)AuroraAppearanceStatus.Text=TranslateStudio("Предпросмотр из Aurora закрыт.");
         SequenceCommandStatus.Text=TranslateStudio("Предпросмотр команды закрыт.");
     }
 
@@ -67,7 +70,7 @@ public partial class MainWindow
     {
         localCommandExpiry.Stop();
         if(localCommandPreview is not {} ticket)return;
-        var remaining=ticket.Remaining(CanLookupLocalCommand);
+        var remaining=ticket.Remaining(CanReviewCurrentLocalCommand);
         if(remaining<=TimeSpan.Zero){EndLocalCommandPreview(ticket);return;}
         localCommandExpiry.Interval=remaining;localCommandExpiry.Start();
     }
@@ -76,6 +79,7 @@ public partial class MainWindow
     {
         if(!ready)return;
         localCommandGeneration++;
+        InvalidatePendingAuroraAppearance();
         if(!CanLookupLocalCommand&&SequenceCommandInput.Text.Length>0)SequenceCommandInput.Clear();
         if(localCommandPreview is not null){ClearSequenceOffer();RenderAppearanceSequence();}
     }
@@ -112,30 +116,40 @@ public partial class MainWindow
 
         long generation=localCommandGeneration;
         var ticket=new LocalAppearanceCommandTicket(snapshot,id,localCommandClock,requestedAt);
-        var catalog=new AppearanceSequenceCatalog(store);
-        if(ticket.Read(catalog,CanLookupLocalCommand) is not {} entry)
-        {SequenceCommandStatus.Text=LocalCommandFailure(ticket);return;}
-        // Preserve a different unsaved editor draft until the user expressly agrees.
-        if(ReplacesSavedDraft(entry.Sequence)&&!ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?")+"\n\n"+entry.Sequence.Name))
-        {ticket.Cancel();SequenceCommandStatus.Text=LocalCommandFailure(ticket);return;}
-        if(generation!=localCommandGeneration||!CanLookupLocalCommand){ticket.Cancel();SequenceCommandStatus.Text=LocalCommandFailure(ticket);return;}
-        if(ticket.Read(catalog,true) is not {} fresh)
-        {SequenceCommandStatus.Text=LocalCommandFailure(ticket);return;}
-        LoadSavedDraft(fresh.Sequence);
-        SequencePreviewClicked(SequenceCommandLookup,e);
-        if(sequenceOffer is null){ticket.Cancel();SequenceCommandStatus.Text=LocalCommandFailure(ticket);return;}
-        if(ticket.Read(catalog,CanLookupLocalCommand) is null)
-        {ClearSequenceOffer();SequenceCommandStatus.Text=LocalCommandFailure(ticket);RenderAppearanceSequence();return;}
-        localCommandPreview=ticket;
-        SequencePreviewText.Text=TranslateStudio("Сценарий команды:")+" "+fresh.Sequence.Name+"\n"+SequencePreviewText.Text;
-        SequenceCommandStatus.Text=TranslateStudio("Команда найдена. Проверь предпросмотр и отдельно подтверди применение.");
-        SequencePreviewText.BringIntoView();LocalCommandDeadline(null,EventArgs.Empty);
+        OpenBoundLocalCommand(ticket,()=>generation==localCommandGeneration&&CanLookupLocalCommand,fromAurora:false);
     }
 
+    // Both keyboard lookup and the independently approved typed Aurora proposal
+    // use exactly one catalog ticket and the existing draft/preview/apply flow.
+    // The incoming name never becomes an executable command or a new saved entry.
+    private bool OpenBoundLocalCommand(LocalAppearanceCommandTicket ticket,Func<bool> permitted,bool fromAurora)
+    {
+        var catalog=new AppearanceSequenceCatalog(store);
+        if(ticket.Read(catalog,permitted()) is not {} entry)
+        {SequenceCommandStatus.Text=LocalCommandFailure(ticket);return false;}
+        // Preserve a different unsaved editor draft until the user expressly agrees.
+        if(ReplacesSavedDraft(entry.Sequence)&&!ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?")+"\n\n"+entry.Sequence.Name))
+        {ticket.Cancel();SequenceCommandStatus.Text=LocalCommandFailure(ticket);return false;}
+        if(!permitted()){ticket.Cancel();SequenceCommandStatus.Text=LocalCommandFailure(ticket);return false;}
+        if(ticket.Read(catalog,true) is not {} fresh)
+        {SequenceCommandStatus.Text=LocalCommandFailure(ticket);return false;}
+        LoadSavedDraft(fresh.Sequence);
+        SequencePreviewClicked(SequenceCommandLookup,new RoutedEventArgs());
+        if(sequenceOffer is null){ticket.Cancel();SequenceCommandStatus.Text=LocalCommandFailure(ticket);return false;}
+        if(ticket.Read(catalog,permitted()) is null)
+        {ClearSequenceOffer();SequenceCommandStatus.Text=LocalCommandFailure(ticket);RenderAppearanceSequence();return false;}
+        localCommandPreview=ticket;localCommandFromAurora=fromAurora;
+        SequencePreviewText.Text=TranslateStudio(fromAurora?"Сценарий из Aurora:":"Сценарий команды:")+" "+fresh.Sequence.Name+"\n"+SequencePreviewText.Text;
+        SequenceCommandStatus.Text=TranslateStudio("Команда найдена. Проверь предпросмотр и отдельно подтверди применение.");
+        SequencePreviewText.BringIntoView();LocalCommandDeadline(null,EventArgs.Empty);
+        return localCommandPreview==ticket;
+    }
+
+    private bool CanReviewCurrentLocalCommand=>CanLookupLocalCommand&&(!localCommandFromAurora||AuroraAppearanceOpen);
     private bool CheckLocalCommandPreview()
     {
         if(localCommandPreview is not {} ticket)return true;
-        if(ticket.Read(new AppearanceSequenceCatalog(store),CanLookupLocalCommand)!=null)return true;
+        if(ticket.Read(new AppearanceSequenceCatalog(store),CanReviewCurrentLocalCommand)!=null)return true;
         EndLocalCommandPreview(ticket);return false;
     }
 

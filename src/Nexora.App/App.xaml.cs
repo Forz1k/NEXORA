@@ -152,6 +152,18 @@ public partial class App : Application
             StartLocalFeaturesQa(e.Args[2], hosted: false, audioOnly: true);
             return;
         }
+        if (e.Args.FirstOrDefault() == "--qa-aurora-appearance-cross-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture) || !Console.IsInputRedirected || !Console.IsOutputRedirected) { Stop(2); return; }
+            StartLocalFeaturesQa(fixture, hosted:true, auroraAppearanceOnly:true, auroraAppearanceCross:true);
+            return;
+        }
+        if (e.Args.FirstOrDefault() == "--qa-aurora-appearance-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartLocalFeaturesQa(fixture, hosted: true, auroraAppearanceOnly:true);
+            return;
+        }
         if (e.Args.FirstOrDefault() == "--qa-aurora-proposal-studio-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }

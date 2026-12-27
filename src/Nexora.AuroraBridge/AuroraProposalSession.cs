@@ -18,8 +18,9 @@ public readonly record struct AuroraProposalReceipt(byte ProtocolVersion);
 /// Does not connect to v1, launch a process, return model output, or grant inference.</summary>
 public static class AuroraProposalSession
 {
-    private const byte V = 2, Capability = 1, Hello = 1, Challenge = 2, Proof = 3, Ticket = 4, Grant = 5, Offer = 6, Receipt = 7;
+    private const byte V = 2, Capability = 1, ReplyCapability = 2, AppearanceCapability = 3, AppearancePreviewKind = 1, Hello = 1, Challenge = 2, Proof = 3, Ticket = 4, Grant = 5, Offer = 6, Receipt = 7;
     public const int MaxInputBytes = 2048;
+    public const int MaxAppearanceNameBytes = 192, MaxAppearanceNameUnits = 128;
     private const int TagBytes = 16;
     private static readonly TimeSpan IoTimeout = TimeSpan.FromSeconds(3);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -42,7 +43,7 @@ public static class AuroraProposalSession
         string text, Action<string> showComparison, CancellationToken cancellation)
     {
         if (!ValidText(text)) throw new ArgumentException("Invalid local proposal input.");
-        await ExchangeAsync(port, oneUseKey, text, showComparison, cancellation);
+        await ExchangeAsync(port, oneUseKey, Capability, text, showComparison, cancellation);
         return new(V);
     }
 
@@ -50,10 +51,24 @@ public static class AuroraProposalSession
     /// No history query, inference, credentials or command execution.</summary>
     public static async Task<string> ReceiveReplyAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
         Action<string> showComparison, CancellationToken cancellation)
-        => (await ExchangeAsync(port, oneUseKey, null, showComparison, cancellation))!;
+        => (await ExchangeAsync(port, oneUseKey, ReplyCapability, null, showComparison, cancellation))!;
+
+    public static bool ValidAppearanceName(string text)
+    {
+        if (text is not { Length: > 0 and <= MaxAppearanceNameUnits } || !ValidText(text) || StrictUtf8.GetByteCount(text) > MaxAppearanceNameBytes) return false;
+        foreach (Rune rune in text.EnumerateRunes())
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) return false;
+        return true;
+    }
+
+    /// <summary>One typed preview-name proposal. Transport receipt is not a match,
+    /// preview approval, execution, or authorization to change any setting.</summary>
+    public static async Task<string> ReceiveAppearanceNameAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
+        Action<string> showComparison, CancellationToken cancellation)
+        => (await ExchangeAsync(port, oneUseKey, AppearanceCapability, null, showComparison, cancellation))!;
 
     private static async Task<string?> ExchangeAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
-        string? text, Action<string> showComparison, CancellationToken cancellation)
+        byte capability, string? text, Action<string> showComparison, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(showComparison);
         if (port == 0 || oneUseKey.Length != 16) throw new ArgumentException("Invalid local proposal input.");
@@ -62,9 +77,13 @@ public static class AuroraProposalSession
         using var lifetime = Bounded(cancellation, TimeSpan.FromSeconds(90));
         using var sock = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         byte[] transcript;
-        bool receiveReply = text is null;
-        byte capability = receiveReply ? (byte)2 : Capability;
-        byte[] domain = receiveReply ? "AURORA-LOCAL-REPLY"u8.ToArray() : "AURORA-LOCAL-PROPOSAL"u8.ToArray();
+        bool receive = capability != Capability, appearance = capability == AppearanceCapability;
+        byte[] domain = capability switch
+        {
+            ReplyCapability => "AURORA-LOCAL-REPLY"u8.ToArray(),
+            AppearanceCapability => "AURORA-LOCAL-APPEARANCE-PREVIEW"u8.ToArray(),
+            _ => "AURORA-LOCAL-PROPOSAL"u8.ToArray()
+        };
         int i = domain.Length;
         byte[] payload = text is null ? [] : StrictUtf8.GetBytes(text);
         try
@@ -108,17 +127,20 @@ public static class AuroraProposalSession
             // any text. As always, an offer already written cannot be unsent.
             lifetime.Token.ThrowIfCancellationRequested();
             using var request = Bounded(lifetime.Token, IoTimeout);
-            if (receiveReply)
+            if (receive)
             {
-                byte[] encrypted = await Receive(net, Offer, TagBytes + 1, TagBytes + MaxInputBytes, request.Token);
+                int prefix = appearance ? 1 : 0;
+                int bound = appearance ? MaxAppearanceNameBytes : MaxInputBytes;
+                byte[] encrypted = await Receive(net, Offer, TagBytes + 1 + prefix, TagBytes + bound + prefix, request.Token);
                 byte[] plain = new byte[encrypted.Length - TagBytes];
                 byte[] ack = [];
                 try
                 {
                     Open(oneUseKey.Span, transcript, i, Offer, encrypted, plain);
+                    if (appearance && plain[0] != AppearancePreviewKind) throw Denied();
                     string reply;
-                    try { reply = StrictUtf8.GetString(plain); } catch (DecoderFallbackException) { throw Denied(); }
-                    if (!ValidText(reply)) throw Denied();
+                    try { reply = StrictUtf8.GetString(plain.AsSpan(prefix)); } catch (DecoderFallbackException) { throw Denied(); }
+                    if (appearance ? !ValidAppearanceName(reply) : !ValidText(reply)) throw Denied();
                     request.Token.ThrowIfCancellationRequested();
                     ack = Seal(oneUseKey.Span, transcript, i, Receipt, [1]);
                     await Send(net, Receipt, ack, request.Token);

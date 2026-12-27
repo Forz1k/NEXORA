@@ -21,6 +21,7 @@ public partial class MainWindow
         InitializeAppearanceReminder();
         InitializeDailyReminder();
         InitializeLocalCommand();
+        InitializeAuroraAppearance();
         SequenceCatalogPanel.Expanded += (_, _) => { if (CanEditSequence) RefreshSequenceCatalog(); };
         ModesPage.IsVisibleChanged += (_, _) => RefreshSequenceAvailability();
         StateChanged += (_, _) => RefreshSequenceAvailability();
@@ -33,6 +34,7 @@ public partial class MainWindow
         CancelReminderForUnavailableWindow();
         RefreshDailyAvailability();
         RefreshLocalCommandAvailability();
+        RefreshAuroraAppearanceAvailability();
         if (!CanEditSequence) ClearSequenceOffer();
         const string unavailable = "Недоступно: нет уведомлений Windows о блокировке и сне.";
         if (!desktopNotificationsActive && !safeMode && !readOnly)
@@ -57,6 +59,7 @@ public partial class MainWindow
         RenderReminder();
         RenderDaily();
         RenderLocalCommand();
+        RenderAuroraAppearance();
     }
 
     private void RefreshSequenceCatalog()
@@ -77,6 +80,7 @@ public partial class MainWindow
         sequenceCatalogSnapshot = current;
         DailyCatalogObserved(current);
         LocalCommandCatalogUpdated(current);
+        AuroraAppearanceCatalogUpdated(current);
         if(appearanceReminder is {Live:true} r && (current is null || current.Stamp!=r.Snapshot.Stamp || current.Scope!=r.Snapshot.Scope))
         {
             r.InvalidateCatalog();reminderWake.Stop();

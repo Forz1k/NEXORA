@@ -995,3 +995,32 @@ Aurora подтвердила приём по локальному каналу.
 Виджеты скрыты, но снимок, фото или заметку не удалось отозвать.	Widgets hidden, but the snapshot, photo or note could not be revoked.
 Отменить предпросмотр заметки	Cancel note preview
 Предпросмотр отменён. Опубликованный снимок не изменён.	Preview cancelled. Published snapshot unchanged.
+Aurora · предложение сценария	Aurora · scenario proposal
+Открой разовую передачу сценария в Aurora, затем введи порт и одноразовый код. Получение только предлагает существующее название. Предпросмотр и применение подтверждаются отдельно.	Open a one-time scenario transfer in Aurora, then enter its port and pairing code. Receiving only proposes an existing name; preview and apply require separate actions.
+Локальный порт сценария Aurora	Aurora scenario local port
+Одноразовый код сценария Aurora	Aurora scenario one-time code
+Получить предложение	Receive proposal
+Закрыть предложение	Close proposal
+Сверь номер в Aurora. Передача требует разрешения там.	Compare the number in Aurora. Transfer needs permission there.
+Номер сверки сценария Aurora	Aurora scenario comparison number
+Полученное название (не выполнено)	Received name (not executed)
+Название из Aurora	Name from Aurora
+Совпавший локальный сценарий	Matched local scenario
+Точный локальный сценарий	Exact local scenario
+Открыть предпросмотр из Aurora	Open preview from Aurora
+Нет соединения. Открой разовое предложение в Aurora.	No connection. Open a one-time proposal in Aurora.
+Предложение получено. Проверь совпавшее название; настройки не изменены.	Proposal received. Review the matching name; settings unchanged.
+Полученное название не совпало с одним сохранённым сценарием. Ничего не открыто.	Received name did not uniquely match a saved scenario. Nothing opened.
+Каталог или состояние изменились. Предложение отменено.	Catalog or state changed. Proposal cancelled.
+Предложение не подтверждено. Повтор возможен только с новым одноразовым кодом.	Proposal unconfirmed. Another attempt requires a new pairing code.
+Предложение закрыто. Настройки не изменены.	Proposal closed. Settings unchanged.
+Срок предложения истёк. Запроси новое из Aurora.	Proposal expired. Request a new one from Aurora.
+Проверь одноразовый код из 32 шестнадцатеричных символов.	Check the 32-character hexadecimal pairing code.
+Нужен непустой доступный каталог сценариев.	A non-empty available scenario catalog is required.
+Проверка локального сопряжения сценария…	Checking local scenario pairing…
+Ожидается явное разрешение предложения в Aurora.	Waiting for explicit proposal permission in Aurora.
+Открыт предпросмотр сценария. Применение требует отдельного подтверждения в Studio.	Scenario preview opened. Applying requires separate Studio confirmation.
+Сценарий из Aurora:	Scenario from Aurora:
+Предпросмотр из Aurora закрыт.	Aurora preview closed.
+Оформление из Aurora применено после подтверждения.	Aurora appearance applied after confirmation.
+Оформление из Aurora подтверждено; изменений не потребовалось.	Aurora appearance confirmed; no changes needed.

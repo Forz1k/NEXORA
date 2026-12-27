@@ -181,9 +181,9 @@ public partial class MainWindow
     // PasswordBox supplies a private SecureString copy; don't create the immutable
     // Password string in production. The native temporary and rejected binary key
     // are zeroed. The valid binary key is owned by one attempt and zeroed on exit.
-    private byte[]? ReadAuroraProposalKey()
+    private static byte[]? ReadAuroraCode(PasswordBox field)
     {
-        using var secret = AuroraProposalKey.SecurePassword;
+        using var secret = field.SecurePassword;
         if (secret.Length != 32) return null;
         byte[] key = new byte[16];
         bool accepted = false;
@@ -227,7 +227,7 @@ public partial class MainWindow
     private async System.Threading.Tasks.Task ExchangeAurora(ushort port, string? proposal)
     {
         bool receiveReply = proposal is null;
-        byte[]? key = ReadAuroraProposalKey();
+        byte[]? key = ReadAuroraCode(AuroraProposalKey);
         // From the moment the binary key exists, every setup/clear/refresh/
         // cancellation and transport exit is covered by this wipe.
         CancellationTokenSource? attempt = null;

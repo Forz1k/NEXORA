@@ -64,6 +64,7 @@ tokio = { version = "=%s", features=["rt","net","macros","time","sync","io-util"
         env=dict(os.environ,NEXORA_PROPOSAL_QA_DOTNET=shutil.which("dotnet"),NEXORA_PROPOSAL_QA_DLL=str(dll))
         run("cargo","test","--locked","--offline",cwd=tmp,env=env)
         run("cargo","test","--locked","--offline","reply_cross_language_owned_client","--","--ignored","--nocapture",cwd=tmp,env=env)
+        run("cargo","test","--locked","--offline","appearance_cross_language_owned_client","--","--ignored","--nocapture",cwd=tmp,env=env)
 
 if __name__=="__main__":
     main()
