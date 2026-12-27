@@ -26,4 +26,23 @@ public sealed class GifTimeline
         int wait = Math.Max((1000 + fps - 1) / fps, ends[frame] - position);
         return (frame, wait);
     }
+
+    // Active wall-clock time only (pauses excluded by the caller). Scale the
+    // variable media deadlines, then apply a wall-clock FPS cap. Large elapsed
+    // values wrap without overflowing the original integer timeline.
+    public (int Frame,int WaitMilliseconds,long Loops) SamplePlayback(long elapsedMilliseconds,int fps,double speed)
+    {
+        if(fps is <15 or >60 || !double.IsFinite(speed) || speed is <.5 or >2 || elapsedMilliseconds<0)
+            throw new ArgumentOutOfRangeException(nameof(elapsedMilliseconds));
+        double mediaTime=elapsedMilliseconds*speed;
+        double total=ends[^1];
+        double cycles=Math.Floor(mediaTime/total);
+        long loops=cycles>=long.MaxValue?long.MaxValue:(long)cycles;
+        int position=(int)(mediaTime%total);
+        int frame=Array.BinarySearch(ends,position+1);
+        if(frame<0)frame=~frame;
+        int wait=Math.Max((1000+fps-1)/fps,(int)Math.Ceiling((ends[frame]-position)/speed));
+        return (frame,wait,loops);
+    }
+
 }

@@ -16,7 +16,7 @@ namespace Nexora.App;
 
 // Runs on the STA dispatcher of the Host's single desktop child. No Studio window, shell
 // restart/creation, global wallpaper setting or screen capture. Owns just its child HWND.
-internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySyntheticSecondary = false) : IAsyncDisposable
+internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool onlySyntheticSecondary = false) : IAsyncDisposable
 {
     private readonly DesktopWallpaperSelectionStore config = new(profileRoot);
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
@@ -34,9 +34,11 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         internal IntPtr Shell, Parent;
         internal HwndSource? Surface;
         internal SilentVideo? Movie;
+        internal DesktopGifPlayback? Gif;
+        internal long GifDeadline;
         internal DispatcherTimer? Watch, Capture;
         internal DesktopWallpaperEvidenceV19? Evidence;
-        internal bool Opened, Held;
+        internal bool Opened, Held, GifPresented;
         internal readonly DesktopWallpaperResumeWatchdog Resume = new();
         internal long Loops, NextCheckpoint;
         internal int HoldReasons; // grouped/manual=1, gaming=2, session=4, covered/unavailable=8
@@ -50,12 +52,14 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     internal string Status { get; private set; } = "disabled";
     internal bool HasConfiguration { get; private set; }
     internal bool IsAttached => session is { Opened: true, Surface.IsDisposed: false } s &&
-        GetShellWindow() == s.Shell && GetParent(s.Surface.Handle) == s.Parent;
-    internal long CommittedFrames => session?.Movie?.Counters[3] ?? 0;
-    internal long Loops => session?.Loops ?? 0;
-    internal bool DecoderReleased => session is { Held: true, Movie: { Source: null } video } &&
-        video.Completion.IsCompletedSuccessfully;
-    internal string OutputPath => session?.Movie is not { } m || !IsAttached ? "unavailable" :
+        (s.Gif is null || s.GifPresented) && GetShellWindow() == s.Shell && GetParent(s.Surface.Handle) == s.Parent;
+    internal long CommittedFrames => session?.Gif?.CommittedFrames ?? session?.Movie?.Counters[3] ?? 0;
+    internal long Loops => session?.Gif?.Loops ?? session?.Loops ?? 0;
+    internal bool DecoderReleased => session is {Held:true,Gif:{} gif} ? gif.DecoderReleased :
+        session is { Held: true, Movie: { Source: null } video } && video.Completion.IsCompletedSuccessfully;
+    internal string OutputPath => session?.Gif is {} gif ?
+        IsAttached && gif.Frame is not null ? "gif_cpu_frozen_bitmap" : "unavailable" :
+        session?.Movie is not { } m || !IsAttached ? "unavailable" :
         m.UsingGpu ? "d3d11_shared_surface" : "media_foundation_rgb"; // not proof of hardware decode
 
     internal async Task<bool> ApplyConfiguredAsync()
@@ -90,7 +94,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     }
 
     private bool ScopeAllows(DesktopWallpaperSelection choice) => !onlySyntheticSecondary ||
-        (DesktopWallpaperEvidenceV19.Allowed(choice.VideoHash) &&
+        (choice.SourceKind == DesktopWallpaperSource.Mp4 && DesktopWallpaperEvidenceV19.Allowed(choice.VideoHash) &&
          Forms.Screen.AllScreens.Count(s => !s.Primary && s.DeviceName == choice.Display) == 1);
 
     private async Task<bool> StartAsync(DesktopWallpaperSelection choice)
@@ -126,8 +130,17 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
             var token = s.Cancel.Token;
             var result = await Task.Run(async () =>
             {
-                var pins = DesktopVideoDirectoryPins.Acquire(profileRoot, choice.VideoHash);
-                try { return (Pins: pins, File: await config.OpenImportedAsync(choice, token).ConfigureAwait(false)); }
+                bool gif=choice.SourceKind==DesktopWallpaperSource.Gif;
+                var pins = gif ? DesktopVideoDirectoryPins.AcquireGif(profileRoot) : DesktopVideoDirectoryPins.Acquire(profileRoot, choice.VideoHash);
+                try
+                {
+                    if(gif)
+                    {
+                        var imported=await config.OpenImportedGifAsync(choice,token).ConfigureAwait(false);
+                        return (Pins:pins,File:imported.File,Gif:(GifPreviewSource?)imported.Source);
+                    }
+                    return (Pins:pins,File:await config.OpenImportedAsync(choice,token).ConfigureAwait(false),Gif:(GifPreviewSource?)null);
+                }
                 catch { pins.Dispose(); throw; }
             }, token);
             if (s != session)
@@ -142,13 +155,14 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
                 DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, choice.Display) != layer)
             { Stop("desktop_changed_before_open"); return false; }
             var bounds = layer.Bounds;
-            var source = s.Surface = new HwndSource(new HwndSourceParameters("NEXORA Desktop Video", bounds.Width, bounds.Height)
+            var source = s.Surface = new HwndSource(new HwndSourceParameters(choice.SourceKind==DesktopWallpaperSource.Gif?"NEXORA Desktop GIF":"NEXORA Desktop Video", bounds.Width, bounds.Height)
             {
                 ParentWindow = layer.Parent, PositionX = bounds.X, PositionY = bounds.Y, WindowStyle = 0x48000000, // child | disabled
                 ExtendedWindowStyle = 0x08000020, RestoreFocusMode = System.Windows.Input.RestoreFocusMode.None,
                 AcquireHwndFocusInMenuMode = false
             });
             if (!VerifyPlacement(s)) { Stop("attachment_geometry_unverified"); return false; }
+            if(result.Gif is {} gifSource)return await StartGifAsync(s,source,gifSource);
             var movie = s.Movie = new SilentVideo
             {
                 Accelerated = choice.Accelerated, FrameLimit = choice.Fps, SpeedRatio = choice.Speed,
@@ -308,6 +322,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         bool held = WallpaperPlaybackLimits.ShouldPause(manualHold, gameHold, activity.Held, covered);
         if (held == s.Held) return;
         s.Held = held;
+        if(s.Gif is {} gif){ApplyGifHold(s,gif,held);return;}
         if (s.Movie is not { } movie) return;
         if (held)
         {
@@ -425,7 +440,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         {
             // MediaFailed is an event: its Task can still have completed normally.
             // A later STOP must not certify a failed generation as a successful run.
-            if (reason is "decoder_failed" or "decoder_timeout" or "start_failed" ||
+            if (reason is "decoder_failed" or "decoder_timeout" or "start_failed" or "gif_decoder_failed" or "gif_decoder_timeout" ||
                 reason.StartsWith("resume_timeout_", StringComparison.Ordinal)) decoderFailure = true;
             Note(s, "stopping_" + reason);
         }
@@ -448,7 +463,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
         }
         finally
         {
-            try { s.Movie?.Close(); }
+            try { s.Gif?.Dispose(); s.Movie?.Close(); }
             finally
             {
                 try
@@ -468,7 +483,7 @@ internal sealed class DesktopWorkerWallpaper(string profileRoot, bool onlySynthe
     }
 
     private static Task RetireAsync(Session s) =>
-        DesktopSessionRetirement.Drain(s.StartupFinished.Task, s.Movie?.Completion ?? Task.CompletedTask,
+        DesktopSessionRetirement.Drain(s.StartupFinished.Task, s.Gif?.Completion ?? s.Movie?.Completion ?? Task.CompletedTask,
             s.Cancel.Token, () =>
             {
                 try { s.File?.Dispose(); }

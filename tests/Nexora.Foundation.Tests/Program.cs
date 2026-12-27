@@ -2690,7 +2690,7 @@ var tests = new (string Name, Action<string> Run)[]
 tests = [.. tests, .. ConnectPackageChecks.All, ("Desktop STOP waits for opening, decoder and pinned resources", _ => DesktopRetirementChecks.Verify().GetAwaiter().GetResult())];
 var sandbox = Path.Combine(Path.GetTempPath(), "nexora-foundation-tests", Guid.NewGuid().ToString("N"));
 tests = [.. tests, ("Wallpaper resume stays hidden to a fresh commit and bounds single-reader recovery", _ => DesktopWallpaperResumeChecks.Verify())];
-tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
+tests = [.. tests, .. DesktopGifWorkerChecks.All, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
 tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];
 tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. AppearanceDailyReminderChecks.All, .. SmartModeChecks.All, .. ModeHandoffExportChecks.All, .. WidgetMapGestureChecks.All, .. AppearanceLocalCommandChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. DesktopPhotoChecks.All, .. DesktopNoteChecks.All, .. NativeRuntimeReadOnlyChecks.All];

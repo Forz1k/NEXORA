@@ -1091,3 +1091,7 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Автоматическое оформление остановлено ручным изменением.	Automatic appearance stopped by a manual change.
 Настройки среды изменились. Включи автоматическое оформление заново.	Environment settings changed. Enable automatic appearance again.
 Оформление остановлено; отключение уведомлений не подтверждено. Закрой Studio.	Appearance stopped; clock notification removal could not be confirmed. Close Studio.
+Сохранить MP4/GIF для фонового режима	Save MP4/GIF for background mode
+Отключить фоновые обои	Disable background wallpaper
+Сначала выбери локальный MP4 или GIF и экран. Запуск и остановка доступны в нативном трее.	Choose a local MP4 or GIF and display first. Start and stop are available in the native tray.
+Фоновые обои отключены в настройках. В трее перечитай настройки или останови рабочий стол.	Background wallpaper disabled in settings. Reload desktop settings or stop it in the tray.

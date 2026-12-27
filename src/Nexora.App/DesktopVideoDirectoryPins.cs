@@ -41,6 +41,28 @@ internal sealed class DesktopVideoDirectoryPins : IDisposable
         }
         catch { result.Dispose(); throw; }
     }
+    // GIF bytes are decoded from a held immutable snapshot rather than
+    // reopened by path. Still pin its exact managed NTFS ancestor chain.
+    internal static DesktopVideoDirectoryPins AcquireGif(string root)
+    {
+        if(!Path.IsPathFullyQualified(root))throw new InvalidDataException("Verified profile required.");
+        string folder=Path.GetFullPath(Path.Combine(root,"gif-library-v1"));
+        string? drive=Path.GetPathRoot(folder);
+        if(drive is not { Length:3 } || new DriveInfo(drive) is not {DriveType:DriveType.Fixed} disk ||
+            !string.Equals(disk.DriveFormat,"NTFS",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Fixed local NTFS required.");
+        var chain=new Stack<string>();
+        for(string? p=folder;p is not null && !string.Equals(p,drive,StringComparison.OrdinalIgnoreCase);p=Path.GetDirectoryName(p))
+        {if(chain.Count>=64)throw new InvalidDataException("Profile nesting exceeds worker limit.");chain.Push(p);}
+        var result=new DesktopVideoDirectoryPins();
+        try
+        {
+            foreach(var part in chain)result.handles.Add(Nexora.Core.NativeRuntimePackagePin.PinPackageDirectory(part));
+            return result;
+        }
+        catch{result.Dispose();throw;}
+    }
+
     public void Dispose()
     {
         for (int i = handles.Count - 1; i >= 0; i--) handles[i].Dispose();

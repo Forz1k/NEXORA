@@ -7,7 +7,7 @@ public sealed record GifPreviewSource(byte[] Bytes, int Width, int Height, int[]
 /// <summary>Offline GIF preflight, before a native decoder sees the byte stream.</summary>
 public static class GifPreviewProbe
 {
-    private const int MaxBytes = 8 * 1024 * 1024;
+    internal const int MaximumEncodedBytes = 8 * 1024 * 1024;
     private const int MaxFrames = 120;
     private const long MaxDecodedPixels = 24_000_000;
 
@@ -18,7 +18,7 @@ public static class GifPreviewProbe
         WallpaperLibrary.RequireLocal(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         long length = stream.Length;
-        if (length is < 26 or > MaxBytes) throw new InvalidDataException("GIF size is outside the preview limit.");
+        if (length is < 26 or > MaximumEncodedBytes) throw new InvalidDataException("GIF size is outside the preview limit.");
         var bytes = new byte[(int)length];
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new InvalidDataException("GIF changed while it was read.");
@@ -27,7 +27,7 @@ public static class GifPreviewProbe
 
     public static GifPreviewSource Parse(byte[] bytes)
     {
-        if (bytes.Length is < 26 or > MaxBytes ||
+        if (bytes.Length is < 26 or > MaximumEncodedBytes ||
             (!bytes.AsSpan(0, 6).SequenceEqual("GIF87a"u8) && !bytes.AsSpan(0, 6).SequenceEqual("GIF89a"u8)))
             throw new InvalidDataException("Invalid GIF header or length.");
 

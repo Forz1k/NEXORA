@@ -81,6 +81,30 @@ public sealed class StudioLibrary(string profile)
         return items.ToArray();
     }
 
+    // Independent worker accepts exactly one import-name/content SHA in the
+    // fixed local directory. Do not select a duplicate or enumerate unbounded
+    // files. The caller pins the directory and verifies the actual file handle.
+    internal string FindImportedGif(string hash)
+    {
+        if(hash is not {Length:64} || !hash.All(c=>char.IsAsciiDigit(c)||c is >= 'A' and <= 'F'))
+            throw new InvalidDataException("Invalid GIF content identity.");
+        WallpaperLibrary.RequireLocal(GifRoot);
+        string suffix="--"+hash+".gif";
+        string[] entries=Directory.EnumerateFileSystemEntries(GifRoot).Take(49).ToArray();
+        if(entries.Length>48)throw new InvalidDataException("GIF library limit.");
+        var matches=entries.Where(path=>
+        {
+            string name=Path.GetFileName(path);
+            if(!name.StartsWith("gif-",StringComparison.Ordinal) || !name.EndsWith(suffix,StringComparison.Ordinal) ||
+                name.Length is <75 or >130) return false;
+            string title=name[4..^70];
+            return title.Length is >0 and <=56 && title.All(c=>char.IsLetterOrDigit(c)||c==' ');
+        }).ToArray();
+        if(matches.Length!=1)throw new InvalidDataException("GIF selection missing or ambiguous.");
+        WallpaperLibrary.RequireLocal(matches[0]);
+        return matches[0];
+    }
+
     public static GifPreviewSource ReadAnimation(string path)
     {
         var source = GifPreviewProbe.Read(path);
