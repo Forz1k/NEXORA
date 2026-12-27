@@ -513,7 +513,7 @@ public partial class MainWindow
             {route.IsChecked=true;UpdateLayout();Capture("reference-layout-"+file);}
             WidgetsNav.IsChecked=true;UpdateLayout();
             if(Grid.GetColumn(WidgetLibrary)!=0 || Grid.GetColumn(WidgetCanvasFrame)!=1 || Grid.GetColumn(StudioWidgetInspector)!=2 ||
-                WidgetStripItems.Children.Count!=14 || WidgetStripItems.Columns!=2 || WidgetCanvasFrame.ActualWidth<=260 || StudioWidgetInspector.ActualWidth<=180)
+                WidgetStripItems.Children.Count!=15 || WidgetStripItems.Columns!=2 || WidgetCanvasFrame.ActualWidth<=260 || StudioWidgetInspector.ActualWidth<=180)
                 throw new InvalidOperationException("Three separate bands, eleven actual editor types and inspector required.");
             var elementProof=new{galleryAllRoutesAwaitDecoded=true,widgetTypes=WidgetStripItems.Children.Count,widgetPalette=Rect(WidgetLibrary),
                 widgetCanvas=Rect(WidgetCanvasFrame),widgetInspector=Rect(StudioWidgetInspector),appearance=appearanceBounds,minModeTileWidth,activity=activityBounds,activityStatus=activityStatusBounds,testedDraftKinds,clockTileWidth,clockTileHeight,activityMovedUnderlying=false};

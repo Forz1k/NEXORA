@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -24,7 +24,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -44,7 +44,7 @@ public partial class App
                 display = secondary[0];
             }
             Directory.CreateDirectory(target);
-            if(hosted && (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly)) hostedFixture=target;
+            if(hosted && (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -79,6 +79,18 @@ public partial class App
                         await window.VerifyAuroraProposalStudioAsync(target);
                         if (!guard()) throw new InvalidOperationException("Owned proposal fixture parent changed.");
                         proof.Write("aurora_proposal_studio_hosted_verified");
+                        Stop(0);
+                        return;
+                    }
+                    if (noteWidgetOnly)
+                    {
+                        phase = "note-widget-studio";
+                        window.VerifyDesktopNoteHosted(target,guard);
+                        proof.Write("desktop_note_studio_hosted_verified");
+                        phase = "note-widget-worker";
+                        await DesktopNoteQa.VerifyWorker(window,target);
+                        if(!guard())throw new InvalidOperationException("Owned note fixture changed.");
+                        proof.Write("desktop_note_worker_owned_hosted_verified");
                         Stop(0);
                         return;
                     }
@@ -175,6 +187,7 @@ public partial class App
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)
                     {
+                        proof.Write("browser_appearance_import_preview_hosted_verified");
                         phase = "rgb-loopback";
                         await window.VerifyHostedRgbLoopbackAsync();
                         proof.Write("rgb_hosted_readonly_verified");
@@ -183,7 +196,7 @@ public partial class App
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);
                 }
-                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly) File.WriteAllText(Path.Combine(target,auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly) File.WriteAllText(Path.Combine(target,noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
             }
             window.Show();
         }
@@ -191,7 +204,7 @@ public partial class App
         {
             log?.Write("local_features_setup_failed_" + ex.GetType().Name);
             // Never write a report before all supplied-path/host restrictions are satisfied.
-            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString());
+            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString());
             Stop(2);
         }
     }
@@ -432,6 +445,24 @@ public partial class MainWindow
         ModesNav.IsChecked = true;
         var before = prefs;
         var initialBytes = File.ReadAllBytes(store.FilePath);
+        // Exact bytes produced by Browser's existing typed V51 exporter;
+        // base64 avoids a Windows checkout/source-newline change in this
+        // guarded synthetic UI fixture. No new import behavior or apply path.
+        phase("browser-appearance-import-preview");
+        var browserBytes = Convert.FromBase64String("ewogICJzY2hlbWEiOiAxLAogICJuYW1lIjogIk5FWE9SQSBCcm93c2VyIiwKICAidGhlbWUiOiAiTGlnaHQiLAogICJhY2NlbnQiOiAiIzgxOENGOCIsCiAgInJlZHVjZU1vdGlvbiI6IHRydWUKfQ==");
+        Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(browserBytes)) == "04C4F16721820861ED0477BBF0CBA923E68D12136B6D1DA09657A5D669859B74");
+        string browserPath = Path.Combine(store.DirectoryPath, "synthetic-browser-appearance-v51.json");
+        using (var stream = new FileStream(browserPath, FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.Write(browserBytes);
+        var browserProfile = ModeProfileFiles.Import(browserPath);
+        Require(browserProfile == new ModeProfile { Name = "NEXORA Browser", Theme = "Light", Accent = "#818CF8", ReduceMotion = true });
+        LoadModePreview(browserProfile!);
+        Require(ModesPage.IsVisible && ModePreviewName.Text == "NEXORA Browser" &&
+            ModePreviewDetails.Text.Contains("Светлая · акцент #818CF8", StringComparison.Ordinal) &&
+            ModePreviewDetails.Text.Contains("Меньше движения: да", StringComparison.Ordinal) &&
+            prefs == before && File.ReadAllBytes(store.FilePath).SequenceEqual(initialBytes) &&
+            File.ReadAllBytes(browserPath).SequenceEqual(browserBytes) && ModeApply.IsEnabled && !ModeUndo.IsEnabled);
+        File.Delete(browserPath);
+        phase("preview");
         var fixture = new ModeProfile { Name = "Тестовый профиль", Theme = "Light", Accent = "#002288" };
         string path = Path.Combine(store.DirectoryPath, "synthetic-mode.json");
         Require(ModeProfileFiles.ExportNew(path, fixture));

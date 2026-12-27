@@ -197,6 +197,7 @@ public partial class MainWindow
         InvalidateAuroraProposal();
         if (locked)
         {
+            RevokeDesktopNoteForPrivacy();
             recoveryTimer.Stop();
             var host = desktopWidgets;
             desktopWidgets = null;

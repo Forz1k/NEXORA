@@ -106,6 +106,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
+        if (gaming) RevokeDesktopNoteForPrivacy();
         RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
         InvalidateAuroraProposal();
         SyncDashboardSubscription();
@@ -207,6 +208,7 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("power", DesktopPowerCheck, DesktopPowerMonitor, DesktopPowerX, DesktopPowerY, saved);
             PopulateDesktopWidgetRow("tasks", DesktopTaskProgressCheck, DesktopTaskProgressMonitor, DesktopTaskProgressX, DesktopTaskProgressY, saved);
             PopulateDesktopWidgetRow("photo", DesktopPhotoCheck, DesktopPhotoMonitor, DesktopPhotoX, DesktopPhotoY, saved);
+            PopulateDesktopWidgetRow("note", DesktopNoteCheck, DesktopNoteMonitor, DesktopNoteX, DesktopNoteY, saved);
             InitializeWidgetMap(saved);
             desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
             DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = desktopWidgetsReady;
@@ -375,6 +377,12 @@ public partial class MainWindow
             if(next.Any(p=>p.Kind=="photo"))photo.Revoke();
             else if(current is not null&&JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(current,DesktopWidgetLayout.Json)?.Any(p=>p.Kind=="photo")==true)
                 try{photo.Revoke();}catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){}
+            // A new/changed note layout must never resurrect an old matching snapshot.
+            DropDesktopNotePreview();
+            var note = new DesktopNoteStore(store.DirectoryPath);
+            if(next.Any(p=>p.Kind=="note"))note.Revoke();
+            else if(current is not null&&JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(current,DesktopWidgetLayout.Json)?.Any(p=>p.Kind=="note")==true)
+                try{note.Revoke();}catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){}
         }
         DesktopWidgetRollback.PreserveBeforeWrite(store.DirectoryPath, current, data);
         // Keep the existing stale-draft fence across the additional disk IO.
@@ -413,6 +421,9 @@ public partial class MainWindow
             if(desktopWidgetsReady&&!safeMode&&!readOnly)
             {
                 DropPhotoDraft();
+                DropDesktopNotePreview();
+                try{new DesktopNoteStore(store.DirectoryPath).Revoke();}
+                catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){revoked=false;}
                 try{new DesktopTaskProgressStore(store.DirectoryPath).Revoke();}
                 catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){revoked=false;}
                 try{new DesktopPhotoStore(store.DirectoryPath).Revoke();}
@@ -423,10 +434,10 @@ public partial class MainWindow
                 DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
                 DesktopWidgetIndependent.IsChecked = false;
                 DesktopWidgetStatus.Text = revoked?"Фоновая раскладка отключена. Для уже работающего Desktop Runtime выбери в трее «Перечитать настройки рабочего стола».":
-                    TranslateStudio("Не удалось отозвать снимок или фото. Фоновая раскладка отключена; перечитай настройки в трее.");
+                    TranslateStudio("Не удалось отозвать снимок, фото или заметку. Фоновая раскладка отключена; перечитай настройки в трее.");
                 return;
             }
-            DesktopWidgetStatus.Text = revoked?"Виджеты скрыты. Раскладка сохранена.":TranslateStudio("Виджеты скрыты, но снимок или фото не удалось отозвать.");
+            DesktopWidgetStatus.Text = revoked?"Виджеты скрыты. Раскладка сохранена.":TranslateStudio("Виджеты скрыты, но снимок, фото или заметку не удалось отозвать.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { DesktopWidgetStatus.Text = "Не удалось отключить фоновую раскладку. Можно остановить рабочий стол через нативный трей."; }

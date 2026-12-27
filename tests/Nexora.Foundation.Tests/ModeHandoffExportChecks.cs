@@ -5,7 +5,8 @@ using Nexora.Core;
 internal static class ModeHandoffExportChecks
 {
     internal static readonly (string Name,Action<string> Run)[] All=[
-        ("Existing Studio ModeProfile exporter produces exact Browser handoff fixture without changing preferences",Fixture)
+        ("Existing Studio ModeProfile exporter produces exact Browser handoff fixture without changing preferences",Fixture),
+        ("Exact Browser ModeProfile exporter is accepted by existing Studio file import and read-only preview",BrowserFixture)
     ];
     private static void Fixture(string dir)
     {
@@ -27,4 +28,25 @@ internal static class ModeHandoffExportChecks
         if(!created||!refusedOverwrite||!fileBytes.SequenceEqual(fixture)||!fixture.SequenceEqual(written)||!roundtrip||!originalUnchanged)
             throw new InvalidOperationException($"Actual synthetic export: created={created}; refusedOverwrite={refusedOverwrite}; fileSha={Convert.ToHexString(SHA256.HashData(fileBytes))}; writerSha={Convert.ToHexString(SHA256.HashData(written))}; roundtrip={roundtrip}; preferencesUnchanged={originalUnchanged}.");
     }
+    private static void BrowserFixture(string dir)
+    {
+        const string expected="04C4F16721820861ED0477BBF0CBA923E68D12136B6D1DA09657A5D669859B74";
+        using var resource=Assembly.GetExecutingAssembly().GetManifestResourceStream("Nexora.ModeHandoff.BrowserV51.json")
+            ??throw new InvalidOperationException("Missing exact Browser exporter fixture.");
+        using var data=new MemoryStream();resource.CopyTo(data);var fixture=data.ToArray();
+        var profile=new ModeProfile{Name="NEXORA Browser",Theme="Light",Accent="#818CF8",ReduceMotion=true};
+        if(Convert.ToHexString(SHA256.HashData(fixture))!=expected||ModeProfileDocument.Read(fixture)!=profile)
+            throw new InvalidOperationException("Exact Browser export rejected by Studio document parser.");
+        var settings=new SettingsStore(dir);var before=new Preferences{Theme="Dark",Accent="#112233"};settings.Save(before);
+        var original=File.ReadAllBytes(settings.FilePath);
+        string file=Path.Combine(dir,"browser-mode.json");
+        using(var stream=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))stream.Write(fixture);
+        var imported=ModeProfileFiles.Import(file);
+        var preview=imported?.PreviewOn(before);
+        if(imported!=profile||preview!=before with {Theme="Light",Accent="#818CF8",ReduceMotion=true}||
+            !File.ReadAllBytes(settings.FilePath).SequenceEqual(original)||settings.Load().Value!=before||
+            !File.ReadAllBytes(file).SequenceEqual(fixture))
+            throw new InvalidOperationException("Browser handoff preview changed preferences or source.");
+    }
+
 }

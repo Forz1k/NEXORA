@@ -325,7 +325,7 @@ public partial class MainWindow
         var seen = new HashSet<DependencyObject>();
         void Visit(DependencyObject target)
         {
-            if (!seen.Add(target) || target is ChecklistTaskLabel) return; // Local task text is never localized or cached.
+            if (!seen.Add(target) || target is ChecklistTaskLabel || ReferenceEquals(target,DesktopNotePreview)) return; // Private task/note text is never localized or cached.
             if (target is TextBlock text) Convert("text", text.Text, v => text.SetCurrentValue(TextBlock.TextProperty, v));
             if (target is ContentControl { Content: string label } content)
                 Convert("content", label, v => content.SetCurrentValue(ContentControl.ContentProperty, v));

@@ -28,6 +28,11 @@ public partial class MainWindow
     private FrameworkElement BuildWidgetDraft(MapRow row,string title,double factor)
     {
         var clock=DateTime.Now;
+        if(row.Kind=="note")
+        {
+            var size=DesktopWidgetLayout.CardSize(row.Kind);
+            return new Viewbox { Child=new DesktopNoteCard(WidgetPanelStyle(row.Key),WidgetFontStyle(row.Key)) { Width=size.Width, Height=size.Height }, Stretch=Stretch.Uniform, IsHitTestVisible=false };
+        }
         if (row.Kind=="month")
         {
             var size=DesktopWidgetLayout.CardSize(row.Kind);

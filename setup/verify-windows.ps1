@@ -223,6 +223,9 @@ try {
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' local_features_hosted_verified$')) {
                     throw 'No installed local profile and Workshop proof.'
                 }
+                if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' browser_appearance_import_preview_hosted_verified$')) {
+                    throw 'No installed Browser appearance fixture preview proof.'
+                }
                 if (!(Select-String -Quiet -LiteralPath $localLog -Pattern ' rgb_hosted_readonly_verified$')) {
                     throw 'No installed read-only RGB loopback proof.'
                 }

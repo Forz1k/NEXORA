@@ -158,7 +158,9 @@ var tests = new (string Name, Action<string> Run)[]
             """{"Schema":2,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0}]}""",
             """{"Schema":1,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0,"Note":"unexpected"}]}""",
             """{"Schema":1,"Schema":1,"Cards":[{"Kind":"clock","Display":"a","X":0,"Y":0}]}""",
-            """{"Schema":1,"Cards":[{"Kind":"note","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"unknown-note","Display":"a","X":0,"Y":0}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"note","Display":"a","X":0,"Y":0,"Slot":1}]}""",
+            """{"Schema":1,"Cards":[{"Kind":"note","Display":"a","X":0,"Y":0,"Text":"unexpected"}]}""",
             """{"Schema":1,"Cards":[{"Kind":"clock","Display":"a","Y":0}]}""",
             new string(' ', DesktopWidgetLayout.MaxBytes+1)
         })
@@ -2691,7 +2693,7 @@ tests = [.. tests, ("Wallpaper resume stays hidden to a fresh commit and bounds 
 tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
 tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];
-tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. AppearanceDailyReminderChecks.All, .. ModeHandoffExportChecks.All, .. WidgetMapGestureChecks.All, .. AppearanceLocalCommandChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. DesktopPhotoChecks.All, .. NativeRuntimeReadOnlyChecks.All];
+tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. AppearanceDailyReminderChecks.All, .. ModeHandoffExportChecks.All, .. WidgetMapGestureChecks.All, .. AppearanceLocalCommandChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. DesktopPhotoChecks.All, .. DesktopNoteChecks.All, .. NativeRuntimeReadOnlyChecks.All];
 
 var failures = 0;
 try
