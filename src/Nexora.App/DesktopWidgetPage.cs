@@ -206,6 +206,7 @@ public partial class MainWindow
             PopulateDesktopWidgetRow("network", DesktopNetworkCheck, DesktopNetworkMonitor, DesktopNetworkX, DesktopNetworkY, saved);
             PopulateDesktopWidgetRow("power", DesktopPowerCheck, DesktopPowerMonitor, DesktopPowerX, DesktopPowerY, saved);
             PopulateDesktopWidgetRow("tasks", DesktopTaskProgressCheck, DesktopTaskProgressMonitor, DesktopTaskProgressX, DesktopTaskProgressY, saved);
+            PopulateDesktopWidgetRow("photo", DesktopPhotoCheck, DesktopPhotoMonitor, DesktopPhotoX, DesktopPhotoY, saved);
             InitializeWidgetMap(saved);
             desktopWidgetsReady = !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };
             DesktopWidgetApply.IsEnabled = DesktopWidgetHide.IsEnabled = desktopWidgetsReady;
@@ -369,6 +370,10 @@ public partial class MainWindow
             if(next.Any(p=>p.Kind=="tasks"))progress.Revoke();
             else if(current is not null&&JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(current,DesktopWidgetLayout.Json)?.Any(p=>p.Kind=="tasks")==true)
                 try{progress.Revoke();}catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){}
+            var photo=new DesktopPhotoStore(store.DirectoryPath);
+            if(next.Any(p=>p.Kind=="photo"))photo.Revoke();
+            else if(current is not null&&JsonSerializer.Deserialize<DesktopWidgetPlacement[]>(current,DesktopWidgetLayout.Json)?.Any(p=>p.Kind=="photo")==true)
+                try{photo.Revoke();}catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){}
         }
         DesktopWidgetRollback.PreserveBeforeWrite(store.DirectoryPath, current, data);
         // Keep the existing stale-draft fence across the additional disk IO.
@@ -404,17 +409,22 @@ public partial class MainWindow
         {
             bool revoked=true;
             if(desktopWidgetsReady&&!safeMode&&!readOnly)
+            {
+                DropPhotoDraft();
                 try{new DesktopTaskProgressStore(store.DirectoryPath).Revoke();}
                 catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){revoked=false;}
+                try{new DesktopPhotoStore(store.DirectoryPath).Revoke();}
+                catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){revoked=false;}
+            }
             if (DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
             {
                 DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
                 DesktopWidgetIndependent.IsChecked = false;
                 DesktopWidgetStatus.Text = revoked?"Фоновая раскладка отключена. Для уже работающего Desktop Runtime выбери в трее «Перечитать настройки рабочего стола».":
-                    TranslateStudio("Не удалось отозвать снимок. Фоновая раскладка отключена; перечитай настройки в трее.");
+                    TranslateStudio("Не удалось отозвать снимок или фото. Фоновая раскладка отключена; перечитай настройки в трее.");
                 return;
             }
-            DesktopWidgetStatus.Text = revoked?"Виджеты скрыты. Раскладка сохранена.":TranslateStudio("Виджеты скрыты, но снимок не удалось отозвать.");
+            DesktopWidgetStatus.Text = revoked?"Виджеты скрыты. Раскладка сохранена.":TranslateStudio("Виджеты скрыты, но снимок или фото не удалось отозвать.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { DesktopWidgetStatus.Text = "Не удалось отключить фоновую раскладку. Можно остановить рабочий стол через нативный трей."; }

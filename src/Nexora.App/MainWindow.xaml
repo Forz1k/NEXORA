@@ -1344,6 +1344,18 @@
                                             AutomationProperties.Name="Вертикальная позиция: Прогресс задач" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Value, ElementName=DesktopTaskProgressY}" VerticalAlignment="Center" Width="30"/>
                                 </WrapPanel>
+                                <CheckBox x:Name="DesktopPhotoCheck" Content="Фотокарточка" ToolTip="Только явно выбранная локальная копия PNG." Margin="0,3,0,4"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <ComboBox x:Name="DesktopPhotoMonitor" Width="140" Margin="0,0,8,4" AutomationProperties.Name="Монитор для фото"/>
+                                    <TextBlock Text="X" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopPhotoX" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="90" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Горизонтальная позиция: Фотокарточка" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopPhotoX}" VerticalAlignment="Center" Width="30"/>
+                                    <TextBlock Text="Y" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Slider x:Name="DesktopPhotoY" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10" Value="32" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            AutomationProperties.Name="Вертикальная позиция: Фотокарточка" Width="110" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Value, ElementName=DesktopPhotoY}" VerticalAlignment="Center" Width="30"/>
+                                </WrapPanel>
 
                                 </StackPanel></Expander><WrapPanel>
                                     <CheckBox x:Name="DesktopWidgetIndependent" Content="Оставлять виджеты после закрытия Studio" IsEnabled="False"
@@ -1356,6 +1368,14 @@
                                     <Button x:Name="TaskProgressRevoke" Content="Отозвать снимок" Click="RevokeTaskProgressClicked" Margin="0,0,6,5"/>
                                 </WrapPanel>
                                 <TextBlock Text="Прогресс задач: сначала сохрани раскладку с этой карточкой. Цифры передаются только по твоей команде, без названий; снимок истекает через 5 минут." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button x:Name="DesktopPhotoChoose" Content="Выбрать локальное фото…" Click="ChooseDesktopPhotoClicked" Margin="0,0,6,5"/>
+                                    <Button x:Name="DesktopPhotoPublish" Content="Показать выбранное фото" Click="PublishDesktopPhotoClicked" Margin="0,0,6,5" IsEnabled="False"/>
+                                    <Button x:Name="DesktopPhotoClear" Content="Убрать фото" Click="RevokeDesktopPhotoClicked" Margin="0,0,6,5"/>
+                                </WrapPanel>
+                                <TextBlock Text="Фото: сохрани раскладку с фотокарточкой, выбери и подтверди PNG. Путь исходника не сохраняется." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                <Image x:Name="DesktopPhotoPreview" Visibility="Collapsed" Stretch="Uniform" Width="192" Height="110" HorizontalAlignment="Left" Margin="0,6,0,0" AutomationProperties.Name="Предпросмотр выбранного фото"/>
+
 
                             </StackPanel>
                             <Button Content="Сохранить копию для V19…" Click="ExportDesktopWidgetRollback"

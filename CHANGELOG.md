@@ -172,3 +172,7 @@ Add a private, local, explicitly created Studio-board task card with add/complet
 ## V38 candidate — desktop task progress snapshot
 
 A new optional desktop card displays only explicitly shared completed/total counts, timestamp and bounded expiry. No raw checklist or task text in desktop worker. Uses current opt-in layout, real desktop widget host, throttled existing refresh, revoke and layout invalidation. See [snapshot widget](docs/desktop-task-progress.md).
+
+## V40 candidate — local desktop photo card
+
+Optional explicitly selected clean PNG, bounded WIC normalization and preview, exact-layout atomic private photo snapshot, real shared image renderer, explicit reload/remove and existing quiet header-only revocation. No paths or original metadata in snapshot. See [photo-card scope](docs/local-desktop-photo.md).

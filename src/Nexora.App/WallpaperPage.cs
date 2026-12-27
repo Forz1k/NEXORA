@@ -484,7 +484,7 @@ public partial class MainWindow
         WallpaperSystemStatus.Text = message;
     }
 
-    private static BitmapImage DecodeWallpaper(WallpaperPng png, bool original = false)
+    internal static BitmapImage DecodeWallpaper(WallpaperPng png, bool original = false,int maximumPreviewSide=1280)
     {
         using var buffer = new MemoryStream(png.Bytes, writable: false);
         var preview = new BitmapImage();
@@ -494,8 +494,8 @@ public partial class MainWindow
         preview.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
         if (!original)
         {
-            if (png.Width >= png.Height) preview.DecodePixelWidth = Math.Min(1280, png.Width);
-            else preview.DecodePixelHeight = Math.Min(1280, png.Height);
+            if (png.Width >= png.Height) preview.DecodePixelWidth = Math.Min(maximumPreviewSide, png.Width);
+            else preview.DecodePixelHeight = Math.Min(maximumPreviewSide, png.Height);
         }
         preview.EndInit();
         if (preview.PixelWidth < 1 || preview.PixelHeight < 1)

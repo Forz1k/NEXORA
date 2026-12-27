@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Security.Cryptography;
 
 namespace Nexora.Core;
@@ -27,6 +28,28 @@ public sealed class WallpaperLibrary(string directory)
         return ReadPngData(stream);
     }
 
+    // The optional desktop photo path reuses the same CRC/container parser,
+    // with an intentionally smaller safe still RGB/RGBA subset before any WIC.
+    internal static WallpaperPng ReadPhotoPng(string path)
+    {
+        if(!Path.IsPathFullyQualified(path)||!Path.GetExtension(path).Equals(".png",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A plain local PNG is required.");
+        RequireLocal(path);
+        string full=Path.GetFullPath(path);
+        using var stream=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.Read);
+        _=WindowsCatalogFile.ReadIdentity(stream,full);
+        if(stream.Length is <57 or >4*1024*1024)throw new InvalidDataException("Photo file bound.");
+        var bytes=new byte[(int)stream.Length];stream.ReadExactly(bytes);
+        if(stream.ReadByte()!=-1)throw new InvalidDataException("Photo changed during read.");
+        return Parse(bytes,strictPhoto:true,side:2048);
+    }
+
+    internal static WallpaperPng ParsePhotoSnapshot(byte[] bytes)
+    {
+        if(bytes.Length>DesktopPhotoStore.MaxPngBytes)throw new InvalidDataException("Photo snapshot size.");
+        return Parse(bytes,strictPhoto:true,side:512);
+    }
+
     private static WallpaperPng ReadPngData(FileStream stream)
     {
         if (stream.Length is < 57 or > MaxFileBytes) throw new InvalidDataException("PNG size is outside the limit.");
@@ -36,7 +59,7 @@ public sealed class WallpaperLibrary(string directory)
         return Parse(bytes);
     }
 
-    private static WallpaperPng Parse(byte[] bytes)
+    private static WallpaperPng Parse(byte[] bytes,bool strictPhoto=false,int side=MaxSide)
     {
         ReadOnlySpan<byte> data = bytes;
         ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -45,6 +68,9 @@ public sealed class WallpaperLibrary(string directory)
 
         int offset = 8, width = 0, height = 0, chunks = 0, idat = 0;
         bool afterData = false;
+        using var photoData=strictPhoto?new MemoryStream():null;
+        HashSet<uint>? photoProperties=strictPhoto?new():null;
+        int photoBpp=0;
         while (offset <= data.Length - 12 && ++chunks <= 8192)
         {
             uint payloadLength = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(offset, 4));
@@ -64,14 +90,24 @@ public sealed class WallpaperLibrary(string directory)
                     throw new InvalidDataException("PNG must start with IHDR.");
                 uint rawWidth = BinaryPrimitives.ReadUInt32BigEndian(payload[..4]);
                 uint rawHeight = BinaryPrimitives.ReadUInt32BigEndian(payload.Slice(4, 4));
-                if (rawWidth is 0 or > MaxSide || rawHeight is 0 or > MaxSide ||
+                if (rawWidth==0 || rawWidth>side || rawHeight==0 || rawHeight>side ||
                     (long)rawWidth * rawHeight > MaxPixels || payload[10] != 0 || payload[11] != 0 || payload[12] > 1)
                     throw new InvalidDataException("PNG dimensions or coding are unsupported.");
+                if(strictPhoto && (payload[8]!=8 || payload[9] is not (2 or 6) || payload[12]!=0))
+                    throw new InvalidDataException("Only noninterlaced 8-bit RGB/RGBA photo PNG is accepted.");
+                if(strictPhoto)photoBpp=payload[9]==6?4:3;
                 width = (int)rawWidth;
                 height = (int)rawHeight;
                 continue;
             }
 
+            if(strictPhoto && !kind.SequenceEqual("IDAT"u8) && !kind.SequenceEqual("IEND"u8) &&
+                !(kind.SequenceEqual("pHYs"u8)&&length==9) && !(kind.SequenceEqual("sRGB"u8)&&length==1) &&
+                !(kind.SequenceEqual("gAMA"u8)&&length==4) && !(kind.SequenceEqual("cHRM"u8)&&length==32))
+                throw new InvalidDataException("Metadata or unsupported photo chunks.");
+            if(strictPhoto&&!kind.SequenceEqual("IDAT"u8)&&!kind.SequenceEqual("IEND"u8) &&
+                (idat>0||!photoProperties!.Add(BinaryPrimitives.ReadUInt32BigEndian(kind))))
+                throw new InvalidDataException("Photo metadata order or duplicate.");
             if (kind.SequenceEqual("IHDR"u8) || kind.SequenceEqual("acTL"u8) ||
                 kind.SequenceEqual("fcTL"u8) || kind.SequenceEqual("fdAT"u8))
                 throw new InvalidDataException("Animated PNG and duplicate headers are not supported.");
@@ -79,15 +115,35 @@ public sealed class WallpaperLibrary(string directory)
             {
                 if (afterData) throw new InvalidDataException("PNG image data is not contiguous.");
                 idat += length;
+                photoData?.Write(payload);
             }
             else if (kind.SequenceEqual("IEND"u8))
             {
-                if (length == 0 && idat > 0 && offset == data.Length) return new(bytes, width, height);
+                if (length == 0 && idat > 0 && offset == data.Length)
+                {
+                    if(photoData is not null)CheckPhotoScanlines(photoData,width,height,photoBpp);
+                    return new(bytes,width,height);
+                }
                 throw new InvalidDataException("Invalid end of PNG.");
             }
             else if (idat > 0) afterData = true;
         }
         throw new InvalidDataException("PNG chunks are incomplete or exceed the limit.");
+    }
+
+    // Structural inflate bound only, not an image decoder: require exactly the
+    // declared noninterlaced scanline bytes and legal row-filter markers. WIC
+    // remains the sole pixel decoder, after this explicit preflight.
+    private static void CheckPhotoScanlines(MemoryStream data,int width,int height,int bpp)
+    {
+        data.Position=0;using var zlib=new ZLibStream(data,CompressionMode.Decompress,true);
+        var row=new byte[checked(width*bpp+1)];
+        for(int y=0;y<height;y++)
+        {
+            zlib.ReadExactly(row);
+            if(row[0]>4)throw new InvalidDataException("Photo PNG scanline filter.");
+        }
+        if(zlib.ReadByte()!=-1)throw new InvalidDataException("Photo PNG inflated beyond declared bounds.");
     }
 
     public WallpaperEntry[] List()

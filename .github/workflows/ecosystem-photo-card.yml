@@ -1,0 +1,46 @@
+name: Ecosystem local private photo card
+on:
+  push:
+    branches: [feature/nexora-photo-card, integration/intelligent-desktop-v40]
+    paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'tests/Nexora.Foundation.Tests/**', '.github/workflows/ecosystem-photo-card.yml']
+permissions:
+  contents: read
+jobs:
+  photo-card:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Nexora.Foundation.Tests -c Release
+      - run: dotnet build src/Nexora.App -c Release
+      - name: Real isolated hosted Studio photo and owned desktop child cards
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-local-features-'+[Guid]::NewGuid().ToString('N'))
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-local-features-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if (!$p.WaitForExit(150000)) {throw 'Owned QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if ($p.ExitCode -ne 0) {Get-Content $log -ErrorAction SilentlyContinue; Get-Content (Join-Path $dir 'photo-error.txt') -ErrorAction SilentlyContinue;throw "Owned QA failed: $($p.ExitCode)"}
+            if (!(Select-String -Quiet -LiteralPath $log -Pattern ' local_features_hosted_verified$') -or !(Select-String -Quiet -LiteralPath $log -Pattern ' studio_photo_hosted_verified$')) {throw 'Missing photo-card receipt'}
+            $raw=Get-Content -Raw (Join-Path $dir 'photo-worker-result.json')
+            $r=$raw|ConvertFrom-Json
+            if ($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or $r.actualChildren -ne 2 -or $r.quietMs -ne 5000 -or
+                $r.loads -ne 6 -or $r.noDecodeOnTick -ne $true -or $r.explicitReload -ne $true -or $r.revocation -ne $true -or
+                $r.corrupt -ne $true -or $r.layoutChange -ne $true -or $r.holds -ne $true -or $r.disposed -ne $true -or $r.sharedFrozenBitmap -ne $true) {throw 'Incomplete owned photo worker result'}
+            Write-Output "PHOTO_WORKER_RESULT=$raw"
+            $frame=Join-Path $dir 'studio-photo-synthetic.png'
+            if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {throw 'Missing synthetic photo preview frame'}
+            Get-FileHash $frame -Algorithm SHA256
+            Get-Content -LiteralPath $log | Where-Object {$_ -match 'studio_photo|local_features_hosted_verified'}
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            $proof=[ordered]@{commit=$env:GITHUB_SHA;tree=$tree;appHostSha256=(Get-FileHash $exe).Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;runner=$env:ImageVersion;physical=$false}
+            Write-Output ('PHOTO_PROVENANCE='+($proof|ConvertTo-Json -Compress))
+          } finally {
+            if (!$p.HasExited) {$p.Kill(); $p.WaitForExit()}
+          }
+      # No public screenshots, executable or installer artifacts.

@@ -28,11 +28,12 @@ public partial class MainWindow
         WidgetsPage.IsVisibleChanged+=(_,_)=>RefreshChecklistProtection();
         IsVisibleChanged+=(_,_)=>RefreshChecklistProtection();
         StateChanged+=(_,_)=>RefreshChecklistProtection();
-        Closed+=(_,_)=>HideChecklist();
+        Closed+=(_,_)=>{HideChecklist();DropPhotoDraft();};
     }
 
     private void RefreshChecklistProtection()
     {
+        RefreshPhotoProtection();
         if(ChecklistCard is null)return;
         if(!ChecklistAvailable)taskProgressConsentGeneration++;
         if(!ChecklistAvailable || ChecklistTile is null) HideChecklist();

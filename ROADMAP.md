@@ -123,3 +123,7 @@ Studio-only local task list implemented. Independent desktop-worker task renderi
 ### V38 desktop checklist aggregate snapshot
 
 Read-only opted-in progress counts are implemented in the desktop renderer; full private checklist content/editing on desktop, live synchronization and broad physical acceptance remain separate. See [the snapshot guide](docs/desktop-task-progress.md).
+
+### V40 local photo card
+
+Desktop photo card implemented with explicit clean PNG publication and bounded private rendering. Broader image formats, collections, slideshows and physical Explorer acceptance remain separate. See [photo-card guide](docs/local-desktop-photo.md).
