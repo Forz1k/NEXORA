@@ -1,0 +1,107 @@
+name: Ecosystem direct desktop widget canvas
+on:
+  push:
+    branches: [feature/nexora-widget-canvas, integration/intelligent-desktop-v47]
+    paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'tests/Nexora.Foundation.Tests/**', '.github/workflows/ecosystem-widget-canvas.yml']
+permissions:
+  contents: read
+jobs:
+  widget-canvas:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build tests/Nexora.Foundation.Tests -c Release -warnaserror
+      - run: dotnet run --no-build --project tests/Nexora.Foundation.Tests -c Release
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Real isolated hosted Studio canvas and owned renderer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+              $env:RUNNER_OS -cne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA) {throw 'Exact isolated hosted checkout required.'}
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          if ($tree -cnotmatch '^[a-f0-9]{40}$') {throw 'Source tree identity unavailable.'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-local-features-'+[Guid]::NewGuid().ToString('N'))
+          if ([IO.Path]::GetDirectoryName($dir) -cne $temp -or (Split-Path -Leaf $dir) -cnotmatch '^NEXORA-local-features-[a-f0-9]{32}$' -or
+              [IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp)).DriveType -ne [IO.DriveType]::Fixed -or (Test-Path -LiteralPath $dir)) {throw 'Unowned fixture path.'}
+          function RequirePlainAncestors([string]$path) {
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent) {
+              if (!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Fixture ancestor is unavailable or redirected.'}
+            }
+          }
+          function RequireNoNexoraProcess {
+            # No preexisting NEXORA processes in this disposable hosted account.
+            # Observation only; never terminate by name.
+            if (@(Get-Process -Name Nexora,nexora-host -ErrorAction SilentlyContinue).Count) {throw 'An unexpected NEXORA process is present.'}
+          }
+          RequirePlainAncestors $temp
+          RequireNoNexoraProcess
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=$null;$receipt=$null
+          try {
+            $p=Start-Process -FilePath $exe -ArgumentList @('--qa-local-features-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+            $null=$p.SafeHandle
+            $born=$p.StartTime.ToUniversalTime().ToFileTimeUtc()
+            if (!$p.WaitForExit(150000)) {throw 'Owned QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if ($p.ExitCode -ne 0) {
+              Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object {$_ -match 'local_features_(failed|setup_failed)|appearance_.*_verified$'}
+              Get-Content -LiteralPath (Join-Path $dir 'widget-canvas-error.txt') -ErrorAction SilentlyContinue
+              throw "Owned QA failed: $($p.ExitCode)"
+            }
+            $markers=@('local_features_hosted_verified','studio_widget_canvas_hosted_verified','appearance_daily_reminder_hosted_verified',
+              'appearance_local_command_hosted_verified','appearance_reminder_hosted_verified','appearance_catalog_hosted_verified')
+            foreach($marker in $markers) {
+              if (@(Select-String -LiteralPath $log -Pattern (' '+$marker+'$')).Count -ne 1) {throw "Missing or duplicate marker: $marker"}
+            }
+            $frame=Join-Path $dir 'studio-widget-canvas-synthetic.png'
+            if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {throw 'Missing synthetic widget canvas frame'}
+            if ((Get-Item -LiteralPath $frame).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Redirected frame.'}
+            $raw=Get-Content -Raw -LiteralPath (Join-Path $dir 'widget-canvas-result.json')
+            $r=$raw|ConvertFrom-Json
+            if ($r.physical -ne $false -or $r.buildCommit -cne $env:GITHUB_SHA -or $r.actualChildren -ne 2 -or
+                (-not ($r.logicalFocusObserved -or $r.keyboardFocusObserved)) -or $r.keyboardRoutedEvents -ne $true -or
+                $r.pointerRoutedEvents -ne $true -or $r.syntheticFocusGuide -ne $true -or $r.clickSelection -ne $true -or
+                $r.gridFineAndPresets -ne $true -or $r.cancelAndStaleCapture -ne $true -or $r.profileConflict -ne $true -or
+                $r.layoutRoundtrip -ne $true -or $r.disposed -ne $true -or $r.desktopApplied -ne $false -or $r.settingsUnchanged -ne $true -or
+                @($r.rectangles).Count -ne 2 -or @($r.rectangles|Where-Object {$_.Kind -ceq 'clock' -and $_.X -eq 55 -and $_.Y -eq 65 -and $_.Scale -eq 125 -and $_.Width -gt 0 -and $_.Height -gt 0}).Count -ne 1 -or
+                @($r.rectangles|Where-Object {$_.Kind -ceq 'calendar' -and $_.X -eq 85 -and $_.Y -eq 80 -and $_.Width -gt 0 -and $_.Height -gt 0}).Count -ne 1) {throw 'Incomplete direct-edit owned HWND receipt.'}
+            Write-Output ("WIDGET_CANVAS_RESULT="+($r|ConvertTo-Json -Depth 4 -Compress))
+            RequireNoNexoraProcess
+            if ((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or (git rev-parse 'HEAD^{tree}').Trim() -cne $tree) {throw 'Source revision changed.'}
+            $receipt=[ordered]@{commit=$env:GITHUB_SHA;tree=$tree;appHostSha256=(Get-FileHash $exe -Algorithm SHA256).Hash;
+                sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;runner=$env:ImageVersion;pid=$p.Id;creationFileTime=$born;
+                exit=$p.ExitCode;frameSha256=(Get-FileHash -LiteralPath $frame -Algorithm SHA256).Hash;markers=$markers;physical=$false}
+          } finally {
+            if ($null -ne $p) {
+              # Only the held Process returned by our exact Start-Process.
+              if (!$p.HasExited) {$p.Kill();if (!$p.WaitForExit(5000)) {throw 'Owned QA process still running.'}}
+              $p.Dispose()
+            }
+            RequireNoNexoraProcess
+            if (Test-Path -LiteralPath $dir) {
+              RequirePlainAncestors $dir
+              $stack=[Collections.Generic.Stack[string]]::new()
+              $stack.Push($dir);$count=0
+              while ($stack.Count) {
+                foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force) {
+                  $count++
+                  if ($count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Refuse cleanup of redirected/oversized fixture.'}
+                  if ($item.PSIsContainer) {$stack.Push($item.FullName)}
+                }
+              }
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if (Test-Path -LiteralPath $dir) {throw 'Owned fixture remains.'}
+            Write-Output 'WIDGET_CANVAS_OWNED_PROCESS_AND_FIXTURE_CLEANUP_VERIFIED'
+          }
+          if ($null -eq $receipt) {throw 'No complete widget canvas receipt.'}
+          $receipt['ownedFixtureRemoved']=$true
+          $receipt['ownedProcessesGone']=$true
+          Write-Output ('WIDGET_CANVAS_PROVENANCE='+($receipt|ConvertTo-Json -Compress))
+      # No public screenshots, executable or installer artifacts.

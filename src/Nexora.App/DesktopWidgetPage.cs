@@ -106,7 +106,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;
-        RefreshSequenceAvailability(); RefreshChecklistProtection();
+        RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
         InvalidateAuroraProposal();
         SyncDashboardSubscription();
         WallSceneChoices.IsEnabled=!safeMode && !readOnly && !gaming && !importInProgress;
@@ -280,6 +280,7 @@ public partial class MainWindow
 
     private void ApplyDesktopWidgetLayout(object sender, RoutedEventArgs e)
     {
+        if(mapDrag is not null){InvalidateMapDrag();RenderWidgetMap();}
         if (!desktopWidgetsReady) return;
         var next = DesktopWidgetDraft();
         if (!ValidDesktopWidgetLayout(next))
@@ -401,6 +402,7 @@ public partial class MainWindow
 
     private void HideDesktopWidgets(object sender, RoutedEventArgs e)
     {
+        if(mapDrag is not null){InvalidateMapDrag();RenderWidgetMap();}
         activeLayout = [];
         recoveryTimer.Stop();
         desktopWidgets?.Dispose();

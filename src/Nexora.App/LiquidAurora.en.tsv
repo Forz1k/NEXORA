@@ -964,3 +964,9 @@ Aurora подтвердила приём по локальному каналу.
 Сохранить ежедневное напоминание на 30 календарных дней? Только открытая Studio; пропуски не восполняются, применение всегда отдельно.	Save a daily reminder for 30 calendar days? Visible Studio only; missed dates are skipped and applying requires separate confirmation.
 Не удалось сохранить ежедневное напоминание. Проверь каталог.	Could not save the daily reminder. Check the catalog.
 Не удалось отключить запись на диске. Напоминание остановлено в этой Studio; проверь каталог.	Could not disable the stored rule. Reminder stopped in this Studio; check the catalog.
+
+Выбери виджет на холсте. Перетащи карточку или перемещай стрелками; Page Up / Page Down меняют размер. Изменения появятся только после применения.	Select a widget on the canvas. Drag or use arrow keys; Page Up / Page Down change size. Changes appear only after applying.
+Перетащи карточку. Стрелки: шаг по сетке, Shift + стрелки: 1 %, Page Up / Page Down: размер, Esc: отмена перетаскивания.	Drag the card. Arrow keys: grid step; Shift + arrows: 1%; Page Up / Page Down: size; Esc: cancel drag.
+Редактирование позиции и размера	Edit position and size
+Раскладка или монитор изменились. Проверь черновик и открой редактор заново.	Layout or monitor changed. Check the draft and reopen the editor.
+Положение и размер черновика изменены. Рабочий стол не изменён.	Draft position and size changed. Desktop unchanged.

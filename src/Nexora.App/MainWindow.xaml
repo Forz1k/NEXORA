@@ -1146,7 +1146,7 @@
                             <StackPanel x:Name="DesktopWidgetControls">
                                 <Expander x:Name="WidgetMapEditor" Header="Холст и параметры выбранного виджета" IsExpanded="True" Margin="0,6,0,10">
                                     <StackPanel>
-                                        <TextBlock Text="Выбери виджет и перетащи карточку. Изменения появятся на рабочем столе только после применения."
+                                        <TextBlock Text="Выбери виджет на холсте. Перетащи карточку или перемещай стрелками; Page Up / Page Down меняют размер. Изменения появятся только после применения."
                                                    TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6"/>
                                         <Grid x:Name="StudioWidgetWorkspace">
  <Grid.ColumnDefinitions><ColumnDefinition x:Name="WidgetLibraryColumn" Width="184"/><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="StudioWidgetInspectorColumn" Width="2*"/></Grid.ColumnDefinitions>

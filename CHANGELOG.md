@@ -1,5 +1,9 @@
 # Changelog
 
+## V47 candidate: direct desktop widget canvas editing
+
+Select visible enabled cards directly, keyboard grid/fine positioning and existing scale presets, visible focus/travel-origin guides, fixed-origin pointer snapping and cancel-safe stale capture. No new layout schema, renderer or automatic Apply; existing precise sliders, import/export and explicit desktop commit remain.
+
 ## V45 candidate: bounded daily Studio appearance reminder
 
 One explicit 30-calendar-day local daily preview rule for a saved appearance sequence, durable one-date claim, strictly future restoration after visible Studio returns, daylight-saving gap/overlap skipping, observed clock/zone suspension and catalog-edit disarming. No unattended or desktop/Windows action. Existing one-time reminder, local text command and ordinary preview/confirmation/CAS/Undo remain.

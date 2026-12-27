@@ -173,6 +173,7 @@ public partial class MainWindow : Window
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke((Action)(() =>
         {
+            if(mapDrag is not null){InvalidateMapDrag();RenderWidgetMap();}
             FitToWorkArea(center: false);
             RefreshMonitors();
             (desktopWidgets as DesktopWidgetHost)?.RequestGeometryRefresh();

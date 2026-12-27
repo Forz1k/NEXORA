@@ -135,3 +135,7 @@ Studio-only user-named appearance sequences can be selected by an exact normaliz
 ### V43 disposable native product binding
 
 A bounded hosted no-distribution production-binding gate complements existing owned-lab checks. Private native installer and installed slot migration require the existing private lane/appropriate client VM; they are not replaced by this check.
+
+## V47 desktop widget editing
+
+Direct canvas card selection, bounded grid/fine keyboard positioning and existing size presets, with focus/guide and cancel-safe pointer editing. Uses the existing draft and desktop layout save/apply; no hidden workers, no automatic changes. See [canvas editing and acceptance](docs/desktop-widget-canvas-editing.md).
