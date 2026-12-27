@@ -69,12 +69,12 @@ internal sealed class OwnerSetupPanel
             if(window==0)return new(Status.Unavailable);
             Label(200,"Выбери режим подключения. Сейчас сервер выключен.",18,14,704,26);
             Label(201,"Требуется заранее подготовленный сертификат владельца и два независимо полученных SHA-256 отпечатка.",18,42,704,42);
-            // Manual radio buttons: focus or dialog navigation must not
-            // synthesize a default check. Only our exact BN_CLICKED handler
-            // selects a mode and synchronizes its visual check.
-            Add("BUTTON","Локальный браузер (только этот ПК)",Local,18,89,704,28,Tab|0x20000|4);
-            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,4);
-            Add("STATIC","Точный IPv4 для сети:",202,18,158,200,26,0x20000); // end radio group
+            // Two explicit manual toggle-like choices. Native radio
+            // focus/check semantics are intentionally not used. Both are
+            // independent tab stops; only Select changes the exclusive state.
+            Add("BUTTON","Локальный браузер (только этот ПК)",Local,18,89,704,28,Tab|0x1000|2);
+            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,Tab|0x1000|2);
+            Label(202,"Точный IPv4 для сети:",18,158,200,26);
             Edit(Address,220,154,502,27,16);
             Label(203,"Локальный PEM-файл CA:",18,194,200,26);
             Edit(CaPath,220,190,502,27,241);
@@ -88,21 +88,20 @@ internal sealed class OwnerSetupPanel
             Add("BUTTON","Отмена",Cancel,382,401,340,34,Tab);
             Native.SendMessageW(controls[Local],0xF1,0,0);
             Native.SendMessageW(controls[Lan],0xF1,0,0);
-            // Native BM_SETCHECK can move/clear WS_TABSTOP. With neither
-            // option checked there must still be a keyboard entry to the
-            // group, without preselecting a mode.
-            RadioTabAnchor(Local);
             Native.EnableWindow(controls[Address],false);
             dpi=(int)Math.Max(96,Native.GetDpiForWindow(window));
             Resize(0);
             outcome=new(Status.Cancelled);
             Native.ShowWindow(window,5);Native.UpdateWindow(window);
             // Safe neutral initial focus, distinct from either choice. Tab
-            // advances into the manual radio group; Space activates a choice.
+            // traverses both independent mode controls; Space/click activates.
             Native.SetFocus(controls[Cancel]);
             int get;
             while((get=Native.GetMessageW(out var msg,0,0,0))>0)
+            {
+                if(HandleNavigation(msg))continue;
                 if(!Native.IsDialogMessageW(window,ref msg)){Native.TranslateMessage(ref msg);Native.DispatchMessageW(ref msg);}
+            }
             return get<0?new(Status.Unavailable):outcome;
         }
         finally
@@ -160,39 +159,38 @@ internal sealed class OwnerSetupPanel
     }
     private void End(Outcome result)
     {outcome=result;Native.DestroyWindow(window);}
-    private void RadioTabAnchor(int anchor)
+    private bool HandleNavigation(Native.Message msg)
     {
-        // Standard Win32 grouped radio navigation: only the first (when
-        // blank) or selected radio is a tab stop; arrows reach its sibling.
-        // Set only WS_TABSTOP on the two known child HWNDs, never check them.
-        foreach(int id in new[]{Local,Lan})
+        // This form contains only ordinary single-line fields and buttons.
+        // Traverse its own actual Tab stops explicitly; a focus movement can
+        // never activate a mode. Enter starts only when Continue itself has
+        // focus (or cancels on Cancel); no implicit/default submit from edits.
+        if(msg.Id is not (0x100 or 0x101)||msg.WParam is not (9 or 13 or 27))return false;
+        if(msg.Id==0x101)return true;
+        nint focused=GetFocus();
+        if(msg.Window!=focused||!controls.ContainsValue(focused))return true;
+        if(msg.WParam==9)
         {
-            nint button=controls[id];
-            long old=GetWindowLongPtrW(button,-16).ToInt64();
-            if((old&0xf)!=4)throw new InvalidOperationException("Owner setup radio control unavailable");
-            long desired=id==anchor?old|Tab:old&~(long)Tab;
-            if(old!=desired)
-            {
-                _=SetWindowLongPtrW(button,-16,(nint)desired);
-                if(GetWindowLongPtrW(button,-16).ToInt64()!=desired)
-                    throw new InvalidOperationException("Owner setup radio navigation unavailable");
-            }
+            nint next=GetNextDlgTabItem(window,focused,(GetKeyState(0x10)&0x8000)!=0);
+            if(next!=0&&controls.ContainsValue(next))Native.SetFocus(next);
         }
+        else if(msg.WParam==27)End(new(Status.Cancelled));
+        else if(focused==controls[Continue])Command(Continue,0,focused);
+        else if(focused==controls[Cancel])Command(Cancel,0,focused);
+        return true;
     }
-    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
-    private static extern nint GetWindowLongPtrW(nint window,int index);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
-    private static extern nint SetWindowLongPtrW(nint window,int index,nint value);
+    [DllImport("user32.dll")] private static extern nint GetFocus();
+    [DllImport("user32.dll")] private static extern short GetKeyState(int key);
+    [DllImport("user32.dll")] private static extern nint GetNextDlgTabItem(nint window,nint control,[MarshalAs(UnmanagedType.Bool)] bool previous);
     private void Select(Mode next)
     {
         mode=next;
         Native.SendMessageW(controls[Local],0xF1,next==Mode.Local?1:0,0);
         Native.SendMessageW(controls[Lan],0xF1,next==Mode.PrivateLan?1:0,0);
-        RadioTabAnchor(next==Mode.Local?Local:Lan);
         if(next!=Mode.PrivateLan)Text(Address,""); // no stale hidden IP
         Native.EnableWindow(controls[Address],next==Mode.PrivateLan);
-        Text(Message,next==Mode.Local?"Локальный HTTPS после проверки сертификата. Телефон не подключится к этому адресу.":
-            "После проверки сети и сертификата отдельно введи BIND в консоли.");
+        Text(Message,next==Mode.Local?"Выбран локальный HTTPS. Телефон не подключится к этому адресу.":
+            "Выбрана частная сеть. После проверки отдельно введи BIND в консоли.");
     }
     private void Command(int id,int notification,nint handle)
     {
