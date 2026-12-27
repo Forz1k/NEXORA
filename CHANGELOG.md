@@ -180,3 +180,7 @@ Optional explicitly selected clean PNG, bounded WIC normalization and preview, e
 ## V41 candidate — local appearance command by exact saved name
 
 Add a Studio-only text command entry using the existing saved typed sequence name. Unique normalized matching opens the existing preview; a monotonic one-use ticket binds the precise catalog version and separately confirmed Apply/Undo. Unknown or ambiguous text never applies anything. No voice/remote/model execution. See [local command](docs/local-appearance-command.md).
+
+## V43 candidate — actual no-distribution native product CI gate
+
+Add exact direct-push hosted Windows production Host/FFI and framework-dependent Studio binding verification, read-only actual entrypoints, production laboratory rejection, owned tamper/missing and exact restore proofs, and independent receipt validation. No private installer or artifact-upload guard altered. See [native product gate](docs/native-product-hosted-gate.md).

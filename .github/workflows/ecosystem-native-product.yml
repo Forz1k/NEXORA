@@ -1,0 +1,40 @@
+name: Exact hosted native product binding (no distribution)
+on:
+  push:
+    branches: [feature/nexora-native-product-hosted, integration/intelligent-desktop-v43]
+permissions:
+  contents: read
+jobs:
+  product-binding:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Exact clean source checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Parse independent native product gate
+        run: |
+          $tokens=$null; $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/Test-NexoraNativeProductHosted.ps1'),[ref]$tokens,[ref]$errors)|Out-Null
+          if ($errors.Count -ne 0) { $errors|Out-Host; throw 'Product check did not parse.' }
+          ./setup/Test-NexoraNativeProductEvidence.ps1
+      - name: Build and verify actual production native binding, negative and restored copies
+        run: |
+          $ErrorActionPreference='Stop'
+          & ./setup/Test-NexoraNativeProductHosted.ps1 | Tee-Object -Variable lines | ForEach-Object {
+            if (!($_ -is [string] -and $_.StartsWith('NEXORA_NATIVE_PRODUCT_RESULT='))) {Write-Host $_}
+          }
+          $marker=@($lines|Where-Object { $_ -is [string] -and $_.StartsWith('NEXORA_NATIVE_PRODUCT_RESULT=') })
+          if ($marker.Count -ne 1) {throw 'No complete native product receipt.'}
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0) {throw 'Could not verify checked-out tree.'}
+          $validated=& ./setup/Assert-NexoraNativeProductEvidence.ps1 -ReceiptJson ($marker[0].Substring('NEXORA_NATIVE_PRODUCT_RESULT='.Length)) -ExpectedCommit $env:GITHUB_SHA -ExpectedTree $tree
+          if ($validated -cne 'NEXORA_NATIVE_PRODUCT_RECEIPT_VALIDATED') {throw 'Independent receipt gate not complete.'}
+          Write-Host $validated
+          Write-Host $marker[0]
+      # No installer, app-local package, release, artifact upload or binary retention.

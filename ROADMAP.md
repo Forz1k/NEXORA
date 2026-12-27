@@ -131,3 +131,7 @@ Desktop photo card implemented with explicit clean PNG publication and bounded p
 ### V41 explicit local command entry
 
 Studio-only user-named appearance sequences can be selected by an exact normalized phrase for guarded preview and separately confirmed Apply. Speech recognition, providers, remote invocation and arbitrary actions remain separate. See [scope and tests](docs/local-appearance-command.md).
+
+### V43 disposable native product binding
+
+A bounded hosted no-distribution production-binding gate complements existing owned-lab checks. Private native installer and installed slot migration require the existing private lane/appropriate client VM; they are not replaced by this check.
