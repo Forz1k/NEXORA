@@ -1207,3 +1207,20 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Сохранить один монитор (заменить выбор)	Save one monitor (replace selection)
 Сохраняет только выбранный экран. Прежняя пара или плейлист будут заменены.	Saves only the selected screen. Any prior pair or playlist is replaced.
 Сохранённый первый монитор изменился или занят. Пара не сохранена; повтори выбор.	The saved first monitor changed or is busy. The pair was not saved; select again.
+Aurora · предложение локальной команды	Aurora · local workflow proposal
+Только одна точная фраза сохранённого сценария с этого компьютера. Сначала разреши передачу в Aurora, затем открой шаги и отдельно подтверди выполнение здесь. 60 секунд с начала приёма.	Only one exact saved workflow phrase from this computer. Authorize the transfer in Aurora, then review all steps and separately confirm execution here. 60 seconds from starting reception.
+Локальный порт	Local port
+Порт предложения локальной команды Aurora	Aurora workflow proposal port
+Одноразовый код предложения локальной команды Aurora	Aurora workflow proposal one-time code
+Принять предложение	Receive proposal
+Сверь номер в Aurora	Compare the number in Aurora
+Номер сверки предложения локальной команды	Workflow proposal comparison number
+Совпавший локальный сценарий:	Matching local workflow:
+Открыть все шаги (не выполнять)	Review all steps (do not run)
+Открой разовое предложение локальной команды в Aurora.	Open a one-time local workflow proposal in Aurora.
+Предложение закрыто. Шаги не выполнены.	Proposal closed. No steps executed.
+Фраза не совпала с сохранённым локальным сценарием. Ничего не открыто.	Phrase did not match a saved local workflow. Nothing opened.
+Предложение использовано. Выполнение подтверждено отдельно в Studio.	Proposal consumed. Execution separately confirmed in Studio.
+Проверка локального сопряжения команды…	Verifying local workflow pairing…
+Предложение получено. Ничего не выполнено. Открой все шаги отдельной кнопкой.	Proposal received. Nothing executed. Review all steps with the separate button.
+Открыты все шаги. Для выполнения нужно отдельное подтверждение в Studio.	All steps shown. Execution requires separate confirmation in Studio.

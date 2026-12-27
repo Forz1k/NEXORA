@@ -86,18 +86,18 @@ static async Task Fixture(string mode)
     Require((ticketShown == "12ab01ff") == (mode is not ("version" or "length" or "different-key")));
 }
 // Child only for the test-owned cross-language Rust Session. Secret never in args or logs.
-if (args is ["--owned-reply-interop"] or ["--owned-appearance-interop"])
+if (args is ["--owned-reply-interop"] or ["--owned-appearance-interop"] or ["--owned-workflow-interop"])
 {
     byte[] key=Convert.FromHexString(Console.ReadLine()!);
     ushort port=ushort.Parse(Console.ReadLine()!,System.Globalization.CultureInfo.InvariantCulture);
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
     try
     {
-        bool appearance=args[0]=="--owned-appearance-interop";
-        string reply=appearance ? await AuroraProposalSession.ReceiveAppearanceNameAsync(port,key,t=>Console.WriteLine("TICKET="+t),timeout.Token)
+        bool appearance=args[0]=="--owned-appearance-interop",workflow=args[0]=="--owned-workflow-interop";
+        string reply=workflow ? await AuroraProposalSession.ReceiveWorkflowPhraseAsync(port,key,t=>Console.WriteLine("TICKET="+t),timeout.Token) : appearance ? await AuroraProposalSession.ReceiveAppearanceNameAsync(port,key,t=>Console.WriteLine("TICKET="+t),timeout.Token)
             : await AuroraProposalSession.ReceiveReplyAsync(port,key,t=>Console.WriteLine("TICKET="+t),timeout.Token);
-        Require(reply==(appearance?"Синтетическая ночь":"Синтетический ответ /shutdown"));
-        Console.WriteLine(appearance?"CROSS_APPEARANCE_CLIENT=EXACT_TYPED_NAME":"CROSS_REPLY_CLIENT=EXACT_INERT_TEXT");
+        Require(reply==(workflow?"Синтетическое утро":appearance?"Синтетическая ночь":"Синтетический ответ /shutdown"));
+        Console.WriteLine(workflow?"CROSS_WORKFLOW_CLIENT=EXACT_TYPED_PHRASE":appearance?"CROSS_APPEARANCE_CLIENT=EXACT_TYPED_NAME":"CROSS_REPLY_CLIENT=EXACT_INERT_TEXT");
     }
     finally { CryptographicOperations.ZeroMemory(key); }
     return;

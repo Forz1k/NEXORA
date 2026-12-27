@@ -18,9 +18,10 @@ public readonly record struct AuroraProposalReceipt(byte ProtocolVersion);
 /// Does not connect to v1, launch a process, return model output, or grant inference.</summary>
 public static class AuroraProposalSession
 {
-    private const byte V = 2, Capability = 1, ReplyCapability = 2, AppearanceCapability = 3, AppearancePreviewKind = 1, Hello = 1, Challenge = 2, Proof = 3, Ticket = 4, Grant = 5, Offer = 6, Receipt = 7;
+    private const byte V = 2, Capability = 1, ReplyCapability = 2, AppearanceCapability = 3, WorkflowCapability = 4, AppearancePreviewKind = 1, WorkflowReviewKind = 2, Hello = 1, Challenge = 2, Proof = 3, Ticket = 4, Grant = 5, Offer = 6, Receipt = 7;
     public const int MaxInputBytes = 2048;
     public const int MaxAppearanceNameBytes = 192, MaxAppearanceNameUnits = 128;
+    public const int MaxWorkflowPhraseBytes = 144, MaxWorkflowPhraseUnits = 48;
     private const int TagBytes = 16;
     private static readonly TimeSpan IoTimeout = TimeSpan.FromSeconds(3);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -67,6 +68,15 @@ public static class AuroraProposalSession
         Action<string> showComparison, CancellationToken cancellation)
         => (await ExchangeAsync(port, oneUseKey, AppearanceCapability, null, showComparison, cancellation))!;
 
+    public static bool ValidWorkflowPhrase(string text) =>
+        text is { Length: > 0 and <= MaxWorkflowPhraseUnits } && ValidAppearanceName(text) && StrictUtf8.GetByteCount(text) <= MaxWorkflowPhraseBytes;
+
+    /// <summary>One typed saved-workflow review proposal. Transport receipt is not a match,
+    /// review, execution approval, or permission to launch anything.</summary>
+    public static async Task<string> ReceiveWorkflowPhraseAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
+        Action<string> showComparison, CancellationToken cancellation)
+        => (await ExchangeAsync(port, oneUseKey, WorkflowCapability, null, showComparison, cancellation))!;
+
     private static async Task<string?> ExchangeAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
         byte capability, string? text, Action<string> showComparison, CancellationToken cancellation)
     {
@@ -77,11 +87,12 @@ public static class AuroraProposalSession
         using var lifetime = Bounded(cancellation, TimeSpan.FromSeconds(90));
         using var sock = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         byte[] transcript;
-        bool receive = capability != Capability, appearance = capability == AppearanceCapability;
+        bool receive = capability != Capability, appearance = capability == AppearanceCapability, workflow = capability == WorkflowCapability;
         byte[] domain = capability switch
         {
             ReplyCapability => "AURORA-LOCAL-REPLY"u8.ToArray(),
             AppearanceCapability => "AURORA-LOCAL-APPEARANCE-PREVIEW"u8.ToArray(),
+            WorkflowCapability => "AURORA-LOCAL-WORKFLOW-REVIEW"u8.ToArray(),
             _ => "AURORA-LOCAL-PROPOSAL"u8.ToArray()
         };
         int i = domain.Length;
@@ -129,18 +140,18 @@ public static class AuroraProposalSession
             using var request = Bounded(lifetime.Token, IoTimeout);
             if (receive)
             {
-                int prefix = appearance ? 1 : 0;
-                int bound = appearance ? MaxAppearanceNameBytes : MaxInputBytes;
+                int prefix = appearance || workflow ? 1 : 0;
+                int bound = workflow ? MaxWorkflowPhraseBytes : appearance ? MaxAppearanceNameBytes : MaxInputBytes;
                 byte[] encrypted = await Receive(net, Offer, TagBytes + 1 + prefix, TagBytes + bound + prefix, request.Token);
                 byte[] plain = new byte[encrypted.Length - TagBytes];
                 byte[] ack = [];
                 try
                 {
                     Open(oneUseKey.Span, transcript, i, Offer, encrypted, plain);
-                    if (appearance && plain[0] != AppearancePreviewKind) throw Denied();
+                    if ((appearance && plain[0] != AppearancePreviewKind) || (workflow && plain[0] != WorkflowReviewKind)) throw Denied();
                     string reply;
                     try { reply = StrictUtf8.GetString(plain.AsSpan(prefix)); } catch (DecoderFallbackException) { throw Denied(); }
-                    if (appearance ? !ValidAppearanceName(reply) : !ValidText(reply)) throw Denied();
+                    if (workflow ? !ValidWorkflowPhrase(reply) : appearance ? !ValidAppearanceName(reply) : !ValidText(reply)) throw Denied();
                     request.Token.ThrowIfCancellationRequested();
                     ack = Seal(oneUseKey.Span, transcript, i, Receipt, [1]);
                     await Send(net, Receipt, ack, request.Token);

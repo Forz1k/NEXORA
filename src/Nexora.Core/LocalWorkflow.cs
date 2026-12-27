@@ -74,10 +74,10 @@ internal sealed class LocalWorkflow
 // One local owner review, immutable exact recipe, single consumption. The
 // UI supplies permission/profile/clock/power observations at each boundary.
 // No task/dispatcher, side effect, file operation or implicit retry here.
-internal sealed class WorkflowRun(LocalWorkflow recipe,Guid revision,Preferences baseline,TimeProvider clock)
+internal sealed class WorkflowRun(LocalWorkflow recipe,Guid revision,Preferences baseline,TimeProvider clock,long? reviewOrigin=null)
 {
     internal static readonly TimeSpan ReviewLifetime=TimeSpan.FromSeconds(60),RunLifetime=TimeSpan.FromSeconds(30);
-    private readonly long issued=clock.GetTimestamp();
+    private readonly long issued=reviewOrigin??clock.GetTimestamp();
     private long? last;
     private long started;
     internal LocalWorkflow Recipe {get;}=recipe;
