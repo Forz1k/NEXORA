@@ -41,14 +41,32 @@ public static class AuroraProposalSession
     public static async Task<AuroraProposalReceipt> ProposeAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
         string text, Action<string> showComparison, CancellationToken cancellation)
     {
+        if (!ValidText(text)) throw new ArgumentException("Invalid local proposal input.");
+        await ExchangeAsync(port, oneUseKey, text, showComparison, cancellation);
+        return new(V);
+    }
+
+    /// <summary>Receive exactly one explicitly shared, previously completed local text.
+    /// No history query, inference, credentials or command execution.</summary>
+    public static async Task<string> ReceiveReplyAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
+        Action<string> showComparison, CancellationToken cancellation)
+        => (await ExchangeAsync(port, oneUseKey, null, showComparison, cancellation))!;
+
+    private static async Task<string?> ExchangeAsync(ushort port, ReadOnlyMemory<byte> oneUseKey,
+        string? text, Action<string> showComparison, CancellationToken cancellation)
+    {
         ArgumentNullException.ThrowIfNull(showComparison);
-        if (port == 0 || oneUseKey.Length != 16 || !ValidText(text)) throw new ArgumentException("Invalid local proposal input.");
+        if (port == 0 || oneUseKey.Length != 16) throw new ArgumentException("Invalid local proposal input.");
         cancellation.ThrowIfCancellationRequested();
         if (!AesGcm.IsSupported) throw new InvalidOperationException("SDK v2 cryptography unavailable.");
         using var lifetime = Bounded(cancellation, TimeSpan.FromSeconds(90));
         using var sock = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         byte[] transcript;
-        byte[] payload = StrictUtf8.GetBytes(text);
+        bool receiveReply = text is null;
+        byte capability = receiveReply ? (byte)2 : Capability;
+        byte[] domain = receiveReply ? "AURORA-LOCAL-REPLY"u8.ToArray() : "AURORA-LOCAL-PROPOSAL"u8.ToArray();
+        int i = domain.Length;
+        byte[] payload = text is null ? [] : StrictUtf8.GetBytes(text);
         try
         {
             using (var handshake = Bounded(lifetime.Token, IoTimeout))
@@ -59,14 +77,13 @@ public static class AuroraProposalSession
                 if (remote?.Address.Equals(IPAddress.Loopback) != true || remote.Port != port
                     || local?.Address.Equals(IPAddress.Loopback) != true || local.Port == 0) throw Denied();
                 var stream = sock.GetStream();
-                byte[] hello = new byte[17]; hello[0] = Capability;
+                byte[] hello = new byte[17]; hello[0] = capability;
                 RandomNumberGenerator.Fill(hello.AsSpan(1));
                 await Send(stream, Hello, hello, handshake.Token);
                 byte[] challenge = await Receive(stream, Challenge, 48, handshake.Token);
-                transcript = new byte["AURORA-LOCAL-PROPOSAL"u8.Length + 7 + 32];
-                "AURORA-LOCAL-PROPOSAL"u8.CopyTo(transcript);
-                int i = "AURORA-LOCAL-PROPOSAL"u8.Length;
-                transcript[i] = V; transcript[i + 1] = Challenge; transcript[i + 2] = Capability;
+                transcript = new byte[i + 7 + 32];
+                domain.CopyTo(transcript, 0);
+                transcript[i] = V; transcript[i + 1] = Challenge; transcript[i + 2] = capability;
                 BinaryPrimitives.WriteUInt16BigEndian(transcript.AsSpan(i + 3), port);
                 BinaryPrimitives.WriteUInt16BigEndian(transcript.AsSpan(i + 5), checked((ushort)local.Port));
                 hello.AsSpan(1).CopyTo(transcript.AsSpan(i + 7));
@@ -86,17 +103,41 @@ public static class AuroraProposalSession
             // No text is sent until the separately owner-confirmed authenticated grant.
             var net = sock.GetStream();
             byte[] grant = await Receive(net, Grant, TagBytes + 1, lifetime.Token);
-            RejectUnlessAck(oneUseKey.Span, transcript, Grant, grant);
+            RejectUnlessAck(oneUseKey.Span, transcript, i, Grant, grant);
             // Revocation during a buffered grant must be observed before offering
             // any text. As always, an offer already written cannot be unsent.
             lifetime.Token.ThrowIfCancellationRequested();
             using var request = Bounded(lifetime.Token, IoTimeout);
-            byte[] envelope = Seal(oneUseKey.Span, transcript, Offer, payload);
+            if (receiveReply)
+            {
+                byte[] encrypted = await Receive(net, Offer, TagBytes + 1, TagBytes + MaxInputBytes, request.Token);
+                byte[] plain = new byte[encrypted.Length - TagBytes];
+                byte[] ack = [];
+                try
+                {
+                    Open(oneUseKey.Span, transcript, i, Offer, encrypted, plain);
+                    string reply;
+                    try { reply = StrictUtf8.GetString(plain); } catch (DecoderFallbackException) { throw Denied(); }
+                    if (!ValidText(reply)) throw Denied();
+                    request.Token.ThrowIfCancellationRequested();
+                    ack = Seal(oneUseKey.Span, transcript, i, Receipt, [1]);
+                    await Send(net, Receipt, ack, request.Token);
+                    request.Token.ThrowIfCancellationRequested();
+                    return reply;
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(encrypted);
+                    CryptographicOperations.ZeroMemory(plain);
+                    CryptographicOperations.ZeroMemory(ack);
+                }
+            }
+            byte[] envelope = Seal(oneUseKey.Span, transcript, i, Offer, payload);
             try { request.Token.ThrowIfCancellationRequested(); await Send(net, Offer, envelope, request.Token); }
             finally { CryptographicOperations.ZeroMemory(envelope); }
             byte[] receipt = await Receive(net, Receipt, TagBytes + 1, request.Token);
-            RejectUnlessAck(oneUseKey.Span, transcript, Receipt, receipt);
-            return new(V);
+            RejectUnlessAck(oneUseKey.Span, transcript, i, Receipt, receipt);
+            return null;
         }
         finally { CryptographicOperations.ZeroMemory(payload); }
     }
@@ -104,32 +145,41 @@ public static class AuroraProposalSession
     // Per-role 256-bit AES-GCM keys HMAC-derived with a distinct KDF role from a
     // transcript containing fresh client and server nonces and exact ports. One record
     // per role/key, so the fixed zero nonce is never reused. Proof and ticket separate.
-    private static byte[] Key(ReadOnlySpan<byte> secret, byte[] transcript, byte role)
+    private static byte[] Key(ReadOnlySpan<byte> secret, byte[] transcript, int domainBytes, byte role)
     {
-        transcript["AURORA-LOCAL-PROPOSAL"u8.Length + 1] = (byte)(0x80 | role);
+        transcript[domainBytes + 1] = (byte)(0x80 | role);
         byte[] key = HMACSHA256.HashData(secret, transcript);
-        transcript["AURORA-LOCAL-PROPOSAL"u8.Length + 1] = role; // AAD binds exact role and transcript
+        transcript[domainBytes + 1] = role; // AAD binds exact role and transcript
         return key;
     }
-    private static byte[] Seal(ReadOnlySpan<byte> secret, byte[] transcript, byte role, byte[] text)
+    private static byte[] Seal(ReadOnlySpan<byte> secret, byte[] transcript, int domainBytes, byte role, byte[] text)
     {
-        byte[] key = Key(secret, transcript, role);
+        byte[] key = Key(secret, transcript, domainBytes, role);
         byte[] frame = new byte[text.Length + TagBytes];
         try { using var aead = new AesGcm(key, TagBytes); aead.Encrypt(new byte[12], text, frame.AsSpan(0,text.Length), frame.AsSpan(text.Length), transcript); return frame; }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
-    private static void RejectUnlessAck(ReadOnlySpan<byte> secret, byte[] transcript, byte role, byte[] envelope)
+    private static void Open(ReadOnlySpan<byte> secret, byte[] transcript, int domainBytes, byte role, byte[] envelope, byte[] plain)
     {
-        byte[] key = Key(secret, transcript, role);
-        byte[] plain = new byte[1];
+        byte[] key = Key(secret, transcript, domainBytes, role);
         try
         {
             using var aead = new AesGcm(key, TagBytes);
-            try { aead.Decrypt(new byte[12], envelope.AsSpan(0, 1), envelope.AsSpan(1), plain, transcript); }
+            try { aead.Decrypt(new byte[12], envelope.AsSpan(0, plain.Length), envelope.AsSpan(plain.Length), plain, transcript); }
             catch (CryptographicException) { throw Denied(); }
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static void RejectUnlessAck(ReadOnlySpan<byte> secret, byte[] transcript, int domainBytes, byte role, byte[] envelope)
+    {
+        byte[] plain = new byte[1];
+        try
+        {
+            Open(secret, transcript, domainBytes, role, envelope, plain);
             if (plain[0] != 1) throw Denied();
         }
-        finally { CryptographicOperations.ZeroMemory(key); CryptographicOperations.ZeroMemory(plain); CryptographicOperations.ZeroMemory(envelope); }
+        finally { CryptographicOperations.ZeroMemory(plain); CryptographicOperations.ZeroMemory(envelope); }
     }
     private static CancellationTokenSource Bounded(CancellationToken parent, TimeSpan duration)
     { var cts = CancellationTokenSource.CreateLinkedTokenSource(parent); cts.CancelAfter(duration); return cts; }
@@ -141,10 +191,14 @@ public static class AuroraProposalSession
         frame[2] = V; frame[3] = op; payload.CopyTo(frame, 4);
         try { await stream.WriteAsync(frame, ct); } finally { CryptographicOperations.ZeroMemory(frame); }
     }
-    private static async Task<byte[]> Receive(NetworkStream stream, byte op, int length, CancellationToken ct)
+    private static Task<byte[]> Receive(NetworkStream stream, byte op, int length, CancellationToken ct)
+        => Receive(stream, op, length, length, ct);
+
+    private static async Task<byte[]> Receive(NetworkStream stream, byte op, int min, int max, CancellationToken ct)
     {
         byte[] header = new byte[4]; await stream.ReadExactlyAsync(header, ct);
-        if (BinaryPrimitives.ReadUInt16BigEndian(header) != length + 2 || header[2] != V || header[3] != op) throw Denied();
+        int length = BinaryPrimitives.ReadUInt16BigEndian(header) - 2;
+        if (length < min || length > max || header[2] != V || header[3] != op) throw Denied();
         byte[] payload = new byte[length];
         try { await stream.ReadExactlyAsync(payload, ct); return payload; }
         catch { CryptographicOperations.ZeroMemory(payload); throw; }

@@ -85,6 +85,21 @@ static async Task Fixture(string mode)
     Require(ok == (mode == "basic") && cancelled == (mode == "cancel"));
     Require((ticketShown == "12ab01ff") == (mode is not ("version" or "length" or "different-key")));
 }
+// Child only for the test-owned cross-language Rust Session. Secret never in args or logs.
+if (args is ["--owned-reply-interop"])
+{
+    byte[] key=Convert.FromHexString(Console.ReadLine()!);
+    ushort port=ushort.Parse(Console.ReadLine()!,System.Globalization.CultureInfo.InvariantCulture);
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    try
+    {
+        string reply=await AuroraProposalSession.ReceiveReplyAsync(port,key,t=>Console.WriteLine("TICKET="+t),timeout.Token);
+        Require(reply=="Синтетический ответ /shutdown");
+        Console.WriteLine("CROSS_REPLY_CLIENT=EXACT_INERT_TEXT");
+    }
+    finally { CryptographicOperations.ZeroMemory(key); }
+    return;
+}
 foreach (string mode in new[]{"basic","cancel","host-stop","version","length","different-key","other-scope",
     "wrong-sequence","unexpected-right","wrong-budget"})
 {

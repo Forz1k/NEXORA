@@ -1,7 +1,7 @@
 name: Aurora local proposal Studio QA (real WPF, owned loopback)
 on:
   push:
-    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29, feature/nexora-island-aurora-route, integration/intelligent-desktop-v30, integration/intelligent-desktop-v31]
+    branches: [feature/nexora-aurora-studio, integration/intelligent-desktop-v29, feature/nexora-island-aurora-route, integration/intelligent-desktop-v30, integration/intelligent-desktop-v31, integration/intelligent-desktop-v37]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,6 +40,8 @@ jobs:
               'revocation_no_offer','bad_grant_no_offer','lost_or_bad_receipt_not_success','explicit_cancels_clears_and_no_offer',
               'profile_cancels_clears_and_no_offer','route_cancels_clears_and_no_offer','hidden_cancels_clears_and_no_offer',
               'gaming_cancels_clears_and_no_offer','locked_cancels_clears_and_no_offer','suspended_cancels_clears_and_no_offer','notifications_cancels_clears_and_no_offer',
+              'reply_clear_clears_exact_plain_text','reply_collapse_clears_exact_plain_text','reply_route_clears_exact_plain_text','reply_hidden_clears_exact_plain_text',
+              'reply_minimized_clears_exact_plain_text','reply_gaming_clears_exact_plain_text','reply_locked_clears_exact_plain_text','reply_suspended_clears_exact_plain_text','reply_cancel_before_grant_no_display',
               'safe_mode_disabled','readonly_disabled','owned_private_byte_pipe_reopens_same_studio_route_no_send',
               'unknown_eof_stale_route_rejected_old_close_terminal','synthetic_code_text_absent_from_owned_fixture_files')
             if($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or $r.hosted -ne $true -or

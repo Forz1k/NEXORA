@@ -874,3 +874,15 @@ Aurora подтвердила приём по локальному каналу.
 Удалить выбранную задачу из локального списка?	Delete the selected task from this local list?
 Задача удалена.	Task deleted.
 Отметить готовой	Mark complete
+
+Локальный обмен текстом с Aurora	Local text exchange with Aurora
+Открой в Aurora Desktop раздел «Интеллект», затем «Разовый ChatGPT» и локальный приём на 90 секунд. Приём предложения не запускает модель. Для ответа есть отдельная передача.	In Aurora Desktop open Intelligence, then One-time ChatGPT and local receiving for 90 seconds. Proposal delivery does not invoke a model. Replies are shared separately.
+Получить завершённый ответ	Receive completed reply
+Разрешение выбранного направления выдаётся только в Aurora. Запуск модели требует отдельного подтверждения там.	Only Aurora can approve the selected transfer direction. Model use requires separate confirmation there.
+Для приёма ответа оставь текст предложения пустым. В Aurora сначала выбери «Поделиться этим завершённым ответом».	To receive a reply, leave the proposal field empty. In Aurora, first choose Share this completed reply.
+Полученный текст · только просмотр	Received text · read only
+Ответ Aurora	Aurora reply
+Ожидается явное разрешение передачи завершённого ответа в Aurora.	Waiting for explicit permission to share the completed reply in Aurora.
+Получен один завершённый текст из Aurora. Команды не выполняются.	One completed text received from Aurora. No commands are executed.
+Ответ не подтверждён. Повтор возможен только с новым одноразовым кодом.	Reply not confirmed. Retrying requires a new one-time code.
+Приём отменён. Никаких действий не выполнено.	Receiving cancelled. No actions executed.

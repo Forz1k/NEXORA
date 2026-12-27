@@ -54,7 +54,8 @@ public partial class MainWindow
             Require(AuroraProposalInput.Text.Length == 0 && AuroraProposalPort.Text.Length == 0 &&
                 AuroraProposalPreviewText.Text.Length == 0 && AuroraProposalTicket.Text.Length == 0 &&
                 secret.Length == 0 && auroraPreview is null && auroraPreviewPort == 0 &&
-                !AuroraProposalSend.IsEnabled, "cleared inactive controls");
+                AuroraReplyText.Text.Length == 0 && !AuroraReplyPanel.IsVisible &&
+                !AuroraProposalSend.IsEnabled && !AuroraReplyReceive.IsEnabled, "cleared inactive controls");
         }
         void Open()
         {
@@ -227,6 +228,80 @@ public partial class MainWindow
         }
         Require(IsVisible && auroraProposalActive is null, "owned window restored");
 
+        async Task BeginReply(ProposalQaPeer peer)
+        {
+            Open();
+            string code=peer.Code;needles.Add(code);needles.Add(code.ToLowerInvariant());
+            AuroraProposalPort.Text=peer.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            AuroraProposalKey.Password=code;
+            Require(AuroraReplyReceive.IsEnabled && !peer.Accepted && !AuroraProposalSend.IsEnabled,
+                "separate explicit reply entry enabled, no implicit connection");
+            AuroraReplyReceive.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Wait(()=>peer.ExpectedTicket is not null && AuroraProposalTicket.Text==peer.ExpectedTicket,
+                "reply comparison ticket");
+            await Task.Delay(70);
+            Require(AuroraReplyText.Text.Length==0 && !AuroraReplyPanel.IsVisible &&
+                !peer.TextReceived && !AuroraReplyReceive.IsEnabled && auroraProposalActive is not null,
+                "no reply before owner grant");
+        }
+
+        // Real WPF read-only output, independent synthetic authenticated peer. Even a
+        // command-shaped response stays inert. Exercise post-display invalidation too.
+        foreach (var kind in new[] {"clear","collapse","route","hidden","minimized","gaming","locked","suspended"})
+        {
+            await using var peer=new ProposalQaPeer(text+" /shutdown","success",reply:true);
+            await BeginReply(peer); peer.Allow(true);
+            await peer.Completion;
+            await Wait(()=>auroraProposalActive is null && AuroraReplyPanel.IsVisible,"received reply displayed");
+            Require(peer.TextReceived && NormalizeAuroraProposal(AuroraReplyText.Text)==text+" /shutdown" &&
+                AuroraReplyText.IsReadOnly && !AuroraReplyText.IsUndoEnabled &&
+                AuroraProposalInput.Text.Length==0 && AuroraProposalStatus.Text==TranslateStudio(ReplyReceived),
+                "exact inert displayed reply and no new proposal");
+            // The local TextBox permits UIA read-only inspection while shown, but
+            // translation processing must cache only its static accessibility label.
+            ApplyStudioLanguage();
+            Require(NormalizeAuroraProposal(AuroraReplyText.Text)==text+" /shutdown" &&
+                (!studioTranslationStates.TryGetValue(AuroraReplyText,out var translation) ||
+                    (!translation.Entries.ContainsKey("text") &&
+                     translation.Entries.Values.All(entry=>!entry.Original.Contains(sentinel,StringComparison.Ordinal) &&
+                         !entry.Translated.Contains(sentinel,StringComparison.Ordinal)))),
+                "reply text excluded from translation cache");
+            switch(kind)
+            {
+                case "clear": AuroraProposalCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); break;
+                case "collapse": AuroraProposalPanel.IsExpanded=false; break;
+                case "route": HomeNav.IsChecked=true; break;
+                case "hidden": Hide(); break;
+                case "minimized": WindowState=WindowState.Minimized; break;
+                case "gaming": gaming=true; InvalidateAuroraProposal(); break;
+                case "locked": SetWallpaperSessionLocked(true); break;
+                case "suspended": SetDesktopSuspended(true); break;
+            }
+            await Wait(()=>AuroraReplyText.Text.Length==0 && !AuroraReplyPanel.IsVisible,kind+" clears reply");
+            ClearExpected();
+            var valuePeer = UIElementAutomationPeer.CreatePeerForElement(AuroraReplyText)?
+                .GetPattern(PatternInterface.Value) as System.Windows.Automation.Provider.IValueProvider;
+            Require(valuePeer is null || valuePeer.Value.Length==0,"UIA value cleared after reply dismissal");
+            if(kind=="hidden") Show();
+            if(kind=="minimized") WindowState=WindowState.Normal;
+            if(kind=="gaming"){gaming=false;InvalidateAuroraProposal();}
+            if(kind=="locked") SetWallpaperSessionLocked(false);
+            if(kind=="suspended") SetDesktopSuspended(false);
+            await Wait(()=>AuroraProposalAvailable,kind+" restored explicit ability");
+            checks.Add("reply_"+kind+"_clears_exact_plain_text");
+        }
+        await using(var peer=new ProposalQaPeer(text,"success",reply:true))
+        {
+            await BeginReply(peer);
+            AuroraProposalCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await peer.Completion;
+            await Wait(()=>auroraProposalActive is null,"reply canceled before grant");
+            Require(peer.ClosedBeforeOffer && !peer.TextReceived && AuroraProposalStatus.Text==TranslateStudio(ReplyCancelled),
+                "reply refused before grant");
+            ClearExpected();
+        }
+        checks.Add("reply_cancel_before_grant_no_display");
+
         // Protected Studio instances are isolated to new synthetic profiles.
         // Leave owned auxiliaries hidden until App.Stop closes the complete
         // fixture: MainWindow's normal Close is intentionally application exit.
@@ -334,13 +409,14 @@ public partial class MainWindow
         {
             schema = "nexora.aurora-proposal.studio.v29", buildCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             hosted = true, physical = false, syntheticOwnerPeer = true, actualStudioControls = true,
-            checkedScenarios = checks.Count, checks, scope = "local-proposal-only-no-provider-model-or-audio",
+            checkedScenarios = checks.Count, checks, scope = "local-proposal-and-explicit-reply-no-provider-model-or-audio",
             codeAndTextLogged = false, actualAuroraDesktop = false
         });
     }
 
     private sealed class ProposalQaPeer : IAsyncDisposable
     {
+        private readonly bool reply;
         private readonly byte[] key = RandomNumberGenerator.GetBytes(16);
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(9));
@@ -358,9 +434,9 @@ public partial class MainWindow
         internal string? ExpectedTicket => Volatile.Read(ref expectedTicket);
         internal Task Completion { get; }
 
-        internal ProposalQaPeer(string text, string mode)
+        internal ProposalQaPeer(string text, string mode, bool reply=false)
         {
-            this.text = text; this.mode = mode;
+            this.text = text; this.mode = mode; this.reply=reply;
             listener.Start(1); Port = checked((ushort)((IPEndPoint)listener.LocalEndpoint).Port);
             Completion = Task.Run(Run);
         }
@@ -389,11 +465,11 @@ public partial class MainWindow
                 header[2] = 2; header[3] = op;
                 await stream.WriteAsync(header, ct); await stream.WriteAsync(body, ct);
             }
-            byte[] hello = await Read(1, 17); Assert(hello[0] == 1, "proposal capability");
+            byte[] hello = await Read(1, 17); Assert(hello[0] == (reply ? 2 : 1), "exact transfer capability");
             byte[] nonce = RandomNumberGenerator.GetBytes(16);
             byte[] Transcript(byte role)
             {
-                using var buffer = new MemoryStream(); buffer.Write("AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2, role, 1]);
+                using var buffer = new MemoryStream(); buffer.Write(reply ? "AURORA-LOCAL-REPLY"u8 : "AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2, role, reply ? (byte)2 : (byte)1]);
                 byte[] ports = new byte[4]; BinaryPrimitives.WriteUInt16BigEndian(ports, Port);
                 BinaryPrimitives.WriteUInt16BigEndian(ports.AsSpan(2), checked((ushort)((IPEndPoint)sock.Client.RemoteEndPoint!).Port));
                 buffer.Write(ports); buffer.Write(hello, 1, 16); buffer.Write(nonce); return buffer.ToArray();
@@ -431,6 +507,21 @@ public partial class MainWindow
             {
                 Assert(await stream.ReadAsync(new byte[1], ct) == 0, "plaintext or request after bad grant");
                 Interlocked.Exchange(ref closedBeforeOffer, 1); return;
+            }
+            if(reply)
+            {
+                await Send(6,Seal(6,Encoding.UTF8.GetBytes(text)));
+                byte[] ack=await Read(7,17), clear=new byte[1];
+                byte[] replyKey=HMACSHA256.HashData(key,Transcript(0x87));
+                try
+                {
+                    using var aes=new AesGcm(replyKey,16);
+                    aes.Decrypt(new byte[12],ack.AsSpan(0,1),ack.AsSpan(1),clear,Transcript(7));
+                    Assert(clear[0]==1,"authenticated reply receipt");
+                    Interlocked.Exchange(ref observed,1);
+                }
+                finally{CryptographicOperations.ZeroMemory(clear);CryptographicOperations.ZeroMemory(replyKey);}
+                return;
             }
             byte[] offer = await Read(6, Encoding.UTF8.GetByteCount(text) + 16);
             byte[] plain = new byte[offer.Length - 16]; byte[] derived = HMACSHA256.HashData(key, Transcript(0x86));

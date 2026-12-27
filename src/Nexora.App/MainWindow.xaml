@@ -497,9 +497,9 @@
                             <TextBlock Text="Локальное предложение" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="AuroraProposalAvailability" Foreground="{DynamicResource Muted}" Margin="0,5,0,6" AutomationProperties.LiveSetting="Polite"/>
                             <Expander x:Name="AuroraProposalPanel" IsExpanded="False" IsEnabled="False">
-                                <Expander.Header><TextBlock Text="Передать текст в Aurora" FontWeight="SemiBold"/></Expander.Header>
+                                <Expander.Header><TextBlock Text="Локальный обмен текстом с Aurora" FontWeight="SemiBold"/></Expander.Header>
                                 <StackPanel Margin="0,8,0,0">
-                                    <TextBlock Text="Открой в Aurora Desktop раздел «Интеллект», затем «Разовый ChatGPT» и локальный приём на 90 секунд. Здесь доступен только локальный черновик." Foreground="{DynamicResource Muted}"/>
+                                    <TextBlock Text="Открой в Aurora Desktop раздел «Интеллект», затем «Разовый ChatGPT» и локальный приём на 90 секунд. Приём предложения не запускает модель. Для ответа есть отдельная передача." Foreground="{DynamicResource Muted}"/>
                                     <TextBlock Text="Текст предложения" FontWeight="SemiBold" Margin="0,12,0,3"/>
                                     <TextBox x:Name="AuroraProposalInput" MaxLength="2048" AcceptsReturn="True" TextWrapping="Wrap" Height="82"
                                              VerticalScrollBarVisibility="Auto" IsUndoEnabled="False" SpellCheck.IsEnabled="False"
@@ -523,6 +523,8 @@
                                     <WrapPanel Margin="0,10,0,4">
                                         <Button x:Name="AuroraProposalSend" Content="Отправить локальное предложение" Style="{StaticResource Primary}" IsEnabled="False"
                                                 Margin="0,0,6,6" Click="SendAuroraProposal"/>
+                                        <Button x:Name="AuroraReplyReceive" Content="Получить завершённый ответ" IsEnabled="False"
+                                                Margin="0,0,6,6" Click="ReceiveAuroraReply"/>
                                         <Button x:Name="AuroraProposalCancel" Content="Отменить и очистить" IsEnabled="False" Margin="0,0,0,6" Click="CancelAuroraProposal"/>
                                     </WrapPanel>
                                     <Border x:Name="AuroraProposalTicketPanel" Visibility="Collapsed" CornerRadius="8" Padding="10" Background="{DynamicResource Elevated}" Margin="0,2,0,6">
@@ -531,9 +533,14 @@
                                             <TextBox x:Name="AuroraProposalTicket" IsReadOnly="True" IsUndoEnabled="False" HorizontalAlignment="Left"
                                                      FontFamily="Consolas" FontSize="20" MinWidth="118" Margin="0,5"
                                                      AutomationProperties.Name="Номер сравнения Aurora"/>
-                                            <TextBlock Text="Разрешение на локальный черновик выдаётся только в Aurora. Запуск модели требует отдельного подтверждения там." Foreground="{DynamicResource Muted}"/>
+                                            <TextBlock Text="Разрешение выбранного направления выдаётся только в Aurora. Запуск модели требует отдельного подтверждения там." Foreground="{DynamicResource Muted}"/>
                                         </StackPanel>
                                     </Border>
+                                    <TextBlock Text="Для приёма ответа оставь текст предложения пустым. В Aurora сначала выбери «Поделиться этим завершённым ответом»." Foreground="{DynamicResource Muted}" Margin="0,4"/>
+                                    <StackPanel x:Name="AuroraReplyPanel" Visibility="Collapsed">
+                                        <TextBlock Text="Полученный текст · только просмотр" FontWeight="SemiBold" Margin="0,6,0,3"/>
+                                        <TextBox x:Name="AuroraReplyText" IsReadOnly="True" IsUndoEnabled="False" SpellCheck.IsEnabled="False" AcceptsReturn="True" TextWrapping="Wrap" Height="140" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Ответ Aurora"/>
+                                    </StackPanel>
                                     <TextBlock x:Name="AuroraProposalStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                                 </StackPanel>
                             </Expander>
