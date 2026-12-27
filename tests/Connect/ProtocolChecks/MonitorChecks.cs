@@ -19,6 +19,16 @@ internal static class MonitorChecks
         check(p.CaptureMonitor(a.Session,Current)==null,"pairing alone never grants monitor");
         var off=new Pairing(clock);var unanchored=Pair(off,"U");
         check(off.MonitorCandidate(unanchored.Id)==null && !off.AllowMonitor(new object(),source,Current),"normal pairing cannot enable monitor");
+        var exact=p.OwnerSnapshot().Rows.Single(row=>row.Id==a.Id);
+        var other=p.OwnerSnapshot().Rows.Single(row=>row.Id==b.Id);
+        var rowCandidate=p.MonitorCandidate(exact)??throw new InvalidOperationException("Missing exact row candidate.");
+        check(p.MonitorCandidate(exact with{Identity=new object()})==null&&
+            p.MonitorCandidate(exact with{Phase=Pairing.OwnerPhase.Request})==null,"exact local selected owner row only");
+        check(!p.AllowMonitor(rowCandidate,source,Current,()=>false)&&!p.OwnerMonitorActive(exact,Current),"cancelled owner qualification cannot grant");
+        check(p.AllowMonitor(rowCandidate,source,Current,()=>true)&&p.OwnerMonitorActive(exact,Current)&&!p.OwnerMonitorActive(other,Current),"local owner row grants only exact active device");
+        var selectedPermit=p.CaptureMonitor(a.Session,Current)!;
+        check(!p.OwnerRevokeMonitor(exact with{Identity=new object()})&&p.OwnerRevokeMonitor(exact)&&
+            p.CompleteMonitor(a.Session,selectedPermit,Current,()=>"bad")==null&&p.Status(a.Session)=="A","exact owner monitor revoke does not disconnect and prevents delayed serialization");
         var candidate=p.MonitorCandidate(a.Id)!;
         check(p.AllowMonitor(candidate,source,Current),"owner grant bound to active device");
         var permit=p.CaptureMonitor(a.Session,Current)!;

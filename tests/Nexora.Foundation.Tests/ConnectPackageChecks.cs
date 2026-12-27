@@ -41,7 +41,7 @@ internal static class ConnectPackageChecks
         Check(Rejected(()=>ConnectPackagePin.ReadConnectManifest(changed,Hash(changed))),"noncanonical manifest CRLF");
         byte[] duplicate=Bytes([..items,items[0]]);
         Check(Rejected(()=>ConnectPackagePin.ReadConnectManifest(duplicate,Hash(duplicate))),"duplicate exact row");
-        Check(ConnectPackagePin.LaunchArgument=="--owner-setup","fixed ordinary setup argument");
+        Check(ConnectPackagePin.LaunchArgument=="--owner-setup"&&ConnectPackagePin.WindowedLaunchArgument=="--owner-setup-windowed","distinct fixed console and protected windowed arguments");
     }
 
     private static void Pin(string root)

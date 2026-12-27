@@ -1,26 +1,40 @@
 """Actual hosted Windows owned Host + anchored Connect TLS. Never logs actual metrics or credentials."""
 from concurrent.futures import ThreadPoolExecutor
-import argparse, hashlib, http.client, json, os, queue, shutil, subprocess, tempfile, threading, time
+import argparse, hashlib, http.client, json, os, queue, shutil, subprocess, tempfile, threading, time, uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 from tls_fixture import args, context, fixtures, FIXTURE_DLL
 
 p=argparse.ArgumentParser()
 p.add_argument("--dotnet",default="dotnet")
-p.add_argument("--dll",type=Path,required=True)
+mode=p.add_mutually_exclusive_group(required=True)
+mode.add_argument("--dll",type=Path)
+mode.add_argument("--shared-exe",type=Path)
 p.add_argument("--host-sha",required=True)
 a=p.parse_args()
 assert os.name=="nt" and os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted"
-assert os.environ.get("NEXORA_CONNECT_MONITOR_HOSTED")=="1"
-dll=a.dll.resolve();host=dll.parent/"native-runtime/nexora-host.exe"
+shared=a.shared_exe is not None
+assert os.environ.get("NEXORA_CONNECT_SHARED_MONITOR_HOSTED" if shared else "NEXORA_CONNECT_MONITOR_HOSTED")=="1"
+target=(a.shared_exe or a.dll).resolve()
+if shared:
+    runner=Path(os.environ["RUNNER_TEMP"]).resolve()
+    assert target.name=="Nexora.Connect.exe" and target.parent.name=="connect" and target.parent.parent.name=="payload"
+    assert target.parent.parent.parent.parent==runner and target.parent.parent.parent.name.startswith("nexora-connect-monitor-proof-")
+    host=target.parent.parent/"native-runtime/nexora-host.exe"
+else:
+    host=target.parent/"native-runtime/nexora-host.exe"
+lab_flag="--synthetic-shared-monitor-lab" if shared else "--synthetic-monitor-lab"
+lab_rejected="SHARED_MONITOR_LAB_REJECTED" if shared else "MONITOR_LAB_REJECTED"
+capability="connect.synthetic-shared-coarse-monitor" if shared else "connect.synthetic-coarse-monitor"
 assert hashlib.sha256(host.read_bytes()).hexdigest().upper()==a.host_sha.upper()
 selector=a.host_sha[:32].lower() # only fixed existing Studio selector derivation, exact owned lab package
 checks=[]
 def check(name,condition):
     assert condition,name
     checks.append(name);print("PASS",name)
-def argv(f,target=dll):
-    return args(a.dotnet,str(target),f)+["--synthetic-monitor-lab"]
+def argv(f,entry=target):
+    tail=args(a.dotnet,str(entry),f)
+    return ([str(entry)]+tail[2:] if shared else tail)+[lab_flag]
 def stop_owned(child):
     if child is None:return
     if child.poll() is None:child.kill()
@@ -36,17 +50,37 @@ def absent(f):
 with fixtures(a.dotnet) as f:
     check("fixture certificates absent before monitor",absent(f))
     # Only mutate unique copies of the disposable test package, before listener.
-    with tempfile.TemporaryDirectory(prefix="nx-monitor-neg-") as tmp:
+    if shared:
         for missing in [True,False]:
-            dest=Path(tmp)/("missing" if missing else "corrupt")
-            shutil.copytree(dll.parent,dest)
-            copy=dest/"native-runtime/nexora-host.exe"
-            if missing:copy.unlink()
-            else:
-                with copy.open("ab") as stream:stream.write(b"X")
-            rejected=subprocess.run(argv(f,dest/dll.name),input=f["password"]+"\n",text=True,capture_output=True,timeout=10)
-            check("missing anchor rejected" if missing else "corrupt anchor rejected",
-                rejected.returncode==3 and "MONITOR_LAB_REJECTED" in rejected.stdout and "CONNECT " not in rejected.stdout and f["password"] not in rejected.stdout+rejected.stderr)
+            negative=runner/("nexora-connect-monitor-proof-"+uuid.uuid4().hex)
+            assert not negative.exists();negative.mkdir()
+            try:
+                dest=negative/"payload"
+                shutil.copytree(target.parent.parent,dest)
+                copy=dest/"native-runtime/nexora-host.exe"
+                if missing:copy.unlink()
+                else:
+                    with copy.open("ab") as stream:stream.write(b"X")
+                rejected=subprocess.run(argv(f,dest/"connect/Nexora.Connect.exe"),input=f["password"]+"\n",text=True,capture_output=True,timeout=10)
+                check("missing sibling anchor rejected" if missing else "corrupt sibling anchor rejected",
+                    rejected.returncode==3 and lab_rejected in rejected.stdout and "CONNECT " not in rejected.stdout and f["password"] not in rejected.stdout+rejected.stderr)
+            finally:shutil.rmtree(negative)
+        # Exact marked fixture cannot enter ordinary owner setup or legacy lab.
+        for marker in ["--owner-setup","--owner-setup-windowed","--qa-normal-shared-monitor-anchor","--qa-normal-shared-parent-fence"]:
+            refused=subprocess.run([str(target),marker],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=8)
+            check("synthetic sibling executable refuses "+marker,refused.returncode==3 and "CONNECT " not in refused.stdout)
+    else:
+        with tempfile.TemporaryDirectory(prefix="nx-monitor-neg-") as tmp:
+            for missing in [True,False]:
+                dest=Path(tmp)/("missing" if missing else "corrupt")
+                shutil.copytree(target.parent,dest)
+                copy=dest/"native-runtime/nexora-host.exe"
+                if missing:copy.unlink()
+                else:
+                    with copy.open("ab") as stream:stream.write(b"X")
+                rejected=subprocess.run(argv(f,dest/target.name),input=f["password"]+"\n",text=True,capture_output=True,timeout=10)
+                check("missing anchor rejected" if missing else "corrupt anchor rejected",
+                    rejected.returncode==3 and lab_rejected in rejected.stdout and "CONNECT " not in rejected.stdout and f["password"] not in rejected.stdout+rejected.stderr)
     server=subprocess.Popen(argv(f),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=1,text=True)
     out=queue.Queue()
     threading.Thread(target=lambda:[out.put(line.rstrip()) for line in server.stdout],daemon=True).start()
@@ -78,7 +112,7 @@ with fixtures(a.dotnet) as f:
         return id,ticket,d["session"]
     def cap(session):
         rc,d=post("status",{},session)
-        return rc==200 and "connect.synthetic-coarse-monitor" in d["capabilities"]
+        return rc==200 and capability in d["capabilities"] and "connect.coarse-monitor" not in d["capabilities"]
     def valid(value):
         return value is None or type(value)==int and 0<=value<=100 and value%5==0
     def valid_read(rc,d):
@@ -94,7 +128,7 @@ with fixtures(a.dotnet) as f:
     try:
         server.stdin.write(f["password"]+"\n");server.stdin.flush()
         url=line("CONNECT https://127.0.0.1:").split()[1]
-        line("Synthetic hosted monitor laboratory.")
+        line("Synthetic hosted sibling monitor laboratory." if shared else "Synthetic hosted monitor laboratory.")
         id,ticket,session=pair("A");bid,bticket,bsession=pair("B")
         check("pairing alone denies monitor and capability",post("monitor",{},session)[0]==403 and not cap(session))
         check("absent Host blocks owner grant without launch",command("allow-monitor "+id,"MONITOR_")=="MONITOR_DENIED" and not cap(session))
@@ -110,6 +144,10 @@ with fixtures(a.dotnet) as f:
         time.sleep(2.1);rc,d=post("monitor",{},session)
         check("actual paired CPU and RAM projected only",valid_read(rc,d) and d["status"]=="available" and d["cpuPercent"] is not None and d["ramUsedPercent"] is not None)
         check("owned Host remains live after typed pulls",child.poll() is None)
+        if shared:
+            from monitor_owner_panel import exercise_monitor_panel
+            time.sleep(1.6)
+            exercise_monitor_panel(server,lambda:line("PANEL_CLOSED"),cap,session,bid,bsession,check)
         time.sleep(1.6);check("second device needs its own separate grant",qualify(bid) and cap(bsession))
         time.sleep(1.6)
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -125,6 +163,40 @@ with fixtures(a.dotnet) as f:
         stop_owned(child);child=start_owned();time.sleep(1.8)
         check("stale generation cannot read replacement",post("monitor",{},session)[0]==403 and not cap(session) and child.poll() is None)
         time.sleep(1.6);check("replacement needs fresh local requalification",qualify(id) and cap(session) and not cap(bsession))
+        if shared:
+            # One actual lease expiry, no sample/automatic renewal during the wait.
+            time.sleep(121)
+            check("actual 120-second separate grant expires without disconnect or replay",
+                not cap(session) and post("monitor",{},session)[0]==403 and post("status",{},session)[0]==200)
+            # This exact compatibility Host has its own independent 120s
+            # no-client idle deadline (lease.rs/named.rs). Never keep it
+            # alive just to pass the device lease test, or call a new Host
+            # the same generation. Wait only on the owned Popen handle.
+            previous_host=child
+            same_live=False
+            try:
+                exited=previous_host.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                fresh=qualify(id)
+                if fresh and cap(session) and previous_host.poll() is None:
+                    same_live=True
+                    check("expired grant requires fresh explicit owner qualification on same live generation",True)
+                else:
+                    # If the owned source retired during the explicit attempt,
+                    # require its real exit; do not retry an uncertain live Host.
+                    exited=previous_host.wait(timeout=3)
+            if not same_live:
+                check("exact owned idle Host signaled normal exit zero",exited==0 and previous_host.poll()==0)
+                time.sleep(1.6)
+                check("expired grant denies requalification without existing Host",
+                    command("allow-monitor "+id,"MONITOR_")=="MONITOR_DENIED" and not cap(session) and previous_host.poll()==0)
+                # Explicit test-owned start, never a Connect action, and only
+                # after the old generation's signaled normal exit.
+                child=start_owned();time.sleep(1.8)
+                check("explicit fixture Host restart cannot revive expired grant",
+                    child.poll() is None and previous_host.poll()==0 and not cap(session) and post("monitor",{},session)[0]==403)
+                check("expired grant requires fresh explicit owner qualification on new generation",
+                    qualify(id) and cap(session) and not cap(bsession) and child.poll() is None)
         command("revoke "+id,"REVOKED")
         check("full owner revoke invalidates monitor and status",post("monitor",{},session)[0]==403 and post("status",{},session)[0]==403)
         check("ordinary disconnect ends other session",post("disconnect",{},bsession)[0]==204 and post("monitor",{},bsession)[0]==403)
@@ -139,5 +211,5 @@ with fixtures(a.dotnet) as f:
             try:server.wait(timeout=5)
             except subprocess.TimeoutExpired:server.kill();server.wait(timeout=5)
     check("owned Host cleanup",child is not None and child.poll() is not None)
-print("MONITOR_HOSTED_QA_PASS;actual_owned_host;synthetic_tls_loopback;no_metrics_logged;physical_NOT_RUN;lan_NOT_RUN;phone_NOT_RUN")
+print(("SHARED_MONITOR_HOSTED_QA_PASS;actual_owned_sibling_host;synthetic_tls_loopback;actual_owner_panel;normal_owner_NOT_RUN" if shared else "MONITOR_HOSTED_QA_PASS;actual_owned_host;synthetic_tls_loopback")+";no_metrics_logged;physical_NOT_RUN;lan_NOT_RUN;phone_NOT_RUN")
 print("TOTAL",len(checks))

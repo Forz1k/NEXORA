@@ -3,14 +3,17 @@ using Nexora.Core;
 namespace Nexora.Connect;
 
 // All pulls share one generation-bound facade. No background timer or cache.
-internal sealed class MonitorCoordinator(HostedCoarseMonitor source,Pairing state)
+internal sealed class MonitorCoordinator(HostedCoarseMonitor source,Pairing state,Func<bool> eligible)
 {
-    internal bool Current(object scope)=>scope is HostedCoarseMonitor.Scope typed && source.IsCurrent(typed);
-    internal async Task<bool> Grant(string id,CancellationToken token)
+    internal bool Current(object scope)=>eligible()&&scope is HostedCoarseMonitor.Scope typed&&source.IsCurrent(typed);
+    internal Task<bool> Grant(string id,CancellationToken token)=>GrantCandidate(state.MonitorCandidate(id),token);
+    internal Task<bool> Grant(Pairing.OwnerRow exact,CancellationToken token)=>GrantCandidate(state.MonitorCandidate(exact),token);
+    private async Task<bool> GrantCandidate(object? candidate,CancellationToken token)
     {
-        if(state.MonitorCandidate(id) is not {} candidate)return false;
+        if(candidate is null||token.IsCancellationRequested||!eligible())return false;
         var scope=await source.QualifyExistingStudioAsync(token);
-        return scope!=null && !token.IsCancellationRequested && state.AllowMonitor(candidate,scope,Current);
+        // Recheck local grant/lifecycle under Pairing's same gate.
+        return scope!=null&&state.AllowMonitor(candidate,scope,Current,()=>!token.IsCancellationRequested&&eligible());
     }
 
     internal async Task<byte[]?> Read(string token,CancellationToken cancellation)

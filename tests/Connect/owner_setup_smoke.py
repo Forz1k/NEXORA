@@ -24,7 +24,7 @@ def main():
         nonlocal count
         assert ok,name;count+=1;print("PASS",name,flush=True)
     for argv,code,marker in [([],0,b"--owner-setup"),(["--owner-setup"],3,b"OWNER_SETUP_REJECTED"),
-                             (["--owner-setup","--synthetic-store-fixture"],2,b"--owner-setup")]:
+                             (["--owner-setup-windowed"],3,b"OWNER_SETUP_REJECTED"),(["--owner-setup-windowed","--synthetic-store-fixture"],2,b"--owner-setup"),(["--owner-setup","--synthetic-store-fixture"],2,b"--owner-setup")]:
         r=subprocess.run([exe,*argv],stdin=subprocess.DEVNULL,capture_output=True,timeout=10)
         check("normal app-local EXE invocation has no listener (exit "+str(code)+")",r.returncode==code and marker in r.stdout and b"CONNECT " not in r.stdout)
     user=C.WinDLL("user32",use_last_error=True);gdi=C.WinDLL("gdi32",use_last_error=True)
@@ -45,8 +45,8 @@ def main():
     guiinfo=fn(user,"GetGUIThreadInfo",I,U,C.POINTER(GuiInfo))
     rect=fn(user,"GetClientRect",I,P,C.POINTER(W.RECT))
     callback=C.WINFUNCTYPE(I,P,LP);enum=fn(user,"EnumWindows",I,callback,LP)
-    def run_case(case,action):
-        with subprocess.Popen([a.dotnet,dll,"--owner-setup-ui-fixture",case],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+    def run_case(case,action,bind=False):
+        with subprocess.Popen([a.dotnet,dll,"--owner-bind-ui-fixture" if bind else "--owner-setup-ui-fixture",case],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
             try:
                 def own(w):
                     p=U();return bool(w and pidof(w,C.byref(p)) and p.value==proc.pid)
@@ -84,6 +84,12 @@ def main():
                 def click(id):
                     c=child(id);assert enabled(c);send(c,0xf5)
                 def live():return proc.poll() is None and visible(w)
+                if bind:
+                    check("owned bind starts blank and names exact synthetic address",text(110)=="" and IP in text(200))
+                    action(w,send,child,text,put,click,live,None,None)
+                    out,err=proc.communicate(timeout=10)
+                    check("owned bind exact outcome "+case,proc.returncode==0 and ("OWNED_BIND_"+case.upper()).encode() in out and b"CONNECT " not in out and not windows())
+                    return
                 empty=[text(i)=="" for i in [103,104,105,106]]
                 unchecked=[send(child(i),0xf0)==0 for i in (101,102)]
                 disabled=not enabled(child(103))
@@ -210,6 +216,18 @@ def main():
         put(106,CA);check("LAN selection still needs explicit submit",live());click(107)
     def close(w,send,*rest):send(w,0x10)
     run_case("cancel",cancel);run_case("local",local);run_case("lan",lan);run_case("cancel",close)
+    def bind_confirm(w,send,child,text,put,click,live,*rest):
+        click(107);check("blank bind never submits",live() and "не совпадает" in text(109))
+        put(110,"BIND 192.168.77.43");click(107)
+        check("wrong address bind never submits",live() and "не совпадает" in text(109))
+        put(110,"BIND "+IP+" ");click(107)
+        check("extra character bind never submits",live() and "не совпадает" in text(109))
+        put(110,"BIND "+IP);check("exact typed bind still needs separate submit",live());click(107)
+    def bind_cancel(w,send,child,text,put,click,live,*rest):
+        put(110,"BIND "+IP);click(108)
+    def bind_stale(w,send,child,text,put,click,live,*rest):
+        put(110,"BIND "+IP) # timer closes when synthetic eligibility expires
+    run_case("confirm",bind_confirm,True);run_case("cancel",bind_cancel,True);run_case("cancel",close,True);run_case("stale",bind_stale,True)
     # Actual selected file reader tests. No certificate, trust or network API.
     runner=Path(os.environ["RUNNER_TEMP"]).resolve()
     with tempfile.TemporaryDirectory(prefix="nexora-connect-setup-",dir=runner) as tmp:
@@ -230,6 +248,8 @@ def main():
         finally:
             if junction.exists():junction.rmdir()
         check("reader fixture unchanged", (root/"root.pem").read_bytes()==DATA and (root/"sub/root.pem").read_bytes()==DATA)
+    check("owned setup CA scratch removed",not Path(tmp).exists())
+    print("NEXORA_WINDOWED_BIND_FIXTURE=PASS;form=OWNED_HWND;exact_typed_consent;decline;stale;listener=NOT_RUN;actual_lan=NOT_RUN;physical=NOT_RUN",flush=True)
     print("TOTAL",count)
     print("NEXORA_OWNER_SETUP_HOSTED_V46=PASS;form=OWNED_HWND;local_ca=EXACT_READ_ONLY;listener=NOT_RUN;actual_lan=NOT_RUN;physical=NOT_RUN",flush=True)
 if __name__=="__main__":main()

@@ -18,14 +18,36 @@ internal sealed class ConnectOwnedProcess : IDisposable
     private SafeFileHandle? job;
     private SafeProcessHandle? process;
     private ConnectPackagePin? pin;
+    private ConnectParentProof.Server? parentProof;
+    internal System.Threading.Tasks.Task<ConnectParentProof.ServerOutcome> ParentProofCompletion {get;private set;}=
+        System.Threading.Tasks.Task.FromResult(ConnectParentProof.ServerOutcome.Unavailable);
+    internal bool HostedForeignProofDenied {get;private set;}
+    internal string ParentProofStartReceipt {get;private set;}="not_requested";
+    internal int ParentProofJobDiagnostic=>parentProof?.JobDiagnostic??3;
     private bool assigned;
     internal bool LaunchConfirmed { get; private set; }
     internal bool JobMembershipConfirmed => assigned;
     internal bool ExitVerified { get; private set; }
+    internal int HostedJobSuspendedDiagnostic {get;private set;}=3;
+    internal int HostedJobResumedDiagnostic {get;private set;}=3;
     internal bool StopRequested { get; private set; }
     internal System.Threading.Tasks.Task<int?> Exit { get; }
 
-    internal ConnectOwnedProcess(ConnectPackagePin verified, Func<bool> permitResume)
+    internal ConnectOwnedProcess(ConnectPackagePin verified, Func<bool> permitResume,bool windowed=false):this(verified,permitResume,windowed,false,false){}
+
+    // Closed alternative only for the existing explicitly selected, isolated
+    // hosted launch fixture; never a general argument or runtime permission.
+    internal static ConnectOwnedProcess VerifyHostedParentFence(ConnectPackagePin verified,Func<bool> permitResume,bool foreignPeer=false,bool attachedConsole=false)
+    {
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
+            Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
+            Environment.GetCommandLineArgs()[1..] is not ["--qa-connect-launch-hosted","--data-dir",_])
+            throw new InvalidOperationException("Isolated hosted Connect parent proof required.");
+        if(foreignPeer&&attachedConsole)throw new InvalidOperationException("Distinct closed hosted diagnostics required.");
+        return new ConnectOwnedProcess(verified,permitResume,!attachedConsole,true,foreignPeer);
+    }
+
+    private ConnectOwnedProcess(ConnectPackagePin verified,Func<bool> permitResume,bool windowed,bool hostedParentProof,bool foreignProofPeer)
     {
         verified.RequireActive();
         pin = verified;
@@ -38,7 +60,7 @@ internal sealed class ConnectOwnedProcess : IDisposable
             var limits = new ExtendedLimit { Basic = new BasicLimit { Flags = 0x2000 | 0x8, ActiveProcesses = 1 } }; // KILL_ON_JOB_CLOSE, one process
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<ExtendedLimit>()))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
-            Created created = CreateSuspended(verified,job);
+            Created created = CreateSuspended(verified,job,windowed,hostedParentProof);
             process = new SafeProcessHandle(created.Process, ownsHandle: true);
             using var thread = new SafeFileHandle(created.Thread, ownsHandle: true);
             var actual = new StringBuilder(1024);
@@ -48,11 +70,34 @@ internal sealed class ConnectOwnedProcess : IDisposable
                 !string.Equals(actual.ToString(), verified.ExePath, StringComparison.OrdinalIgnoreCase))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             verified.Recheck();
+            if(hostedParentProof)HostedJobSuspendedDiagnostic=NativeRuntimePeer.ObserveOwnedConnectJobHosted(job,process);
             if (!permitResume()) RequestStop();
             else
             {
-                if (ResumeThread(thread) != 1) throw new Win32Exception(Marshal.GetLastPInvokeError());
-                LaunchConfirmed = true;
+                // The exact private job and suspended child already exist. A
+                // single local parent proof may now be offered for the separate
+                // windowed route. Failure denies windowed setup and listener;
+                // ordinary console pairing is independent. Hosted ordinary
+                // setup refusal still has no pipe at all.
+                bool hosted=Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&
+                    Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
+                if(windowed&&(!hosted||hostedParentProof))
+                {
+                    parentProof=ConnectParentProof.Server.TryStart(verified,job,process,out string startReceipt);ParentProofStartReceipt=startReceipt;
+                    if(parentProof is not null)
+                    {
+                        ParentProofCompletion=parentProof.Completion;
+                        if(hostedParentProof&&foreignProofPeer)HostedForeignProofDenied=parentProof.RejectForeignPeerBeforeResumeHosted();
+                    }
+                }
+                // Recheck the existing authorization immediately before resume.
+                if(!permitResume())RequestStop();
+                else
+                {
+                    if (ResumeThread(thread) != 1) throw new Win32Exception(Marshal.GetLastPInvokeError());
+                    LaunchConfirmed = true;
+                    if(hostedParentProof)HostedJobResumedDiagnostic=NativeRuntimePeer.ObserveOwnedConnectJobHosted(job,process);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException)
@@ -74,7 +119,7 @@ internal sealed class ConnectOwnedProcess : IDisposable
         });
     }
 
-    private static Created CreateSuspended(ConnectPackagePin verified,SafeFileHandle job)
+    private static Created CreateSuspended(ConnectPackagePin verified,SafeFileHandle job,bool windowed,bool hostedParentProof)
     {
         // Win10/Server2016+ documented creation-time association, avoiding a
         // deliberate unassigned suspension window. No breakaway/fallback.
@@ -97,11 +142,16 @@ internal sealed class ConnectOwnedProcess : IDisposable
             if (!UpdateProcThreadAttribute(attributes,0,0x0002000D,jobArray,(nuint)IntPtr.Size,IntPtr.Zero,IntPtr.Zero))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             var startup = new StartupEx { Info = new Startup { Size = 112 }, Attributes = attributes };
-            var command = new StringBuilder("\"" + verified.ExePath + "\" " + ConnectPackagePin.LaunchArgument);
+            var command = new StringBuilder("\"" + verified.ExePath + "\" " + (hostedParentProof?"--qa-normal-shared-parent-fence":windowed?ConnectPackagePin.WindowedLaunchArgument:ConnectPackagePin.LaunchArgument));
             envBuffer = GCHandle.Alloc(BuildEnvironment(), GCHandleType.Pinned);
             verified.Recheck();
+            // DETACHED_PROCESS (0x8) creates a console EXE with no console
+            // association. CREATE_NO_WINDOW only hid the actual hosted console
+            // (process list count 1). Do not combine console creation flags.
+            // This is NOT CREATE_BREAKAWAY_FROM_JOB; the exact private job
+            // attribute and all pre/post-resume identity checks are unchanged.
             if (!CreateProcessW(verified.ExePath, command, IntPtr.Zero, IntPtr.Zero, false,
-                    0x4 | 0x10 | 0x400 | 0x80000, envBuffer.AddrOfPinnedObject(), Path.GetDirectoryName(verified.ExePath)!, ref startup, out var created))
+                    0x4 | (windowed?0x8u:0x10u) | 0x400 | 0x80000, envBuffer.AddrOfPinnedObject(), Path.GetDirectoryName(verified.ExePath)!, ref startup, out var created))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             return created;
         }
@@ -138,6 +188,7 @@ internal sealed class ConnectOwnedProcess : IDisposable
     {
         StopRequested = true;
         job?.Dispose(); job = null; // only the private owned job
+        parentProof?.Dispose();parentProof=null; // no retained local pipe
         // Job membership could not be confirmed before resume. The just-created suspended process
         // is the only object that may be terminated directly.
         if (!assigned && process is {IsInvalid:false,IsClosed:false})

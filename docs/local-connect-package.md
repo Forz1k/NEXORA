@@ -120,3 +120,5 @@ Official Win32 references: Microsoft [UpdateProcThreadAttribute](https://learn.m
 [CreateProcessW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw),
 [Job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects),
 [JOBOBJECT_BASIC_LIMIT_INFORMATION](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information).
+
+V61 candidate adds an independently anchored optional normal read-only CPU/RAM capability; normal guided setup and protected owned process/trust constraints stay the same, and the optional monitor additionally requires the exact retained live Studio creator and one-member job. Direct guided owner remains status-only. See [normal shared monitor](connect-normal-shared-monitor.md). Hosted anchor-only proof and separately marked synthetic grant proof must not be conflated with real owner/LAN/phone use.

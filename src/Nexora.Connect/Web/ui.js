@@ -1,17 +1,21 @@
 "use strict";
 const $=id=>document.getElementById(id);
 let ticket="",session="",epoch=0,timer=0;
-let monitorEpoch=0;
+let monitorEpoch=0,monitorDisplayTimer=0;
 function clearMonitor(){
- monitorEpoch++;$("monitorlab").hidden=true;$("monitorcpu").textContent="—";$("monitorram").textContent="—";
+ monitorEpoch++;clearTimeout(monitorDisplayTimer);$("monitorlab").hidden=true;$("monitorcpu").textContent="—";$("monitorram").textContent="—";
  $("monitorstatus").textContent="Нет измерения";$("monitorrefresh").disabled=false;
 }
-function showMonitor(available){
- clearMonitor();$("monitorlab").hidden=!available;
+function showMonitor(capabilities){
+ clearMonitor();
+ const normal=capabilities.includes("connect.coarse-monitor");
+ const synthetic=capabilities.includes("connect.synthetic-coarse-monitor")||capabilities.includes("connect.synthetic-shared-coarse-monitor");
+ $("monitorkind").textContent=normal?"ЛОКАЛЬНЫЙ МОНИТОРИНГ":"ЛАБОРАТОРИЯ / МОНИТОР";
+ $("monitorlab").hidden=!(normal||synthetic);
 }
 $("monitorrefresh").onclick=async()=>{
  if(!session||$("monitorlab").hidden)return;
- const e=++monitorEpoch,proof=session;
+ const e=++monitorEpoch,proof=session;clearTimeout(monitorDisplayTimer);
  $("monitorcpu").textContent="—";$("monitorram").textContent="—";
  $("monitorstatus").textContent="Измерение…";$("monitorrefresh").disabled=true;
  try{
@@ -22,6 +26,10 @@ $("monitorrefresh").onclick=async()=>{
    $("monitorcpu").textContent=x.cpuPercent===null?"—":x.cpuPercent+" %";
    $("monitorram").textContent=x.ramUsedPercent===null?"—":x.ramUsedPercent+" %";
    $("monitorstatus").textContent="Разовое измерение. Нет автоматического обновления.";
+   // Local-only presentation expiry; never refresh a sample or contact Host.
+   monitorDisplayTimer=setTimeout(()=>{if(e===monitorEpoch){
+     $("monitorcpu").textContent="—";$("monitorram").textContent="—";$("monitorstatus").textContent="Измерение устарело. Запроси новое.";
+   }},10000);
   }else $("monitorstatus").textContent="Измерение недоступно. Запроси позднее.";
  }catch(err){if(e===monitorEpoch){clearMonitor();$("info").textContent=err.message;}}
  finally{if(e===monitorEpoch)$("monitorrefresh").disabled=false;}
@@ -87,9 +95,9 @@ async function status(e){
  clearMonitor();
  try{const x=await req("status",{},session);if(e!==epoch)return;
  $("devname").textContent=x.device;$("uptime").textContent=x.uptimeSeconds+" с";$("checked").textContent=new Date().toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit",second:"2-digit"});view("active");$("transferlab").hidden=!x.capabilities.includes("connect.synthetic-transfer");publicationMode=x.capabilities.includes("connect.synthetic-publication");
- showMonitor(x.capabilities.includes("connect.synthetic-coarse-monitor"));
+ showMonitor(x.capabilities);
  const previewAllowed=x.capabilities.includes("connect.synthetic-night-preview");showPreview(previewAllowed);
- $("capdescription").textContent=previewAllowed?"Запрос встроенного локального предпросмотра разрешён; владелец подтверждает его отдельно. Управления системой нет.":$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
+ $("capdescription").textContent=x.capabilities.includes("connect.coarse-monitor")?"Разрешены статус и отдельные измерения CPU/RAM. Управления системой нет.":previewAllowed?"Запрос встроенного локального предпросмотра разрешён; владелец подтверждает его отдельно. Управления системой нет.":$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
  }catch(err){if(e===epoch)reset(err.message);}
 }
 async function poll(e){
@@ -107,7 +115,12 @@ $("pairform").addEventListener("submit",async ev=>{
 });
 $("cancel").onclick=async()=>{const p=ticket;reset("Отменяем заявку…");const e=epoch;if(p)try{await req("cancel",{},p);if(e===epoch)reset("Заявка отменена.");}catch{if(e===epoch)reset("Подтверждения отмены нет. Отзови заявку на ПК или дождись истечения срока.");}};
 $("refresh").onclick=()=>status(epoch);
-$("leave").onclick=async()=>{const e=epoch,p=session;try{await req("disconnect",{},p);if(e===epoch)reset("Сессия завершена.");}catch(err){if(e===epoch)reset(err.message);}};
+$("leave").onclick=async()=>{
+ const p=session;reset("Завершаем сессию…");const e=epoch;
+ if(!p)return;
+ try{await req("disconnect",{},p);if(e===epoch)reset("Сессия завершена.");}
+ catch{if(e===epoch)reset("Подтверждения отключения нет. Отзови устройство на ПК или дождись истечения срока.");}
+};
 window.addEventListener("pagehide",()=>{clearMonitor();clearTransfer();clearPreview();epoch++;clearTimeout(timer);ticket="";session="";});
 window.addEventListener("pageshow",e=>{if(e.persisted)reset("Для новой сессии запроси код на ПК.");});
 

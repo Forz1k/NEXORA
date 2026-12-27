@@ -8,17 +8,146 @@ internal static class NativeRuntimeReadOnlyChecks
         ("Shared NX12 read-only adapter sends only typed economical snapshot operations", _ => Wire()),
         ("Shared NX12 read-only adapter rejects malformed capability, frame and snapshot masks", _ => Negative()),
         ("Shared NX12 adapter cancellation does not write or accept an unauthenticated package", _ => Cancellation()),
-        ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse())
+        ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse()),
+        ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob()),
+        ("Connect owner variable-length job list requires bounded complete exact membership", _ => OwnerJobVariableList()),
+        ("Connect job mismatch diagnostics retain only bounded counts and boolean identity evidence", _ => OwnerJobCoarseObservation()),
+        ("Connect no-associated-console requires documented NULL HWND and no positive process-list count", _ => OwnerConsole()),
+        ("Connect exact generation local proof framing rejects role/nonce/length mismatches", _ => ParentProofProtocol())
     ];
 
     private static void Coarse()
     {
-        Check(HostedCoarseMonitor.CreateHosted() is null,"ordinary unanchored entry accepted");
+        Check(HostedCoarseMonitor.CreateHosted() is null&&HostedCoarseMonitor.CreateNormalOwner() is null&&HostedCoarseMonitor.CreateHostedSibling() is null&&
+            !HostedCoarseMonitor.VerifyNormalAnchorHosted()&&HostedCoarseMonitor.VerifyNormalParentHostedAsync().GetAwaiter().GetResult()==3&&HostedCoarseMonitor.AcquireNormalOwnerProofAsync().GetAwaiter().GetResult() is null,"ordinary unanchored entry accepted");
         Check(HostedCoarseMonitor.CoarsePercent(null) is null && HostedCoarseMonitor.CoarsePercent(double.NaN) is null &&
             HostedCoarseMonitor.CoarsePercent(double.PositiveInfinity) is null && HostedCoarseMonitor.CoarsePercent(-1) is null &&
             HostedCoarseMonitor.CoarsePercent(101) is null && HostedCoarseMonitor.CoarsePercent(0)==0 &&
             HostedCoarseMonitor.CoarsePercent(2.49)==0 && HostedCoarseMonitor.CoarsePercent(2.5)==5 &&
             HostedCoarseMonitor.CoarsePercent(97.5)==100 && HostedCoarseMonitor.CoarsePercent(100)==100,"coarse projection");
+    }
+
+    private static void OwnerJob()
+    {
+        Check(NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,123,123),"expected bounded one-member job");
+        Check(!NativeRuntimePeer.MatchesConnectJob(8,1,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2000,1,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2808,1,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,2,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,2,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,2,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,123,124)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,0,0),"loose or foreign job accepted");
+    }
+
+    private static void OwnerJobVariableList()
+    {
+        byte[] list=new byte[256];
+        BinaryPrimitives.WriteUInt32LittleEndian(list,1);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),1);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),123);
+        Check(NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123)&&
+            NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123)&&
+            NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,256,123),"complete exact padded list denied");
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,15,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,257,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list.AsSpan(0,8),16,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,new byte[257],16,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,124)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2000,1,list,16,123),"truncated, oversized, foreign or loose list accepted");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,2);
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123),"partially listed job accepted");
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),2);
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123),"multiple members accepted");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,1);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),1);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),0x10000007bUL);
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123),"truncated 64-bit foreign PID accepted");
+        Check(NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,234)==(27<<16|234)&&
+            NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,-1)==27&&
+            NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,65536)==27&&
+            NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobMembership,234)==29,"unsafe or incorrect native error receipt");
+    }
+
+    private static void OwnerJobCoarseObservation()
+    {
+        byte[] list=new byte[256];
+        BinaryPrimitives.WriteUInt32LittleEndian(list,2);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),2);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),987654);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(16),123456);
+        int observed=NativeRuntimePeer.ObserveConnectJobList(list,24,123456,1);
+        string description=NativeRuntimePeer.DescribeConnectParentCode(observed);
+        Check(NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobMembership,observed)==observed&&
+            description=="reason=29;assigned=2;listed=2;firstMatch=False;containsCurrent=True;completeFit=True;active=1"&&
+            !description.Contains("987654")&&!description.Contains("123456")&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123456),"diagnostic exposed PID or admitted multiple members");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,400);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),300);
+        string partial=NativeRuntimePeer.DescribeConnectParentCode(NativeRuntimePeer.ObserveConnectJobList(list,16,123456,null),true);
+        Check(partial=="list_observation;assigned=255+;listed=255+;firstMatch=False;containsCurrent=False;completeFit=False;active=unknown"&&
+            NativeRuntimePeer.ObserveConnectJobList(list,7,123456,null)==28&&NativeRuntimePeer.ObserveConnectJobList(list,257,123456,null)==28,
+            "diagnostic used unbounded or truncated source data");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,1);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),1);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),123456);
+        Check(NativeRuntimePeer.DescribeConnectParentCode(NativeRuntimePeer.ObserveConnectJobList(list,16,123456,1),true)==
+            "list_observation;assigned=1;listed=1;firstMatch=True;containsCurrent=True;completeFit=True;active=1"&&
+            NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123456),"exact observation changed predicate");
+    }
+
+    private static void OwnerConsole()
+    {
+        Check(HostedCoarseMonitor.MatchesWindowedConsoleObservation(false,0)&&
+            !HostedCoarseMonitor.MatchesWindowedConsoleObservation(true,0)&&
+            !HostedCoarseMonitor.MatchesWindowedConsoleObservation(false,1)&&
+            !HostedCoarseMonitor.MatchesWindowedConsoleObservation(true,uint.MaxValue),"ambiguous list or present console accepted");
+        int a=HostedCoarseMonitor.ObserveWindowedConsoleDenial(true,0,6);
+        int b=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,400,1234567);
+        int c=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,0,1);
+        // Actual seventh hosted CREATE_NO_WINDOW observation: hidden window
+        // does not imply an unattached console. Preserve this denial.
+        int hidden=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,1,0);
+        Check(NativeRuntimePeer.IsConnectConsoleDenial(a)&&NativeRuntimePeer.IsConnectConsoleDenial(b)&&!NativeRuntimePeer.IsConnectConsoleDenial(c)&&
+            NativeRuntimePeer.IsConnectConsoleDenial(hidden)&&!HostedCoarseMonitor.MatchesWindowedConsoleObservation(false,1)&&
+            NativeRuntimePeer.DescribeConnectParentCode(a)=="reason=48;consoleWindow=True;consoleProcessCount=0;win32=6"&&
+            NativeRuntimePeer.DescribeConnectParentCode(hidden)=="reason=48;consoleWindow=False;consoleProcessCount=1;win32=0"&&
+            NativeRuntimePeer.DescribeConnectParentCode(b)=="reason=48;consoleWindow=False;consoleProcessCount=255+;win32=0","console denial leaked detail or admitted hidden console");
+    }
+
+    private static void ParentProofProtocol()
+    {
+        var parent=new NativeTelemetryGeneration(123456,123456789);
+        var child=new NativeTelemetryGeneration(456789,123456999);
+        string name=ConnectParentProof.Name(parent,child);
+        Check(ConnectParentProof.IsValidName(name)&&name==ConnectParentProof.Name(parent,child)&&
+            name!=ConnectParentProof.Name(parent,child with{CreationFileTime=123457000})&&
+            name!=ConnectParentProof.Name(parent with{ProcessId=123457},child)&&!name.Contains("123456789")&&
+            !ConnectParentProof.IsValidName(name+"/other")&&!ConnectParentProof.IsValidName(name.ToUpperInvariant()),"generation rendezvous is not fixed and private");
+        byte[] nonce=Enumerable.Range(1,16).Select(n=>(byte)n).ToArray();
+        byte[] request=ConnectParentProof.Frame(false,nonce),reply=ConnectParentProof.Frame(true,nonce),ack=ConnectParentProof.Ack(nonce),end=ConnectParentProof.End(nonce);
+        Check(request.Length==24&&reply.Length==24&&ack.Length==24&&end.Length==24&&ConnectParentProof.RequestNonce(request)?.SequenceEqual(nonce)==true&&
+            ConnectParentProof.ValidResponse(reply,nonce)&&ConnectParentProof.ValidAck(ack,nonce)&&ConnectParentProof.ValidEnd(end,nonce),"fixed local proof frames rejected");
+        byte[] other=nonce.ToArray();other[0]^=1;
+        Check(ConnectParentProof.RequestNonce(reply) is null&&ConnectParentProof.RequestNonce(ack) is null&&ConnectParentProof.RequestNonce(request[..23]) is null&&
+            ConnectParentProof.RequestNonce([..request,0]) is null&&!ConnectParentProof.ValidResponse(request,nonce)&&!ConnectParentProof.ValidResponse(reply,other)&&
+            !ConnectParentProof.ValidResponse([..reply,0],nonce)&&!ConnectParentProof.ValidAck(reply,nonce)&&!ConnectParentProof.ValidAck(ack,other)&&
+            !ConnectParentProof.ValidAck(ack[..23],nonce)&&!ConnectParentProof.ValidEnd(ack,nonce)&&!ConnectParentProof.ValidEnd(reply,nonce)&&
+            !ConnectParentProof.ValidEnd(end,other)&&!ConnectParentProof.ValidEnd(end[..23],nonce)&&!ConnectParentProof.ValidEnd([..end,0],nonce),"malformed/role/replay proof frame accepted");
+        // ReadExactly must deny EOF after ACK, partial final and a wrong role
+        // even if the earlier response was authenticated and nonce-matched.
+        using(var absent=new MemoryStream([]))
+        using(var truncated=new MemoryStream(end[..23]))
+        using(var wrongRole=new MemoryStream(ack))
+        using(var exact=new MemoryStream(end))
+        {
+            Check(!ConnectParentProof.ReadEndAsync(absent,nonce,CancellationToken.None).GetAwaiter().GetResult()&&
+                !ConnectParentProof.ReadEndAsync(truncated,nonce,CancellationToken.None).GetAwaiter().GetResult()&&
+                !ConnectParentProof.ReadEndAsync(wrongRole,nonce,CancellationToken.None).GetAwaiter().GetResult()&&
+                ConnectParentProof.ReadEndAsync(exact,nonce,CancellationToken.None).GetAwaiter().GetResult(),"EOF/truncated or wrong final accepted, or exact final denied");
+        }
+        Check(NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.ProofUnavailable,2)==(44<<16|2)&&
+            NativeRuntimePeer.DescribeConnectParentCode(44<<16|2)=="reason=44;win32=2", "bad unavailable proof receipt");
     }
 
     private sealed class WireFixture(byte[] replies, Action<int>? onWrite = null) : MemoryStream(replies, writable: false)

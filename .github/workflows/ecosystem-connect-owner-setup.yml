@@ -1,7 +1,7 @@
 name: Connect guided owner setup
 on:
   push:
-    branches: [integration/intelligent-desktop-v46]
+    branches: [integration/intelligent-desktop-v46, integration/intelligent-desktop-v61]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,13 +38,22 @@ jobs:
             'PASS owned setup outcome exact cancel',
             'PASS actual local CA reader valid',
             'PASS actual local CA reader junction',
-            'PASS actual local CA reader hardlink'
+            'PASS actual local CA reader hardlink',
+            'PASS blank bind never submits',
+            'PASS wrong address bind never submits',
+            'PASS extra character bind never submits',
+            'PASS exact typed bind still needs separate submit',
+            'PASS owned bind exact outcome confirm',
+            'PASS owned bind exact outcome cancel',
+            'PASS owned bind exact outcome stale',
+            'PASS owned setup CA scratch removed',
+            'NEXORA_WINDOWED_BIND_FIXTURE=PASS;form=OWNED_HWND;exact_typed_consent;decline;stale;listener=NOT_RUN;actual_lan=NOT_RUN;physical=NOT_RUN'
           )
           foreach($marker in $expected){if(!$log.Contains($marker)){throw 'Missing exact scoped setup evidence'}}
           $p=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();connectExeSha256=(Get-FileHash "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.exe").Hash;connectDllSha256=(Get-FileHash "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.dll").Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;physical='NOT_RUN';standaloneOnly=$true;listener='NOT_RUN'}
           $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
       - name: Preserve synthetic diagnostics only
-        if: always()
+        if: always() && github.ref != 'refs/heads/integration/intelligent-desktop-v61'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: nexora-v46-connect-setup-evidence

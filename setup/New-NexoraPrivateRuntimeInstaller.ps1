@@ -65,7 +65,7 @@ if ($legal.Count -lt 4 -or !(Test-Path -LiteralPath (Join-Path $notices 'THIRD_P
 $publish=@('publish',$project,'-c','Release','-r','win-x64','--self-contained','true','--disable-build-servers','-m:1','-warnaserror','-p:NexoraOwnedLabBuild=false','-p:DebugType=none','-p:DebugSymbols=false',
  "-p:SourceRevisionId=$source","-p:NexoraNativePilotFile=$ffi","-p:NexoraNativePilotSha256=$productFfi","-p:NexoraRuntimeHostFile=$hostExe","-p:NexoraRuntimeHostSha256=$productHost",'-p:NexoraConnectPackage=true')
 $connect=Join-Path $out 'connect-stage'
-& (Join-Path $PSScriptRoot 'Stage-NexoraConnectPackage.ps1') -OutputDirectory $connect -SourceCommit $source
+& (Join-Path $PSScriptRoot 'Stage-NexoraConnectPackage.ps1') -OutputDirectory $connect -SourceCommit $source -ProductionHost $hostExe -HostSha256 $productHost
 $connectExe=digest (Join-Path $connect 'Nexora.Connect.exe')
 $gen=Join-Path $PSScriptRoot 'native-pilot-bench/v18_app_local_manifest.py'
 $manifest=Join-Path $out 'nexora-app-local.sha256'

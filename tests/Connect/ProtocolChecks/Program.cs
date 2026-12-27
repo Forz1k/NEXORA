@@ -4,6 +4,11 @@ if(args is ["--owner-setup-ui-fixture",var expectedSetup])
     if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");
     await OwnerSetupChecks.Ui(expectedSetup);return;
 }
+if(args is ["--owner-bind-ui-fixture",var expectedBind])
+{
+    if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");
+    await OwnerSetupChecks.BindUi(expectedBind);return;
+}
 if(args is ["--owner-setup-ca-fixture",var setupRoot,var setupCase])
 {
     if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");
