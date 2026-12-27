@@ -10,7 +10,8 @@ internal static class NativeRuntimeReadOnlyChecks
         ("Shared NX12 adapter cancellation does not write or accept an unauthenticated package", _ => Cancellation()),
         ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse()),
         ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob()),
-        ("Connect owner variable-length job list requires bounded complete exact membership", _ => OwnerJobVariableList())
+        ("Connect owner variable-length job list requires bounded complete exact membership", _ => OwnerJobVariableList()),
+        ("Connect job mismatch diagnostics retain only bounded counts and boolean identity evidence", _ => OwnerJobCoarseObservation())
     ];
 
     private static void Coarse()
@@ -64,6 +65,33 @@ internal static class NativeRuntimeReadOnlyChecks
             NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,-1)==27&&
             NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,65536)==27&&
             NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobMembership,234)==29,"unsafe or incorrect native error receipt");
+    }
+
+    private static void OwnerJobCoarseObservation()
+    {
+        byte[] list=new byte[256];
+        BinaryPrimitives.WriteUInt32LittleEndian(list,2);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),2);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),987654);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(16),123456);
+        int observed=NativeRuntimePeer.ObserveConnectJobList(list,24,123456,1);
+        string description=NativeRuntimePeer.DescribeConnectParentCode(observed);
+        Check(NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobMembership,observed)==observed&&
+            description=="reason=29;assigned=2;listed=2;firstMatch=False;containsCurrent=True;completeFit=True;active=1"&&
+            !description.Contains("987654")&&!description.Contains("123456")&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123456),"diagnostic exposed PID or admitted multiple members");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,400);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),300);
+        string partial=NativeRuntimePeer.DescribeConnectParentCode(NativeRuntimePeer.ObserveConnectJobList(list,16,123456,null),true);
+        Check(partial=="list_observation;assigned=255+;listed=255+;firstMatch=False;containsCurrent=False;completeFit=False;active=unknown"&&
+            NativeRuntimePeer.ObserveConnectJobList(list,7,123456,null)==28&&NativeRuntimePeer.ObserveConnectJobList(list,257,123456,null)==28,
+            "diagnostic used unbounded or truncated source data");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,1);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),1);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),123456);
+        Check(NativeRuntimePeer.DescribeConnectParentCode(NativeRuntimePeer.ObserveConnectJobList(list,16,123456,1),true)==
+            "list_observation;assigned=1;listed=1;firstMatch=True;containsCurrent=True;completeFit=True;active=1"&&
+            NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123456),"exact observation changed predicate");
     }
 
     private sealed class WireFixture(byte[] replies, Action<int>? onWrite = null) : MemoryStream(replies, writable: false)

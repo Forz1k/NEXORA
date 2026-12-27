@@ -22,6 +22,8 @@ internal sealed class ConnectOwnedProcess : IDisposable
     internal bool LaunchConfirmed { get; private set; }
     internal bool JobMembershipConfirmed => assigned;
     internal bool ExitVerified { get; private set; }
+    internal int HostedJobSuspendedDiagnostic {get;private set;}=3;
+    internal int HostedJobResumedDiagnostic {get;private set;}=3;
     internal bool StopRequested { get; private set; }
     internal System.Threading.Tasks.Task<int?> Exit { get; }
 
@@ -61,11 +63,13 @@ internal sealed class ConnectOwnedProcess : IDisposable
                 !string.Equals(actual.ToString(), verified.ExePath, StringComparison.OrdinalIgnoreCase))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             verified.Recheck();
+            if(hostedParentProof)HostedJobSuspendedDiagnostic=NativeRuntimePeer.ObserveOwnedConnectJobHosted(job,process);
             if (!permitResume()) RequestStop();
             else
             {
                 if (ResumeThread(thread) != 1) throw new Win32Exception(Marshal.GetLastPInvokeError());
                 LaunchConfirmed = true;
+                if(hostedParentProof)HostedJobResumedDiagnostic=NativeRuntimePeer.ObserveOwnedConnectJobHosted(job,process);
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException)

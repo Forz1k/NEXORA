@@ -129,8 +129,21 @@ internal sealed class NativeRuntimePeer : IDisposable
     {
         internal int DiagnosticCode {get;}=ConnectParentDiagnosticCode(reason,nativeError);
     }
-    internal static int ConnectParentDiagnosticCode(ConnectParentReason reason,int nativeError) =>
-        reason==ConnectParentReason.JobListQuery&&nativeError is >0 and <=65535 ? ((int)reason<<16)|nativeError : (int)reason;
+    private const int ListObservationTag=0x50000000,ListObservationMask=unchecked((int)0xf0000000);
+    internal static int ConnectParentDiagnosticCode(ConnectParentReason reason,int detail) =>
+        reason==ConnectParentReason.JobMembership&&(detail&ListObservationMask)==ListObservationTag ? detail :
+        reason==ConnectParentReason.JobListQuery&&detail is >0 and <=65535 ? ((int)reason<<16)|detail : (int)reason;
+    private static int CountByte(uint count)=>(int)Math.Min(count,255u);
+    private static string CountLabel(int count)=>count==255?"255+":count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    internal static string DescribeConnectParentCode(int code,bool snapshot=false)
+    {
+        if((code&ListObservationMask)==ListObservationTag)
+        {
+            int fields=(code>>24)&15;
+            return (snapshot?"list_observation":"reason=29")+$";assigned={CountLabel(code&255)};listed={CountLabel((code>>8)&255)};firstMatch={(fields&1)!=0};containsCurrent={(fields&2)!=0};completeFit={(fields&4)!=0};active={( (fields&8)!=0 ? CountLabel((code>>16)&255):"unknown")}";
+        }
+        return (code>>16)==27?$"reason=27;win32={code&0xffff}":$"reason={code}";
+    }
 
     // Current-process-only creator ID; no process enumeration, arbitrary
     // PID, environment token, parent override or new launch permission.
@@ -141,6 +154,8 @@ internal sealed class NativeRuntimePeer : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct JobIo {public ulong A,B,C,D,E,F;}
     [StructLayout(LayoutKind.Sequential)] private struct JobLimit
     { public BasicJobLimit Basic;public JobIo Io;public nuint Process,Job,PeakProcess,PeakJob; }
+    [StructLayout(LayoutKind.Sequential)] private struct JobAccounting
+    {public long User,Kernel,PeriodUser,PeriodKernel; public uint Faults,Total,Active,Terminated; }
     private const int ConnectJobListBytes=256,ConnectJobListOneMemberBytes=16;
     [DllImport("ntdll.dll",ExactSpelling=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -154,6 +169,15 @@ internal sealed class NativeRuntimePeer : IDisposable
     [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobLimit(IntPtr job,int kind,out JobLimit value,uint size,out uint returned);
+    [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobAccounting(IntPtr job,int kind,out JobAccounting value,uint size,out uint returned);
+    [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="IsProcessInJob")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)] private static extern bool IsProcessInExactJob(SafeProcessHandle process,SafeFileHandle job,[MarshalAs(UnmanagedType.Bool)] out bool result);
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetProcessId(SafeProcessHandle process);
     [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject",SetLastError=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobIds(IntPtr job,int kind,IntPtr buffer,uint size,out uint returned);
@@ -191,21 +215,69 @@ internal sealed class NativeRuntimePeer : IDisposable
         if(limitBytes!=144)return ConnectParentReason.JobLimitLength;
         if(value.Basic.Flags!=0x2008)return ConnectParentReason.JobPolicyFlags;
         if(value.Basic.ActiveProcesses!=1)return ConnectParentReason.JobActiveLimit;
-        var buffer=new byte[ConnectJobListBytes];
+        if(!ReadConnectJobList(IntPtr.Zero,out byte[] buffer,out uint listBytes,out nativeError))return ConnectParentReason.JobListQuery;
+        if(listBytes<ConnectJobListOneMemberBytes||listBytes>buffer.Length)return ConnectParentReason.JobListLength;
+        if(MatchesConnectJobList(value.Basic.Flags,value.Basic.ActiveProcesses,buffer,listBytes,(uint)Environment.ProcessId))
+            return ConnectParentReason.Verified;
+        // Diagnostic only: a mismatch never authorizes membership regardless
+        // of accounting or any PID in this list.
+        nativeError=ObserveConnectJobList(buffer,listBytes,(uint)Environment.ProcessId,ReadActiveAccounting(IntPtr.Zero));
+        return ConnectParentReason.JobMembership;
+    }
+    private static bool ReadConnectJobList(IntPtr job,out byte[] buffer,out uint bytes,out int nativeError)
+    {
+        nativeError=0;buffer=new byte[ConnectJobListBytes];
         var pinned=GCHandle.Alloc(buffer,GCHandleType.Pinned);
-        uint listBytes;
         try
         {
-            if(!QueryJobIds(IntPtr.Zero,3,pinned.AddrOfPinnedObject(),(uint)buffer.Length,out listBytes))
-            {
-                nativeError=Marshal.GetLastPInvokeError();
-                return ConnectParentReason.JobListQuery;
-            }
+            if(QueryJobIds(job,3,pinned.AddrOfPinnedObject(),(uint)buffer.Length,out bytes))return true;
+            nativeError=Marshal.GetLastPInvokeError();return false;
         }
         finally{pinned.Free();}
-        if(listBytes<ConnectJobListOneMemberBytes||listBytes>buffer.Length)return ConnectParentReason.JobListLength;
-        return MatchesConnectJobList(value.Basic.Flags,value.Basic.ActiveProcesses,buffer,listBytes,(uint)Environment.ProcessId)
-            ?ConnectParentReason.Verified:ConnectParentReason.JobMembership;
+    }
+    private static uint? ReadActiveAccounting(IntPtr job)=>Marshal.SizeOf<JobAccounting>()==48&&
+        QueryJobAccounting(job,1,out var accounting,48,out uint bytes)&&bytes==48?accounting.Active:null;
+    // Coarse observation code has only saturated counts and three booleans,
+    // plus active accounting availability. Do not retain or print any PID.
+    internal static int ObserveConnectJobList(ReadOnlySpan<byte> buffer,uint bytes,uint self,uint? active)
+    {
+        if(bytes<8||bytes>buffer.Length||buffer.Length>ConnectJobListBytes)return (int)ConnectParentReason.JobListLength;
+        uint assigned=BinaryPrimitives.ReadUInt32LittleEndian(buffer),listed=BinaryPrimitives.ReadUInt32LittleEndian(buffer[4..]);
+        uint slots=(bytes-8)/8;
+        bool first=listed>0&&slots>0&&BinaryPrimitives.ReadUInt64LittleEndian(buffer[8..])==self;
+        bool any=false;
+        for(int i=0;i<Math.Min(listed,slots);i++)if(BinaryPrimitives.ReadUInt64LittleEndian(buffer[(8+i*8)..])==self){any=true;break;}
+        int flags=(first?1:0)|(any?2:0)|(assigned==listed&&listed<=slots?4:0)|(active.HasValue?8:0);
+        return ListObservationTag|(flags<<24)|(CountByte(active??0)<<16)|(CountByte(listed)<<8)|CountByte(assigned);
+    }
+    // Hosted-only read-only comparison from the parent already holding its
+    // exact private job and exact created child. No handle transfer, new
+    // process access, arbitrary argument, or production permission.
+    internal static int ObserveOwnedConnectJobHosted(SafeFileHandle job,SafeProcessHandle child)
+    {
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||
+            Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name!="Nexora"||
+            Environment.GetCommandLineArgs()[1..] is not ["--qa-connect-launch-hosted","--data-dir",_]||job.IsInvalid||job.IsClosed||child.IsInvalid||child.IsClosed)
+            return (int)ConnectParentReason.EntryDenied;
+        bool held=false;
+        try
+        {
+            job.DangerousAddRef(ref held);
+            uint expected=GetProcessId(child);
+            if(expected==0||!IsProcessInExactJob(child,job,out bool exact)||!exact)return (int)ConnectParentReason.JobMembership;
+            IntPtr handle=job.DangerousGetHandle();
+            if(!QueryJobLimit(handle,9,out var value,144,out uint limitBytes))return (int)ConnectParentReason.JobLimitQuery;
+            if(limitBytes!=144)return (int)ConnectParentReason.JobLimitLength;
+            if(value.Basic.Flags!=0x2008)return (int)ConnectParentReason.JobPolicyFlags;
+            if(value.Basic.ActiveProcesses!=1)return (int)ConnectParentReason.JobActiveLimit;
+            if(!ReadConnectJobList(handle,out byte[] buffer,out uint listBytes,out int nativeError))
+                return ConnectParentDiagnosticCode(ConnectParentReason.JobListQuery,nativeError);
+            return ObserveConnectJobList(buffer,listBytes,expected,ReadActiveAccounting(handle));
+        }
+        catch(Exception ex) when(ex is InvalidOperationException or UnauthorizedAccessException or NotSupportedException or EntryPointNotFoundException or DllNotFoundException or System.ComponentModel.Win32Exception)
+        {return (int)ConnectParentReason.Unexpected;}
+        finally{if(held)job.DangerousRelease();}
     }
     internal static NativeRuntimeGenerationFence RetainConnectStudioParent(NativeRuntimePackagePin scoped)
     {

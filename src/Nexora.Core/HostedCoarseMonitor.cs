@@ -125,6 +125,8 @@ public sealed class HostedCoarseMonitor : IDisposable
         catch(NativeRuntimePeer.ConnectParentDenied ex){return ex.DiagnosticCode;}
         catch(Exception ex) when(BoundaryFailure(ex)){return (int)NativeRuntimePeer.ConnectParentReason.Unexpected;}
     }
+    // Safe public formatting of the hosted-only diagnostic integer.
+    public static string DescribeNormalParentHostedCode(int code)=>NativeRuntimePeer.DescribeConnectParentCode(code);
     private static bool OwnedSiblingFixturePath(bool allowProducer)
     {
         try
