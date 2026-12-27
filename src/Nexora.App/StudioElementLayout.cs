@@ -30,6 +30,7 @@ public partial class MainWindow
         Pair(AppearanceExportBox,AppearanceImportBox,AppearanceBrowserColumn);
         if(roomy)AppearanceBrowserColumn.Width=new GridLength(.5,GridUnitType.Star);
         Pair(SettingsColumnsLeft,SettingsColumnsRight,SettingsColumnsColumn);
+        if(hubRoute!=0)LayoutReferenceHub();
         WorkshopItems.Tag=roomy?3:StudioClientWidth>=900?2:1;
         LooksScenes.Columns=roomy?6:StudioClientWidth>=900?3:2;
         AppearanceModeTiles.Columns=roomy || StudioClientWidth>=900 ? 4 : 2;

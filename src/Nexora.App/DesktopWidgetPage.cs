@@ -105,7 +105,7 @@ public partial class MainWindow
     private void SetGamingMode(bool enable)
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
-        gaming = enable;RefreshSystemReferenceAccess();
+        gaming = enable;RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();
         if (gaming) { RevokeStagedImport(); RevokeDesktopNoteForPrivacy(); }
         RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
         InvalidateAuroraProposal();

@@ -115,7 +115,10 @@ public partial class MainWindow
             power=SmartPower.Battery;Review("Тест сеть");Begin();await End("mismatched power fails closed");Require(NoLaunch(),"condition mismatch no effect");
             power=SmartPower.Ac;Review("Тест сеть");Begin();Require(workflowExecuting&&OverviewPage.IsVisible&&WorkflowGlobalCancel.IsVisible,"own route changes keep explicit run and global cancel");
             power=SmartPower.Battery;RefreshWorkflowPower();await End("observed power change revokes remaining run");Require(NoLaunch()&&LastNotLaunched()&&Untouched(),"power drift no launch, truthful not-run history");
-            power=SmartPower.Ac;Review("Тест утро");Begin();Require(workflowExecuting&&OverviewPage.IsVisible,"actual first internal navigation before wait");
+            power=SmartPower.Ac;Click(WorkflowLink);Click(AutomationAction);UpdateLayout();
+            Require(automationRoute==48&&WorkflowPanel.IsVisible,"actual automation hub opens the durable workflow editor");
+            WorkflowCommandInput.Text="Тест утро";Click(WorkflowReview);UpdateLayout();Begin();UpdateLayout();
+            Require(workflowExecuting&&OverviewPage.IsVisible&&!AutomationHub.IsVisible&&WorkflowGlobalCancel.IsVisible&&WorkflowGlobalCancel.IsEnabled&&WorkflowGlobalCancel.Focusable,"actual first internal navigation before wait");
             Click(WorkflowGlobalCancel);await End("global cancel stops pending delay");Require(NoLaunch()&&LastNotLaunched()&&Untouched(),"explicit cancellation leaves completed route and no launch");
             Review("Тест утро");Begin();LooksNav.IsChecked=true;await End("manual navigation cancels while waiting");Require(NoLaunch()&&LooksPage.IsVisible&&LastNotLaunched(),"manual route preserved, no launch");
             Review("Тест утро");Begin();SetDesktopSuspended(true);await End("suspend cancels pending delay");SetDesktopSuspended(false);Require(NoLaunch()&&LastNotLaunched()&&!workflowExecuting,"resume never replays");

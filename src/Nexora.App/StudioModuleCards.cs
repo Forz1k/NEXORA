@@ -27,6 +27,7 @@ public partial class MainWindow
         GameCardList.Tag=StudioClientWidth>=1190?3:StudioClientWidth>=850?2:1;
         WorkshopShortcuts.Columns=StudioClientWidth>=900?4:2;
         NetworkReferenceCharts.Columns=StudioClientWidth>=850?2:1;
+        CareMetrics.Columns=StudioClientWidth<650?1:3;
         MonitoringCards.Columns=StudioClientWidth>=850 ? 2 : 1;
         MonitorTopTiles.Columns=StudioClientWidth>=1000?4:2;
         ReferenceDockCanvas.Height=Math.Clamp((StudioClientWidth-Sidebar.Width-100)*.36,180,520);
@@ -37,6 +38,7 @@ public partial class MainWindow
     {
         // Navigation only: no scan, consent, deletion, or change to selected categories.
         if (!SystemCarePage.IsVisible || careOptions.Children.Count==0) return;
+        SelectCareRoute(30);if(!CareAnalysisPane.IsVisible)return;
         careOptions.BringIntoView();
         if (careOptions.Children[0] is Border {Child: CheckBox option} && option.IsEnabled) option.Focus();
     }

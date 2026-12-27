@@ -1,0 +1,63 @@
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if(!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -cne 'true' -or
+ $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or
+ $env:GITHUB_REF -cne 'refs/heads/design/liquid-reference-rc' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$'){
+ throw 'Exact isolated hosted design push required'
+}
+$evt=Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json
+if($evt.repository.full_name -cne $env:GITHUB_REPOSITORY -or $evt.ref -cne $env:GITHUB_REF -or $evt.after -cne $env:GITHUB_SHA -or $evt.deleted -ne $false -or
+ (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or (git status --porcelain --untracked-files=no)){throw 'Checkout does not match push'}
+function Checked([string]$tool,[string[]]$argv){& $tool @argv | Out-Host;if($LASTEXITCODE -ne 0){throw "$tool failed: $LASTEXITCODE"}}
+Checked dotnet @('run','--project','tests/AuroraBridge','-c','Release')
+Checked dotnet @('run','--project','tests/Connect/ProtocolChecks','-c','Release')
+Checked dotnet @('build','src/Nexora.App','-c','Release','-warnaserror')
+$exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+$temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+function Plain([string]$dir){for($p=[IO.DirectoryInfo]::new($dir);$null -ne $p;$p=$p.Parent){if(!$p.Exists -or ($p.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid fixture ancestor'}}}
+function Idle(){if(@(Get-Process -Name Nexora,nexora-host,Nexora.Connect,notepad -ErrorAction SilentlyContinue).Count){throw 'Unexpected process on disposable runner'}}
+function Fresh([string]$prefix){Plain $temp;$dir=Join-Path $temp ($prefix+[Guid]::NewGuid().ToString('N'));if(Test-Path -LiteralPath $dir){throw 'Scratch is not fresh'};return $dir}
+function Receipt([string]$dir,[string]$name){Plain $dir;$f=Get-Item -LiteralPath (Join-Path $dir $name);if($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -le 0 -or $f.Length -gt 2097152){throw 'Invalid synthetic receipt'};return $f.FullName}
+function RunOwned([string]$dir,[string]$verb,[string]$marker,[string]$report,[int]$limit){
+ Idle
+ $p=Start-Process -FilePath $exe -ArgumentList @($verb,'--data-dir',('"'+$dir+'"')) -PassThru
+ try{
+  if(!$p.WaitForExit($limit) -or $p.ExitCode -ne 0){throw "Owned test failed: $verb"}
+  $log=Receipt $dir 'nexora.log';if(!(Select-String -Quiet -LiteralPath $log -Pattern (' '+$marker+'$'))){throw "Missing terminal marker: $verb"}
+  $r=Get-Content -Raw -LiteralPath (Receipt $dir $report)|ConvertFrom-Json
+  if($r.commit -cne $env:GITHUB_SHA -or $r.physical -ne $false){throw "Wrong evidence identity: $verb"}
+  return $r
+ }finally{if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned process did not stop'}};$p.Dispose();Idle}
+}
+function Has([object]$r,[string[]]$required){foreach($c in $required){if($r.checks -cnotcontains $c){throw "Missing required case: $c"}}}
+$dir=Fresh 'NEXORA-aurora-workflow-'
+$r=RunOwned $dir '--qa-aurora-workflow-hosted' 'aurora_workflow_studio_hosted_verified' 'aurora-workflow-result.json' 120000
+if(!$r.actualWpfControls -or $r.crossRust -or !$r.explicitRunConsent -or $r.automaticRun -or !$r.exactOwnedNavigationOnly -or $r.provider -or $r.microphone -or $r.privateTextLogged){throw 'V62 scope mismatch'}
+Has $r @('explicit locally confirmed navigation-only Run terminal','existing exact two navigation steps ran once after local Run','catalog remove/re-add/ABA invalidated pending review')
+Write-Host "V62_WPF_RECEIPT=PASS;checks=$($r.count);provider=false;microphone=false;auto=false"
+$dir=Fresh 'NEXORA-local-workflow-'
+$r=RunOwned $dir '--qa-local-workflow-hosted' 'local_workflow_studio_hosted_verified' 'workflow-result.json' 150000
+if(!$r.actualWpfControls -or !$r.actualFixedNotepad -or !$r.exactOwnedNormalClose -or !$r.persistentRecipes -or $r.automaticWrites -or $r.remote -or $r.userProfile){throw 'V58 scope mismatch'}
+Has $r @('actual automation hub opens the durable workflow editor','global cancel stops pending delay','explicit cancellation leaves completed route and no launch','explicit local profile recipe save','exact durable typed bytes written only by Save')
+$catalog=Receipt $dir 'local-workflows.json';$settings=Receipt $dir 'settings.json'
+$a=(Get-FileHash -LiteralPath $catalog).Hash;$b=(Get-FileHash -LiteralPath $settings).Hash
+if($r.catalogSha256 -cne $a -or $r.settingsSha256 -cne $b){throw 'Incorrect durable before hashes'}
+$r2=RunOwned $dir '--qa-local-workflow-reopen' 'local_workflow_reopen_hosted_verified' 'workflow-reopen-result.json' 45000
+Has $r2 @('fresh explicit review required after restart','reopened decline did not write or execute')
+if(!$r2.freshProcess -or $r2.automaticLaunch -or $r2.persistentConsent -or $r2.catalogSha256 -cne $a -or $r2.settingsSha256 -cne $b -or
+ (Get-FileHash -LiteralPath $catalog).Hash -cne $a -or (Get-FileHash -LiteralPath $settings).Hash -cne $b){throw 'Durable review/reopen changed data'}
+Write-Host "V58_WPF_RECEIPT=PASS;checks=$($r.count);reopen=$($r2.count);fixedOwnedNormalClose=true"
+$dir=Fresh 'NEXORA-aurora-appearance-'
+$r=RunOwned $dir '--qa-aurora-appearance-hosted' 'aurora_appearance_studio_hosted_verified' 'aurora-appearance-studio-result.json' 120000
+if(!$r.actualStudioControls -or !$r.syntheticOwnerPeer -or $r.actualAuroraDesktop -or $r.provider -or $r.microphone){throw 'V52 scope mismatch'}
+Has $r @('no_connection_before_explicit_receive','one_explicit_existing_appearance_commit','existing_undo_exact_preferences')
+Write-Host "V52_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);undo=true"
+$dir=Fresh 'NEXORA-note-widget-'
+$r=RunOwned $dir '--qa-note-widget-hosted' 'desktop_note_studio_hosted_verified' 'note-studio-result.json' 90000
+if(!$r.defaultHidden -or !$r.localConsent -or !$r.editRevoke -or !$r.hideRevoke -or !$r.layoutRevoke -or !$r.profileUntouched){throw 'Note authorisation mismatch'}
+if(!(Select-String -Quiet -LiteralPath (Receipt $dir 'nexora.log') -Pattern ' desktop_note_worker_owned_hosted_verified$')){throw 'Missing note worker marker'}
+$n=Get-Content -Raw -LiteralPath (Receipt $dir 'note-worker-result.json')|ConvertFrom-Json
+if($n.commit -cne $env:GITHUB_SHA -or $n.physical -ne $false -or !$n.expiry -or !$n.workerReadOnly -or !$n.disposed){throw 'Worker scope mismatch'}
+Write-Host 'NOTE_WPF_RECEIPT=PASS;explicitConsent=true;expiry=true;physical=false'

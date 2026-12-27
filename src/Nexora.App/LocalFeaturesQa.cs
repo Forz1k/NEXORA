@@ -26,7 +26,7 @@ public partial class App
 
         if(auroraWorkflowOnly&&(!hosted||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
             Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/nexora-aurora-workflow" or "refs/heads/integration/intelligent-desktop-v62" or "refs/heads/integration/intelligent-desktop-rc")||
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/nexora-aurora-workflow" or "refs/heads/integration/intelligent-desktop-v62" or "refs/heads/integration/intelligent-desktop-rc" or "refs/heads/design/liquid-reference-rc")||
             Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} workflowSha||!workflowSha.All(char.IsAsciiHexDigit)))
         {Stop(2);return;}
 

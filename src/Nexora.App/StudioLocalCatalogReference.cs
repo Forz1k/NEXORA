@@ -39,7 +39,7 @@ public partial class MainWindow
     private void OpenCleanupHistoryView(object sender,RoutedEventArgs e)
     {
         if(!SystemCarePage.IsVisible)return;
-        CareHistoryDetails.IsExpanded=true;CareHistoryDetails.BringIntoView();CareHistoryDetails.Focus();
+        SelectCareRoute(32);if(CareHistoryPane.IsVisible)CareTab32.Focus();
     }
     private void OpenLocalWorkshopRoute(object sender,RoutedEventArgs e)
     {

@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using Nexora.Core;
+
+namespace Nexora.App;
+
+public partial class MainWindow
+{
+    private int hubRoute;
+    private readonly Dictionary<FrameworkElement,Visibility> hubHidden=new();
+    private static readonly (int Id,string Name)[] AuroraAreas=[(33,"Обзор"),(36,"Команды"),(37,"Разрешения")],
+        DeviceAreas=[(38,"Устройства"),(39,"Сопряжение"),(42,"Запросы")];
+    private bool MayInspectReferenceCommand=>hubRoute==36&&HubSearchPanel.IsVisible&&!safeMode&&!readOnly&&!gaming&&!desktopSessionLocked&&WindowState!=WindowState.Minimized&&IsVisible;
+    private void ClearReferenceHubPrivate(){if(HubPhrase==null)return;HubPhrase.Clear();HubMatchText.Text="";}
+    private void ClearHubMatch(object sender,TextChangedEventArgs e){if(HubMatchText!=null)HubMatchText.Text="";}
+    private void RefreshReferenceHubPrivacy()
+    {
+        if(HubMatch!=null)HubMatch.IsEnabled=HubPhrase.IsEnabled=MayInspectReferenceCommand;
+        if(!MayInspectReferenceCommand)ClearReferenceHubPrivate();
+    }
+    private void MatchReferenceHubCommand(object sender,RoutedEventArgs e)
+    {
+        if(!MayInspectReferenceCommand)return;
+        // An in-memory lookup only. Do not query another process or create a review/execution ticket.
+        var match=workflowBook?.Match(HubPhrase.Text);
+        HubMatchText.Text=workflowBook==null?TranslateStudio("Каталог ещё не загружен. Открой редактор для просмотра."):
+            match==null?TranslateStudio("Совпадений нет. Ничего не выполнялось."):TranslateStudio("Точное совпадение. Шагов: ")+match.Steps.Count;
+    }
+    private void HubHide(FrameworkElement element)
+    {
+        hubHidden.TryAdd(element,element.Visibility);element.Visibility=Visibility.Collapsed;
+    }
+    private void RestoreHubChildren(){foreach(var (e,v) in hubHidden)e.Visibility=v;hubHidden.Clear();}
+    private void LeaveReferenceHub()
+    {
+        if(hubRoute==0)return;
+        // Leaving a subroute for the same Settings page can keep the WPF visual visible.
+        // Explicitly dismiss private entry before restoring any layout; do not stop an owned Connect child.
+        InvalidateAuroraProposal();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;
+        hubRoute=0;ClearReferenceHubPrivate();
+        PageTitle.Text=TranslateStudio("Настройки");PageSubtitle.Text=TranslateStudio("Язык, плавность интерфейса и запуск приложения.");RestoreHubChildren();ReferenceHub.Visibility=Visibility.Collapsed;HubRows.ItemsSource=null;
+        BindingOperations.ClearBinding(HubState,TextBlock.TextProperty);HubState.Text="";HubTabs.Children.Clear();
+        AuroraLink.ClearValue(BackgroundProperty);DeviceLink.ClearValue(BackgroundProperty);
+        LayoutStudioElements();
+    }
+    private void LayoutReferenceHub()
+    {
+        if(hubRoute==0)return;
+        bool wide=StudioClientWidth>=1020;
+        HubSideColumn.Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        Grid.SetRow(HubInspector,wide?0:1);Grid.SetColumn(HubInspector,wide?1:0);
+        HubPrimary.Margin=new(0,0,wide?7:0,10);HubInspector.Margin=new(wide?7:0,0,0,10);
+        SettingsColumnsColumn.Width=new GridLength(0);
+        Grid.SetColumn(SettingsColumnsRight,0);Grid.SetRow(SettingsColumnsRight,0);
+        SettingsColumnsLeft.Margin=SettingsColumnsRight.Margin=new Thickness(0);
+    }
+    private void SetHubRoute(int id)
+    {
+        if(!SettingsPage.IsVisible||!AuroraAreas.Concat(DeviceAreas).Any(x=>x.Id==id))return;
+        if(hubRoute!=id){ClearReferenceHubPrivate();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;}
+        RestoreHubChildren();
+        bool aurora=id<38;hubRoute=id;ReferenceHub.Visibility=Visibility.Visible;HubHide(SettingsHubBanner);
+        var active=aurora?AuroraLink:DeviceLink;var other=aurora?DeviceLink:AuroraLink;
+        active.SetResourceReference(BackgroundProperty,"ShellNavSelected");other.ClearValue(BackgroundProperty);
+        bool showForm=id is 33 or 38 or 39;
+        if(showForm){
+            var matching=aurora?SettingsColumnsRight:SettingsColumnsLeft;var keep=aurora?AuroraSettingsCard:ConnectSettingsCard;
+            HubHide(aurora?SettingsColumnsLeft:SettingsColumnsRight);
+            foreach(var element in matching.Children.OfType<FrameworkElement>())if(element!=keep)HubHide(element);
+            if(!aurora){HubHide(IslandGuide);ConnectPanel.IsExpanded=true;}
+        }else HubHide(SettingsColumnsGrid);
+        HubTabs.Children.Clear();
+        foreach(var tab in aurora?AuroraAreas:DeviceAreas){
+            var b=new Button{Content=TranslateStudio(tab.Name),Style=(Style)FindResource("StudioTab"),Tag=tab.Id};
+            b.SetResourceReference(BorderBrushProperty,tab.Id==id?"Accent":"Ground");if(tab.Id==id)b.FontWeight=FontWeights.SemiBold;
+            b.Click+=(_,_)=>SetHubRoute((int)b.Tag);HubTabs.Children.Add(b);
+        }
+        var copy=id switch{
+            33=>("Аврора","Локальный обмен с Aurora Desktop.","Диалоги","NEXORA не сохраняет историю чатов. Здесь можно подготовить один текст и проверить его перед передачей.","Подготовить предложение",
+                new[]{"Предпросмотр не создаёт соединение.","Для передачи нужен одноразовый код из Aurora."}),
+            36=>("Команды Авроры","Локальные сценарии, без голосового запуска.","Мои команды","Проверь точное совпадение с сохранённой фразой. Для выполнения всегда нужен отдельный просмотр и подтверждение.","Открыть редактор команд",Array.Empty<string>()),
+            37=>("Разрешения Авроры","Условия обмена с Aurora Desktop.","Локальные возможности","Постоянного разрешения на передачу текста нет.","К локальному обмену",new[]{"Предложение текста — только после подтверждения.","Передача готового ответа — отдельное разрешение в Aurora.","Микрофон и управление системой в этом разделе не подключены."}),
+            38=>("Устройства","NEXORA Connect · локальное управление.","Мои устройства","Studio не получает перечень сопряжённых телефонов. Проверка устройства выполняется в отдельном окне Connect.","Сопряжение",new[]{"Без запуска Connect сеть не открывается."}),
+            39=>("Сопряжение телефона","QR и подтверждение доступны в проверенном Connect.","Новое приглашение","Открой Connect кнопкой ниже и следуй его мастеру. Код и QR здесь не генерируются и не копируются.","К параметрам запуска",new[]{"Проверка сертификата и подтверждение телефона остаются обязательными."}),
+            _=>("Входящие запросы","Запросы обрабатывает отдельное окно Connect.","Запросы устройства","Количество ожидающих запросов в Studio недоступно. Нет данных не означает, что запросов нет.","К настройкам Connect",new[]{"Приглашение не выдаёт разрешения автоматически.","Предпросмотр оформления не применяет настройки."})
+        };
+        PageTitle.Text=TranslateStudio(copy.Item1);PageSubtitle.Text=TranslateStudio(copy.Item2);
+        HubHeading.Text=TranslateStudio(copy.Item3);HubDescription.Text=TranslateStudio(copy.Item4);HubAction.Content=TranslateStudio(copy.Item5);
+        HubRows.ItemsSource=copy.Item6.Select(TranslateStudio).ToArray();
+        BindingOperations.ClearBinding(HubAction,IsEnabledProperty);HubAction.IsEnabled=true;
+        if(id==33)HubAction.SetBinding(IsEnabledProperty,new Binding("IsEnabled"){Source=AuroraProposalPanel});
+        HubSearchPanel.Visibility=id==36?Visibility.Visible:Visibility.Collapsed;
+        HubSideHeading.Text=TranslateStudio(aurora?"Локальный Bridge":"Подключение");
+        HubState.SetBinding(TextBlock.TextProperty,new Binding("Text"){Source=aurora?AuroraProposalAvailability:ConnectAvailability});
+        HubBoundary.Text=TranslateStudio(aurora?"Доступность канала не означает, что модель или голос подключены.":"Локальный мастер запускается вручную. Наличие сети или сопряжения не предполагается.");
+
+        RefreshReferenceHubPrivacy();LayoutReferenceHub();PageScroll.ScrollToTop();
+    }
+    private void OpenReferenceHubAction(object sender,RoutedEventArgs e)
+    {
+        if(!ReferenceHub.IsVisible||sender!=HubAction||desktopSessionLocked||gaming)return;
+        switch(hubRoute){
+            case 33:
+                if(AuroraProposalPanel.IsEnabled){AuroraProposalPanel.IsExpanded=true;AuroraProposalPanel.BringIntoView();}
+                break;
+            case 36:
+                ModesNav.IsChecked=true;WorkflowPanel.IsExpanded=true;WorkflowPanel.BringIntoView();break;
+            case 37:SetHubRoute(33);break;
+            case 38:SetHubRoute(39);break;
+            case 39:ConnectPanel.IsExpanded=true;ConnectPanel.BringIntoView();break;
+            case 42:SetHubRoute(39);break;
+        }
+    }
+}

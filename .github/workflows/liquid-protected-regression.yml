@@ -1,0 +1,40 @@
+name: Liquid Aurora protected interface regression
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+    paths: ['docs/design/protected-ui-regression.marker']
+permissions:
+  contents: read
+jobs:
+  protected:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/liquid-reference-rc'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact owned direct push and synthetic Studio regressions
+        shell: pwsh
+        run: ./setup/Test-NexoraDesignProtectedUi.ps1
+      - name: Existing owned Connect setup and bind forms without a listener
+        shell: pwsh
+        env:
+          NEXORA_CONNECT_SETUP_HOSTED: '1'
+        run: |
+          $bin=Join-Path $env:RUNNER_TEMP 'design-connect-forms-bin'
+          $evidence=Join-Path $env:RUNNER_TEMP 'design-connect-forms-evidence'
+          if((Test-Path -LiteralPath $bin) -or (Test-Path -LiteralPath $evidence)){throw 'Fresh hosted directories required'}
+          dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained true -o $bin -warnaserror
+          if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $bin 'QR_LICENSE.txt') -PathType Leaf)){throw 'Normal Connect publish failed'}
+          [void](New-Item -ItemType Directory -Path $evidence)
+          $result=python tests/Connect/owner_setup_smoke.py --checks tests/Connect/ProtocolChecks/bin/Release/net10.0/Nexora.Connect.ProtocolChecks.dll --exe (Join-Path $bin 'Nexora.Connect.exe') --evidence $evidence
+          if($LASTEXITCODE -ne 0){throw 'Existing synthetic setup / bind tests failed'}
+          foreach($case in @('NEXORA_OWNER_SETUP_HOSTED_V46=PASS;form=OWNED_HWND;local_ca=EXACT_READ_ONLY;listener=NOT_RUN;actual_lan=NOT_RUN;physical=NOT_RUN','NEXORA_WINDOWED_BIND_FIXTURE=PASS;form=OWNED_HWND;exact_typed_consent;decline;stale;listener=NOT_RUN;actual_lan=NOT_RUN;physical=NOT_RUN')){
+            if($result -cnotcontains $case){throw 'Missing terminal form receipt'}
+          }
+          Write-Host 'CONNECT_FORM_RECEIPTS=PASS;listener=NOT_RUN;phone=NOT_RUN;physical=NOT_RUN'
+      - name: Existing ordinary app-local Connect launch, stop, parent ownership and hosted refusal
+        shell: pwsh
+        run: ./setup/Test-NexoraConnectPackageHosted.ps1
+      # No artifact publication. Coded positive/negative receipts only in job output.

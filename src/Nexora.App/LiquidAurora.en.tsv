@@ -1435,3 +1435,86 @@ Studio только открывает выбранную страницу «П�
 Скорость отправки	Send rate
 Нет измерения	Not measured
 Мбит/с	Mbps
+Команды	Commands
+Разрешения	Permissions
+Сопряжение	Pairing
+Запросы	Requests
+Каталог ещё не загружен. Открой редактор для просмотра.	Catalog not loaded yet. Open the editor to view it.
+Совпадений нет. Ничего не выполнялось.	No matches. Nothing was run.
+Точное совпадение. Шагов: 	Exact match. Steps:
+Локальный обмен с Aurora Desktop.	Local exchange with Aurora Desktop.
+Диалоги	Conversations
+NEXORA не сохраняет историю чатов. Здесь можно подготовить один текст и проверить его перед передачей.	NEXORA does not store a chat history. Prepare one message and check it before sending.
+Подготовить предложение	Prepare proposal
+Для передачи нужен одноразовый код из Aurora.	A one-time code from Aurora is required to send.
+Команды Авроры	Aurora commands
+Локальные сценарии, без голосового запуска.	Local workflows without voice activation.
+Мои команды	My commands
+Проверь точное совпадение с сохранённой фразой. Для выполнения всегда нужен отдельный просмотр и подтверждение.	Check a phrase against saved entries. Running requires a separate review and confirmation.
+Открыть редактор команд	Open command editor
+Разрешения Авроры	Aurora permissions
+Условия обмена с Aurora Desktop.	Conditions for exchanging data with Aurora Desktop.
+Локальные возможности	Local capabilities
+Постоянного разрешения на передачу текста нет.	No persistent permission to send text.
+К локальному обмену	Go to local exchange
+Предложение текста — только после подтверждения.	Text proposals require confirmation.
+Передача готового ответа — отдельное разрешение в Aurora.	Sharing a completed response requires separate approval in Aurora.
+Микрофон и управление системой в этом разделе не подключены.	Microphone and system control are not connected in this section.
+NEXORA Connect · локальное управление.	NEXORA Connect · local control.
+Мои устройства	My devices
+Studio не получает перечень сопряжённых телефонов. Проверка устройства выполняется в отдельном окне Connect.	Studio does not receive a list of paired phones. Devices are verified in the separate Connect window.
+Без запуска Connect сеть не открывается.	Network access is not opened until Connect starts.
+Сопряжение телефона	Phone pairing
+QR и подтверждение доступны в проверенном Connect.	The QR and confirmation are available in verified Connect.
+Новое приглашение	New invitation
+Открой Connect кнопкой ниже и следуй его мастеру. Код и QR здесь не генерируются и не копируются.	Open Connect below and use its wizard. This page does not generate or copy codes or QR images.
+К параметрам запуска	Go to launch settings
+Проверка сертификата и подтверждение телефона остаются обязательными.	Certificate verification and phone confirmation are still required.
+Входящие запросы	Incoming requests
+Запросы обрабатывает отдельное окно Connect.	The separate Connect window handles requests.
+Запросы устройства	Device requests
+Количество ожидающих запросов в Studio недоступно. Нет данных не означает, что запросов нет.	Studio has no count of pending requests. Missing data does not mean there are no requests.
+К настройкам Connect	Go to Connect settings
+Приглашение не выдаёт разрешения автоматически.	An invitation does not grant permission automatically.
+Предпросмотр оформления не применяет настройки.	An appearance preview does not apply settings.
+Локальный Bridge	Local bridge
+Доступность канала не означает, что модель или голос подключены.	Channel availability does not imply a connected model or voice.
+Локальный мастер запускается вручную. Наличие сети или сопряжения не предполагается.	The local wizard starts manually. No network connection or pairing is assumed.
+Найти последовательность	Find sequence
+Сценарии	Workflows
+Конструктор	Editor
+Напоминания	Reminders
+Журнал	Log
+Конструктор сценария	Workflow editor
+Напоминания оформления	Appearance reminders
+Журнал сценариев	Workflow log
+Сохранённые последовательности и локальные команды.	Saved appearance sequences and local commands.
+Только допустимые действия. Сохранение не запускает сценарий.	Allowed steps only. Saving does not execute a workflow.
+Предпросмотр по локальному времени в открытой Studio.	Local-time reminders in open Studio.
+Только результаты этой сессии.	Results from this session only.
+Мои сценарии	My workflows
+Локальный редактор	Local editor
+Расписание	Schedule
+Оформление и команды хранятся отдельно. Сведения ниже относятся только к уже открытым каталогам.	Appearance and commands are stored separately. Counts include only catalogs already opened.
+Собери шаги ниже. Перед выполнением проверь их и подтверди запуск.	Build steps below. Review and confirm before starting.
+Выбери последовательность и время. Открытие страницы не включает напоминания.	Choose a sequence and time. Opening this page does not arm reminders.
+Команды и изменения оформления не выполняются при просмотре истории.	Viewing history does not run commands or change appearance.
+Локальные команды	Local commands
+Нет выполненных сценариев за сеанс	No workflows completed this session
+Результаты анализа	Analysis results
+История / результат	History / result
+План анализа	Analysis plan
+Просмотреть файлы	Review files
+Проверенные файлы	Reviewed files
+Выделенные строки будут исключены. Ничего не удаляется до отдельного подтверждения.	Selected rows will be excluded. Nothing is deleted without separate confirmation.
+Нет активного плана с файлами.	There is no active plan containing files.
+Назад к анализу	Back to analysis
+Последняя операция	Last operation
+Логический размер	Logical size
+Удалено файлов	Files removed
+Пропущено файлов	Files skipped
+Журнал содержит только итоги. Логический размер файлов не равен изменению свободного места на диске.	The log contains only totals. Logical file size is not a measurement of newly freed disk space.
+Дополнительные средства Windows	Additional Windows tools
+Выбери категории. Построение плана не изменяет файлы.	Choose categories. Building the plan does not modify files.
+Проверь список и исключи файлы перед подтверждением.	Review the list and exclude files before confirming.
+Фактические итоги отдельно от оценки.	Actual outcomes are separate from estimates.

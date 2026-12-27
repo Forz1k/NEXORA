@@ -294,7 +294,30 @@ public partial class MainWindow
         SystemCareNav.IsChecked=true;await Idle();
         Test(CareLatestResult.Text.Length>0&&CareCapacityPercent.Text.Length>0&&(CareVolumeBar.IsVisible==(CareCapacityPercent.Text!="—"))&&PermitCache.IsChecked!=true,"029 real aggregate history, volume value or unavailable; no permission");
         await Shot("029_cleanup");Click(CareHistoryLink);await Idle();
-        Test(CareHistoryDetails.IsExpanded&&cacheCareOperation==null&&diskScan==null&&PermitCache.IsChecked!=true,"029 history does not start a scan or authorize deletion");CareHistoryDetails.IsExpanded=false;
+        Test(CareHistoryDetails.IsExpanded&&cacheCareOperation==null&&diskScan==null&&PermitCache.IsChecked!=true,"029 history does not start a scan or authorize deletion");await Shot("032_cleanup-result");
+        Test(CareHistoryPane.IsVisible && !QuickClean.IsVisible && !PermitCache.IsEnabled && CareHistoryBytes.Text=="—" && CareHistoryRemoved.Text=="—","032 empty aggregate history has no invented reclaimed bytes");
+        Click(CareTab30);await Idle();Test(CareAnalysisPane.IsVisible && CacheAnalysis.IsVisible && careOptions.IsVisible && !QuickClean.IsVisible && cachePlan==null && cacheCareOperation==null,"030 navigation does not scan or grant deletion");await Shot("030_cleanup-scan");
+        Click(CareInspectFiles);await Idle();Test(CareFilesPane.IsVisible && CachePlanItems.Items.Count==0 && CareFilesEmpty.IsVisible && !PermitCache.IsEnabled && !QuickClean.IsEnabled,"031 empty review never grants deletion");
+        Click(QuickClean);Test(cacheCareOperation==null && cachePlan==null,"031 disabled cleanup refuses an empty plan");
+        // Exercise the product's owned-cache-only planner in the isolated hosted profile, not real folders.
+        var cacheRoot=Path.Combine(store.DirectoryPath,"mp4-preview-cache");
+        if(!owned() || !string.Equals(Path.GetFullPath(dir),Path.GetFullPath(store.DirectoryPath),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Unexpected cache fixture");
+        Directory.CreateDirectory(cacheRoot);WallpaperLibrary.RequireLocal(cacheRoot);
+        byte[] fixtureMedia=Convert.FromBase64String(PlaylistQaMp4);
+        var fixtureHash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fixtureMedia));
+        var fixtureLeaves=Enumerable.Range(0,2).Select(_=>Path.Combine(cacheRoot,"preview-"+Guid.NewGuid().ToString("N")+"-"+fixtureHash+".mp4")).ToArray();
+        foreach(var path in fixtureLeaves){using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(fixtureMedia);}File.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-12));}
+        Click(CareTab30);Test(careOptions.Children.OfType<Border>().Select(x=>x.Child).OfType<CheckBox>().Where(x=>x.IsChecked==true).All(x=>Equals(x.Tag,0))&&!careAdvanced.Children.OfType<Border>().Select(x=>x.Child).OfType<CheckBox>().Any(x=>x.IsChecked==true),"030 planner limited to fixture category");
+        Click(CacheAnalysis);
+        for(int i=0;i<100 && cacheCareBusy;i++)await Task.Delay(50);
+        Test(!cacheCareBusy&&cachePlan?.Count==2&&fixtureLeaves.All(File.Exists)&&PermitCache.IsChecked!=true,"030 actual read-only plan for two owned fixture files");Click(CareInspectFiles);await Idle();
+        Test(CareFilesPane.IsVisible&&CachePlanItems.Items.Count==2&&PermitCache.IsEnabled,"031 actual review binds two candidates");await Shot("031_cleanup-files");
+        PermitCache.IsChecked=true;CachePlanItems.SelectedIndex=0;
+        Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled&&fixtureLeaves.All(File.Exists),"031 changing exclusions invalidates prior consent");
+        PermitCache.IsChecked=true;Click(CareTab32);Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled,"032 history revokes file consent");
+        Click(CareTab31);PermitCache.IsChecked=true;SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);
+        Test(cachePlan==null&&!QuickClean.IsEnabled&&CachePlanItems.Items.Count==0&&fixtureLeaves.All(File.Exists),"031 lock discards real plan and preserves fixture files");
+        Click(CareTab30);Click(CareTab29);Test(!CareFilesPane.IsVisible && PermitCache.IsChecked!=true,"029 leaving review clears any permission");
         ModesNav.IsChecked=true;await Idle();var originalPrefs=prefs;int beforeMode=StudioModeCards.SelectedIndex;
         StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible)>=5,"043 visible real preset cards and preview selection");
         await Shot("043_profiles");StudioModeCards.SelectedIndex=3;await Idle();
@@ -307,10 +330,31 @@ public partial class MainWindow
             Test((link.Tag switch{"media"=>WallpaperPage.IsVisible,"widgets"=>WidgetsPage.IsVisible,"themes"=>LooksPage.IsVisible,"effects"=>EffectsPage.IsVisible,_=>false})&&!EffectRunning&&wallpaperSessions.Snapshot().Length==0,"051 local navigation only: "+link.Tag);
             WorkshopNav.IsChecked=true;await Idle();
         }
-        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&ConnectPanel.IsExpanded&&connectWindow==null&&!connectOpening,"sidebar devices opens an idle configuration only");
-        ConnectPanel.IsExpanded=false;Click(AuroraLink);await Idle();Test(AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"sidebar Aurora opens availability with no transfer");
-        Click(WorkflowLink);await Idle();Test(ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&!workflowExecuting,"sidebar automation opens editor without invoking a recipe");
-        WorkflowPanel.IsExpanded=false;Click(IslandLink);await Idle();Test(SettingsPage.IsVisible&&IslandGuide.IsExpanded&&IslandGuide.IsVisible,"sidebar Island provides accurate tray instructions only");
+        Button HubTab(int id)=>HubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
+        Button AutomationTab(int id)=>AutomationHubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
+        var ecoPrefs=prefs;
+        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&hubRoute==38&&ConnectPanel.IsExpanded&&ConnectPanel.IsVisible&&connectWindow==null&&!connectOpening,"038 real settings and idle Connect, no paired phone asserted");await Shot("038_connect");
+        Click(HubTab(39));await Idle();Test(ConnectPanel.IsVisible&&!ConnectStart.IsEnabled&&connectWindow==null&&!connectOpening,"039 isolated source cannot start Connect or generate pairing");await Shot("039_connect-pair");
+        Click(HubTab(42));await Idle();Test(!ConnectPanel.IsVisible&&!ConnectPanel.IsExpanded&&connectWindow==null&&HubDescription.Text.Contains("недоступно",StringComparison.Ordinal),"042 unknown pending count, no auto approval");await Shot("042_connect-requests");
+        Click(AuroraLink);await Idle();Test(hubRoute==33&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded&&auroraProposalActive==null,"033 actual guarded proposal, no automatic transfer");await Shot("033_aurora");
+        Click(HubTab(36));await Idle();Test(HubPhrase.IsVisible&&!AuroraProposalPanel.IsVisible&&auroraProposalActive==null,"036 exact local comparison only");await Shot("036_aurora-commands");
+        HubPhrase.Text="Нет такого тестового сценария";Click(HubMatch);Test(HubMatchText.Text.Length>0&&workflowTicket==null,"036 no-match did not create an execution ticket");
+        SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(HubPhrase.Text==""&&HubMatchText.Text=="","036 lock discards phrase and result before unlock");
+        Click(HubTab(37));await Idle();Test(!HubSearchPanel.IsVisible&&!AuroraProposalPanel.IsExpanded&&HubRows.Items.Count==3,"037 real scope, no invented permission toggles");await Shot("037_aurora-permissions");
+        Click(HubAction);await Idle();Test(hubRoute==33&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"037 return cannot send or open private entry");
+        Click(HubAction);await Idle();Test(AuroraProposalPanel.IsExpanded,"033 explicit private editor opens");
+        AuroraProposalPort.Text="1";AuroraProposalInput.Text="fixture";Click(HeaderSettings);await Idle();
+        Test(hubRoute==0&&SettingsPage.IsVisible&&!ReferenceHub.IsVisible&&!AuroraProposalPanel.IsExpanded&&AuroraProposalInput.Text==""&&AuroraProposalPort.Text==""&&auroraProposalActive==null,"033 ordinary Settings link revokes private entry without transport");
+        Click(AuroraLink);Click(HubTab(36));HubPhrase.Text="fixture";WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
+        Test(HubPhrase.Text==""&&HubMatchText.Text==""&&auroraProposalActive==null,"036 minimize clears phrase and never resumes private transfer");
+        Click(WorkflowLink);await Idle();Test(automationRoute==47&&AutomationSummaryRows.Items.Count==2&&!workflowExecuting&&!WorkflowPanel.IsVisible,"047 separated local catalogs");await Shot("047_automation");
+        Click(AutomationAction);await Idle();Test(automationRoute==48&&ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&WorkflowPanel.IsVisible&&!workflowExecuting,"048 original editor with explicit review and execution");await Shot("048_automation-editor");
+        Click(AutomationTab(49));await Idle();Test(SequenceCatalogPanel.IsExpanded&&SequenceReminderDate.IsVisible&&SequenceDailyTime.IsVisible&&SequenceApply.IsVisible&&SequenceUndo.IsVisible&&!WorkflowPanel.IsVisible,"049 real scheduling controls with accessible review/apply/undo");await Shot("049_automation-reminder");
+        Click(AutomationTab(50));await Idle();Test(AutomationHistoryContents.IsVisible&&AutomationNoHistory.IsVisible&&!workflowExecuting&&!WorkflowPanel.IsExpanded&&prefs==ecoPrefs,"050 reading empty current-session history cannot apply or execute");await Shot("050_automation-log");
+        Click(AutomationTab(48));await Idle();
+        ModesNav.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));await Idle();
+        Test(automationRoute==0&&!AutomationHub.IsVisible&&ModesPage.IsVisible&&!WorkflowPanel.IsExpanded&&workflowTicket==null,"048 ordinary Profiles navigation clears review");
+        Click(IslandLink);await Idle();Test(SettingsPage.IsVisible&&IslandGuide.IsExpanded&&IslandGuide.IsVisible,"sidebar Island provides accurate tray instructions only");
         WallpaperNav.IsChecked=true;await Viewport(720,720);Click(PlaylistTab);await Idle();
         Test(Grid.GetRow(PlaylistPlaybackCard)==1 && PlaylistStop.IsVisible,"004 narrow playback controls reflow instead of clipping");
         await Shot("004_compact");
@@ -345,7 +389,7 @@ public partial class MainWindow
         byte[] baseProfile=File.ReadAllBytes(store.FilePath);
         var originalConfirm=workflowHostedConsent;workflowHostedConsent=_=>true;
         try{
-            Click(WorkflowLink);await Idle();WorkflowPhrase.Text="Синтетическая пауза";
+            Click(WorkflowLink);await Idle();Click(AutomationAction);await Idle();WorkflowPhrase.Text="Синтетическая пауза";
             foreach(var step in new[]{WorkflowStep.Overview,WorkflowStep.Wait5,WorkflowStep.Appearance})
             {
                 WorkflowStepChoice.SelectedItem=WorkflowStepChoice.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,step.ToString()));Click(WorkflowAdd);
@@ -357,7 +401,7 @@ public partial class MainWindow
                 ModesNav.IsChecked=true;await Idle();Click(SmartModeEnable);HomeNav.IsChecked=true;await Idle();
                 Test(smartSession!=null,"real smart rules active "+width);Reach(SmartModesGlobalStop,"smart "+width);Click(SmartModesGlobalStop);
                 Test(smartSession==null&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),"smart stop restored untouched profile "+width);
-                Click(WorkflowLink);await Idle();WorkflowCommandInput.Text="Синтетическая пауза";Click(WorkflowReview);Click(WorkflowExecute);await Idle();
+                Click(WorkflowLink);await Idle();Click(AutomationAction);await Idle();WorkflowCommandInput.Text="Синтетическая пауза";Click(WorkflowReview);Click(WorkflowExecute);await Idle();
                 Test(workflowExecuting,"real closed workflow executing "+width);Reach(WorkflowGlobalCancel,"workflow "+width);Click(WorkflowGlobalCancel);
                 for(int i=0;i<60&&workflowExecuting;i++)await Task.Delay(20);
                 Test(!workflowExecuting&&workflowTicket==null&&!LooksPage.IsVisible&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),"real cancellation prevented later appearance step "+width);

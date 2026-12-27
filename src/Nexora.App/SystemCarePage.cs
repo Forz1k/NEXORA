@@ -140,8 +140,12 @@ public partial class MainWindow
 
     private void RefreshCleanupHistory()
     {
-        if (safeMode) { CleanupHistory.ItemsSource = null;CareLatestResult.Text=TranslateStudio("Недоступно в безопасном режиме");return; }
-        CleanupHistory.ItemsSource = log.ReadCleanupHistory().Select(entry =>
+        var entries=safeMode?Array.Empty<CleanupHistoryEntry>():log.ReadCleanupHistory();
+        var latest=entries.FirstOrDefault();
+        CareHistoryRemoved.Text=latest?.Removed?.ToString("N0")??"—"; CareHistorySkipped.Text=latest?.Skipped?.ToString("N0")??"—";
+        CareHistoryBytes.Text=latest?.LogicalBytes is long bytes?CareVolume(bytes):"—";
+        if(safeMode){CleanupHistory.ItemsSource=null;CareLatestResult.Text=TranslateStudio("Недоступно в безопасном режиме");return;}
+        CleanupHistory.ItemsSource = entries.Select(entry =>
         {
             string outcome = entry.Outcome switch
             {
@@ -180,7 +184,7 @@ public partial class MainWindow
 
     private async void QuickCleanClick(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || diskScan != null || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
+        if (!CareFilesPane.IsVisible || desktopSessionLocked || cacheCareBusy || diskScan != null || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
             !PermitCache.IsEnabled || cachePlan is not { Count: > 0 } plan)
             return;
         PermitCache.IsChecked = false;
@@ -220,7 +224,7 @@ public partial class MainWindow
 
     private async void AnalyzeCache(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || diskScan != null || safeMode || gaming) return;
+        if (!CareAnalysisPane.IsVisible || desktopSessionLocked || cacheCareBusy || diskScan != null || safeMode || gaming) return;
         PermitCache.IsChecked = false;
         careSize.Text = "— МиБ";
         cachePlan = null;

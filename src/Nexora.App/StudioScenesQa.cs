@@ -467,12 +467,14 @@ public partial class MainWindow
 
             SystemCareNav.IsChecked=true; UpdateLayout();
             if(Grid.GetRow(CareShortcuts)!=0 || Grid.GetColumn(CareShortcuts)!=1 || !DeepAudit.IsVisible ||
-                !GameAudit.IsVisible || !CareReviewCategories.IsVisible || !CacheAnalysis.IsVisible ||
+                !GameAudit.IsVisible || !CareReviewCategories.IsVisible || !CareTab30.IsVisible ||
                 (CareCapacityPercent.Text=="—" && CareVolumeBar.IsVisible))
                 throw new InvalidOperationException("Capacity or safe actions inconsistent.");
             Capture("reference-layout-system-care");
             var careGeometry=new{volume=Rect(CareVolumeCard),audits=Rect(CareShortcuts),capacity=CareCapacityPercent.Text,
                 capacityBar=CareVolumeBar.IsVisible, action=Rect(CareReviewCategories)};
+            CareTab30.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            if(!CacheAnalysis.IsVisible || !CarePlanOptionsHost.IsVisible || QuickClean.IsVisible || PermitCache.IsChecked==true)throw new InvalidOperationException("Analysis controls must be reachable without file consent.");
 
             DiagnosticsNav.IsChecked=true; UpdateLayout();
             // The product timer, not a QA sampler, supplies up to 30 unique measurements.

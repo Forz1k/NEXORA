@@ -1,0 +1,52 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace Nexora.App;
+public partial class MainWindow
+{
+    private int careRoute=29;
+    private void OpenCareRoute(object sender,RoutedEventArgs e)
+    {
+        if(sender is Button {Tag:string id} && int.TryParse(id,out int route))SelectCareRoute(route);
+    }
+    private void SelectCareRoute(int route)
+    {
+        if(route is <29 or >32 || !SystemCarePage.IsVisible || (route!=careRoute && (cacheCareBusy || diskScan!=null || binActive)))return;
+        if(route!=careRoute)PermitCache.IsChecked=false;
+        careRoute=route;
+        CareOverviewGrid.Visibility=CareFolderPane.Visibility=CareToolsPane.Visibility=route==29?Visibility.Visible:Visibility.Collapsed;
+        CareAnalysisPane.Visibility=route==30?Visibility.Visible:Visibility.Collapsed;
+        CareFilesPane.Visibility=route==31?Visibility.Visible:Visibility.Collapsed;
+        CareHistoryPane.Visibility=route==32?Visibility.Visible:Visibility.Collapsed;
+        CareSharedFeedback.Visibility=route!=32 || cacheCareBusy?Visibility.Visible:Visibility.Collapsed;
+        if(route==32)CareHistoryDetails.IsExpanded=true;
+        var (title,subtitle)=route switch {
+            30=>("Результаты анализа","Выбери категории. Построение плана не изменяет файлы."),
+            31=>("Файлы в плане","Проверь список и исключи файлы перед подтверждением."),
+            32=>("История очистки","Фактические итоги отдельно от оценки."),
+            _=>("Очистка","Хранилище NEXORA: анализ и безопасная очистка.")};
+        PageTitle.Text=TranslateStudio(title);PageSubtitle.Text=TranslateStudio(subtitle);
+        foreach(var b in CareRouteTabs.Children.OfType<Button>()){
+            bool selected=Equals(b.Tag,route.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if(selected)b.SetResourceReference(BorderBrushProperty,"Accent");
+            b.SetResourceReference(ForegroundProperty,selected?"Ink":"Muted");b.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+            if(!selected)b.BorderBrush=System.Windows.Media.Brushes.Transparent;
+        }
+        SetDiskScanControls();PageScroll.ScrollToTop();
+    }
+    private void RefreshCareRouteControls()
+    {
+        if(CareRouteTabs==null || CareFilesPane==null || CachePlanItems==null || CareSharedFeedback==null)return;
+        CareRouteTabs.IsEnabled=!cacheCareBusy && diskScan==null && !binActive;
+        CareInspectFiles.IsEnabled=CareRouteTabs.IsEnabled;
+        CareFilesEmpty.Visibility=CachePlanItems.Items.Count==0?Visibility.Visible:Visibility.Collapsed;
+        if(cacheCareBusy)CareSharedFeedback.Visibility=Visibility.Visible;
+        else CareSharedFeedback.Visibility=careRoute!=32?Visibility.Visible:Visibility.Collapsed;
+    }
+    private void CareFileSelectionChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(PermitCache!=null)PermitCache.IsChecked=false;
+    }
+}

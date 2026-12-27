@@ -212,19 +212,28 @@ public partial class MainWindow
     }
 
     private void OpenStudioWidgets(object sender, RoutedEventArgs e) => WidgetsNav.IsChecked = true;
-    private void OpenStudioModes(object sender, RoutedEventArgs e) => ModesNav.IsChecked = true;
+    private void SelectBaseStudioRoute(RadioButton nav)
+    {
+        if(nav.IsChecked==true && ((nav==SettingsNav && hubRoute!=0)||(nav==ModesNav && automationRoute!=0)))
+            Navigate(nav,new RoutedEventArgs());
+        else nav.IsChecked=true;
+    }
+    private void OpenStudioModes(object sender, RoutedEventArgs e) => SelectBaseStudioRoute(ModesNav);
     private void OpenStudioDiagnostics(object sender, RoutedEventArgs e) => DiagnosticsNav.IsChecked = true;
 
     private void OpenAuroraSettings(object sender, RoutedEventArgs e)
     {
         SettingsNav.IsChecked = true;
+        if(hubRoute!=0)LeaveReferenceHub();
         auroraHistoryIndex = shellCursor;
         FocusAuroraSettings();
     }
 
     private void OpenModuleShortcut(object sender,RoutedEventArgs e)
     {
-        if(sender==AuroraLink){OpenAuroraSettings(sender,e);return;}
+        if(sender==AuroraLink||sender==DeviceLink){SettingsNav.IsChecked=true;SetHubRoute(sender==AuroraLink?33:38);return;}
+        if(hubRoute!=0)LeaveReferenceHub();
+        if(sender==WorkflowLink){ModesNav.IsChecked=true;SetAutomationRoute(47);return;}
         var pane=sender==IslandLink ? IslandGuide : sender==DeviceLink ? ConnectPanel : sender==WorkflowLink ? WorkflowPanel : null;
         if(pane is null)return;
         if(pane==WorkflowPanel)ModesNav.IsChecked=true;else SettingsNav.IsChecked=true;
@@ -327,7 +336,7 @@ public partial class MainWindow
     {
         if (StudioCommands.SelectedItem is not StudioCommand command || !command.Route.IsEnabled) return;
         CloseStudioSearch();
-        command.Route.IsChecked = true;
+        SelectBaseStudioRoute(command.Route);
         command.Route.BringIntoView();
         command.Route.Focus();
     }

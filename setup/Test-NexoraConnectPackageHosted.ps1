@@ -9,7 +9,7 @@ if(!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -cne '
  $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
  $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
  $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-connect-package','refs/heads/integration/intelligent-desktop-v53',
-   'refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59','refs/heads/integration/intelligent-desktop-v61','refs/heads/integration/intelligent-desktop-rc','refs/heads/feature/nexora-connect-normal-monitor')){throw 'Exact isolated hosted direct push required.'}
+   'refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59','refs/heads/integration/intelligent-desktop-v61','refs/heads/integration/intelligent-desktop-rc','refs/heads/feature/nexora-connect-normal-monitor','refs/heads/design/liquid-reference-rc')){throw 'Exact isolated hosted direct push required.'}
 $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
 if($event.repository.full_name -cne $env:GITHUB_REPOSITORY -or $event.ref -cne $env:GITHUB_REF -or $event.after -cne $env:GITHUB_SHA -or $event.deleted -ne $false){throw 'Wrong source event.'}
 $integrated=$env:GITHUB_REF -cin @('refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59','refs/heads/integration/intelligent-desktop-v61','refs/heads/integration/intelligent-desktop-rc','refs/heads/feature/nexora-connect-normal-monitor')

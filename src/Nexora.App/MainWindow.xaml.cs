@@ -40,8 +40,10 @@ public partial class MainWindow : Window
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         systemReferencesIsolated=isolatedQa;
         InitializeComponent();
-        StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();};
+        StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
+        SettingsNav.Click+=(_,_)=>{if(hubRoute!=0)Navigate(SettingsNav,new RoutedEventArgs());};
+        ModesNav.Click+=(_,_)=>{if(automationRoute!=0)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
@@ -283,6 +285,8 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        if(hubRoute!=0)LeaveReferenceHub();
+        if(automationRoute!=0)LeaveAutomationHub();
         ObserveWorkflowNavigation();
         if(sender is System.Windows.Controls.RadioButton nav) RecordShellRoute(nav);
         if (routeId != "rgb") LeaveRgbPage();
@@ -319,6 +323,7 @@ public partial class MainWindow : Window
         ResizeLayout();
         PageSubtitle.Text = active.Subtitle;
         stagedTheme=null;appearancePickerScope=new();
+        if(routeId=="system-care")SelectCareRoute(cacheCareBusy || diskScan!=null || binActive?careRoute:29);
         if(routeId=="diagnostics")SelectMonitorReference(MonitorRouteOverview,new RoutedEventArgs());
         else LeaveMonitorProcesses();
         if(routeId=="appearance") SelectAppearancePane(AppearanceThemesTab,new RoutedEventArgs());
