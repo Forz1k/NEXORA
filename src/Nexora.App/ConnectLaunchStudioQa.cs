@@ -121,6 +121,7 @@ public partial class MainWindow
                 // Same actual normal binary and actual protected job. First
                 // a same-user wrong peer (the parent PID, not created child)
                 // consumes the one-shot channel and receives no job proof.
+                int? wrongChildReceipt;
                 using(var wrongPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly))
                 using(var wrongPeer=ConnectOwnedProcess.VerifyHostedParentFence(wrongPin,()=>guard()&&ConnectAllowed,foreignPeer:true))
                 {
@@ -132,9 +133,23 @@ public partial class MainWindow
                     int? rejected=await wrongPeer.Exit.WaitAsync(TimeSpan.FromSeconds(15));
                     Require(rejected.HasValue&&wrongPeer.TryGetExit(out int wrongCode)&&rejected==wrongCode,"actual_wrong_client_child_exact_signaled_exit");
                     Require(wrongPeer.FinishAfterExit(),"actual_wrong_client_child_exact_cleanup");
-                    Require(rejected==NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.ProofUnavailable,2),
-                        $"actual_wrong_client_child_denial_{NativeRuntimePeer.DescribeConnectParentCode(rejected!.Value)}");
-                    Require(NoWorker()&&Untouched(),"actual_protected_child_missing_one_shot_proof_denied_without_network");
+                    wrongChildReceipt=rejected;
+                    Require(NoWorker()&&Untouched(),"actual_wrong_client_child_cleanup_before_positive");
+                }
+                // Actual same normal diagnostic launched with the historical
+                // console flags and exact owned job. No parent proof instance.
+                // Reject genuine console association before any local pipe use.
+                int? attachedReceipt;
+                using(var attachedPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly))
+                using(var attached=ConnectOwnedProcess.VerifyHostedParentFence(attachedPin,()=>guard()&&ConnectAllowed,attachedConsole:true))
+                {
+                    Require(attached.JobMembershipConfirmed&&attached.LaunchConfirmed&&attached.ParentProofStartReceipt=="not_requested",
+                        "actual_attached_console_probe_in_owned_job_no_pipe");
+                    int? receipt=await attached.Exit.WaitAsync(TimeSpan.FromSeconds(15));
+                    Require(receipt.HasValue&&attached.TryGetExit(out int attachedCode)&&attachedCode==receipt,
+                        "actual_attached_console_exact_signaled_exit");
+                    Require(attached.FinishAfterExit()&&NoWorker()&&Untouched(),"actual_attached_console_exact_cleanup");
+                    attachedReceipt=receipt;
                 }
                 // Positive same normal executable, same real exact job, same
                 // authenticated local proof as normal startup (no user UI,
@@ -153,11 +168,18 @@ public partial class MainWindow
                 string childDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(parentCode);
                 string suspendedDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(ownerProof.HostedJobSuspendedDiagnostic,true);
                 string resumedDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(ownerProof.HostedJobResumedDiagnostic,true);
-                Require(parentCode==0&&serverOutcome==ConnectParentProof.ServerOutcome.Verified,
-                    $"actual_normal_parent_fence_exit_{childDiagnostic};server_start={ownerProof.ParentProofStartReceipt};server={serverOutcome};handshake_job({NativeRuntimePeer.DescribeConnectParentCode(handshakeJob,true)});parent_suspended({suspendedDiagnostic});parent_resumed({resumedDiagnostic})");
+                string wrongDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(wrongChildReceipt!.Value);
+                string attachedDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(attachedReceipt!.Value);
+                Require(parentCode==0&&serverOutcome==ConnectParentProof.ServerOutcome.Verified&&
+                    NativeRuntimePeer.IsConnectConsoleDenial(attachedReceipt.Value)&&wrongChildReceipt==NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.ProofUnavailable,2),
+                    $"actual_normal_parent_fence_exit_{childDiagnostic};wrong_child({wrongDiagnostic});attached({attachedDiagnostic});server_start={ownerProof.ParentProofStartReceipt};server={serverOutcome};handshake_job({NativeRuntimePeer.DescribeConnectParentCode(handshakeJob,true)});parent_suspended({suspendedDiagnostic});parent_resumed({resumedDiagnostic})");
+                Require(true,"actual_protected_child_missing_one_shot_proof_denied_without_network");
+                Require(true,$"actual_attached_console_denial_{attachedDiagnostic}");
+                Require(true,"actual_attached_console_denied_without_listener");
                 Require(NoWorker(),"actual_normal_parent_fence_no_remaining_worker");
                 Require(Untouched(),"actual_normal_parent_fence_profile_unchanged");
                 Require(true,"actual_normal_windowed_parent_fence_verified_no_console_without_listener");
+
 
             }
             ConnectPanel.BringIntoView();UpdateLayout();
@@ -167,6 +189,6 @@ public partial class MainWindow
         using var report=new FileStream(Path.Combine(root,"connect-studio-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),packaged,checks,
             actualOwnedStudioControls=true,actualNormalConnectChild=packaged,normalHostedOwnerSetupRefused=packaged,certificate=false,listener=false,phone=false,
-            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,localParentProofPipe=packaged,localParentWrongPeerDenied=packaged,actualWindowedNoConsoleProof=packaged,normalHostedWindowedSetupRefused=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
+            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,localParentProofPipe=packaged,localParentWrongPeerDenied=packaged,actualWindowedNoConsoleProof=packaged,actualAttachedConsoleDenied=packaged,normalHostedWindowedSetupRefused=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
     }
 }

@@ -12,6 +12,7 @@ internal static class NativeRuntimeReadOnlyChecks
         ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob()),
         ("Connect owner variable-length job list requires bounded complete exact membership", _ => OwnerJobVariableList()),
         ("Connect job mismatch diagnostics retain only bounded counts and boolean identity evidence", _ => OwnerJobCoarseObservation()),
+        ("Connect no-associated-console requires documented NULL HWND and no positive process-list count", _ => OwnerConsole()),
         ("Connect exact generation local proof framing rejects role/nonce/length mismatches", _ => ParentProofProtocol())
     ];
 
@@ -93,6 +94,20 @@ internal static class NativeRuntimeReadOnlyChecks
         Check(NativeRuntimePeer.DescribeConnectParentCode(NativeRuntimePeer.ObserveConnectJobList(list,16,123456,1),true)==
             "list_observation;assigned=1;listed=1;firstMatch=True;containsCurrent=True;completeFit=True;active=1"&&
             NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123456),"exact observation changed predicate");
+    }
+
+    private static void OwnerConsole()
+    {
+        Check(HostedCoarseMonitor.MatchesWindowedConsoleObservation(false,0)&&
+            !HostedCoarseMonitor.MatchesWindowedConsoleObservation(true,0)&&
+            !HostedCoarseMonitor.MatchesWindowedConsoleObservation(false,1)&&
+            !HostedCoarseMonitor.MatchesWindowedConsoleObservation(true,uint.MaxValue),"ambiguous list or present console accepted");
+        int a=HostedCoarseMonitor.ObserveWindowedConsoleDenial(true,0,6);
+        int b=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,400,1234567);
+        int c=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,0,1);
+        Check(NativeRuntimePeer.IsConnectConsoleDenial(a)&&NativeRuntimePeer.IsConnectConsoleDenial(b)&&!NativeRuntimePeer.IsConnectConsoleDenial(c)&&
+            NativeRuntimePeer.DescribeConnectParentCode(a)=="reason=48;consoleWindow=True;consoleProcessCount=0;win32=6"&&
+            NativeRuntimePeer.DescribeConnectParentCode(b)=="reason=48;consoleWindow=False;consoleProcessCount=255+;win32=0","console denial leaked unexpected detail");
     }
 
     private static void ParentProofProtocol()

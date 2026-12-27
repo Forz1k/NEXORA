@@ -37,13 +37,14 @@ internal sealed class ConnectOwnedProcess : IDisposable
 
     // Closed alternative only for the existing explicitly selected, isolated
     // hosted launch fixture; never a general argument or runtime permission.
-    internal static ConnectOwnedProcess VerifyHostedParentFence(ConnectPackagePin verified,Func<bool> permitResume,bool foreignPeer=false)
+    internal static ConnectOwnedProcess VerifyHostedParentFence(ConnectPackagePin verified,Func<bool> permitResume,bool foreignPeer=false,bool attachedConsole=false)
     {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
             Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
             Environment.GetCommandLineArgs()[1..] is not ["--qa-connect-launch-hosted","--data-dir",_])
             throw new InvalidOperationException("Isolated hosted Connect parent proof required.");
-        return new ConnectOwnedProcess(verified,permitResume,true,true,foreignPeer);
+        if(foreignPeer&&attachedConsole)throw new InvalidOperationException("Distinct closed hosted diagnostics required.");
+        return new ConnectOwnedProcess(verified,permitResume,!attachedConsole,true,foreignPeer);
     }
 
     private ConnectOwnedProcess(ConnectPackagePin verified,Func<bool> permitResume,bool windowed,bool hostedParentProof,bool foreignProofPeer)

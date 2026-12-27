@@ -129,14 +129,23 @@ internal sealed class NativeRuntimePeer : IDisposable
     {
         internal int DiagnosticCode {get;}=ConnectParentDiagnosticCode(reason,nativeError);
     }
-    private const int ListObservationTag=0x50000000,ListObservationMask=unchecked((int)0xf0000000);
+    private const int ListObservationTag=0x50000000,ConsoleObservationTag=0x60000000,ListObservationMask=unchecked((int)0xf0000000);
     internal static int ConnectParentDiagnosticCode(ConnectParentReason reason,int detail) =>
         reason==ConnectParentReason.JobMembership&&(detail&ListObservationMask)==ListObservationTag ? detail :
         (reason is ConnectParentReason.JobListQuery or ConnectParentReason.ProofUnavailable)&&detail is >0 and <=65535 ? ((int)reason<<16)|detail : (int)reason;
     private static int CountByte(uint count)=>(int)Math.Min(count,255u);
+    // Numeric console error (when failed), saturated count and HWND
+    // presence only. Never return the window handle or process IDs.
+    internal static int ConnectConsoleDiagnosticCode(bool windowPresent,uint processCount,int nativeError)=>
+        ConsoleObservationTag|(windowPresent?1<<24:0)|(CountByte(processCount)<<16)|
+        (processCount==0&&nativeError is >0 and <=65535?nativeError:0);
+    internal static bool IsConnectConsoleDenial(int code)=>(code&ListObservationMask)==ConsoleObservationTag&&
+        ((code&(1<<24))!=0||((code>>16)&255)!=0);
     private static string CountLabel(int count)=>count==255?"255+":count.ToString(System.Globalization.CultureInfo.InvariantCulture);
     internal static string DescribeConnectParentCode(int code,bool snapshot=false)
     {
+        if((code&ListObservationMask)==ConsoleObservationTag)
+            return $"reason=48;consoleWindow={((code&(1<<24))!=0)};consoleProcessCount={CountLabel((code>>16)&255)};win32={code&0xffff}";
         if((code&ListObservationMask)==ListObservationTag)
         {
             int fields=(code>>24)&15;

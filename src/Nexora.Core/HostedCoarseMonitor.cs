@@ -52,12 +52,32 @@ public sealed class HostedCoarseMonitor : IDisposable
     [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern uint GetConsoleProcessList([Out] uint[] ids,uint count);
-    public static bool IsWindowedOwnerSession()
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern nint GetConsoleWindow();
+
+    // Microsoft's documented association API returns NULL only when there
+    // is no associated console (pseudoconsoles have a message-only HWND).
+    // Process-list zero alone means failure, not absence. Any positive
+    // count or non-null console HWND independently vetoes windowed admission.
+    // LastError is observation only; the API does not specify a particular
+    // no-console error. No raw handle or PID is retained in diagnostics.
+    internal static bool MatchesWindowedConsoleObservation(bool windowPresent,uint processCount)=>
+        !windowPresent&&processCount==0;
+    internal static int ObserveWindowedConsoleDenial(bool windowPresent,uint processCount,int nativeError)=>
+        NativeRuntimePeer.ConnectConsoleDiagnosticCode(windowPresent,processCount,nativeError);
+    private static bool InspectWindowedConsole(out int denial)
     {
+        denial=(int)NativeRuntimePeer.ConnectParentReason.ConsoleAttached;
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045))return false;
-        uint result=GetConsoleProcessList(new uint[1],1);
-        return result==0&&Marshal.GetLastPInvokeError()==6; // ERROR_INVALID_HANDLE: no console
+        uint count=GetConsoleProcessList(new uint[1],1);
+        int error=Marshal.GetLastPInvokeError();
+        bool windowPresent=GetConsoleWindow()!=0;
+        if(MatchesWindowedConsoleObservation(windowPresent,count))return true;
+        denial=ObserveWindowedConsoleDenial(windowPresent,count,error);
+        return false;
     }
+    public static bool IsWindowedOwnerSession()=>InspectWindowedConsole(out _);
     private static string? Marker(Assembly entry,string name)=>entry.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(x=>x.Key==name)?.Value;
     private static bool ApprovedEntry(Assembly entry,EntryKind kind)
     {
@@ -161,7 +181,7 @@ public sealed class HostedCoarseMonitor : IDisposable
         try
         {
             using var owner=NativeRuntimePeer.RetainConnectStudioCreatorForProof(pin);
-            if(!IsWindowedOwnerSession())return (int)NativeRuntimePeer.ConnectParentReason.ConsoleAttached;
+            if(!InspectWindowedConsole(out int consoleDenial))return consoleDenial;
             var result=await ConnectParentProof.VerifyCreatorReplyAsync(owner).ConfigureAwait(false);
             return result;
         }

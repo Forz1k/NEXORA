@@ -43,7 +43,7 @@ try {
  }
  $r=Get-Content -LiteralPath (Join-Path $dir 'connect-studio-result.json') -Raw | ConvertFrom-Json
  if($r.commit -cne $env:GITHUB_SHA -or $r.packaged -ne $Packaged -or $r.actualNormalConnectChild -ne $Packaged -or
-    $r.normalHostedOwnerSetupRefused -ne $Packaged -or $r.actualSuspendedJobForcedStop -ne $Packaged -or $r.actualOwnedNormalMonitorParentFence -ne $Packaged -or $r.localParentProofPipe -ne $Packaged -or $r.localParentWrongPeerDenied -ne $Packaged -or $r.actualWindowedNoConsoleProof -ne $Packaged -or $r.normalHostedWindowedSetupRefused -ne $Packaged -or !$r.actualOwnedStudioControls -or $r.certificate -or $r.listener -or $r.phone -or $r.physical){throw 'Unexpected actual fixture scope.'}
+    $r.normalHostedOwnerSetupRefused -ne $Packaged -or $r.actualSuspendedJobForcedStop -ne $Packaged -or $r.actualOwnedNormalMonitorParentFence -ne $Packaged -or $r.localParentProofPipe -ne $Packaged -or $r.localParentWrongPeerDenied -ne $Packaged -or $r.actualWindowedNoConsoleProof -ne $Packaged -or $r.actualAttachedConsoleDenied -ne $Packaged -or $r.normalHostedWindowedSetupRefused -ne $Packaged -or !$r.actualOwnedStudioControls -or $r.certificate -or $r.listener -or $r.phone -or $r.physical){throw 'Unexpected actual fixture scope.'}
  Write-Output ('NEXORA_CONNECT_STUDIO_RESULT='+($r|ConvertTo-Json -Compress))
 } finally {
  if(!$child.HasExited){$child.Kill();if(!$child.WaitForExit(5000)){throw 'Exact owned Studio still alive.'}}
