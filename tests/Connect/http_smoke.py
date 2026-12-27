@@ -62,6 +62,7 @@ def main(f):
  try:
   command(f["password"]);url=line("CONNECT https://127.0.0.1:").split()[1];host=urlsplit(url).netloc;port=urlsplit(url).port
   line("Owner console:");check("only explicit HTTPS loopback endpoint",port not in (53187,53188))
+  command("panel");check("redirected PFX fixture cannot open owner panel",line("PANEL_UNAVAILABLE")=="PANEL_UNAVAILABLE")
   command("qr");check("redirected fixture QR only exact manual URL",line("QR_URL_ONLY ")=="QR_URL_ONLY "+url)
   check("redirected fixture never renders QR art in log",line("QR_UNAVAILABLE;").startswith("QR_UNAVAILABLE; terminal"))
   if os.name=="nt":

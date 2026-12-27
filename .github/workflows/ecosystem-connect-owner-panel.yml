@@ -1,0 +1,50 @@
+name: Connect native owner panel
+on:
+  push:
+    branches: [integration/intelligent-desktop-v39]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Connect/ProtocolChecks -c Release
+      - run: dotnet build src/Nexora.Connect -c Release -warnaserror
+      - run: dotnet build tests/Connect/CertificateFixture -c Release
+      - name: Hosted owner panel, actual TLS and owned controls (synthetic only)
+        shell: pwsh
+        run: |
+          $out="$env:RUNNER_TEMP/connect-owner-panel"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          python tests/Connect/owner_store_smoke.py --owner-panel --panel-evidence "$out" --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll 2>&1 | Tee-Object "$out/owner-panel.log"
+          if($LASTEXITCODE -ne 0){throw 'Owned owner panel fixture failed'}
+          $log=Get-Content -Raw "$out/owner-panel.log"
+          $expected=@(
+            'CONNECT_OWNER_PANEL_V39=PASS;qr=OWNED_PRINTWINDOW_EXACT_ORIGIN_MATRIX;scope=TLS_LOOPBACK;ui=OWNED_HWND;device=synthetic;physical=NOT_RUN',
+            'PASS owner_panel_close_cancels_pending_preserves_connected',
+            'PASS owner_panel_close_cancels_unused_invite',
+            'PASS owner_panel_exact_revoke_preserves_other_session',
+            'PASS owner_panel_worker_stop_no_remaining_owned_window',
+            'PASS no residual new user-key files after explicit fixture cleanup'
+          )
+          foreach($marker in $expected){if(!$log.Contains($marker)){throw "Missing fixture marker"}}
+          $p=[ordered]@{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); connectSha256=(Get-FileHash 'src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll').Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion; physical='NOT_RUN'}
+          $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
+      - name: Ordinary restricted Connect behavior remains unchanged
+        run: |
+          python tests/Connect/http_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
+          if($LASTEXITCODE -ne 0){throw 'Baseline HTTPS smoke failed'}
+      - run: dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained true -o "${{ runner.temp }}/connect-owner-build" -warnaserror
+      - name: Preserve synthetic own-window evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-v39-connect-owner-panel-evidence
+          path: ${{ runner.temp }}/connect-owner-panel
+          retention-days: 7
+          if-no-files-found: warn

@@ -147,3 +147,56 @@ authenticated TLS, and checks consent, origin, query, revocation and terminal
 fallbacks. No real LAN or mobile is activated; physical Windows terminal/camera
 qualification remains NOT_RUN. Hosted redirected smoke confirms URL-only
 fallback without printing QR art in captured logs.
+
+## Windows owner panel (experimental standalone, not Studio installation)
+
+After explicitly starting the existing approved certificate/identity route, run
+`panel` in the same private owner console. This opens a native local window of
+that **already running Connect worker**, not a second listener or companion
+process. On private-LAN builds the normal read-only pre-provisioned store and
+interface selection, typed BIND consent, TLS trust and 15-minute lease are
+unchanged. No package is integrated into Studio, no root/firewall/certificate
+is installed, no relay, no network changes, no automatic connection. This
+window is available only in ordinary Windows owner-console use, with the
+existing disposable hosted synthetic owner-store fixture as explicit test
+exception. It is not available in the synthetic transfer/monitor laboratories.
+
+- The QR on the native panel uses the actual HTTPS origin with the four-module
+  quiet zone, integer-sized black/white modules and no invite/session/credential
+  in that QR or URL. Validate the dedicated TLS trust independently; never
+  dismiss a certificate warning. Loopback on a phone is **not the PC**.
+- Explicitly create the 90-second invitation. Enter the code in the trusted
+  browser, then select the request row with the exactly matching public ID and
+  click «Одобрить совпавший ID». Client names are unverified display text.
+  The list indicates requested/owner-approved/connected states and monotonic
+  remaining lifetime. This does not grant system control; only the existing
+  own-session status/disconnect scope.
+- Select an exact row to revoke the matching request/session. A stale selection
+  cannot approve or revoke another incarnation; the local owner model stores
+  opaque lifetime fences, not session credentials. «Отозвать все» is an
+  explicit cancellation of all existing/pending grants and invitations.
+- Close the window or choose «Вернуться в консоль» to cancel any unused
+  invitation and unclaimed request while preserving established connections.
+  Open again explicitly; no duplicate panels. «Остановить Connect» revokes all
+  and ends the current worker. Identity/interface/lease failure stops the
+  worker. No arbitrary URL, file path, executable, account or action scope.
+
+The owner surface uses native Windows controls with keyboard navigation and a
+QR-only GDI draw routine, no extra runtime dependencies, system hooks,
+clipboard access or new HTTP administration route. It carries temporary codes
+in local process/window memory only; never logs them or stores them in settings.
+The supplied label is inert, not interpreted as a path or command. Anyone with
+physical access to the owner's already-authorized console/window is in the
+existing owner trust boundary.
+
+Hosted testing (only disposable Windows fixture):
+`python tests/Connect/owner_store_smoke.py --owner-panel --panel-evidence PRIVATE_QA_DIR --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll`.
+Build the existing ProtocolChecks and CertificateFixture projects first.
+The test owns the worker and provisions the fixture certificate, checks
+trusted/untrusted HTTPS, existing pin restrictions, then explicitly opens the
+panel, compares its actual owned PrintWindow QR cells to the exact HTTPS-origin
+matrix, creates/approves/revokes real synthetic sessions using owned HWND
+messages, closes/reopens and confirms certificate/key and worker cleanup.
+The optional captured panel is synthetic and taken **before generating an invite**.
+No system screen capture/global input, actual Wi-Fi/iPhone, physical keyboard,
+publisher signing or installed Studio integration is asserted.
