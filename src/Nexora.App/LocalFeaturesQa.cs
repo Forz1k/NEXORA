@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -30,7 +30,7 @@ public partial class App
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
                 !Guid.TryParseExact(name[prefix.Length..], "N", out _) ||
                 new DriveInfo(Path.GetPathRoot(temp)!).DriveType != DriveType.Fixed ||
-                File.Exists(target) || Directory.Exists(target))
+                File.Exists(target) || (localWorkflowReopen?!Directory.Exists(target):Directory.Exists(target)))
             { Stop(2); return; }
             for (DirectoryInfo? part = new(temp); part is not null; part = part.Parent)
                 if ((part.Attributes & FileAttributes.ReparsePoint) != 0) { Stop(2); return; }
@@ -43,12 +43,16 @@ public partial class App
                 { Stop(2); return; }
                 display = secondary[0];
             }
-            Directory.CreateDirectory(target);
+            if(localWorkflowReopen)
+            {
+                if(!hosted||!localWorkflowOnly||!Nexora.App.MainWindow.IsOwnedWorkflowReopen(new SettingsStore(target))){Stop(2);return;}
+            }
+            else Directory.CreateDirectory(target);
             if(hosted && (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
-            store.Save(new Preferences { Theme = "Dark", Accent = "#7755AA", ReduceMotion = true });
+            if(!localWorkflowReopen)store.Save(new Preferences { Theme = "Dark", Accent = "#7755AA", ReduceMotion = true });
             var window = new MainWindow(store, proof, store.Load(), false, isolatedQa: true)
             {
                 Title = "NEXORA · тест профиля и Workshop",
@@ -103,9 +107,10 @@ public partial class App
                     if (localWorkflowOnly)
                     {
                         phase="local-workflow-studio";
-                        await window.VerifyLocalWorkflowHostedAsync(target,guard);
+                        if(localWorkflowReopen)window.VerifyLocalWorkflowReopenedHosted(target,guard);
+                        else await window.VerifyLocalWorkflowHostedAsync(target,guard);
                         if(!guard())throw new InvalidOperationException("Owned workflow fixture changed.");
-                        proof.Write("local_workflow_studio_hosted_verified");
+                        proof.Write(localWorkflowReopen?"local_workflow_reopen_hosted_verified":"local_workflow_studio_hosted_verified");
                         Stop(0);
                         return;
                     }

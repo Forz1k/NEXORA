@@ -1,7 +1,7 @@
 name: Local typed command workflows
 on:
   push:
-    branches: [integration/intelligent-desktop-v56, feature/local-workflow-session]
+    branches: [integration/intelligent-desktop-v56, feature/local-workflow-session, integration/intelligent-desktop-v58, feature/local-workflow-durable]
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
           dotnet run --no-build --project tests/Nexora.Foundation.Tests -c Release
           if($LASTEXITCODE -ne 0){throw 'Foundation checks failed'}
       - run: dotnet build src/Nexora.App -c Release -warnaserror
-      - name: Actual owned WPF editor and fixed Notepad request
+      - name: Actual owned WPF editor, fixed Notepad request and fresh persisted-profile reopen
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -47,6 +47,7 @@ jobs:
           $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
           New-Item -ItemType Directory -Path evidence -Force | Out-Null
           $p=Start-Process -FilePath $exe -ArgumentList @('--qa-local-workflow-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          $second=$null
           try {
             if(!$p.WaitForExit(150000)){throw 'Owned WPF local workflow QA timed out'}
             $log=Join-Path $dir 'nexora.log'
@@ -61,7 +62,7 @@ jobs:
                 $r=Get-Content -Raw -LiteralPath $f|ConvertFrom-Json
                 if($r.commit -cne $env:GITHUB_SHA -or $r.physical -ne $false -or $r.syntheticPower -ne $true -or $r.actualWpfControls -ne $true -or
                     $r.actualDelay -ne $true -or $r.actualFixedNotepad -ne $true -or $r.exactOwnedNormalClose -ne $true -or $r.automaticWrites -ne $false -or
-                    $r.remote -ne $false -or $r.userProfile -ne $false -or $r.persistentRecipes -ne $false -or $r.count -ne @($r.checks).Count -or $r.count -lt 35){throw 'Incomplete workflow receipt'}
+                    $r.remote -ne $false -or $r.userProfile -ne $false -or $r.persistentRecipes -ne $true -or $r.count -ne @($r.checks).Count -or $r.count -lt 35){throw 'Incomplete workflow receipt'}
                 $required=@('no automatic recipe or process','actual add update reordering typed actions','duplicate phrase refused','actual data-only manual export',
                     'hostile exchange did not change draft or run','valid exchange opens only draft','normalized exact phrase opens complete typed preview only',
                     'decline and replay cannot launch','actual draft edit revokes review','revoked confirmation cannot launch','expired review has no effects',
@@ -69,16 +70,57 @@ jobs:
                     'explicit cancellation leaves completed route and no launch','manual route preserved, no launch','resume never replays','show never replays',
                     'external state preserved, remaining steps not run','actual bounded elapsed delay measured','actual built-in preview shown without applying preferences',
                     'truthful exact per-step result sequence','actual original owned Notepad HWND and native path verified','actual original Notepad normal close verified',
-                    'consumed authorization cannot launch twice','actual session recipe removal','exact owned process cleanup, saved profile unmodified by recipe',
-                    'studio-workflow-editor visible actual editor surface','studio-workflow-review visible actual editor surface','studio-workflow-result visible actual editor surface')
+                    'consumed authorization cannot launch twice','actual durable recipe removal','exact owned process cleanup, saved profile unmodified by recipe',
+                                    'studio-workflow-editor visible actual editor surface','studio-workflow-review visible actual editor surface','studio-workflow-result visible actual editor surface',
+                    'explicit local profile recipe save','exact durable typed bytes written only by Save','duplicate retained exact persisted bytes',
+                    'actual replace decline preserved bytes','actual replace saved new typed condition','actual replacement reversion uses new revision',
+                    'manual JSON import never writes catalog','durable catalog drift revokes reviewed recipe','no stale launch or write after catalog drift',
+                    'stale UI save rejected without retry','locked snapshot cannot authorize remaining launch','corrupt catalog preserved and controls unavailable',
+                    'explicit refresh restored valid synthetic catalog without replay','retained recipe remains on disk without authorization')
                 foreach($check in $required){if($r.checks -cnotcontains $check){throw 'Missing mandatory actual workflow scenario'}}
                 Get-Content -LiteralPath $f
               }
               Get-FileHash -LiteralPath $f -Algorithm SHA256
             }
+            # The first process has exited. Use only its exact freshly generated
+            # GUID fixture with the same typed bytes and a prior receipt.
+            RequireNoProductProcess
+            $catalog=Join-Path $dir 'local-workflows.json';$settings=Join-Path $dir 'settings.json'
+            RequireOwnReceipt $catalog;RequireOwnReceipt $settings
+            $first=Get-Content -Raw -LiteralPath (Join-Path $dir 'workflow-result.json')|ConvertFrom-Json
+            $catalogHash=(Get-FileHash -LiteralPath $catalog -Algorithm SHA256).Hash
+            $settingsHash=(Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
+            if($first.catalogSha256 -cne $catalogHash -or $first.settingsSha256 -cne $settingsHash){throw 'First process receipt did not bind exact catalog/settings bytes'}
+            $second=Start-Process -FilePath $exe -ArgumentList @('--qa-local-workflow-reopen','--data-dir',('"'+$dir+'"')) -PassThru
+            if(!$second.WaitForExit(45000)){throw 'Fresh owned WPF reopen timed out'}
+            if($second.ExitCode -ne 0){
+              $errorFile=Join-Path $dir 'local-workflow-error.txt';if(Test-Path -LiteralPath $errorFile){RequireOwnReceipt $errorFile;Get-Content -LiteralPath $errorFile}
+              throw "Owned fresh WPF reopen failed: $($second.ExitCode)"
+            }
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' local_workflow_reopen_hosted_verified$')){throw 'Missing fresh process reopen marker'}
+            foreach($file in @('workflow-reopen-result.json','studio-workflow-reopened.png')){
+              $f=Join-Path $dir $file;RequireOwnReceipt $f
+              if((Get-Item -LiteralPath $f).Length -le 0 -or (Get-Item -LiteralPath $f).Length -gt 33554432){throw 'Invalid fresh synthetic receipt size'}
+              Copy-Item -LiteralPath $f -Destination evidence
+              Get-FileHash -LiteralPath $f -Algorithm SHA256
+            }
+            $reopen=Get-Content -Raw -LiteralPath (Join-Path $dir 'workflow-reopen-result.json')|ConvertFrom-Json
+            $reopenRequired=@('fresh Studio loaded recipe only, no automatic launch or consent/history','actual reopened recipe editor restored all typed steps',
+              'actual reopened catalog and draft controls visible','fresh explicit review required after restart','reopened decline did not write or execute')
+            if($reopen.commit -cne $env:GITHUB_SHA -or $reopen.physical -ne $false -or $reopen.freshProcess -ne $true -or $reopen.actualWpfControls -ne $true -or
+                $reopen.automaticLaunch -ne $false -or $reopen.persistentConsent -ne $false -or $reopen.userProfile -ne $false -or
+                $reopen.catalogSha256 -cne $catalogHash -or $reopen.settingsSha256 -cne $settingsHash -or $reopen.count -ne @($reopen.checks).Count -or
+                (Get-FileHash -LiteralPath $catalog -Algorithm SHA256).Hash -cne $catalogHash -or (Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -cne $settingsHash){throw 'Fresh process changed data or incomplete reopen receipt'}
+            foreach($check in $reopenRequired){if($reopen.checks -cnotcontains $check){throw 'Missing fresh-process persistence check'}}
+            foreach($name in @('.nexora-workflows-pending.tmp','local-workflows.replace-backup.json','local-workflows.recovery.json')){
+              if(Test-Path -LiteralPath (Join-Path $dir $name)){throw 'Unexpected catalog recovery artifact after confirmed success'}
+            }
+            Get-Content -LiteralPath (Join-Path $dir 'workflow-reopen-result.json')
+            RequireNoProductProcess
             $prov=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;run=$env:GITHUB_RUN_ID;physical=$false}
             Write-Output ('NEXORA_WORKFLOW_PROVENANCE='+($prov|ConvertTo-Json -Compress))
           } finally {
+            if($null -ne $second){if(!$second.HasExited){$second.Kill();if(!$second.WaitForExit(5000)){throw 'Exact owned reopened Studio still alive'}};$second.Dispose()}
             if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Exact owned Studio still alive'}}
             $p.Dispose();RequireNoProductProcess
             if(Test-Path -LiteralPath $dir){
@@ -91,7 +133,7 @@ jobs:
               [IO.Directory]::Delete($dir,$true)
             }
             if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains'}
-            Write-Output 'NEXORA_WORKFLOW_CLEANUP=VERIFIED;exact_owned_studio_and_normal_notepad_close;bounded_plain_scratch'
+            Write-Output 'NEXORA_WORKFLOW_CLEANUP=VERIFIED;both_exact_owned_studio_processes_and_normal_notepad_close;bounded_plain_scratch'
           }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: success()
@@ -102,5 +144,7 @@ jobs:
             evidence/studio-workflow-editor.png
             evidence/studio-workflow-review.png
             evidence/studio-workflow-result.png
+            evidence/workflow-reopen-result.json
+            evidence/studio-workflow-reopened.png
           if-no-files-found: error
           retention-days: 1

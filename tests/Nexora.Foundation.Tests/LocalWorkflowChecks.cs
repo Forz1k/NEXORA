@@ -12,7 +12,6 @@ internal static class LocalWorkflowChecks
     }
     internal static readonly (string Name,Action<string> Run)[] All=[
         ("Local workflows closed typed recipes, bounded waits and single fixed launch",_=>Recipes()),
-        ("Local workflow phrase book exact normalized lookup and revision invalidation",_=>Book()),
         ("Local workflow manual JSON exchange rejects unknown actions, arguments, duplicate keys and bounds",_=>Exchange()),
         ("Local workflow one-shot review expiry and conflicts fail closed",_=>Review()),
         ("Local workflows check condition, cancellation and time at each step",_=>Boundaries()),
@@ -31,18 +30,6 @@ internal static class LocalWorkflowChecks
             Check(LocalWorkflow.Create("test",WorkflowPower.Any,bad) is null,"invalid workflow accepted");
         Check(Make(WorkflowStep.Wait5,WorkflowStep.Wait5,WorkflowStep.Wait5,WorkflowStep.Overview).Steps.Count==4,"exact wait bound");
         Check(LocalWorkflow.PreviewPreset(WorkflowStep.PreviewMusic)=="music"&&LocalWorkflow.PreviewPreset(WorkflowStep.Notepad) is null,"closed preview mapping");
-    }
-    private static void Book()
-    {
-        var book=new WorkflowBook();var stamp=book.Revision;var start=LocalWorkflow.Create("  Мой\u00a0  УтрО ",WorkflowPower.Any,[WorkflowStep.Overview])!;
-        Check(book.Save(start)&&book.Revision!=stamp&&ReferenceEquals(book.Match("мой утро"),start),"exact folded phrase");
-        Check(book.Match("мой утро!") is null&&book.Match("мой\tутро") is null&&book.Match("мой \u200bутро") is null,"prefix/fuzzy/control incorrectly matched");
-        Check(!book.Save(LocalWorkflow.Create("МОЙ УТРО",WorkflowPower.Any,[WorkflowStep.Notepad])!),"normalized duplicate admitted");
-        var replaced=LocalWorkflow.Create("Мой Утро",WorkflowPower.Any,[WorkflowStep.Appearance])!;stamp=book.Revision;
-        Check(book.Save(replaced,start)&&book.Revision!=stamp&&!book.Remove(start)&&ReferenceEquals(book.Match("мой утро"),replaced),"replace exact and stale reject");
-        stamp=book.Revision;Check(book.Remove(replaced)&&book.Save(start)&&book.Revision!=stamp,"in-memory catalog ABA did not change revision");
-        for(int i=1;i<WorkflowBook.MaximumEntries;i++)Check(book.Save(LocalWorkflow.Create("recipe"+i,WorkflowPower.Any,[WorkflowStep.Overview])!),"bounded book fill");
-        Check(!book.Save(Make(WorkflowStep.Profiles)),"book exceeded bound");
     }
     private static void Exchange()
     {

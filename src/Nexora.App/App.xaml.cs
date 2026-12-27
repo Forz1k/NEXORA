@@ -170,10 +170,10 @@ public partial class App : Application
             StartLocalFeaturesQa(fixture, hosted:true, connectLaunchOnly:true);
             return;
         }
-        if (e.Args.FirstOrDefault() == "--qa-local-workflow-hosted")
+        if (e.Args.FirstOrDefault() is "--qa-local-workflow-hosted" or "--qa-local-workflow-reopen")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
-            StartLocalFeaturesQa(fixture, hosted:true, localWorkflowOnly:true);
+            StartLocalFeaturesQa(fixture, hosted:true, localWorkflowOnly:true,localWorkflowReopen:e.Args[0]=="--qa-local-workflow-reopen");
             return;
         }
         if (e.Args.FirstOrDefault() == "--qa-smart-modes-hosted")

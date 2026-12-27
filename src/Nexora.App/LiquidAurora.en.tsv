@@ -1099,9 +1099,9 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Остановить оставшиеся шаги сценария	Stop the remaining workflow steps
 Отменить выполняемый локальный сценарий	Cancel running local workflow
 Локальные команды · сценарии	Local commands · workflows
-Собери свою команду из разрешённых шагов. До 8 сценариев на текущий сеанс Studio. Без фонового запуска, голосовых или удалённых команд. После закрытия список исчезнет.	Build your own command from allowed steps. Up to 8 workflows in the current Studio session. No background startup, voice or remote commands. The list is cleared when Studio closes.
-Сценарии текущей Studio	Current Studio workflows
-Локальный сценарий текущей Studio	Local workflow in this Studio
+Собери команду из разрешённых шагов. До 8 сценариев сохраняются в локальном профиле. При открытии Studio они не запускаются. Каждый запуск требует отдельного подтверждения.	Build a command from allowed steps. Up to 8 workflows are saved in the local profile. Opening Studio never runs them. Each run requires separate confirmation.
+Сохранённые локальные сценарии	Saved local workflows
+Сохранённый локальный сценарий	Saved local workflow
 Новый черновик	New draft
 Убрать сценарий	Remove workflow
 Фраза команды	Command phrase
@@ -1132,9 +1132,9 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Заменить шаг	Replace step
 Убрать шаг	Remove step
 До 8 шагов и 15 секунд пауз суммарно. Блокнот можно запросить только один раз; предпросмотр профиля допустим последним шагом. Никаких путей, аргументов или системных настроек.	Up to 8 steps and 15 seconds of total waits. Notepad may be requested once; an appearance preview must be the final step. No paths, arguments or system settings.
-Черновик готов к сохранению в текущей Studio.	Draft is ready to save in this Studio session.
+Черновик готов к сохранению в локальный профиль.	Draft is ready to save to the local profile.
 Нужна фраза и допустимая последовательность с хотя бы одним действием.	Enter a phrase and a valid sequence with at least one action.
-Сохранить на сеанс	Save for this session
+Сохранить сценарий	Save workflow
 Заменить выбранный сценарий	Replace selected workflow
 Обмен данными вручную	Manual data exchange
 Скопируй или вставь текст JSON вручную. Импорт открывает только черновик; выполнение и сохранение требуют отдельных действий.	Copy or paste JSON text yourself. Import opens a draft only; execution and saving require separate actions.
@@ -1148,7 +1148,7 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Выполнить один раз	Run once
 История шагов за сеанс	Step history for this session
 Результаты шагов сценариев	Workflow step results
-Сценарии хранятся только в этой Studio.	Workflows exist only in this Studio session.
+Выбери сценарий или создай новый черновик.	Choose a workflow or create a new draft.
 Сценарий завершён. Блокнот, если запрошен, не закрывается автоматически.	Workflow completed. Notepad, if requested, will not close automatically.
 Предпросмотр или время выполнения истекло. Открой новый предпросмотр.	Preview or execution time expired. Open a new preview.
 Черновик, настройки или список сценариев изменились. Оставшиеся шаги не выполнены.	Draft, preferences, or workflow list changed. Remaining steps were not run.
@@ -1163,11 +1163,11 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Черновик сценария изменён. Проверь ограничения перед сохранением.	Workflow draft changed. Check the limits before saving.
 Черновик открыт. Ничего не выполнено.	Draft opened. Nothing has run.
 Заменить текущий черновик сценария?	Replace the current workflow draft?
-Заменить выбранный сценарий в текущей Studio?	Replace the selected workflow in this Studio session?
-Сценарий сохранён только до закрытия Studio.	Workflow saved only until Studio closes.
+Заменить выбранный сценарий в локальном профиле?	Replace the selected workflow in the local profile?
+Сценарий сохранён в локальном профиле. Ничего не выполнено.	Workflow saved to the local profile. Nothing has run.
 Фраза уже занята или список заполнен.	Phrase is already used or list is full.
-Убрать выбранный сценарий из текущей Studio?	Remove selected workflow from this Studio session?
-Сценарий убран. Настройки не изменены.	Workflow removed. Preferences were not changed.
+Убрать выбранный сценарий из локального профиля?	Remove selected workflow from the local profile?
+Сценарий убран из локального профиля. Настройки не изменены.	Workflow removed from the local profile. Preferences were not changed.
 Данные готовы для ручного копирования. Буфер обмена не изменён.	Data is ready to copy manually. Clipboard was not changed.
 Некорректные данные сценария. Ничего не выполнено.	Invalid workflow data. Nothing has run.
 Фраза не совпала с сохранённым сценарием.	Phrase did not match a saved workflow.
@@ -1186,3 +1186,13 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Копия сохранена. Запусти рабочий стол или перечитай настройки в нативном трее. Это не запускает обои автоматически.	Copy saved. Start Desktop or reload Desktop settings in the native tray. This does not start wallpaper automatically.
 Не удалось сохранить копию. Проверь сохранённый список, файлы и монитор. Рабочий стол не изменён.	Could not save the copy. Check the saved list, files and monitor. Desktop unchanged.
 Фоновые обои отключены в настройках. Перечитай настройки или останови рабочий стол в нативном трее.	Background wallpaper disabled in settings. Reload settings or stop Desktop in the native tray.
+Локальный каталог готов. Сохранены только данные сценариев.	Local catalog is ready. Only workflow data is saved.
+Каталог изменился. Обнови список; ничего не перезаписано.	The catalog changed. Refresh the list; nothing was overwritten.
+Остались файлы незавершённого сохранения. Каталог заблокирован до проверки.	Files from an incomplete save remain. The catalog is blocked pending review.
+Каталог недоступен. Исходные данные не изменены. Обнови список после устранения причины.	The catalog is unavailable. Existing data was not changed. Refresh after resolving the cause.
+Список обновлён из профиля. Ничего не выполнено.	List refreshed from the profile. Nothing has run.
+Изменение не подтверждено. Автоматического повтора не было.	Change not confirmed. No automatic retry.
+Сценарий не изменился.	Workflow unchanged.
+Операция недоступна. Данные не изменены.	Operation unavailable. Data was not changed.
+Каталог изменился или недоступен. Обнови список.	Catalog changed or is unavailable. Refresh the list.
+Каталог не удалось прочитать. Ничего не выполнено.	Could not read the catalog. Nothing has run.

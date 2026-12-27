@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,6 +30,7 @@ public partial class MainWindow
             !guard()||!string.Equals(Path.GetFullPath(root),store.DirectoryPath,StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Owned hosted local workflow fixture required.");
         var checks=new List<string>();var original=prefs;byte[] settings=File.ReadAllBytes(store.FilePath);
+        string catalogFile=Path.Combine(root,WorkflowCatalog.FileName);var disk=new WorkflowCatalog(store);
         var savedPower=smartHostedPower;var savedClock=workflowClock;var clock=new WorkflowFixtureClock();var power=SmartPower.Ac;
         var launched=new List<Process>();bool visibleNotepad=false,closedNotepad=false;
         bool None()
@@ -69,7 +71,7 @@ public partial class MainWindow
         }
         try
         {
-            Require(None()&&workflowBook.Entries.Count==0&&workflowTicket is null&&!workflowExecuting&&!WorkflowPanel.IsExpanded,"no automatic recipe or process");
+            Require(None()&&!File.Exists(catalogFile)&&WorkflowEntries.Count==0&&workflowTicket is null&&!workflowExecuting&&!WorkflowPanel.IsExpanded,"no automatic recipe or process");
             smartHostedPower=()=>power;workflowClock=clock;workflowHostedConsent=_=>true;workflowHostedLaunchReceipt=p=>launched.Add(p);
             OpenEditor();WorkflowPhrase.Text="Тест утро";Add(WorkflowStep.Wait1);
             Require(!WorkflowSave.IsEnabled&&workflowDraft.Count==1&&!workflowExecuting&&NoLaunch()&&Untouched(),"waiting-only draft rejected by actual controls");
@@ -79,12 +81,23 @@ public partial class MainWindow
             Require(workflowDraft.SequenceEqual(new[]{WorkflowStep.Overview,WorkflowStep.Wait3,WorkflowStep.Notepad,WorkflowStep.PreviewNight})&&WorkflowSave.IsEnabled&&NoLaunch(),"actual add update reordering typed actions");
             Add(WorkflowStep.Notepad);Require(!WorkflowSave.IsEnabled,"duplicate launch and nonfinal preview blocked in editor");Click(WorkflowRemove);
             Require(workflowDraft.Count==4&&WorkflowSave.IsEnabled,"actual removal restores valid draft");
-            Click(WorkflowSave);UpdateLayout();Require(workflowBook.Entries.Count==1&&SelectedWorkflow is {} saved&&WorkflowSaved.Text==saved.Phrase&&Untouched(),"explicit session recipe save");
-            Click(WorkflowSave);Require(workflowBook.Entries.Count==1,"duplicate phrase refused");
+            Click(WorkflowSave);UpdateLayout();Require(WorkflowEntries.Count==1&&SelectedWorkflow is {} saved&&WorkflowSaved.Text==saved.Phrase&&Untouched(),"explicit local profile recipe save");
+            Require(File.Exists(catalogFile)&&disk.Inspect().Snapshot is {Entries.Count:1} persisted&&persisted.Match("Тест утро")?.Steps.SequenceEqual(workflowDraft)==true&&NoLaunch(),"exact durable typed bytes written only by Save");
+            byte[] firstSaved=File.ReadAllBytes(catalogFile);
+            Click(WorkflowSave);Require(WorkflowEntries.Count==1,"duplicate phrase refused");
+            Require(File.ReadAllBytes(catalogFile).SequenceEqual(firstSaved),"duplicate retained exact persisted bytes");
+            WorkflowPowerSelect.SelectedIndex=2;workflowHostedConsent=_=>false;Click(WorkflowReplace);
+            Require(File.ReadAllBytes(catalogFile).SequenceEqual(firstSaved)&&disk.Inspect().Snapshot!.Match("Тест утро")?.Power==WorkflowPower.Any,"actual replace decline preserved bytes");
+            workflowHostedConsent=_=>true;Click(WorkflowReplace);
+            Require(disk.Inspect().Snapshot!.Match("Тест утро")?.Power==WorkflowPower.Battery&&NoLaunch(),"actual replace saved new typed condition");
+            WorkflowPowerSelect.SelectedIndex=0;Click(WorkflowReplace);byte[] reverted=File.ReadAllBytes(catalogFile);
+            Require(disk.Inspect().Snapshot!.Match("Тест утро")?.Power==WorkflowPower.Any&&!firstSaved.SequenceEqual(reverted)&&NoLaunch(),"actual replacement reversion uses new revision");
+            firstSaved=reverted;
             Click(WorkflowExport);string json=WorkflowExchangeText.Text;Require(LocalWorkflow.ImportText(json)?.Steps.Count==4&&NoLaunch(),"actual data-only manual export");
             WorkflowExchangeText.Text=json.Replace("\"Notepad\"","{\"action\":\"Notepad\",\"args\":\"bad\"}");Click(WorkflowImport);
-            Require(workflowDraft.Count==4&&workflowBook.Entries.Count==1&&NoLaunch()&&Untouched(),"hostile exchange did not change draft or run");
-            WorkflowExchangeText.Text=json;Click(WorkflowImport);Require(workflowDraft.Count==4&&WorkflowExchangeText.Text.Length==0&&workflowBook.Entries.Count==1&&NoLaunch(),"valid exchange opens only draft");
+            Require(workflowDraft.Count==4&&WorkflowEntries.Count==1&&NoLaunch()&&Untouched(),"hostile exchange did not change draft or run");
+            WorkflowExchangeText.Text=json;Click(WorkflowImport);Require(workflowDraft.Count==4&&WorkflowExchangeText.Text.Length==0&&WorkflowEntries.Count==1&&NoLaunch(),"valid exchange opens only draft");
+            Require(File.ReadAllBytes(catalogFile).SequenceEqual(firstSaved),"manual JSON import never writes catalog");
             Snap(WorkflowPhrase,"studio-workflow-editor",WorkflowPowerSelect,WorkflowStepChoice,WorkflowDraftSteps,WorkflowAdd,WorkflowUpdate,WorkflowUp,WorkflowDown,WorkflowRemove,WorkflowSave);
             Review("несовпадающая фраза");Require(workflowTicket is null&&WorkflowCommandInput.Text.Length==0&&NoLaunch(),"unknown phrase no preview or process");
             Review("  ТЕСТ\u00a0  УТРО ");Require(Reviewing()&&WorkflowPreviewText.Text.Contains(WorkflowLabel(WorkflowStep.Notepad),StringComparison.Ordinal)&&NoLaunch()&&Untouched(),"normalized exact phrase opens complete typed preview only");
@@ -97,7 +110,7 @@ public partial class MainWindow
             Require(NoLaunch()&&Untouched(),"revoked confirmation cannot launch");
             workflowHostedConsent=_=>true;Review("Тест утро");clock.Now+=TimeSpan.FromSeconds(60).Ticks;Begin();await End("exact review deadline denies execution");Require(NoLaunch(),"expired review has no effects");workflowClock=TimeProvider.System;
             // Save another named recipe with an actual whole-run power requirement.
-            OpenEditor();WorkflowPhrase.Text="Тест сеть";WorkflowPowerSelect.SelectedIndex=1;Click(WorkflowSave);Require(workflowBook.Entries.Count==2,"actual conditional recipe saved");
+            OpenEditor();WorkflowPhrase.Text="Тест сеть";WorkflowPowerSelect.SelectedIndex=1;Click(WorkflowSave);Require(WorkflowEntries.Count==2,"actual conditional recipe saved");
             power=SmartPower.Unavailable;Review("Тест сеть");Begin();await End("unknown power fails closed");Require(NoLaunch()&&Untouched(),"unknown source no effect");
             power=SmartPower.Battery;Review("Тест сеть");Begin();await End("mismatched power fails closed");Require(NoLaunch(),"condition mismatch no effect");
             power=SmartPower.Ac;Review("Тест сеть");Begin();Require(workflowExecuting&&OverviewPage.IsVisible&&WorkflowGlobalCancel.IsVisible,"own route changes keep explicit run and global cancel");
@@ -110,6 +123,28 @@ public partial class MainWindow
             Review("Тест утро");Begin();var external=original with{Accent="#123456"};store.Save(external);byte[] changed=File.ReadAllBytes(store.FilePath);
             await End("external profile drift checked after actual delay");Require(NoLaunch()&&LastNotLaunched()&&File.ReadAllBytes(store.FilePath).SequenceEqual(changed)&&store.Load().Value==external&&prefs==original,"external state preserved, remaining steps not run");
             store.Save(original);settings=File.ReadAllBytes(store.FilePath);
+            // Exact durable CAS, not merely the cached book revision.
+            Review("Тест утро");
+            var externalCatalog=disk.Save(disk.Inspect().Snapshot!,LocalWorkflow.Create("Внешний тест",WorkflowPower.Any,[WorkflowStep.Appearance])!);
+            Require(externalCatalog.Outcome==CatalogOutcome.Saved,"synthetic competing catalog revision created");
+            byte[] newerCatalog=File.ReadAllBytes(catalogFile);Begin();await End("durable catalog drift revokes reviewed recipe");
+            Require(NoLaunch()&&workflowBook is null&&!WorkflowSave.IsEnabled&&!WorkflowExecute.IsEnabled&&File.ReadAllBytes(catalogFile).SequenceEqual(newerCatalog),"no stale launch or write after catalog drift");
+            Click(WorkflowReload);Require(WorkflowEntries.Count==3&&workflowTicket is null&&NoLaunch(),"explicit reload reads newer catalog only");
+            var currentCatalog=disk.Inspect().Snapshot!;
+            var changedCatalog=disk.Remove(currentCatalog,currentCatalog.Match("Внешний тест")!);
+            Require(changedCatalog.Outcome==CatalogOutcome.Saved,"competing removal committed");
+            WorkflowPhrase.Text="Устаревший черновик";Click(WorkflowSave);
+            Require(workflowBook is null&&!WorkflowSave.IsEnabled&&disk.Inspect().Snapshot?.Entries.Count==2&&NoLaunch(),"stale UI save rejected without retry");
+            Click(WorkflowReload);Require(WorkflowEntries.Count==2&&workflowTicket is null,"explicit reload after CAS conflict");
+            Review("Тест утро");Begin();
+            using(var locked=new FileStream(catalogFile,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
+            {await End("locked durable catalog cancels pending delay");Require(NoLaunch()&&workflowBook is null&&LastNotLaunched(),"locked snapshot cannot authorize remaining launch");}
+            OpenEditor();Click(WorkflowReload);
+            byte[] goodCatalog=File.ReadAllBytes(catalogFile),corrupt="invalid workflow fixture"u8.ToArray();
+            File.WriteAllBytes(catalogFile,corrupt);Click(WorkflowReload);
+            Require(workflowBook is null&&!WorkflowSave.IsEnabled&&!WorkflowReview.IsEnabled&&File.ReadAllBytes(catalogFile).SequenceEqual(corrupt)&&NoLaunch(),"corrupt catalog preserved and controls unavailable");
+            File.WriteAllBytes(catalogFile,goodCatalog);Click(WorkflowReload);
+            Require(WorkflowEntries.Count==2&&workflowTicket is null&&NoLaunch(),"explicit refresh restored valid synthetic catalog without replay");
             // Only here authorize the actual existing fixed Notepad request.
             Require(None()&&DockWindow.Resolve("note") is not null,"fresh exact built-in Notepad fixture");
             Review("Тест утро");var elapsed=Stopwatch.StartNew();Begin();await End("actual navigation delay launch and final preview completed");
@@ -124,9 +159,10 @@ public partial class MainWindow
             Require(child.CloseMainWindow()&&child.WaitForExit(3000),"actual original Notepad normal close verified");closedNotepad=true;
             Click(WorkflowExecute);Require(launched.Count==1&&None()&&Untouched(),"consumed authorization cannot launch twice");
             OpenEditor();WorkflowHistoryPanel.IsExpanded=true;Snap(WorkflowStatus,"studio-workflow-result");
-            Require(workflowHistory.Count<=32&&workflowHistory.All(x=>Enum.IsDefined(x.Step))&&workflowBook.Entries.Count==2,"bounded typed history without raw phrases");
-            // Exact owner removes an entry; no persisted catalog file or process.
-            WorkflowSaved.SelectedItem=workflowBook.Match("Тест сеть");Click(WorkflowDelete);Require(workflowBook.Entries.Count==1&&workflowBook.Match("Тест сеть") is null&&None(),"actual session recipe removal");
+            Require(workflowHistory.Count<=32&&workflowHistory.All(x=>Enum.IsDefined(x.Step))&&WorkflowEntries.Count==2,"bounded typed history without raw phrases");
+            // Exact owner removes an entry; the retained recipe is loaded by a fresh process.
+            WorkflowSaved.SelectedItem=workflowBook!.Match("Тест сеть");Click(WorkflowDelete);Require(WorkflowEntries.Count==1&&workflowBook!.Match("Тест сеть") is null&&None(),"actual durable recipe removal");
+            Require(disk.Inspect().Snapshot is {Entries.Count:1} final&&final.Match("Тест утро") is not null&&None(),"retained recipe remains on disk without authorization");
         }
         finally
         {
@@ -142,6 +178,77 @@ public partial class MainWindow
         using var report=new FileStream(Path.Combine(root,"workflow-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),actualWpfControls=true,
             syntheticPower=true,actualDelay=true,actualFixedNotepad=visibleNotepad,exactOwnedNormalClose=closedNotepad,
-            userProfile=false,automaticWrites=false,remote=false,persistentRecipes=false,count=checks.Count,checks});
+            userProfile=false,automaticWrites=false,remote=false,persistentRecipes=true,
+            catalogSha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(catalogFile))),settingsSha256=Convert.ToHexString(SHA256.HashData(settings)),count=checks.Count,checks});
     }
+    // Reopen only an exact prior synthetic fixture produced by the first
+    // hosted process. The normal Studio constructor performs actual loading.
+    internal static bool IsOwnedWorkflowReopen(SettingsStore profile)
+    {
+        if(!DockProcessQa.IsHostedWindowsRunner||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
+            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} sha||!sha.All(char.IsAsciiHexDigit))return false;
+        try
+        {
+            using var pins=new WorkflowProfilePins(profile.DirectoryPath,false);if(!pins.Exists)return false;
+            byte[] Read(string path,int bound)
+            {
+                WallpaperLibrary.RequireLocal(path);
+                using var input=WindowsCatalogFile.OpenOwnedRead(path);
+                _=WindowsCatalogFile.ReadIdentity(input,path,true);
+                if(input.Length is <2||input.Length>bound)throw new InvalidDataException("Owned receipt size.");
+                var data=new byte[(int)input.Length];input.ReadExactly(data);if(input.ReadByte()!=-1)throw new InvalidDataException("Owned receipt changed.");
+                return data;
+            }
+            using var proof=JsonDocument.Parse(Read(Path.Combine(profile.DirectoryPath,"workflow-result.json"),64*1024));
+            var receipt=proof.RootElement;
+            string CatalogHash()=>Convert.ToHexString(SHA256.HashData(Read(Path.Combine(profile.DirectoryPath,WorkflowCatalog.FileName),WorkflowCatalog.MaximumBytes)));
+            string SettingsHash()=>Convert.ToHexString(SHA256.HashData(Read(profile.FilePath,16384)));
+            var disk=new WorkflowCatalog(profile).Inspect().Snapshot;
+            return receipt.GetProperty("commit").GetString()==sha&&
+                receipt.GetProperty("physical").ValueKind==JsonValueKind.False&&receipt.GetProperty("persistentRecipes").ValueKind==JsonValueKind.True&&
+                receipt.GetProperty("exactOwnedNormalClose").ValueKind==JsonValueKind.True&&
+                receipt.GetProperty("catalogSha256").GetString()==CatalogHash()&&receipt.GetProperty("settingsSha256").GetString()==SettingsHash()&&
+                disk is {Entries.Count:1}&&disk.Match("Тест утро") is {} recipe&&
+                recipe.Steps.SequenceEqual(new[]{WorkflowStep.Overview,WorkflowStep.Wait3,WorkflowStep.Notepad,WorkflowStep.PreviewNight})&&recipe.Power==WorkflowPower.Any&&
+                profile.Load().Value==new Preferences{Theme="Dark",Accent="#7755AA",ReduceMotion=true};
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException){return false;}
+    }
+    internal void VerifyLocalWorkflowReopenedHosted(string root,Func<bool> guard)
+    {
+        if(!guard()||!IsOwnedWorkflowReopen(store)||safeMode||readOnly||desktopAllowed||!string.Equals(root,store.DirectoryPath,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Exact prior hosted workflow fixture required.");
+        var checks=new List<string>();var original=prefs;
+        string file=Path.Combine(root,WorkflowCatalog.FileName);
+        byte[] before=File.ReadAllBytes(file),settings=File.ReadAllBytes(store.FilePath);
+        bool NoNotepad(){var all=Process.GetProcessesByName("notepad");try{return all.Length==0;}finally{foreach(var p in all)p.Dispose();}}
+        void Require(bool good,string step){if(!guard()||!good)throw new InvalidOperationException("Fresh workflow reopen: "+step);checks.Add(step);}
+        Require(WorkflowEntries.Count==1&&workflowBook?.Revision!=Guid.Empty&&workflowTicket is null&&workflowHistory.Count==0&&
+            !workflowExecuting&&!WorkflowPanel.IsExpanded&&OverviewPage.IsVisible&&NoNotepad(),"fresh Studio loaded recipe only, no automatic launch or consent/history");
+        ModesNav.IsChecked=true;WorkflowPanel.IsExpanded=true;UpdateLayout();
+        var recipe=workflowBook!.Match("Тест утро")!;WorkflowSaved.SelectedItem=recipe;
+        WorkflowOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(WorkflowPhrase.Text==recipe.Phrase&&workflowDraft.SequenceEqual(recipe.Steps)&&WorkflowPowerSelect.SelectedIndex==0&&NoNotepad(),"actual reopened recipe editor restored all typed steps");
+        WorkflowSaved.BringIntoView();UpdateLayout();
+        var viewport=PageScroll.Template.FindName("PART_ScrollContentPresenter",PageScroll) as FrameworkElement??throw new InvalidOperationException("Missing viewport.");
+        var point=WorkflowSaved.TransformToAncestor(viewport).Transform(new Point(0,0));
+        PageScroll.ScrollToVerticalOffset(Math.Clamp(PageScroll.VerticalOffset+point.Y-8,0,PageScroll.ScrollableHeight));UpdateLayout();
+        bool Visible(FrameworkElement item)
+        {
+            var box=item.TransformToAncestor(viewport).TransformBounds(new Rect(new Point(),item.RenderSize));
+            return item.IsVisible&&item.ActualWidth>0&&item.ActualHeight>0&&box.Top>=-1&&box.Bottom<=viewport.ActualHeight+1&&box.Left>=-1&&box.Right<=viewport.ActualWidth+1;
+        }
+        Require(new FrameworkElement[]{WorkflowSaved,WorkflowCatalogState,WorkflowReload,WorkflowOpen,WorkflowPhrase,WorkflowPowerSelect}.All(Visible),"actual reopened catalog and draft controls visible");
+        CaptureWindow(Path.Combine(root,"studio-workflow-reopened.png"));
+        WorkflowCommandInput.Text="Тест утро";WorkflowReview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(workflowTicket?.State==WorkflowState.Review&&WorkflowExecute.IsEnabled&&NoNotepad(),"fresh explicit review required after restart");
+        workflowHostedConsent=_=>false;try{WorkflowExecute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}finally{workflowHostedConsent=null;}
+        Require(workflowTicket is null&&!workflowExecuting&&workflowHistory.Count==0&&NoNotepad()&&prefs==original&&
+            File.ReadAllBytes(file).SequenceEqual(before)&&File.ReadAllBytes(store.FilePath).SequenceEqual(settings),"reopened decline did not write or execute");
+        using var report=new FileStream(Path.Combine(root,"workflow-reopen-result.json"),FileMode.CreateNew);
+        JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),freshProcess=true,actualWpfControls=true,
+            catalogSha256=Convert.ToHexString(SHA256.HashData(before)),settingsSha256=Convert.ToHexString(SHA256.HashData(settings)),
+            userProfile=false,automaticLaunch=false,persistentConsent=false,count=checks.Count,checks});
+    }
+
 }
