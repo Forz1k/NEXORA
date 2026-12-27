@@ -71,34 +71,6 @@ internal sealed class LocalWorkflow
     };
 }
 
-// Session-local recipe book. No persistent authorization or file format.
-// A revision invalidates every pending review, even if a change is reverted.
-internal sealed class WorkflowBook
-{
-    internal const int MaximumEntries=8;
-    private readonly List<LocalWorkflow> entries=[];
-    internal IReadOnlyList<LocalWorkflow> Entries=>entries.AsReadOnly();
-    internal Guid Revision {get;private set;}=Guid.NewGuid();
-    internal bool Save(LocalWorkflow recipe,LocalWorkflow? replace=null)
-    {
-        int index=replace is null?-1:entries.IndexOf(replace);
-        if(replace is not null&&index<0||replace is null&&entries.Count>=MaximumEntries||
-            entries.Where(e=>!ReferenceEquals(e,replace)).Any(e=>StringComparer.OrdinalIgnoreCase.Equals(e.Key,recipe.Key)))return false;
-        if(replace is null)entries.Add(recipe);else entries[index]=recipe;
-        Revision=Guid.NewGuid();return true;
-    }
-    internal bool Remove(LocalWorkflow exact)
-    {
-        if(!entries.Remove(exact))return false;
-        Revision=Guid.NewGuid();return true;
-    }
-    internal LocalWorkflow? Match(string? phrase)
-    {
-        if(AppearanceLocalCommand.Normalize(phrase) is not {} key)return null;
-        return entries.SingleOrDefault(x=>StringComparer.OrdinalIgnoreCase.Equals(x.Key,key));
-    }
-}
-
 // One local owner review, immutable exact recipe, single consumption. The
 // UI supplies permission/profile/clock/power observations at each boundary.
 // No task/dispatcher, side effect, file operation or implicit retry here.

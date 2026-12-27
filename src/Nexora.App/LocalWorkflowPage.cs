@@ -15,7 +15,10 @@ namespace Nexora.App;
 
 public partial class MainWindow
 {
-    private readonly WorkflowBook workflowBook=new();
+    private WorkflowCatalog? workflowCatalog;
+    private WorkflowCatalogSnapshot? workflowBook;
+    private IReadOnlyList<LocalWorkflow> WorkflowEntries=>workflowBook?.Entries??(IReadOnlyList<LocalWorkflow>)[];
+    private CatalogOutcome workflowCatalogStatus=CatalogOutcome.Unavailable;
     private readonly List<WorkflowStep> workflowDraft=[];
     private readonly Queue<(int Run,int Index,WorkflowStep Step,string Result)> workflowHistory=new();
     private readonly DispatcherTimer workflowReviewWake=new(DispatcherPriority.Background){Interval=WorkflowRun.ReviewLifetime};
@@ -23,7 +26,8 @@ public partial class MainWindow
     private CancellationTokenSource? workflowCancellation;
     private bool workflowReady,workflowSync,workflowConfirming,workflowExecuting,workflowOwnRoute,workflowClosed;
     private int workflowRunNumber;
-    private string workflowStatus="Сценарии хранятся только в этой Studio.";
+    private long workflowConsentEpoch;
+    private string workflowStatus="Выбери сценарий или создай новый черновик.";
     // Private hosted fixture only: confirm through same boundary, inspect actual
     // returned Process (ownership transferred to fixture); never substitute launch.
     private Func<string,bool>? workflowHostedConsent;
@@ -42,11 +46,14 @@ public partial class MainWindow
     {
         workflowReady=true;
         WorkflowPanel.Expanded+=(_,_)=>RenderWorkflow();
-        WorkflowPanel.Collapsed+=(_,_)=>{CancelWorkflow(WorkflowState.Cancelled);RenderWorkflow();};
+        WorkflowPanel.Collapsed+=(_,e)=>{if(ReferenceEquals(e.Source,WorkflowPanel)){CancelWorkflow(WorkflowState.Cancelled);RenderWorkflow();}};
         workflowReviewWake.Tick+=WorkflowReviewExpired;
         Closing+=(_,_)=>CancelWorkflow(WorkflowState.Cancelled);
         Closed+=(_,_)=>{workflowClosed=true;CancelWorkflow(WorkflowState.Cancelled);workflowReviewWake.Tick-=WorkflowReviewExpired;};
-        RefreshWorkflowBook(null);RefreshWorkflowDraft(-1);
+        workflowCatalog=new(store);
+        if(!safeMode&&!readOnly)LoadWorkflowCatalog();
+        else RefreshWorkflowBook(null);
+        RefreshWorkflowDraft(-1);
     }
     private string WorkflowLabel(WorkflowStep step)=>TranslateStudio(step switch
     {
@@ -75,30 +82,82 @@ public partial class MainWindow
     {
         if(!workflowReady||workflowClosed)return;
         bool editable=CanEditWorkflow;int index=WorkflowDraftSteps.SelectedIndex;
-        WorkflowPhrase.IsEnabled=WorkflowPowerSelect.IsEnabled=WorkflowStepChoice.IsEnabled=WorkflowSaved.IsEnabled=
-            WorkflowCommandInput.IsEnabled=WorkflowExchangeText.IsEnabled=editable;
-        WorkflowNew.IsEnabled=editable;WorkflowOpen.IsEnabled=WorkflowDelete.IsEnabled=editable&&SelectedWorkflow is not null;
+        bool available=workflowBook is not null;
+        WorkflowPhrase.IsEnabled=WorkflowPowerSelect.IsEnabled=WorkflowStepChoice.IsEnabled=WorkflowExchangeText.IsEnabled=editable;
+        WorkflowSaved.IsEnabled=WorkflowCommandInput.IsEnabled=editable&&available;
+        WorkflowNew.IsEnabled=WorkflowReload.IsEnabled=editable;
+        WorkflowOpen.IsEnabled=WorkflowDelete.IsEnabled=editable&&available&&SelectedWorkflow is not null;
         WorkflowAdd.IsEnabled=editable&&workflowDraft.Count<LocalWorkflow.MaximumSteps;
         WorkflowUpdate.IsEnabled=WorkflowRemove.IsEnabled=editable&&index>=0&&index<workflowDraft.Count;
         WorkflowUp.IsEnabled=editable&&index>0;WorkflowDown.IsEnabled=editable&&index>=0&&index<workflowDraft.Count-1;
         bool valid=DraftWorkflow() is not null;
-        WorkflowDraftValidity.Text=TranslateStudio(valid?"Черновик готов к сохранению в текущей Studio.":"Нужна фраза и допустимая последовательность с хотя бы одним действием.");
-        WorkflowSave.IsEnabled=editable&&valid&&workflowBook.Entries.Count<WorkflowBook.MaximumEntries;
-        WorkflowReplace.IsEnabled=editable&&valid&&SelectedWorkflow is not null;
+        WorkflowDraftValidity.Text=TranslateStudio(valid?"Черновик готов к сохранению в локальный профиль.":"Нужна фраза и допустимая последовательность с хотя бы одним действием.");
+        WorkflowSave.IsEnabled=editable&&available&&valid&&WorkflowEntries.Count<WorkflowCatalog.MaximumEntries;
+        WorkflowReplace.IsEnabled=editable&&available&&valid&&SelectedWorkflow is not null;
         WorkflowExport.IsEnabled=editable&&valid;WorkflowImport.IsEnabled=editable&&WorkflowExchangeText.Text.Length>0;
-        WorkflowReview.IsEnabled=editable&&workflowBook.Entries.Count>0;
-        WorkflowExecute.IsEnabled=editable&&workflowTicket?.State==WorkflowState.Review;
+        WorkflowReview.IsEnabled=editable&&available&&WorkflowEntries.Count>0;
+        WorkflowExecute.IsEnabled=editable&&available&&workflowTicket?.State==WorkflowState.Review;
         WorkflowCancel.IsEnabled=workflowTicket?.State is WorkflowState.Review or WorkflowState.Running;
         WorkflowGlobalCancel.Visibility=workflowExecuting?Visibility.Visible:Visibility.Collapsed;
         WorkflowGlobalCancel.IsEnabled=workflowTicket?.State==WorkflowState.Running;
         WorkflowStatus.Text=TranslateStudio(workflowStatus);
+        WorkflowCatalogState.Text=TranslateStudio(workflowBook is not null?"Локальный каталог готов. Сохранены только данные сценариев.":workflowCatalogStatus switch
+        {
+            CatalogOutcome.Conflict=>"Каталог изменился. Обнови список; ничего не перезаписано.",
+            CatalogOutcome.RecoveryRequired=>"Остались файлы незавершённого сохранения. Каталог заблокирован до проверки.",
+            _=>"Каталог недоступен. Исходные данные не изменены. Обнови список после устранения причины."
+        });
         WorkflowPreviewText.Text=workflowTicket?.State is WorkflowState.Review or WorkflowState.Running?DescribeWorkflow(workflowTicket.Recipe):TranslateStudio("Введи точную фразу сохранённого сценария для предпросмотра.");
         WorkflowHistory.Text=string.Join("\n",workflowHistory.OrderByDescending(h=>h.Run).ThenBy(h=>h.Index).Select(h=>$"#{h.Run} · {h.Index+1}. {WorkflowLabel(h.Step)} · {TranslateStudio(h.Result)}"));
     }
     private void RefreshWorkflowBook(LocalWorkflow? selected)
     {
-        workflowSync=true;try{WorkflowSaved.ItemsSource=workflowBook.Entries.ToArray();WorkflowSaved.SelectedItem=selected;}finally{workflowSync=false;}
+        workflowSync=true;try{WorkflowSaved.ItemsSource=WorkflowEntries.ToArray();WorkflowSaved.SelectedItem=selected;}finally{workflowSync=false;}
         RenderWorkflow();
+    }
+    private void LoadWorkflowCatalog()
+    {
+        if(workflowCatalog is null)return;
+        var read=workflowCatalog.Inspect();workflowBook=read.Snapshot;workflowCatalogStatus=read.Outcome;
+        RefreshWorkflowBook(null);
+    }
+    private void WorkflowReloadClicked(object sender,RoutedEventArgs e)
+    {
+        if(!CanEditWorkflow)return;
+        CancelWorkflow(WorkflowState.Conflict);LoadWorkflowCatalog();
+        workflowStatus=workflowBook is null?"Каталог не удалось прочитать. Ничего не выполнено.":"Список обновлён из профиля. Ничего не выполнено.";RenderWorkflow();
+    }
+    private void InvalidateWorkflowCatalog(CatalogOutcome status)
+    {
+        workflowBook=null;workflowCatalogStatus=status;CancelWorkflow(WorkflowState.Conflict);RefreshWorkflowBook(null);
+    }
+    private bool WorkflowCatalogCurrent()
+    {
+        if(workflowCatalog is null||workflowBook is not {} basis)return false;
+        // Exact fresh bounded read only on user/step boundaries, never as a
+        // new poll. Failed/changed reads invalidate all pending authorizations.
+        var live=workflowCatalog.Inspect();
+        if(live.Snapshot is {} current&&current.Version==basis.Version&&current.Revision==basis.Revision)return true;
+        InvalidateWorkflowCatalog(live.Snapshot is null?live.Outcome:CatalogOutcome.Conflict);
+        return false;
+    }
+    private void WorkflowSavedResult(CatalogStoreResult<WorkflowCatalogSnapshot> result,string? selected,bool removed)
+    {
+        CancelWorkflow(WorkflowState.Conflict);
+        if(result.Outcome is CatalogOutcome.Conflict or CatalogOutcome.Unavailable or CatalogOutcome.RecoveryRequired||result.Snapshot is null)
+        {
+            InvalidateWorkflowCatalog(result.Outcome);
+            workflowStatus="Изменение не подтверждено. Автоматического повтора не было.";RenderWorkflow();return;
+        }
+        workflowBook=result.Snapshot;workflowCatalogStatus=result.Outcome;
+        workflowStatus=result.Outcome switch
+        {
+            CatalogOutcome.Saved=>removed?"Сценарий убран из локального профиля. Настройки не изменены.":"Сценарий сохранён в локальном профиле. Ничего не выполнено.",
+            CatalogOutcome.Unchanged=>"Сценарий не изменился.",
+            CatalogOutcome.DuplicateName or CatalogOutcome.Full=>"Фраза уже занята или список заполнен.",
+            _=>"Операция недоступна. Данные не изменены."
+        };
+        RefreshWorkflowBook(selected is null?null:workflowBook.Match(selected));
     }
     private void RefreshWorkflowDraft(int selection)
     {
@@ -111,6 +170,7 @@ public partial class MainWindow
     private void RefreshWorkflowAvailability()
     {
         if(!workflowReady||workflowClosed)return;
+        if(!CanRunWorkflow)++workflowConsentEpoch;
         if(workflowTicket is {} ticket&&(!CanRunWorkflow||ticket.State==WorkflowState.Review&&(!ModesPage.IsVisible||!WorkflowPanel.IsExpanded)))
             CancelWorkflow(WorkflowState.Cancelled);
         if(!ModesPage.IsVisible||!IsVisible||desktopSessionLocked||gaming)WorkflowCommandInput.Clear();
@@ -185,34 +245,38 @@ public partial class MainWindow
     {
         if(!CanEditWorkflow)return false;
         if(workflowDraft.Count==0&&WorkflowPhrase.Text.Length==0)return true;
-        var before=DraftWorkflow();var revision=workflowBook.Revision;var selected=SelectedWorkflow;
+        var before=DraftWorkflow();var basis=workflowBook;var selected=SelectedWorkflow;var epoch=workflowConsentEpoch;
         if(before is not null&&recipe is not null&&before.Phrase==recipe.Phrase&&before.Power==recipe.Power&&before.Steps.SequenceEqual(recipe.Steps))return true;
         // Modal nested event loop: recheck the full actual draft, even if invalid.
         var phrase=WorkflowPhrase.Text;var power=DraftWorkflowPower;var steps=workflowDraft.ToArray();
         bool ok=ConfirmWorkflow(TranslateStudio("Заменить текущий черновик сценария?"));
-        return ok&&CanEditWorkflow&&workflowBook.Revision==revision&&ReferenceEquals(selected,SelectedWorkflow)&&
+        return ok&&CanEditWorkflow&&epoch==workflowConsentEpoch&&ReferenceEquals(workflowBook,basis)&&ReferenceEquals(selected,SelectedWorkflow)&&
             phrase==WorkflowPhrase.Text&&power==DraftWorkflowPower&&steps.SequenceEqual(workflowDraft);
     }
     private void WorkflowNewClicked(object sender,RoutedEventArgs e){if(CanReplaceWorkflowDraft(null))LoadWorkflowDraft(null);}
-    private void WorkflowOpenClicked(object sender,RoutedEventArgs e){if(SelectedWorkflow is {} recipe&&CanReplaceWorkflowDraft(recipe))LoadWorkflowDraft(recipe);}
+    private void WorkflowOpenClicked(object sender,RoutedEventArgs e)
+    {
+        if(!CanEditWorkflow||!WorkflowCatalogCurrent()||SelectedWorkflow is not {} recipe)return;
+        if(CanReplaceWorkflowDraft(recipe)&&WorkflowCatalogCurrent())LoadWorkflowDraft(recipe);
+    }
     private void WorkflowSaveClicked(object sender,RoutedEventArgs e)
     {
-        if(!CanEditWorkflow||DraftWorkflow() is not {} draft)return;
+        if(!CanEditWorkflow||workflowCatalog is null||workflowBook is not {} basis||DraftWorkflow() is not {} draft)return;
         LocalWorkflow? replace=ReferenceEquals(sender,WorkflowReplace)?SelectedWorkflow:null;
         if(ReferenceEquals(sender,WorkflowReplace)&&replace is null)return;
-        var revision=workflowBook.Revision;
-        if(replace is not null&&(!ConfirmWorkflow(TranslateStudio("Заменить выбранный сценарий в текущей Studio?"))||!CanEditWorkflow||
-            !ReferenceEquals(replace,SelectedWorkflow)||revision!=workflowBook.Revision||DraftWorkflow() is not {} current||
+        var epoch=workflowConsentEpoch;
+        if(replace is not null&&(!ConfirmWorkflow(TranslateStudio("Заменить выбранный сценарий в локальном профиле?"))||!CanEditWorkflow||
+            epoch!=workflowConsentEpoch||!ReferenceEquals(replace,SelectedWorkflow)||!ReferenceEquals(basis,workflowBook)||DraftWorkflow() is not {} current||
             draft.Phrase!=current.Phrase||draft.Power!=current.Power||!draft.Steps.SequenceEqual(current.Steps)))return;
-        if(workflowBook.Save(draft,replace)){CancelWorkflow(WorkflowState.Conflict);workflowStatus="Сценарий сохранён только до закрытия Studio.";RefreshWorkflowBook(draft);}
-        else{workflowStatus="Фраза уже занята или список заполнен.";RenderWorkflow();}
+        WorkflowSavedResult(workflowCatalog.Save(basis,draft,replace),draft.Phrase,false);
     }
     private void WorkflowDeleteClicked(object sender,RoutedEventArgs e)
     {
-        if(!CanEditWorkflow||SelectedWorkflow is not {} exact)return;var revision=workflowBook.Revision;
-        if(!ConfirmWorkflow(TranslateStudio("Убрать выбранный сценарий из текущей Studio?"))||!CanEditWorkflow||
-            !ReferenceEquals(exact,SelectedWorkflow)||revision!=workflowBook.Revision)return;
-        if(workflowBook.Remove(exact)){CancelWorkflow(WorkflowState.Conflict);workflowStatus="Сценарий убран. Настройки не изменены.";RefreshWorkflowBook(null);}
+        if(!CanEditWorkflow||workflowCatalog is null||workflowBook is not {} basis||SelectedWorkflow is not {} exact)return;
+        var epoch=workflowConsentEpoch;
+        if(!ConfirmWorkflow(TranslateStudio("Убрать выбранный сценарий из локального профиля?"))||!CanEditWorkflow||
+            epoch!=workflowConsentEpoch||!ReferenceEquals(exact,SelectedWorkflow)||!ReferenceEquals(basis,workflowBook))return;
+        WorkflowSavedResult(workflowCatalog.Remove(basis,exact),null,true);
     }
     private void WorkflowExportClicked(object sender,RoutedEventArgs e)
     {
@@ -224,13 +288,21 @@ public partial class MainWindow
         if(LocalWorkflow.ImportText(data) is not {} recipe){workflowStatus="Некорректные данные сценария. Ничего не выполнено.";RenderWorkflow();return;}
         if(CanReplaceWorkflowDraft(recipe)&&data==WorkflowExchangeText.Text)LoadWorkflowDraft(recipe);
     }
-    private WorkflowObservation ObserveWorkflow(WorkflowRun run,bool withPower)=>new(CanRunWorkflow,workflowBook.Revision,prefs,SmartStoredProfileMatches(),
-        !withPower||run.Recipe.Power==WorkflowPower.Any?null:ReadSmartPower() switch{SmartPower.Ac or SmartPower.NoBattery=>false,SmartPower.Battery=>true,_=>null});
+    private WorkflowObservation ObserveWorkflow(WorkflowRun run,bool withPower)
+    {
+        bool permitted=CanRunWorkflow;
+        var revision=permitted&&WorkflowCatalogCurrent()?workflowBook!.Revision:Guid.Empty;
+        return new(permitted,revision,prefs,SmartStoredProfileMatches(),
+            !withPower||run.Recipe.Power==WorkflowPower.Any?null:ReadSmartPower() switch{SmartPower.Ac or SmartPower.NoBattery=>false,SmartPower.Battery=>true,_=>null});
+    }
     private void WorkflowReviewClicked(object sender,RoutedEventArgs e)
     {
-        if(!CanEditWorkflow)return;var recipe=workflowBook.Match(WorkflowCommandInput.Text);WorkflowCommandInput.Clear();CancelWorkflow(WorkflowState.Cancelled);
+        if(!CanEditWorkflow)return;
+        var phrase=WorkflowCommandInput.Text;WorkflowCommandInput.Clear();CancelWorkflow(WorkflowState.Cancelled);
+        if(!WorkflowCatalogCurrent()||workflowBook is not {} basis){workflowStatus="Каталог изменился или недоступен. Обнови список.";RenderWorkflow();return;}
+        var recipe=basis.Match(phrase);
         if(recipe is null){workflowStatus="Фраза не совпала с сохранённым сценарием.";RenderWorkflow();return;}
-        var run=new WorkflowRun(recipe,workflowBook.Revision,prefs,workflowClock);
+        var run=new WorkflowRun(recipe,basis.Revision,prefs,workflowClock);
         if(!run.ReviewValid(ObserveWorkflow(run,false))){workflowStatus=WorkflowStateText(run.State);RenderWorkflow();return;}
         workflowTicket=run;workflowStatus="Проверь все шаги. Для выполнения нужна отдельная команда.";
         workflowReviewWake.Stop();workflowReviewWake.Interval=WorkflowRun.ReviewLifetime;workflowReviewWake.Start();RenderWorkflow();

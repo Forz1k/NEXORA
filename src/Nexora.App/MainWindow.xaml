@@ -2446,10 +2446,12 @@
                         <Expander x:Name="WorkflowPanel" IsExpanded="False" Foreground="{DynamicResource Ink}">
                             <Expander.Header><TextBlock Text="Локальные команды · сценарии" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold"/></Expander.Header>
                             <StackPanel Margin="0,10,0,0">
-                                <TextBlock Text="Собери свою команду из разрешённых шагов. До 8 сценариев на текущий сеанс Studio. Без фонового запуска, голосовых или удалённых команд. После закрытия список исчезнет." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                                <TextBlock Text="Сценарии текущей Studio" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
-                                <ComboBox x:Name="WorkflowSaved" DisplayMemberPath="Phrase" AutomationProperties.Name="Локальный сценарий текущей Studio" SelectionChanged="WorkflowSelectionChanged" Margin="0,4,0,6"/>
+                                <TextBlock Text="Собери команду из разрешённых шагов. До 8 сценариев сохраняются в локальном профиле. При открытии Studio они не запускаются. Каждый запуск требует отдельного подтверждения." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <TextBlock Text="Сохранённые локальные сценарии" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+                                <ComboBox x:Name="WorkflowSaved" DisplayMemberPath="Phrase" AutomationProperties.Name="Сохранённый локальный сценарий" SelectionChanged="WorkflowSelectionChanged" Margin="0,4,0,6"/>
+                                <TextBlock x:Name="WorkflowCatalogState" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,5"/>
                                 <WrapPanel Margin="0,0,0,10">
+                                    <Button x:Name="WorkflowReload" Content="Обновить список" Click="WorkflowReloadClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowOpen" Content="Открыть в черновике" Click="WorkflowOpenClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowNew" Content="Новый черновик" Click="WorkflowNewClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowDelete" Content="Убрать сценарий" Click="WorkflowDeleteClicked" IsEnabled="False" Margin="0,0,6,5"/>
@@ -2490,7 +2492,7 @@
                                 <TextBlock Text="До 8 шагов и 15 секунд пауз суммарно. Блокнот можно запросить только один раз; предпросмотр профиля допустим последним шагом. Никаких путей, аргументов или системных настроек." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,5"/>
                                 <TextBlock x:Name="WorkflowDraftValidity" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,0,5"/>
                                 <WrapPanel Margin="0,0,0,9">
-                                    <Button x:Name="WorkflowSave" Content="Сохранить на сеанс" Style="{StaticResource Primary}" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowSave" Content="Сохранить сценарий" Style="{StaticResource Primary}" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowReplace" Content="Заменить выбранный сценарий" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                 </WrapPanel>
                                 <Expander Foreground="{DynamicResource Ink}" Header="Обмен данными вручную" Margin="0,0,0,10">

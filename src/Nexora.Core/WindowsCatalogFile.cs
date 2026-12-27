@@ -10,16 +10,48 @@ internal static class WindowsCatalogFile
 {
     internal readonly record struct Identity(uint Volume, ulong FileId);
 
-    internal static Identity? ReadIdentity(FileStream stream, string path)
+    internal static Identity? ReadIdentity(FileStream stream, string path,bool strictWorkflow=false)
     {
         if (!OperatingSystem.IsWindows()) return null;
         WindowsLocalReadPath.Check(stream, path);
         if (!GetFileInformationByHandle(stream.SafeFileHandle, out var item) || item.Links != 1 ||
-            (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device | FileAttributes.Offline)) != 0)
+            (item.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device | FileAttributes.Offline)) != 0 || strictWorkflow&&UnsafeWorkflowAttributes(item.Attributes))
             throw new InvalidDataException("Not an ordinary single-link catalog file.");
         ulong id = ((ulong)item.IdHigh << 32) | item.IdLow;
         if (id == 0) throw new InvalidDataException("Catalog file identity unavailable.");
         return new(item.Volume, id);
+    }
+
+    // Workflow stores pin each ancestor from the drive root, denying writes
+    // and rename of the directory object. The next component is opened
+    // without following its own reparse point.
+    internal static SafeFileHandle PinWorkflowDirectory(string path)
+    {
+        var handle=CreateFileW(@"\\?\"+path,0x80,1,IntPtr.Zero,3,0x02200000,IntPtr.Zero);
+        try
+        {
+            if(handle.IsInvalid||!GetFileInformationByHandle(handle,out var item)||
+                (item.Attributes&FileAttributes.Directory)==0||UnsafeWorkflowAttributes(item.Attributes))
+                throw new InvalidDataException("Workflow profile directory is not plain.");
+            WindowsLocalReadPath.Check(handle,path);
+            return handle;
+        }
+        catch{handle.Dispose();throw;}
+    }
+
+    private static bool UnsafeWorkflowAttributes(FileAttributes attrs)=>
+        (attrs&(FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Device|(FileAttributes)0x40000|(FileAttributes)0x400000))!=0;
+
+    internal static FileStream OpenOwnedRead(string path)
+    {
+        var handle=CreateFileW(@"\\?\"+path,0x80000000,1,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+        try
+        {
+            if(handle.IsInvalid||!GetFileInformationByHandle(handle,out var item)||UnsafeWorkflowAttributes(item.Attributes))
+                throw new IOException("Workflow catalog unavailable.");
+            return new FileStream(handle,FileAccess.Read);
+        }
+        catch{handle.Dispose();throw;}
     }
 
     internal static FileStream OpenForDelete(string path)
@@ -40,7 +72,7 @@ internal static class WindowsCatalogFile
             throw new IOException("Catalog artifact deletion was not confirmed.");
     }
 
-    // Used only by the fixed local note snapshot writer. Keep the newly created
+    // Used by the fixed note/workflow profile writers. Keep the newly created
     // source (and DELETE access) on the same handle until publication or cleanup.
     internal static FileStream CreateOwnedStage(string path)
     {
