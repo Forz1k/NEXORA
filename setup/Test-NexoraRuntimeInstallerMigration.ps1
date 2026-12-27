@@ -37,7 +37,7 @@ function StartedAtLogin{
  return $null -ne $prop -and $prop.PSObject.Properties.Name -contains 'NEXORA'
 }
 foreach($p in @($reg,$link,$Evidence,$profile,(Join-Path $local 'Programs\NEXORA'))){if (Test-Path -LiteralPath $p){throw 'Refusing existing NEXORA state or reused evidence directory.'}}
-if ((StartedAtLogin) -or @(Get-Process -Name Nexora,nexora-host -ErrorAction SilentlyContinue).Count){throw 'Existing process or startup flag. No changes made.'}
+if ((StartedAtLogin) -or @(Get-Process -Name Nexora,nexora-host,Nexora.Connect -ErrorAction SilentlyContinue).Count){throw 'Existing process or startup flag. No changes made.'}
 [void](New-Item -ItemType Directory -Path $Evidence)
 $receipt=[ordered]@{schema='nexora.installed-migration.v1';environment=$kind;osBuild=$os.BuildNumber;source=$proof.sourceCommit;tree=$proof.sourceTree;rcSetupSha256=$ExpectedRcSha256;baselineSetupSha256=$BaselineSha256;steps=[Collections.Generic.List[string]]::new();result='INCOMPLETE';physicalAcceptance=$false}
 function Record-Step([string]$step){$receipt.steps.Add($step);$receipt|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $Evidence 'migration.json') -Encoding UTF8}
@@ -78,7 +78,7 @@ function Smoke([string]$target,[string]$name){
  if (!(Test-Path -LiteralPath $png) -or [BitConverter]::ToString([IO.File]::ReadAllBytes($png),0,8) -cne '89-50-4E-47-0D-0A-1A-0A'){throw 'Installed WPF smoke receipt absent.'}
 }
 function CheckNoRuntime{
- if ((StartedAtLogin) -or @(Get-Process -Name Nexora,nexora-host -ErrorAction SilentlyContinue).Count){throw 'Unexpected remaining NEXORA process or startup registration.'}
+ if ((StartedAtLogin) -or @(Get-Process -Name Nexora,nexora-host,Nexora.Connect -ErrorAction SilentlyContinue).Count){throw 'Unexpected remaining NEXORA process or startup registration.'}
 }
 $legacy=Join-Path $installed 'Nexora.exe';$slot=Join-Path $installed $proof.payloadRelativeDirectory;$rcExe=Join-Path $slot 'Nexora.exe'
 try {
@@ -114,6 +114,15 @@ try {
  CheckNoRuntime
  if (!(Test-RcExactMap (Get-RcProfileDigests $profile) $before)){throw 'Updater edited settings or opt-ins.'}
  Smoke (ShortcutTarget) 'upgraded-wpf-smoke';CheckNoRuntime;Record-Step 'native-payload-and-wpf-verified'
+ if($proof.PSObject.Properties.Name -contains 'connectExeSha256'){
+  if($proof.connectAutoStarted -ne $false -or (Get-Digest (Join-Path $slot 'connect/Nexora.Connect.exe')) -cne $proof.connectExeSha256){throw 'Installed Connect identity mismatch.'}
+  CheckNoRuntime;Record-Step 'connect-exact-installed-payload-no-autostart'
+  if($kind -ceq 'windows-hosted-server'){
+   & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe $rcExe -Packaged $true -Evidence (Join-Path $Evidence 'installed-connect')
+   CheckNoRuntime;Record-Step 'installed-connect-normal-hosted-owner-setup-refusal'
+  }else{Record-Step 'installed-connect-interactive-owner-acceptance-not-run'}
+ }
+
 
  # Separate genuine installed native Host, no WPF Studio running. Owned inherited pipe,
  # normal low-cadence subscription; EOF is the only requested stop.

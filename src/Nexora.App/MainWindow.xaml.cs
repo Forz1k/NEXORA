@@ -101,6 +101,7 @@ public partial class MainWindow : Window
         ready = true;
         InitializeAppearanceCatalog();
         InitializeAuroraProposal();
+        InitializeConnectLaunch();
         IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
         LeaveRgbPage();
         HomeNav.IsChecked = true;

@@ -148,13 +148,32 @@ jobs:
         if: always()
         run: '"name=nexora-verification-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT'
 
-      - name: Upload diagnostics
-        if: always()
+      - name: Upload diagnostics (private repository)
+        if: always() && github.event.repository.private
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.diagnostics-name.outputs.name }}
           path: ${{ runner.temp }}/nexora-verification/logs/
+          if-no-files-found: warn
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
+
+      # Legacy logs also contain native lab executables. Public repos publish
+      # only synthetic evidence formats, never a build or debug binaries.
+      - name: Upload public synthetic diagnostics only
+        if: always() && !github.event.repository.private
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.diagnostics-name.outputs.name }}
+          path: |
+            ${{ runner.temp }}/nexora-verification/logs/**/*.log
+            ${{ runner.temp }}/nexora-verification/logs/**/*.json
+            ${{ runner.temp }}/nexora-verification/logs/**/*.jsonl
+            ${{ runner.temp }}/nexora-verification/logs/**/*.ndjson
+            ${{ runner.temp }}/nexora-verification/logs/**/*.txt
+            ${{ runner.temp }}/nexora-verification/logs/**/*.tsv
+            ${{ runner.temp }}/nexora-verification/logs/**/*.png
           if-no-files-found: warn
           retention-days: ${{ job.status == 'success' && 1 || 7 }}
 
@@ -169,7 +188,8 @@ jobs:
 
   hosted-scanner-large:
     name: Optional extended NTFS plan parity (hosted)
-    if: github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && ((github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10') || (github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.base.ref == 'feature/native-rust-foundation-v10')) && github.event.pull_request.head.repo.full_name == github.repository
+    # This optional historical lane consumes exact native binaries from private diagnostics.
+    if: github.event.repository.private && github.event_name == 'pull_request' && github.repository == 'Forz1k/NEXORA' && ((github.event.pull_request.number == 40 && github.event.pull_request.head.ref == 'feature/native-rust-foundation-v10') || (github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.base.ref == 'feature/native-rust-foundation-v10')) && github.event.pull_request.head.repo.full_name == github.repository
     needs: verify
     runs-on: windows-2025
     timeout-minutes: 30

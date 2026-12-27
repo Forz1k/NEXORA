@@ -82,6 +82,22 @@ internal sealed class NativeRuntimePackagePin : IDisposable
             throw new InvalidDataException("The verified Host or its directory could not be pinned.");
     }
 
+    // Same exact-handle primitive for the fixed, separately manifest-bound
+    // app-local Connect closure. No file/path supplied by the UI.
+    internal static SafeFileHandle PinPackageDirectory(string path)
+    {
+        var handle = CreateFileW(path, 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+        try { RequireExact(handle, path, true); return handle; }
+        catch { handle.Dispose(); throw; }
+    }
+
+    internal static FileStream PinPackageFile(string path)
+    {
+        var handle = CreateFileW(path, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+        try { RequireExact(handle, path, false); return new FileStream(handle, FileAccess.Read); }
+        catch { handle.Dispose(); throw; }
+    }
+
     internal void RequireActive()
     {
         if (stream is null || stream.SafeFileHandle.IsClosed || dirs.Any(d => d.IsClosed))

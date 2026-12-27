@@ -399,3 +399,13 @@ blank/unavailable PrintWindow is explicitly not visual evidence. Test binary
 and installer are never uploaded. Actual owner pre-provisioned guided use,
 installed Studio remote control, physical phone, private network binding and
 all side-effecting remote actions remain NOT_RUN/outside this scope.
+
+## Protected Studio package integration (V53)
+
+The optional exact app-local protected package now stages this ordinary
+self-contained worker and exposes a fixed explicitly owned launch in Studio
+Settings. The standard unanchored installer and standalone CLI keep their
+existing behavior; no listener is started merely by opening Studio. See
+[Connect package boundary and qualification](../../docs/local-connect-package.md).
+This is a source/hosted qualification path, not physical owner-phone acceptance
+or an approval to distribute an unsigned installer.
