@@ -197,13 +197,15 @@ public partial class MainWindow
     private void ApplyDesktopActivityHold()
     {
         var locked = desktopSessionLocked;
+        UpdatePerformanceSampling();UpdateNetworkControls();if(locked)LeaveMonitorProcesses();
+        if(CustomizerPage.IsVisible)ReloadStudioDockOrder(null,null);
         RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
         // Reuse the already registered aggregate session lock/suspend hold.
         // On release the proposal stays cleared; never resume a private send.
         InvalidateAuroraProposal();
         if (locked)
         {
-            RevokeStagedImport();
+            RevokeStagedImport(); RevokeAppearanceDraft();
             RevokeDesktopNoteForPrivacy();
             recoveryTimer.Stop();
             var host = desktopWidgets;

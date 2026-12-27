@@ -34,7 +34,7 @@ public partial class MainWindow
         {
             LooksNav.IsChecked=true;
             var choice=LooksScenes.Children.OfType<Button>().Single(x=>Equals(x.Tag,scene.Id));
-            choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (CurrentScene.Id!=scene.Id || (scene!=Scenes[0] && ReadStudioOptions(dir,false).Scene!=scene.Id) ||
                 !(ResourceBrush("SceneCover") is ImageBrush {ImageSource: not null}) ||
                 StudioContrast(((SolidColorBrush)ResourceBrush("Ink")).Color,((SolidColorBrush)ResourceBrush("Ground")).Color)<4.5)
@@ -58,7 +58,7 @@ public partial class MainWindow
             Capture("overview-"+scene.Id);
         }
         File.WriteAllText(Path.Combine(proof,"signature-materials.json"),JsonSerializer.Serialize(signatureReceipts));
-        LooksNav.IsChecked=true;LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LooksNav.IsChecked=true;LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         HomeNav.IsChecked=true;
         var preRecommendation=cachedWallpaperEntries.Length;
         DashScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -231,9 +231,9 @@ public partial class MainWindow
         OledTheme.IsChecked=true; Capture("appearance-oled"); CheckInspector("oled");
         SystemTheme.IsChecked=true; Capture("appearance-system");
         DarkTheme.IsChecked=true;
-        LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,"sakura")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,"sakura")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckProfileTitles("sakura-dark");
-        LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Width=760; Height=620; HomeNav.IsChecked=true; UpdateLayout(); Capture("overview-compact");
         if (PageScroll.ExtentWidth>PageScroll.ViewportWidth+1 || Grid.GetRow(SceneRail)!=1)
             throw new InvalidOperationException("Compact dashboard does not reflow.");
@@ -258,11 +258,11 @@ public partial class MainWindow
             monitoringColumns=MonitoringCards.Columns,profiles=(int)StudioModeCards.Tag,careStacked=true,gamingStacked=true}));
         HomeNav.IsChecked=true;
         // The Actions VM often has only a 1024px monitor. Keep its actual client frames above.
-        // Separately arrange the exact SAME loaded control tree at the reference's DIPs in a WPF Viewbox.
+        // Separately arrange the same loaded WPF control tree, unscaled, inside a clipped Canvas.
         // This is a true native layout render, not a physical 1672px monitor or a scaled bitmap.
         StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var referenceHost=new Viewbox { Stretch=Stretch.Uniform };
-        Content=null; referenceHost.Child=StudioRoot; Content=referenceHost;
+        var referenceHost=new Canvas { ClipToBounds=true };
+        Content=null; referenceHost.Children.Add(StudioRoot); Content=referenceHost; Canvas.SetLeft(StudioRoot,0);Canvas.SetTop(StudioRoot,0);
         try
         {
             var languageLayouts=new System.Collections.Generic.List<object>();
@@ -307,13 +307,15 @@ public partial class MainWindow
                 throw new InvalidOperationException("The reference-size client did not establish its native wide layout.");
             HomeNav.IsChecked=true; UpdateLayout();
             // The product's normal visible-only sampler supplies these values. Wait for observed points
-            // rather than fabricating a pretty trend; selecting other themes here does not leave Overview.
+            // rather than fabricating a pretty trend; return to Overview after explicitly selecting each theme.
             var wait=System.Diagnostics.Stopwatch.StartNew();
             while(TrendCpu.Points.Count<3 && wait.ElapsedMilliseconds<18000) await Task.Delay(180);
             foreach(var scene in Scenes)
             {
-                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                LooksNav.IsChecked=true;UpdateLayout();
+                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(CurrentScene.Id!=scene.Id)throw new InvalidOperationException("Staged scene was not committed: "+scene.Id);
+                HomeNav.IsChecked=true;UpdateLayout();await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Capture("reference-layout-"+scene.Id);
             }
             if(PageTitle.FontSize!=34 || StudioHeroTitle.FontSize!=18 || HomeNav.ActualHeight!=40 || HeaderShortcut.Visibility!=Visibility.Visible ||
@@ -327,7 +329,7 @@ public partial class MainWindow
                 cpuPoints=TrendCpu.Points.Count,ramPoints=TrendRam.Points.Count,gpuPoints=TrendGpu.Points.Count,
                 source="Existing visible WPF product sampler; no pre-seeded history."}));
             LooksNav.IsChecked=true;
-            LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             HomeNav.IsChecked=true; UpdateLayout();
             object Rect(FrameworkElement element)
             {
@@ -336,7 +338,7 @@ public partial class MainWindow
             }
             File.WriteAllText(Path.Combine(proof,"reference-geometry.json"),JsonSerializer.Serialize(new
             {
-                unit="WPF client DIPs", type="Same loaded Studio visual tree laid out inside hosted Viewbox; not monitor capture",
+                unit="WPF client DIPs", type="Same loaded Studio visual tree laid out inside unscaled clipped Canvas; not monitor capture",
                 client=Rect(StudioRoot),sidebar=Rect(Sidebar),hero=Rect(StudioHero),rail=Rect(SceneRail),
                 metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes),
                 primary=Rect(WallpaperShortcut),secondary=Rect(StudioEffectsShortcut),nav=Rect(HomeNav),search=Rect(StudioSearchButton),
@@ -497,8 +499,8 @@ public partial class MainWindow
                     gpuSamples=MonitorGpuLine.Points.Count,ram=MonitorRamValue.Text,ramSamples=MonitorRamLine.Points.Count,
                     disk=MonitorDiskValue.Text, diskBar=MonitorDiskBar.IsVisible}},new JsonSerializerOptions{WriteIndented=true}));
             LooksNav.IsChecked=true; UpdateLayout();
-            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=2 ||
-                AppearanceModeTiles.Columns!=4 || new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Any(t=>t.ActualWidth<140) ||
+            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=6 ||
+                AppearanceModeTiles.Columns!=4 || new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Any(t=>!t.IsVisible || t.ActualWidth<64) ||
                 !TimeOnly.TryParseExact(AppearanceWallClock.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
                 throw new InvalidOperationException("The selected palette must have a separate real wide preview.");
             var appearanceBounds=Rect(AppearancePreview);
@@ -534,7 +536,7 @@ public partial class MainWindow
         }
         finally
         {
-            referenceHost.Child=null; Content=null;
+            referenceHost.Children.Remove(StudioRoot); Content=null;
             StudioRoot.ClearValue(WidthProperty); StudioRoot.ClearValue(HeightProperty); Content=StudioRoot;
             UpdateLayout(); ResizeLayout();
         }

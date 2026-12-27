@@ -47,7 +47,7 @@ public partial class MainWindow
     private readonly TextBlock socketsReport = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button monitorButton = new() { Content = "Начать мониторинг", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0,8,0,4) };
     private readonly TextBlock monitorReport = new() { TextWrapping = TextWrapping.Wrap, Text = "Выбери адаптер. Монитор читает счётчики без передачи пакетов." };
-    private readonly Canvas trafficChart = new() { Height = 48, MinWidth = 100, ClipToBounds = true, Margin = new(0,6,0,6),
+    private readonly Canvas trafficChart = new() { Height = 112, MinWidth = 100, ClipToBounds = true, Margin = new(0,6,0,6),
         ToolTip = "Последние 30 интервалов. Сплошная линия: приём. Пунктир: передача. Шкала общая для обеих линий." };
     private readonly Button bitsButton=new(){Content="Проверить фоновые загрузки BITS",HorizontalAlignment=HorizontalAlignment.Left, Margin=new(0,8,0,4)};
     private readonly TextBlock bitsReport=new(){TextWrapping=TextWrapping.Wrap,Text="Только свои задания службы Windows. Адреса и имена файлов не собираются."};
@@ -66,52 +66,62 @@ public partial class MainWindow
             if (!rx) line.StrokeDashArray = new System.Windows.Media.DoubleCollection { 2, 2 };
             for(int i=0; i<points.Count; i++)
                 line.Points.Add(new Point(2 + (trafficChart.ActualWidth-4)*i/(points.Count-1),
-                    46 - 44*(rx?points[i].RxMbps:points[i].TxMbps)/peak));
+                    (trafficChart.Height-2) - (trafficChart.Height-4)*(rx?points[i].RxMbps:points[i].TxMbps)/peak));
             trafficChart.Children.Add(line);
         }
     }
 
     private bool readingSockets;
-    private bool canMeasureNetwork => !safeMode && !readOnly && !gaming && DiagnosticsPage.IsVisible &&
+    private long networkViewEpoch;
+    private bool canMeasureNetwork => !safeMode && !readOnly && !gaming && !desktopSessionLocked && MonitorNetworkPane.IsVisible &&
         WindowState != WindowState.Minimized;
 
     private void InitializeNetworkDiagnostics()
     {
-        if (NetworkResult.Parent is Panel panel)
+        if (MonitorPassiveBody is Panel panel)
         {
             AutomationProperties.SetName(networkAdapter, "Адаптер для измерения трафика (необязательно)");
             networkAdapter.ItemsSource = new[] { NoNetworkAdapter };
             networkAdapter.SelectedIndex = 0;
             networkAdapter.DropDownOpened += (_, _) => ReadNetworkAdapters();
-            panel.Children.Insert(panel.Children.IndexOf(NetworkResult), networkAdapter);
+            panel.Children.Add(networkAdapter);
             panel.Children.Add(monitorButton);
             panel.Children.Add(trafficChart);
             panel.Children.Add(monitorReport);
             monitorButton.Click += MonitorClick;
             networkAdapter.SelectionChanged += (_, _) => { monitoring?.Cancel(); UpdateNetworkControls(); };
-            panel.Children.Add(bitsButton);
-            panel.Children.Add(bitsReport);
+            MonitorOptionalNetwork.Children.Add(bitsButton);
+            MonitorOptionalNetwork.Children.Add(bitsReport);
             bitsButton.Click += ReadBitsClick;
-            panel.Children.Add(readSockets);
-            panel.Children.Add(socketsReport);
+            MonitorOptionalNetwork.Children.Add(readSockets);
+            MonitorOptionalNetwork.Children.Add(socketsReport);
             readSockets.Click += ReadSocketsClick;
-            panel.Children.Add(readTcpTraffic);
-            panel.Children.Add(tcpTrafficReport);
+            MonitorOptionalNetwork.Children.Add(readTcpTraffic);
+            MonitorOptionalNetwork.Children.Add(tcpTrafficReport);
             readTcpTraffic.Click += ReadTcpTrafficClick;
             AutomationProperties.SetName(tcpHistoryWindow, "Длительность записи истории TCP");
             var tcpHistoryControls = new WrapPanel();
             tcpHistoryControls.Children.Add(tcpHistoryWindow);
             tcpHistoryControls.Children.Add(readTcpHistory);
-            panel.Children.Add(tcpHistoryControls);
-            panel.Children.Add(tcpHistoryReport);
+            MonitorOptionalNetwork.Children.Add(tcpHistoryControls);
+            MonitorOptionalNetwork.Children.Add(tcpHistoryReport);
             readTcpHistory.Click += ReadTcpHistoryClick;
         }
-        DiagnosticsPage.IsVisibleChanged += (_, _) => UpdateNetworkControls();
+        MonitorNetworkPane.IsVisibleChanged += (_, _) => UpdateNetworkControls();
         StateChanged += (_, _) => UpdateNetworkControls();
         Closed += (_, _) => { tcpRead?.Cancel(); bitsRead?.Cancel(); monitoring?.Cancel(); networkMeasurement?.Cancel(); };
         UpdateNetworkControls();
     }
 
+    private void CollapseMonitorProbe(object sender,RoutedEventArgs e)
+    {
+        if(ReferenceEquals(e.OriginalSource,sender))networkMeasurement?.Cancel();
+    }
+    private void CollapseNetworkDetails(object sender,RoutedEventArgs e)
+    {
+        if(!ReferenceEquals(e.OriginalSource,sender))return;
+        ++networkViewEpoch;bitsRead?.Cancel();tcpRead?.Cancel();socketsReport.Text=tcpTrafficReport.Text=tcpHistoryReport.Text="";
+    }
     private void UpdateNetworkControls()
     {
         if (NetworkMeasure is null) return;
@@ -124,7 +134,7 @@ public partial class MainWindow
         readTcpHistory.Content = tcpHistoryRunning ? "Отменить запись TCP" : "Записать историю TCP";
         if (!allow)
         {
-            monitoring?.Cancel(); bitsRead?.Cancel(); tcpRead?.Cancel();
+            ++networkViewEpoch;monitoring?.Cancel(); bitsRead?.Cancel(); tcpRead?.Cancel();
             tcpTrafficReport.Text = "";
             tcpHistoryReport.Text = "";
         }
@@ -219,8 +229,8 @@ public partial class MainWindow
         var noTcp = empty with { Rows = new() { [(123,456)] = new("fixture",TimeSpan.Zero,1024,null) } };
         if (!ProcessLoad.Describe(noTcp,noTcp,TimeSpan.FromSeconds(2)).Contains("нет сопоставимых пар"))
             throw new InvalidOperationException("Disabled EStats presented a measured rate.");
-        DiagnosticsNav.IsChecked=true;
-        monitorReport.BringIntoView(); UpdateLayout();
+        DiagnosticsNav.IsChecked=true;SelectMonitorReference(MonitorRouteNetwork,new RoutedEventArgs());
+        MonitorNetworkDetails.IsExpanded=true;monitorReport.BringIntoView(); UpdateLayout();
         if (!canMeasureNetwork || monitorButton.IsEnabled || monitoring!=null)
             throw new InvalidOperationException("Unexpected initial monitoring state.");
         VerifyTcpHistoryControls();
@@ -283,7 +293,7 @@ public partial class MainWindow
 
     private async void ReadBitsClick(object sender,RoutedEventArgs e)
     {
-        if(!canMeasureNetwork || bitsRead!=null)return;
+        if(!canMeasureNetwork || !MonitorNetworkDetails.IsExpanded || bitsRead!=null)return;
         using var session=new CancellationTokenSource();bitsRead=session;
         bitsReport.Text="Проверяем состояние заданий текущего пользователя…";
         UpdateNetworkControls();
@@ -307,7 +317,7 @@ public partial class MainWindow
     private async void ReadTcpTrafficClick(object sender, RoutedEventArgs e)
     {
         if (tcpRead is not null) { if (!tcpHistoryRunning) tcpRead.Cancel(); return; }
-        if (!canMeasureNetwork) return;
+        if (!canMeasureNetwork || !MonitorNetworkDetails.IsExpanded) return;
         using var session = new CancellationTokenSource();
         tcpRead = session;
         UpdateNetworkControls();
@@ -353,7 +363,7 @@ public partial class MainWindow
     private async void ReadTcpHistoryClick(object sender, RoutedEventArgs e)
     {
         if (tcpRead is not null) { if (tcpHistoryRunning) { tcpRead.Cancel(); UpdateNetworkControls(); } return; }
-        if (!canMeasureNetwork || tcpHistoryWindow.SelectedIndex is < 0 ||
+        if (!canMeasureNetwork || !MonitorNetworkDetails.IsExpanded || tcpHistoryWindow.SelectedIndex is < 0 ||
             tcpHistoryWindow.SelectedIndex >= TcpSessionHistory.SupportedSeconds.Length) return;
         int target = TcpSessionHistory.SupportedSeconds[tcpHistoryWindow.SelectedIndex];
         int planned = target / TcpSessionHistory.CadenceSeconds;
@@ -426,13 +436,13 @@ public partial class MainWindow
 
     private async void ReadSocketsClick(object sender, RoutedEventArgs e)
     {
-        if (!canMeasureNetwork || readingSockets) return;
-        readingSockets = true;
+        if (!canMeasureNetwork || !MonitorNetworkDetails.IsExpanded || readingSockets) return;
+        long epoch=networkViewEpoch;readingSockets = true;
         UpdateNetworkControls();
         try
         {
             var snapshot = await Task.Run(NetworkSocketInventory.Read);
-            if (!canMeasureNetwork) return;
+            if (!canMeasureNetwork||epoch!=networkViewEpoch) return;
             static string Count(int value, int mask, int index) => (mask & (1 << index)) != 0 ? "—" : value.ToString();
             var unavailable = snapshot.UnavailableMask;
             socketsReport.Text = $"TCP4 / TCP6 / UDP4 / UDP6. PID: {snapshot.Owners.Count}. " +
@@ -465,7 +475,7 @@ public partial class MainWindow
 
     private async void MeasureNetworkClick(object sender, RoutedEventArgs e)
     {
-        if (!canMeasureNetwork || networkMeasurement is not null) return;
+        if (!canMeasureNetwork || !MonitorActiveProbe.IsExpanded || networkMeasurement is not null) return;
         var scope = (NetworkProbeScope)NetworkScope.SelectedIndex;
         var condition = (ReportedNetworkCondition)NetworkCondition.SelectedIndex;
         if (!NetworkProbeTarget.TryCreate(NetworkTargetAddress.Text, scope, out var target) || target is null ||

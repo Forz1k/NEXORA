@@ -64,15 +64,17 @@ public partial class MainWindow
             Interval = TimeSpan.FromSeconds(2)
         };
         timer.Tick += (_, _) => { ReadPerformanceProcess(); ReadHardwareCounters(); };
+        MonitorProcessesPane.IsVisibleChanged+=(_,_)=>{if(!MonitorProcessesPane.IsVisible)LeaveMonitorProcesses();};
         DiagnosticsPage.IsVisibleChanged += (_, _) => UpdatePerformanceSampling();
         StateChanged += (_, _) => UpdatePerformanceSampling();
-        Closed += (_, _) => timer.Stop();
+        Closed += (_, _) => {timer.Stop();LeaveMonitorProcesses();savedMonitorSnapshots.Clear();};
     }
 
     private void UpdatePerformanceSampling()
     {
         if (performanceTimer is null) return;
-        if (!DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+        if (MonitorProcessesPane.IsVisible){if(!MayReadProcessList)LeaveMonitorProcesses();ProcessListCapture.IsEnabled=MayReadProcessList&&activeProcessCapture==null;}
+        if (!DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized || MonitorProcessesPane.IsVisible || MonitorNetworkPane.IsVisible || desktopSessionLocked)
         {
             performanceTimer.Stop();
             lastPerformanceSample = null;
@@ -91,7 +93,7 @@ public partial class MainWindow
         ++monitorGeneration; monitorGpuStamp=null; monitorCpuStamp=null; monitorRamStamp=null;
         PaintMonitor(MonitorCpuValue,MonitorCpuLine,null);
         PaintMonitor(MonitorRamValue,MonitorRamLine,null);
-        PaintMonitor(MonitorGpuValue,MonitorGpuLine,null);
+        PaintMonitor(MonitorGpuValue,MonitorGpuLine,null);PaintMonitor(MonitorVramValue,MonitorVramLine,null);
         hardwareCpuObservation.Reset();
         lastHardwareTick = null;
         cpuPressure.Observe(null, false, default);
@@ -99,10 +101,12 @@ public partial class MainWindow
         DiagnosticsHardware.Text = "Системные показатели измеряются только на открытой вкладке, вне игрового и безопасного режимов.";
     }
 
+    private bool HardwareMonitorDemand=>!safeMode&&!readOnly&&!gaming&&!desktopSessionLocked&&WindowState!=WindowState.Minimized&&
+        (MonitorOverviewPane.IsVisible||MonitorHistoryPane.IsVisible||MonitorSelfPane.IsVisible);
     private void ReadHardwareCounters()
     {
         // This visible report never changes scheduling, power, device or application state.
-        if (safeMode || readOnly || gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+        if (!HardwareMonitorDemand)
         { ResetHardwareCounters(); return; }
         long now = Stopwatch.GetTimestamp();
         TimeSpan elapsed = lastHardwareTick is long previousTick ? Stopwatch.GetElapsedTime(previousTick, now) : default;

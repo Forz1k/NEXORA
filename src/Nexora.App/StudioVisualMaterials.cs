@@ -50,7 +50,7 @@ public partial class MainWindow
             Linear("SceneAction",baseHue,Mix(baseHue,Colors.Black,.22),15,SystemColors.HighlightBrush);
         }
         r["BannerPhoto"]=hc ? SystemColors.WindowBrush : s.Id=="aurora" ? Art("ReferenceHeroBitmap") : SceneCover(s);
-        r["SceneHeroCover"]=hc ? SystemColors.WindowBrush : s.Id=="aurora" ? Art("AuroraHeroBitmap") : SceneCover(s);
+        r["SceneHeroCover"]=hc ? SystemColors.WindowBrush : ReferenceSceneCover(s.Id);
 
         var halo=new RadialGradientBrush(Color.FromArgb(78,accent.R,accent.G,accent.B),Color.FromArgb(0,accent.R,accent.G,accent.B));halo.Freeze();
         r["SceneHalo"]=hc?Brushes.Transparent:halo;

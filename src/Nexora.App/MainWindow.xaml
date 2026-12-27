@@ -434,17 +434,35 @@
                         </StackPanel>
                     </Grid>
                 </StackPanel>
-                <StackPanel x:Name="LooksPage" Visibility="Collapsed"><Grid x:Name="AppearanceGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="AppearanceColumn" Width="2*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel x:Name="AppearanceLeft"><Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10" ><StackPanel><TextBlock Text="01  /  ИНТЕРФЕЙС" FontSize="11" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,5"/><TextBlock Text="Тема приложения" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Изменения видны сразу и действуют только на NEXORA."
-                                       Foreground="{DynamicResource Muted}" Margin="0,5,0,14"/>
-                            <UniformGrid x:Name="AppearanceModeTiles" Columns="4">
-                                <RadioButton x:Name="SystemTheme" Tag="System" Content="Как в Windows" GroupName="Theme" Style="{StaticResource ModeSample}" Checked="ThemeChanged" Margin="0,0,8,8"/>
-                                <RadioButton x:Name="OledTheme" Tag="Oled" Content="OLED Black" GroupName="Theme" Style="{StaticResource ModeSample}" Checked="EnableStudioOled" Margin="0,0,8,8"/>
-                                <RadioButton x:Name="DarkTheme" Tag="Dark" Content="Тёмная" GroupName="Theme" Style="{StaticResource ModeSample}" Checked="ThemeChanged" Margin="0,0,8,8"/>
-                                <RadioButton x:Name="LightTheme" Tag="Light" Content="Светлая" GroupName="Theme" Style="{StaticResource ModeSample}" Checked="ThemeChanged" Margin="0,0,8,8"/>
+<StackPanel x:Name="LooksPage" Visibility="Collapsed"><StackPanel.Resources>
+<Style x:Key="ReferenceModeSegment" TargetType="RadioButton"><Setter Property="Background" Value="{DynamicResource Ground}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="6,5"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource Elevated}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource Panel}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+</StackPanel.Resources><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,17"><WrapPanel><Button x:Name="AppearanceThemesTab" Content="Темы" Style="{StaticResource StudioTab}" Click="SelectAppearancePane"/><Button x:Name="AppearanceColorsTab" Content="Цвета" Style="{StaticResource StudioTab}" Click="SelectAppearancePane"/><Button x:Name="AppearanceBrowserTab" Content="Browser" Style="{StaticResource StudioTab}" Click="SelectAppearancePane"/></WrapPanel></Border><StackPanel x:Name="AppearanceThemesPane"><Grid x:Name="AppearanceGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="AppearanceColumn" Width="2*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Border x:Name="AppearanceLeft" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel>
+<TextBlock Text="Предпросмотр" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,11"/>
+<Border x:Name="AppearancePreview" Height="350" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10"><Grid ClipToBounds="True" SizeChanged="RoundTile">
+<Border VerticalAlignment="Top" HorizontalAlignment="Center" CornerRadius="18" Background="#DA101426" Padding="14,6" Margin="0,16,0,0"><TextBlock Text="{Binding Text,ElementName=WorkspaceClock}" Foreground="#F3F4FF" FontSize="11"/></Border>
+<StackPanel Margin="24,0" VerticalAlignment="Center"><TextBlock x:Name="AppearanceWallClock" Text="—" FontSize="48" FontWeight="Light" Foreground="White"/><TextBlock x:Name="AppearanceWallDate" Text="{Binding Text,ElementName=WorkspaceDay}" Foreground="White" FontSize="12"/></StackPanel>
+<Border HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="8" BorderBrush="#738598" BorderThickness="1" Padding="12,8" Background="#D6101421" Margin="5,0,15,0"><StackPanel><TextBlock Text="СИСТЕМА" Foreground="#DDE5F8" FontSize="10"/><TextBlock x:Name="AppearanceReading" FontSize="12" Foreground="#EFF4FF"/></StackPanel></Border>
+<Border VerticalAlignment="Bottom" Background="#CF111523" Padding="10,5"><DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding Text,ElementName=AppearanceWallClock}" Foreground="#ECF1FF" FontSize="10"/><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconHomeNav}" Width="13" Height="13" Margin="0,0,11,0" Stretch="Uniform" Stroke="#D5DDF0"/><Path Data="{StaticResource IconWallpaperNav}" Width="13" Height="13" Margin="0,0,11,0" Stretch="Uniform" Stroke="#D5DDF0"/><Path Data="{StaticResource IconEffectsNav}" Width="13" Height="13" Margin="0,0,11,0" Stretch="Uniform" Stroke="#D5DDF0"/><Path Data="{StaticResource IconWidgetsNav}" Width="13" Height="13" Margin="0,0,11,0" Stretch="Uniform" Stroke="#D5DDF0"/></StackPanel></DockPanel></Border></Grid></Border>
+<WrapPanel Margin="0,9,0,0"><Button x:Name="AppearanceApplyScene" Content="Применить оформление" Style="{StaticResource Primary}" Click="ApplyReferenceScene"/><TextBlock x:Name="AppearanceChosen" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></WrapPanel>
+</StackPanel></Border><Border x:Name="AppearanceRight" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel>
+<TextBlock Text="Параметры" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,12"/>
+<TextBlock Text="Тема приложения" FontWeight="SemiBold" Margin="0,0,0,7"/><UniformGrid x:Name="AppearanceModeTiles" Columns="4">
+                                <RadioButton x:Name="SystemTheme" Tag="System" Content="Как в Windows" GroupName="Theme" Style="{StaticResource ReferenceModeSegment}" FontSize="13" HorizontalContentAlignment="Center" Checked="ThemeChanged" Margin="0,0,6,6" VerticalContentAlignment="Center" MinHeight="42"/>
+                                <RadioButton x:Name="OledTheme" Tag="Oled" Content="OLED Black" GroupName="Theme" Style="{StaticResource ReferenceModeSegment}" FontSize="13" HorizontalContentAlignment="Center" Checked="EnableStudioOled" Margin="0,0,6,6" VerticalContentAlignment="Center" MinHeight="42"/>
+                                <RadioButton x:Name="DarkTheme" Tag="Dark" Content="Тёмная" GroupName="Theme" Style="{StaticResource ReferenceModeSegment}" FontSize="13" HorizontalContentAlignment="Center" Checked="ThemeChanged" Margin="0,0,6,6" VerticalContentAlignment="Center" MinHeight="42"/>
+                                <RadioButton x:Name="LightTheme" Tag="Light" Content="Светлая" GroupName="Theme" Style="{StaticResource ReferenceModeSegment}" FontSize="13" HorizontalContentAlignment="Center" Checked="ThemeChanged" Margin="0,0,6,6" VerticalContentAlignment="Center" MinHeight="42"/>
                             </UniformGrid>
-                            </StackPanel></Border><Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10" ><StackPanel><TextBlock Text="02  /  ЦВЕТ" FontSize="11" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,5"/><TextBlock Text="Акцент интерфейса" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,11"/>
-                            <WrapPanel>
+<Border Background="{DynamicResource Divider}" Height="1" Margin="0,5,0,11"/><DockPanel><Button DockPanel.Dock="Right" Content="Цвета и детали" Click="SelectAppearanceColors" Padding="9,4"/><TextBlock Text="Акцент" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
+<Border Background="{DynamicResource Divider}" Height="1" Margin="0,10"/><DockPanel><Button DockPanel.Dock="Right" Content="Настроить движение" Click="OpenShellSettings" Padding="9,4"/><StackPanel><TextBlock Text="Движение" FontWeight="SemiBold"/><TextBlock Text="{Binding SelectedItem.Content,ElementName=StudioMotionPreset}" Foreground="{DynamicResource Muted}"/></StackPanel></DockPanel>
+<TextBlock Text="Тема, цвет и движение относятся только к Studio. Обои Windows не меняются." Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,12,0,2" TextWrapping="Wrap"/>
+</StackPanel></Border></Grid><Border Style="{StaticResource WorkspaceCard}" Margin="0,11,0,0"><StackPanel><TextBlock Text="Коллекция тем" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,11"/><UniformGrid x:Name="LooksScenes" Columns="6"><Button Tag="aurora" Click="StageReferenceScene" ToolTip="Liquid Aurora · предпросмотр" Margin="0,0,8,6" Padding="4" HorizontalContentAlignment="Stretch"><StackPanel><Image Source="/Nexora;component/Assets/Aurora/aurora.png" Height="85" Stretch="UniformToFill"/><TextBlock Text="Liquid Aurora" FontSize="13" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,6,0,3"/></StackPanel></Button>
+<Button Tag="obsidian" Click="StageReferenceScene" ToolTip="Obsidian · предпросмотр" Margin="0,0,8,6" Padding="4" HorizontalContentAlignment="Stretch"><StackPanel><Image Source="/Nexora;component/Assets/Aurora/obsidian.png" Height="85" Stretch="UniformToFill"/><TextBlock Text="Obsidian" FontSize="13" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,6,0,3"/></StackPanel></Button>
+<Button Tag="abyss" Click="StageReferenceScene" ToolTip="Ocean · предпросмотр" Margin="0,0,8,6" Padding="4" HorizontalContentAlignment="Stretch"><StackPanel><Image Source="/Nexora;component/Assets/Aurora/ocean.png" Height="85" Stretch="UniformToFill"/><TextBlock Text="Ocean" FontSize="13" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,6,0,3"/></StackPanel></Button>
+<Button Tag="sakura" Click="StageReferenceScene" ToolTip="Sakura · предпросмотр" Margin="0,0,8,6" Padding="4" HorizontalContentAlignment="Stretch"><StackPanel><Image Source="/Nexora;component/Assets/Aurora/sakura.png" Height="85" Stretch="UniformToFill"/><TextBlock Text="Sakura" FontSize="13" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,6,0,3"/></StackPanel></Button>
+<Button Tag="pure" Click="StageReferenceScene" ToolTip="Pure · предпросмотр" Margin="0,0,8,6" Padding="4" HorizontalContentAlignment="Stretch"><StackPanel><Image Source="/Nexora;component/Assets/Aurora/pure.png" Height="85" Stretch="UniformToFill"/><TextBlock Text="Pure" FontSize="13" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,6,0,3"/></StackPanel></Button>
+<Button Tag="ember" Click="StageReferenceScene" ToolTip="Ember · предпросмотр" Margin="0,0,8,6" Padding="4" HorizontalContentAlignment="Stretch"><StackPanel><Image Source="/Nexora;component/Assets/Aurora/ember.png" Height="85" Stretch="UniformToFill"/><TextBlock Text="Ember" FontSize="13" HorizontalAlignment="Center" FontWeight="SemiBold" Margin="0,6,0,3"/></StackPanel></Button>
+</UniformGrid></StackPanel></Border></StackPanel><Grid x:Name="AppearanceColorsPane" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="AppearanceColorsColumn" Width="1*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<Border x:Name="AppearanceAccentBox" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel><TextBlock Text="Акцент" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/><TextBlock Text="Пользовательский цвет" FontWeight="SemiBold" Margin="0,0,0,8"/><WrapPanel>
                                 <Button Content="Фиолетовый" Style="{StaticResource StudioSwatchChoice}" Tag="#9D87FF" Click="AccentChanged" Margin="0,0,8,8"/>
                                 <Button Content="Мятный" Style="{StaticResource StudioSwatchChoice}" Tag="#73E3C5" Click="AccentChanged" Margin="0,0,8,8"/>
                                 <Button Content="Голубой" Style="{StaticResource StudioSwatchChoice}" Tag="#81BBF9" Click="AccentChanged" Margin="0,0,8,8"/>
@@ -456,41 +474,10 @@
                                          AutomationProperties.Name="Акцентный цвет в формате #RRGGBB"/>
                                 <Button Content="Применить цвет" Click="ApplyStudioAccent" Margin="0,0,6,5"/><Button Content="Акцент темы" Click="UseStudioPalette" ToolTip="Использовать цвет выбранной коллекции" Margin="0,0,0,5"/>
                             </WrapPanel>
-                            <TextBlock x:Name="StudioAccentStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border><Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10" ><StackPanel><TextBlock Text="03  /  ДВИЖЕНИЕ" FontSize="11" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,5"/><DockPanel><Button DockPanel.Dock="Right" Content="Настроить движение" Click="OpenShellSettings" VerticalAlignment="Center"/><StackPanel Margin="0,0,8,0"><TextBlock Text="Анимации Studio" FontWeight="SemiBold" FontSize="18"/><TextBlock Text="{Binding SelectedItem.Content,ElementName=StudioMotionPreset}" Foreground="{DynamicResource Muted}" Margin="0,4"/></StackPanel></DockPanel></StackPanel></Border></StackPanel><StackPanel x:Name="AppearanceRight" Grid.Column="1"><Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10" ><StackPanel><TextBlock Text="ПРЕДПРОСМОТР" FontSize="11" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,5"/><Border x:Name="AppearancePreview" Height="206" CornerRadius="12" Background="{DynamicResource SceneHeroCover}"><Grid><Border CornerRadius="12" Background="{DynamicResource SceneVeil}"/>
-<Border VerticalAlignment="Bottom" Background="{DynamicResource SceneSignature}" Height="70" IsHitTestVisible="False"/>
-<Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12" Background="{DynamicResource ShellSide}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="1" CornerRadius="10" Padding="12,7"><StackPanel>
-<TextBlock x:Name="AppearanceWallClock" Text="—" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource Ink}"/>
-<TextBlock Text="Местное время при открытии" FontSize="10" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
-<StackPanel Margin="16" VerticalAlignment="Bottom"><TextBlock Text="NEXORA STUDIO" Foreground="{DynamicResource SceneTitle}" FontSize="11" FontWeight="Bold"/><TextBlock Text="{Binding Text,ElementName=SceneLabel}" Foreground="{DynamicResource SceneTitle}" FontSize="29" FontWeight="SemiBold" Margin="0,4,0,8"/><Border Width="46" HorizontalAlignment="Left" Height="4" CornerRadius="2" Background="{DynamicResource SceneBrand}"/></StackPanel></Grid></Border><TextBlock Text="Коллекция Studio" FontSize="20" FontWeight="SemiBold" Margin="0,13,0,1"/><TextBlock Text="Четыре авторские сцены. Меняются палитра и обложки Studio, но не обои Windows." Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,4,0,0"/><UniformGrid x:Name="LooksScenes" Columns="4" Margin="0,10,0,0">
-                  <Button Tag="aurora" Click="ChooseStudioScene" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Background="{DynamicResource ShellGlass}" Padding="2" Margin="2" AutomationProperties.Name="Liquid Aurora · выбрать оформление">
-                  <StackPanel>
-                  <Image Source="{StaticResource SceneThumbAurora}" Height="94" Stretch="UniformToFill" IsHitTestVisible="False"/>
-                  <TextBlock Text="Liquid Aurora" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Ink}" Margin="8,5"/>
-                  <TextBlock Text="Горная долина" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,0,8,6"/>
-                  </StackPanel>
-                  </Button>
-                  <Button Tag="sakura" Click="ChooseStudioScene" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Background="{DynamicResource ShellGlass}" Padding="2" Margin="2" AutomationProperties.Name="Сакура · выбрать оформление">
-                  <StackPanel>
-                  <Image Source="{StaticResource SceneThumbSakura}" Height="94" Stretch="UniformToFill" IsHitTestVisible="False"/>
-                  <TextBlock Text="Сакура" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Ink}" Margin="8,5"/>
-                  <TextBlock Text="Ночной сад" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,0,8,6"/>
-                  </StackPanel>
-                  </Button>
-                  <Button Tag="abyss" Click="ChooseStudioScene" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Background="{DynamicResource ShellGlass}" Padding="2" Margin="2" AutomationProperties.Name="Бездна · выбрать оформление">
-                  <StackPanel>
-                  <Image Source="{StaticResource SceneThumbAbyss}" Height="94" Stretch="UniformToFill" IsHitTestVisible="False"/>
-                  <TextBlock Text="Бездна" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Ink}" Margin="8,5"/>
-                  <TextBlock Text="Биолюминесценция" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,0,8,6"/>
-                  </StackPanel>
-                  </Button>
-                  <Button Tag="ember" Click="ChooseStudioScene" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Background="{DynamicResource ShellGlass}" Padding="2" Margin="2" AutomationProperties.Name="Угли · выбрать оформление">
-                  <StackPanel>
-                  <Image Source="{StaticResource SceneThumbEmber}" Height="94" Stretch="UniformToFill" IsHitTestVisible="False"/>
-                  <TextBlock Text="Угли" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Ink}" Margin="8,5"/>
-                  <TextBlock Text="Медный закат" FontSize="11" Foreground="{DynamicResource Muted}" Margin="8,0,8,6"/>
-                  </StackPanel>
-                  </Button>
-                  </UniformGrid></StackPanel></Border></StackPanel></Grid></StackPanel>
+                            <TextBlock x:Name="StudioAccentStatus" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
+<Border x:Name="AppearanceSampleBox" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel><TextBlock Text="Пример элементов" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,12"/><WrapPanel IsHitTestVisible="False"><Border Style="{StaticResource Card}" Background="{DynamicResource Accent}" Padding="13,7" Margin="0,0,7,5"><TextBlock Text="Основное действие" Foreground="{DynamicResource OnAccent}"/></Border><Border Style="{StaticResource Card}" Padding="13,7"><TextBlock Text="Вторичное"/></Border></WrapPanel><Button Content="Недоступно" IsEnabled="False" HorizontalAlignment="Left" Margin="0,6,0,0"/><TextBlock Text="Пример контрастного текста" Margin="0,9,0,0" Foreground="{DynamicResource Ink}"/><TextBlock Text="Образец использует текущие цвета Studio." Margin="0,5,0,0" Foreground="{DynamicResource Muted}"/></StackPanel></Border></Grid><Grid x:Name="AppearanceBrowserPane" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="AppearanceBrowserColumn" Width="1*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<Border x:Name="AppearanceExportBox" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel><TextBlock Text="Экспорт из Studio" Style="{StaticResource WorkspaceHeading}"/><ComboBox x:Name="AppearanceBrowserPreset" HorizontalAlignment="Left" MinWidth="155" Margin="0,10,0,0" DisplayMemberPath="Content" AutomationProperties.Name="Профиль для экспорта в Browser"/><TextBlock Text="JSON ModeProfile v1: только тема, акцент и сокращение движения. Без истории и аккаунтов." Margin="0,10" Foreground="{DynamicResource Muted}"/><Button x:Name="AppearanceOpenExport" Content="Экспортировать JSON…" Click="OpenAppearanceHandoff" HorizontalAlignment="Left"/><TextBlock x:Name="AppearanceExportStatus" Foreground="{DynamicResource Muted}" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
+<Border x:Name="AppearanceImportBox" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top"><StackPanel><TextBlock Text="Импорт из Browser" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Локальный JSON откроется в предпросмотре профилей. Для применения нужно отдельное действие." Margin="0,10" Foreground="{DynamicResource Muted}"/><Button x:Name="AppearanceOpenImport" Content="Выбрать JSON…" Click="OpenAppearanceHandoff" HorizontalAlignment="Left"/><TextBlock x:Name="AppearanceImportStatus" Foreground="{DynamicResource Muted}" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border></Grid></StackPanel>
                 <StackPanel x:Name="SystemCarePage" Visibility="Collapsed">
                     <Grid x:Name="CareOverviewGrid">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="CareSideColumn" Width="2*"/></Grid.ColumnDefinitions>
@@ -1865,39 +1852,10 @@
                         </Grid>
                     </Border>
 </StackPanel></StackPanel>
-                <StackPanel x:Name="EffectsPage" Visibility="Collapsed">
-                    <Border Style="{StaticResource Card}">
+                <StackPanel x:Name="EffectsPage" Visibility="Collapsed"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition Width="2.1*"/><ColumnDefinition x:Name="ReferenceEffectsColumn" Width="1*"/></Grid.ColumnDefinitions><Border x:Name="ReferenceEffectsLibrary" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top">
                         <StackPanel>
-                            <TextBlock Text="ПРЕДПРОСМОТР В NEXORA" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
-                            <TextBlock Text="Атмосферные сцены" FontSize="23" FontWeight="SemiBold" Margin="0,4,0,5"/>
-                            <TextBlock Text="Эффекты видны только в этом окне и не меняют рабочий стол Windows."
-                                       Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
-                            <Border Padding="5" Background="{DynamicResource StudioFeatureSurface}" BorderBrush="{DynamicResource ShellSelectedEdge}" BorderThickness="1" CornerRadius="13" Margin="0,0,0,12"><Border x:Name="EffectSurface" Height="248" CornerRadius="12" Margin="0,0,0,12"
-                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1" ClipToBounds="True"
-                                    MouseMove="EffectPointerMoved" MouseLeave="EffectPointerLeft"
-                                    AutomationProperties.Name="Предпросмотр атмосферной сцены"/></Border>
-                            <TextBlock x:Name="EffectSceneDescription" Foreground="{DynamicResource Ink}" Margin="0,0,0,10"/>
-                            <WrapPanel>
-                                <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
-                                        Style="{StaticResource Primary}" Margin="0,0,12,6" Click="ToggleEffectsPreview"/>
-                                <Label Target="{Binding ElementName=EffectQualitySelection}" Content="Плавность"
-                                       VerticalAlignment="Center" Padding="0,0,8,6" Foreground="{DynamicResource Muted}"/>
-                                <ComboBox x:Name="EffectQualitySelection" SelectedIndex="1" MinWidth="172" Margin="0,0,0,6"
-                                          VerticalAlignment="Center" SelectionChanged="EffectQualityChanged"
-                                          AutomationProperties.Name="Плавность анимации">
-                                    <ComboBoxItem Content="Экономия · 15 обновл./с"/>
-                                    <ComboBoxItem Content="Баланс · 20 обновл./с"/>
-                                    <ComboBoxItem Content="Плавно · 30 обновл./с"/>
-                                </ComboBox>
-                            </WrapPanel>
-                            <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" FontSize="12"
-                                       Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="Галерея сцен" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Обложки схематичны. Выбранная сцена появится в предпросмотре выше."
+                            <TextBlock Text="Коллекция эффектов" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="Выбери сцену. Анимация запускается отдельно и только в окне Studio."
                                        Foreground="{DynamicResource Muted}" Margin="0,5,0,12"/>
                             <!-- Preserve the existing selector and its event as the engine and QA source of truth. -->
                             <ComboBox x:Name="EffectPreset" SelectedIndex="0" Visibility="Collapsed" Focusable="False"
@@ -1917,11 +1875,11 @@
                                      AutomationProperties.Name="Галерея атмосферных сцен"
                                      AutomationProperties.HelpText="Выбери сцену стрелками или мышью. Анимация запускается отдельно.">
                                 <ListBox.ItemsPanel>
-                                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    <ItemsPanelTemplate><UniformGrid Columns="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}"/></ItemsPanelTemplate>
                                 </ListBox.ItemsPanel>
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
-                                        <Setter Property="Width" Value="138"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                         <Setter Property="MinHeight" Value="86"/>
                                         <Setter Property="Margin" Value="0,0,8,8"/>
                                         <Setter Property="Padding" Value="8"/>
@@ -1955,7 +1913,7 @@
                                 </ListBox.ItemContainerStyle>
                                 <ListBoxItem AutomationProperties.Name="Сумерки" ToolTip="Градиент">
                                     <StackPanel>
-                                        <Border Height="35" CornerRadius="6" ClipToBounds="True">
+                                        <Border Height="100" CornerRadius="7" ClipToBounds="True">
                                             <Grid>
                                                 <Grid.Background>
                                                     <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
@@ -1974,7 +1932,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Лагуна" ToolTip="Аквамарин">
                                     <StackPanel>
-                                        <Border Height="35" CornerRadius="6" ClipToBounds="True">
+                                        <Border Height="100" CornerRadius="7" ClipToBounds="True">
                                             <Grid>
                                                 <Grid.Background>
                                                     <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
@@ -1993,7 +1951,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Тёплый свет" ToolTip="Мягкое свечение">
                                     <StackPanel>
-                                        <Border Height="35" CornerRadius="6" ClipToBounds="True">
+                                        <Border Height="100" CornerRadius="7" ClipToBounds="True">
                                             <Grid>
                                                 <Grid.Background>
                                                     <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
@@ -2012,7 +1970,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Зимняя ночь" ToolTip="Снег">
                                     <StackPanel>
-                                        <Border Height="35" CornerRadius="6" ClipToBounds="True">
+                                        <Border Height="100" CornerRadius="7" ClipToBounds="True">
                                             <Grid>
                                                 <Grid.Background>
                                                     <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
@@ -2031,7 +1989,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Новогодняя гирлянда" ToolTip="Праздничные огни">
                                     <StackPanel>
-                                        <Border Height="35" CornerRadius="6" ClipToBounds="True">
+                                        <Border Height="100" CornerRadius="7" ClipToBounds="True">
                                             <Grid>
                                                 <Grid.Background>
                                                     <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
@@ -2050,7 +2008,7 @@
                                 </ListBoxItem>
                                 <ListBoxItem AutomationProperties.Name="Дождь за стеклом" ToolTip="Капли и свет">
                                     <StackPanel>
-                                        <Border Height="35" CornerRadius="6" ClipToBounds="True">
+                                        <Border Height="100" CornerRadius="7" ClipToBounds="True">
                                             <Grid>
                                                 <Grid.Background>
                                                     <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
@@ -2073,8 +2031,34 @@
                                       ToolTip="Ночь: снег · Утро: лагуна · День: тёплый свет · Вечер: сумерки. Не запускает анимацию."
                                       AutomationProperties.HelpText="Сцена меняется только внутри открытого предпросмотра; анимация запускается отдельно."/>
                         </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
+                    </Border><Border x:Name="ReferenceEffectsInspector" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="ПРЕДПРОСМОТР В STUDIO" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
+                            <TextBlock Text="Параметры эффекта" FontSize="23" FontWeight="SemiBold" Margin="0,4,0,5"/>
+                            <TextBlock Text="Эффекты видны только в этом окне и не меняют рабочий стол Windows."
+                                       Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
+                            <Border Padding="5" Background="{DynamicResource StudioFeatureSurface}" BorderBrush="{DynamicResource ShellSelectedEdge}" BorderThickness="1" CornerRadius="13" Margin="0,0,0,12"><Border x:Name="EffectSurface" Height="248" CornerRadius="12" Margin="0,0,0,12"
+                                    BorderBrush="{DynamicResource Divider}" BorderThickness="1" ClipToBounds="True"
+                                    MouseMove="EffectPointerMoved" MouseLeave="EffectPointerLeft"
+                                    AutomationProperties.Name="Предпросмотр атмосферной сцены"/></Border>
+                            <TextBlock x:Name="EffectSceneDescription" Foreground="{DynamicResource Ink}" Margin="0,0,0,10"/>
+                            <WrapPanel>
+                                <Button x:Name="EffectToggle" IsEnabled="False" Content="Запустить анимацию"
+                                        Style="{StaticResource Primary}" Margin="0,0,12,6" Click="ToggleEffectsPreview"/>
+                                <Label Target="{Binding ElementName=EffectQualitySelection}" Content="Плавность"
+                                       VerticalAlignment="Center" Padding="0,0,8,6" Foreground="{DynamicResource Muted}"/>
+                                <ComboBox x:Name="EffectQualitySelection" SelectedIndex="1" MinWidth="172" Margin="0,0,0,6"
+                                          VerticalAlignment="Center" SelectionChanged="EffectQualityChanged"
+                                          AutomationProperties.Name="Плавность анимации">
+                                    <ComboBoxItem Content="Экономия · 15 обновл./с"/>
+                                    <ComboBoxItem Content="Баланс · 20 обновл./с"/>
+                                    <ComboBoxItem Content="Плавно · 30 обновл./с"/>
+                                </ComboBox>
+                            </WrapPanel>
+                            <TextBlock x:Name="EffectStatus" Foreground="{DynamicResource Muted}" FontSize="12"
+                                       Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite"/>
+                        </StackPanel>
+                    </Border><Border x:Name="ReferenceEffectsReaction" Grid.Row="1" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top">
                         <StackPanel>
                             <TextBlock Text="Реакция сцены" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Эти настройки действуют только при запущенной анимации."
@@ -2090,8 +2074,7 @@
                                       ToolTip="Только уровень звука на основном выходе Windows. Без микрофона и записи."
                                       AutomationProperties.HelpText="Работает только в запущенной сцене. Если звук недоступен, свечение выключено."/>
                         </StackPanel>
-                    </Border>
-                </StackPanel>
+                    </Border></Grid></StackPanel>
                 <StackPanel x:Name="GamingPage" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="6*"/><ColumnDefinition x:Name="GameLibraryColumn" Width="5*"/></Grid.ColumnDefinitions>
@@ -2947,57 +2930,18 @@
                     </ItemsControl>
                 </StackPanel>
                 <StackPanel x:Name="CustomizerPage" Visibility="Collapsed">
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <Border Background="{DynamicResource Elevated}" CornerRadius="7" Padding="8,4" HorizontalAlignment="Left" Margin="0,0,0,8">
-                                <TextBlock Text="ЛОКАЛЬНЫЙ ЛАУНЧЕР" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
-                            </Border>
-                            <TextBlock Text="Приложения под рукой" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock Text="Ищи и открывай штатные приложения Windows в отдельной панели на этом экране. Панель задач остаётся на месте."
-                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,12"/>
-                            <Border Background="{DynamicResource StudioFeatureSurface}" BorderBrush="{DynamicResource Divider}"
-                                    BorderThickness="1" CornerRadius="12" Padding="9,9,9,7" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock Text="СХЕМА ПАНЕЛИ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="3,0,0,4"/>
-                                    <Grid Height="107" Margin="0,6,0,0"><Border CornerRadius="9" Background="{DynamicResource SceneHeroCover}"/><Border CornerRadius="9" Background="{DynamicResource SceneVeil}"/><Border CornerRadius="12" Background="{DynamicResource ShellGlass}" BorderBrush="{DynamicResource ShellSelectedEdge}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Bottom" Padding="4,2" Margin="5"><WrapPanel HorizontalAlignment="Center">
-                                        <Border Width="51" Height="47" ToolTip="Проводник" Margin="3" CornerRadius="8"
-                                                Background="{DynamicResource RoleWarmBadge}" BorderBrush="{DynamicResource Divider}" BorderThickness="1">
-                                            <Viewbox Height="24" Width="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <Path Data="M 2,7 L 11,7 14,10 24,10 24,20 2,20 Z" Stroke="{DynamicResource Accent}" StrokeThickness="1.6"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                                            </Viewbox>
-                                        </Border>
-                                        <Border Width="51" Height="47" ToolTip="Блокнот" Margin="3" CornerRadius="8"
-                                                Background="{DynamicResource RoleRamBadge}" BorderBrush="{DynamicResource Divider}" BorderThickness="1">
-                                            <Viewbox Height="24" Width="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <Path Data="M 6,3 L 18,3 21,6 21,21 6,21 Z M 10,8 L 17,8 M 10,12 L 17,12 M 10,16 L 15,16" Stroke="{DynamicResource Ink}" StrokeThickness="1.6"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                                            </Viewbox>
-                                        </Border>
-                                        <Border Width="51" Height="47" ToolTip="Paint" Margin="3" CornerRadius="8"
-                                                Background="{DynamicResource RoleGpuBadge}" BorderBrush="{DynamicResource Divider}" BorderThickness="1">
-                                            <Viewbox Height="24" Width="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <Path Data="M 14,14 L 23,4 M 14,14 C 13,12 10,13 9,15 C 8,18 7,20 3,21 C 10,23 15,21 16,17 Z" Stroke="{DynamicResource Ink}" StrokeThickness="1.6"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                                            </Viewbox>
-                                        </Border>
-                                        <Border Width="51" Height="47" ToolTip="Калькулятор" Margin="3" CornerRadius="8"
-                                                Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="1">
-                                            <Viewbox Height="24" Width="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <Path Data="M 6,3 L 21,3 21,21 6,21 Z M 9,8 L 18,8 M 10,13 L 12,13 M 15,13 L 17,13 M 10,17 L 12,17 M 15,17 L 17,17" Stroke="{DynamicResource Ink}" StrokeThickness="1.6"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                                            </Viewbox>
-                                        </Border>
-                                    </WrapPanel></Border></Grid>
-                                </StackPanel>
-                            </Border>
-                            <Button x:Name="DockToggle" Content="Открыть панель запуска" Style="{StaticResource Primary}" IsEnabled="False"
-                                    HorizontalAlignment="Left" Click="ToggleDock" PreviewKeyDown="DockToggleKeyDown"
-                                    AutomationProperties.HelpText="Стрелка вниз откроет панель и перенесёт фокус в поиск."/>
-                            <TextBlock x:Name="DockStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
-                        </StackPanel>
-                    </Border>
+                    <Border Style="{StaticResource WorkspaceCard}" Margin="0,0,0,12"><StackPanel>
+<TextBlock Text="Предпросмотр панели" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,12"/>
+<Border x:Name="ReferenceDockCanvas" Background="{DynamicResource ProfileSample}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10">
+<Grid ClipToBounds="True" SizeChanged="RoundTile"><Border VerticalAlignment="Bottom" HorizontalAlignment="Center" CornerRadius="15" Background="{DynamicResource ShellGlass}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="8,4" Margin="8,14"><StackPanel x:Name="ReferenceDockSymbols" Orientation="Horizontal"/></Border></Grid></Border>
+<TextBlock Text="Панель по центру нижнего края выбранного экрана. Размер подбирается по рабочей области Windows." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,14,0,8"/>
+<Button x:Name="DockToggle" Content="Открыть панель запуска" Style="{StaticResource Primary}" IsEnabled="False" HorizontalAlignment="Left" Click="ToggleDock" PreviewKeyDown="DockToggleKeyDown" AutomationProperties.HelpText="Стрелка вниз откроет панель и перенесёт фокус в поиск."/>
+<TextBlock x:Name="DockStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+</StackPanel></Border>
+<Border Style="{StaticResource WorkspaceCard}" Margin="0,0,0,12"><StackPanel><TextBlock Text="Элементы" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Порядок из локальных настроек панели. Здесь приложения не запускаются." Margin="0,5,0,10" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+<ListBox x:Name="ReferenceDockItems" DisplayMemberPath="Title" AutomationProperties.Name="Порядок кнопок панели" MinHeight="90" MaxHeight="205" SelectionChanged="ReferenceDockSelection"/>
+<WrapPanel Margin="0,10,0,0"><Button x:Name="DockEarlier" Content="Раньше" Click="ReferenceDockMove" Margin="0,0,6,3"/><Button x:Name="DockLater" Content="Позже" Click="ReferenceDockMove" Margin="0,0,6,3"/><Button x:Name="DockSaveOrder" Content="Сохранить порядок" Click="SaveStudioDockOrder" Margin="0,0,6,3"/><Button x:Name="DockResetDraft" Content="Отменить черновик" Click="ReloadStudioDockOrder" Margin="0,0,6,3"/></WrapPanel>
+<TextBlock x:Name="DockOrderStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/></StackPanel></Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Параметры оформления Windows" FontSize="18" FontWeight="SemiBold"/>
@@ -3014,16 +2958,20 @@
                     </Border>
                 </StackPanel>
                 <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
-                    <TextBlock Text="СИСТЕМНЫЕ ПОКАЗАТЕЛИ" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
-                    <TextBlock Text="Нагрузка системы" FontSize="27" FontWeight="SemiBold" Margin="0,3,0,1"/>
-                    <TextBlock Text="Нагрузка NEXORA отдельно от показателей Windows." Foreground="{DynamicResource Muted}" Margin="0,2,0,14"/>
+                    <WrapPanel Margin="0,0,0,14"><Button x:Name="MonitorRouteOverview" Content="Обзор" Click="SelectMonitorReference" Margin="0,0,6,4"/><Button x:Name="MonitorRouteProcesses" Content="Процессы" Click="SelectMonitorReference" Margin="0,0,6,4"/><Button x:Name="MonitorRouteNetwork" Content="Сеть" Click="SelectMonitorReference" Margin="0,0,6,4"/><Button x:Name="MonitorRouteSelf" Content="NEXORA" Click="SelectMonitorReference" Margin="0,0,6,4"/><Button x:Name="MonitorRouteHistory" Content="История" Click="SelectMonitorReference" Margin="0,0,6,4"/></WrapPanel>
+<StackPanel x:Name="MonitorOverviewPane">
+<UniformGrid x:Name="MonitorTopTiles" Columns="4" Margin="-3,0,-3,9"><Border Style="{StaticResource WorkspaceCard}" Background="{DynamicResource RoleCpuModuleSurface}" Margin="3,0,3,7" Padding="13,10"><StackPanel><TextBlock Text="CPU" FontSize="11" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Text,ElementName=MonitorCpuValue}" FontSize="19" FontWeight="SemiBold"/></StackPanel></Border>
+<Border Style="{StaticResource WorkspaceCard}" Background="{DynamicResource RoleGpuModuleSurface}" Margin="3,0,3,7" Padding="13,10"><StackPanel><TextBlock Text="GPU" FontSize="11" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Text,ElementName=MonitorGpuValue}" FontSize="19" FontWeight="SemiBold"/></StackPanel></Border>
+<Border Style="{StaticResource WorkspaceCard}" Background="{DynamicResource RoleRamModuleSurface}" Margin="3,0,3,7" Padding="13,10"><StackPanel><TextBlock Text="RAM" FontSize="11" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Text,ElementName=MonitorRamValue}" FontSize="19" FontWeight="SemiBold"/></StackPanel></Border>
+<Border Style="{StaticResource WorkspaceCard}" Background="{DynamicResource RoleDiskModuleSurface}" Margin="3,0,3,7" Padding="13,10"><StackPanel><TextBlock Text="VRAM" FontSize="11" Foreground="{DynamicResource Muted}"/><TextBlock Text="{Binding Text,ElementName=MonitorVramValue}" FontSize="19" FontWeight="SemiBold"/></StackPanel></Border>
+</UniformGrid>
                     <UniformGrid x:Name="MonitoringCards" Columns="2" Margin="-4,0,-4,4">
                         <Border Style="{StaticResource Card}" Background="{DynamicResource RoleCpuModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="CPU">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleCpuBadge}"><Path Data="M4 4h16v16H4z M8 8h8v8H8z M8 1v3 M12 1v3 M16 1v3 M1 8h3 M1 12h3 M1 16h3" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleCpuInk}" Stretch="Uniform"/></Border><TextBlock Text="CPU" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleCpuInk}" VerticalAlignment="Center"/></DockPanel>
-                                <TextBlock x:Name="MonitorCpuValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                <TextBlock x:Name="MonitorCpuValue" Text="—" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,0"/>
                                 <TextBlock Text="Загрузка процессора Windows · %" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,1,0,8"/>
-                                <Grid Height="55" ClipToBounds="True">
+                                <Grid Height="122" ClipToBounds="True">
                                     <Border Height="1" Background="{DynamicResource ShellEdge}" VerticalAlignment="Center" Opacity=".65"/>
                                     <Border Height="1" Background="{DynamicResource Divider}" VerticalAlignment="Bottom"/>
                                     <Viewbox Stretch="Fill"><Canvas Width="300" Height="42">
@@ -3035,9 +2983,9 @@
                         <Border Style="{StaticResource Card}" Background="{DynamicResource RoleGpuModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="GPU">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleGpuBadge}"><Path Data="M2 5h20v12H2z M8 17v3 M13 17v3 M17 8a3 3 0 1 1-6 0a3 3 0 1 1 6 0" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleGpuInk}" Stretch="Uniform"/></Border><TextBlock Text="GPU" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleGpuInk}" VerticalAlignment="Center"/></DockPanel>
-                                <TextBlock x:Name="MonitorGpuValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                <TextBlock x:Name="MonitorGpuValue" Text="—" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,0"/>
                                 <TextBlock Text="Устройство GPU · % · прочерк, если источник недоступен" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,1,0,8"/>
-                                <Grid Height="55" ClipToBounds="True">
+                                <Grid Height="122" ClipToBounds="True">
                                     <Border Height="1" Background="{DynamicResource ShellEdge}" VerticalAlignment="Center" Opacity=".65"/>
                                     <Border Height="1" Background="{DynamicResource Divider}" VerticalAlignment="Bottom"/>
                                     <Viewbox Stretch="Fill"><Canvas Width="300" Height="42">
@@ -3049,9 +2997,9 @@
                         <Border Style="{StaticResource Card}" Background="{DynamicResource RoleRamModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="RAM">
                             <StackPanel>
                                 <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleRamBadge}"><Path Data="M2 6h20v11H2z M6 9v5 M10 9v5 M14 9v5 M18 9v5 M6 17v3 M11 17v3 M16 17v3" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleRamInk}" Stretch="Uniform"/></Border><TextBlock Text="RAM" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleRamInk}" VerticalAlignment="Center"/></DockPanel>
-                                <TextBlock x:Name="MonitorRamValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                <TextBlock x:Name="MonitorRamValue" Text="—" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,0"/>
                                 <TextBlock Text="Занятая оперативная память Windows · %" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,1,0,8"/>
-                                <Grid Height="55" ClipToBounds="True">
+                                <Grid Height="122" ClipToBounds="True">
                                     <Border Height="1" Background="{DynamicResource ShellEdge}" VerticalAlignment="Center" Opacity=".65"/>
                                     <Border Height="1" Background="{DynamicResource Divider}" VerticalAlignment="Bottom"/>
                                     <Viewbox Stretch="Fill"><Canvas Width="300" Height="42">
@@ -3060,17 +3008,29 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleDiskModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="Диск">
+                        <Border Style="{StaticResource Card}" Background="{DynamicResource RoleDiskModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="VRAM">
                             <StackPanel>
-                                <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleDiskBadge}"><Path Data="M5 4h14l3 11v4H2v-4z M2 15h20 M16 17h1 M19 17h1" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleDiskInk}" Stretch="Uniform"/></Border><TextBlock Text="Диск" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleDiskInk}" VerticalAlignment="Center"/></DockPanel>
-                                <TextBlock x:Name="MonitorDiskValue" Text="—" FontSize="33" FontWeight="SemiBold" Margin="0,2,0,0"/>
-                                <TextBlock Text="Занято на томе профиля · % · не скорость диска" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,1,0,8"/>
-                                <Grid Height="42">
-                                    <ProgressBar x:Name="MonitorDiskBar" Height="8" Maximum="100" VerticalAlignment="Center" Foreground="{DynamicResource RoleDiskInk}" Visibility="Hidden"/>
+                                <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleDiskBadge}"><Path Data="M2 5h20v12H2z M8 17v3 M13 17v3 M17 8a3 3 0 1 1-6 0a3 3 0 1 1 6 0" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleDiskInk}" Stretch="Uniform"/></Border><TextBlock Text="Видеопамять" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleDiskInk}" VerticalAlignment="Center"/></DockPanel>
+                                <TextBlock x:Name="MonitorVramValue" Text="—" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                <TextBlock Text="Занятая видеопамять всего устройства · % · NVML" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,1,0,8"/>
+                                <Grid Height="122" ClipToBounds="True">
+                                    <Border Height="1" Background="{DynamicResource ShellEdge}" VerticalAlignment="Center" Opacity=".65"/>
+                                    <Border Height="1" Background="{DynamicResource Divider}" VerticalAlignment="Bottom"/>
+                                    <Viewbox Stretch="Fill"><Canvas Width="300" Height="42">
+                                        <Polygon x:Name="MonitorVramArea" Fill="{DynamicResource RoleDiskInk}" Opacity=".2"/><Polyline x:Name="MonitorVramLine" Stroke="{DynamicResource RoleDiskInk}" StrokeThickness="2.4" StrokeLineJoin="Round"/>
+                                    </Canvas></Viewbox>
                                 </Grid>
                             </StackPanel>
                         </Border>
-                    </UniformGrid>
+</UniformGrid></StackPanel>
+
+                    <Border x:Name="MonitorProcessesPane" Style="{StaticResource WorkspaceCard}" Visibility="Collapsed"><StackPanel>
+<TextBlock Text="Список процессов" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Снимок по кнопке. Имена программ остаются только на этой вкладке; команды и пути не читаются." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,9"/>
+<WrapPanel><ComboBox x:Name="ProcessListScope" SelectedIndex="0" MinWidth="145" Margin="0,0,7,5" SelectionChanged="ReferenceProcessScopeChanged" AutomationProperties.Name="Область снимка"><ComboBoxItem Content="Только эта Studio"/><ComboBoxItem Content="Доступные процессы"/></ComboBox>
+<TextBox x:Name="ProcessListFilter" Width="190" MaxLength="72" Margin="0,0,7,5" AutomationProperties.Name="Фильтр по имени" ToolTip="Фильтр по имени" TextChanged="FilterMonitorProcesses"/><Button x:Name="ProcessListCapture" Content="Обновить" Click="SnapshotMonitorProcesses"/></WrapPanel>
+<ListView x:Name="ProcessReferenceTable" Margin="0,10,0,9" MaxHeight="380" AutomationProperties.Name="Снимок процессов"><ListView.Resources><Style TargetType="GridViewColumnHeader"><Setter Property="Background" Value="{DynamicResource Elevated}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Padding" Value="6,5"/></Style></ListView.Resources><ListView.View><GridView><GridViewColumn Header="Процесс" DisplayMemberBinding="{Binding Name}" Width="160"/><GridViewColumn Header="PID" DisplayMemberBinding="{Binding Pid}" Width="68"/><GridViewColumn Header="CPU" DisplayMemberBinding="{Binding Cpu}" Width="78"/><GridViewColumn Header="RAM · МиБ" DisplayMemberBinding="{Binding Ram}" Width="100"/></GridView></ListView.View></ListView>
+<TextBlock x:Name="ProcessListStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
+<StackPanel x:Name="MonitorSelfPane" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Ресурсы Studio" FontSize="18" FontWeight="SemiBold"/>
@@ -3090,8 +3050,19 @@
                             <Button Content="Обновить показания" HorizontalAlignment="Left" Click="RefreshDiagnostics"/>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
+                                            <Border Style="{StaticResource Card}" Background="{DynamicResource RoleDiskModuleSurface}" Padding="18,14" Margin="4,0,4,8" AutomationProperties.Name="Диск">
+                            <StackPanel>
+                                <DockPanel><Border DockPanel.Dock="Right" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource RoleDiskBadge}"><Path Data="M5 4h14l3 11v4H2v-4z M2 15h20 M16 17h1 M19 17h1" Width="21" Height="21" StrokeThickness="1.7" StrokeLineJoin="Round" Stroke="{DynamicResource RoleDiskInk}" Stretch="Uniform"/></Border><TextBlock Text="Диск" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource RoleDiskInk}" VerticalAlignment="Center"/></DockPanel>
+                                <TextBlock x:Name="MonitorDiskValue" Text="—" FontSize="24" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                <TextBlock Text="Занято на томе профиля · % · не скорость диска" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,1,0,8"/>
+                                <Grid Height="42">
+                                    <ProgressBar x:Name="MonitorDiskBar" Height="8" Maximum="100" VerticalAlignment="Center" Foreground="{DynamicResource RoleDiskInk}" Visibility="Hidden"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel><Border x:Name="MonitorNetworkPane" Visibility="Collapsed" Style="{StaticResource WorkspaceCard}">
+                        <StackPanel><TextBlock Text="Интерфейс" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/>
+<StackPanel x:Name="MonitorPassiveBody"/><Expander x:Name="MonitorActiveProbe" Header="Диагностика задержки · ICMP" Margin="0,12,0,3" Collapsed="CollapseMonitorProbe"><StackPanel Margin="0,8,0,0">
                             <TextBlock Text="Диагностика задержки" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Один IP, 12 ICMP-запросов по кнопке. Ничего не меняем в сети и не создаём нагрузку для теста."
                                        TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,10"/>
@@ -3109,10 +3080,15 @@
                                 <Button x:Name="NetworkCancel" Content="Отменить" Click="CancelNetworkClick" Margin="0,0,6,6"/>
                                 <Button x:Name="NetworkReset" Content="Сбросить сравнение" Click="ResetNetworkClick" Margin="0,0,6,6"/>
                             </WrapPanel>
-                            <TextBlock x:Name="NetworkResult" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="NetworkResult" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Expander>
+<Expander x:Name="MonitorNetworkDetails" Header="Дополнительные локальные показатели" Margin="0,9,0,0" Collapsed="CollapseNetworkDetails"><StackPanel x:Name="MonitorOptionalNetwork" Margin="0,7,0,2"/></Expander>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}">
+                    <StackPanel x:Name="MonitorHistoryPane" Visibility="Collapsed"><Border Style="{StaticResource WorkspaceCard}" Margin="0,0,0,11"><StackPanel>
+<TextBlock Text="Измерения" Style="{StaticResource WorkspaceHeading}"/>
+<Border MinHeight="135" Background="{DynamicResource Ground}" CornerRadius="9" Padding="18" Margin="0,11,0,8"><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><TextBlock x:Name="MonitorHistoryCount" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/><Button x:Name="MonitorKeepReading" Content="Сохранить текущий снимок в сессии" Click="KeepMonitorReading" Margin="0,8,0,0"/></StackPanel></Border>
+<ItemsControl x:Name="MonitorSavedRows" MaxHeight="210" AutomationProperties.Name="Снимки текущей сессии"/><Button x:Name="MonitorClearReadings" Content="Очистить снимки сессии" HorizontalAlignment="Left" Margin="0,6,0,0" Click="ClearMonitorReadings"/></StackPanel></Border>
+<Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Text="Локальный журнал" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Журнал хранится только на этом компьютере. NEXORA не отправляет его в интернет."
@@ -3120,6 +3096,7 @@
                             <Button x:Name="OpenData" Content="Открыть папку данных" HorizontalAlignment="Left" Click="OpenDataFolder"/>
                         </StackPanel>
                     </Border>
+                </StackPanel>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

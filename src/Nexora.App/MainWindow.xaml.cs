@@ -317,6 +317,10 @@ public partial class MainWindow : Window
         PageTitle.Text = active.Title;
         ResizeLayout();
         PageSubtitle.Text = active.Subtitle;
+        stagedTheme=null;appearancePickerScope=new();
+        if(routeId=="diagnostics")SelectMonitorReference(MonitorRouteOverview,new RoutedEventArgs());
+        else LeaveMonitorProcesses();
+        if(routeId=="appearance") SelectAppearancePane(AppearanceThemesTab,new RoutedEventArgs());
         if (routeId == "overview") RefreshStudioFacts();
         if (routeId == "workshop") RenderWorkshopOffline();
         if (routeId == "modes") RenderModesPreview();
@@ -327,7 +331,7 @@ public partial class MainWindow : Window
         if (routeId == "dock")
         {
             DockToggle.IsEnabled = !safeMode && !readOnly;
-            SetupWindowsSettingsLinks();
+            SetupWindowsSettingsLinks();ReloadStudioDockOrder(null,null);
         }
         PageScroll.ScrollToTop();
         if(routeId!="wallpaper") { LeaveStagedImport(); CloseCollectionEdit(); }

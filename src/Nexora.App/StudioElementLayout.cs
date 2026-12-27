@@ -17,11 +17,21 @@ public partial class MainWindow
             left.Margin=new Thickness(0,0,roomy?7:0,0);right.Margin=new Thickness(roomy?7:0,0,0,0);
         }
         Pair(AppearanceLeft,AppearanceRight,AppearanceColumn);
+        bool pairedEffects=StudioClientWidth>=1120;
+        ReferenceEffectsColumn.Width=pairedEffects?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        Grid.SetRow(ReferenceEffectsInspector,pairedEffects?0:1);Grid.SetColumn(ReferenceEffectsInspector,pairedEffects?1:0);
+        Grid.SetRow(ReferenceEffectsReaction,pairedEffects?1:2);Grid.SetColumn(ReferenceEffectsReaction,pairedEffects?1:0);
+        ReferenceEffectsLibrary.Margin=new Thickness(0,0,pairedEffects?7:0,10);
+        ReferenceEffectsInspector.Margin=ReferenceEffectsReaction.Margin=new Thickness(pairedEffects?7:0,0,0,10);
+        double effectsWidth=StudioClientWidth-Sidebar.Width-60;
+        EffectSceneGallery.Tag=effectsWidth>=900?3:effectsWidth>=530?2:1;
+        Pair(AppearanceAccentBox,AppearanceSampleBox,AppearanceColorsColumn);
+        Pair(AppearanceExportBox,AppearanceImportBox,AppearanceBrowserColumn);
         Pair(SettingsColumnsLeft,SettingsColumnsRight,SettingsColumnsColumn);
         WorkshopItems.Tag=roomy?3:StudioClientWidth>=900?2:1;
-        LooksScenes.Columns=roomy?2:StudioClientWidth>=900?4:2;
+        LooksScenes.Columns=roomy?6:StudioClientWidth>=900?3:2;
         AppearanceModeTiles.Columns=roomy || StudioClientWidth>=900 ? 4 : 2;
-        AppearancePreview.Height=roomy?219:154;
+        AppearancePreview.Height=roomy?Math.Clamp((StudioClientWidth-Sidebar.Width-96)*.6/1.76,210,470):StudioClientWidth>=850?340:214;
 
         double contentWidth=Math.Max(0,StudioClientWidth-Sidebar.Width-40);
         ActivityPanel.Width=roomy?double.NaN:Math.Min(455,contentWidth);

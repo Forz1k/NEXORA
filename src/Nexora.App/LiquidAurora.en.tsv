@@ -1320,3 +1320,66 @@ Island · управление в трее	Island · tray controls
 Направляющие рабочего стола	Desktop guides
 Открыть параметры применения	Open apply settings
 Проверка выбранного дисплея перед применением.	Review the selected display before applying.
+Темы и палитра Studio.	Studio themes and palette.
+Цвета и материалы	Colors and materials
+Акцент и образцы элементов Studio.	Accent and Studio controls.
+Связь с NEXORA Browser	NEXORA Browser exchange
+Локальный обмен профилем без передачи истории и аккаунтов.	Transfer a local profile without exposing history or accounts.
+Профиль для экспорта в Browser	Profile to export to Browser
+Применить оформление	Apply appearance
+Текущая тема	Current theme
+Коллекция тем	Theme collection
+Основное действие	Primary action
+Вторичное	Secondary
+Пример элементов	Component samples
+Образец использует текущие цвета Studio.	The sample uses the current Studio colors.
+Экспорт в Browser	Export to Browser
+Выбрать JSON…	Choose JSON…
+Экспортировать JSON…	Export JSON…
+Коллекция эффектов	Effect collection
+Параметры эффекта	Effect settings
+Выбери сцену. Анимация запускается отдельно и только в окне Studio.	Choose a scene. Animation starts separately and only runs inside Studio.
+Цвета и детали	Colors and details
+Тема, цвет и движение относятся только к Studio. Обои Windows не меняются.	Theme, color and motion apply only to Studio. Windows wallpaper is not changed.
+Локальный JSON откроется в предпросмотре профилей. Для применения нужно отдельное действие.	The local JSON opens as a profile preview. Applying it is a separate action.
+Панель по центру нижнего края выбранного экрана. Размер подбирается по рабочей области Windows.	The panel sits at the bottom center of the selected display and fits the Windows work area.
+Предпросмотр панели	Panel preview
+Элементы	Items
+Порядок из локальных настроек панели. Здесь приложения не запускаются.	Local panel order. Apps are not launched here.
+Порядок кнопок панели	Panel button order
+Сохранить порядок	Save order
+Отменить черновик	Discard draft
+Порядок уже изменился. Черновик не записан.	The order has changed. The draft was not saved.
+Порядок недоступен. Исходный файл не изменён.	The order is unavailable. The original file was not changed.
+Порядок не сохранён.	The order was not saved.
+Раньше	Earlier
+Позже	Later
+Порядок кнопок сохранён.	Button order saved.
+Список процессов	Process snapshot
+Снимок по кнопке. Имена программ остаются только на этой вкладке; команды и пути не читаются.	Capture on demand. Process names remain on this tab; commands and paths are never read.
+Область снимка	Snapshot scope
+Только эта Studio	Only this Studio
+Доступные процессы	Accessible processes
+Фильтр по имени	Filter by name
+Снимок процессов	Process snapshot
+Процессы	Processes
+Ресурсы NEXORA	NEXORA resources
+История измерений	Measurement history
+Локальный снимок по запросу, без управления процессами.	Local snapshot on demand, without process control.
+Пассивные счётчики адаптера и отдельная диагностика по кнопке.	Passive adapter counters and explicit diagnostics.
+Показатели только процесса Studio.	Resource use of this Studio process only.
+Снимки этой сессии. Закрытие Studio очищает список.	Session snapshots. Closing Studio clears the list.
+Текущая нагрузка и история наблюдений в открытом окне.	Live usage and observations in the open window.
+Нет снимка. Нажми «Обновить», чтобы прочитать выбранную область.	No snapshot. Select Refresh to read the selected scope.
+До 100 строк по рабочему набору из первых 2048 доступных процессов. CPU приблизительный, от общей мощности логических процессоров.	Up to 100 rows by working set among the first 2,048 accessible processes. CPU is approximate, normalized to all logical processors.
+Снимок недоступен.	Snapshot unavailable.
+Нет сохранённых измерений	No saved measurements
+Измерения	Measurements
+Снимки этой сессии	Session snapshots
+Снимки текущей сессии	Current session snapshots
+Сохранить текущий снимок в сессии	Keep a snapshot for this session
+Очистить снимки сессии	Clear session snapshots
+Занятая видеопамять всего устройства · % · NVML	Device-wide video memory used · % · NVML
+Диагностика задержки · ICMP	Latency diagnostics · ICMP
+Дополнительные локальные показатели	Additional local metrics
+Интерфейс	Interface

@@ -18,6 +18,8 @@ public partial class MainWindow
         string Elevated, string Divider, string Accent, string LightSurface);
     private static readonly StudioScene[] Scenes = [
         new("aurora", "Liquid Aurora", "#090B12", "#141824", "#1D2233", "#2C3447", "#9D87FF", "#F0F3F9"),
+        new("obsidian","Obsidian","#101119","#181923","#23242F","#373946","#B1A5DC","#F5F4F7"),
+        new("pure","Pure","#11141A","#1A1D23","#242831","#3B404A","#B5C9DF","#F3F5F7"),
         new("sakura", "Сакура", "#1A111B", "#251B26", "#372837", "#493849", "#E89DC1", "#FCF2F6"),
         new("abyss", "Бездна", "#09151F", "#10212D", "#19303C", "#304854", "#70D1D1", "#EDF7F8"),
         new("ember", "Угли", "#191415", "#251C1D", "#352929", "#4A3938", "#E9A465", "#FBF3EE")
@@ -34,6 +36,7 @@ public partial class MainWindow
     private string StudioAccentChoice => prefs.Accent == "#9D87FF" && !studioOptions.PinDefaultAccent ? CurrentScene.Accent : prefs.Accent;
     private void SelectCustomStudioAccent(string hex)
     {
+        if(!ready||safeMode||readOnly)return;
         UpdateStudioOptions(studioOptions with { PinDefaultAccent=hex=="#9D87FF" });
         Change(prefs with { Accent=hex }); SyncControls(); ApplyTheme();
     }
@@ -48,7 +51,7 @@ public partial class MainWindow
         if (sceneCovers.TryGetValue(s.Id, out var cached)) return cached;
         var image = new BitmapImage();
         image.BeginInit();
-        image.UriSource = new Uri($"pack://application:,,,/Nexora;component/Assets/StudioScenes/{s.Id}.jpg");
+        image.UriSource = new Uri(s.Id is "obsidian" or "pure" ? $"pack://application:,,,/Nexora;component/Assets/Aurora/{s.Id}.png" : $"pack://application:,,,/Nexora;component/Assets/StudioScenes/{s.Id}.jpg");
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.DecodePixelWidth = 1200;
         image.EndInit();
@@ -66,7 +69,7 @@ public partial class MainWindow
         Brush cover = high ? SystemColors.WindowBrush : SceneCover(scene);
         resources["SceneCover"] = high || scene.Id!="aurora" ? cover : FindResource("ProfileSample");
         var tint = ((SolidColorBrush)ResourceBrush("Accent")).Color;
-        Color rainbow=scene.Id switch {"aurora"=>C("#D4A3E6"),"sakura"=>C("#F2BEC4"),"abyss"=>C("#8EDCE7"),_=>C("#FFD29E")};
+        Color rainbow=scene.Id switch {"aurora"=>C("#D4A3E6"),"sakura"=>C("#F2BEC4"),"abyss"=>C("#8EDCE7"),"pure"=>C("#D4DDE8"),"obsidian"=>C("#AC9FC7"),_=>C("#FFD29E")};
         resources["SceneBrand"]= high ? SystemColors.WindowTextBrush : new LinearGradientBrush(tint,rainbow,20);
         Color dark=Color.FromRgb((byte)(tint.R*.58),(byte)(tint.G*.48),(byte)(tint.B*.67));
         while(StudioContrast(dark,Colors.White)<4.8)

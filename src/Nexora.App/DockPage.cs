@@ -53,7 +53,7 @@ public partial class MainWindow
             dockRecovery.Reset();
             dock = null;
             dockDisplay = null;
-            DockToggle.Content = "Открыть панель запуска";
+            DockToggle.Content = "Открыть панель запуска"; if(CustomizerPage.IsVisible)ReloadStudioDockOrder(null,null);
         };
         panel.ClosedWithEscape += (_, _) =>
         {
@@ -71,7 +71,7 @@ public partial class MainWindow
                 panel.Show();
                 if (DockPlacement.Fit(panel, screen.DeviceName))
                 {
-                    DockToggle.Content = "Закрыть панель запуска";
+                    DockToggle.Content = "Закрыть панель запуска"; ReferenceDockSelection(null,null);
                     DockStatus.Text = "";
                     return;
                 }

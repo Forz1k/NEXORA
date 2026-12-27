@@ -169,6 +169,7 @@ public partial class MainWindow
 
     private void ApplyStudioAccent(object sender, RoutedEventArgs e)
     {
+        if(!ready||safeMode||readOnly)return;
         string entered = StudioAccentInput.Text.Trim().ToUpperInvariant();
         var next = prefs with { Accent = entered };
         if (!Preferences.IsValid(next))
