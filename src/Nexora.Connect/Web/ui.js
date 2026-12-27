@@ -26,16 +26,16 @@ $("monitorrefresh").onclick=async()=>{
  }catch(err){if(e===monitorEpoch){clearMonitor();$("info").textContent=err.message;}}
  finally{if(e===monitorEpoch)$("monitorrefresh").disabled=false;}
 };
-let transferId="",transferTimer=0,transferEpoch=0;
+let transferId="",transferTimer=0,transferEpoch=0,transferDigest="",publicationMode=false;
 const fixtureName="nexora-connect-fixture.txt";
 function clearTransfer(){
- transferEpoch++;clearTimeout(transferTimer);transferId="";$("transferdetails").hidden=true;$("transferstart").disabled=false;
+ transferEpoch++;clearTimeout(transferTimer);transferId="";transferDigest="";$("transferrefresh").hidden=true;$("transferrefresh").disabled=false;$("transferdetails").hidden=true;$("transferstart").disabled=false;
  $("transferprogress").value=0;$("transferid").textContent="";$("transferstatus").textContent="";$("transfercount").textContent="";
 }
 function transferMessage(msg){$("transferdetails").hidden=false;$("transferstatus").textContent=msg;}
 
 function view(id,msg=""){const changed=$(id).hidden;for(const k of ["join","wait","active"])$(k).hidden=k!==id;$("info").textContent=msg;if(changed){const target=$(id).querySelector("input,button");if(target)target.focus({preventScroll:true});}}
-function reset(msg){clearMonitor();clearTransfer();$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";view("join",msg);}
+function reset(msg){clearMonitor();clearTransfer();publicationMode=false;$("transferlab").hidden=true;epoch++;clearTimeout(timer);ticket="";session="";$("code").value="";$("pairid").textContent="";$("devname").textContent="";view("join",msg);}
 async function req(path,body,proof){
  const headers={"Content-Type":"application/json"};if(proof)headers["X-Nexora-Proof"]=proof;
  const r=await fetch("/v1/"+path,{method:"POST",headers,body:JSON.stringify(body),cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(6000)});
@@ -45,7 +45,7 @@ async function req(path,body,proof){
 async function status(e){
  clearMonitor();
  try{const x=await req("status",{},session);if(e!==epoch)return;
- $("devname").textContent=x.device;$("uptime").textContent=x.uptimeSeconds+" с";$("checked").textContent=new Date().toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit",second:"2-digit"});view("active");$("transferlab").hidden=!x.capabilities.includes("connect.synthetic-transfer");
+ $("devname").textContent=x.device;$("uptime").textContent=x.uptimeSeconds+" с";$("checked").textContent=new Date().toLocaleTimeString("ru",{hour:"2-digit",minute:"2-digit",second:"2-digit"});view("active");$("transferlab").hidden=!x.capabilities.includes("connect.synthetic-transfer");publicationMode=x.capabilities.includes("connect.synthetic-publication");
  showMonitor(x.capabilities.includes("connect.synthetic-coarse-monitor"));
  $("capdescription").textContent=$("transferlab").hidden?"Разрешён только просмотр состояния этой сессии. Права на управление системой не выдавались.":"Просмотр состояния; тестовые байты — после отдельного разрешения. Управления системой нет.";
  }catch(err){if(e===epoch)reset(err.message);}
@@ -80,7 +80,11 @@ async function sendFixture(e,proof,fixture,offset){
   if(offset===fixture.length){
    if(x.phase!=="verified"||x.verifiedSha256!==await fixtureHash(fixture))throw Error("Дайджест не совпал.");
    if(e!==transferEpoch)return;
-   transferMessage("SHA-256 совпал. Файл не сохранён.");$("transfercancel").textContent="Закрыть отчёт";return;
+   if(publicationMode){
+    transferMessage("SHA-256 совпал. Файл ещё не сохранён: отдельное решение владельца в консоли.");
+    $("transferrefresh").hidden=false;
+   }else transferMessage("SHA-256 совпал. Файл не сохранён.");
+   $("transfercancel").textContent="Закрыть отчёт";return;
   }
  }
 }
@@ -103,6 +107,8 @@ $("transferstart").onclick=async()=>{
  try{
   const bytes=new TextEncoder().encode("NEXORA CONNECT SYNTHETIC TRANSFER FIXTURE v1.\n".repeat(96));
   const digest=await fixtureHash(bytes);
+  if(e!==transferEpoch)return;
+  transferDigest=digest;
   const x=await req("transfer/request",{name:fixtureName,size:String(bytes.length),sha256:digest,contentType:"text/plain"},proof);
   if(e!==transferEpoch)return;
   if(x.phase!=="pending"||x.published!==false)throw Error("Заявка не создана.");
@@ -110,6 +116,26 @@ $("transferstart").onclick=async()=>{
   transferMessage("Сверь ID в консоли ПК. Разрешение: transfer-approve ID.");
   await watchTransfer(e,proof,bytes);
  }catch(err){if(e===transferEpoch){transferMessage(err.message);if(!transferId){$("transferstart").disabled=false;$("transfercancel").hidden=true;}}}
+};
+// Read-only receipt refresh after the separate local owner approval. The
+// browser cannot publish, choose a destination or retry a disk operation.
+$("transferrefresh").onclick=async()=>{
+ if(!publicationMode||!session||!transferId)return;
+ const e=transferEpoch,proof=session,id=transferId;$("transferrefresh").disabled=true;
+ try{
+  const x=await req("transfer/status",{id},proof);if(e!==transferEpoch)return;
+  if(x.id!==id||x.verifiedSha256!==transferDigest||x.received!==x.size)throw Error("Некорректное подтверждение.");
+  if(x.phase==="published"&&x.published===true&&x.storage==="owner-file"){
+   transferMessage("Проверенный тестовый файл сохранён владельцем. Существующий файл не заменялся.");
+   $("transferrefresh").hidden=true;
+  }else if(x.phase==="verified"&&x.published===false){
+   transferMessage("Файл ещё не сохранён: ожидается отдельное решение владельца.");
+  }else if(["publish-failed","publish-unconfirmed"].includes(x.phase)&&x.published===false){
+   transferMessage("Публикация не подтверждена. Владелец должен проверить тестовую папку; повторов нет.");
+   $("transferrefresh").hidden=true;
+  }else throw Error("Некорректное подтверждение.");
+ }catch(err){if(e===transferEpoch)transferMessage(err.message);}
+ finally{if(e===transferEpoch)$("transferrefresh").disabled=false;}
 };
 $("transfercancel").onclick=async()=>{
  const id=transferId,proof=session;clearTransfer();$("transfercancel").hidden=false;const e=transferEpoch;

@@ -17,6 +17,9 @@ internal static class TransferChecks
             =>p.RequestTransfer(s,name,bytes??size,hash??sha,media);
         var off=new Pairing(clock);var offGrant=Pair(off,"Off");
         check(off.RequestTransfer(offGrant.session,SyntheticTransferLab.Name,size,sha,SyntheticTransferLab.MediaType)==null,"transfer absent without explicit lab capability");
+        check(p.PublishTransfer("unknown",()=>true)==OwnedPublication.Result.Denied&&
+            off.PublishTransfer("unknown",()=>true)==OwnedPublication.Result.Denied,
+            "normal and memory-only lab cannot publish");
         foreach(var bad in new[]{"../"+SyntheticTransferLab.Name, "..\\"+SyntheticTransferLab.Name, "C:\\"+SyntheticTransferLab.Name, "\\\\server\\share\\x.txt",
             SyntheticTransferLab.Name+":stream", "./"+SyntheticTransferLab.Name, SyntheticTransferLab.Name+" ",SyntheticTransferLab.Name+".",
             "CON.txt","nul.txt","link.txt","sub/"+SyntheticTransferLab.Name,"NEXORA-CONNECT-FIXTURE.txt","\0"+SyntheticTransferLab.Name})

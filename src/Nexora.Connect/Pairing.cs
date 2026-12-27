@@ -5,7 +5,7 @@ using System.Globalization;
 namespace Nexora.Connect;
 
 // All mutable state belongs to this single worker; no registry, disks, cookies or external identity.
-internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false,bool monitorEnabled=false)
+internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=false,bool monitorEnabled=false,OwnedPublication? publication=null) : IDisposable
 {
     internal const int Limit = 4;
     private readonly object gate = new();
@@ -59,7 +59,7 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
     private Invite? invite;
     private Pending? pending;
     private readonly List<Device> devices = [];
-    private readonly SyntheticTransferLab? transfers = syntheticTransferEnabled?new(clock):null;
+    private readonly SyntheticTransferLab? transfers = syntheticTransferEnabled?new(clock,publication):null;
     private int RemoveDevices(Predicate<Device> predicate) {
         foreach(var d in devices.Where(x=>predicate(x)))transfers?.Remove(d.Id);
         return devices.RemoveAll(predicate);
@@ -138,6 +138,19 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
     }
     internal SyntheticTransferLab.Receipt? TransferChunk(string token,string id,int offset,ReadOnlySpan<byte> bytes) {
         lock(gate){Expire();var d=Authenticated(token);return d!=null?transfers?.AddChunk(d.Id,id,offset,bytes):null;}
+    }
+    internal OwnedPublication.Result PublishTransfer(string id,Func<bool> eligible)
+    {
+        lock(gate)
+        {
+            Expire();
+            return transfers?.Publish(id,device=>eligible()&&devices.Any(d=>d.Id==device&&clock.GetElapsedTime(d.Since)<TimeSpan.FromSeconds(900)))
+                ?? OwnedPublication.Result.Denied;
+        }
+    }
+    public void Dispose()
+    {
+        lock(gate){invite=null;pending=null;RemoveDevices(_=>true);transfers?.Dispose();}
     }
     internal string[] TransferList(){lock(gate){Expire();return transfers?.List()??[];}}
     // Owner UI only: immutable, credential-free rows. The opaque reference is

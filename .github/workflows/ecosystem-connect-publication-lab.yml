@@ -1,0 +1,65 @@
+name: Connect actual NTFS synthetic publication
+on:
+  push:
+    branches: [integration/intelligent-desktop-v44]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publication:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Connect/ProtocolChecks -c Release
+      - run: dotnet build src/Nexora.Connect -c Release -warnaserror
+      - run: dotnet build tests/Connect/CertificateFixture -c Release
+      - name: Explicit owned NTFS stage cancellation and atomic collision
+        shell: pwsh
+        env:
+          NEXORA_CONNECT_PUBLISH_HOSTED: '1'
+        run: |
+          $out="$env:RUNNER_TEMP/connect-publication-evidence"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          dotnet run --no-build --project tests/Connect/ProtocolChecks -c Release -- --owned-publication-fixture 2>&1 | Tee-Object "$out/handle-fixture.log"
+          if($LASTEXITCODE -ne 0){throw 'Owned NTFS handle fixture failed'}
+          $log=Get-Content -Raw "$out/handle-fixture.log"
+          if(!$log.Contains('NEXORA_PUBLICATION_HANDLE_FIXTURE=PASS;cancel_after_real_stage=true;physical=NOT_RUN')){throw 'Stage cleanup evidence missing'}
+          if(!$log.Contains('NEXORA_PUBLICATION_COLLISION=PASS') -and !$log.Contains('NEXORA_PUBLICATION_COLLISION_NOT_RUN=')){throw 'Missing exact collision result'}
+      - name: Actual synthetic TLS through the dedicated NTFS receipt
+        shell: pwsh
+        env:
+          NEXORA_CONNECT_PUBLISH_HOSTED: '1'
+        run: |
+          $out="$env:RUNNER_TEMP/connect-publication-evidence"
+          python tests/Connect/publication_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll 2>&1 | Tee-Object "$out/tls-publication.log"
+          if($LASTEXITCODE -ne 0){throw 'Owned actual TLS publication failed'}
+          $log=Get-Content -Raw "$out/tls-publication.log"
+          $expected=@(
+            'NEXORA_PUBLICATION_HOSTED_V44=PASS;actual_https=loopback;actual_ntfs=owned_fixture;bytes=exact_synthetic;atomic_create_new=true;personal_transfer=NOT_RUN;physical=NOT_RUN',
+            'PASS actual reparse destination rejected',
+            'PASS actual hardlink collision never overwritten or removed',
+            'PASS replaced directory identity denied',
+            'PASS published receipt and exact bytes sha256',
+            'PASS synthetic cert and observed key cleanup'
+          )
+          foreach($marker in $expected){if(!$log.Contains($marker)){throw 'Missing scoped publication evidence'}}
+          $p=[ordered]@{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); connectSha256=(Get-FileHash 'src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll').Hash; sdk=(dotnet --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion; physical='NOT_RUN'}
+          $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
+      - name: Existing memory-only lab and normal TLS remain restricted
+        shell: pwsh
+        run: |
+          python tests/Connect/http_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
+          if($LASTEXITCODE -ne 0){throw 'Baseline TLS failed'}
+          python tests/Connect/transfer_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
+          if($LASTEXITCODE -ne 0){throw 'Memory-only transfer regression'}
+      - name: Preserve synthetic logs only, no binary or receipt directory
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-v44-connect-publication-evidence
+          path: ${{ runner.temp }}/connect-publication-evidence
+          retention-days: 7
+          if-no-files-found: warn

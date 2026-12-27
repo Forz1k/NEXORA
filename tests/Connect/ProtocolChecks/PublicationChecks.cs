@@ -1,0 +1,63 @@
+using Nexora.Connect;
+
+// Real NTFS owned directory fixture, only explicitly selected by the hosted job.
+// No arbitrary user directory, no personal file reads, and no global cleanup.
+internal static class PublicationChecks
+{
+    internal static void Run()
+    {
+        if(!OperatingSystem.IsWindows()||Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
+            Environment.GetEnvironmentVariable("NEXORA_CONNECT_PUBLISH_HOSTED")!="1")
+            throw new InvalidOperationException("Explicit hosted publication fixture required.");
+        string runner=Path.GetFullPath(Environment.GetEnvironmentVariable("RUNNER_TEMP")!);
+        void Check(bool ok,string name){if(!ok)throw new InvalidOperationException("Owned publication QA: "+name);Console.WriteLine("PASS "+name);}
+        string New(out string parent)
+        {
+            parent=Path.Combine(runner,"nexora-connect-receipt-"+Guid.NewGuid().ToString("N"));
+            string dir=Path.Combine(parent,"receipt");Directory.CreateDirectory(dir);return dir;
+        }
+        byte[] fixture=SyntheticTransferLab.ForTestOnly();
+        string dir=New(out string parent);
+        var target=OwnedPublication.Enroll(dir,runner,TimeProvider.System);
+        Check(target.Publish([1,2],()=>true)==OwnedPublication.Result.Denied&&!Directory.EnumerateFileSystemEntries(dir).Any(),
+            "private publisher refuses nonfixture bytes");
+        int calls=0;
+        var canceled=target.Publish(fixture,()=>++calls<3);
+        if(calls<3)Console.WriteLine("NEXORA_PUBLICATION_HANDLE_NOT_RUN=stage_create_or_verify_unavailable");
+        Check(calls==3&&canceled==OwnedPublication.Result.Failed&&!Directory.EnumerateFileSystemEntries(dir).Any(),
+            "abort after actual stage write deletes only the exact stage handle, no final file");
+        Directory.Delete(dir);Directory.Delete(parent);
+
+        // Inject a preexisting final basename *after* initial emptiness checks
+        // and after the complete stage has been verified, before handle rename.
+        dir=New(out parent);target=OwnedPublication.Enroll(dir,runner,TimeProvider.System);
+        string final=Path.Combine(dir,SyntheticTransferLab.Name);
+        byte[] sentinel="owned unrelated sentinel"u8.ToArray();
+        calls=0;bool inserted=false;
+        var collision=target.Publish(fixture,()=>{
+            if(++calls==3)
+            {
+                try{using var f=new FileStream(final,FileMode.CreateNew,FileAccess.Write,FileShare.None);f.Write(sentinel);f.Flush(true);inserted=true;}
+                catch(IOException){return false;}
+                catch(UnauthorizedAccessException){return false;}
+            }
+            return true;
+        });
+        Check(calls==3&&collision==OwnedPublication.Result.Failed,"publication denied at final commit");
+        if(inserted)
+        {
+            Check(File.ReadAllBytes(final).SequenceEqual(sentinel)&&Directory.EnumerateFileSystemEntries(dir).SequenceEqual([final],StringComparer.OrdinalIgnoreCase),
+                "actual atomic target collision refused; unrelated sentinel untouched and stage removed");
+            File.Delete(final); // exact test-owned sentinel only
+            Console.WriteLine("NEXORA_PUBLICATION_COLLISION=PASS");
+        }
+        else
+        {
+            Check(!Directory.EnumerateFileSystemEntries(dir).Any(),"exclusive pin prevented injected collision without stage residual");
+            Console.WriteLine("NEXORA_PUBLICATION_COLLISION_NOT_RUN=pin_blocked_fixture_injection");
+        }
+        Directory.Delete(dir);Directory.Delete(parent);
+        Console.WriteLine("NEXORA_PUBLICATION_HANDLE_FIXTURE=PASS;cancel_after_real_stage=true;physical=NOT_RUN");
+    }
+}

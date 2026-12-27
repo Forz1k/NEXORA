@@ -60,7 +60,8 @@ with fixtures(a.dotnet) as f:
    command("approve "+id);read("APPROVED");rc,x=post("claim",{},ticket);assert rc==200
    return id,x["session"]
   d1,s1=pair("Transfer lab A");d2,s2=pair("Transfer lab B")
-  st=post("status",{},s1);check("explicit synthetic capability only",st[0]==200 and "connect.synthetic-transfer" in st[1]["capabilities"])
+  st=post("status",{},s1);check("explicit synthetic capability only",st[0]==200 and "connect.synthetic-transfer" in st[1]["capabilities"] and "connect.synthetic-publication" not in st[1]["capabilities"])
+  command("transfer-publish "+"A"*32);check("ordinary transfer lab cannot invoke publication",read("UNKNOWN_COMMAND")=="UNKNOWN_COMMAND")
   def offer(s,manifest=OFFER):
    rc,x=post("transfer/request",manifest,s);id=x.get("id","")
    if rc==200:assert read("TRANSFER_REQUEST ").split()[1]==id

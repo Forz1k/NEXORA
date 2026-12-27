@@ -11,7 +11,8 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Nexora.Connect;
 using Nexora.Core;
 
-var transferLab = args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
+var publishLab = args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-transfer-lab","--synthetic-publish-lab",_];
+var transferLab = publishLab || args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
 var monitorLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-monitor-lab"];
 var fixtureStdin = transferLab || monitorLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
 var privateLan = args.Length == 5 && args[0]=="--tls-private-lan";
@@ -25,6 +26,11 @@ if(!pfxMode&&!storeMode&&!privateLan){
     Console.WriteLine("Windows pre-provisioned: --tls-current-user-cert CA.pem LEAF_SHA256 CA_SHA256");
     Console.WriteLine("Experimental private LAN (visible owner console, separately confirmed): --tls-private-lan IPV4 CA.pem LEAF_SHA256 CA_SHA256");
     return args.Length==0?0:2;
+}
+if(publishLab&&(!OperatingSystem.IsWindows()||!hosted||Environment.GetEnvironmentVariable("NEXORA_CONNECT_PUBLISH_HOSTED")!="1"||
+    !Console.IsInputRedirected||!Console.IsOutputRedirected||!Console.IsErrorRedirected))
+{
+    Console.WriteLine("PUBLICATION_LAB_REJECTED; no listener started.");return 3;
 }
 if(pfxMode && OperatingSystem.IsWindows() && (!fixtureStdin||!hosted)){
     Console.WriteLine("CERTIFICATE_REJECTED; ordinary Windows PFX blocked; no listener started.");
@@ -87,7 +93,19 @@ try {
     Console.WriteLine("TLS_CONTEXT_REJECTED; no listener started.");
     return 3;
 }
-var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null);
+OwnedPublication? publication=null;
+if(publishLab)
+{
+    try
+    {
+        publication=OwnedPublication.Enroll(args[8],Environment.GetEnvironmentVariable("RUNNER_TEMP")??"",TimeProvider.System);
+    }
+    catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+    {
+        Console.WriteLine("PUBLICATION_DESTINATION_REJECTED; no listener started.");return 3;
+    }
+}
+using var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null,publication);
 var monitor=anchoredMonitor!=null?new MonitorCoordinator(anchoredMonitor,state):null;
 var start=TimeProvider.System.GetTimestamp();
 var builder=WebApplication.CreateEmptyBuilder(new WebApplicationOptions{Args=[],ApplicationName=Assembly.GetExecutingAssembly().GetName().Name});
@@ -231,6 +249,7 @@ app.Run(async c=>{
     if(state.Status(secret) is not {} device){c.Response.StatusCode=403;return;}
     var capabilities=new List<string>{"connect.status","connect.disconnect"};
     if(transferLab)capabilities.Add(SyntheticTransferLab.Capability);
+    if(publishLab)capabilities.Add(SyntheticTransferLab.PublicationCapability);
     if(monitor!=null&&state.MonitorActive(secret,monitor.Current))capabilities.Add(Pairing.MonitorCapability);
     await c.Response.WriteAsJsonAsync(new{version=1,device,transport=privateLan?"tls-private-lan":"tls-loopback",capabilities,uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
@@ -250,7 +269,9 @@ var ownerPanelSupported=OperatingSystem.IsWindows() && !transferLab && !monitorL
      hosted && storeFixture);
 if(ownerPanelSupported)Console.WriteLine("Windows owner panel: panel (QR, invitations and exact device approval; no admin endpoint).");
 if(monitor!=null)Console.WriteLine("Synthetic hosted monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID");
-if(transferLab)Console.WriteLine("Synthetic transfer lab. No disk destination. transfer-list | transfer-approve ID | transfer-reject ID");
+if(transferLab)Console.WriteLine("Synthetic transfer lab. transfer-list | transfer-approve ID | transfer-reject ID");
+if(publishLab)Console.WriteLine("Synthetic publication lab only. Review verified job then explicitly issue transfer-publish ID; one fixed new file, no overwrite.");
+else if(transferLab)Console.WriteLine("No disk destination.");
 async Task<string?> NextOwnerLine(){
     if(lan==null)return await Console.In.ReadLineAsync();
     if(!lan.IsCurrent()||!identity.IsCurrent()){lan.Revoke();return null;}
@@ -293,6 +314,11 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
         Console.WriteLine(state.RevokeMonitor(line[15..])?"MONITOR_REVOKED":"MONITOR_NOT_FOUND");
     else if(transferLab && line=="transfer-list"){foreach(var item in state.TransferList())Console.WriteLine(item);Console.WriteLine("TRANSFER_LIST_END");}
     else if(transferLab && line.StartsWith("transfer-approve ",StringComparison.Ordinal)){Console.WriteLine(state.ApproveTransfer(line[17..])?"TRANSFER_APPROVED":"TRANSFER_DENIED");}
+    else if(publishLab && line.StartsWith("transfer-publish ",StringComparison.Ordinal))
+    {
+        var result=state.PublishTransfer(line[17..],()=>identity.IsCurrent()&&!app.Lifetime.ApplicationStopping.IsCancellationRequested);
+        Console.WriteLine("TRANSFER_PUBLICATION "+result.ToString().ToUpperInvariant());
+    }
     else if(transferLab && line.StartsWith("transfer-reject ",StringComparison.Ordinal)){Console.WriteLine(state.RejectTransfer(line[16..])?"TRANSFER_REJECTED":"TRANSFER_NOT_FOUND");}
     else Console.WriteLine("UNKNOWN_COMMAND");
 }

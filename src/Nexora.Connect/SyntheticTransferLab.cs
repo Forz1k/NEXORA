@@ -4,20 +4,23 @@ using System.Text;
 
 namespace Nexora.Connect;
 
-/// <summary>One fixed authored fixture, streamed verification only. No path, filesystem, content retention or publication APIs.
+/// <summary>One fixed authored fixture. Ordinary lab retains no payload; optional
+/// hosted publication lab retains only the verified synthetic bytes in memory.
 /// Pairing serializes every operation (including revoke/expiry) under its single grant lock.</summary>
-internal sealed class SyntheticTransferLab(TimeProvider clock)
+internal sealed class SyntheticTransferLab(TimeProvider clock, OwnedPublication? publication=null) : IDisposable
 {
     internal const string Name = "nexora-connect-fixture.txt";
     internal const string MediaType = "text/plain";
     internal const string Capability = "connect.synthetic-transfer";
+    internal const string PublicationCapability = "connect.synthetic-publication";
     internal const int ChunkBytes = 512;
     private static readonly byte[] Expected = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("NEXORA CONNECT SYNTHETIC TRANSFER FIXTURE v1.\n",96)));
     internal static int Size => Expected.Length;
     internal static string Sha256 { get; } = Convert.ToHexString(SHA256.HashData(Expected));
     internal static byte[] ForTestOnly() => Expected.ToArray();
+    internal static bool IsExactFixture(ReadOnlySpan<byte> bytes)=>bytes.SequenceEqual(Expected);
     internal sealed record Receipt(string Id,string Phase,int Received,int Size,string Sha256,string? VerifiedSha256,bool Published,string Storage);
-    private sealed class Job(string id,string deviceId,long started):IDisposable
+    private sealed class Job(string id,string deviceId,long started,bool retain):IDisposable
     {
         internal readonly string Id=id, DeviceId=deviceId;
         internal readonly long Started=started;
@@ -25,8 +28,16 @@ internal sealed class SyntheticTransferLab(TimeProvider clock)
         internal int Received;
         internal string? VerifiedSha256;
         internal IncrementalHash Hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        internal Receipt Read()=>new(Id,Phase,Received,Size,Sha256,VerifiedSha256,false,"memory-only");
-        public void Dispose()=>Hash.Dispose();
+        internal byte[]? Exact=retain?new byte[Size]:null;
+        internal bool Published;
+        internal Receipt Read()=>new(Id,Phase,Received,Size,Sha256,VerifiedSha256,Published,
+            Published?"owner-file":Phase=="publish-unconfirmed"?"unconfirmed":"memory-only");
+        internal void Forget()
+        {
+            if(Exact is {} bytes)CryptographicOperations.ZeroMemory(bytes);
+            Exact=null;
+        }
+        public void Dispose(){Forget();Hash.Dispose();}
     }
     private readonly Dictionary<string,Job> jobs = new(StringComparer.Ordinal);
     internal void Expire()
@@ -38,9 +49,10 @@ internal sealed class SyntheticTransferLab(TimeProvider clock)
     internal Receipt? Request(string deviceId,string name,string size,string sha256,string mime)
     {
         if(name!=Name || size!=Size.ToString(CultureInfo.InvariantCulture) || sha256!=Sha256 || mime!=MediaType ||
-            jobs.Count>=Pairing.Limit || jobs.ContainsKey(deviceId))return null;
+            jobs.Count>=Pairing.Limit || jobs.ContainsKey(deviceId) ||
+            publication is not null && (!publication.Available || jobs.Count!=0))return null;
         var id=Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        var job=new Job(id,deviceId,clock.GetTimestamp());jobs.Add(deviceId,job);return job.Read();
+        var job=new Job(id,deviceId,clock.GetTimestamp(),publication!=null);jobs.Add(deviceId,job);return job.Read();
     }
     private Job? Owned(string deviceId,string id) =>
         id.Length==32 && jobs.TryGetValue(deviceId,out var j) && j.Id==id ? j : null;
@@ -71,6 +83,7 @@ internal sealed class SyntheticTransferLab(TimeProvider clock)
             !bytes.SequenceEqual(Expected.AsSpan(job.Received,bytes.Length)))
         { Remove(deviceId);return null; }
         job.Hash.AppendData(bytes);
+        if(job.Exact is {} retained)bytes.CopyTo(retained.AsSpan(job.Received));
         job.Received+=bytes.Length;job.Phase="receiving";
         if(job.Received==Size)
         {
@@ -79,8 +92,29 @@ internal sealed class SyntheticTransferLab(TimeProvider clock)
             job.VerifiedSha256=computed;
             job.Phase="verified";
         }
-        // Only receipt metadata survives; no chunk bytes can be recovered or published.
+        // Ordinary lab still retains metadata only; hosted publication bytes
+        // remain bounded until separate local approval, expiry or revocation.
         return job.Read();
     }
+    internal OwnedPublication.Result Publish(string id,Func<string,bool> valid)
+    {
+        if(publication==null||jobs.Values.SingleOrDefault(x=>x.Id==id) is not {Phase:"verified",VerifiedSha256:not null,Exact:not null} job ||
+            job.VerifiedSha256!=Sha256 || job.Received!=Size ||
+            clock.GetElapsedTime(job.Started)>=TimeSpan.FromSeconds(90) || !valid(job.DeviceId))
+            return OwnedPublication.Result.Denied;
+        // The local owner command separately authorizes publishing THIS
+        // complete verified transfer. Request/pair/upload grant is not that.
+        var result=publication.Publish(job.Exact,()=>clock.GetElapsedTime(job.Started)<TimeSpan.FromSeconds(90)&&valid(job.DeviceId));
+        job.Forget();
+        job.Published=result==OwnedPublication.Result.Published;
+        job.Phase=result switch
+        {
+            OwnedPublication.Result.Published=>"published",
+            OwnedPublication.Result.PublicationUnconfirmed or OwnedPublication.Result.CleanupUnconfirmed=>"publish-unconfirmed",
+            _=>"publish-failed",
+        };
+        return result;
+    }
+    public void Dispose(){foreach(var id in jobs.Keys.ToArray())Remove(id);}
     internal string[] List()=>jobs.Values.Select(j=>$"TRANSFER {j.Id} DEVICE {j.DeviceId} {Name} {j.Received}/{Size} {j.Phase}").ToArray();
 }

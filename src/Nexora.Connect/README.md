@@ -200,3 +200,77 @@ messages, closes/reopens and confirms certificate/key and worker cleanup.
 The optional captured panel is synthetic and taken **before generating an invite**.
 No system screen capture/global input, actual Wi-Fi/iPhone, physical keyboard,
 publisher signing or installed Studio integration is asserted.
+
+## V44 · actual NTFS publication of the fixed laboratory TXT (not personal transfer)
+
+A **separate hosted synthetic lab** can now publish the previously verified
+4,416-byte authored fixture. Ordinary Connect and private-LAN builds do not offer
+file transfer. The ordinary synthetic memory-only lab retains its original
+capability and receipt; it cannot invoke publication. No arbitrary client file,
+name, path, user directory, auto-open, overwrite, shell execution or relay
+has been enabled.
+
+In a disposable Windows x64 GitHub-hosted fixture only, append
+`--synthetic-publish-lab RECEIPT_DIR` after the existing
+`--synthetic-fixture-stdin --synthetic-transfer-lab` markers, and set
+`NEXORA_CONNECT_PUBLISH_HOSTED=1`. The chosen directory must already be empty
+and exactly `RUNNER_TEMP/nexora-connect-receipt-*/receipt`, canonical local
+fixed NTFS. The existing synthetic TLS certificate, pin and loopback gates
+still apply. Normal owner and LAN routes reject this extra mode. The captured
+directory identity is valid for one publication attempt within five minutes;
+no destination is received over HTTPS. This guard is for disposable fixture
+scope, not an external authentication boundary.
+
+Pair the synthetic client in the usual way, request the fixed manifest,
+approve the upload separately with `transfer-approve ID` and verify the
+actual incoming bytes and SHA-256. Even in publication mode no file is
+created by these steps. The uploaded bytes are retained only in this mode
+in a bounded 4,416-byte memory buffer; abort/revoke/expiry/worker disposal
+wipe it. Only a separate local `transfer-publish ID` for the verified
+job may attempt publication. The browser has only a status-refresh button,
+not a publish operation. It shows a saved receipt only after authenticated
+`phase:"published", published:true, storage:"owner-file"` with the exact
+digest. Cancellation/revocation after an already published result removes
+that report, never the saved file. No retry on rejected/uncertain result.
+The pairing lock orders approval, revoke, expiry, final publication and
+cancellation; the job, session and server lease are checked again before
+the atomic operation. A revoke arriving *after* publication cannot recall
+an already completed file.
+
+The destination identity is captured at startup and reopened/pinned with
+directory/volume identity rechecks for the final commit. Reparse and
+non-local/non-NTFS objects are rejected; ancestor pins deny rename/delete,
+the exact destination handle is used for relative operations. The
+temporary fixed-size verified stage is created with `NtCreateFile`
+`FILE_CREATE` relative to this held directory and opened exclusively.
+Validate its identity/type/volume/one link/unnamed stream before writing;
+flush and verify the complete length and actual readback on the same
+source handle. Publish to the fixed `nexora-connect-fixture.txt` basename
+using handle-relative `SetFileInformationByHandle(FileRenameInfo)`,
+ReplaceIfExists FALSE. No path-based rename, overwrite, file reopen, or
+fallback deletion. Existing target names including links collide and
+cannot be replaced. On pre-rename error, cancellation or collision the
+only deletion request is for the exact newly created staging handle.
+Unconfirmed cleanup/publication is a separate failure status; a successfully
+renamed final file is never deleted. Directory emptiness is rechecked,
+but not a namespace-wide transaction; any competing final basename is
+atomically refused. Same-user hostile access is not a trusted external
+security boundary.
+
+Hard process/power failure between creation and rename may leave a
+synthetic stage; this iteration does **not** claim crash-proof cleanup of
+personal bytes and does not automatically sweep any directory. No partial
+bytes are published under the final basename. Arbitrary user TXT, actual
+phone/LAN, normal product destination/UI, recovery of real personal
+transfers, and physical Windows acceptance remain separate gates.
+
+Official Windows APIs:
+[NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile),
+[FILE_RENAME_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info),
+[SetFileInformationByHandle](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle).
+Hosted workflow `ecosystem-connect-publication-lab.yml` verifies actual
+stage cancel and injected final collision in a dedicated temp dir, actual
+HTTPS loopback transfer/publish/receipt, cancellation/revoke, replaced
+directory identity, reparse and hardlink sentinels, cleanup and baseline
+memory-only tests. A blocked collision injection is explicitly NOT_RUN;
+no filesystem PASS is fabricated from Linux or a compile-only run.

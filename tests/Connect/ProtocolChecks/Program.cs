@@ -1,4 +1,8 @@
 using Nexora.Connect;
+if(args is ["--owned-publication-fixture"])
+{
+    PublicationChecks.Run();return;
+}
 if(args is ["--owner-qr-fixture",var raw]&&int.TryParse(raw,out int port)&&port is >=1 and <=65535)
 {
     var qr=PairingQr.Create(System.Net.IPAddress.Loopback,port)!;
