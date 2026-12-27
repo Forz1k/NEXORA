@@ -1,0 +1,56 @@
+name: Connect hosted shared WPF preview
+on:
+  push:
+    branches: [integration/intelligent-desktop-v49]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build tests/Connect/ProtocolChecks -c Release -warnaserror
+      - run: dotnet run --no-build --project tests/Connect/ProtocolChecks -c Release
+      - run: dotnet build tests/Connect/CertificateFixture -c Release -warnaserror
+      - name: Shared Studio preview compiles in actual product
+        run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Ordinary Connect HTTPS remains restricted
+        run: python tests/Connect/http_smoke.py --dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll
+      - name: Actual synthetic TLS to isolated shared WPF preview
+        env:
+          NEXORA_CONNECT_PREVIEW_HOSTED: '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP ('nexora-connect-preview-'+[guid]::NewGuid().ToString('N'))
+          $out="$env:RUNNER_TEMP/connect-preview-evidence"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained false -o $dir '-p:NexoraConnectHostedPreviewBuild=true' -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Exact isolated WPF preview build failed'}
+          $dll=Join-Path $dir 'Nexora.Connect.dll'
+          python tests/Connect/preview_smoke.py --dll $dll --normal-dll src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll --evidence $out 2>&1 | Tee-Object "$out/preview.log"
+          if($LASTEXITCODE -ne 0){throw 'Actual owned HTTPS/WPF preview failed'}
+          $log=Get-Content -Raw "$out/preview.log"
+          foreach($marker in @(
+            'NEXORA_CONNECT_PREVIEW_HOSTED_V49=PASS;tls=loopback;wpf=owned_shared_studio_preview;action=preview_only;settings=NOT_ACCESSED;lan=NOT_RUN;physical=NOT_RUN',
+            'PASS separately approved actual rendered WPF receipt',
+            'PASS actual WPF owned UI Automation fixed Night text and close button',
+            'PASS actual pending request never opens local preview',
+            'PASS owner capability revoke closes actual preview but pairing remains',
+            'PASS actual twenty-second preview expiry closes owned window',
+            'PASS synthetic cert and observed key cleanup'
+          )){if(!$log.Contains($marker)){throw 'Missing exact hosted preview gate'}}
+          $p=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();hostedConnectSha256=(Get-FileHash $dll).Hash;normalConnectSha256=(Get-FileHash 'src/Nexora.Connect/bin/Release/net10.0/Nexora.Connect.dll').Hash;sharedWpfSourceSha256=(Get-FileHash 'src/Nexora.App/ModePreviewView.cs').Hash;run=$env:GITHUB_RUN_ID;sdk=(dotnet --version);physical='NOT_RUN';installedStudio='NOT_RUN';lan='NOT_RUN';settings='NOT_ACCESSED'}
+          $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
+      - name: Preserve synthetic preview evidence only, no binary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-v49-connect-preview-evidence
+          path: ${{ runner.temp }}/connect-preview-evidence
+          retention-days: 7
+          if-no-files-found: warn

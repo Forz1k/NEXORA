@@ -13,6 +13,12 @@ using Nexora.Core;
 
 var hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
     Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
+var previewLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-preview-lab"];
+var preview=previewLab?HostedPreviewPresenter.CreateHosted(args,hosted):null;
+// Normal binary/ordinary LAN never gains the special preview route. The
+// independently marked WPF lab build cannot enter any ordinary owner mode.
+if((previewLab||HostedPreviewPresenter.IsLabBuild)&&preview is null)
+{Console.WriteLine("PREVIEW_LAB_REJECTED; no listener started.");return 3;}
 OwnerSetupSelection? guidedOwner=null;
 if(args is ["--owner-setup"])
 {
@@ -35,7 +41,7 @@ if(args is ["--owner-setup"])
 var publishLab = args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-transfer-lab","--synthetic-publish-lab",_];
 var transferLab = publishLab || args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
 var monitorLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-monitor-lab"];
-var fixtureStdin = transferLab || monitorLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
+var fixtureStdin = transferLab || monitorLab || previewLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
 var privateLan = args.Length == 5 && args[0]=="--tls-private-lan";
 var storeFixture = args.Length == 5 && args[4]=="--synthetic-store-fixture";
 var storeMode = args.Length is 4 or 5 && args[0]=="--tls-current-user-cert" && (args.Length==4||storeFixture);
@@ -127,7 +133,7 @@ if(publishLab)
         Console.WriteLine("PUBLICATION_DESTINATION_REJECTED; no listener started.");return 3;
     }
 }
-using var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null,publication);
+using var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null,publication,preview!=null);
 var monitor=anchoredMonitor!=null?new MonitorCoordinator(anchoredMonitor,state):null;
 var start=TimeProvider.System.GetTimestamp();
 var builder=WebApplication.CreateEmptyBuilder(new WebApplicationOptions{Args=[],ApplicationName=Assembly.GetExecutingAssembly().GetName().Name});
@@ -187,7 +193,8 @@ app.Run(async c=>{
     var path=c.Request.Path.Value??"";
     if(c.Request.Method=="GET"&&resources.TryGetValue(path,out var item)){c.Response.ContentType=item.Mime+"; charset=utf-8";await c.Response.Body.WriteAsync(item.Bytes,c.RequestAborted);return;}
     bool isTransfer=transferLab && path is ("/v1/transfer/request" or "/v1/transfer/status" or "/v1/transfer/chunk" or "/v1/transfer/cancel");
-    if(c.Request.Method!="POST" || (path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect") && !isTransfer && !(monitor!=null&&path=="/v1/monitor"))){c.Response.StatusCode=404;return;}
+    bool isPreview=preview!=null&&path is ("/v1/preview/request" or "/v1/preview/status" or "/v1/preview/cancel");
+    if(c.Request.Method!="POST" || (path is not ("/v1/pair" or "/v1/cancel" or "/v1/claim" or "/v1/status" or "/v1/disconnect") && !isTransfer && !isPreview && !(monitor!=null&&path=="/v1/monitor"))){c.Response.StatusCode=404;return;}
     bool isChunk=path=="/v1/transfer/chunk";
     if(c.Request.Headers.Origin.Count!=1 || c.Request.Headers.Origin[0]!="https://"+host || c.Request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") ||
         c.Request.ContentType!=(isChunk?"application/octet-stream":"application/json")){c.Response.StatusCode=403;return;}
@@ -254,6 +261,22 @@ app.Run(async c=>{
         if(state.TransferStatus(proof,id) is not {} current){c.Response.StatusCode=403;return;}
         await c.Response.WriteAsJsonAsync(current,c.RequestAborted);return;
     }
+    if(isPreview)
+    {
+        if(c.Request.Headers["X-Nexora-Proof"].Count!=1){c.Response.StatusCode=400;return;}
+        string proof=c.Request.Headers["X-Nexora-Proof"].ToString();
+        if(path=="/v1/preview/request")
+        {
+            if(data.Count!=1||!data.TryGetValue("kind",out var kind)){c.Response.StatusCode=400;return;}
+            if(state.RequestPreview(proof,kind) is not {} request){c.Response.StatusCode=403;return;}
+            Console.WriteLine("PREVIEW_REQUEST "+request.Id+" "+PreviewRequests.Kind);
+            await c.Response.WriteAsJsonAsync(request,c.RequestAborted);return;
+        }
+        if(data.Count!=1||!data.TryGetValue("id",out var id)){c.Response.StatusCode=400;return;}
+        if(path=="/v1/preview/cancel"){c.Response.StatusCode=state.CancelPreview(proof,id)?204:403;return;}
+        if(state.PreviewStatus(proof,id) is not {} status){c.Response.StatusCode=403;return;}
+        await c.Response.WriteAsJsonAsync(status,c.RequestAborted);return;
+    }
     if(data.Count!=0 || c.Request.Headers["X-Nexora-Proof"].Count!=1){c.Response.StatusCode=400;return;}
     var secret=c.Request.Headers["X-Nexora-Proof"].ToString();
     if(path=="/v1/monitor" && monitor!=null){
@@ -273,6 +296,7 @@ app.Run(async c=>{
     if(transferLab)capabilities.Add(SyntheticTransferLab.Capability);
     if(publishLab)capabilities.Add(SyntheticTransferLab.PublicationCapability);
     if(monitor!=null&&state.MonitorActive(secret,monitor.Current))capabilities.Add(Pairing.MonitorCapability);
+    if(preview!=null&&state.PreviewGranted(secret))capabilities.Add(PreviewRequests.Capability);
     await c.Response.WriteAsJsonAsync(new{version=1,device,transport=privateLan?"tls-private-lan":"tls-loopback",capabilities,uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
 if(lan!=null&&(!lan.IsCurrent()||!identity.IsCurrent()))return 4;
@@ -286,11 +310,12 @@ Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.S
 Console.WriteLine("CONNECT "+address);
 if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL/QR). Use only a separately trusted TLS client.");
 Console.WriteLine("Owner console: qr | invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
-var ownerPanelSupported=OperatingSystem.IsWindows() && !transferLab && !monitorLab &&
+var ownerPanelSupported=OperatingSystem.IsWindows() && !transferLab && !monitorLab && !previewLab &&
     (!Console.IsInputRedirected && !Console.IsOutputRedirected && !Console.IsErrorRedirected ||
      hosted && storeFixture);
 if(ownerPanelSupported)Console.WriteLine("Windows owner panel: panel (QR, invitations and exact device approval; no admin endpoint).");
 if(monitor!=null)Console.WriteLine("Synthetic hosted monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID");
+if(preview!=null)Console.WriteLine("Synthetic hosted Night preview only. Owner: allow-preview DEVICE_ID | preview-list | approve-preview REQUEST_ID | reject-preview REQUEST_ID | revoke-preview DEVICE_ID");
 if(transferLab)Console.WriteLine("Synthetic transfer lab. transfer-list | transfer-approve ID | transfer-reject ID");
 if(publishLab)Console.WriteLine("Synthetic publication lab only. Review verified job then explicitly issue transfer-publish ID; one fixed new file, no overwrite.");
 else if(transferLab)Console.WriteLine("No disk destination.");
@@ -338,6 +363,20 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
     }
     else if(monitor!=null && line.StartsWith("revoke-monitor ",StringComparison.Ordinal))
         Console.WriteLine(state.RevokeMonitor(line[15..])?"MONITOR_REVOKED":"MONITOR_NOT_FOUND");
+    else if(preview!=null&&line.StartsWith("allow-preview ",StringComparison.Ordinal))
+        Console.WriteLine(identity.IsCurrent()&&state.AllowPreview(line[14..])?"PREVIEW_ALLOWED":"PREVIEW_DENIED");
+    else if(preview!=null&&line.StartsWith("revoke-preview ",StringComparison.Ordinal))
+        Console.WriteLine(state.RevokePreview(line[15..])?"PREVIEW_REVOKED":"PREVIEW_NOT_FOUND");
+    else if(preview!=null&&line=="preview-list")
+    {foreach(string entry in state.PreviewList())Console.WriteLine(entry);Console.WriteLine("PREVIEW_LIST_END");}
+    else if(preview!=null&&line.StartsWith("reject-preview ",StringComparison.Ordinal))
+        Console.WriteLine(state.RejectPreview(line[15..])?"PREVIEW_REJECTED":"PREVIEW_NOT_FOUND");
+    else if(preview!=null&&line.StartsWith("approve-preview ",StringComparison.Ordinal))
+    {
+        if(!identity.IsCurrent()||state.ApprovePreview(line[16..]) is not {} permit)
+            Console.WriteLine("PREVIEW_DENIED");
+        else Console.WriteLine(await preview.OpenAsync(state,permit,()=>identity.IsCurrent(),app.Lifetime.ApplicationStopping)?"PREVIEW_SHOWN":"PREVIEW_UNAVAILABLE");
+    }
     else if(transferLab && line=="transfer-list"){foreach(var item in state.TransferList())Console.WriteLine(item);Console.WriteLine("TRANSFER_LIST_END");}
     else if(transferLab && line.StartsWith("transfer-approve ",StringComparison.Ordinal)){Console.WriteLine(state.ApproveTransfer(line[17..])?"TRANSFER_APPROVED":"TRANSFER_DENIED");}
     else if(publishLab && line.StartsWith("transfer-publish ",StringComparison.Ordinal))
@@ -351,4 +390,6 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
     else Console.WriteLine("UNKNOWN_COMMAND");
 }
 await app.StopAsync(TimeSpan.FromSeconds(3));
+if(preview!=null&&!await preview.StopAsync())
+{Console.WriteLine("PREVIEW_CLEANUP_UNCONFIRMED");return 4;}
 return 0;

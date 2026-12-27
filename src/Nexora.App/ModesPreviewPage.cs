@@ -27,18 +27,7 @@ public partial class MainWindow
         var preset = SelectedMode();
         var next = preset?.PreviewOn(prefs);
         if (next is not null && preset is not null)
-        {
-            string theme = next.Theme switch { "Dark" => "Тёмная", "Light" => "Светлая", _ => "Как в Windows" };
-            ModePreviewName.Text = preset.Name;
-            ModePreviewDetails.Text = $"{theme} · акцент {next.Accent}\nМеньше движения: {(next.ReduceMotion ? "да" : "нет")}";
-            object? swatch = ColorConverter.ConvertFromString(next.Accent);
-            if (swatch is Color color)
-            {
-                var brush = new SolidColorBrush(color);
-                brush.Freeze();
-                ModePreviewAccent.Background = brush;
-            }
-        }
+            ModePreviewView.Render(preset,next,ModePreviewName,ModePreviewDetails,ModePreviewAccent);
 
         int hour = Math.Clamp((int)Math.Round(ModeExampleHour.Value), 0, 23);
         ModeExampleTime.Text = $"{hour:00}:00";
