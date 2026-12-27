@@ -1,0 +1,175 @@
+name: Independent bounded two-monitor wallpapers
+on:
+  push:
+    branches: [feature/nexora-independent-pair, integration/intelligent-desktop-v60]
+permissions:
+  contents: read
+jobs:
+  pair-worker:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Foundation exact Windows file identity and pair/legacy regressions
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet run --project tests/Nexora.Foundation.Tests -c Release 2>&1 | Tee-Object -Variable lines
+          if($LASTEXITCODE -ne 0 -or !($lines -match '^NEXORA_PLAYLIST_NATIVE_IDENTITY=actual_windows_mp4_and_config_hardlink_denied$') -or
+             !($lines -match '^NEXORA_PAIR_NATIVE_IDENTITY=actual_windows_pair_config_hardlink_denied$') -or
+             !($lines -match '^PASS Independent two-monitor snapshot and aggregate media caps$') -or
+             !($lines -match '^PASS Independent paired target finite recovery and holds$')){throw 'Exact pair and legacy identity regressions missing.'}
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Actual two owned sibling HWNDs, GIF plus MP4 and two GIFs
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+             $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-independent-pair','refs/heads/integration/intelligent-desktop-v60') -or
+             (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required.'}
+          $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+          if($event.repository.full_name -cne $env:GITHUB_REPOSITORY -or $event.ref -cne $env:GITHUB_REF -or $event.after -cne $env:GITHUB_SHA -or $event.deleted -ne $false){throw 'Wrong source event.'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-independent-pair-'+[Guid]::NewGuid().ToString('N'))
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          . ./setup/NexoraIntegratedProcessExit.ps1
+          function RequirePlain([string]$path){
+            $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($path))
+            if($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -cne 'NTFS'){throw 'Fixed NTFS required.'}
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture ancestor.'}
+            }
+          }
+          function RequireFile([string]$path){
+            RequirePlain $dir
+            if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Missing exact receipt.'}
+            $item=Get-Item -LiteralPath $path -Force
+            if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -le 0 -or $item.Length -gt 4MB){throw 'Unexpected receipt identity/bound.'}
+          }
+          function RequireNoProductProcess($completed=$null){
+            $clock=[Diagnostics.Stopwatch]::StartNew()
+            do{
+              $remaining=@(Get-Process -Name Nexora,nexora-host,Nexora.Connect -ErrorAction SilentlyContinue)
+              if(!$remaining.Count){return}
+              try{
+                if($remaining.Count -gt 16){throw 'Unexpected process enumeration bound.'}
+                $observed=@(foreach($p in $remaining){Get-NexoraIntegratedProcessObservation $p $exe})
+                Write-Host ('PAIR_PROCESS_OBSERVATION='+($observed|ConvertTo-Json -Compress))
+                if($remaining.Count -ne 1 -or !(Test-NexoraIntegratedRetiredProcess $observed[0] $completed)){throw 'Unexpected product process; no broad termination.'}
+              }finally{foreach($p in $remaining){$p.Dispose()}}
+              if($clock.ElapsedMilliseconds -ge 2000){throw 'Exact retired QA Studio still listed.'}
+              Start-Sleep -Milliseconds 50
+            }while($true)
+          }
+          RequirePlain $temp; RequireNoProductProcess
+          if(Test-Path -LiteralPath $dir){throw 'Fixture already exists.'}
+          $out=Join-Path $env:RUNNER_TEMP 'nexora-independent-pair-evidence'
+          if(Test-Path -LiteralPath $out){throw 'Fresh evidence required.'}
+          RequirePlain (Split-Path -Parent $out)
+          [void](New-Item -ItemType Directory -Path $out)
+          $completed=$null
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-independent-pair-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            $null=$p.Handle;$pidOwned=$p.Id;$created=$p.StartTime.ToUniversalTime().ToFileTimeUtc().ToString([Globalization.CultureInfo]::InvariantCulture)
+            if(!$p.WaitForExit(150000)){throw 'Owned pair renderer timed out.'}
+            $completed=[pscustomobject]@{status='EXITED';exitSignaled=$true;processId=$pidOwned;processCreatedFileTime=$created}
+            $exit=$p.ExitCode
+            $p.Dispose();$p=$null
+            RequireNoProductProcess $completed
+            $log=Join-Path $dir 'nexora.log'
+            if(Test-Path -LiteralPath $log){RequireFile $log;Get-Content -LiteralPath $log|Out-Host}
+            if($exit -ne 0){
+              $errorFile=Join-Path $dir 'independent-pair-error.txt'
+              if(Test-Path -LiteralPath $errorFile){RequireFile $errorFile;Get-Content -LiteralPath $errorFile}
+              throw "Owned pair fixture failed: $exit"
+            }
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' independent_pair_worker_hosted_verified$')){throw 'Missing actual pair marker.'}
+            $report=Join-Path $dir 'pair-worker-result.json';RequireFile $report
+            $r=Get-Content -Raw -LiteralPath $report|ConvertFrom-Json
+            if($r.commit -cne $env:GITHUB_SHA -or $r.physical -ne $false -or $r.actualExplorerAttachment -ne $false -or
+               $r.fullProtectedWorker -ne $false -or !$r.actualTwoOwnedChildren -or !$r.actualSharedRegistry -or !$r.actualWindowsDecoders -or
+               !$r.actualStudioMapper -or !$r.actualHeldCoordinator -or !$r.configOptInOnly -or !$r.independentTargetHolds -or
+               $r.opens -ne 4 -or $r.retired -ne 4 -or $r.logicalGifPerTarget -ne 48000000 -or $r.logicalGifAggregate -ne 96000000 -or
+               $r.peakProcessMemory -cne 'NOT_MEASURED' -or $r.checkedScenarios -ne @($r.checks).Count -or $r.checkedScenarios -lt 45 -or
+               @($r.evidence).Count -ne 4){throw 'Unexpected pair scope/receipt.'}
+            foreach($required in @('actual_product_pair_control_unanchored_denied','unanchored_event_cannot_write',
+              'actual_shared_studio_mapper_preserves_first_and_rejects_duplicate_two_mp4','actual_v19_fixture_rejects_schema4',
+              'actual_coordinator_pair_configuration_not_playback','actual_coordinator_held_generation_replace','actual_coordinator_disable_retires_pair_before_single',
+              'mixed_mp4_independent_release','mixed_gif_advances_while_mp4_held','mixed_mp4_target_only_hidden','mixed_mp4_fresh_resume',
+              'both_cohorts_retired_and_original_files_preserved','exact_parent_destroyed')){
+              if($r.checks -cnotcontains $required){throw "Missing exact pair check: $required"}
+            }
+            foreach($cohort in @('mixed','dual-gif')){
+              foreach($required in @('actual_unregistered_sibling_rejected','actual_distinct_sibling_rects','both_visible_with_bounded_decoders',
+                'target0_releases_decoder','independent_cover_target0','sibling_advances_while_target0_held','target0_fresh_resume',
+                'global_hold_drains_both','no_frames_during_multi_reason_hold','global_release_only_uncovered_target','cover_survives_global_release',
+                'last_reason_fresh_frame','changed_config_revokes_scope','observed_aba_cannot_revive_scope','exact_child_retired_0','exact_child_retired_1',
+                'registry_empty','source_pins_released_after_retirement')){
+                if($r.checks -cnotcontains ($cohort+'_'+$required)){throw "Missing exact $cohort check: $required"}
+              }
+              $frames=@($r.evidence|Where-Object {$_.cohort -ceq $cohort}|Sort-Object target)
+              if($frames.Count -ne 2 -or $frames[0].target -ne 0 -or $frames[1].target -ne 1){throw 'Exact two target evidence required.'}
+              $a=$frames[0].rect;$b=$frames[1].rect
+              if($a.X -lt ($b.X+$b.Width) -and $b.X -lt ($a.X+$a.Width) -and $a.Y -lt ($b.Y+$b.Height) -and $b.Y -lt ($a.Y+$a.Height)){throw 'Owned child rectangles overlap.'}
+              for($i=0;$i -lt 2;$i++){
+                $frame=$frames[$i];$name=$cohort+'-'+$i+'.png'
+                $expected=if($i -eq 0){16711680}elseif($cohort -ceq 'mixed'){3227617}else{14729216}
+                $tolerance=if($i -eq 1 -and $cohort -ceq 'mixed'){16}else{0}
+                if($frame.file -cne $name -or !$frame.bothOwnedVisible -or $frame.expectedRgb -ne $expected -or $frame.decodedRgb -ne $frame.renderedRgb -or
+                   $frame.commit -le 0 -or $frame.siblingCommit -le 0 -or $frame.width -ne 192 -or $frame.height -ne 144 -or
+                   $frame.rect.Width -ne 192 -or $frame.rect.Height -ne 144 -or $r.checks -cnotcontains ($cohort+'_actual_distinct_render_'+$i)){throw 'Exact owned frame proof incomplete.'}
+                $color=[int]$frame.renderedRgb
+                foreach($shift in @(0,8,16)){
+                  if([Math]::Abs((($color -shr $shift)-band 255)-(($expected -shr $shift)-band 255)) -gt $tolerance){throw 'Wrong exact synthetic color.'}
+                }
+                $file=Join-Path $dir $name;RequireFile $file
+                Copy-Item -LiteralPath $file -Destination $out
+                $copied=Join-Path $out $name
+                if((Get-FileHash -LiteralPath $file).Hash -cne (Get-FileHash -LiteralPath $copied).Hash){throw 'Evidence copy changed.'}
+                # Reuse V59's strict bounded PNG decoder; not a regenerated
+                # capture or generic size test for these compressible frames.
+                & python -B -c 'import sys; from pathlib import Path; sys.path.insert(0,"setup"); from verify_integrated_playlist_png import verify,MAX_BYTES; p=Path(sys.argv[1]); f=p.open("rb"); verify(f.read(MAX_BYTES+1),int(sys.argv[2])); f.close()' $copied $color
+                if($LASTEXITCODE -ne 0){throw 'Actual owned PNG color decode failed.'}
+                Get-FileHash -LiteralPath $copied -Algorithm SHA256|Out-Host
+              }
+            }
+            Copy-Item -LiteralPath $report -Destination $out
+            Write-Output ('NEXORA_PAIR_WORKER_OWNED_RESULT='+($r|ConvertTo-Json -Compress -Depth 6))
+            $proof=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;sdk=(dotnet --version);
+              run=$env:GITHUB_RUN_ID;pid=$pidOwned;creationFileTime=$created;exit=$exit;exitSignaled=$true;physical=$false}
+            Write-Output ('NEXORA_PAIR_WORKER_PROVENANCE='+($proof|ConvertTo-Json -Compress))
+          }finally{
+            if($null -ne $p){
+              if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Exact owned pair QA process still running.'}}
+              if(!$p.WaitForExit(2000)){throw 'Exact owned process exit unconfirmed.'}
+              $completed=[pscustomobject]@{status='EXITED';exitSignaled=$true;processId=$pidOwned;processCreatedFileTime=$created}
+              $p.Dispose()
+            }
+            RequireNoProductProcess $completed
+            if(Test-Path -LiteralPath $dir){
+              RequirePlain $dir
+              $stack=[Collections.Generic.Stack[string]]::new();$stack.Push($dir);$count=0
+              while($stack.Count){
+                foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force){
+                  if(++$count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Refuse cleanup of redirected/oversized owned fixture.'}
+                  if($item.PSIsContainer){$stack.Push($item.FullName)}
+                }
+              }
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains.'}
+            Write-Output 'NEXORA_PAIR_WORKER_OWNED_CLEANUP=VERIFIED;exact_child;bounded_plain_scratch'
+          }
+      # Only exact generated color receipts; no executable, package, personal
+      # desktop screenshot, profile or other artifact.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: nexora-independent-pair-synthetic-evidence
+          path: ${{ runner.temp }}/nexora-independent-pair-evidence/
+          if-no-files-found: error
+          retention-days: 1

@@ -1196,3 +1196,14 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Операция недоступна. Данные не изменены.	Operation unavailable. Data was not changed.
 Каталог изменился или недоступен. Обнови список.	Catalog changed or is unavailable. Refresh the list.
 Каталог не удалось прочитать. Ничего не выполнено.	Could not read the catalog. Nothing has run.
+Добавить второй монитор	Add second monitor
+Сначала сохрани один экран кнопкой выше. Затем выбери другой экран и локальный MP4 или GIF.	Save one screen using the button above, then choose another screen and a local MP4 or GIF.
+Пара: GIF + GIF или MP4 до 1080p/30 + GIF. Каждый GIF — до 48 МБ декодированных кадров, вывод до 30 кадров/с.	Pair: GIF + GIF or MP4 up to 1080p/30 + GIF. Each GIF: up to 48 MB decoded frames, output up to 30 fps.
+Сначала сохрани один монитор. Затем выбери другой экран.	Save one monitor first, then choose a different screen.
+Проверяем оба локальных файла и мониторы…	Checking both local files and monitors…
+Два монитора сохранены. Запусти рабочий стол или перечитай настройки в нативном трее. Это не подтверждает воспроизведение.	Two monitors saved. Start the desktop or reload settings in the native tray. This does not confirm playback.
+Проверка отменена. Сохранённые обои не изменены.	Check cancelled. Saved wallpapers are unchanged.
+Пара не сохранена. Нужны разные мониторы, GIF+GIF или MP4 до 1080p/30 + GIF; каждый GIF до 48 МБ декодированных кадров, вывод до 30 кадров/с.	Pair not saved. Use distinct monitors, GIF+GIF or MP4 up to 1080p/30 + GIF; each GIF up to 48 MB decoded frames, output up to 30 fps.
+Сохранить один монитор (заменить выбор)	Save one monitor (replace selection)
+Сохраняет только выбранный экран. Прежняя пара или плейлист будут заменены.	Saves only the selected screen. Any prior pair or playlist is replaced.
+Сохранённый первый монитор изменился или занят. Пара не сохранена; повтори выбор.	The saved first monitor changed or is busy. The pair was not saved; select again.

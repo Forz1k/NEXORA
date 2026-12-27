@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         DpiChanged += (_, _) => Dispatcher.BeginInvoke((Action)(() => FitToWorkArea(center: false)));
         InitializeGifPreview();
         InitializeVideoPreview();
+        InitializeWorkerPairControls();
         StudioRoot.SizeChanged += (_, _) => FitGallery();
         GalleryAdd.IsEnabled = ShowHidden.IsEnabled = AddArtCollection.IsEnabled = WallSceneChoices.IsEnabled = !safeMode && !readOnly;
         desktopAllowed = !safeMode && !readOnly && !isolatedQa && Environment.OSVersion.Version is { Major: 10, Build: 19045 };

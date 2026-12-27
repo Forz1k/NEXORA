@@ -136,18 +136,25 @@ internal static class DesktopWallpaperLayer
         }
         else
         {
-            var children = new List<(IntPtr Handle, Rectangle Bounds)>();
-            for (var child = FindWindowEx(layer, IntPtr.Zero, null, null); child != IntPtr.Zero;
-                 child = FindWindowEx(layer, child, null, null))
-            {
-                if (children.Count >= WallpaperSessions<object>.Limit || !registered.Contains(child) ||
-                    GetParent(child) != layer || !TryPid(child, out uint owner) || owner != (uint)Environment.ProcessId ||
-                    !GetWindowRect(child, out var rect)) return WallpaperLayerState.OccupiedWorkerW;
-                children.Add((child, Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom)));
-            }
-            if (!WallpaperLayerOccupancy.Allows(own, target, registered, children)) return WallpaperLayerState.OccupiedWorkerW;
+            if(!RegisteredChildrenAllow(layer,target,own,registered))return WallpaperLayerState.OccupiedWorkerW;
         }
         return WallpaperLayerState.Ready;
+    }
+
+    // Same exact owner/parent/rect enumeration in production and isolated
+    // owned-HWND fixture. This does not certify Explorer layer discovery.
+    internal static bool RegisteredChildrenAllow(IntPtr layer,Rectangle target,IntPtr own,IReadOnlySet<IntPtr> registered)
+    {
+        var children=new List<(IntPtr Handle,Rectangle Bounds)>();
+        for(var child=FindWindowEx(layer,IntPtr.Zero,null,null);child!=IntPtr.Zero;
+            child=FindWindowEx(layer,child,null,null))
+        {
+            if(children.Count>=WallpaperSessions<object>.Limit||!registered.Contains(child)||
+                GetParent(child)!=layer||!TryPid(child,out uint owner)||owner!=(uint)Environment.ProcessId||
+                !GetWindowRect(child,out var rect))return false;
+            children.Add((child,Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom)));
+        }
+        return WallpaperLayerOccupancy.Allows(own,target,registered,children);
     }
 
     internal static string ClassOf(IntPtr window)

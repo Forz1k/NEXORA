@@ -16,7 +16,7 @@ namespace Nexora.App;
 
 // Runs on the STA dispatcher of the Host's single desktop child. No Studio window, shell
 // restart/creation, global wallpaper setting or screen capture. Owns just its child HWND.
-internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool onlySyntheticSecondary = false) : IAsyncDisposable
+internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool onlySyntheticSecondary = false, DesktopWallpaperPairScope.Target? pairTarget=null) : IAsyncDisposable
 {
     private readonly DesktopWallpaperSelectionStore config = new(profileRoot);
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
@@ -71,6 +71,8 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         try
         {
             var configured = config.LoadConfiguration();
+            if(configured.Pair!=null)
+            {EndPlaylist();HasConfiguration=false;requested=null;Stop("scope_rejected");return false;}
             if(configured.Playlist is {} playlist)
             {
                 // The old isolated V19 physical protocol admits exactly its
@@ -91,7 +93,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         catch (Exception ex) when (Expected(ex)) { EndPlaylist();HasConfiguration = false; requested = null; Stop("selection_unavailable"); return false; }
     }
 
-    private static bool Expected(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
+    internal static bool Expected(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
         or InvalidOperationException or ArgumentException or NotSupportedException or System.Text.Json.JsonException
         or ExternalException or System.ComponentModel.Win32Exception or OverflowException;
 
@@ -129,6 +131,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         // legacy single-mode lifecycle semantics otherwise remain unchanged.
         if(playlistTeardownUncertain&&run is null){Status="playlist_previous_surface_unverified_stop_worker_required";return false;}
         if(run!=null && !MayOpenPlaylist(run,choice,boundary))return false;
+        if(!PairMayOpen(choice))return false;
         if (!choice.Valid || !Environment.UserInteractive || Forms.SystemInformation.TerminalServerSession ||
             Environment.OSVersion.Version is not { Major: 10, Build: 19045 } || !InputDesktopIsDefault())
         { Status = "interactive_desktop_unavailable"; return false; }
@@ -138,7 +141,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             if (onlySyntheticSecondary && ScopeAllows(choice))
                 s.Evidence = new DesktopWallpaperEvidenceV19(profileRoot, choice.VideoHash);
             if (DisplayToken(choice.Display) != choice.TargetToken) { Stop("display_changed"); return false; }
-            var discovery = DesktopWallpaperLayer.Observe(IntPtr.Zero, choice.Display);
+            var discovery = DesktopWallpaperLayer.Observe(IntPtr.Zero, choice.Display,pairTarget?.Scope.Registered);
             var layer = discovery.Layer;
             s.Evidence?.SetAttachment(discovery);
             s.Shell = discovery.Shell;
@@ -149,10 +152,10 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             DesktopWorkerMedia.Lease result;
             try
             {
-                result = await DesktopWorkerMedia.OpenAsync(profileRoot,config,choice,run!=null,token);
+                result = await DesktopWorkerMedia.OpenAsync(profileRoot,config,choice,run!=null,token,pair:pairTarget!=null);
             }
-            catch(Exception ex) when(run!=null&&Expected(ex))
-            {if(s==session)Stop("playlist_source_rejected");return false;}
+            catch(Exception ex) when((run!=null||pairTarget!=null)&&Expected(ex))
+            {if(s==session)Stop(pairTarget!=null?"pair_source_rejected":"playlist_source_rejected");return false;}
             if (s != session)
             {
                 try { result.File.Dispose(); } finally { result.Pins.Dispose(); }
@@ -161,9 +164,10 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             s.File = result.File;
             s.Pins = result.Pins;
             if(run!=null&&!MayOpenPlaylist(run,choice,boundary)){if(s==session)Stop(Status);return false;}
+            if(!PairMayOpen(choice)){if(s==session)Stop(Status);return false;}
             if (!ScopeAllows(choice) || activity.Held || !InputDesktopIsDefault() || GetShellWindow() != s.Shell ||
                 DisplayToken(choice.Display) != choice.TargetToken ||
-                DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, choice.Display) != layer)
+                DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, choice.Display,pairTarget?.Scope.Registered) != layer)
             { Stop("desktop_changed_before_open"); return false; }
             var bounds = layer.Bounds;
             var source = s.Surface = new HwndSource(new HwndSourceParameters(choice.SourceKind==DesktopWallpaperSource.Gif?"NEXORA Desktop GIF":"NEXORA Desktop Video", bounds.Width, bounds.Height)
@@ -173,6 +177,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 AcquireHwndFocusInMenuMode = false
             });
             s.SurfaceHandle=source.Handle;
+            if(pairTarget!=null&&!pairTarget.Register(s.SurfaceHandle)){Stop("pair_owned_registry_rejected");return false;}
             if (!VerifyPlacement(s)) { Stop("attachment_geometry_unverified"); return false; }
             if(result.Gif is {} gifSource)return await StartGifAsync(s,source,gifSource);
             var movie = s.Movie = new SilentVideo
@@ -188,7 +193,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 try
                 {
                     if (s != session) return;
-                    if(!PlaylistMayPresent(s))return;
+                    if(!PlaylistMayPresent(s)||!PairMayPresent(s))return;
                     if (!VerifyPlacement(s)) { Stop("attachment_lost"); return; }
                     s.Opened = true;
                     decoderFailure = false; // a verified replacement opened; this does not certify playback
@@ -209,7 +214,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 s.Loops++;
                 if (s.Loops <= 3)
                     Note(s, "clip_loop_completed");
-                if (!s.Held) movie.Play();
+                if (!s.Held) { if(pairTarget!=null&&!PairMayPresent(s))return; movie.Play(); }
             };
             long deadline = Environment.TickCount64 + 15000;
             s.Watch = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(1) };
@@ -220,12 +225,14 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 {
                     if (!CanKeep(s)) { Stop("display_or_layer_changed"); ArmRecovery(); return; }
                     if(run!=null && !s.Opened && PlaylistHeld(run)){run.CrossHoldBoundary(PlaylistNow());Stop("playlist_activation_held");return;}
+                    if(pairTarget!=null&&!s.Opened&&PairHeld()){Stop("pair_activation_held");return;}
                     if (!s.Opened && Environment.TickCount64 >= deadline) { Stop("decoder_timeout"); return; }
                     long now = Environment.TickCount64;
                     if (s.Opened)
                     {
                         ApplyHold(s);
                         if (s != session) return;
+                        if(pairTarget!=null&&!s.Held&&!s.Resume.Pending&&movie.Source!=null&&CommittedFrames>0&&OwnVisible(s))PairFrameConfirmed();
                         if (Status == "pause_decoder_release_pending" && DecoderReleased)
                         {
                             Status = "paused_resources_released";
@@ -237,7 +244,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                             switch (s.Resume.Observe(now, CommittedFrames, movie.Counters[5], DecoderDrained(movie), movie.Source is not null))
                             {
                                 case DesktopWallpaperResumeWatchdog.Action.Show:
-                                    if(!PlaylistMayPresent(s))return;
+                                    if(!PlaylistMayPresent(s)||!PairMayPresent(s))return;
                                     if (!VerifyPlacement(s) || !SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0057))
                                     { Stop("attachment_lost"); ArmRecovery(); return; }
                                     Status = "playing";
@@ -250,6 +257,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                                     Note(s, Status);
                                     break;
                                 case DesktopWallpaperResumeWatchdog.Action.StartRgb:
+                                    if(pairTarget!=null&&!PairMayPresent(s))return;
                                     movie.Accelerated = false;
                                     Status = "resuming_rgb_fallback";
                                     movie.Play();
@@ -289,7 +297,8 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         if (!ScopeAllows(s.Choice) || s.Surface is not { IsDisposed: false } window || GetShellWindow() != s.Shell ||
             GetParent(window.Handle) != s.Parent) return false;
         if(rotation is {} run&&!PlaylistTargetPresent(s,run))return false;
-        var current = DesktopWidgetHost.WallpaperLayer(window.Handle, s.Choice.Display);
+        if(!PairMayKeep(s))return false;
+        var current = DesktopWidgetHost.WallpaperLayer(window.Handle, s.Choice.Display,pairTarget?.Scope.Registered);
         if (current.Parent != s.Parent) return false;
         return true;
     }
@@ -298,7 +307,8 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     {
         if (!ScopeAllows(s.Choice) || s.Surface is not { IsDisposed: false } own ||
             GetShellWindow() != s.Shell || GetParent(own.Handle) != s.Parent) return false;
-        var layer = DesktopWallpaperLayer.Observe(own.Handle, s.Choice.Display);
+        if(!PairMayKeep(s))return false;
+        var layer = DesktopWallpaperLayer.Observe(own.Handle, s.Choice.Display,pairTarget?.Scope.Registered);
         bool verified = layer.Parent == s.Parent && GetWindowRect(own.Handle, out var rect) &&
             System.Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom) == layer.Target;
         s.Evidence?.SetAttachment(layer, verified);
@@ -328,19 +338,19 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         timer.Start();
     }
 
-    internal void SetGameMode(bool active) { dispatcher.VerifyAccess(); if(gameHold!=active){gameHold = active;PlaylistBoundary();} if (session is { Opened: true } s) ApplyHold(s); }
-    internal void SetPaused(bool paused) { dispatcher.VerifyAccess(); if(manualHold!=paused){manualHold = paused;PlaylistBoundary();} if (session is { Opened: true } s) ApplyHold(s); }
+    internal void SetGameMode(bool active) { dispatcher.VerifyAccess(); if(gameHold!=active){gameHold = active;PlaylistBoundary();PairBoundary();} if (session is { Opened: true } s) ApplyHold(s); }
+    internal void SetPaused(bool paused) { dispatcher.VerifyAccess(); if(manualHold!=paused){manualHold = paused;PlaylistBoundary();PairBoundary();} if (session is { Opened: true } s) ApplyHold(s); }
 
     private void ApplyHold(Session s)
     {
         bool covered = MainWindow.FullScreenForeground(s.Choice.Display);
         s.HoldReasons = (manualHold ? 1 : 0) | (gameHold ? 2 : 0) | (activity.Held ? 4 : 0) | (covered ? 8 : 0);
         bool held = WallpaperPlaybackLimits.ShouldPause(manualHold, gameHold, activity.Held, covered) ||
-            rotation!=null&&!InputDesktopIsDefault();
+            (rotation!=null||pairTarget!=null)&&!InputDesktopIsDefault();
         if (held == s.Held) return;
         s.Held = held;
         if(rotation is {} rotationRun)rotationRun.CrossHoldBoundary(PlaylistNow());
-        if(!held&&!PlaylistMayPresent(s))return;
+        if(!held&&(!PlaylistMayPresent(s)||!PairMayPresent(s)))return;
         if(s.Gif is {} gif){ApplyGifHold(s,gif,held);return;}
         if (s.Movie is not { } movie) return;
         if (held)
@@ -391,12 +401,12 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
-            Post(() => { if(activity.SetLocked(e.Reason == SessionSwitchReason.SessionLock))PlaylistBoundary(); if (session is { Opened: true } s) ApplyHold(s); });
+            Post(() => { if(activity.SetLocked(e.Reason == SessionSwitchReason.SessionLock)){PlaylistBoundary();PairBoundary();} if (session is { Opened: true } s) ApplyHold(s); });
     }
     private void OnPower(object sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode is PowerModes.Suspend or PowerModes.Resume)
-            Post(() => { if(activity.SetSuspended(e.Mode == PowerModes.Suspend))PlaylistBoundary(); if (session is { Opened: true } s) ApplyHold(s); });
+            Post(() => { if(activity.SetSuspended(e.Mode == PowerModes.Suspend)){PlaylistBoundary();PairBoundary();} if (session is { Opened: true } s) ApplyHold(s); });
     }
     private void OnDisplay(object? sender, EventArgs e) => Post(RefreshTopology);
     internal void RefreshTopology()
@@ -412,7 +422,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     {
         if (s.Surface is not { IsDisposed: false } surface || DisplayToken(s.Choice.Display) != s.Choice.TargetToken || !CanKeep(s))
         { Stop("display_or_layer_changed"); ArmRecovery(); return; }
-        var layer = DesktopWidgetHost.WallpaperLayer(surface.Handle, s.Choice.Display);
+        var layer = DesktopWidgetHost.WallpaperLayer(surface.Handle, s.Choice.Display,pairTarget?.Scope.Registered);
         var b = layer.Bounds;
         if (layer.Parent != s.Parent || !SetWindowPos(surface.Handle, IntPtr.Zero, b.Left, b.Top, b.Width, b.Height, 0x0014))
         { Stop("resize_failed"); ArmRecovery(); }
@@ -421,6 +431,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     private async void ArmRecovery()
     {
         if(rotation is {} run){ArmPlaylistRecovery(run);return;}
+        if(pairTarget!=null)return; // its own finite recovery timer is armed by PairStopped
         // Only a shell/display event or observed loss of a running surface may restart the
         // bounded recovery window. The physical specimen never reattaches itself implicitly.
         if (disposed || onlySyntheticSecondary || recoveryPending || session != null || requested is not { } choice ||
@@ -466,7 +477,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         }
         session = null;
         Status = reason;
-        if(s!=null)PlaylistStopped(s,reason);
+        if(s!=null){PlaylistStopped(s,reason);PairStopped(s,reason);}
         if (s is null) return;
         s.Cancel.Cancel();
         s.Ready.TrySetResult(false);
@@ -495,7 +506,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                         finally
                         {
                             try { own.Dispose(); }
-                            catch { if(s.Playlist)MarkSurfaceUncertain(s);throw; }
+                            catch { if(s.Playlist||pairTarget!=null||strictModeRetirement)MarkSurfaceUncertain(s);throw; }
                         }
                     }
                 }
@@ -504,7 +515,9 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                     // A playlist must not open another renderer if the old
                     // exact child is not confirmed destroyed, even when its
                     // decode task and source pins did retire successfully.
-                    if(s.Playlist&&s.SurfaceHandle!=IntPtr.Zero&&IsWindow(s.SurfaceHandle))MarkSurfaceUncertain(s);
+                    bool destroyed=s.SurfaceHandle==IntPtr.Zero||!IsWindow(s.SurfaceHandle);
+                    if(!destroyed)MarkSurfaceUncertain(s);
+                    if(pairTarget!=null&&!pairTarget.Retire(s.SurfaceHandle,destroyed))MarkSurfaceUncertain(s);
                     retiringDecoder = RetireAsync(s);
                     Note(s, "stopped_" + reason, terminal: true);
                 }
@@ -516,6 +529,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     {
         teardownUncertain=true;
         if(s.Playlist)playlistTeardownUncertain=true;
+        pairTarget?.Scope.Invalidate();
     }
 
     private static Task RetireAsync(Session s) =>
@@ -531,7 +545,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         if (disposed) return;
         disposed = true;
         recoveryEpoch++;
-        EndPlaylist();
+        EndPlaylist();EndPair();
         requested = null;
         if (listening)
         {
@@ -542,9 +556,12 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         // Keep pumping this dispatcher so in-flight WPF/open continuations can
         // finish. A timeout is a failed STOP, not a successful acknowledgement.
         if (retiringDecoder is { } retiring)
-            await retiring.WaitAsync(TimeSpan.FromMilliseconds(850));
-        if (teardownUncertain) throw new InvalidOperationException("Desktop surface hide was not confirmed.");
-        if (decoderFailure) throw new InvalidOperationException("The selected desktop decoder did not recover.");
+            await retiring.WaitAsync(strictModeRetirement?TimeSpan.FromSeconds(2):TimeSpan.FromMilliseconds(850));
+        if (teardownUncertain) throw new InvalidOperationException("Desktop surface hide/destruction was not confirmed.");
+        // A normal STOP still reports a failed decoder as failure. Explicit
+        // mode replacement only certifies its teardown, not its playback:
+        // a fully retired failed source may be replaced by the user.
+        if (decoderFailure&&!strictModeRetirement) throw new InvalidOperationException("The selected desktop decoder did not recover.");
     }
 
     internal static bool InputDesktopIsDefault()

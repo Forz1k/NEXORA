@@ -12,7 +12,7 @@ internal sealed partial class DesktopWorkerWallpaper
     // and owned child as MP4. Only the media rendering branch differs.
     private async Task<bool> StartGifAsync(Session s,HwndSource surface,GifPreviewSource bytes)
     {
-        var gif=s.Gif=new DesktopGifPlayback(bytes,s.Choice);
+        var gif=s.Gif=new DesktopGifPlayback(bytes,s.Choice,pairTarget!=null?DesktopWallpaperPair.GifBytesPerTarget:96_000_000);
         surface.RootVisual=gif.Surface;
         s.Opened=true; // owned placement established; not yet visible/decoded
         gif.FreshFrame+=()=>
@@ -21,14 +21,14 @@ internal sealed partial class DesktopWorkerWallpaper
             try
             {
                 ApplyHold(s);
-                if(s!=session||s.Held||!PlaylistMayPresent(s))return;
+                if(s!=session||s.Held||!PlaylistMayPresent(s)||!PairMayPresent(s))return;
                 if(!InputDesktopIsDefault()||DisplayToken(s.Choice.Display)!=s.Choice.TargetToken||
                     !VerifyPlacement(s)||!SetWindowPos(surface.Handle,IntPtr.Zero,0,0,0,0,0x0057))
                 {Stop("attachment_lost");ArmRecovery();return;}
                 decoderFailure=false;
                 s.GifPresented=true;
                 s.GifDeadline=0;
-                Status="playing_gif";
+                Status="playing_gif";PairFrameConfirmed();
                 s.Ready.TrySetResult(true);
             }
             catch(Exception ex) when(Expected(ex)){Stop("attachment_failed");}

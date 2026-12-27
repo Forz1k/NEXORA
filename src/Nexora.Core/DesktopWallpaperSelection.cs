@@ -43,13 +43,39 @@ public sealed record DesktopWallpaperPlaylist(string ListId, string SnapshotId, 
         Entries.Select(x=>(x.SourceKind,x.VideoHash)).Distinct().Count()==Entries.Length;
 }
 
-internal sealed record DesktopWallpaperConfiguration(DesktopWallpaperSelection? Selection, DesktopWallpaperPlaylist? Playlist, string Identity);
+// Exactly two explicitly saved targets. One bounded MP4 or two GIFs;
+// no cloned display, implicit primary fallback, or multi-playlist fan-out.
+public sealed record DesktopWallpaperPair(string SnapshotId, ImmutableArray<DesktopWallpaperSelection> Entries)
+{
+    internal const long GifBytesPerTarget=48_000_000;
+    [JsonIgnore] public bool Valid => Guid.TryParseExact(SnapshotId,"N",out _) && !Entries.IsDefault &&
+        Entries.Length==2 && Entries.All(x=>x is {Valid:true}) &&
+        Entries[0].Display!=Entries[1].Display && Entries[0].TargetToken!=Entries[1].TargetToken &&
+        Entries.Count(x=>x.SourceKind==DesktopWallpaperSource.Mp4)<=1 &&
+        Entries.All(x=>x.Fps<=30);
+    internal static bool AllowsGif(GifPreviewSource source)=>source.Width is >0 and <=1920&&source.Height is >0 and <=1920&&
+        source.FrameMilliseconds.Length is >=1 and <=120&&
+        (long)source.Width*source.Height*source.FrameMilliseconds.Length*4<=GifBytesPerTarget;
+    internal static bool AllowsVideo(Mp4PreviewProbe.Metadata media)=>
+        WallpaperPlaybackLimits.For(WallpaperQuality.Balanced).AllowsVideo(media);
+    internal bool Matches(DesktopWallpaperConfiguration loaded,string identity)=>
+        Valid && loaded.Identity==identity && loaded.Pair is {} pair && pair.Valid &&
+        pair.SnapshotId==SnapshotId && pair.Entries.SequenceEqual(Entries);
+    internal bool MatchesTarget(DesktopWallpaperSelection choice,string? currentToken)=>
+        Entries.Contains(choice) && choice.TargetToken==currentToken;
+}
+
+internal sealed record DesktopWallpaperConfiguration(DesktopWallpaperSelection? Selection, DesktopWallpaperPlaylist? Playlist, string Identity,
+    DesktopWallpaperPair? Pair=null);
+
+internal sealed class DesktopWallpaperSelectionConflictException(string message):IOException(message) { }
 
 public sealed class DesktopWallpaperSelectionStore(string profileRoot)
 {
     public const string FileName = "desktop-worker-wallpaper-v19.json";
     private sealed record Document(int Schema, DesktopWallpaperSelection? Selection,
-        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DesktopWallpaperPlaylist? Playlist = null);
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DesktopWallpaperPlaylist? Playlist = null,
+        [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DesktopWallpaperPair? Pair = null);
     private const int PlaylistMaximumBytes = 16 * 1024;
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -65,7 +91,7 @@ public sealed class DesktopWallpaperSelectionStore(string profileRoot)
         var configured=LoadConfiguration();
         // Legacy/V19 callers must never mistake an approved rotation for one
         // selected video. Only the worker's explicit plan reader admits it.
-        if(configured.Playlist!=null)throw new InvalidDataException("A playlist is not a single selection.");
+        if(configured.Playlist!=null||configured.Pair!=null)throw new InvalidDataException("Multiple entries are not a single selection.");
         return configured.Selection;
     }
 
@@ -84,26 +110,28 @@ public sealed class DesktopWallpaperSelectionStore(string profileRoot)
             if(input.ReadByte()!=-1)throw new InvalidDataException("Worker selection length changed.");
             var doc = JsonSerializer.Deserialize<Document>(bytes, Options);
             if (doc is null || doc.Selection is { Valid: false } ||
-                !((doc.Schema == 1 && bytes.Length<=4096 && doc.Playlist is null && (doc.Selection is null || doc.Selection.SourceKind == DesktopWallpaperSource.Mp4)) ||
-                  (doc.Schema == 2 && bytes.Length<=4096 && doc.Playlist is null && doc.Selection is { SourceKind: DesktopWallpaperSource.Gif }) ||
-                  (doc.Schema == 3 && doc.Selection is null && doc.Playlist is {Valid:true})))
+                !((doc.Schema == 1 && bytes.Length<=4096 && doc.Playlist is null && doc.Pair is null && (doc.Selection is null || doc.Selection.SourceKind == DesktopWallpaperSource.Mp4)) ||
+                  (doc.Schema == 2 && bytes.Length<=4096 && doc.Playlist is null && doc.Pair is null && doc.Selection is { SourceKind: DesktopWallpaperSource.Gif }) ||
+                  (doc.Schema == 3 && doc.Selection is null && doc.Pair is null && doc.Playlist is {Valid:true}) ||
+                  (doc.Schema == 4 && bytes.Length<=4096 && doc.Selection is null && doc.Playlist is null && doc.Pair is {Valid:true})))
                 throw new InvalidDataException("Invalid worker selection.");
             // Old schemas do not silently admit the new member, even null.
             // Schema3 is an app-written canonical snapshot, not an import
             // format with optional/missing fields or permissive reordering.
-            if(doc.Schema==3)
+            if(doc.Schema is 3 or 4)
             {
                 if(!bytes.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(doc,Options)))
-                    throw new InvalidDataException("Noncanonical playlist snapshot.");
+                    throw new InvalidDataException("Noncanonical multi-entry snapshot.");
             }
             else
             {
                 using var legacy=JsonDocument.Parse(bytes);
-                if(legacy.RootElement.TryGetProperty("Playlist",out _))throw new InvalidDataException("Playlist member in legacy selection.");
+                if(legacy.RootElement.TryGetProperty("Playlist",out _)||legacy.RootElement.TryGetProperty("Pair",out _))
+                    throw new InvalidDataException("Multiple entries member in legacy selection.");
             }
             // Exact document bytes identify this explicitly saved snapshot;
             // this is a change fence, not a publisher signature or OS CAS.
-            return new(doc.Selection,doc.Playlist,Convert.ToHexString(SHA256.HashData(bytes)));
+            return new(doc.Selection,doc.Playlist,Convert.ToHexString(SHA256.HashData(bytes)),doc.Pair);
         }
     }
 
@@ -132,27 +160,71 @@ public sealed class DesktopWallpaperSelectionStore(string profileRoot)
         if(playlist is not {Valid:true})throw new InvalidDataException("Invalid worker playlist.");
         SaveDocument(new(3,null,playlist),overwrite:true);
     }
+    internal void SavePair(DesktopWallpaperPair pair,DesktopWallpaperConfiguration expected)
+    {
+        if(pair is not {Valid:true}||expected.Selection is not {} first||first!=pair.Entries[0]||
+            expected.Playlist!=null||expected.Pair!=null||expected.Identity.Length!=64)
+            throw new InvalidDataException("A verified saved first selection is required.");
+        SaveDocument(new(4,null,null,pair),overwrite:true,expected:expected);
+    }
     private void Save(DesktopWallpaperSelection? selection, bool overwrite)
     {
         if (selection is { Valid: false }) throw new InvalidDataException("Invalid worker selection.");
         SaveDocument(new(selection?.SourceKind == DesktopWallpaperSource.Gif ? 2 : 1, selection),overwrite);
     }
-    private void SaveDocument(Document document,bool overwrite)
+    // Closed purpose and canonical fixed selection path, same lease for
+    // every current Studio/V19/playlist/pair writer in the user session.
+    internal static string WriterMutexName(string profileRoot)
+    {
+        string path=Path.Combine(Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileRoot)),FileName);
+        if(OperatingSystem.IsWindows())path=path.ToUpperInvariant();
+        return "NEXORA.WorkerWallpaperSelection.v1."+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
+    }
+    private void SaveDocument(Document document,bool overwrite,DesktopWallpaperConfiguration? expected=null)
     {
         var bytes=JsonSerializer.SerializeToUtf8Bytes(document,Options);
         if(bytes.Length>(document.Schema==3?PlaylistMaximumBytes:4096))throw new InvalidDataException("Worker selection size limit.");
         var path = Path.Combine(Root, FileName);
-        WallpaperLibrary.RequireLocal(Root);
-        WallpaperLibrary.RequireLocal(path, false);
-        // Only a private fixed filename in the established profile can be replaced.
-        var temp = Path.Combine(Root, $".worker-wallpaper-{Guid.NewGuid():N}.tmp");
-        using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using var writer=new Mutex(false,WriterMutexName(Root));
+        try
         {
-            try { stream.Write(bytes); stream.Flush(true); }
-            catch { stream.Dispose(); File.Delete(temp); throw; }
+            if(!writer.WaitOne(0))throw new DesktopWallpaperSelectionConflictException("Worker wallpaper selection is busy.");
         }
-        try { File.Move(temp, path, overwrite); }
-        finally { File.Delete(temp); }
+        catch(AbandonedMutexException)
+        {writer.ReleaseMutex();throw new DesktopWallpaperSelectionConflictException("Worker wallpaper selection lease was abandoned.");}
+        try
+        {
+            WallpaperLibrary.RequireLocal(Root);
+            WallpaperLibrary.RequireLocal(path,false);
+            VerifyExpected();
+            // The same old fixed-file publication format and CreateNew GUID
+            // stage, now serialized across all cooperating writers.
+            var temp=Path.Combine(Root,$".worker-wallpaper-{Guid.NewGuid():N}.tmp");
+            using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                try{stream.Write(bytes);stream.Flush(true);}
+                catch{stream.Dispose();File.Delete(temp);throw;}
+            }
+            try
+            {
+                WallpaperLibrary.RequireLocal(path,false);
+                VerifyExpected(); // after staging, before publication under lease
+                File.Move(temp,path,overwrite);
+            }
+            finally{File.Delete(temp);}
+        }
+        finally{writer.ReleaseMutex();}
+        // Exact old raw bytes AND first target must still be current. This
+        // is the application's cooperating-writer fence, not an OS CAS
+        // against a different/version-old or hostile process.
+        void VerifyExpected()
+        {
+            if(expected is null)return;
+            var current=LoadConfiguration();
+            if(current.Identity!=expected.Identity||current.Selection!=expected.Selection||
+                current.Playlist!=null||current.Pair!=null)
+                throw new DesktopWallpaperSelectionConflictException("The saved first wallpaper selection changed.");
+        }
     }
 
     internal string ImportedVideoPath(DesktopWallpaperSelection selection)
@@ -161,7 +233,7 @@ public sealed class DesktopWallpaperSelectionStore(string profileRoot)
         return Path.Combine(Root,"video-library-v1",selection.VideoHash,"video.mp4");
     }
 
-    public async Task<FileStream> OpenImportedAsync(DesktopWallpaperSelection selection, CancellationToken token, bool strictPlaylistIdentity=false)
+    public async Task<FileStream> OpenImportedAsync(DesktopWallpaperSelection selection, CancellationToken token, bool strictPlaylistIdentity=false, bool pairBudget=false)
     {
         if (!selection.Valid || selection.SourceKind != DesktopWallpaperSource.Mp4) throw new InvalidDataException("Invalid worker video selection.");
         token.ThrowIfCancellationRequested();
@@ -177,8 +249,9 @@ public sealed class DesktopWallpaperSelectionStore(string profileRoot)
         try
         {
             if(strictPlaylistIdentity)_=WindowsCatalogFile.ReadIdentity(stream,video.Path);
+            var media=Mp4PreviewProbe.Inspect(stream);
             if (!WallpaperPlaybackLimits.For(selection.Quality, selection.CustomSize, selection.CustomRate)
-                .AllowsVideo(Mp4PreviewProbe.Inspect(stream)))
+                .AllowsVideo(media) || pairBudget&&!DesktopWallpaperPair.AllowsVideo(media))
                 throw new InvalidDataException("Source exceeds the selected quality profile.");
             if (!string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)),
                 selection.VideoHash, StringComparison.Ordinal)) throw new InvalidDataException("The imported video changed.");
