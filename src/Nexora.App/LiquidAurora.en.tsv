@@ -851,3 +851,26 @@ Aurora подтвердила приём по локальному каналу.
 Напоминание отменено.	Reminder cancelled.
 Выбери однозначное местное время в следующие 24 часа (ЧЧ:ММ).	Choose an unambiguous local time within the next 24 hours (HH:mm).
 Напоминание завершено.	Reminder completed.
+Список задач	Checklist
+Добавить виджет задач	Add checklist widget
+Список задач — переместить	Checklist — move
+Список задач — изменить размер	Checklist — resize
+Локально, только в Studio	Local, Studio only
+Текст скрыт. Покажи задачи только в удобный момент.	Hidden. Reveal your tasks when you are ready.
+Показать задачи	Show tasks
+Скрыть задачи	Hide tasks
+Добавить задачу	Add task
+Новая задача	New task
+Удалить задачу	Delete task
+Вернуть задачу	Reopen task
+Выполнить	Complete
+Нет свободного места для списка задач.	No free space for the checklist.
+Список задач добавлен. Текст скрыт.	Checklist added. Its text is hidden.
+Доска изменилась или недоступна. Открой NEXORA заново; запись заблокирована.	The board changed or is unavailable. Reopen NEXORA; writes are blocked.
+Список задач сохранён локально.	Checklist saved on this computer.
+Нужна непустая задача до 160 символов; максимум 12 задач.	Enter a task of up to 160 characters; maximum 12 tasks.
+Задача добавлена.	Task added.
+Статус задачи обновлён.	Task status updated.
+Удалить выбранную задачу из локального списка?	Delete the selected task from this local list?
+Задача удалена.	Task deleted.
+Отметить готовой	Mark complete

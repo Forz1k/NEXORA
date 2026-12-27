@@ -35,6 +35,7 @@ public partial class MainWindow
         "timer" => TimerCard,
         "note" => NoteCard,
         "calendar" => CalendarCard,
+        "checklist" => ChecklistCard,
         _ => throw new InvalidOperationException("Unknown widget.")
     };
 
@@ -55,7 +56,9 @@ public partial class MainWindow
         while (TileGrid.RowDefinitions.Count > rows)
             TileGrid.RowDefinitions.RemoveAt(TileGrid.RowDefinitions.Count - 1);
         TimerCard.Visibility = board.Tiles.Any(tile => tile.Id == TimerTileId) ? Visibility.Visible : Visibility.Collapsed;
+        if(ChecklistCard is not null) ChecklistCard.Visibility = ChecklistTile is not null?Visibility.Visible:Visibility.Collapsed;
         foreach (var tile in board.Tiles) Place(CardFor(tile), tile);
+        RefreshChecklistProtection();
     }
 
     private void ToggleWidgetEditing(object sender, RoutedEventArgs e)
@@ -164,11 +167,13 @@ public partial class MainWindow
 
     private WidgetTile[]? undoTemplatePositions;
 
-    private void UseDefaultTemplate(object sender, RoutedEventArgs e) => UseLayoutTemplate(DefaultTiles());
+    private WidgetTile[] BoardTemplateTiles()=>ChecklistTile is null?DefaultTiles():[..DefaultTiles(),ChecklistDefault()];
+
+    private void UseDefaultTemplate(object sender, RoutedEventArgs e) => UseLayoutTemplate(BoardTemplateTiles());
 
     private void UseColumnsTemplate(object sender, RoutedEventArgs e)
     {
-        var template = DefaultTiles().Select(t => t.Kind switch
+        var template = BoardTemplateTiles().Select(t => t.Kind switch
         {
             "clock" => t with { Column = 0, Row = 0, Width = 6, Height = 2 },
             "memory" => t with { Column = 6, Row = 0, Width = 6, Height = 2 },
@@ -189,7 +194,7 @@ public partial class MainWindow
         if (before.SequenceEqual(next.Tiles)) return;
         if (SaveBoard(next, "Шаблон применён. Текст заметки не изменён."))
         {
-            undoTemplatePositions = before.Select(t => t with { Note = null }).ToArray();
+            undoTemplatePositions = before.Select(t => t with { Note = null, Checklist = null }).ToArray();
             UndoTemplate.IsEnabled = true;
         }
     }

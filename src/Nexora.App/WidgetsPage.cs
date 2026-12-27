@@ -32,6 +32,7 @@ public partial class MainWindow
             index.Children.Add(jump);
         }
         WidgetsPage.Children.Insert(1, index);
+        InitializeChecklist();
         TimerControls.IsEnabled = !safeMode && !readOnly;
         widgetClockTimer.Tick += (_, _) =>
         {
@@ -65,11 +66,12 @@ public partial class MainWindow
         try
         {
             var saved = WidgetStore.Load();
-            board = WidgetLayout.Complete(saved, DefaultTiles(), TimerTileId);
+            board = WidgetLayout.Complete(saved, saved.Tiles.Any(t=>t.Id==ChecklistTileId)?[.. DefaultTiles(),ChecklistDefault()]:DefaultTiles(), TimerTileId);
             loadedBoard = saved;
             RenderTiles();
             widgetNoteAvailable = EditLayout.IsEnabled = true;
             LoadWidgetNotePrivacy();
+            RefreshChecklistProtection();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
@@ -124,6 +126,7 @@ public partial class MainWindow
             {
                 EditLayout.IsChecked = false;
                 EditLayout.IsEnabled = WidgetSave.IsEnabled = false;
+                RefreshChecklistProtection();
                 WidgetStatus.Text = "Файл изменился. Скопируй несохранённый текст и открой NEXORA заново.";
                 return false;
             }
