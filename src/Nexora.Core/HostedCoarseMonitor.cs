@@ -108,18 +108,22 @@ public sealed class HostedCoarseMonitor : IDisposable
     // Actual normal EXE, in the existing protected Studio child job. This
     // separate hosted diagnostic confirms only the local parent/job fence.
     // Never authorizes owner setup, listener, Host access or device grants.
-    public static bool VerifyNormalParentHosted()
+    public static int VerifyNormalParentHosted()
     {
         if(Assembly.GetEntryAssembly() is not {} entry||!Hosted||Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||
             Environment.GetCommandLineArgs()[1..] is not ["--qa-normal-shared-parent-fence"]||
-            Marker(entry,"NexoraConnectNormalSharedMonitor")!="v1")return false;
+            Marker(entry,"NexoraConnectNormalSharedMonitor")!="v1")return (int)NativeRuntimePeer.ConnectParentReason.EntryDenied;
+        NativeRuntimePackagePin pin;
+        try{pin=new NativeRuntimePackagePin(entry,RuntimePinScope.ConnectSibling);}
+        catch(Exception ex) when(BoundaryFailure(ex)){return (int)NativeRuntimePeer.ConnectParentReason.PackageUnavailable;}
+        using(pin)
         try
         {
-            using var pin=new NativeRuntimePackagePin(entry,RuntimePinScope.ConnectSibling);
             using var owner=NativeRuntimePeer.RetainConnectStudioParent(pin);
-            return owner.IsLive&&NativeRuntimePeer.InConnectOwnerJob();
+            return owner.IsLive&&NativeRuntimePeer.InConnectOwnerJob()?0:(int)NativeRuntimePeer.ConnectParentReason.CreatorExited;
         }
-        catch(Exception ex) when(BoundaryFailure(ex)){return false;}
+        catch(NativeRuntimePeer.ConnectParentDenied ex){return (int)ex.Reason;}
+        catch(Exception ex) when(BoundaryFailure(ex)){return (int)NativeRuntimePeer.ConnectParentReason.Unexpected;}
     }
     private static bool OwnedSiblingFixturePath(bool allowProducer)
     {

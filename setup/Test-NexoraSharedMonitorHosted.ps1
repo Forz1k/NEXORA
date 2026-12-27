@@ -51,6 +51,16 @@ try {
    'actual first observation RAM and unknown CPU','actual paired CPU and RAM projected only','stale generation cannot read replacement','actual 120-second separate grant expires without disconnect or replay','owned Host cleanup')){
    if($lines -cnotcontains ('PASS '+$case)){throw 'Missing mandatory synthetic actual monitor check.'}
  }
+ $retiredMarker='PASS expired grant requires fresh explicit owner qualification on new generation'
+ $sameMarker='PASS expired grant requires fresh explicit owner qualification on same live generation'
+ if(($lines -ccontains $retiredMarker) -eq ($lines -ccontains $sameMarker)){throw 'Missing unique observed post-expiry Host generation outcome.'}
+ $hostLeaseOutcome='same_live_explicit_grant'
+ if($lines -ccontains $retiredMarker){
+  foreach($required in @('exact owned idle Host signaled normal exit zero','expired grant denies requalification without existing Host','explicit fixture Host restart cannot revive expired grant')){
+   if($lines -cnotcontains ('PASS '+$required)){throw 'Missing exact idle Host exit/restart denial evidence.'}
+  }
+  $hostLeaseOutcome='retired_zero_then_explicit_new_host_and_grant'
+ }
  if((Digest $exe) -cne $labDigest -or (Digest (Join-Path $runtime 'nexora-host.exe')) -cne $sha){throw 'Exact synthetic anchor bytes changed.'}
  # Separate markerless ordinary output, no Host and no capability.
  $unanchored=Join-Path $dir 'markerless'
@@ -61,7 +71,7 @@ try {
  if($LASTEXITCODE -ne 0 -or $deny -cnotcontains 'PASS markerless normal shared monitor/anchor diagnostic denied without listener'){throw 'Markerless normal deny missing.'}
  $after=& (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $repo
  if($after.sourceCommit -cne $source.sourceCommit -or $after.sourceTree -cne $source.sourceTree){throw 'Source changed.'}
- Write-Output ('NEXORA_SHARED_MONITOR_SYNTHETIC_PROOF='+([ordered]@{commit=$source.sourceCommit;tree=$source.sourceTree;hostSha256=$sha;syntheticConnectSha256=$labDigest;actualOwnedHost=$true;actualOwnerPanel=$true;syntheticTls=$true;normalOwnerGrant=$false;physical=$false;lan=$false;phone=$false;markerlessDenied=$true}|ConvertTo-Json -Compress))
+ Write-Output ('NEXORA_SHARED_MONITOR_SYNTHETIC_PROOF='+([ordered]@{commit=$source.sourceCommit;tree=$source.sourceTree;hostSha256=$sha;syntheticConnectSha256=$labDigest;actualOwnedHost=$true;actualOwnerPanel=$true;syntheticTls=$true;postExpiryHostOutcome=$hostLeaseOutcome;normalOwnerGrant=$false;physical=$false;lan=$false;phone=$false;markerlessDenied=$true}|ConvertTo-Json -Compress))
 }finally{
  if(@(Get-Process -Name Nexora,nexora-host,Nexora.Connect -ErrorAction SilentlyContinue).Count){throw 'Unexpected product process; refuse broad termination/cleanup.'}
  if((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Refuse redirected scratch.'}

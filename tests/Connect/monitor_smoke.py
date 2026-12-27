@@ -168,7 +168,35 @@ with fixtures(a.dotnet) as f:
             time.sleep(121)
             check("actual 120-second separate grant expires without disconnect or replay",
                 not cap(session) and post("monitor",{},session)[0]==403 and post("status",{},session)[0]==200)
-            check("expired grant requires fresh explicit owner qualification",qualify(id) and cap(session))
+            # This exact compatibility Host has its own independent 120s
+            # no-client idle deadline (lease.rs/named.rs). Never keep it
+            # alive just to pass the device lease test, or call a new Host
+            # the same generation. Wait only on the owned Popen handle.
+            previous_host=child
+            same_live=False
+            try:
+                exited=previous_host.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                fresh=qualify(id)
+                if fresh and cap(session) and previous_host.poll() is None:
+                    same_live=True
+                    check("expired grant requires fresh explicit owner qualification on same live generation",True)
+                else:
+                    # If the owned source retired during the explicit attempt,
+                    # require its real exit; do not retry an uncertain live Host.
+                    exited=previous_host.wait(timeout=3)
+            if not same_live:
+                check("exact owned idle Host signaled normal exit zero",exited==0 and previous_host.poll()==0)
+                time.sleep(1.6)
+                check("expired grant denies requalification without existing Host",
+                    command("allow-monitor "+id,"MONITOR_")=="MONITOR_DENIED" and not cap(session) and previous_host.poll()==0)
+                # Explicit test-owned start, never a Connect action, and only
+                # after the old generation's signaled normal exit.
+                child=start_owned();time.sleep(1.8)
+                check("explicit fixture Host restart cannot revive expired grant",
+                    child.poll() is None and previous_host.poll()==0 and not cap(session) and post("monitor",{},session)[0]==403)
+                check("expired grant requires fresh explicit owner qualification on new generation",
+                    qualify(id) and cap(session) and not cap(bsession) and child.poll() is None)
         command("revoke "+id,"REVOKED")
         check("full owner revoke invalidates monitor and status",post("monitor",{},session)[0]==403 and post("status",{},session)[0]==403)
         check("ordinary disconnect ends other session",post("disconnect",{},bsession)[0]==204 and post("monitor",{},bsession)[0]==403)

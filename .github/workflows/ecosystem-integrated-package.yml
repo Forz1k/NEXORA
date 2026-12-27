@@ -69,7 +69,7 @@ jobs:
           $monitorProof=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/normal-monitor-anchor.json') -Raw|ConvertFrom-Json
           if($monitorProof.schema -cne 'nexora.connect-normal-anchor.v1' -or $monitorProof.commit -cne $p.commit -or $monitorProof.tree -cne $p.tree -or $monitorProof.hostSha256 -cne $p.hostSha256 -or $monitorProof.connectSha256 -cne $p.connectExeSha256 -or
              $monitorProof.actualNormalExe -ne $true -or $monitorProof.fixedSibling -ne $true -or $monitorProof.listener -ne $false -or $monitorProof.sampling -ne $false -or
-             $monitorProof.deviceGrant -ne $false -or $monitorProof.ownerSetup -ne $false -or $monitorProof.physical -ne $false -or $monitorProof.negativeCopyCleaned -ne $true -or $monitorProof.directParentFenceDenied -ne $true -or @($monitorProof.checks).Count -ne 6){throw 'Missing exact normal anchor-only receipt.'}
+             $monitorProof.deviceGrant -ne $false -or $monitorProof.ownerSetup -ne $false -or $monitorProof.physical -ne $false -or $monitorProof.negativeCopyCleaned -ne $true -or $monitorProof.directParentFenceDenied -ne $true -or $monitorProof.directParentFenceDenialCode -cnotin @(21,25,26,29,34,35,36,37,38,40,41) -or @($monitorProof.checks).Count -ne 6){throw 'Missing exact normal anchor-only receipt.'}
           foreach($case in @('actual_normal_exact_original_sibling_anchor','exact_normal_copied_sibling_anchor','exact_normal_restored_copy_anchor')){
             if(@($monitorProof.checks|Where-Object {$_.name -ceq $case -and $_.accepted -eq $true -and $_.exit -eq 0 -and $_.signaled -eq $true}).Count -ne 1){throw 'Missing positive normal anchor-only scenario.'}
           }

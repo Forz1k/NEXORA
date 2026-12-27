@@ -58,8 +58,8 @@ Probe 'actual_normal_exact_original_sibling_anchor' $connectExe $true
 # Same exact normal binary, but no Studio-owned child job/parent.
 # Direct execution can prove the fixed anchor only, never owner authority.
 $direct=Invoke-NexoraQaChild -File $connectExe -Arguments @('--qa-normal-shared-parent-fence') -TimeoutMilliseconds 20000 -MaximumCharacters 1024 -CaptureProcessIdentity -RequireSignaledExit
-if($direct.status -cne 'EXITED' -or $direct.exitSignaled -ne $true -or $direct.exitCode -ne 3 -or
-  $direct.stdout.Trim() -cne 'NORMAL_SHARED_MONITOR_PARENT_REJECTED;no_listener' -or $direct.stderr.Trim().Length -ne 0){throw 'Direct normal parent fence not denied.'}
+if($direct.status -cne 'EXITED' -or $direct.exitSignaled -ne $true -or $direct.exitCode -cnotin @(21,25,26,29,34,35,36,37,38,40,41) -or
+  $direct.stdout.Trim() -cne ('NORMAL_SHARED_MONITOR_PARENT_REJECTED;reason='+$direct.exitCode+';no_listener') -or $direct.stderr.Trim().Length -ne 0){throw 'Direct normal parent fence not denied.'}
 RequireNoProduct $direct $connectExe
 # Negative diagnostics operate only on one newly created disposable COPY.
 # Do not modify the original package or execute the changed Host.
@@ -100,6 +100,6 @@ try{
 }
 Assert-NexoraIntegratedInventory $actual (Get-NexoraIntegratedInventory $payload)
 $receipt=[ordered]@{schema='nexora.connect-normal-anchor.v1';commit=$source.sourceCommit;tree=$source.sourceTree;hostSha256=$HostSha256;connectSha256=$ConnectSha256;
- actualNormalExe=$true;fixedSibling=$true;listener=$false;sampling=$false;deviceGrant=$false;ownerSetup=$false;physical=$false;negativeCopyCleaned=$true;directParentFenceDenied=$true;
+ actualNormalExe=$true;fixedSibling=$true;listener=$false;sampling=$false;deviceGrant=$false;ownerSetup=$false;physical=$false;negativeCopyCleaned=$true;directParentFenceDenied=$true;directParentFenceDenialCode=$direct.exitCode;
  checks=$checks.ToArray()}
 Write-Output ('NEXORA_NORMAL_SHARED_MONITOR_PROOF='+($receipt|ConvertTo-Json -Depth 5 -Compress))

@@ -114,6 +114,18 @@ internal sealed class NativeRuntimePeer : IDisposable
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern IntPtr GetCurrentProcess();
 
+    // Safe fixed diagnostic categories. No process IDs, SID, paths, job
+    // fields, raw Win32 errors or personal data leave the boundary.
+    internal enum ConnectParentReason
+    {
+        Verified=0,EntryDenied=3,PackageUnavailable=20,JobAbsent=21,JobAbi=22,JobLimitQuery=23,JobLimitLength=24,JobPolicyFlags=25,
+        JobActiveLimit=26,JobListQuery=27,JobListLength=28,JobMembership=29,CreatorQuery=31,CreatorInfo=32,ChildTime=33,
+        CreatorOpen=34,CreatorGeneration=35,CreatorSession=36,CreatorToken=37,CreatorSid=38,StudioPin=39,CreatorImage=40,
+        CreatorExited=41,RetainWait=42,Unexpected=43
+    }
+    internal sealed class ConnectParentDenied(ConnectParentReason reason):UnauthorizedAccessException("Protected Studio owner fence unavailable.")
+    { internal ConnectParentReason Reason {get;}=reason; }
+
     // Current-process-only creator ID; no process enumeration, arbitrary
     // PID, environment token, parent override or new launch permission.
     [StructLayout(LayoutKind.Sequential)] private struct BasicProcess
@@ -131,6 +143,9 @@ internal sealed class NativeRuntimePeer : IDisposable
     [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="GetProcessTimes")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetSelfTimes(IntPtr process,out long creation,out long exit,out long kernel,out long user);
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)] private static extern bool IsProcessInJob(IntPtr process,IntPtr job,[MarshalAs(UnmanagedType.Bool)] out bool result);
     [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobLimit(IntPtr job,int kind,out JobLimit value,uint size,out uint returned);
@@ -143,46 +158,70 @@ internal sealed class NativeRuntimePeer : IDisposable
     // resume; a generic outer runner job alone does not satisfy the gate.
     internal static bool MatchesConnectJob(uint flags,uint activeLimit,uint assigned,uint listed,nuint pid,uint self)=>
         flags==0x2008&&activeLimit==1&&assigned==1&&listed==1&&pid==self&&self!=0;
-    internal static bool InConnectOwnerJob()
+    internal static bool InConnectOwnerJob()=>InspectConnectOwnerJob()==ConnectParentReason.Verified;
+    private static ConnectParentReason InspectConnectOwnerJob()
     {
-        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||IntPtr.Size!=8||Marshal.SizeOf<JobLimit>()!=144||Marshal.SizeOf<JobIds>()!=16)return false;
-        return QueryJobLimit(IntPtr.Zero,9,out var value,144,out uint limitBytes)&&limitBytes==144&&
-            QueryJobIds(IntPtr.Zero,3,out var ids,16,out uint listBytes)&&listBytes==16&&
-            MatchesConnectJob(value.Basic.Flags,value.Basic.ActiveProcesses,ids.Assigned,ids.Listed,ids.Pid,(uint)Environment.ProcessId);
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||IntPtr.Size!=8||Marshal.SizeOf<JobLimit>()!=144||Marshal.SizeOf<JobIds>()!=16)
+            return ConnectParentReason.JobAbi;
+        if(!IsProcessInJob(GetCurrentProcess(),IntPtr.Zero,out bool anyJob))return ConnectParentReason.JobLimitQuery;
+        if(!anyJob)return ConnectParentReason.JobAbsent;
+        if(!QueryJobLimit(IntPtr.Zero,9,out var value,144,out uint limitBytes))return ConnectParentReason.JobLimitQuery;
+        if(limitBytes!=144)return ConnectParentReason.JobLimitLength;
+        if(value.Basic.Flags!=0x2008)return ConnectParentReason.JobPolicyFlags;
+        if(value.Basic.ActiveProcesses!=1)return ConnectParentReason.JobActiveLimit;
+        if(!QueryJobIds(IntPtr.Zero,3,out var ids,16,out uint listBytes))return ConnectParentReason.JobListQuery;
+        if(listBytes!=16)return ConnectParentReason.JobListLength;
+        return MatchesConnectJob(value.Basic.Flags,value.Basic.ActiveProcesses,ids.Assigned,ids.Listed,ids.Pid,(uint)Environment.ProcessId)
+            ?ConnectParentReason.Verified:ConnectParentReason.JobMembership;
     }
     internal static NativeRuntimeGenerationFence RetainConnectStudioParent(NativeRuntimePackagePin scoped)
     {
-        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||Marshal.SizeOf<BasicProcess>()!=48||!InConnectOwnerJob())
-            throw new UnauthorizedAccessException("Protected Studio owner job unavailable.");
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||Marshal.SizeOf<BasicProcess>()!=48)
+            throw new ConnectParentDenied(ConnectParentReason.JobAbi);
+        var job=InspectConnectOwnerJob();
+        if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job);
         var selfProcess=GetCurrentProcess();uint selfPid=(uint)Environment.ProcessId;
-        if(NtQueryInformationProcess(selfProcess,0,out var basic,48,out uint returned)!=0||returned!=48||basic.Pid!=selfPid||
-            basic.ParentPid==0||basic.ParentPid>uint.MaxValue||basic.ParentPid==selfPid||
-            !GetSelfTimes(selfProcess,out long childCreation,out _,out _,out _)||childCreation<=0)
-            throw new UnauthorizedAccessException("Studio creator identity unavailable.");
+        if(NtQueryInformationProcess(selfProcess,0,out var basic,48,out uint returned)!=0||returned!=48)
+            throw new ConnectParentDenied(ConnectParentReason.CreatorQuery);
+        if(basic.Pid!=selfPid||basic.ParentPid==0||basic.ParentPid>uint.MaxValue||basic.ParentPid==selfPid)
+            throw new ConnectParentDenied(ConnectParentReason.CreatorInfo);
+        if(!GetSelfTimes(selfProcess,out long childCreation,out _,out _,out _)||childCreation<=0)
+            throw new ConnectParentDenied(ConnectParentReason.ChildTime);
         uint parentPid=(uint)basic.ParentPid;
         using var parent=OpenProcess(0x00101000u,false,parentPid);
-        if(parent.IsInvalid||WaitForSingleObject(parent,0)!=258||!GetProcessTimes(parent,out long creation,out _,out _,out _)||creation<=0||creation>childCreation||
-            !ProcessIdToSessionId(parentPid,out uint parentSession)||!ProcessIdToSessionId(selfPid,out uint session)||parentSession!=session||
-            !OpenProcessToken(parent,8,out SafeAccessTokenHandle token))
-            throw new UnauthorizedAccessException("Studio creator generation unavailable.");
+        if(parent.IsInvalid)throw new ConnectParentDenied(ConnectParentReason.CreatorOpen);
+        if(WaitForSingleObject(parent,0)!=258||!GetProcessTimes(parent,out long creation,out _,out _,out _)||creation<=0||creation>childCreation)
+            throw new ConnectParentDenied(ConnectParentReason.CreatorGeneration);
+        if(!ProcessIdToSessionId(parentPid,out uint parentSession)||!ProcessIdToSessionId(selfPid,out uint session)||parentSession!=session)
+            throw new ConnectParentDenied(ConnectParentReason.CreatorSession);
+        if(!OpenProcessToken(parent,8,out SafeAccessTokenHandle token))throw new ConnectParentDenied(ConnectParentReason.CreatorToken);
         using(var self=WindowsIdentity.GetCurrent())
         using(token)
         using(var owner=new WindowsIdentity(token.DangerousGetHandle()))
             if(self.User?.Value is not {} sid||!string.Equals(owner.User?.Value,sid,StringComparison.Ordinal))
-                throw new UnauthorizedAccessException("Studio creator user differs.");
+                throw new ConnectParentDenied(ConnectParentReason.CreatorSid);
         // Both plain same-slot apphost and managed entry are checked while
         // the closed package's ancestor directories are already held.
-        string expected=scoped.ConnectStudioExe(),assembly=Path.ChangeExtension(expected,".dll");
-        using var apphost=NativeRuntimePackagePin.PinPackageFile(expected);
-        using var managed=NativeRuntimePackagePin.PinPackageFile(assembly);
-        _=WindowsCatalogFile.ReadIdentity(apphost,expected,true);
-        _=WindowsCatalogFile.ReadIdentity(managed,assembly,true);
-        var image=new StringBuilder(1024);uint length=(uint)image.Capacity;
-        if(!QueryFullProcessImageNameW(parent,0,image,ref length)||!string.Equals(image.ToString(),expected,StringComparison.OrdinalIgnoreCase)||
-            WaitForSingleObject(parent,0)!=258||!InConnectOwnerJob())
-            throw new UnauthorizedAccessException("Studio creator is not the fixed live slot owner.");
-        scoped.RequireActive();
-        return RetainWaitOnly(parent,new NativeTelemetryGeneration(parentPid,creation));
+        try
+        {
+            string expected=scoped.ConnectStudioExe(),assembly=Path.ChangeExtension(expected,".dll");
+            using var apphost=NativeRuntimePackagePin.PinPackageFile(expected);
+            using var managed=NativeRuntimePackagePin.PinPackageFile(assembly);
+            _=WindowsCatalogFile.ReadIdentity(apphost,expected,true);
+            _=WindowsCatalogFile.ReadIdentity(managed,assembly,true);
+            var image=new StringBuilder(1024);uint length=(uint)image.Capacity;
+            if(!QueryFullProcessImageNameW(parent,0,image,ref length)||!string.Equals(image.ToString(),expected,StringComparison.OrdinalIgnoreCase))
+                throw new ConnectParentDenied(ConnectParentReason.CreatorImage);
+            if(WaitForSingleObject(parent,0)!=258)throw new ConnectParentDenied(ConnectParentReason.CreatorExited);
+            job=InspectConnectOwnerJob();if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job);
+            scoped.RequireActive();
+            try{return RetainWaitOnly(parent,new NativeTelemetryGeneration(parentPid,creation));}
+            catch(Exception ex) when(ex is InvalidDataException or System.ComponentModel.Win32Exception or ObjectDisposedException)
+            {throw new ConnectParentDenied(ConnectParentReason.RetainWait);}
+        }
+        catch(ConnectParentDenied){throw;}
+        catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Security.SecurityException)
+        {throw new ConnectParentDenied(ConnectParentReason.StudioPin);}
     }
 
     internal NativeRuntimeGenerationFence RetainGeneration(NativeTelemetryGeneration generation)

@@ -15,7 +15,7 @@ internal static class NativeRuntimeReadOnlyChecks
     private static void Coarse()
     {
         Check(HostedCoarseMonitor.CreateHosted() is null&&HostedCoarseMonitor.CreateNormalOwner() is null&&HostedCoarseMonitor.CreateHostedSibling() is null&&
-            !HostedCoarseMonitor.VerifyNormalAnchorHosted()&&!HostedCoarseMonitor.VerifyNormalParentHosted(),"ordinary unanchored entry accepted");
+            !HostedCoarseMonitor.VerifyNormalAnchorHosted()&&HostedCoarseMonitor.VerifyNormalParentHosted()==3,"ordinary unanchored entry accepted");
         Check(HostedCoarseMonitor.CoarsePercent(null) is null && HostedCoarseMonitor.CoarsePercent(double.NaN) is null &&
             HostedCoarseMonitor.CoarsePercent(double.PositiveInfinity) is null && HostedCoarseMonitor.CoarsePercent(-1) is null &&
             HostedCoarseMonitor.CoarsePercent(101) is null && HostedCoarseMonitor.CoarsePercent(0)==0 &&

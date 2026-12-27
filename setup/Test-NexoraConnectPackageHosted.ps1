@@ -112,7 +112,6 @@ try {
  . (Join-Path $PSScriptRoot 'NexoraIntegratedPackageInventory.ps1')
  $before=$null
  if($integrated){$before=Get-NexoraIntegratedInventory $final}
- & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $final 'Nexora.exe') -Packaged $true -Evidence (Join-Path $evidence 'packaged')
  if($integrated){
   $monitorProof=& (Join-Path $PSScriptRoot 'Test-NexoraNormalMonitorAnchorHosted.ps1') -PayloadDirectory $final -HostSha256 $hostHash -ConnectSha256 $connectHash
   if(@($monitorProof).Count -ne 1 -or $monitorProof -cnotmatch '^NEXORA_NORMAL_SHARED_MONITOR_PROOF='){throw 'Missing exact normal shared monitor diagnostic.'}
@@ -120,9 +119,12 @@ try {
   if($monitorReceipt.schema -cne 'nexora.connect-normal-anchor.v1' -or $monitorReceipt.commit -cne $source -or $monitorReceipt.tree -cne $tree -or $monitorReceipt.hostSha256 -cne $hostHash -or
    $monitorReceipt.connectSha256 -cne $connectHash -or $monitorReceipt.actualNormalExe -ne $true -or $monitorReceipt.fixedSibling -ne $true -or
    $monitorReceipt.listener -ne $false -or $monitorReceipt.sampling -ne $false -or $monitorReceipt.deviceGrant -ne $false -or
-   $monitorReceipt.ownerSetup -ne $false -or $monitorReceipt.physical -ne $false -or $monitorReceipt.negativeCopyCleaned -ne $true -or $monitorReceipt.directParentFenceDenied -ne $true -or @($monitorReceipt.checks).Count -ne 6){throw 'Unexpected exact normal shared monitor diagnostic.'}
+   $monitorReceipt.ownerSetup -ne $false -or $monitorReceipt.physical -ne $false -or $monitorReceipt.negativeCopyCleaned -ne $true -or $monitorReceipt.directParentFenceDenied -ne $true -or $monitorReceipt.directParentFenceDenialCode -cnotin @(21,25,26,29,34,35,36,37,38,40,41) -or @($monitorReceipt.checks).Count -ne 6){throw 'Unexpected exact normal shared monitor diagnostic.'}
   $monitorReceipt|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $evidence 'normal-monitor-anchor.json')
   Write-Output $monitorProof
+ }
+ & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $final 'Nexora.exe') -Packaged $true -Evidence (Join-Path $evidence 'packaged')
+ if($integrated){
   & (Join-Path $PSScriptRoot 'Test-NexoraIntegratedPackageFixtures.ps1') -PayloadDirectory $final -EvidenceDirectory $evidence -SourceCommit $source -SourceTree $tree -ManifestSha256 $pin -StudioExeSha256 ($before.files['Nexora.exe'].sha256) -StudioAssemblySha256 ($before.files['Nexora.dll'].sha256)
   $after=Get-NexoraIntegratedInventory $final;Assert-NexoraIntegratedInventory $before $after
   $verified=& (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root

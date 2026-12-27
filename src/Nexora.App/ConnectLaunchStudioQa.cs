@@ -98,8 +98,16 @@ public partial class MainWindow
                 using var ownerPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly);
                 using var ownerProof=ConnectOwnedProcess.VerifyHostedParentFence(ownerPin,()=>guard()&&ConnectAllowed);
                 Require(ownerProof.JobMembershipConfirmed&&ownerProof.LaunchConfirmed,"actual_normal_parent_probe_in_owned_job");
-                Require(await ownerProof.Exit.WaitAsync(TimeSpan.FromSeconds(15))==0&&ownerProof.TryGetExit(out int parentCode)&&parentCode==0&&
-                    ownerProof.FinishAfterExit()&&NoWorker()&&Untouched(),"actual_normal_parent_fence_verified_without_listener");
+                int? parentReceipt=await ownerProof.Exit.WaitAsync(TimeSpan.FromSeconds(15));
+                Require(parentReceipt.HasValue,"actual_normal_parent_fence_signaled_receipt");
+                Require(ownerProof.TryGetExit(out int parentCode)&&parentCode==parentReceipt,"actual_normal_parent_fence_exact_exit_code");
+                // Do not retain an exited child merely because its diagnostic
+                // denied; finish exact owned job cleanup before reporting.
+                Require(ownerProof.FinishAfterExit(),"actual_normal_parent_fence_exact_cleanup");
+                Require(parentCode==0,$"actual_normal_parent_fence_exit_{parentCode}");
+                Require(NoWorker(),"actual_normal_parent_fence_no_remaining_worker");
+                Require(Untouched(),"actual_normal_parent_fence_profile_unchanged");
+                Require(true,"actual_normal_parent_fence_verified_without_listener");
             }
             ConnectPanel.BringIntoView();UpdateLayout();
             CaptureWindow(Path.Combine(root,"connect-studio-synthetic.png"));
