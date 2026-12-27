@@ -286,6 +286,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        if(noteReferenceOpen)LeaveNoteReference();
         LeaveSettingsCategory();
         if(hubRoute!=0)LeaveReferenceHub();
         LeaveIslandReference();LeaveReferenceMenus();

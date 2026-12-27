@@ -23,6 +23,7 @@ public partial class MainWindow
     private bool hostedWinterReference;
     private Func<bool>? effectsNonactivatingGuard;
     private Action? effectsFrameMeasured;
+    private Action? effectsTickObserved;
     private EffectsOffset pointerTarget;
     private long pointerSampleMs;
     private EffectsOffset pointerOffset;
@@ -128,10 +129,14 @@ public partial class MainWindow
         if (!CanAnimateEffects) { RefreshEffects(); return; }
         if (effectsTimer is null)
         {
-            effectsTimer = new DispatcherTimer(DispatcherPriority.Background)
+            // The foreground scene is render work, not idle housekeeping. Background-priority
+            // ticks can be starved while the WPF window remains active. Cadence stays bounded
+            // by the unchanged frame clock; one elapsed slot, no catch-up burst, no idle timer.
+            effectsTimer = new DispatcherTimer(DispatcherPriority.Render)
                 { Interval = SceneQuality.Interval };
             effectsTimer.Tick += (_, _) =>
             {
+                effectsTickObserved?.Invoke();
                 if (!CanAnimateEffects) { RefreshEffects(); return; }
                 if (frameClock.TryAdvance(effectsClock.Elapsed))
                 {

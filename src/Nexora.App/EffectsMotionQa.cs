@@ -17,13 +17,15 @@ public partial class MainWindow
         // The probe owns its synthetic pointer trajectory. A real Windows mouse move over a
         // repainted window must not replace the injected target. No global pointer is read,
         // moved or synthesized; ordinary production handlers are restored in finally.
-        int unsolicitedMoves=0,unsolicitedLeaves=0,frames=0;
+        int unsolicitedMoves=0,unsolicitedLeaves=0,frames=0,ticks=0,phaseTicks=0;
         void ObserveMove(object sender,System.Windows.Input.MouseEventArgs e)=>unsolicitedMoves++;
         void ObserveLeave(object sender,System.Windows.Input.MouseEventArgs e)=>unsolicitedLeaves++;
         void ObserveFrame()=>frames++;
+        void ObserveTick()=>ticks++;
         EffectSurface.MouseMove-=EffectPointerMoved;EffectSurface.MouseLeave-=EffectPointerLeft;
         EffectSurface.MouseMove+=ObserveMove;EffectSurface.MouseLeave+=ObserveLeave;
         effectsFrameMeasured+=ObserveFrame;
+        effectsTickObserved+=ObserveTick;
         int phaseFrames=0;
         long phaseStart=0;
         void Probe(string stage)
@@ -32,7 +34,7 @@ public partial class MainWindow
             // pointer coordinates, private state, paths, exception messages or other windows.
             static int Bound(long n)=>(int)Math.Clamp(n,0,9999);
             static int Axis(double n)=>double.IsFinite(n)?(int)Math.Round(Math.Clamp(n,-1,1)*1000):0;
-            log.Write(FormattableString.Invariant($"effects_pointer_{stage};x={Axis(pointerOffset.X)};y={Axis(pointerOffset.Y)};tx={Axis(pointerTarget.X)};ty={Axis(pointerTarget.Y)};elapsed={Bound(effectsClock.ElapsedMilliseconds-phaseStart)};frames={Bound(frames-phaseFrames)};moves={Bound(unsolicitedMoves)};leaves={Bound(unsolicitedLeaves)};glows={Bound(atmosphere?.VisibleCursorGlows??0)}"));
+            log.Write(FormattableString.Invariant($"effects_pointer_{stage};x={Axis(pointerOffset.X)};y={Axis(pointerOffset.Y)};tx={Axis(pointerTarget.X)};ty={Axis(pointerTarget.Y)};elapsed={Bound(effectsClock.ElapsedMilliseconds-phaseStart)};frames={Bound(frames-phaseFrames)};moves={Bound(unsolicitedMoves)};leaves={Bound(unsolicitedLeaves)};glows={Bound(atmosphere?.VisibleCursorGlows??0)};ticks={Bound(ticks-phaseTicks)};timer={(EffectRunning?1:0)};eligible={(CanAnimateEffects?1:0)};visible={(EffectsPage.IsVisible&&IsVisible?1:0)};interval={Bound((long)(effectsTimer?.Interval.TotalMilliseconds??0))};due={Bound((long)frameClock.DelayFrom(effectsClock.Elapsed).TotalMilliseconds)}"));
         }
         try
         {
@@ -73,7 +75,7 @@ public partial class MainWindow
             if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
                 throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
             log.Write("effects_probe_phase_pointer_leave");
-            phaseFrames=frames;phaseStart=effectsClock.ElapsedMilliseconds;
+            phaseFrames=frames;phaseTicks=ticks;phaseStart=effectsClock.ElapsedMilliseconds;
             EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
             await Task.Delay(850);
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
@@ -180,6 +182,7 @@ public partial class MainWindow
         finally
         {
             effectsFrameMeasured-=ObserveFrame;
+            effectsTickObserved-=ObserveTick;
             EffectSurface.MouseMove-=ObserveMove;EffectSurface.MouseLeave-=ObserveLeave;
             EffectSurface.MouseMove+=EffectPointerMoved;EffectSurface.MouseLeave+=EffectPointerLeft;
             StopEffects();

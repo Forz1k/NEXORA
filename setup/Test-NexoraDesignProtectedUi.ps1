@@ -56,7 +56,7 @@ Has $r @('no_connection_before_explicit_receive','one_explicit_existing_appearan
 Write-Host "V52_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);undo=true"
 $dir=Fresh 'NEXORA-note-widget-'
 $r=RunOwned $dir '--qa-note-widget-hosted' 'desktop_note_studio_hosted_verified' 'note-studio-result.json' 90000
-if(!$r.defaultHidden -or !$r.localConsent -or !$r.editRevoke -or !$r.hideRevoke -or !$r.layoutRevoke -or !$r.profileUntouched){throw 'Note authorisation mismatch'}
+if(!$r.actualOwnedModal -or !$r.modalDefaultCancel -or $r.modalContainsPrivateText -or !$r.defaultHidden -or !$r.localConsent -or !$r.editRevoke -or !$r.hideRevoke -or !$r.layoutRevoke -or !$r.profileUntouched){throw 'Note authorisation mismatch'}
 if(!(Select-String -Quiet -LiteralPath (Receipt $dir 'nexora.log') -Pattern ' desktop_note_worker_owned_hosted_verified$')){throw 'Missing note worker marker'}
 $n=Get-Content -Raw -LiteralPath (Receipt $dir 'note-worker-result.json')|ConvertFrom-Json
 if($n.commit -cne $env:GITHUB_SHA -or $n.physical -ne $false -or !$n.expiry -or !$n.workerReadOnly -or !$n.disposed){throw 'Worker scope mismatch'}

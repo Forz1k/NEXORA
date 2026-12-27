@@ -16,6 +16,7 @@ public partial class MainWindow
     private bool noteConfirmationOpen;
     private bool noteHostedQa;
     private Func<bool>? noteHostedConsent;
+    private StudioNoteConsentWindow? noteConsentWindow;
 
     private bool NotePageAvailable => ready && !safeMode && !readOnly && IsVisible &&
         WindowState != WindowState.Minimized && WidgetsPage.IsVisible;
@@ -27,6 +28,7 @@ public partial class MainWindow
     private void DropDesktopNotePreview()
     {
         notePreviewGeneration++;
+        if(noteConsentWindow?.IsVisible==true)noteConsentWindow.Close();
         notePreview = null;
         if (DesktopNotePreview is null) return;
         DesktopNotePreview.Text = "";
@@ -112,9 +114,14 @@ public partial class MainWindow
         {
             // The preview stays visible; the modal contains no private text. One explicit
             // local confirmation authorizes exactly that preview on exactly that layout.
-            bool confirmed = noteHostedConsent?.Invoke() ?? MessageBox.Show(this,
-                TranslateStudio("Показать этот текст на рабочем столе до 5 минут? Его смогут увидеть люди рядом. Отдельная локальная незашифрованная копия остаётся до отзыва или замены; истечение срока скрывает только отображение."),
-                TranslateStudio("Заметка на рабочем столе"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+            bool confirmed;
+            if(noteHostedConsent!=null)confirmed=noteHostedConsent();
+            else
+            {
+                // No private text or file identity is passed to the owned dialog. It cannot publish anything itself.
+                var modal=new StudioNoteConsentWindow(this,()=>IsVisible&&WindowState!=WindowState.Minimized&&!desktopSessionLocked&&!gaming&&generation==notePreviewGeneration&&ReferenceEquals(selection,notePreview),TranslateStudio);
+                noteConsentWindow=modal;try{confirmed=modal.ShowDialog()==true;}finally{noteConsentWindow=null;}
+            }
             if (!confirmed) { DesktopNoteStatus.Text = TranslateStudio("Публикация отменена."); return; }
             if (!NotePublishAvailable || generation != notePreviewGeneration || !ReferenceEquals(selection, notePreview) ||
                 ReadDesktopNoteSelection() is not { } current || current.Saved != selection.Saved ||

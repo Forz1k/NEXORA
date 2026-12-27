@@ -1640,3 +1640,14 @@ QR и подтверждение доступны в проверенном Conn
 Объём	Size
 Файлы	Files
 Состояние	State
+Подготовка заметки	Prepare a note
+Предпросмотр карточки	Card preview
+Схема размещения, без личного текста. Ничего не публикуется при открытии этой страницы.	Placement diagram without personal text. Opening this page publishes nothing.
+Локальный предпросмотр и отдельное разрешение.	Local preview and separate permission.
+ЛИЧНАЯ ЗАМЕТКА	PRIVATE NOTE
+Показать на рабочем столе?	Show on the desktop?
+Только подготовленный текст. Отображение — до 5 минут.	Only the prepared text. Visible for up to 5 minutes.
+Текст смогут увидеть люди рядом. Отдельная локальная незашифрованная копия остаётся до отзыва или замены; истечение срока скрывает только отображение.	People nearby may see the text. A separate local unencrypted copy remains until revoked or replaced; expiry hides the display only.
+Да, показать	Yes, show it
+Подробнее	Details
+‹   Личные виджеты	‹   Private widgets

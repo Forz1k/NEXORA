@@ -85,6 +85,7 @@ public partial class MainWindow
     private void SelectWidgetPane(object sender, RoutedEventArgs e)
     {
         if (noteConfirmationOpen) return;
+        if(noteReferenceOpen)LeaveNoteReference();
         InvalidateMapDrag();
         if (notePreview != null && sender != PrivacyTab) DropDesktopNotePreview();
         bool privacy = sender == PrivacyTab;

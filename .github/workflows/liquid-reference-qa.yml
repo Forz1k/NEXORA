@@ -40,6 +40,28 @@ jobs:
             }
             $result|ConvertTo-Json -Depth 6
           }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit(5000)|Out-Null};$p.Dispose()}
+      - name: Actual synthetic private-note preview and owner-modal refusal
+        shell: pwsh
+        env:
+          NEXORA_DESIGN_NOTE_SURFACES: '1'
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne 'refs/heads/design/liquid-reference-rc' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Exact owned hosted source required'}
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-note-widget-'+[Guid]::NewGuid().ToString('N'))
+          if(Test-Path -LiteralPath $dir){throw 'Fresh fixture required'}
+          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=Start-Process -FilePath $app -ArgumentList @('--qa-note-widget-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(90000) -or $p.ExitCode -ne 0){throw 'Owned note fixture failed'}
+            $report=Get-Content -Raw -LiteralPath (Join-Path $dir 'note-studio-result.json')|ConvertFrom-Json
+            if($report.commit -cne $env:GITHUB_SHA -or !$report.actualOwnedModal -or !$report.modalDefaultCancel -or $report.modalContainsPrivateText -or !$report.syntheticReference -or !$report.layoutRevoke -or $report.physical){throw 'Note proof mismatch'}
+            $out=Join-Path $env:RUNNER_TEMP 'liquid-reference-proof'
+            foreach($n in '129-note-own.png','129-note-layout.png','130-note-modal-own.png','note-studio-result.json'){
+              $file=Get-Item -LiteralPath (Join-Path $dir $n)
+              if($file.Length -le 0 -or $file.Length -gt 12MB -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid synthetic note proof'}
+              Copy-Item -LiteralPath $file.FullName -Destination $out
+            }
+          }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit(5000)|Out-Null};$p.Dispose()}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: liquid-reference-owned-window
