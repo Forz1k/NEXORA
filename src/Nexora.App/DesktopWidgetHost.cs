@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -22,6 +23,12 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private readonly List<HwndSource> sources = [];
     private readonly List<(TextBlock Value, TextBlock Detail, string Kind)> labels = [];
     private readonly List<DesktopMonthCard> monthCards = [];
+    private readonly List<DesktopPhotoCard> photoCards=[];
+    private readonly DesktopPhotoBinding? photoBinding;
+    private string? photoStamp;
+    private long photoChecked;
+    internal int PhotoLoads {get;private set;}
+    internal int PhotoHeaderChecks {get;private set;}
     private DateOnly? lastMonthDate;
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private readonly IntPtr parent;
@@ -68,7 +75,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null, string? profileRoot = null)
         : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView,
             production: true, onlySyntheticSecondary: onlySyntheticSecondary, expectedQaTarget: expectedQaTarget,
-            taskReader: ProgressReader(profileRoot,placements)) { }
+            taskReader: ProgressReader(profileRoot,placements),photoSource:DesktopPhotoBinding.Create(profileRoot,placements)) { }
 
     private static Func<TaskProgressReading>? ProgressReader(string? profile,DesktopWidgetPlacement[] items)
     {
@@ -82,9 +89,10 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         Func<DesktopWidgetGeometryStamp, DesktopWidgetPlacement[], Rectangle[]?>? boundsProvider = null,
         Func<long>? clock = null, bool production = false, bool onlySyntheticSecondary = false, string? expectedQaTarget = null,
         Func<DateTime>? localWallClock = null, Func<WidgetPowerReading?>? powerReader = null,
-        Func<TaskProgressReading>? taskReader = null, Func<long>? utcClock = null)
+        Func<TaskProgressReading>? taskReader = null, Func<long>? utcClock = null,DesktopPhotoBinding? photoSource=null)
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
+        photoBinding=photoSource;
         this.expectedQaTarget = expectedQaTarget;
         if (onlySyntheticSecondary && !QaOnlySecondary(placements, expectedQaTarget))
             throw new InvalidOperationException("The selected isolated display is not the unique secondary screen.");
@@ -153,6 +161,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
                 }
                 source.RootVisual = card;
             }
+            ReloadPhoto();
             RefreshLabels();
             foreach (var source in sources)
             {
@@ -324,13 +333,13 @@ internal sealed partial class DesktopWidgetHost : IDisposable
 
     // The test factory may only parent to this process's already visible synthetic window.
     internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired,
-        Func<DateTime>? localWallClock = null, Func<long>? clock = null, Func<TaskProgressReading>? taskReader=null,Func<long>? utcClock=null)
+        Func<DateTime>? localWallClock = null, Func<long>? clock = null, Func<TaskProgressReading>? taskReader=null,Func<long>? utcClock=null,DesktopPhotoBinding? photoSource=null)
     {
         var handle = new WindowInteropHelper(surface).Handle;
         if (handle == IntPtr.Zero || !IsWindowVisible(handle) ||
             GetWindowThreadProcessId(handle, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Expected an owned visible QA surface.");
-        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock);
+        return new DesktopWidgetHost(handle, items, retired, _ => HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock,photoSource:photoSource);
     }
 
     // Explicit, same-process synthetic HWND only. Validate the actual WPF child
@@ -446,6 +455,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     private FrameworkElement RenderCard(DesktopWidgetPlacement placement)
     {
         string kind = placement.Kind;
+        if(kind=="photo"){var photo=new DesktopPhotoCard(placement);photoCards.Add(photo);return photo;}
         if (kind == "month")
         {
             var month = new DesktopMonthCard(placement.Panel, placement.Font);
@@ -578,10 +588,44 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         cost.GpuRequests, cost.NetworkRequests, cost.WorkAreaReads, cost.LabelWrites, cost.ReusedLabelPairs,
         rectangles.Sum(r => (long)r.Width * r.Height), sources.Count);
 
+    private void ClearPhotoCards()
+    {
+        photoStamp=null;
+        foreach(var card in photoCards)card.Show(null);
+    }
+    private void RefreshPhotoConsent()
+    {
+        if(photoStamp is not {} stamp||photoBinding is null)return;
+        long tick=monotonicMilliseconds();
+        if(tick>=photoChecked&&tick-photoChecked<5000)return;
+        photoChecked=tick;PhotoHeaderChecks++;
+        if(!photoBinding.IsCurrent(stamp))ClearPhotoCards();
+    }
+    internal void ReloadPhoto()
+    {
+        if(disposed||photoCards.Count==0)return;
+        ClearPhotoCards();
+        if(photoBinding is null)return;
+        PhotoLoads++;
+        try
+        {
+            if(photoBinding.Load() is not {} snapshot)return;
+            var bitmap=MainWindow.DecodeWallpaper(snapshot.Png,original:true);
+            PhotoHeaderChecks++;
+            if(bitmap.PixelWidth!=snapshot.Png.Width||bitmap.PixelHeight!=snapshot.Png.Height||!photoBinding.IsCurrent(snapshot.Stamp))return;
+            photoStamp=snapshot.Stamp;photoChecked=monotonicMilliseconds();
+            foreach(var card in photoCards)card.Show(bitmap);
+        }
+        catch(Exception ex) when(ex is IOException or InvalidDataException or NotSupportedException or ArgumentException or
+            InvalidOperationException or FormatException or System.Runtime.InteropServices.COMException)
+        {ClearPhotoCards();}
+    }
+
     private readonly Dictionary<string, (string Value, string Detail)> labelPairs = new(StringComparer.Ordinal);
     private void RefreshLabels()
     {
         cost.SampleCycles++;
+        RefreshPhotoConsent();
         // Measurements are acquired once per board observation, not once per card.
         // Format a single pair per selected kind even with duplicated widgets.
         labelPairs.Clear();
@@ -833,6 +877,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        ClearPhotoCards();photoCards.Clear();
         OnIsolatedFrame = null;
         timer.Stop();
         timer.Tick -= CheckAndRefresh;

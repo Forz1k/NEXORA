@@ -164,6 +164,9 @@ public partial class App
                         phase = "studio-task-progress";
                         window.VerifyTaskProgressHosted(target,guard);
                         proof.Write("studio_task_progress_hosted_verified");
+                        phase = "studio-photo";
+                        await window.VerifyDesktopPhotoHostedAsync(target,guard);
+                        proof.Write("studio_photo_hosted_verified");
                     }
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)
@@ -176,7 +179,7 @@ public partial class App
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);
                 }
-                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly) File.WriteAllText(Path.Combine(target,auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly) File.WriteAllText(Path.Combine(target,auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
             }
             window.Show();
         }

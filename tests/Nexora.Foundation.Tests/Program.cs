@@ -2691,7 +2691,7 @@ tests = [.. tests, ("Wallpaper resume stays hidden to a fresh commit and bounds 
 tests = [.. tests, ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
 tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];
-tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. NativeRuntimeReadOnlyChecks.All];
+tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. DesktopPhotoChecks.All, .. NativeRuntimeReadOnlyChecks.All];
 
 var failures = 0;
 try

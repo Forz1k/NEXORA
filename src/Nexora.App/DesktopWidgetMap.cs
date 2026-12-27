@@ -46,7 +46,8 @@ public partial class MainWindow
             new("vram",DesktopVramCheck,DesktopVramMonitor,DesktopVramX,DesktopVramY),
             new("network",DesktopNetworkCheck,DesktopNetworkMonitor,DesktopNetworkX,DesktopNetworkY),
             new("power",DesktopPowerCheck,DesktopPowerMonitor,DesktopPowerX,DesktopPowerY),
-            new("tasks",DesktopTaskProgressCheck,DesktopTaskProgressMonitor,DesktopTaskProgressX,DesktopTaskProgressY)
+            new("tasks",DesktopTaskProgressCheck,DesktopTaskProgressMonitor,DesktopTaskProgressX,DesktopTaskProgressY),
+            new("photo",DesktopPhotoCheck,DesktopPhotoMonitor,DesktopPhotoX,DesktopPhotoY)
         ];
         foreach (var r in mapRows) WatchMapRow(r);
         foreach (var row in mapRows)
@@ -62,6 +63,7 @@ public partial class MainWindow
                 "vram"=>"M3 5h18v12H3z M6 9h4v4H6z M14 9h4v4h-4z M8 17v3 M15 17v3",
                 "power"=>"M2 6h18v12H2z M20 10h2v4h-2 M6 12h10",
                 "tasks"=>"M3 5l2 2 4-4 M3 12l2 2 4-4 M12 5h9 M12 12h9 M12 19h9",
+                "photo"=>"M2 4h20v16H2z M5 17l5-6 4 5 3-3 3 4 M17 8h1v1h-1z",
                 _=>"M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h6 M10 6h8v9"};
             var button=new Button{Content=row,Tag=Geometry.Parse(glyph),ContentTemplate=(DataTemplate)FindResource("WidgetLibraryEntry"),
                 Margin=new Thickness(1,1,2,3),Padding=new Thickness(2,5,2,5),MinHeight=48,

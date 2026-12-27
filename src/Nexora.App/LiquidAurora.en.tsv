@@ -905,3 +905,25 @@ Aurora подтвердила приём по локальному каналу.
 Не удалось отозвать снимок. Сними карточку или дождись истечения срока.	Could not revoke the snapshot. Remove the card or wait for expiry.
 Не удалось отозвать снимок. Фоновая раскладка отключена; перечитай настройки в трее.	Could not revoke the snapshot. Background layout disabled; reload desktop settings from the tray.
 Виджеты скрыты, но снимок не удалось отозвать.	Widgets hidden, but the snapshot could not be revoked.
+Фотокарточка	Photo card
+Монитор для фото	Photo monitor
+Горизонтальная позиция: Фотокарточка	Horizontal position: Photo
+Вертикальная позиция: Фотокарточка	Vertical position: Photo
+Только явно выбранная локальная копия PNG.	Only an explicitly selected local PNG copy.
+Фото выбирается отдельно	Choose photo separately
+Выбрать локальное фото…	Choose local photo…
+Показать выбранное фото	Show selected photo
+Убрать фото	Remove photo
+Фото: сохрани раскладку с фотокарточкой, выбери и подтверди PNG. Путь исходника не сохраняется.	Photo: save a layout with this card, then choose and confirm a PNG. The original path is not retained.
+Предпросмотр выбранного фото	Selected photo preview
+Фото готово к предпросмотру. На рабочем столе ничего не изменено.	Photo preview ready. Nothing has changed on the desktop.
+Фото не открыто. Нужен локальный чистый PNG RGB/RGBA до 2048 пикселей и 4 МБ.	Photo not opened. A clean local RGB/RGBA PNG up to 2048 pixels and 4 MB is required.
+Сначала сохрани раскладку с фотокарточкой.	First save a layout with the photo card.
+Показать выбранное фото на рабочем столе? Сохранится отдельная локальная копия без исходного пути и метаданных.	Show the selected photo on the desktop? A separate local copy without source path or metadata is saved.
+Состояние изменилось. Фото не передано.	State changed. Photo not shared.
+Фото передано локально. Для фонового Runtime перечитай настройки рабочего стола в трее.	Photo shared locally. For background Runtime, reload desktop settings from the tray.
+Не удалось передать фото. Исходный файл не изменён.	Photo not shared. Original file unchanged.
+Фото отозвано. Фоновая карточка очистится при ближайшей проверке.	Photo revoked. The background card clears at the next check.
+Не удалось отозвать фото. Убери карточку или останови рабочий стол в трее.	Could not revoke photo. Remove the card or stop the desktop from the tray.
+Не удалось отозвать снимок или фото. Фоновая раскладка отключена; перечитай настройки в трее.	Could not revoke a snapshot or photo. Background layout disabled; reload desktop settings from the tray.
+Виджеты скрыты, но снимок или фото не удалось отозвать.	Widgets hidden, but a snapshot or photo could not be revoked.

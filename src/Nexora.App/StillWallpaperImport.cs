@@ -24,17 +24,32 @@ internal static class StillWallpaperImport
         if (source.Kind == StillWallpaperKind.WebP && !WebpAvailable.Value)
             throw new StillWallpaperCodecUnavailableException("The installed WIC WebP decoder did not qualify.");
         var pixels = DecodePixels(source, token);
+        return EncodeCleanPixels(pixels,source.Width,source.Height,WallpaperLibrary.MaxFileBytes,token);
+    }
+
+    // Shared clean PNG encoder for static imports and the bounded desktop photo.
+    internal static WallpaperPng EncodeCleanBitmap(BitmapSource source,int maxBytes,CancellationToken token)
+    {
+        if(source.PixelWidth is <1 or >512||source.PixelHeight is <1 or >512)
+            throw new InvalidDataException("Photo normalization bounds.");
+        var converted=new FormatConvertedBitmap(source,PixelFormats.Bgra32,null,0);
+        int stride=checked(source.PixelWidth*4);
+        var pixels=new byte[checked(stride*source.PixelHeight)];
+        token.ThrowIfCancellationRequested();converted.CopyPixels(pixels,stride,0);
+        return EncodeCleanPixels(pixels,source.PixelWidth,source.PixelHeight,maxBytes,token);
+    }
+
+    private static WallpaperPng EncodeCleanPixels(byte[] pixels,int width,int height,int maxBytes,CancellationToken token)
+    {
         // Construct a clean frame from bounded BGRA pixels at fixed DPI. The output
         // cannot carry original ICC/EXIF/XMP, thumbnail, filename or other metadata.
-        int stride = checked(source.Width * 4);
-        var normalized = BitmapSource.Create(source.Width, source.Height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        int stride = checked(width * 4);
+        var normalized = BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,pixels,stride);
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(normalized, null, null, null));
-        using var output = new BoundedPngStream();
-        token.ThrowIfCancellationRequested();
-        encoder.Save(output);
-        token.ThrowIfCancellationRequested();
-        return new(output.ToArray(), source.Width, source.Height);
+        encoder.Frames.Add(BitmapFrame.Create(normalized,null,null,null));
+        using var output=new BoundedPngStream(maxBytes);
+        token.ThrowIfCancellationRequested();encoder.Save(output);token.ThrowIfCancellationRequested();
+        return new(output.ToArray(),width,height);
     }
 
     private static bool ProbeWebp()
@@ -84,11 +99,11 @@ internal static class StillWallpaperImport
 
     // WPF's codec writes through IStream. Bound every synchronous stream growth or
     // seek, instead of allocating arbitrary encoder output and checking only afterwards.
-    private sealed class BoundedPngStream : MemoryStream
+    private sealed class BoundedPngStream(int maximum) : MemoryStream
     {
-        private static void Bound(long value)
+        private void Bound(long value)
         {
-            if (value < 0 || value > WallpaperLibrary.MaxFileBytes)
+            if (value < 0 || value > maximum)
                 throw new InvalidDataException("Normalized PNG exceeds the wallpaper file limit.");
         }
         public override long Position
@@ -99,7 +114,7 @@ internal static class StillWallpaperImport
         public override long Seek(long offset, SeekOrigin origin)
         {
             long basis = origin switch { SeekOrigin.Begin => 0, SeekOrigin.Current => Position, SeekOrigin.End => Length, _ => throw new ArgumentException(nameof(origin)) };
-            if (offset < -basis || offset > WallpaperLibrary.MaxFileBytes - basis)
+            if (offset < -basis || offset > maximum - basis)
                 throw new InvalidDataException("Normalized PNG exceeds the wallpaper file limit.");
             return base.Seek(offset, origin);
         }

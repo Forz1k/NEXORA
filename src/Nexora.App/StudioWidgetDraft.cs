@@ -69,6 +69,7 @@ public partial class MainWindow
             "uptime"=>(TimeSpan.FromMilliseconds(Environment.TickCount64).ToString(@"d\.hh\:mm"),studioOptions.English?"System uptime · d.hh:mm":"С момента запуска · д.чч:мм"),
             "power"=>(TranslateStudio(reading),reading=="—"?missing:stamped),
             "tasks"=>("—",TranslateStudio("Снимок после применения")),
+            "photo"=>("—",TranslateStudio("Фото выбирается отдельно")),
             "summary"=>("CPU "+RecentDraftReading("cpu")+"     RAM "+RecentDraftReading("ram"),
                 RecentDraftReading("cpu")=="—" && RecentDraftReading("ram")=="—"?missing:(studioOptions.English?"Most recent readings":"Последние показания")),
             _=>(reading,reading=="—"?missing:stamped)};

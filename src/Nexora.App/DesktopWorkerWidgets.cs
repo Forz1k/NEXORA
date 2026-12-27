@@ -52,7 +52,8 @@ internal sealed class DesktopWorkerWidgets : IDisposable
         if (!next.SequenceEqual(desired)) { Release(); desired = next; }
         retry.Stop();
         attempts = 0;
-        if (MayAttach && renderer == null && !TryAttach()) Schedule();
+        if(MayAttach && renderer is null){if(!TryAttach())Schedule();}
+        else if(MayAttach && renderer is not null)renderer.ReloadPhoto();
         return Attached;
     }
 
