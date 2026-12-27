@@ -1,0 +1,86 @@
+name: Island explicit render volume
+on:
+  push:
+    branches: [integration/intelligent-desktop-v42]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  volume:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+        working-directory: native
+      - run: cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+        working-directory: native
+      - run: cargo test --locked -p nexora-host
+        working-directory: native
+      - name: Owned HWND/native HMENU and fake endpoint; no sound
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          $out="$env:RUNNER_TEMP/island-volume"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          cargo test --locked -p nexora-host --bin nexora-host native_volume_owned_menu_fence -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object "$out/owned-menu.log"
+          if($LASTEXITCODE -ne 0){throw 'Owned native volume menu fixture failed'}
+          $log=Get-Content -Raw "$out/owned-menu.log"
+          if($log -notmatch 'test result: ok\. 1 passed; 0 failed' -or
+             !$log.Contains('NEXORA_VOLUME_OWNED_V42=PASS;menu=REAL_HMENU;endpoint=FAKE;dispatch=EXACT_INSTANCE_GENERATION_STATE;idle_queries=0;unavailable=DISABLED;keyboard_automation=NOT_RUN')){throw 'Missing owned volume fixture evidence'}
+      - name: Actual Core Audio on disposable hosted endpoint, exact baseline restore if available
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_VOLUME: '1'
+        run: |
+          $out="$env:RUNNER_TEMP/island-volume"
+          cargo test --locked -p nexora-host --bin nexora-host native_volume_hosted_default_query_restore -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object "$out/actual-core-audio.log"
+          if($LASTEXITCODE -ne 0){throw 'Actual endpoint fixture or cleanup failed'}
+          $log=Get-Content -Raw "$out/actual-core-audio.log"
+          if($log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log.Contains('CLEANUP_UNCONFIRMED')){throw 'Actual endpoint fixture evidence incomplete'}
+          if($log.Contains('NEXORA_VOLUME_ACTUAL_QUERY=PASS')) {
+            if(!$log.Contains('NEXORA_VOLUME_ACTUAL_WRITE=PASS;baseline_restored=true') -and !$log.Contains('NEXORA_VOLUME_ACTUAL_WRITE_NOT_RUN=')){throw 'Missing actual write status'}
+          } elseif(!$log.Contains('NEXORA_VOLUME_ACTUAL_NOT_RUN=')){throw 'Missing endpoint availability status'}
+      - name: Preserve prior owned Island and conditional media behavior
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          foreach($case in @('native_owner_hit_test_and_release','native_focus_owned_menu_and_countdown','native_aurora_owned_click_private_pipe')){
+            cargo test --locked -p nexora-host --bin nexora-host $case -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object "$env:RUNNER_TEMP/island-volume/$case.log"
+            if($LASTEXITCODE -ne 0 -or (Get-Content -Raw "$env:RUNNER_TEMP/island-volume/$case.log") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw "$case did not pass"}
+          }
+      - run: cargo clippy --locked --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+        working-directory: native
+      - name: Media-enabled build owned volume menu (no source subscription)
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          cargo test --locked --offline --manifest-path media-experiment/Cargo.toml --bin nexora-host native_volume_owned_menu_fence -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object "$env:RUNNER_TEMP/island-volume/media-owned-menu.log"
+          if($LASTEXITCODE -ne 0 -or (Get-Content -Raw "$env:RUNNER_TEMP/island-volume/media-owned-menu.log") -notmatch 'NEXORA_VOLUME_OWNED_V42=PASS'){throw 'Media candidate volume/menu regression'}
+      - run: cargo build --locked --release -p nexora-host
+        working-directory: native
+      - name: User entry point and exact provenance
+        shell: pwsh
+        run: |
+          $out="$env:RUNNER_TEMP/island-volume"
+          python setup/ecosystem-island/hosted_smoke.py --exe native/target/release/nexora-host.exe --out "$out/standalone"
+          if($LASTEXITCODE -ne 0){throw 'Standalone user entry failed'}
+          $p=[ordered]@{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); hostSha256=(Get-FileHash 'native/target/release/nexora-host.exe').Hash; sdk=(rustc --version); run=$env:GITHUB_RUN_ID; runner=$env:ImageVersion; physical='NOT_RUN'}
+          $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
+      - name: Preserve bounded synthetic logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-v42-island-volume-evidence
+          path: ${{ runner.temp }}/island-volume
+          retention-days: 7
+          if-no-files-found: warn
