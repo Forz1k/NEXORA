@@ -24,6 +24,7 @@ public partial class MainWindow
     private Func<bool>? effectsNonactivatingGuard;
     private Action? effectsFrameMeasured;
     private EffectsOffset pointerTarget;
+    private long pointerSampleMs;
     private EffectsOffset pointerOffset;
     private readonly EffectsCursorTrail cursorTrail = new();
 
@@ -63,10 +64,21 @@ public partial class MainWindow
 
     private void UpdatePointerTarget(Point point)
     {
+        AdvanceEffectPointer(effectsClock.ElapsedMilliseconds);
         pointerTarget = EffectsParallax.Pointer(point.X, point.Y, EffectSurface.ActualWidth, EffectSurface.ActualHeight);
     }
 
-    private void EffectPointerLeft(object sender, MouseEventArgs e) => pointerTarget = default;
+    private void EffectPointerLeft(object sender, MouseEventArgs e)
+    {
+        AdvanceEffectPointer(effectsClock.ElapsedMilliseconds);pointerTarget=default;
+    }
+
+    private void AdvanceEffectPointer(long now)
+    {
+        long dt=Math.Max(0,now-pointerSampleMs);pointerSampleMs=now;
+        if(!EffectRunning){pointerOffset=default;return;}
+        pointerOffset=EffectsParallax.Step(pointerOffset,EffectPointerToggle.IsChecked==true?pointerTarget:default,dt);
+    }
 
     private void EffectPointerPreferenceChanged(object sender, RoutedEventArgs e)
     {
@@ -129,7 +141,7 @@ public partial class MainWindow
                 effectsTimer!.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
             };
         }
-        effectsClock.Restart();
+        effectsClock.Restart();pointerSampleMs=0;
         frameClock.Reset(TimeSpan.Zero, SceneQuality.Interval);
         effectsTimer.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
         effectsTimer.Start();
@@ -140,7 +152,7 @@ public partial class MainWindow
     {
         effectsTimer?.Stop();
         effectsClock.Reset();
-        pointerTarget = pointerOffset = default;
+        pointerTarget = pointerOffset = default;pointerSampleMs=0;
         cursorTrail.Clear();
         ResetPreviewAudio();
         atmosphere?.BeginAnimation(OpacityProperty, null);
@@ -243,9 +255,7 @@ public partial class MainWindow
         bool reference = hostedMotionProbe && hostedWinterReference;
         effectsGradient.GradientStops[1].Offset = preset == 3 && !reference ? 0.5 : EffectsPreviewMotion.GradientCenter(elapsed);
         atmosphere.HostedWinterReference = reference;
-        pointerOffset = EffectRunning && CanAnimateEffects
-            ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
-            : default;
+        if(EffectRunning&&CanAnimateEffects)AdvanceEffectPointer(elapsed);else{pointerOffset=default;pointerSampleMs=elapsed;}
         atmosphere.Update(preset, elapsed, pointerOffset, SceneQuality,
             EffectRunning && CanAnimateEffects && EffectTrailToggle.IsChecked == true ? cursorTrail : null, StepPreviewAudio(elapsed));
         if (!rebuild) return;

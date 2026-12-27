@@ -34,7 +34,37 @@ public partial class MainWindow
     private void OpenSavedGameCard(object sender,RoutedEventArgs e)
     {
         if(!GamingPage.IsVisible||sender is not Button {Tag:GameProfile selected}||!gameLibrary.Games.Contains(selected))return;
-        GamePicker.SelectedItem=selected;GameLibraryCard.BringIntoView();GamePicker.Focus();
+        GamePicker.SelectedItem=selected;ShowGameRoute(true);GameTab26.Focus();
+    }
+    private void OpenGameRoute(object sender,RoutedEventArgs e)
+    {
+        if(GamingPage.IsVisible && sender is Button {Tag:string id} && id is "25" or "26")ShowGameRoute(id=="26");
+    }
+    private void ShowGameRoute(bool profile)
+    {
+        if(!GamingPage.IsVisible)return;
+        GameCollectionPane.Visibility=profile?Visibility.Collapsed:Visibility.Visible;
+        GameProfilePane.Visibility=profile?Visibility.Visible:Visibility.Collapsed;
+        if(!profile)GameAdditionalOptions.IsExpanded=false;
+        PageTitle.Text=TranslateStudio(profile?"Профиль игры":"Игровая библиотека");
+        PageSubtitle.Text=TranslateStudio(profile?"Явные правила для выбранной игры.":"Сохранённые локальные игры. Выбор карточки не запускает игру.");
+        foreach(var b in new[]{GameTab25,GameTab26})
+        {
+            bool selected=(b==GameTab26)==profile;
+            b.SetResourceReference(ForegroundProperty,selected?"Ink":"Muted");b.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;
+            if(selected)b.SetResourceReference(BorderBrushProperty,"Accent");else b.BorderBrush=System.Windows.Media.Brushes.Transparent;
+        }
+        GameGlobalRestore.Visibility=gaming?Visibility.Visible:Visibility.Collapsed;
+        PageScroll.ScrollToTop();
+    }
+    private void OpenGameDetails(object sender,RoutedEventArgs e)
+    {
+        if(!GameProfilePane.IsVisible)return;
+        GameAdditionalOptions.IsExpanded=true;GamePicker.BringIntoView();GamePicker.Focus();
+    }
+    private void StopGameFromLibrary(object sender,RoutedEventArgs e)
+    {
+        if(gaming && GameGlobalRestore.IsVisible && GamingButton.IsEnabled)ToggleGaming(GamingButton,e);
     }
     private void OpenCleanupHistoryView(object sender,RoutedEventArgs e)
     {

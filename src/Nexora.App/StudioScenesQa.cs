@@ -241,6 +241,7 @@ public partial class MainWindow
         if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth-62)>1) throw new InvalidOperationException("Icon rail.");
         // A narrow return must stack these panels without overlapping the source controls.
         GamingNav.IsChecked=true; UpdateLayout();
+        GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));PageScroll.ScrollToTop();UpdateLayout();
         if(Grid.GetRow(GameLibraryCard)!=1 || GameLibraryCard.TranslatePoint(new Point(),GamingPage).Y<=GamingHeroCard.ActualHeight-1)
             throw new InvalidOperationException("Compact gaming layout overlaps.");
         ModesNav.IsChecked=true; UpdateLayout();
@@ -440,6 +441,7 @@ public partial class MainWindow
                 WidgetMapTarget.SelectedItem=previousTarget;
             }
             GamingNav.IsChecked=true; UpdateLayout();
+            GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));PageScroll.ScrollToTop();UpdateLayout();
             if(Grid.GetColumn(GameLibraryCard)!=1 || Grid.GetRow(GameLibraryCard)!=0 ||
                 GamingHeroCard.ActualWidth<410 || GameLibraryCard.ActualWidth<330 || !GamingButton.IsVisible || !GameChoose.IsVisible)
                 throw new InvalidOperationException("Wide gaming cards or existing game commands not visible.");

@@ -185,7 +185,7 @@ jobs:
             ${{ runner.temp }}/nexora-verification/logs/**/*.tsv
             ${{ runner.temp }}/nexora-verification/logs/**/*.png
           if-no-files-found: warn
-          retention-days: ${{ job.status == 'success' && 1 || 7 }}
+          retention-days: ${{ (job.status == 'success' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'design/liquid-reference-rc' && github.event.pull_request.head.repo.full_name == github.repository)) && 1 || 7 }}
 
       - name: Upload verified private installer
         if: success() && github.event.repository.private && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:installer') || startsWith(github.event.pull_request.title, '[installer]'))

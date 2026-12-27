@@ -1518,3 +1518,46 @@ QR и подтверждение доступны в проверенном Conn
 Выбери категории. Построение плана не изменяет файлы.	Choose categories. Building the plan does not modify files.
 Проверь список и исключи файлы перед подтверждением.	Review the list and exclude files before confirming.
 Фактические итоги отдельно от оценки.	Actual outcomes are separate from estimates.
+Профиль игры	Game profile
+Правила профиля	Profile rules
+Восстановление	Recovery
+Настроить профиль	Configure profile
+Явные правила для выбранной игры.	Explicit rules for the selected game.
+Сохранённые локальные игры. Выбор карточки не запускает игру.	Saved local games. Selecting a card does not launch a game.
+Параметры игры и управление сеансом	Game settings and session controls
+Когда последний профиль отпустит игровой режим, NEXORA восстановит собственные модули. Нажатие на карточку не запускает игру.	When the last profile releases gaming mode, NEXORA restores its own modules. Selecting a card never starts a game.
+Локальные примеры	Local examples
+Том профиля · не использование Studio	Profile volume · not Studio usage
+Редактирование	Edit
+Импорт / экспорт	Import / export
+Импорт и экспорт	Import and export
+Название	Name
+Акцент · HEX	Accent · HEX
+Выбрать файл…	Choose file…
+Редактирование профиля	Edit a profile
+Сохранённые варианты оформления.	Saved appearance presets.
+Черновик для нового файла. Параметры NEXORA не меняются.	Draft for a new file. NEXORA settings remain unchanged.
+Проверь шаги перед применением.	Review the steps before applying.
+Локальный обмен без автоматического применения.	Exchange local files without automatically applying them.
+Проверь название, тему и HEX.	Check the name, theme and hex color.
+Образец интерфейса. Обои и настройки рабочего стола не изменяются.	Interface sample. Wallpaper and desktop settings are not changed.
+Выбери локальный файл профиля. Открытие меняет только предпросмотр.	Choose a local profile. Opening it changes the preview only.
+Сохранить в новый JSON	Save to a new JSON file
+Отменить изменения	Discard edits
+Меню и панели	Menus and panels
+Меню и всплывающие панели	Menus and pop-up panels
+Фильтр разделов Studio	Filter Studio sections
+Поиск по разделам, нативные меню и события Studio.	Explore Studio sections, native menus and session events.
+К настройкам	Back to settings
+Проверено	Checked
+Проверено частично	Partially checked
+События этой сессии	Events in this session
+Все команды	All commands
+Открыть события	Open events
+Поиск команд · Ctrl+K	Command search · Ctrl+K
+Открыть настройки Island	Open Island settings
+Диагностика NEXORA	NEXORA diagnostics
+Контекстное меню Island	Island context menu
+Меню принадлежит нативному Island. Здесь можно открыть его настройки, не выводя Island на рабочий стол.	The native Island owns its context menu. Open its settings here without placing it on the desktop.
+Открытие Studio, управление фоном и выход доступны из меню запущенного Native Host. Эта страница не запускает Host.	The running Native Host tray opens Studio, controls the background and exits. This page does not start the Host.
+Показать имена из открытого каталога	Show names from the open catalog

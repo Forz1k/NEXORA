@@ -18,7 +18,7 @@ public partial class MainWindow
         if(automationRoute==0)return;
         // The established handlers invalidate editing and review when their actual panels close.
         if(!workflowExecuting&&!workflowOwnRoute&&!workflowConfirming)WorkflowPanel.IsExpanded=false;SequenceCatalogPanel.IsExpanded=false;
-        automationRoute=0;RestoreAutomation();AutomationHub.Visibility=Visibility.Collapsed;AutomationSummaryRows.ItemsSource=null;
+        AutomationLocalNameRows.ItemsSource=null;automationRoute=0;StudioNavSelection.SetOwnsSubroute(ModesNav,false);RestoreAutomation();AutomationHub.Visibility=Visibility.Collapsed;AutomationSummaryRows.ItemsSource=null;
         AutomationHubTabs.Children.Clear();WorkflowLink.ClearValue(BackgroundProperty);
     }
     private void OpenAutomationEditor(object sender,RoutedEventArgs e)
@@ -28,8 +28,8 @@ public partial class MainWindow
     private void SetAutomationRoute(int id)
     {
         if(!ModesPage.IsVisible||!AutomationAreas.Any(x=>x.Id==id)||((workflowExecuting||workflowConfirming)&&id!=48))return;
-        if(automationRoute!=id){if(id!=48)WorkflowPanel.IsExpanded=false;if(id!=49)SequenceCatalogPanel.IsExpanded=false;}
-        RestoreAutomation();automationRoute=id;AutomationHub.Visibility=Visibility.Visible;WorkflowLink.SetResourceReference(BackgroundProperty,"ShellNavSelected");
+        if(automationRoute!=id){AutomationLocalNameRows.ItemsSource=null;if(id!=48)WorkflowPanel.IsExpanded=false;if(id!=49)SequenceCatalogPanel.IsExpanded=false;}
+        LeaveProfileReference();RestoreAutomation();automationRoute=id;StudioNavSelection.SetOwnsSubroute(ModesNav,true);AutomationHub.Visibility=Visibility.Visible;WorkflowLink.SetResourceReference(BackgroundProperty,"ShellNavSelected");
         foreach(var element in ModesPage.Children.OfType<FrameworkElement>()){
             if(element==AutomationHub||id==48&&element==WorkflowCard||id==49&&element==SequenceCard)continue;
             HideAutomation(element);
@@ -61,7 +61,8 @@ public partial class MainWindow
             TranslateStudio("Сценарии оформления")+": "+(sequenceCatalogSnapshot==null?"—":sequenceCatalogSnapshot.Entries.Count.ToString())
         }:null;
         AutomationHistoryContents.Visibility=id==50?Visibility.Visible:Visibility.Collapsed;
-        AutomationNoHistory.Visibility=workflowHistory.Count==0&&sequenceHistory.Count==0?Visibility.Visible:Visibility.Collapsed;
+        AutomationLocalNames.Visibility=id==47?Visibility.Visible:Visibility.Collapsed;RefreshReferenceHubPrivacy();
+        AutomationEmptyState.Visibility=workflowHistory.Count==0&&sequenceHistory.Count==0?Visibility.Visible:Visibility.Collapsed;
         AutomationAction.Visibility=id is 47 or 50?Visibility.Visible:Visibility.Collapsed;
         PageScroll.ScrollToTop();
     }

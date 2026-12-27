@@ -276,7 +276,7 @@ public partial class MainWindow
             gameLibrary=new([new("Тестовая игра A",Path.Combine(dir,"SyntheticA.exe")),new("Тестовая игра B",Path.Combine(dir,"SyntheticB.exe")),new("Тестовая игра C",Path.Combine(dir,"SyntheticC.exe"))],[]);
             GamingNav.IsChecked=true;await Idle();
             Test(GameCardList.Items.Count==3&&!GameCardsAdd.IsEnabled&&!gaming&&!gameProbeTimer.IsEnabled,"025 three explicitly synthetic manual profiles; no discovery, process start or auto mode");
-            await Shot("025_gaming");
+            Test(!GameProfilePane.IsVisible&&!GameGlobalRestore.IsVisible,"025 library excludes unused profile panels and cannot stop a nonexistent session");await Shot("025_gaming");
             GameCardSearch.Text="игра B";await Idle();
             Test(GameCardList.Items.Count==1&&!GameCardsEmpty.IsVisible,"025 real title filter");
             static Button? CardButton(DependencyObject node)
@@ -288,6 +288,9 @@ public partial class MainWindow
             var button=CardButton(GameCardList.ItemContainerGenerator.ContainerFromIndex(0));
             Test(button is {IsVisible:true,IsEnabled:true},"025 realized profile configuration action");
             Click(button!);Test(SelectedGame==gameLibrary.Games[1]&&!gaming&&!gameProbeTimer.IsEnabled,"025 selects that same saved profile without activating it");
+            await Idle();Test(GameProfilePane.IsVisible&&!GameCollectionPane.IsVisible&&!GameAdditionalOptions.IsExpanded&&GameRuleProfileName.Text==gameLibrary.Games[1].Name&&!pauseProfileSampler.IsEnabled,"026 saved identity and real rule controls, no arm in isolated preview");await Shot("026_game-profile");
+            Click(GameShowSettings);await Idle();Test(GameAdditionalOptions.IsExpanded&&GamePicker.IsVisible&&GameAuto.IsChecked!=true&&!gaming,"026 real profile editor opens without running the saved game");
+            Click(GameTab25);await Idle();Test(!GameAdditionalOptions.IsExpanded&&GameCardSearch.Text=="игра B","025 return preserves filter and closes details");
             GameCardSearch.Text="no-match";Test(GameCardList.Items.Count==0&&GameCardsEmpty.IsVisible,"025 truthful no-matches state");
         }
         finally{gameLibrary=originalGames;GameCardSearch.Clear();SyncGameBoost();}
@@ -296,7 +299,7 @@ public partial class MainWindow
         await Shot("029_cleanup");Click(CareHistoryLink);await Idle();
         Test(CareHistoryDetails.IsExpanded&&cacheCareOperation==null&&diskScan==null&&PermitCache.IsChecked!=true,"029 history does not start a scan or authorize deletion");await Shot("032_cleanup-result");
         Test(CareHistoryPane.IsVisible && !QuickClean.IsVisible && !PermitCache.IsEnabled && CareHistoryBytes.Text=="—" && CareHistoryRemoved.Text=="—","032 empty aggregate history has no invented reclaimed bytes");
-        Click(CareTab30);await Idle();Test(CareAnalysisPane.IsVisible && CacheAnalysis.IsVisible && careOptions.IsVisible && !QuickClean.IsVisible && cachePlan==null && cacheCareOperation==null,"030 navigation does not scan or grant deletion");await Shot("030_cleanup-scan");
+        Click(CareTab30);await Idle();Test(CareAnalysisPane.IsVisible && CacheAnalysis.IsVisible && careOptions.IsVisible && !QuickClean.IsVisible && cachePlan==null && cacheCareOperation==null,"030 navigation does not scan or grant deletion");await Shot("030_cleanup-not-run");
         Click(CareInspectFiles);await Idle();Test(CareFilesPane.IsVisible && CachePlanItems.Items.Count==0 && CareFilesEmpty.IsVisible && !PermitCache.IsEnabled && !QuickClean.IsEnabled,"031 empty review never grants deletion");
         Click(QuickClean);Test(cacheCareOperation==null && cachePlan==null,"031 disabled cleanup refuses an empty plan");
         // Exercise the product's owned-cache-only planner in the isolated hosted profile, not real folders.
@@ -310,8 +313,8 @@ public partial class MainWindow
         Click(CareTab30);Test(careOptions.Children.OfType<Border>().Select(x=>x.Child).OfType<CheckBox>().Where(x=>x.IsChecked==true).All(x=>Equals(x.Tag,0))&&!careAdvanced.Children.OfType<Border>().Select(x=>x.Child).OfType<CheckBox>().Any(x=>x.IsChecked==true),"030 planner limited to fixture category");
         Click(CacheAnalysis);
         for(int i=0;i<100 && cacheCareBusy;i++)await Task.Delay(50);
-        Test(!cacheCareBusy&&cachePlan?.Count==2&&fixtureLeaves.All(File.Exists)&&PermitCache.IsChecked!=true,"030 actual read-only plan for two owned fixture files");Click(CareInspectFiles);await Idle();
-        Test(CareFilesPane.IsVisible&&CachePlanItems.Items.Count==2&&PermitCache.IsEnabled,"031 actual review binds two candidates");await Shot("031_cleanup-files");
+        Test(!cacheCareBusy&&cachePlan?.Count==2&&fixtureLeaves.All(File.Exists)&&PermitCache.IsChecked!=true,"030 actual read-only plan for two owned fixture files");Test(CareCategoryBreakdown.IsVisible&&CareCategoryBreakdown.Items.Count==1&&cachePlan!.LogicalBytes==fixtureMedia.LongLength*2,"030 category summary matches measured logical bytes, not reclaimed space");await Shot("030_cleanup-scan");Click(CareInspectFiles);await Idle();
+        Test(CareFilesPane.IsVisible&&CachePlanItems.Items.Count==2&&CachePlanItems.Items.Cast<PlanRow>().All(row=>row.Category!="—"&&row.DisplayName!=row.Name&&row.Bytes==fixtureMedia.LongLength)&&PermitCache.IsEnabled,"031 actual review binds two candidates");await Shot("031_cleanup-files");
         PermitCache.IsChecked=true;CachePlanItems.SelectedIndex=0;
         Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled&&fixtureLeaves.All(File.Exists),"031 changing exclusions invalidates prior consent");
         PermitCache.IsChecked=true;Click(CareTab32);Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled,"032 history revokes file consent");
@@ -322,8 +325,32 @@ public partial class MainWindow
         StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible)>=5,"043 visible real preset cards and preview selection");
         await Shot("043_profiles");StudioModeCards.SelectedIndex=3;await Idle();
         Test(ModePresetSelect.SelectedIndex==3&&prefs==originalPrefs&&!gaming,"043 choosing a preset does not apply or launch");StudioModeCards.SelectedIndex=beforeMode;
+        var beforeProfileEdit=File.ReadAllBytes(store.FilePath);
+        Click(ProfileTab44);await Idle();
+        Test(ProfileEditorRef.IsVisible&&draftOrigin==SelectedMode()&&ProfileSaveDraft.IsEnabled&&!StudioModeCards.IsVisible,"044 dedicated typed draft starts from saved selection");
+        ProfileDraftName.Text="Образец";ProfileDraftAccent.Text="#865CCD";ProfileDraftTheme.SelectedIndex=1;ProfileDraftMotion.IsChecked=true;await Idle();
+        Test(ReadProfileDraft() is {Name:"Образец",Accent:"#865CCD",Theme:"Dark",ReduceMotion:true}&&ProfileSampleName.Text=="Образец"&&prefs==originalPrefs,"044 live draft does not change installed preferences");
+        await Shot("044_profile-edit");
+        var saveScope=profilePickerScope;var edited=ReadProfileDraft()!;var editedFile=Path.Combine(dir,"edited-profile-qa.json");
+        ProfileDraftAccent.Text="broken";Test(!ProfileSaveDraft.IsEnabled&&ReadProfileDraft()==null,"044 invalid HEX rejects file");
+        FinishDraftFile(saveScope,edited,editedFile);Test(!File.Exists(editedFile),"044 old picker invalid after editing");
+        ProfileDraftAccent.Text="#865CCD";FinishDraftFile(profilePickerScope,edited,editedFile);Test(ModeProfileFiles.Import(editedFile)==edited,"044 creates bounded typed JSON");
+        var firstDraftBytes=File.ReadAllBytes(editedFile);ProfileDraftName.Text="Второй пример";
+        FinishDraftFile(profilePickerScope,ReadProfileDraft()!,editedFile);Test(File.ReadAllBytes(editedFile).SequenceEqual(firstDraftBytes),"044 new file only never overwrites existing profile");
+        Click(ProfileResetDraft);Test(ReadProfileDraft()==SelectedMode(),"044 reset restores original draft");
+        Click(ProfileTab45);await Idle();Test(SequenceCard.IsVisible&&!ProfileEditorRef.IsVisible&&!WorkflowCard.IsVisible&&sequenceOffer==null,"045 original sequence editor with no pending authorization");await Shot("045_profile-sequences");
+        Click(ProfileTab46);await Idle();Test(ProfileFileRef.IsVisible&&ProfileExportSource.Items.Count>=5&&!SequenceCard.IsVisible,"046 typed exchange separate from application");await Shot("046_profile-import");
+        var exchangeScope=profilePickerScope;var oldExport=(ModeProfile)ProfileExportSource.SelectedItem;var noExport=Path.Combine(dir,"stale-profile-export.json");
+        Click(ProfileTab43);Click(ProfileTab46);FinishProfileExchangeExport(exchangeScope,oldExport,noExport);Test(!File.Exists(noExport),"046 tab re-entry cannot resurrect an open picker");FinishProfileExchangeImport(profilePickerScope,editedFile);
+        Test(SelectedMode()==edited&&ProfileFileRef.IsVisible&&prefs==originalPrefs&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeProfileEdit),"046 import only stages profile preview; no preference writes");
+        Click(ProfileTab44);await Idle();var lockScope=profilePickerScope;var deniedPath=Path.Combine(dir,"locked-profile-draft.json");SetWallpaperSessionLocked(true);
+        Test(ProfileDraftName.Text==""&&!ProfileSaveDraft.IsEnabled,"044 lock clears private draft and disables export");SetWallpaperSessionLocked(false);
+        FinishDraftFile(lockScope,edited,deniedPath);Test(!File.Exists(deniedPath),"044 unlock cannot revive stale export");
+        Click(ProfileTab43);await Idle();Test(StudioModeCards.IsVisible&&!ProfileEditorRef.IsVisible&&prefs==originalPrefs,"043 original selection and apply/undo surfaces restored");
         WorkshopNav.IsChecked=true;await Idle();
         Test(WorkshopShortcuts.Children.OfType<Button>().Count()==4,"051 four actual local destinations");await Shot("051_workshop");
+        Test(!WorkshopExamplesExpand.IsExpanded&&!WorkshopQuery.IsVisible,"051 local samples optional");WorkshopExamplesExpand.IsExpanded=true;await Idle();
+        Test(WorkshopQuery.IsVisible&&WorkshopItems.Items.Count>0,"051 real offline catalogue remains reachable");WorkshopExamplesExpand.IsExpanded=false;
         foreach(var link in WorkshopShortcuts.Children.OfType<Button>())
         {
             Click(link);await Idle();
@@ -332,29 +359,41 @@ public partial class MainWindow
         }
         Button HubTab(int id)=>HubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
         Button AutomationTab(int id)=>AutomationHubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
+        static bool OwnerBeacon(RadioButton b){b.ApplyTemplate();return b.Template.FindName("ShellNavBeacon",b) is Border {Opacity:>0.5};}
         var ecoPrefs=prefs;
-        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&hubRoute==38&&ConnectPanel.IsExpanded&&ConnectPanel.IsVisible&&connectWindow==null&&!connectOpening,"038 real settings and idle Connect, no paired phone asserted");await Shot("038_connect");
+        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&hubRoute==38&&ConnectPanel.IsExpanded&&ConnectPanel.IsVisible&&connectWindow==null&&!connectOpening,"038 real settings and idle Connect, no paired phone asserted");await Shot("038_connect");
         Click(HubTab(39));await Idle();Test(ConnectPanel.IsVisible&&!ConnectStart.IsEnabled&&connectWindow==null&&!connectOpening,"039 isolated source cannot start Connect or generate pairing");await Shot("039_connect-pair");
         Click(HubTab(42));await Idle();Test(!ConnectPanel.IsVisible&&!ConnectPanel.IsExpanded&&connectWindow==null&&HubDescription.Text.Contains("недоступно",StringComparison.Ordinal),"042 unknown pending count, no auto approval");await Shot("042_connect-requests");
-        Click(AuroraLink);await Idle();Test(hubRoute==33&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded&&auroraProposalActive==null,"033 actual guarded proposal, no automatic transfer");await Shot("033_aurora");
+        Click(AuroraLink);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded&&auroraProposalActive==null,"033 actual guarded proposal, no automatic transfer");await Shot("033_aurora");
         Click(HubTab(36));await Idle();Test(HubPhrase.IsVisible&&!AuroraProposalPanel.IsVisible&&auroraProposalActive==null,"036 exact local comparison only");await Shot("036_aurora-commands");
         HubPhrase.Text="Нет такого тестового сценария";Click(HubMatch);Test(HubMatchText.Text.Length>0&&workflowTicket==null,"036 no-match did not create an execution ticket");
         SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(HubPhrase.Text==""&&HubMatchText.Text=="","036 lock discards phrase and result before unlock");
         Click(HubTab(37));await Idle();Test(!HubSearchPanel.IsVisible&&!AuroraProposalPanel.IsExpanded&&HubRows.Items.Count==3,"037 real scope, no invented permission toggles");await Shot("037_aurora-permissions");
-        Click(HubAction);await Idle();Test(hubRoute==33&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"037 return cannot send or open private entry");
+        Click(HubAction);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"037 return cannot send or open private entry");
         Click(HubAction);await Idle();Test(AuroraProposalPanel.IsExpanded,"033 explicit private editor opens");
         AuroraProposalPort.Text="1";AuroraProposalInput.Text="fixture";Click(HeaderSettings);await Idle();
         Test(hubRoute==0&&SettingsPage.IsVisible&&!ReferenceHub.IsVisible&&!AuroraProposalPanel.IsExpanded&&AuroraProposalInput.Text==""&&AuroraProposalPort.Text==""&&auroraProposalActive==null,"033 ordinary Settings link revokes private entry without transport");
         Click(AuroraLink);Click(HubTab(36));HubPhrase.Text="fixture";WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
         Test(HubPhrase.Text==""&&HubMatchText.Text==""&&auroraProposalActive==null,"036 minimize clears phrase and never resumes private transfer");
-        Click(WorkflowLink);await Idle();Test(automationRoute==47&&AutomationSummaryRows.Items.Count==2&&!workflowExecuting&&!WorkflowPanel.IsVisible,"047 separated local catalogs");await Shot("047_automation");
+        Click(WorkflowLink);await Idle();Test(automationRoute==47&&ModesNav.IsChecked==true&&!OwnerBeacon(ModesNav)&&AutomationSummaryRows.Items.Count==2&&!workflowExecuting&&!WorkflowPanel.IsVisible,"047 separated local catalogs");await Shot("047_automation");
         Click(AutomationAction);await Idle();Test(automationRoute==48&&ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&WorkflowPanel.IsVisible&&!workflowExecuting,"048 original editor with explicit review and execution");await Shot("048_automation-editor");
         Click(AutomationTab(49));await Idle();Test(SequenceCatalogPanel.IsExpanded&&SequenceReminderDate.IsVisible&&SequenceDailyTime.IsVisible&&SequenceApply.IsVisible&&SequenceUndo.IsVisible&&!WorkflowPanel.IsVisible,"049 real scheduling controls with accessible review/apply/undo");await Shot("049_automation-reminder");
         Click(AutomationTab(50));await Idle();Test(AutomationHistoryContents.IsVisible&&AutomationNoHistory.IsVisible&&!workflowExecuting&&!WorkflowPanel.IsExpanded&&prefs==ecoPrefs,"050 reading empty current-session history cannot apply or execute");await Shot("050_automation-log");
         Click(AutomationTab(48));await Idle();
         ModesNav.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));await Idle();
-        Test(automationRoute==0&&!AutomationHub.IsVisible&&ModesPage.IsVisible&&!WorkflowPanel.IsExpanded&&workflowTicket==null,"048 ordinary Profiles navigation clears review");
+        Test(automationRoute==0&&OwnerBeacon(ModesNav)&&!AutomationHub.IsVisible&&ModesPage.IsVisible&&!WorkflowPanel.IsExpanded&&workflowTicket==null,"048 ordinary Profiles navigation clears review");
         Click(IslandLink);await Idle();Test(SettingsPage.IsVisible&&IslandGuide.IsExpanded&&IslandGuide.IsVisible,"sidebar Island provides accurate tray instructions only");
+        Click(MenuReferenceLink);await Idle();Test(referenceMenusOpen&&MenuReferencePage.IsVisible&&ReferenceMenuGrid.Children.Count==4&&!SettingsColumnsGrid.IsVisible&&connectWindow==null&&auroraProposalActive==null,"124 four real Studio information and navigation areas, no host/Connect start");
+        MenuReferenceQuery.Text="обои";await Idle();Test(MenuReferenceRows.Items.Count is >0 and <=3,"124 searches actual enabled Studio routes");await Viewport(1600,1000);await Shot("124_component-menus");
+        Click(MenuOpenFullSearch);await Idle();Test(StudioSearchPanel.IsVisible,"124 opens actual global command palette");CloseStudioSearch();Click(MenuActivity);await Idle();Test(ActivityPanel.IsVisible,"124 opens actual current-session activity panel");Click(CloseActivityButton);
+        SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(MenuReferenceQuery.Text==""&&MenuReferenceQuery.IsEnabled&&MenuReferenceRows.Items.Count is >0 and <=3,"124 session lock clears search text");
+        Click(MenuIslandDetails);await Idle();Test(!referenceMenusOpen&&SettingsColumnsGrid.IsVisible&&IslandGuide.IsExpanded&&connectWindow==null,"124 information link opens original Island settings only");
+        var shellTheme=prefs.Theme;bool shellOled=studioOptions.Oled;
+        LooksNav.IsChecked=true;LightTheme.IsChecked=true;HomeNav.IsChecked=true;await Viewport(1600,1296);await Idle();Test(prefs.Theme=="Light"&&!studioOptions.Oled&&OverviewPage.IsVisible,"125 actual light Studio theme");await Shot("125_shell-light");
+        LooksNav.IsChecked=true;OledTheme.IsChecked=true;HomeNav.IsChecked=true;await Idle();Test(prefs.Theme=="Dark"&&studioOptions.Oled&&ResourceBrush("Ground") is SolidColorBrush {Color:{R:0,G:0,B:0}},"126 real OLED black surface");await Shot("126_shell-oled");
+        LooksNav.IsChecked=true;if(shellOled)OledTheme.IsChecked=true;else if(shellTheme=="Dark")DarkTheme.IsChecked=true;else if(shellTheme=="Light")LightTheme.IsChecked=true;else SystemTheme.IsChecked=true;
+        HomeNav.IsChecked=true;bool priorIcons=StudioIconsOnly;if(!priorIcons)Click(StudioNavCompact);await Viewport(1600,1370);await Idle();Test(StudioIconsOnly&&Math.Abs(Sidebar.ActualWidth-62)<1,"128 actual compact rail with available routes");await Shot("128_shell-compact");
+        if(!priorIcons)Click(StudioNavCompact);await Idle();Test(prefs.Theme==shellTheme&&studioOptions.Oled==shellOled&&StudioIconsOnly==priorIcons,"125/126/128 restored fixture theme and rail");
         WallpaperNav.IsChecked=true;await Viewport(720,720);Click(PlaylistTab);await Idle();
         Test(Grid.GetRow(PlaylistPlaybackCard)==1 && PlaylistStop.IsVisible,"004 narrow playback controls reflow instead of clipping");
         await Shot("004_compact");

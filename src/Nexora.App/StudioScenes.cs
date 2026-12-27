@@ -265,6 +265,7 @@ public partial class MainWindow
         DashRecentRows.ItemsSource=sessionNotices.Reverse().Take(4).ToArray();
         ActivityRows.ItemsSource=sessionNotices.Reverse().ToArray();
         ActivityText.Text=TranslateStudio("События сессии")+": "+sessionNotices.Count;
+        if(referenceMenusOpen)RefreshMenuReference();
     }
     private void InitializeDashboard()
     {

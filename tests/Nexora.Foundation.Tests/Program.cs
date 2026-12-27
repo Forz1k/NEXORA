@@ -2161,6 +2161,11 @@ var tests = new (string Name, Action<string> Run)[]
         var frame = EffectsParallax.Step(default, target);
         Check(frame.X is > 0 and < 1 && frame.Y is < 0 and > -1, "initial response did not ease");
         for (int i = 0; i < 50; i++) frame = EffectsParallax.Step(frame, default);
+        var frequent=default(EffectsOffset);for(int i=0;i<6;i++)frequent=EffectsParallax.Step(frequent,target,50);
+        var sparse=EffectsParallax.Step(default,target,300);
+        Check(Math.Abs(frequent.X-sparse.X)<1e-10&&Math.Abs(frequent.Y-sparse.Y)<1e-10,"elapsed response depends on callback rate");
+        var reset=EffectsParallax.Step(sparse,default,850);
+        Check(Math.Abs(reset.X)<.08&&Math.Abs(reset.Y)<.08&&EffectsParallax.Step(target,default,0)==target&&EffectsParallax.Step(target,default,double.NaN)==target,"pause or single delayed return changed logical response");
         Check(frame == default && EffectsParallax.Amplitude(0) < EffectsParallax.Amplitude(2), "depth or return to center failed");
     }),
     ("Cursor glow ignores invalid points, bounds retention, fades and clears", _ =>

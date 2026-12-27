@@ -16,11 +16,14 @@ public partial class MainWindow
         hostedMotionProbe = true;
         try
         {
+            log.Write("effects_probe_phase_start");
             Change(prefs with { ReduceMotion = false });
             EffectsNav.IsChecked = true;
+            log.Write("effects_probe_phase_schedule");
             ExerciseEffectsDailySchedule();
             if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
                 throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
+            log.Write("effects_probe_phase_economy");
             EffectQualitySelection.SelectedIndex = 0;
             if (EffectRunning || atmosphere?.Quality.AtmosphereParticles != 18)
                 throw new InvalidOperationException("Economy mode did not reduce density or started itself.");
@@ -29,6 +32,7 @@ public partial class MainWindow
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!EffectRunning || effectsTimer is null || effectsTimer.Interval > EffectsQuality.FromSelection(0).Interval)
                 throw new InvalidOperationException("Hosted economy preview refused its update budget.");
+            log.Write("effects_probe_phase_quality_change");
             await Task.Delay(180);
             long priorTime = effectsClock.ElapsedMilliseconds;
             EffectQualitySelection.SelectedIndex = 2;
@@ -36,16 +40,19 @@ public partial class MainWindow
                 atmosphere?.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
                 effectsClock.ElapsedMilliseconds < priorTime)
                 throw new InvalidOperationException("Switching motion quality reset the animation or missed its update budget.");
+            log.Write("effects_probe_phase_motion");
             await Task.Delay(600);
             if (!EffectRunning || effectsGradient is null || Math.Abs(effectsGradient.GradientStops[1].Offset - offset) < 0.015)
                 throw new InvalidOperationException("The installed WPF scene did not move.");
             if (EffectPointerToggle.IsChecked == true || pointerOffset != default)
                 throw new InvalidOperationException("Cursor parallax was not off by default.");
             EffectPointerToggle.IsChecked = true;
+            log.Write("effects_probe_phase_pointer_input");
             UpdatePointerTarget(new Point(EffectSurface.ActualWidth * 0.9, EffectSurface.ActualHeight * 0.8));
             await Task.Delay(350);
             if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
                 throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
+            log.Write("effects_probe_phase_pointer_leave");
             EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
             await Task.Delay(850);
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
@@ -53,6 +60,7 @@ public partial class MainWindow
             EffectPointerToggle.IsChecked = false;
             if (EffectTrailToggle.IsChecked == true || atmosphere.VisibleCursorGlows != 0)
                 throw new InvalidOperationException("Cursor glow was not off by default.");
+            log.Write("effects_probe_phase_trail");
             EffectTrailToggle.IsChecked = true;
             TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.6, EffectSurface.ActualHeight * 0.5));
             await Task.Delay(100);
@@ -67,6 +75,7 @@ public partial class MainWindow
             EffectTrailToggle.IsChecked = false;
             if (atmosphere.VisibleCursorGlows != 0)
                 throw new InvalidOperationException("Turning off the glow kept samples visible.");
+            log.Write("effects_probe_phase_audio_fixture");
             ExerciseAudioPreviewOff();
             audioPeakFixture = () => 0.74f;
             EffectAudioToggle.IsChecked = true;
@@ -84,6 +93,7 @@ public partial class MainWindow
             EffectQualitySelection.SelectedIndex = 1;
             CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
 
+            log.Write("effects_probe_phase_palette");
             EffectPreset.SelectedIndex = 1;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("Аквамарин", StringComparison.Ordinal))
@@ -94,6 +104,7 @@ public partial class MainWindow
             await Task.Delay(500);
             CaptureEffectSample(Path.Combine(directory, "effects-ember.png"));
 
+            log.Write("effects_probe_phase_snow");
             EffectPreset.SelectedIndex = 3;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("снег", StringComparison.Ordinal))
@@ -110,12 +121,14 @@ public partial class MainWindow
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("гирлянда", StringComparison.Ordinal))
                 throw new InvalidOperationException("Garland scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-holiday-garland.png"));
+            log.Write("effects_probe_phase_rain");
             EffectPreset.SelectedIndex = 5;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("дождь", StringComparison.Ordinal))
                 throw new InvalidOperationException("Rain scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-rain-on-glass.png"));
 
+            log.Write("effects_probe_phase_reduced_motion_exit");
             audioPeakFixture = () => 0.8f;
             EffectAudioToggle.IsChecked = true;
             await Task.Delay(220);

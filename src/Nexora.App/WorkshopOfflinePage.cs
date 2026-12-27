@@ -38,6 +38,8 @@ public partial class MainWindow
 
     private void VerifyWorkshopOfflineSmoke()
     {
+        WorkshopExamplesExpand.IsExpanded=true;UpdateLayout();
+        if (!WorkshopQuery.IsVisible || !WorkshopItems.IsVisible)throw new InvalidOperationException("Workshop examples not reachable.");
         if (WorkshopItems.Items.Count != 3) throw new InvalidOperationException("Workshop samples were not loaded offline.");
         WorkshopCompatibleOnly.IsChecked = true;
         int compatible = WorkshopOfflineCatalog.Search(null, WorkshopSampleKind.All, true, WorkshopRunningVersion()).Count;

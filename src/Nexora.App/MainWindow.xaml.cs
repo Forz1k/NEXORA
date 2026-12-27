@@ -42,8 +42,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
-        SettingsNav.Click+=(_,_)=>{if(hubRoute!=0)Navigate(SettingsNav,new RoutedEventArgs());};
-        ModesNav.Click+=(_,_)=>{if(automationRoute!=0)Navigate(ModesNav,new RoutedEventArgs());};
+        SettingsNav.Click+=(_,_)=>{if(hubRoute!=0||referenceMenusOpen)Navigate(SettingsNav,new RoutedEventArgs());};
+        ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
@@ -286,7 +286,9 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
         if(hubRoute!=0)LeaveReferenceHub();
+        LeaveReferenceMenus();
         if(automationRoute!=0)LeaveAutomationHub();
+        LeaveProfileReference();
         ObserveWorkflowNavigation();
         if(sender is System.Windows.Controls.RadioButton nav) RecordShellRoute(nav);
         if (routeId != "rgb") LeaveRgbPage();
@@ -329,8 +331,8 @@ public partial class MainWindow : Window
         if(routeId=="appearance") SelectAppearancePane(AppearanceThemesTab,new RoutedEventArgs());
         if (routeId == "overview") RefreshStudioFacts();
         if (routeId == "workshop") RenderWorkshopOffline();
-        if (routeId == "modes") RenderModesPreview();
-        if (routeId == "gaming") SyncGameBoost();
+        if (routeId == "modes") { RenderModesPreview();SetProfileReference(43); }
+        if (routeId == "gaming") { SyncGameBoost(); ShowGameRoute(false); }
         if (routeId == "rgb") RenderRgbPalette();
         if (routeId == "widgets") OpenWidgets();
         UpdateClockTimer();

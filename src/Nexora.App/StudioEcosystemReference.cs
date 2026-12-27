@@ -15,12 +15,26 @@ public partial class MainWindow
     private static readonly (int Id,string Name)[] AuroraAreas=[(33,"Обзор"),(36,"Команды"),(37,"Разрешения")],
         DeviceAreas=[(38,"Устройства"),(39,"Сопряжение"),(42,"Запросы")];
     private bool MayInspectReferenceCommand=>hubRoute==36&&HubSearchPanel.IsVisible&&!safeMode&&!readOnly&&!gaming&&!desktopSessionLocked&&WindowState!=WindowState.Minimized&&IsVisible;
-    private void ClearReferenceHubPrivate(){if(HubPhrase==null)return;HubPhrase.Clear();HubMatchText.Text="";}
+    private void ClearReferenceHubPrivate(){if(HubPhrase==null)return;HubPhrase.Clear();HubMatchText.Text="";if(HubLocalNameRows!=null)HubLocalNameRows.ItemsSource=null;}
     private void ClearHubMatch(object sender,TextChangedEventArgs e){if(HubMatchText!=null)HubMatchText.Text="";}
     private void RefreshReferenceHubPrivacy()
     {
+        RefreshProfileReferenceAccess();
+        if(referenceMenusOpen){if(!MayInspectMenuReference)MenuReferenceQuery.Clear();RefreshMenuReference();}
         if(HubMatch!=null)HubMatch.IsEnabled=HubPhrase.IsEnabled=MayInspectReferenceCommand;
         if(!MayInspectReferenceCommand)ClearReferenceHubPrivate();
+        if(AutomationLocalNameRows!=null && !MayReadOpenWorkflowNames)AutomationLocalNameRows.ItemsSource=null;
+        if(HubLocalNames!=null)HubLocalNames.IsEnabled=MayInspectReferenceCommand && workflowBook!=null;
+        if(AutomationRevealNames!=null)AutomationRevealNames.IsEnabled=MayReadOpenWorkflowNames && (workflowBook!=null||sequenceCatalogSnapshot!=null);
+    }
+    private bool MayReadOpenWorkflowNames=>automationRoute==47 && AutomationLocalNames.IsVisible&&!safeMode&&!readOnly&&!desktopSessionLocked&&!gaming&&IsVisible&&WindowState!=WindowState.Minimized;
+    private void RevealLoadedLocalNames(object sender,RoutedEventArgs e)
+    {
+        if(sender==HubLocalNames && MayInspectReferenceCommand && workflowBook!=null){
+            HubLocalNameRows.ItemsSource=WorkflowEntries.Take(8).Select(x=>x.Phrase).ToArray();
+        }else if(sender==AutomationRevealNames && MayReadOpenWorkflowNames){
+            AutomationLocalNameRows.ItemsSource=WorkflowEntries.Take(8).Select(x=>x.Phrase).Concat(sequenceCatalogSnapshot?.Entries.Take(8).Select(x=>x.Sequence.Name)??Enumerable.Empty<string>()).ToArray();
+        }
     }
     private void MatchReferenceHubCommand(object sender,RoutedEventArgs e)
     {
@@ -41,7 +55,7 @@ public partial class MainWindow
         // Leaving a subroute for the same Settings page can keep the WPF visual visible.
         // Explicitly dismiss private entry before restoring any layout; do not stop an owned Connect child.
         InvalidateAuroraProposal();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;
-        hubRoute=0;ClearReferenceHubPrivate();
+        hubRoute=0;StudioNavSelection.SetOwnsSubroute(SettingsNav,false);ClearReferenceHubPrivate();
         PageTitle.Text=TranslateStudio("Настройки");PageSubtitle.Text=TranslateStudio("Язык, плавность интерфейса и запуск приложения.");RestoreHubChildren();ReferenceHub.Visibility=Visibility.Collapsed;HubRows.ItemsSource=null;
         BindingOperations.ClearBinding(HubState,TextBlock.TextProperty);HubState.Text="";HubTabs.Children.Clear();
         AuroraLink.ClearValue(BackgroundProperty);DeviceLink.ClearValue(BackgroundProperty);
@@ -61,9 +75,10 @@ public partial class MainWindow
     private void SetHubRoute(int id)
     {
         if(!SettingsPage.IsVisible||!AuroraAreas.Concat(DeviceAreas).Any(x=>x.Id==id))return;
+        LeaveReferenceMenus();
         if(hubRoute!=id){ClearReferenceHubPrivate();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;}
         RestoreHubChildren();
-        bool aurora=id<38;hubRoute=id;ReferenceHub.Visibility=Visibility.Visible;HubHide(SettingsHubBanner);
+        bool aurora=id<38;hubRoute=id;StudioNavSelection.SetOwnsSubroute(SettingsNav,true);ReferenceHub.Visibility=Visibility.Visible;HubHide(SettingsHubBanner);
         var active=aurora?AuroraLink:DeviceLink;var other=aurora?DeviceLink:AuroraLink;
         active.SetResourceReference(BackgroundProperty,"ShellNavSelected");other.ClearValue(BackgroundProperty);
         bool showForm=id is 33 or 38 or 39;

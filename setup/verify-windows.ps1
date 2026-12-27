@@ -319,8 +319,22 @@ try {
             Write-Host 'Installed profile recovery verified: corrupt primary, retained backup, and newer schema protection.'
             & (Join-Path $PSScriptRoot 'Test-NexoraOwnedProfileCrash.ps1') -InstalledExe $exe -LogDirectory $logs
             $motion = Join-Path $OutputDirectory 'effects-motion-data'
-            Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
             $motionLog = Join-Path $motion 'nexora.log'
+            try {
+                Invoke-CheckedProcess $exe ('--smoke-test --qa-effects-motion --data-dir "{0}"' -f $motion) 105
+            } finally {
+                # Fixed phase/status vocabulary only, including failed installed invocations.
+                # Never export arbitrary exception text, paths or an unrelated user's log.
+                if (Test-Path -LiteralPath $motionLog -PathType Leaf) {
+                    $phaseRows=@(Get-Content -LiteralPath $motionLog | ForEach-Object {
+                        if ($_ -cmatch '^\d{4}-\d{2}-\d{2}T[0-9:.+-]+(?:Z)? (?<stage>effects_probe_phase_(?:start|schedule|economy|quality_change|motion|pointer_input|pointer_leave|trail|audio_fixture|palette|snow|rain|reduced_motion_exit|audio_endpoint|benchmark)|effects_motion_hosted_verified|effects_endpoint_(?:verified|unavailable|not_quiet)|effects_benchmark_hosted_verified|smoke_(?:passed|failed_[A-Za-z0-9_]{1,60}))$') { $Matches['stage'] }
+                    } | Select-Object -Last 24)
+                    if ($phaseRows.Count -gt 0) {
+                        $phaseRows | Set-Content -LiteralPath (Join-Path $logs 'effects-motion-stages.log') -Encoding utf8
+                        Write-Host ('Installed Effects final stage receipt: ' + $phaseRows[-1])
+                    }
+                }
+            }
             if (!(Select-String -Quiet -SimpleMatch -LiteralPath $motionLog -Pattern 'effects_motion_hosted_verified')) {
                 throw 'No installed Effects movement/pause proof.'
             }

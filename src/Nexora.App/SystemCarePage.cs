@@ -116,6 +116,10 @@ public partial class MainWindow
     private CancellationTokenSource? cacheCareOperation;
     private sealed record PlanRow(string Name, long Bytes)
     {
+        // Name remains the exact original opaque key for exclusions. Presentation is one-way only.
+        public string DisplayName {get;}=Name.Contains(" / ",StringComparison.Ordinal)?Name[(Name.LastIndexOf(" / ",StringComparison.Ordinal)+3)..]:Name;
+        public string Category {get;}=Name.Contains(" / ",StringComparison.Ordinal)?Name[..Name.IndexOf(" / ",StringComparison.Ordinal)]:"—";
+        public string Size {get;}=CareVolume(Bytes);
         public override string ToString() => $"Исключить: {Name} · {Bytes:N0} байт";
     }
 

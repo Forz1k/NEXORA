@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using Nexora.Core;
 
 namespace Nexora.App;
 public partial class MainWindow
@@ -36,9 +37,18 @@ public partial class MainWindow
         }
         SetDiskScanControls();PageScroll.ScrollToTop();
     }
+    private CareRegistry.Batch? displayedCareBreakdown;
+    private void RefreshCareBreakdown()
+    {
+        if(CareCategoryBreakdown==null || ReferenceEquals(cachePlan,displayedCareBreakdown))return;
+        displayedCareBreakdown=cachePlan;
+        CareCategoryBreakdown.ItemsSource=cachePlan?.Categories.Select(c=>new {Title=CareRegistry.Labels[c.Index],Count=c.Files.ToString("N0"),Size=CareVolume(c.LogicalBytes), State=TranslateStudio(c.Limited?"Проверено частично":"Проверено")}).ToArray();
+        CareCategoryBreakdown.Visibility=(cachePlan?.Categories.Count??0)>0?Visibility.Visible:Visibility.Collapsed;
+    }
     private void RefreshCareRouteControls()
     {
         if(CareRouteTabs==null || CareFilesPane==null || CachePlanItems==null || CareSharedFeedback==null)return;
+        RefreshCareBreakdown();
         CareRouteTabs.IsEnabled=!cacheCareBusy && diskScan==null && !binActive;
         CareInspectFiles.IsEnabled=CareRouteTabs.IsEnabled;
         CareFilesEmpty.Visibility=CachePlanItems.Items.Count==0?Visibility.Visible:Visibility.Collapsed;
