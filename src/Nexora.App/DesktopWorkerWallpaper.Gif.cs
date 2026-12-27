@@ -21,7 +21,7 @@ internal sealed partial class DesktopWorkerWallpaper
             try
             {
                 ApplyHold(s);
-                if(s!=session||s.Held)return;
+                if(s!=session||s.Held||!PlaylistMayPresent(s))return;
                 if(!InputDesktopIsDefault()||DisplayToken(s.Choice.Display)!=s.Choice.TargetToken||
                     !VerifyPlacement(s)||!SetWindowPos(surface.Handle,IntPtr.Zero,0,0,0,0,0x0057))
                 {Stop("attachment_lost");ArmRecovery();return;}

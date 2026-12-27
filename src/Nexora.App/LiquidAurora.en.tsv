@@ -1179,3 +1179,10 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Не выполнено	Failed
 Шаг прерван	Step interrupted
 Не запущено	Not run
+Плейлист без Studio	Playlist without Studio
+Сохраняется отдельная копия списка: 2–16 локальных MP4/GIF, один монитор. Она заменит выбор фоновых обоев. Изменения списка не применяются без повторного сохранения.	Save a separate copy of the list: 2–16 local MP4/GIF items, one monitor. It replaces the background wallpaper choice. List edits do not apply until saved again.
+Сохранить копию для фонового режима	Save a copy for background playback
+Запуск, смена и остановка доступны только через проверенный Native Host. В игре, при блокировке, сне или полноэкранном окне отсчёт приостанавливается.	Start, reload and stop are available only through the verified Native Host. The countdown pauses while gaming, locked, asleep or covered by a fullscreen window.
+Копия сохранена. Запусти рабочий стол или перечитай настройки в нативном трее. Это не запускает обои автоматически.	Copy saved. Start Desktop or reload Desktop settings in the native tray. This does not start wallpaper automatically.
+Не удалось сохранить копию. Проверь сохранённый список, файлы и монитор. Рабочий стол не изменён.	Could not save the copy. Check the saved list, files and monitor. Desktop unchanged.
+Фоновые обои отключены в настройках. Перечитай настройки или останови рабочий стол в нативном трее.	Background wallpaper disabled in settings. Reload settings or stop Desktop in the native tray.

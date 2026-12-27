@@ -178,6 +178,7 @@ public partial class MainWindow
         PlaylistPause.IsEnabled = run is { Busy: false };
         PlaylistPause.Content = run?.Paused == true ? "Продолжить" : "Пауза";
         PlaylistStop.IsEnabled = run != null;
+        UpdateWorkerPlaylistControls();
         if (run != null) PlaylistStatus.Text = run.Paused ? "Плейлист на ручной паузе." : run.Status;
         else if (playlistReadOnly) PlaylistStatus.Text = "Не удалось прочитать плейлисты. Исходный файл не изменён.";
     }

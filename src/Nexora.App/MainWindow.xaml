@@ -889,6 +889,14 @@
                                         <Button x:Name="PlaylistStop" Content="Остановить" Click="StopPlaylist" Margin="0,0,6,6"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="PlaylistStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                                    <Border Height="1" Background="{DynamicResource ShellEdge}" Margin="0,10,0,8"/>
+                                    <TextBlock Text="Плейлист без Studio" FontWeight="SemiBold" Margin="0,1,0,3"/>
+                                    <TextBlock Text="Сохраняется отдельная копия списка: 2–16 локальных MP4/GIF, один монитор. Она заменит выбор фоновых обоев. Изменения списка не применяются без повторного сохранения." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+                                    <WrapPanel>
+                                        <Button x:Name="WorkerPlaylistSave" Content="Сохранить копию для фонового режима" Click="ConfigureWorkerPlaylist" IsEnabled="False" Margin="0,0,6,6"/>
+                                        <Button x:Name="WorkerPlaylistDisable" Content="Отключить фоновые обои" Click="DisableWorkerPlaylist" IsEnabled="False" Margin="0,0,6,6"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="WorkerPlaylistStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Text="Запуск, смена и остановка доступны только через проверенный Native Host. В игре, при блокировке, сне или полноэкранном окне отсчёт приостанавливается."/>
                                 </StackPanel>
                             </ScrollViewer>
                         </Border>

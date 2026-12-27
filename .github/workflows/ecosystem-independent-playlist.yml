@@ -1,0 +1,94 @@
+name: Independent bounded wallpaper playlist
+on:
+  push:
+    branches: [feature/nexora-independent-playlist, integration/intelligent-desktop-v57]
+permissions:
+  contents: read
+jobs:
+  playlist-worker:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Foundation exact Windows file identity and media regressions
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet run --project tests/Nexora.Foundation.Tests -c Release 2>&1 | Tee-Object -Variable lines
+          if($LASTEXITCODE -ne 0 -or !($lines -match '^NEXORA_PLAYLIST_NATIVE_IDENTITY=actual_windows_mp4_and_config_hardlink_denied$')){throw 'Actual playlist input identity proof missing.'}
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Actual Windows mixed local playlist on owned child HWND
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required.'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-independent-playlist-'+[Guid]::NewGuid().ToString('N'))
+          function RequirePlain([string]$path){
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture ancestor.'}
+            }
+          }
+          function RequireFile([string]$path){
+            RequirePlain $dir
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture receipt.'}
+          }
+          function RequireNoProductProcess {
+            if(@(Get-Process -Name Nexora,nexora-host,Nexora.Connect -ErrorAction SilentlyContinue).Count){throw 'Unexpected product process in disposable fixture.'}
+          }
+          RequirePlain $temp; RequireNoProductProcess
+          if(Test-Path -LiteralPath $dir){throw 'Fixture already exists.'}
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $out=Join-Path $env:RUNNER_TEMP 'nexora-independent-playlist-evidence'
+          if(Test-Path -LiteralPath $out){throw 'Fresh evidence required.'}
+          [void](New-Item -ItemType Directory -Path $out)
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-independent-playlist-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(150000)){throw 'Owned playlist renderer timed out.'}
+            $log=Join-Path $dir 'nexora.log'
+            if(Test-Path -LiteralPath $log){RequireFile $log;Get-Content -LiteralPath $log|Out-Host}
+            if($p.ExitCode -ne 0){
+              $errorFile=Join-Path $dir 'independent-playlist-error.txt'
+              if(Test-Path -LiteralPath $errorFile){RequireFile $errorFile;Get-Content -LiteralPath $errorFile}
+              throw "Owned playlist fixture failed: $($p.ExitCode)"
+            }
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' independent_playlist_worker_hosted_verified$')){throw 'Missing actual renderer receipt.'}
+            foreach($name in @('playlist-worker-result.json','playlist-first.png','playlist-video.png','playlist-last.png')){
+              $f=Join-Path $dir $name;RequireFile $f;Copy-Item -LiteralPath $f -Destination $out
+              Get-FileHash -LiteralPath $f -Algorithm SHA256
+            }
+            $r=Get-Content -Raw -LiteralPath (Join-Path $dir 'playlist-worker-result.json')|ConvertFrom-Json
+            if($r.commit -cne $env:GITHUB_SHA -or !$r.actualWindowsDecoders -or !$r.actualSharedRotation -or !$r.actualOwnedChild -or !$r.actualStudioMapper -or $r.actualExplorerAttachment -or $r.physical -or $r.fullProtectedWorker -or $r.studioClosedPhysical -or $r.checkedScenarios -lt 25 -or $r.opens -ne 3 -or $r.retired -ne 3){throw 'Unexpected receipt scope.'}
+            Write-Output ('NEXORA_PLAYLIST_WORKER_OWNED_RESULT='+($r|ConvertTo-Json -Compress -Depth 6))
+            $proof=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;physical=$false}
+            Write-Output ('NEXORA_PLAYLIST_WORKER_PROVENANCE='+($proof|ConvertTo-Json -Compress))
+          }finally{
+            if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Exact owned playlist QA process still running.'}}
+            $p.Dispose(); RequireNoProductProcess
+            if(Test-Path -LiteralPath $dir){
+              RequirePlain $dir
+              $stack=[Collections.Generic.Stack[string]]::new();$stack.Push($dir);$count=0
+              while($stack.Count){
+                foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force){
+                  if(++$count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Refuse cleanup of redirected/oversized owned fixture.'}
+                  if($item.PSIsContainer){$stack.Push($item.FullName)}
+                }
+              }
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains.'}
+            Write-Output 'NEXORA_PLAYLIST_WORKER_OWNED_CLEANUP=VERIFIED;exact_child;bounded_plain_scratch'
+          }
+      # Only synthetic own surface receipts and actual owned WPF visual,
+      # never public binaries, personal wallpaper, screenshot or profile.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: nexora-independent-playlist-synthetic-evidence
+          path: ${{ runner.temp }}/nexora-independent-playlist-evidence/
+          if-no-files-found: error
+          retention-days: 1

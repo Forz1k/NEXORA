@@ -21,9 +21,10 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     private readonly DesktopWallpaperSelectionStore config = new(profileRoot);
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DesktopActivityHolds activity = new();
-    private sealed class Session(DesktopWallpaperSelection choice)
+    private sealed class Session(DesktopWallpaperSelection choice,bool playlist=false)
     {
         internal readonly DesktopWallpaperSelection Choice = choice;
+        internal readonly bool Playlist=playlist;
         internal readonly CancellationTokenSource Cancel = new();
         internal readonly TaskCompletionSource<bool> Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         // Covers the entire open/attach continuation, including disposal of
@@ -31,7 +32,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         internal readonly TaskCompletionSource StartupFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal FileStream? File;
         internal DesktopVideoDirectoryPins? Pins;
-        internal IntPtr Shell, Parent;
+        internal IntPtr Shell, Parent, SurfaceHandle;
         internal HwndSource? Surface;
         internal SilentVideo? Movie;
         internal DesktopGifPlayback? Gif;
@@ -47,7 +48,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     private DesktopWallpaperSelection? requested;
     private int recoveryEpoch, startupEpoch;
     private Task? retiringDecoder;
-    private bool recoveryPending, teardownUncertain, decoderFailure;
+    private bool recoveryPending, teardownUncertain, playlistTeardownUncertain, decoderFailure;
     private bool disposed, listening, manualHold, gameHold;
     internal string Status { get; private set; } = "disabled";
     internal bool HasConfiguration { get; private set; }
@@ -69,14 +70,25 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         recoveryEpoch++; recoveryPending = false;
         try
         {
-            var next = config.Load();
+            var configured = config.LoadConfiguration();
+            if(configured.Playlist is {} playlist)
+            {
+                // The old isolated V19 physical protocol admits exactly its
+                // MP4 specimen, never a production playlist or GIF.
+                if(onlySyntheticSecondary){EndPlaylist();HasConfiguration=false;requested=null;Stop("scope_rejected");return false;}
+                return ConfigurePlaylist(playlist,configured.Identity);
+            }
+            bool leavingRotation=rotation!=null;
+            EndPlaylist();
+            var next=configured.Selection;
             HasConfiguration = next is not null && ScopeAllows(next);
             requested = HasConfiguration ? next : null;
             if (!HasConfiguration || next is null) { Stop(next is null ? "disabled" : "scope_rejected"); return false; }
-            if (session?.Choice == next) return await session.Ready.Task;
+            if(session is {} existing&&DesktopWallpaperRotation.MayReuseSingle(existing.Choice,existing.Playlist,leavingRotation,next))
+                return await existing.Ready.Task;
             return await StartAsync(next);
         }
-        catch (Exception ex) when (Expected(ex)) { HasConfiguration = false; requested = null; Stop("selection_unavailable"); return false; }
+        catch (Exception ex) when (Expected(ex)) { EndPlaylist();HasConfiguration = false; requested = null; Stop("selection_unavailable"); return false; }
     }
 
     private static bool Expected(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException
@@ -97,8 +109,9 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         (choice.SourceKind == DesktopWallpaperSource.Mp4 && DesktopWallpaperEvidenceV19.Allowed(choice.VideoHash) &&
          Forms.Screen.AllScreens.Count(s => !s.Primary && s.DeviceName == choice.Display) == 1);
 
-    private async Task<bool> StartAsync(DesktopWallpaperSelection choice)
+    private async Task<bool> StartAsync(DesktopWallpaperSelection choice,DesktopWallpaperRotation? run=null)
     {
+        int boundary=run?.Boundary??0;
         Stop("starting");
         int entry = startupEpoch;
         if (retiringDecoder is { } previous)
@@ -111,10 +124,15 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             }
         }
         if (disposed || entry != startupEpoch) return false;
+        // If a former playlist's exact child could not be retired, do not
+        // accept a later single-selection reload as a workaround. Pure
+        // legacy single-mode lifecycle semantics otherwise remain unchanged.
+        if(playlistTeardownUncertain&&run is null){Status="playlist_previous_surface_unverified_stop_worker_required";return false;}
+        if(run!=null && !MayOpenPlaylist(run,choice,boundary))return false;
         if (!choice.Valid || !Environment.UserInteractive || Forms.SystemInformation.TerminalServerSession ||
             Environment.OSVersion.Version is not { Major: 10, Build: 19045 } || !InputDesktopIsDefault())
         { Status = "interactive_desktop_unavailable"; return false; }
-        var s = session = new Session(choice);
+        var s = session = new Session(choice,run!=null);
         try
         {
             if (onlySyntheticSecondary && ScopeAllows(choice))
@@ -128,21 +146,13 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             s.Parent = layer.Parent;
             Listen();
             var token = s.Cancel.Token;
-            var result = await Task.Run(async () =>
+            DesktopWorkerMedia.Lease result;
+            try
             {
-                bool gif=choice.SourceKind==DesktopWallpaperSource.Gif;
-                var pins = gif ? DesktopVideoDirectoryPins.AcquireGif(profileRoot) : DesktopVideoDirectoryPins.Acquire(profileRoot, choice.VideoHash);
-                try
-                {
-                    if(gif)
-                    {
-                        var imported=await config.OpenImportedGifAsync(choice,token).ConfigureAwait(false);
-                        return (Pins:pins,File:imported.File,Gif:(GifPreviewSource?)imported.Source);
-                    }
-                    return (Pins:pins,File:await config.OpenImportedAsync(choice,token).ConfigureAwait(false),Gif:(GifPreviewSource?)null);
-                }
-                catch { pins.Dispose(); throw; }
-            }, token);
+                result = await DesktopWorkerMedia.OpenAsync(profileRoot,config,choice,run!=null,token);
+            }
+            catch(Exception ex) when(run!=null&&Expected(ex))
+            {if(s==session)Stop("playlist_source_rejected");return false;}
             if (s != session)
             {
                 try { result.File.Dispose(); } finally { result.Pins.Dispose(); }
@@ -150,6 +160,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             }
             s.File = result.File;
             s.Pins = result.Pins;
+            if(run!=null&&!MayOpenPlaylist(run,choice,boundary)){if(s==session)Stop(Status);return false;}
             if (!ScopeAllows(choice) || activity.Held || !InputDesktopIsDefault() || GetShellWindow() != s.Shell ||
                 DisplayToken(choice.Display) != choice.TargetToken ||
                 DesktopWidgetHost.WallpaperLayer(IntPtr.Zero, choice.Display) != layer)
@@ -161,6 +172,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 ExtendedWindowStyle = 0x08000020, RestoreFocusMode = System.Windows.Input.RestoreFocusMode.None,
                 AcquireHwndFocusInMenuMode = false
             });
+            s.SurfaceHandle=source.Handle;
             if (!VerifyPlacement(s)) { Stop("attachment_geometry_unverified"); return false; }
             if(result.Gif is {} gifSource)return await StartGifAsync(s,source,gifSource);
             var movie = s.Movie = new SilentVideo
@@ -176,6 +188,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 try
                 {
                     if (s != session) return;
+                    if(!PlaylistMayPresent(s))return;
                     if (!VerifyPlacement(s)) { Stop("attachment_lost"); return; }
                     s.Opened = true;
                     decoderFailure = false; // a verified replacement opened; this does not certify playback
@@ -206,6 +219,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 try
                 {
                     if (!CanKeep(s)) { Stop("display_or_layer_changed"); ArmRecovery(); return; }
+                    if(run!=null && !s.Opened && PlaylistHeld(run)){run.CrossHoldBoundary(PlaylistNow());Stop("playlist_activation_held");return;}
                     if (!s.Opened && Environment.TickCount64 >= deadline) { Stop("decoder_timeout"); return; }
                     long now = Environment.TickCount64;
                     if (s.Opened)
@@ -223,6 +237,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                             switch (s.Resume.Observe(now, CommittedFrames, movie.Counters[5], DecoderDrained(movie), movie.Source is not null))
                             {
                                 case DesktopWallpaperResumeWatchdog.Action.Show:
+                                    if(!PlaylistMayPresent(s))return;
                                     if (!VerifyPlacement(s) || !SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0057))
                                     { Stop("attachment_lost"); ArmRecovery(); return; }
                                     Status = "playing";
@@ -260,7 +275,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 catch (Exception ex) when (Expected(ex)) { Stop("desktop_unavailable"); }
             };
             s.Watch.Start();
-            movie.Open(s.File.Name);
+            movie.Open(result.PlaybackPath!);
             movie.Play();
             return await s.Ready.Task;
         }
@@ -273,6 +288,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     {
         if (!ScopeAllows(s.Choice) || s.Surface is not { IsDisposed: false } window || GetShellWindow() != s.Shell ||
             GetParent(window.Handle) != s.Parent) return false;
+        if(rotation is {} run&&!PlaylistTargetPresent(s,run))return false;
         var current = DesktopWidgetHost.WallpaperLayer(window.Handle, s.Choice.Display);
         if (current.Parent != s.Parent) return false;
         return true;
@@ -312,16 +328,19 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         timer.Start();
     }
 
-    internal void SetGameMode(bool active) { dispatcher.VerifyAccess(); gameHold = active; if (session is { Opened: true } s) ApplyHold(s); }
-    internal void SetPaused(bool paused) { dispatcher.VerifyAccess(); manualHold = paused; if (session is { Opened: true } s) ApplyHold(s); }
+    internal void SetGameMode(bool active) { dispatcher.VerifyAccess(); if(gameHold!=active){gameHold = active;PlaylistBoundary();} if (session is { Opened: true } s) ApplyHold(s); }
+    internal void SetPaused(bool paused) { dispatcher.VerifyAccess(); if(manualHold!=paused){manualHold = paused;PlaylistBoundary();} if (session is { Opened: true } s) ApplyHold(s); }
 
     private void ApplyHold(Session s)
     {
         bool covered = MainWindow.FullScreenForeground(s.Choice.Display);
         s.HoldReasons = (manualHold ? 1 : 0) | (gameHold ? 2 : 0) | (activity.Held ? 4 : 0) | (covered ? 8 : 0);
-        bool held = WallpaperPlaybackLimits.ShouldPause(manualHold, gameHold, activity.Held, covered);
+        bool held = WallpaperPlaybackLimits.ShouldPause(manualHold, gameHold, activity.Held, covered) ||
+            rotation!=null&&!InputDesktopIsDefault();
         if (held == s.Held) return;
         s.Held = held;
+        if(rotation is {} rotationRun)rotationRun.CrossHoldBoundary(PlaylistNow());
+        if(!held&&!PlaylistMayPresent(s))return;
         if(s.Gif is {} gif){ApplyGifHold(s,gif,held);return;}
         if (s.Movie is not { } movie) return;
         if (held)
@@ -372,12 +391,12 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
-            Post(() => { activity.SetLocked(e.Reason == SessionSwitchReason.SessionLock); if (session is { Opened: true } s) ApplyHold(s); });
+            Post(() => { if(activity.SetLocked(e.Reason == SessionSwitchReason.SessionLock))PlaylistBoundary(); if (session is { Opened: true } s) ApplyHold(s); });
     }
     private void OnPower(object sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode is PowerModes.Suspend or PowerModes.Resume)
-            Post(() => { activity.SetSuspended(e.Mode == PowerModes.Suspend); if (session is { Opened: true } s) ApplyHold(s); });
+            Post(() => { if(activity.SetSuspended(e.Mode == PowerModes.Suspend))PlaylistBoundary(); if (session is { Opened: true } s) ApplyHold(s); });
     }
     private void OnDisplay(object? sender, EventArgs e) => Post(RefreshTopology);
     internal void RefreshTopology()
@@ -401,6 +420,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
 
     private async void ArmRecovery()
     {
+        if(rotation is {} run){ArmPlaylistRecovery(run);return;}
         // Only a shell/display event or observed loss of a running surface may restart the
         // bounded recovery window. The physical specimen never reattaches itself implicitly.
         if (disposed || onlySyntheticSecondary || recoveryPending || session != null || requested is not { } choice ||
@@ -446,6 +466,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         }
         session = null;
         Status = reason;
+        if(s!=null)PlaylistStopped(s,reason);
         if (s is null) return;
         s.Cancel.Cancel();
         s.Ready.TrySetResult(false);
@@ -458,7 +479,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
             if (s.Surface is { IsDisposed: false } own)
             {
                 if (!SetWindowPos(own.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0097) || IsWindowVisible(own.Handle))
-                    teardownUncertain = true; // do not throw from topology/session event callbacks
+                    MarkSurfaceUncertain(s); // do not throw from topology/session event callbacks
             }
         }
         finally
@@ -470,16 +491,31 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
                 {
                     if (s.Surface is { IsDisposed: false } own)
                     {
-                        try { own.RootVisual = null; } finally { own.Dispose(); }
+                        try { own.RootVisual = null; }
+                        finally
+                        {
+                            try { own.Dispose(); }
+                            catch { if(s.Playlist)MarkSurfaceUncertain(s);throw; }
+                        }
                     }
                 }
                 finally
                 {
+                    // A playlist must not open another renderer if the old
+                    // exact child is not confirmed destroyed, even when its
+                    // decode task and source pins did retire successfully.
+                    if(s.Playlist&&s.SurfaceHandle!=IntPtr.Zero&&IsWindow(s.SurfaceHandle))MarkSurfaceUncertain(s);
                     retiringDecoder = RetireAsync(s);
                     Note(s, "stopped_" + reason, terminal: true);
                 }
             }
         }
+    }
+
+    private void MarkSurfaceUncertain(Session s)
+    {
+        teardownUncertain=true;
+        if(s.Playlist)playlistTeardownUncertain=true;
     }
 
     private static Task RetireAsync(Session s) =>
@@ -495,6 +531,7 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
         if (disposed) return;
         disposed = true;
         recoveryEpoch++;
+        EndPlaylist();
         requested = null;
         if (listening)
         {
@@ -538,6 +575,8 @@ internal sealed partial class DesktopWorkerWallpaper(string profileRoot, bool on
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(IntPtr hwnd, out Rect32 rect);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindow(IntPtr hwnd);
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 }
