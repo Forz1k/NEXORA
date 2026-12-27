@@ -158,6 +158,9 @@ public partial class App
                         phase = "appearance-sequence";
                         window.VerifyAppearanceSequenceHosted(target,guard);
                         proof.Write("appearance_sequence_hosted_verified");
+                        phase = "studio-checklist";
+                        window.VerifyChecklistHosted(target,guard);
+                        proof.Write("studio_checklist_hosted_verified");
                     }
                     window.VerifyLocalFeaturesQa(guard, step => phase = step);
                     if (hosted)

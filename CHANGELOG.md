@@ -164,3 +164,7 @@ Desktop widgets: independent CPU, memory and uptime placement. Physical desktop 
 - Real WPF dashboard, persistent search strip and notification history; lightweight, visibility-scoped system gauges with unavailable states.
 - Four original, local theme families (Liquid Aurora, Sakura, Abyss, Ember), preserving the existing System/Light/Dark/OLED, accessibility and reduced-motion behavior.
 - Shipped artwork can be added explicitly to Wallpaper Studio. Selecting a Studio scene never applies Windows wallpaper. The existing editor, System Care planner and Gaming recovery actions remain in place.
+
+## V36 candidate — optional local checklist widget
+
+Add a private, local, explicitly created Studio-board task card with add/complete/reopen/confirmed delete, same-board persistence and geometry. No background or desktop-worker output; every reveal is explicit. See [checklist scope](docs/local-checklist-widget.md).

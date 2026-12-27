@@ -1372,6 +1372,7 @@
                                 <Button x:Name="ColumnsTemplate" Content="В две колонки" Margin="0,0,6,4" Click="UseColumnsTemplate"/>
                                 <Button x:Name="UndoTemplate" Content="Отменить шаблон" Margin="0,0,6,4" IsEnabled="False" Click="UndoLayoutTemplate"/>
                             </WrapPanel>
+                            <Button x:Name="AddChecklistWidget" Content="Добавить виджет задач" Click="AddChecklistClicked" HorizontalAlignment="Left" IsEnabled="False" Margin="0,6,0,0"/>
                             <WrapPanel x:Name="WidgetSurfaceControls" IsEnabled="False" Margin="0,6,0,0">
                                 <TextBlock Text="ВИД КАРТОЧЕК" Style="{StaticResource WidgetStudioCaption}" VerticalAlignment="Center" Margin="0,0,8,4"/>
                                 <Button Content="Обычное" Tag="standard" Margin="0,0,6,4" Click="SelectWidgetSurface"/>
@@ -1592,6 +1593,33 @@
                                 <Button x:Name="CalendarToday" Content="Сегодня" HorizontalAlignment="Left"
                                         AutomationProperties.Name="Перейти к сегодняшней дате" Click="ShowCalendarToday"/>
                             </StackPanel>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                            <Border x:Name="ChecklistCard" Style="{StaticResource WidgetStudioTile}" Margin="3" Visibility="Collapsed">
+                                <DockPanel>
+                                    <WrapPanel DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=LayoutHelp}" HorizontalAlignment="Right">
+                                        <Thumb Style="{StaticResource LayoutHandle}" Tag="↔" Cursor="SizeAll" ToolTip="Переместить"
+                                            AutomationProperties.Name="Список задач — переместить" DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                        <Thumb Style="{StaticResource LayoutHandle}" Tag="◢" Cursor="SizeNWSE" ToolTip="Изменить размер"
+                                            AutomationProperties.Name="Список задач — изменить размер" DragDelta="UpdateTileDrag" DragStarted="StartTileDrag" DragCompleted="FinishTileDrag" PreviewKeyDown="TileHandleKey"/>
+                                    </WrapPanel>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Focusable="False">
+                                        <StackPanel>
+                                            <TextBlock Text="Список задач" FontSize="16" FontWeight="SemiBold"/>
+                                            <TextBlock Text="Локально, только в Studio" Foreground="{DynamicResource Muted}" Margin="0,2,0,7"/>
+                                            <Button x:Name="ChecklistPrivacy" Content="Показать задачи" Click="ToggleChecklistPrivacy" HorizontalAlignment="Left" IsEnabled="False" Margin="0,0,0,6"/>
+                                            <TextBlock x:Name="ChecklistHidden" Text="Текст скрыт. Покажи задачи только в удобный момент." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                            <StackPanel x:Name="ChecklistEntries" Visibility="Collapsed" IsEnabled="False">
+                                                <TextBlock x:Name="ChecklistCount" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+                                                <DockPanel Margin="0,0,0,6">
+                                                    <Button x:Name="ChecklistAdd" DockPanel.Dock="Right" Content="Добавить задачу" Click="AddChecklistTask" Margin="6,0,0,0"/>
+                                                    <TextBox x:Name="ChecklistInput" MaxLength="160" MinWidth="100" IsUndoEnabled="False" AutomationProperties.Name="Новая задача"/>
+                                                </DockPanel>
+                                                <TextBlock x:Name="ChecklistStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                                <StackPanel x:Name="ChecklistRows"/>
+                                            </StackPanel>
+                                        </StackPanel>
                                     </ScrollViewer>
                                 </DockPanel>
                             </Border>

@@ -115,3 +115,7 @@ V10: passive one-interface network widget and bulk collection renaming. Preserve
 
 ### Liquid Aurora Studio 2.0
 Validate the cloud WPF design candidate against the owner's concept: 13 routes, compact/expanded shell, four local scenes, real data/empty states, no automatic changes to desktop preferences. On-device visual acceptance and production release remain separate gates.
+
+### V36 checklist widget
+
+Studio-only local task list implemented. Independent desktop-worker task rendering and opt-in privacy transport remain deferred. See [V36 implementation and tests](docs/local-checklist-widget.md).
