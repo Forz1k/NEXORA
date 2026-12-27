@@ -92,6 +92,14 @@ public partial class MainWindow
                     }
                 }
                 finally{Environment.SetEnvironmentVariable(hookName,previousHook);}
+                // Same actual normal binary, same protected creation-time job,
+                // only the closed hosted parent-fence diagnostic. It cannot
+                // open setup, listener, Host, grant or sample.
+                using var ownerPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly);
+                using var ownerProof=ConnectOwnedProcess.VerifyHostedParentFence(ownerPin,()=>guard()&&ConnectAllowed);
+                Require(ownerProof.JobMembershipConfirmed&&ownerProof.LaunchConfirmed,"actual_normal_parent_probe_in_owned_job");
+                Require(await ownerProof.Exit.WaitAsync(TimeSpan.FromSeconds(15))==0&&ownerProof.TryGetExit(out int parentCode)&&parentCode==0&&
+                    ownerProof.FinishAfterExit()&&NoWorker()&&Untouched(),"actual_normal_parent_fence_verified_without_listener");
             }
             ConnectPanel.BringIntoView();UpdateLayout();
             CaptureWindow(Path.Combine(root,"connect-studio-synthetic.png"));
@@ -100,6 +108,6 @@ public partial class MainWindow
         using var report=new FileStream(Path.Combine(root,"connect-studio-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),packaged,checks,
             actualOwnedStudioControls=true,actualNormalConnectChild=packaged,normalHostedOwnerSetupRefused=packaged,certificate=false,listener=false,phone=false,
-            installedMigration=false,actualSuspendedJobForcedStop=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
+            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
     }
 }

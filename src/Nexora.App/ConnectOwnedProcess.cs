@@ -25,7 +25,20 @@ internal sealed class ConnectOwnedProcess : IDisposable
     internal bool StopRequested { get; private set; }
     internal System.Threading.Tasks.Task<int?> Exit { get; }
 
-    internal ConnectOwnedProcess(ConnectPackagePin verified, Func<bool> permitResume)
+    internal ConnectOwnedProcess(ConnectPackagePin verified, Func<bool> permitResume):this(verified,permitResume,false){}
+
+    // Closed alternative only for the existing explicitly selected, isolated
+    // hosted launch fixture; never a general argument or runtime permission.
+    internal static ConnectOwnedProcess VerifyHostedParentFence(ConnectPackagePin verified,Func<bool> permitResume)
+    {
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted"||
+            Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
+            Environment.GetCommandLineArgs()[1..] is not ["--qa-connect-launch-hosted","--data-dir",_])
+            throw new InvalidOperationException("Isolated hosted Connect parent proof required.");
+        return new ConnectOwnedProcess(verified,permitResume,true);
+    }
+
+    private ConnectOwnedProcess(ConnectPackagePin verified,Func<bool> permitResume,bool hostedParentProof)
     {
         verified.RequireActive();
         pin = verified;
@@ -38,7 +51,7 @@ internal sealed class ConnectOwnedProcess : IDisposable
             var limits = new ExtendedLimit { Basic = new BasicLimit { Flags = 0x2000 | 0x8, ActiveProcesses = 1 } }; // KILL_ON_JOB_CLOSE, one process
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<ExtendedLimit>()))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
-            Created created = CreateSuspended(verified,job);
+            Created created = CreateSuspended(verified,job,hostedParentProof);
             process = new SafeProcessHandle(created.Process, ownsHandle: true);
             using var thread = new SafeFileHandle(created.Thread, ownsHandle: true);
             var actual = new StringBuilder(1024);
@@ -74,7 +87,7 @@ internal sealed class ConnectOwnedProcess : IDisposable
         });
     }
 
-    private static Created CreateSuspended(ConnectPackagePin verified,SafeFileHandle job)
+    private static Created CreateSuspended(ConnectPackagePin verified,SafeFileHandle job,bool hostedParentProof)
     {
         // Win10/Server2016+ documented creation-time association, avoiding a
         // deliberate unassigned suspension window. No breakaway/fallback.
@@ -97,7 +110,7 @@ internal sealed class ConnectOwnedProcess : IDisposable
             if (!UpdateProcThreadAttribute(attributes,0,0x0002000D,jobArray,(nuint)IntPtr.Size,IntPtr.Zero,IntPtr.Zero))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             var startup = new StartupEx { Info = new Startup { Size = 112 }, Attributes = attributes };
-            var command = new StringBuilder("\"" + verified.ExePath + "\" " + ConnectPackagePin.LaunchArgument);
+            var command = new StringBuilder("\"" + verified.ExePath + "\" " + (hostedParentProof?"--qa-normal-shared-parent-fence":ConnectPackagePin.LaunchArgument));
             envBuffer = GCHandle.Alloc(BuildEnvironment(), GCHandleType.Pinned);
             verified.Recheck();
             if (!CreateProcessW(verified.ExePath, command, IntPtr.Zero, IntPtr.Zero, false,

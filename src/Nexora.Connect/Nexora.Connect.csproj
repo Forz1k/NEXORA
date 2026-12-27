@@ -51,4 +51,19 @@
     <Error Condition="'$(NexoraConnectHostedMonitorBuild)' != 'true' and ('$(NexoraConnectMonitorHostFile)' != '' or '$(NexoraConnectMonitorHostSha256)' != '')"
            Text="Normal Connect must not include a monitor anchor." />
   </Target>
+  <!-- Normal protected product and hosted sibling proof are distinct
+       compile-time identities. The Host is already in the parent's
+       native-runtime subtree; never copy it into Connect. -->
+  <ItemGroup Condition="'$(NexoraConnectNormalSharedMonitor)' == 'true'">
+    <AssemblyMetadata Include="NexoraConnectNormalSharedMonitor" Value="v1" />
+    <AssemblyMetadata Include="NexoraConnectSharedHostSha256" Value="$(NexoraConnectSharedHostSha256)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NexoraConnectHostedSharedMonitor)' == 'true'">
+    <AssemblyMetadata Include="NexoraConnectHostedSharedMonitor" Value="v1" />
+    <AssemblyMetadata Include="NexoraConnectSharedHostSha256" Value="$(NexoraConnectSharedHostSha256)" />
+  </ItemGroup>
+  <Target Name="ValidateSharedMonitorBuild" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraConnectNormalSharedMonitor)' == 'true' or '$(NexoraConnectHostedSharedMonitor)' == 'true') and ('$(RuntimeIdentifier)' != 'win-x64' or '$(SelfContained)' != 'true' or '$(PublishSingleFile)' == 'true' or '$(NexoraConnectHostedPreviewBuild)' == 'true' or '$(NexoraConnectHostedMonitorBuild)' == 'true' or ('$(NexoraConnectNormalSharedMonitor)' == 'true' and '$(NexoraConnectHostedSharedMonitor)' == 'true') or !$([System.Text.RegularExpressions.Regex]::IsMatch('$(NexoraConnectSharedHostSha256)', '^[a-fA-F0-9]{64}$')))" Text="Shared monitor requires a distinct normal or hosted sibling anchored self-contained non-bundled Windows x64 build." />
+    <Error Condition="'$(NexoraConnectNormalSharedMonitor)' != 'true' and '$(NexoraConnectHostedSharedMonitor)' != 'true' and '$(NexoraConnectSharedHostSha256)' != ''" Text="Unanchored Connect cannot carry a shared Host anchor." />
+  </Target>
 </Project>

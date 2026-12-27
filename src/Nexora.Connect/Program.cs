@@ -13,6 +13,23 @@ using Nexora.Core;
 
 var hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
     Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
+// Read-only exact normal-package anchor proof; never creates a listener,
+// requests a Host snapshot, enrolls trust or obtains a device grant.
+if(args is ["--qa-normal-shared-monitor-anchor"])
+{
+    bool verified=HostedCoarseMonitor.VerifyNormalAnchorHosted();
+    Console.WriteLine(verified?"NORMAL_SHARED_MONITOR_ANCHOR_VERIFIED;fixed_sibling;no_listener;no_sampling":"NORMAL_SHARED_MONITOR_ANCHOR_REJECTED;no_listener");
+    return verified?0:3;
+}
+if(args is ["--qa-normal-shared-parent-fence"])
+{
+    bool verified=HostedCoarseMonitor.VerifyNormalParentHosted();
+    Console.WriteLine(verified?"NORMAL_SHARED_MONITOR_PARENT_VERIFIED;no_listener;no_sampling":"NORMAL_SHARED_MONITOR_PARENT_REJECTED;no_listener");
+    return verified?0:3;
+}
+bool sharedLabBuild=Assembly.GetEntryAssembly()!.GetCustomAttributes<AssemblyMetadataAttribute>().Any(x=>x.Key=="NexoraConnectHostedSharedMonitor");
+bool sharedMonitorLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-shared-monitor-lab"];
+if(sharedLabBuild&&!sharedMonitorLab){Console.WriteLine("SHARED_MONITOR_LAB_REJECTED; no listener started.");return 3;}
 var previewLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-preview-lab"];
 var preview=previewLab?HostedPreviewPresenter.CreateHosted(args,hosted):null;
 // Normal binary/ordinary LAN never gains the special preview route. The
@@ -41,7 +58,7 @@ if(args is ["--owner-setup"])
 var publishLab = args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-transfer-lab","--synthetic-publish-lab",_];
 var transferLab = publishLab || args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
 var monitorLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-monitor-lab"];
-var fixtureStdin = transferLab || monitorLab || previewLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
+var fixtureStdin = transferLab || monitorLab || sharedMonitorLab || previewLab || args.Length == 6 && args[5] == "--synthetic-fixture-stdin";
 var privateLan = args.Length == 5 && args[0]=="--tls-private-lan";
 var storeFixture = args.Length == 5 && args[4]=="--synthetic-store-fixture";
 var storeMode = args.Length is 4 or 5 && args[0]=="--tls-current-user-cert" && (args.Length==4||storeFixture);
@@ -62,9 +79,11 @@ if(pfxMode && OperatingSystem.IsWindows() && (!fixtureStdin||!hosted)){
     Console.WriteLine("CERTIFICATE_REJECTED; ordinary Windows PFX blocked; no listener started.");
     return 3;
 }
-var anchoredMonitor=monitorLab?HostedCoarseMonitor.CreateHosted():null;
-if(monitorLab&&anchoredMonitor==null){
-    Console.WriteLine("MONITOR_LAB_REJECTED; no listener started.");return 3;
+var labMonitor=monitorLab?HostedCoarseMonitor.CreateHosted():sharedMonitorLab?HostedCoarseMonitor.CreateHostedSibling():null;
+using var selectedLabMonitor=labMonitor;
+if((monitorLab||sharedMonitorLab)&&labMonitor==null)
+{
+    Console.WriteLine(sharedMonitorLab?"SHARED_MONITOR_LAB_REJECTED; no listener started.":"MONITOR_LAB_REJECTED; no listener started.");return 3;
 }
 PrivateLanLease? lan=null;
 var bindAddress=IPAddress.Loopback;
@@ -83,7 +102,7 @@ try {
         identity=guidedOwner is null?ServerIdentity.LoadCurrentUser(args[2],args[3],args[4],false,bindAddress):
             ServerIdentity.LoadCurrentUser(guidedOwner,bindAddress);
         Console.WriteLine($"Experimental LAN: https://{bindAddress} (random port); observed subnet prefix /{lan.Prefix}; maximum 15 minutes from eligibility.");
-        Console.WriteLine("Only same-subnet peers, TLS, one-use invitation plus separate owner pairing approval, own status/disconnect. No transfer or computer control.");
+        Console.WriteLine("Only same-subnet peers, TLS, one-use invitation plus separate owner pairing approval, own status/disconnect. Optional read-only monitor requires a separate owner grant and verified existing Host. No transfer or computer control.");
         Console.WriteLine("Private IP is not network trust. Confirm intended home adapter and separately verified client CA trust; no firewall or trust-store changes will be made.");
         Console.WriteLine($"Type BIND {bindAddress} to explicitly start, otherwise exit.");
         if(!PrivateLanPolicy.Confirm(exact,Console.ReadLine()) || !lan.IsCurrent() || !identity.IsCurrent()){
@@ -133,8 +152,14 @@ if(publishLab)
         Console.WriteLine("PUBLICATION_DESTINATION_REJECTED; no listener started.");return 3;
     }
 }
+// An ordinary standalone/manual CLI never gains monitor authority. Only
+// a verified protected normal guided owner entry after existing trust/adapter
+// qualification may offer a separate read-only capability.
+using var normalMonitor=guidedOwner is not null&&identity.IsCurrent()&&(lan==null||lan.IsCurrent())?
+    HostedCoarseMonitor.CreateNormalOwner():null;
+if(guidedOwner is not null&&normalMonitor is null)Console.WriteLine("SHARED_MONITOR_UNAVAILABLE; pairing/status only.");
+var anchoredMonitor=labMonitor??normalMonitor;
 using var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null,publication,preview!=null);
-var monitor=anchoredMonitor!=null?new MonitorCoordinator(anchoredMonitor,state):null;
 var start=TimeProvider.System.GetTimestamp();
 var builder=WebApplication.CreateEmptyBuilder(new WebApplicationOptions{Args=[],ApplicationName=Assembly.GetExecutingAssembly().GetName().Name});
 builder.WebHost.UseKestrel(options=>{
@@ -165,6 +190,8 @@ builder.WebHost.UseKestrel(options=>{
 });
 builder.Logging.ClearProviders();
 await using var app=builder.Build();
+var monitor=anchoredMonitor!=null?new MonitorCoordinator(anchoredMonitor,state,
+    ()=>!app.Lifetime.ApplicationStopping.IsCancellationRequested&&identity.IsCurrent()&&(lan==null||lan.IsCurrent())):null;
 var resources=new Dictionary<string,(string Mime,byte[] Bytes)>(StringComparer.Ordinal);
 foreach(var (url,asset,type) in new[]{("/","index.html","text/html"),("/ui.css","ui.css","text/css"),("/ui.js","ui.js","text/javascript")}){
     using var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("Nexora.Connect.Web."+asset) ?? throw new InvalidOperationException("Missing UI asset");
@@ -295,7 +322,8 @@ app.Run(async c=>{
     var capabilities=new List<string>{"connect.status","connect.disconnect"};
     if(transferLab)capabilities.Add(SyntheticTransferLab.Capability);
     if(publishLab)capabilities.Add(SyntheticTransferLab.PublicationCapability);
-    if(monitor!=null&&state.MonitorActive(secret,monitor.Current))capabilities.Add(Pairing.MonitorCapability);
+    if(monitor!=null&&state.MonitorActive(secret,monitor.Current))capabilities.Add(
+        monitorLab?Pairing.MonitorCapability:sharedMonitorLab?Pairing.SharedMonitorLabCapability:Pairing.SharedMonitorCapability);
     if(preview!=null&&state.PreviewGranted(secret))capabilities.Add(PreviewRequests.Capability);
     await c.Response.WriteAsJsonAsync(new{version=1,device,transport=privateLan?"tls-private-lan":"tls-loopback",capabilities,uptimeSeconds=(long)TimeProvider.System.GetElapsedTime(start).TotalSeconds},c.RequestAborted);
 });
@@ -312,9 +340,11 @@ if(privateLan)Console.WriteLine("LAN_URL_ONLY (no code or credential in URL/QR).
 Console.WriteLine("Owner console: qr | invite | list | approve ID | revoke ID | quit. Only approve the matching id shown on your client.");
 var ownerPanelSupported=OperatingSystem.IsWindows() && !transferLab && !monitorLab && !previewLab &&
     (!Console.IsInputRedirected && !Console.IsOutputRedirected && !Console.IsErrorRedirected ||
-     hosted && storeFixture);
+     hosted && (storeFixture||sharedMonitorLab));
 if(ownerPanelSupported)Console.WriteLine("Windows owner panel: panel (QR, invitations and exact device approval; no admin endpoint).");
-if(monitor!=null)Console.WriteLine("Synthetic hosted monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID");
+if(monitor!=null)Console.WriteLine(monitorLab?"Synthetic hosted monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID":
+    sharedMonitorLab?"Synthetic hosted sibling monitor laboratory. Owner-only commands: allow-monitor ID | revoke-monitor ID":
+    "Optional local read-only CPU/RAM. One device grant for 120 seconds, no automatic sampling. Owner: allow-monitor ID | revoke-monitor ID");
 if(preview!=null)Console.WriteLine("Synthetic hosted Night preview only. Owner: allow-preview DEVICE_ID | preview-list | approve-preview REQUEST_ID | reject-preview REQUEST_ID | revoke-preview DEVICE_ID");
 if(transferLab)Console.WriteLine("Synthetic transfer lab. transfer-list | transfer-approve ID | transfer-reject ID");
 if(publishLab)Console.WriteLine("Synthetic publication lab only. Review verified job then explicitly issue transfer-publish ID; one fixed new file, no overwrite.");
@@ -349,7 +379,7 @@ for(string? line;(line=await NextOwnerLine())!=null && line!="quit";){
             PairingQr.Create(bindAddress,bound.Port) is not {} qr)
         {Console.WriteLine("PANEL_UNAVAILABLE");continue;}
         var outcome=await OwnerPanel.ShowAsync(state,qr,
-            ()=>identity.IsCurrent()&&(lan==null||lan.IsCurrent()),app.Lifetime.ApplicationStopping);
+            ()=>identity.IsCurrent()&&(lan==null||lan.IsCurrent()),app.Lifetime.ApplicationStopping,monitor);
         Console.WriteLine(outcome==OwnerPanel.Result.Unavailable?"PANEL_UNAVAILABLE":"PANEL_CLOSED");
         if(outcome==OwnerPanel.Result.Stop)break;
     }

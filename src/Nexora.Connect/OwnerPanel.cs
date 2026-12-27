@@ -7,13 +7,14 @@ namespace Nexora.Connect;
 // Connect process. No new HTTP endpoint, service, DLL package or application
 // authority. All state mutations are the exact existing Pairing scope.
 [SupportedOSPlatform("windows")]
-internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligible,CancellationToken cancel)
+internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligible,CancellationToken cancel,MonitorCoordinator? monitor)
 {
     internal enum Result { Console, Stop, Unavailable }
     internal const string ClassName="NEXORA.Connect.OwnerPanel.1";
     private const int InviteButton=101,ApproveButton=102,RevokeButton=103,AllButton=104,StopButton=105,CloseButton=106,
-        DeviceList=110,CodeLabel=112,StatusLabel=113,SelectionLabel=114;
-    private const int Width=780,Height=480;
+        DeviceList=110,CodeLabel=112,StatusLabel=113,SelectionLabel=114,MonitorGrantButton=115,MonitorRevokeButton=116;
+    private const int Width=780;
+    private int Height=>monitor is null?480:532;
     private const uint BaseStyle=0x00CA0000, Child=0x50000000, Tab=0x10000;
     private static readonly Native.Procedure Procedure=WindowProc;
     [ThreadStatic] private static OwnerPanel? current;
@@ -27,9 +28,12 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
     private readonly Dictionary<int,nint> controls=[];
     private readonly Dictionary<int,string> labels=[];
     private Result result=Result.Unavailable;
+    private Task<bool>? pendingMonitor;
+    private CancellationTokenSource? pendingMonitorCancel;
+    private Pairing.OwnerRow? pendingMonitorTarget;
     private readonly Dictionary<int,(int X,int Y,int W,int H)> layout=[];
 
-    internal static async Task<Result> ShowAsync(Pairing state,PairingQr qr,Func<bool> eligible,CancellationToken cancel)
+    internal static async Task<Result> ShowAsync(Pairing state,PairingQr qr,Func<bool> eligible,CancellationToken cancel,MonitorCoordinator? monitor=null)
     {
         lock(Opening){if(active)return Result.Unavailable;active=true;}
         try
@@ -37,7 +41,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
             var completed=new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
             var thread=new Thread(()=>
             {
-                try{completed.TrySetResult(new OwnerPanel(state,qr,eligible,cancel).Run());}
+                try{completed.TrySetResult(new OwnerPanel(state,qr,eligible,cancel,monitor).Run());}
                 catch(Exception e) when(e is InvalidOperationException or ExternalException or ArgumentException or NotSupportedException)
                 {completed.TrySetResult(Result.Unavailable);}
             }){IsBackground=true,Name="Nexora Connect owner panel"};
@@ -84,10 +88,15 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
             Add("BUTTON","Одобрить совпавший ID",ApproveButton,310,380,211,32,Tab);
             Add("BUTTON","Отозвать выбранное",RevokeButton,530,380,230,32,Tab);
             Add("BUTTON","Отозвать все",AllButton,310,420,211,32,Tab);
-            Add("STATIC","Только статус и отключение",204,18,332,264,24);
+            Add("STATIC",monitor is null?"Только статус и отключение":"Мониторинг — опционально",204,18,332,264,24);
             Add("BUTTON","Вернуться в консоль",CloseButton,18,360,264,32,Tab);
             Add("BUTTON","Остановить Connect",StopButton,18,400,264,32,Tab);
-            Add("STATIC","",StatusLabel,18,453,742,26);
+            if(monitor is not null)
+            {
+                Add("BUTTON","Разрешить CPU/RAM (120 с)",MonitorGrantButton,310,462,211,32,Tab);
+                Add("BUTTON","Отозвать монитор",MonitorRevokeButton,530,462,230,32,Tab);
+            }
+            Add("STATIC","",StatusLabel,18,monitor is null?453:505,742,26);
             dpi=(int)Math.Max(96,Native.GetDpiForWindow(window));
             Resize(0);
             Refresh();
@@ -112,6 +121,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
         {
             // No hidden invitation or pending grant after leaving this window.
             // Established sessions remain exactly as they were unless explicitly revoked.
+            CancelPendingMonitor();
             if(created)pairing.OwnerCancelUnclaimed();
             code=null;
             if(window!=0){Native.KillTimer(window,1);Native.DestroyWindow(window);}
@@ -169,6 +179,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
     private void Refresh()
     {
         if(!Current()){End(Result.Stop);return;}
+        CompletePendingMonitor();
         var view=pairing.OwnerSnapshot();
         var selected=Selected();
         // Keep focus and exact selection across refresh without rebuilding an
@@ -194,15 +205,63 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
         if(view.InviteSeconds==0)code=null;
         Text(CodeLabel,view.InviteSeconds==0?"Нет активного приглашения":code==null?$"Код в консоли · {view.InviteSeconds} с":$"Код: {code} · {view.InviteSeconds} с");
         selected=Selected();
-        Text(SelectionLabel,selected==null?"Проверь совпадение ID в браузере":$"{selected.Id} · {Phase(selected.Phase)} · {selected.Seconds} с");
+        bool monitorActive=monitor is not null&&selected is not null&&pairing.OwnerMonitorActive(selected,monitor.Current);
+        Text(SelectionLabel,selected==null?"Проверь совпадение ID в браузере":$"{selected.Id} · {Phase(selected.Phase)} · {selected.Seconds} с"+
+            (monitorActive?" · CPU/RAM разрешён":""));
         Native.EnableWindow(controls[InviteButton],rows.Count(r=>r.Phase==Pairing.OwnerPhase.Connected)<Pairing.Limit);
         Native.EnableWindow(controls[ApproveButton],selected?.Phase==Pairing.OwnerPhase.Request);
         Native.EnableWindow(controls[RevokeButton],selected!=null);
         Native.EnableWindow(controls[AllButton],rows.Length>0||view.InviteSeconds>0);
+        if(monitor is not null)
+        {
+            Native.EnableWindow(controls[MonitorGrantButton],selected?.Phase==Pairing.OwnerPhase.Connected&&!monitorActive&&pendingMonitor==null);
+            Native.EnableWindow(controls[MonitorRevokeButton],monitorActive||pendingMonitorTarget is {} target&&ReferenceEquals(target.Identity,selected?.Identity));
+        }
     }
+
+    private void StartMonitor(Pairing.OwnerRow exact)
+    {
+        if(monitor is null||pendingMonitor is not null||exact.Phase!=Pairing.OwnerPhase.Connected||
+            pairing.OwnerMonitorActive(exact,monitor.Current))return;
+        pendingMonitorCancel=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        pendingMonitorCancel.CancelAfter(TimeSpan.FromSeconds(5));
+        pendingMonitorTarget=exact;
+        Text(StatusLabel,"Проверяю существующий Runtime для выбранного устройства…");
+        // No blocked window procedure, new timer, or device/Host launch.
+        var requestToken=pendingMonitorCancel.Token;
+        pendingMonitor=Task.Run(()=>monitor.Grant(exact,requestToken));
+    }
+
+    private void CompletePendingMonitor()
+    {
+        if(pendingMonitor is not {IsCompleted:true} task)return;
+        var target=pendingMonitorTarget;
+        bool accepted=task.Status==TaskStatus.RanToCompletion&&task.Result&&target is not null&&
+            monitor is not null&&pairing.OwnerMonitorActive(target,monitor.Current);
+        if(task.IsFaulted)_=task.Exception; // no path/metric/secret in diagnostics
+        pendingMonitor=null;pendingMonitorTarget=null;
+        pendingMonitorCancel?.Dispose();pendingMonitorCancel=null;
+        Text(StatusLabel,accepted?"CPU/RAM разрешён выбранному устройству на 120 секунд.":"Runtime или разрешение недоступны.");
+    }
+
+    private void CancelPendingMonitor()
+    {
+        var task=pendingMonitor;var stop=pendingMonitorCancel;var exact=pendingMonitorTarget;
+        pendingMonitor=null;pendingMonitorCancel=null;pendingMonitorTarget=null;
+        if(stop is null)return;
+        stop.Cancel();
+        // Serialized with AllowMonitor's final cancellation check: either
+        // a racing grant has already been published and is revoked, or the
+        // cancellation prevents publication. Never revoke another row.
+        if(exact is not null)pairing.OwnerRevokeMonitor(exact);
+        if(task is null)stop.Dispose();
+        else _=task.ContinueWith(t=>{if(t.IsFaulted)_=t.Exception;stop.Dispose();},CancellationToken.None,TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+    }
+
     private void End(Result value)
     {
         result=value;
+        CancelPendingMonitor();
         pairing.OwnerCancelUnclaimed();code=null;
         if(value==Result.Stop)pairing.OwnerRevokeAll();
         Native.DestroyWindow(window);
@@ -211,15 +270,31 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
     {
         if(!controls.TryGetValue(id,out nint known)||known!=handle)return;
         if(!Current()){End(Result.Stop);return;}
-        if(id==DeviceList&&notification==1){Refresh();return;}
+        if(id==DeviceList&&notification==1)
+        {
+            if(pendingMonitorTarget is {} pending&&!ReferenceEquals(pending.Identity,Selected()?.Identity))CancelPendingMonitor();
+            Refresh();return;
+        }
         if(notification!=0)return;
         var selected=Selected();
         switch(id)
         {
             case InviteButton:code=pairing.InviteCode();Text(StatusLabel,code==null?"Достигнут лимит устройств":"Новый одноразовый код. Сверь ID клиента.");break;
             case ApproveButton:Text(StatusLabel,selected!=null&&pairing.OwnerApprove(selected)?"Разрешён этот запрос.":"Запрос устарел или недоступен.");break;
-            case RevokeButton:Text(StatusLabel,selected!=null&&pairing.OwnerRevoke(selected)?"Доступ отозван.":"Устройство или запрос уже недоступны.");break;
-            case AllButton:pairing.OwnerRevokeAll();code=null;Text(StatusLabel,"Все подключения и приглашения отозваны.");break;
+            case RevokeButton:
+                if(pendingMonitorTarget is {} pending&&ReferenceEquals(pending.Identity,selected?.Identity))CancelPendingMonitor();
+                Text(StatusLabel,selected!=null&&pairing.OwnerRevoke(selected)?"Доступ отозван.":"Устройство или запрос уже недоступны.");break;
+            case AllButton:CancelPendingMonitor();pairing.OwnerRevokeAll();code=null;Text(StatusLabel,"Все подключения и приглашения отозваны.");break;
+            case MonitorGrantButton:if(selected is not null)StartMonitor(selected);break;
+            case MonitorRevokeButton:
+                if(selected is not null)
+                {
+                    bool wasPending=ReferenceEquals(pendingMonitorTarget?.Identity,selected.Identity);
+                    if(wasPending)CancelPendingMonitor();
+                    bool revoked=pairing.OwnerRevokeMonitor(selected);
+                    Text(StatusLabel,wasPending||revoked?"Разрешение CPU/RAM отозвано.":"Разрешение уже недоступно.");
+                }
+                break;
             case CloseButton:End(Result.Console);return;
             case StopButton:End(Result.Stop);return;
             default:return;

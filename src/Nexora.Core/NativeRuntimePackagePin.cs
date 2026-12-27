@@ -8,6 +8,8 @@ namespace Nexora.Core;
 
 // Internal shared verifier; holds the exact executable and ancestor directory handles.
 // This is package consistency, not publisher authentication or a same-user sandbox.
+internal enum RuntimePinScope {Adjacent,ConnectSibling}
+
 internal sealed class NativeRuntimePackagePin : IDisposable
 {
     // The consumer must carry a compile-time anchor; no file/argument or network
@@ -30,14 +32,44 @@ internal sealed class NativeRuntimePackagePin : IDisposable
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int kind, out FileTag tag, uint size);
 
     private readonly Stack<SafeFileHandle> dirs = new();
+    private readonly List<(FileStream Stream,string Path,WindowsCatalogFile.Identity? Identity)> connectFiles=[];
+    private readonly RuntimePinScope scope;
+    private WindowsCatalogFile.Identity? hostIdentity;
     private FileStream? stream;
     internal string PathName { get; }
 
-    internal NativeRuntimePackagePin(Assembly embeddedConsumer)
+    // Only the two deliberately compiled Connect sibling variants may
+    // resolve the fixed application slot's one Host. No caller path/ticket
+    // or digest is accepted from a remote/client command.
+    internal static string? ConnectSiblingDigest(Assembly consumer)
     {
-        string? HostHash = EmbeddedDigest(embeddedConsumer);
+        if(!ReferenceEquals(Assembly.GetEntryAssembly(),consumer)||consumer.GetName().Name!="Nexora.Connect")return null;
+        var meta=consumer.GetCustomAttributes<AssemblyMetadataAttribute>().ToArray();
+        string? normal=meta.SingleOrDefault(x=>x.Key=="NexoraConnectNormalSharedMonitor")?.Value;
+        string? hosted=meta.SingleOrDefault(x=>x.Key=="NexoraConnectHostedSharedMonitor")?.Value;
+        if(!((normal=="v1"&&hosted is null)||(hosted=="v1"&&normal is null))||
+            meta.Any(x=>x.Key is "NexoraConnectHostedMonitor" or "NexoraConnectHostedPreview" or "NexoraRuntimeHostSha256"))return null;
+        return meta.SingleOrDefault(x=>x.Key=="NexoraConnectSharedHostSha256")?.Value;
+    }
+
+    internal NativeRuntimePackagePin(Assembly embeddedConsumer,RuntimePinScope scope=RuntimePinScope.Adjacent)
+    {
+        this.scope=scope;
+        string? HostHash=scope switch
+        {RuntimePinScope.Adjacent=>EmbeddedDigest(embeddedConsumer),RuntimePinScope.ConnectSibling=>ConnectSiblingDigest(embeddedConsumer),_=>null};
         if (!IsPackaged(HostHash)) throw new NotSupportedException("Named Runtime requires a dedicated verified package.");
-        var folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "native-runtime"));
+        string? connect=null;
+        string appRoot=AppContext.BaseDirectory;
+        if(scope==RuntimePinScope.ConnectSibling)
+        {
+            connect=Path.TrimEndingDirectorySeparator(Path.GetFullPath(appRoot));
+            if(Path.GetFileName(connect)!="connect"||Path.GetDirectoryName(connect) is not {} parent||
+                !string.Equals(Environment.ProcessPath,Path.Combine(connect,"Nexora.Connect.exe"),StringComparison.Ordinal)||
+                !string.Equals(embeddedConsumer.Location,Path.Combine(connect,"Nexora.Connect.dll"),StringComparison.Ordinal))
+                throw new InvalidDataException("Verified Connect sibling layout required.");
+            appRoot=parent;
+        }
+        var folder = Path.GetFullPath(Path.Combine(appRoot, "native-runtime"));
         PathName = Path.Combine(folder, "nexora-host.exe");
         string root = Path.GetPathRoot(folder) ?? "";
         if (root.Length != 3 || root[1] != ':' || PathName.Length > 240)
@@ -54,9 +86,25 @@ internal sealed class NativeRuntimePackagePin : IDisposable
         {
             foreach (var part in chain)
             {
-                var pinned = CreateFileW(part, 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
-                dirs.Push(pinned);
-                RequireExact(pinned, part, true);
+                if(scope==RuntimePinScope.ConnectSibling)dirs.Push(WindowsCatalogFile.PinWorkflowDirectory(part));
+                else
+                {
+                    var pinned = CreateFileW(part, 0x80, 3, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+                    dirs.Push(pinned);
+                    RequireExact(pinned, part, true);
+                }
+            }
+            if(connect is not null)
+            {
+                // Both children of the same held slot directory must be
+                // plain exact NTFS objects, never a redirected alias.
+                dirs.Push(WindowsCatalogFile.PinWorkflowDirectory(connect));
+                foreach(var leaf in new[]{"Nexora.Connect.exe","Nexora.Connect.dll"})
+                {
+                    string path=Path.Combine(connect,leaf);var pin=PinPackageFile(path);
+                    try{connectFiles.Add((pin,path,WindowsCatalogFile.ReadIdentity(pin,path,true)));}
+                    catch{pin.Dispose();throw;}
+                }
             }
             var file = CreateFileW(PathName, 0x80000000, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
             try
@@ -65,6 +113,7 @@ internal sealed class NativeRuntimePackagePin : IDisposable
                 stream = new FileStream(file, FileAccess.Read);
             }
             catch { file.Dispose(); throw; }
+            if(scope==RuntimePinScope.ConnectSibling)hostIdentity=WindowsCatalogFile.ReadIdentity(stream,PathName,true);
             if (stream.Length is < 4096 or > (16 * 1024 * 1024) ||
                 !CryptographicOperations.FixedTimeEquals(SHA256.HashData(stream), Convert.FromHexString(HostHash!)))
                 throw new InvalidDataException("Named Runtime executable digest does not match the embedded package digest.");
@@ -98,16 +147,33 @@ internal sealed class NativeRuntimePackagePin : IDisposable
         catch { handle.Dispose(); throw; }
     }
 
+    // Only the closed verified sibling scope can name its Studio parent.
+    internal string ConnectStudioExe()
+    {
+        RequireActive();
+        if(scope!=RuntimePinScope.ConnectSibling||Path.GetDirectoryName(Path.GetDirectoryName(PathName)) is not {} slot)
+            throw new InvalidDataException("Verified sibling slot required.");
+        return Path.Combine(slot,"Nexora.exe");
+    }
+
     internal void RequireActive()
     {
         if (stream is null || stream.SafeFileHandle.IsClosed || dirs.Any(d => d.IsClosed))
             throw new ObjectDisposedException(nameof(NativeRuntimePackagePin));
+        if(scope==RuntimePinScope.ConnectSibling)
+        {
+            if(WindowsCatalogFile.ReadIdentity(stream,PathName,true)!=hostIdentity)
+                throw new InvalidDataException("Sibling Host identity changed.");
+            foreach(var item in connectFiles)
+                if(WindowsCatalogFile.ReadIdentity(item.Stream,item.Path,true)!=item.Identity)
+                    throw new InvalidDataException("Connect source identity changed.");
+        }
     }
 
     public void Dispose()
     {
         try { stream?.Dispose(); }
-        finally { foreach (var dir in dirs) dir.Dispose(); }
+        finally { foreach(var file in connectFiles)file.Stream.Dispose();foreach (var dir in dirs) dir.Dispose(); }
     }
 
 }

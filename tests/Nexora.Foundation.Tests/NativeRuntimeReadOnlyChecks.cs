@@ -8,17 +8,32 @@ internal static class NativeRuntimeReadOnlyChecks
         ("Shared NX12 read-only adapter sends only typed economical snapshot operations", _ => Wire()),
         ("Shared NX12 read-only adapter rejects malformed capability, frame and snapshot masks", _ => Negative()),
         ("Shared NX12 adapter cancellation does not write or accept an unauthenticated package", _ => Cancellation()),
-        ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse())
+        ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse()),
+        ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob())
     ];
 
     private static void Coarse()
     {
-        Check(HostedCoarseMonitor.CreateHosted() is null,"ordinary unanchored entry accepted");
+        Check(HostedCoarseMonitor.CreateHosted() is null&&HostedCoarseMonitor.CreateNormalOwner() is null&&HostedCoarseMonitor.CreateHostedSibling() is null&&
+            !HostedCoarseMonitor.VerifyNormalAnchorHosted()&&!HostedCoarseMonitor.VerifyNormalParentHosted(),"ordinary unanchored entry accepted");
         Check(HostedCoarseMonitor.CoarsePercent(null) is null && HostedCoarseMonitor.CoarsePercent(double.NaN) is null &&
             HostedCoarseMonitor.CoarsePercent(double.PositiveInfinity) is null && HostedCoarseMonitor.CoarsePercent(-1) is null &&
             HostedCoarseMonitor.CoarsePercent(101) is null && HostedCoarseMonitor.CoarsePercent(0)==0 &&
             HostedCoarseMonitor.CoarsePercent(2.49)==0 && HostedCoarseMonitor.CoarsePercent(2.5)==5 &&
             HostedCoarseMonitor.CoarsePercent(97.5)==100 && HostedCoarseMonitor.CoarsePercent(100)==100,"coarse projection");
+    }
+
+    private static void OwnerJob()
+    {
+        Check(NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,123,123),"expected bounded one-member job");
+        Check(!NativeRuntimePeer.MatchesConnectJob(8,1,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2000,1,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2808,1,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,2,1,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,2,1,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,2,123,123)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,123,124)&&
+            !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,0,0),"loose or foreign job accepted");
     }
 
     private sealed class WireFixture(byte[] replies, Action<int>? onWrite = null) : MemoryStream(replies, writable: false)

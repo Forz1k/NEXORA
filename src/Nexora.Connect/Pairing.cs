@@ -17,17 +17,37 @@ internal sealed class Pairing(TimeProvider clock,bool syntheticTransferEnabled=f
     internal sealed record MonitorPermit(object Device,MonitorGrant Grant);
     // Internal opaque references only; no credential or generation leaves the worker.
     internal const string MonitorCapability="connect.synthetic-coarse-monitor";
+    internal const string SharedMonitorCapability="connect.coarse-monitor";
+    internal const string SharedMonitorLabCapability="connect.synthetic-shared-coarse-monitor";
     internal bool MonitorActive(string token,Func<object,bool> current) =>
         CaptureMonitor(token,current)!=null;
     internal object? MonitorCandidate(string id)
     {
         lock(gate){Expire();return monitorEnabled?devices.Find(d=>d.Id==id):null;}
     }
-    internal bool AllowMonitor(object candidate,object scope,Func<object,bool> current)
+    internal object? MonitorCandidate(OwnerRow exact)
+    {
+        lock(gate){Expire();return monitorEnabled&&exact.Phase==OwnerPhase.Connected?
+            devices.Find(d=>ReferenceEquals(d.Identity,exact.Identity)&&d.Id==exact.Id):null;}
+    }
+    internal bool OwnerMonitorActive(OwnerRow exact,Func<object,bool> current)
+    {
+        lock(gate){Expire();return exact.Phase==OwnerPhase.Connected&&ActiveGrant(devices.Find(d=>ReferenceEquals(d.Identity,exact.Identity)&&d.Id==exact.Id),current)!=null;}
+    }
+    internal bool OwnerRevokeMonitor(OwnerRow exact)
+    {
+        lock(gate)
+        {
+            Expire();if(!monitorEnabled||exact.Phase!=OwnerPhase.Connected||
+                devices.Find(d=>ReferenceEquals(d.Identity,exact.Identity)&&d.Id==exact.Id) is not {Monitor:not null} target)return false;
+            target.Monitor=null;return true;
+        }
+    }
+    internal bool AllowMonitor(object candidate,object scope,Func<object,bool> current,Func<bool>? permitted=null)
     {
         lock(gate){
             Expire();
-            if(!monitorEnabled||!current(scope)||devices.Find(d=>ReferenceEquals(d,candidate)) is not {} target)return false;
+            if(!monitorEnabled||!current(scope)||permitted?.Invoke()==false||devices.Find(d=>ReferenceEquals(d,candidate)) is not {} target)return false;
             foreach(var d in devices)if(d.Monitor is {} old && !ReferenceEquals(old.Scope,scope))d.Monitor=null;
             target.Monitor=new(scope,clock.GetTimestamp());return true;
         }

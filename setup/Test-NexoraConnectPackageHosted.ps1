@@ -9,10 +9,10 @@ if(!$IsWindows -or ![Environment]::Is64BitProcess -or $env:GITHUB_ACTIONS -cne '
  $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
  $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
  $env:GITHUB_REF -cnotin @('refs/heads/feature/nexora-connect-package','refs/heads/integration/intelligent-desktop-v53',
-   'refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59')){throw 'Exact isolated hosted direct push required.'}
+   'refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59','refs/heads/integration/intelligent-desktop-v61','refs/heads/feature/nexora-connect-normal-monitor')){throw 'Exact isolated hosted direct push required.'}
 $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
 if($event.repository.full_name -cne $env:GITHUB_REPOSITORY -or $event.ref -cne $env:GITHUB_REF -or $event.after -cne $env:GITHUB_SHA -or $event.deleted -ne $false){throw 'Wrong source event.'}
-$integrated=$env:GITHUB_REF -cin @('refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59')
+$integrated=$env:GITHUB_REF -cin @('refs/heads/feature/nexora-integrated-app-local','refs/heads/integration/intelligent-desktop-v59','refs/heads/integration/intelligent-desktop-v61','refs/heads/feature/nexora-connect-normal-monitor')
 $root=Split-Path -Parent $PSScriptRoot
 $identity=& (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root
 if($identity.sourceCommit -cne $env:GITHUB_SHA -or $identity.testedCommit -cne $env:GITHUB_SHA -or
@@ -61,8 +61,6 @@ try {
   & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $unanchored 'Nexora.exe') -Packaged $false -Evidence (Join-Path $evidence 'ordinary')
  }
  $connect=Join-Path $scratch 'connect-stage'
- & (Join-Path $PSScriptRoot 'Stage-NexoraConnectPackage.ps1') -OutputDirectory $connect -SourceCommit $source
- $connectHash=Digest (Join-Path $connect 'Nexora.Connect.exe')
  foreach($name in @('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CARGO_BUILD_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS','RUSTC','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER',
    'NEXORA_V15_SCAN_BENCH','NEXORA_V16_LARGE_FIXTURE','NEXORA_V18_APP_LOCAL_ARTIFACT')){
   if([Environment]::GetEnvironmentVariable($name)){throw 'Unexpected overriding Rust compiler flags.'}
@@ -85,6 +83,8 @@ try {
  $ffi=Join-Path $target "$triple/release/nexora_native_ffi.dll"
  Checked python @('-B',(Join-Path $PSScriptRoot 'verify_product_ffi.py'),$ffi)
  $hostHash=Digest $hostExe;$ffiHash=Digest $ffi
+ & (Join-Path $PSScriptRoot 'Stage-NexoraConnectPackage.ps1') -OutputDirectory $connect -SourceCommit $source -ProductionHost $hostExe -HostSha256 $hostHash
+ $connectHash=Digest (Join-Path $connect 'Nexora.Connect.exe')
  $first=Join-Path $scratch 'first';$final=Join-Path $scratch 'payload'
  $notices=Join-Path $scratch 'rust-notices'
  Checked python @('-B',(Join-Path $PSScriptRoot 'stage_rust_notices.py'),$sysroot,$notices)
@@ -114,6 +114,15 @@ try {
  if($integrated){$before=Get-NexoraIntegratedInventory $final}
  & (Join-Path $PSScriptRoot 'Test-NexoraConnectLaunchFixture.ps1') -StudioExe (Join-Path $final 'Nexora.exe') -Packaged $true -Evidence (Join-Path $evidence 'packaged')
  if($integrated){
+  $monitorProof=& (Join-Path $PSScriptRoot 'Test-NexoraNormalMonitorAnchorHosted.ps1') -PayloadDirectory $final -HostSha256 $hostHash -ConnectSha256 $connectHash
+  if(@($monitorProof).Count -ne 1 -or $monitorProof -cnotmatch '^NEXORA_NORMAL_SHARED_MONITOR_PROOF='){throw 'Missing exact normal shared monitor diagnostic.'}
+  $monitorReceipt=$monitorProof.Substring('NEXORA_NORMAL_SHARED_MONITOR_PROOF='.Length)|ConvertFrom-Json
+  if($monitorReceipt.schema -cne 'nexora.connect-normal-anchor.v1' -or $monitorReceipt.commit -cne $source -or $monitorReceipt.tree -cne $tree -or $monitorReceipt.hostSha256 -cne $hostHash -or
+   $monitorReceipt.connectSha256 -cne $connectHash -or $monitorReceipt.actualNormalExe -ne $true -or $monitorReceipt.fixedSibling -ne $true -or
+   $monitorReceipt.listener -ne $false -or $monitorReceipt.sampling -ne $false -or $monitorReceipt.deviceGrant -ne $false -or
+   $monitorReceipt.ownerSetup -ne $false -or $monitorReceipt.physical -ne $false -or $monitorReceipt.negativeCopyCleaned -ne $true -or $monitorReceipt.directParentFenceDenied -ne $true -or @($monitorReceipt.checks).Count -ne 6){throw 'Unexpected exact normal shared monitor diagnostic.'}
+  $monitorReceipt|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $evidence 'normal-monitor-anchor.json')
+  Write-Output $monitorProof
   & (Join-Path $PSScriptRoot 'Test-NexoraIntegratedPackageFixtures.ps1') -PayloadDirectory $final -EvidenceDirectory $evidence -SourceCommit $source -SourceTree $tree -ManifestSha256 $pin -StudioExeSha256 ($before.files['Nexora.exe'].sha256) -StudioAssemblySha256 ($before.files['Nexora.dll'].sha256)
   $after=Get-NexoraIntegratedInventory $final;Assert-NexoraIntegratedInventory $before $after
   $verified=& (Join-Path $PSScriptRoot 'Get-NexoraSourceIdentity.ps1') -RepositoryRoot $root
@@ -134,6 +143,7 @@ try {
   $receipt['schema']='nexora.integrated-app-local.v59';$receipt['repositoryPrivate']=[bool]$event.repository.private;$receipt['actualSamePackageNativeAndStudio']=$true
   $receipt['fullInventoryUnchanged']=$true;$receipt['manifestedFiles']=$inventory.manifestedFiles;$receipt['manifestedBytes']=$inventory.manifestedBytes
   $receipt['allFiles']=$inventory.allFiles;$receipt['allBytes']=$inventory.allBytes
+  $receipt['normalSharedMonitorAnchorVerified']=$true;$receipt['normalMonitorOwnerGrantTested']=$false;
   $receipt['legacyAnchorFilesIncludedInInventory']=$true;$receipt['frameworkDependentBaselineBuilt']=$false
   $receipt['privateInstaller']='NOT_RUN_PRIVATE_EVENT_GUARD';$receipt['windows10Client']='NOT_RUN';$receipt['releaseApproved']=$false
  }
@@ -145,7 +155,7 @@ try {
  if($integrated){
   # The public-safe output is an exact allowlist of synthetic receipts/images,
   # including no package tree, executables, installers, raw profile or logs.
-  $allow=@('package-proof.json','package-inventory.json','integration-proof.json','packaged/connect-studio-result.json','packaged/connect-studio-synthetic.png',
+  $allow=@('package-proof.json','package-inventory.json','integration-proof.json','normal-monitor-anchor.json','packaged/connect-studio-result.json','packaged/connect-studio-synthetic.png',
    'smart-modes/smart-modes-result.json','smart-modes/studio-smart-modes-dark.png','smart-modes/studio-smart-modes-light.png','smart-modes/studio-smart-modes-editor-draft.png','smart-modes/studio-smart-modes-editor-dark.png','smart-modes/studio-smart-modes-editor-light.png',
    'playlist/playlist-worker-result.json','playlist/playlist-first.png','playlist/playlist-video.png','playlist/playlist-last.png',
    'workflow/workflow-result.json','workflow/studio-workflow-editor.png','workflow/studio-workflow-review.png','workflow/studio-workflow-result.png','workflow/workflow-reopen-result.json','workflow/studio-workflow-reopened.png')

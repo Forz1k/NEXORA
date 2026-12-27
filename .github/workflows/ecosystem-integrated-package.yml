@@ -1,7 +1,7 @@
 name: Integrated normal app-local package (disposable Windows gate)
 on:
   push:
-    branches: [feature/nexora-integrated-app-local, integration/intelligent-desktop-v59]
+    branches: [feature/nexora-integrated-app-local, integration/intelligent-desktop-v59, integration/intelligent-desktop-v61, feature/nexora-connect-normal-monitor]
 permissions:
   contents: read
 jobs:
@@ -19,7 +19,7 @@ jobs:
       - name: Parse exact gate and check private event guard without installing
         run: |
           $ErrorActionPreference='Stop'
-          foreach($script in @('Stage-NexoraConnectPackage.ps1','Test-NexoraConnectLaunchFixture.ps1','Test-NexoraConnectPackageHosted.ps1','Test-NexoraIntegratedPackageFixtures.ps1','NexoraIntegratedProcessExit.ps1','Test-NexoraIntegratedProcessExit.ps1','native-pilot-bench/Invoke-NexoraQaChild.ps1','NexoraPrivateInstallerEvent.ps1','Test-NexoraPrivateInstallerEvent.ps1','NexoraIntegratedPackageInventory.ps1','Test-NexoraIntegratedPackageInventory.ps1','New-NexoraPrivateRuntimeInstaller.ps1','Test-NexoraRuntimeInstallerMigration.ps1')){
+          foreach($script in @('Stage-NexoraConnectPackage.ps1','Test-NexoraNormalMonitorAnchorHosted.ps1','Test-NexoraConnectLaunchFixture.ps1','Test-NexoraConnectPackageHosted.ps1','Test-NexoraIntegratedPackageFixtures.ps1','NexoraIntegratedProcessExit.ps1','Test-NexoraIntegratedProcessExit.ps1','native-pilot-bench/Invoke-NexoraQaChild.ps1','NexoraPrivateInstallerEvent.ps1','Test-NexoraPrivateInstallerEvent.ps1','NexoraIntegratedPackageInventory.ps1','Test-NexoraIntegratedPackageInventory.ps1','New-NexoraPrivateRuntimeInstaller.ps1','Test-NexoraRuntimeInstallerMigration.ps1')){
             $tokens=$null;$errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD ('setup/'+$script)),[ref]$tokens,[ref]$errors)|Out-Null
             if($errors.Count){$errors|Out-Host;throw 'Invalid PowerShell source.'}
@@ -51,7 +51,7 @@ jobs:
           $tree=(git rev-parse 'HEAD^{tree}').Trim()
           if($LASTEXITCODE -ne 0 -or $p.schema -cne 'nexora.integrated-app-local.v59' -or $p.commit -cne $env:GITHUB_SHA -or $p.tree -cne $tree -or
              $p.normalSelfContained -ne $true -or $p.actualSamePackageNativeAndStudio -ne $true -or $p.actualNormalConnectChild -ne $true -or
-             $p.normalHostedOwnerSetupRefused -ne $true -or $p.fullInventoryUnchanged -ne $true -or $p.legacyAnchorFilesIncludedInInventory -ne $true -or
+             $p.normalHostedOwnerSetupRefused -ne $true -or $p.normalSharedMonitorAnchorVerified -ne $true -or $p.normalMonitorOwnerGrantTested -ne $false -or $p.fullInventoryUnchanged -ne $true -or $p.legacyAnchorFilesIncludedInInventory -ne $true -or
              $p.frameworkDependentBaselineBuilt -ne $false -or $p.manifestedFiles -gt 1024 -or $p.manifestedBytes -gt 384MB -or
              $p.installed -ne $false -or $p.physical -ne $false -or $p.phone -ne $false -or $p.listener -ne $false -or $p.releaseApproved -ne $false -or
              $p.privateInstaller -cne 'NOT_RUN_PRIVATE_EVENT_GUARD' -or $p.windows10Client -cne 'NOT_RUN'){throw 'Unexpected integrated package receipt.'}
@@ -62,6 +62,20 @@ jobs:
              if(@($f.native|Where-Object {$_.name -ceq $expected -and $_.exitSignaled -eq $true}).Count -ne 1){throw 'Missing exact native scenario.'}
           }
           foreach($expected in @('smart_modes','playlist','durable_workflow')){if(@($f.studio|Where-Object {$_.name -ceq $expected}).Count -ne 1){throw 'Missing actual packaged Studio scenario.'}}
+          $studioConnectProof=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/packaged/connect-studio-result.json') -Raw|ConvertFrom-Json
+          if($studioConnectProof.commit -cne $p.commit -or $studioConnectProof.actualOwnedNormalMonitorParentFence -ne $true -or
+             $studioConnectProof.normalHostedOwnerSetupRefused -ne $true -or $studioConnectProof.listener -ne $false -or
+             $studioConnectProof.checks -cnotcontains 'actual_normal_parent_fence_verified_without_listener'){throw 'Missing actual normal protected parent proof.'}
+          $monitorProof=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/normal-monitor-anchor.json') -Raw|ConvertFrom-Json
+          if($monitorProof.schema -cne 'nexora.connect-normal-anchor.v1' -or $monitorProof.commit -cne $p.commit -or $monitorProof.tree -cne $p.tree -or $monitorProof.hostSha256 -cne $p.hostSha256 -or $monitorProof.connectSha256 -cne $p.connectExeSha256 -or
+             $monitorProof.actualNormalExe -ne $true -or $monitorProof.fixedSibling -ne $true -or $monitorProof.listener -ne $false -or $monitorProof.sampling -ne $false -or
+             $monitorProof.deviceGrant -ne $false -or $monitorProof.ownerSetup -ne $false -or $monitorProof.physical -ne $false -or $monitorProof.negativeCopyCleaned -ne $true -or $monitorProof.directParentFenceDenied -ne $true -or @($monitorProof.checks).Count -ne 6){throw 'Missing exact normal anchor-only receipt.'}
+          foreach($case in @('actual_normal_exact_original_sibling_anchor','exact_normal_copied_sibling_anchor','exact_normal_restored_copy_anchor')){
+            if(@($monitorProof.checks|Where-Object {$_.name -ceq $case -and $_.accepted -eq $true -and $_.exit -eq 0 -and $_.signaled -eq $true}).Count -ne 1){throw 'Missing positive normal anchor-only scenario.'}
+          }
+          foreach($case in @('exact_normal_missing_sibling_denied','exact_normal_wrong_sibling_digest_denied','exact_normal_relocated_connect_denied')){
+            if(@($monitorProof.checks|Where-Object {$_.name -ceq $case -and $_.accepted -eq $false -and $_.exit -eq 3 -and $_.signaled -eq $true}).Count -ne 1){throw 'Missing negative normal anchor-only scenario.'}
+          }
           $inventory=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/package-inventory.json') -Raw|ConvertFrom-Json
           if($inventory.commit -cne $p.commit -or $inventory.tree -cne $p.tree -or $inventory.manifestSha256 -cne $p.appManifestSha256 -or
              $inventory.sameAllBytesAfterFixtures -ne $true -or $inventory.allFiles -ne $p.allFiles -or $inventory.manifestedFiles -ne $p.manifestedFiles -or

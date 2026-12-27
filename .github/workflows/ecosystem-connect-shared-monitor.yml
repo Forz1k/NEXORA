@@ -1,0 +1,42 @@
+name: Connect protected read-only monitor (separate synthetic sibling proof)
+on:
+  push:
+    branches: [feature/nexora-connect-normal-monitor, integration/intelligent-desktop-v61]
+permissions:
+  contents: read
+jobs:
+  shared-monitor:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/nx-shared-monitor-sdk
+        with:
+          dotnet-version: '10.0.404'
+      - name: Exact protocol policy and marker checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if((dotnet --version).Trim() -cne '10.0.404' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact SDK/source required.'}
+          dotnet build tests/Connect/ProtocolChecks -c Release -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Protocol build failed.'}
+          dotnet run --no-build --project tests/Connect/ProtocolChecks -c Release
+          if($LASTEXITCODE -ne 0){throw 'Protocol checks failed.'}
+          node tests/Connect/monitor_leave_ui.cjs
+          if($LASTEXITCODE -ne 0){throw 'Deferred monitor UI state test failed.'}
+          dotnet build tests/Connect/CertificateFixture -c Release -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Synthetic CA fixture build failed.'}
+      # This job is not the normal-package anchor proof; that is the
+      # ecosystem-integrated-package job on the same exact source commit.
+      - name: Actual hosted sibling Host TLS/owner panel and markerless denial
+        shell: pwsh
+        env:
+          NEXORA_CONNECT_SHARED_MONITOR_HOSTED: '1'
+          NEXORA_CONNECT_MONITOR_HOSTED: '1'
+        run: ./setup/Test-NexoraSharedMonitorHosted.ps1
+      # No artifact upload, binaries or raw metric values.
