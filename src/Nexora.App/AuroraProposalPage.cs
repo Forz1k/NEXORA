@@ -14,7 +14,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     // One in-memory local offer. No background probe, listener, saved profile field,
-    // shell launch, automatic retry, provider access, response/audio or command execution.
+    // shell launch, automatic retry, provider access, audio or command execution.
     private string? auroraPreview;
     private ushort auroraPreviewPort;
     private CancellationTokenSource? auroraProposalActive;
@@ -33,6 +33,10 @@ public partial class MainWindow
     private const string ProposalWaiting = "Ожидается подтверждение локального приёма в Aurora.";
     private const string ProposalReceived = "Aurora подтвердила приём по локальному каналу. Проверь предложение в Aurora. Это не отправка модели и не её ответ.";
     private const string ProposalUnconfirmed = "Подтверждение не получено. Текст мог дойти до Aurora; проверь там, автоматического повтора нет.";
+    private const string ReplyWaiting = "Ожидается явное разрешение передачи завершённого ответа в Aurora.";
+    private const string ReplyReceived = "Получен один завершённый текст из Aurora. Команды не выполняются.";
+    private const string ReplyUnconfirmed = "Ответ не подтверждён. Повтор возможен только с новым одноразовым кодом.";
+    private const string ReplyCancelled = "Приём отменён. Никаких действий не выполнено.";
     private const string ProposalCancelled = "Отменено. Если текст уже был передан, проверь локальный черновик в Aurora.";
     private const string ProposalInvalid = "Проверь локальный порт, текст до 2048 байт UTF-8 и код из 32 шестнадцатеричных символов.";
 
@@ -101,6 +105,7 @@ public partial class MainWindow
         auroraPreview = null; auroraPreviewPort = 0;
         AuroraProposalInput.Clear(); AuroraProposalPort.Clear(); AuroraProposalKey.Clear();
         AuroraProposalPreviewText.Clear(); AuroraProposalTicket.Clear();
+        AuroraReplyText.Clear(); AuroraReplyPanel.Visibility = Visibility.Collapsed;
         AuroraProposalPreviewPanel.Visibility = AuroraProposalTicketPanel.Visibility = Visibility.Collapsed;
     }
 
@@ -119,6 +124,8 @@ public partial class MainWindow
         using var secret = AuroraProposalKey.SecurePassword;
         AuroraProposalSend.IsEnabled = editable && auroraPreview != null && secret.Length == 32;
         AuroraProposalCancel.IsEnabled = AuroraProposalOpen;
+        AuroraReplyReceive.IsEnabled = editable && secret.Length == 32 && auroraPreview is null
+            && string.IsNullOrEmpty(AuroraProposalInput.Text) && TryReplyPort(out _);
     }
 
     private static string NormalizeAuroraProposal(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -130,9 +137,13 @@ public partial class MainWindow
             port != 0 && AuroraProposalSession.ValidText(text);
     }
 
+    private bool TryReplyPort(out ushort port)
+        => ushort.TryParse(AuroraProposalPort.Text, NumberStyles.None, CultureInfo.InvariantCulture, out port) && port != 0;
+
     private void AuroraProposalEdited(object sender, TextChangedEventArgs e)
     {
         if (!auroraProposalReady || auroraProposalResetting) return;
+        AuroraReplyText.Clear(); AuroraReplyPanel.Visibility = Visibility.Collapsed;
         if (auroraPreview != null)
         {
             auroraProposalResetting = true;
@@ -202,12 +213,27 @@ public partial class MainWindow
     {
         if (!AuroraProposalEditable || auroraPreview is null || !TryProposalInput(out ushort port, out string text) ||
             port != auroraPreviewPort || !string.Equals(text, auroraPreview, StringComparison.Ordinal)) return;
+        await ExchangeAurora(port, text);
+    }
+
+    private async void ReceiveAuroraReply(object sender, RoutedEventArgs e)
+    {
+        if (!AuroraProposalEditable || auroraPreview is not null || !string.IsNullOrEmpty(AuroraProposalInput.Text)
+            || !TryReplyPort(out ushort port)) return;
+        // A separate explicit button, no fallback to v1 or outbound proposal.
+        await ExchangeAurora(port, null);
+    }
+
+    private async System.Threading.Tasks.Task ExchangeAurora(ushort port, string? proposal)
+    {
+        bool receiveReply = proposal is null;
         byte[]? key = ReadAuroraProposalKey();
         // From the moment the binary key exists, every setup/clear/refresh/
         // cancellation and transport exit is covered by this wipe.
         CancellationTokenSource? attempt = null;
         long generation = 0;
-        string result = ProposalUnconfirmed;
+        string result = receiveReply ? ReplyUnconfirmed : ProposalUnconfirmed;
+        string? reply = null;
         try
         {
             AuroraProposalKey.Clear(); // a failed attempt never reuses a code
@@ -221,22 +247,31 @@ public partial class MainWindow
             generation = ++auroraProposalGeneration;
             AuroraProposalStatus.Text = TranslateStudio(ProposalConnecting);
             RefreshAuroraProposalControls();
-            var receipt = await AuroraProposalSession.ProposeAsync(port, key, text, ticket =>
+            void ShowComparison(string ticket)
             {
                 if (generation != auroraProposalGeneration || !AuroraProposalOpen || !ReferenceEquals(auroraProposalActive, attempt))
                 { attempt.Cancel(); return; }
                 AuroraProposalTicket.Text = ticket;
                 AuroraProposalTicketPanel.Visibility = Visibility.Visible;
-                AuroraProposalStatus.Text = TranslateStudio(ProposalWaiting);
-            }, attempt.Token);
-            if (receipt.ProtocolVersion == 2) result = ProposalReceived;
+                AuroraProposalStatus.Text = TranslateStudio(receiveReply ? ReplyWaiting : ProposalWaiting);
+            }
+            if (receiveReply)
+            {
+                reply = await AuroraProposalSession.ReceiveReplyAsync(port,key,ShowComparison,attempt.Token);
+                result = ReplyReceived;
+            }
+            else
+            {
+                var receipt = await AuroraProposalSession.ProposeAsync(port,key,proposal!,ShowComparison,attempt.Token);
+                if (receipt.ProtocolVersion == 2) result = ProposalReceived;
+            }
         }
-        catch (OperationCanceledException) { result = ProposalCancelled; }
+        catch (OperationCanceledException) { result = receiveReply ? ReplyCancelled : ProposalCancelled; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or SocketException or InvalidOperationException or CryptographicException or NotSupportedException or ArgumentException)
         {
             // Do not log exceptions or data; even an authenticated offer followed
             // by a lost receipt may have reached the local draft.
-            result = ProposalUnconfirmed;
+            result = receiveReply ? ReplyUnconfirmed : ProposalUnconfirmed;
         }
         finally
         {
@@ -249,7 +284,18 @@ public partial class MainWindow
             if (key is not null && (attempt is null || generation == auroraProposalGeneration) && !auroraProposalClosed)
             {
                 auroraProposalResetting = true;
-                try { ClearAuroraProposalFields(); AuroraProposalStatus.Text = TranslateStudio(result); }
+                try
+                {
+                    ClearAuroraProposalFields();
+                    AuroraProposalStatus.Text = TranslateStudio(result);
+                    // Inert plain read-only text. Never interpreted as a path, shell action,
+                    // URI, markup, command, or direct input to another assistant.
+                    if (reply is not null && AuroraProposalOpen && result == ReplyReceived)
+                    {
+                        AuroraReplyText.Text = reply;
+                        AuroraReplyPanel.Visibility = Visibility.Visible;
+                    }
+                }
                 finally { auroraProposalResetting = false; }
             }
             RefreshAuroraProposalControls();
@@ -258,6 +304,6 @@ public partial class MainWindow
 
     private void CancelAuroraProposal(object sender, RoutedEventArgs e)
     {
-        if (AuroraProposalOpen) ResetAuroraProposal(auroraProposalActive is null ? ProposalIdle : ProposalCancelled, collapse: false);
+        if (AuroraProposalOpen) ResetAuroraProposal(auroraProposalActive is null ? ProposalIdle : auroraPreview is null ? ReplyCancelled : ProposalCancelled, collapse: false);
     }
 }

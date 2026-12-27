@@ -19,8 +19,11 @@ internal static class ProposalFixture
         foreach (var mode in new[]{"success", "bad-version", "oversized", "bad-proof", "bad-grant", "bad-receipt", "revoked", "cancel"})
         { await One(mode); Console.WriteLine($"PASS proposal-v2 {mode}"); }
         Console.WriteLine("PROPOSAL_V2 9/9 grouped local synthetic scenarios");
+        foreach (var mode in new[]{"success", "bad-version", "oversized", "bad-proof", "bad-grant", "revoked", "cancel", "bad-offer", "bad-text", "bad-utf8", "oversized-offer", "wrong-domain"})
+        { await One(mode,reply: true); Console.WriteLine($"PASS reply-v2 {mode}"); }
+        Console.WriteLine("REPLY_V2 12/12 grouped local synthetic scenarios");
     }
-    private static async Task One(string mode)
+    private static async Task One(string mode, bool reply=false)
     {
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -32,6 +35,7 @@ internal static class ProposalFixture
         string? observedTicket = null;
         bool textObserved = false;
         const string Text = "Привет /chatgpt login";
+        byte cap = reply ? (byte)2 : (byte)1;
         var server = Task.Run(async () =>
         {
             using var sock = await listener.AcceptTcpClientAsync(ct);
@@ -46,11 +50,11 @@ internal static class ProposalFixture
                 byte[] h = new byte[4]; BinaryPrimitives.WriteUInt16BigEndian(h, (ushort)(body.Length+2)); h[2]=2;h[3]=op;
                 await net.WriteAsync(h,ct);await net.WriteAsync(body,ct);
             }
-            byte[] hello = await Read(1,17); Require(hello[0]==1);
+            byte[] hello = await Read(1,17); Require(hello[0]==cap);
             byte[] host = RandomNumberGenerator.GetBytes(16);
             byte[] Transcript(byte role)
             {
-                using var buffer = new MemoryStream(); buffer.Write("AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2,role,1]);
+                using var buffer = new MemoryStream(); buffer.Write(reply && mode!="wrong-domain" ? "AURORA-LOCAL-REPLY"u8 : "AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2,role,cap]);
                 byte[] ports = new byte[4]; BinaryPrimitives.WriteUInt16BigEndian(ports,port);
                 BinaryPrimitives.WriteUInt16BigEndian(ports.AsSpan(2),(ushort)((IPEndPoint)sock.Client.RemoteEndPoint!).Port);
                 buffer.Write(ports);buffer.Write(hello,1,16);buffer.Write(host);return buffer.ToArray();
@@ -59,7 +63,7 @@ internal static class ProposalFixture
             if(mode=="bad-version"){await net.WriteAsync(new byte[]{0,50,1,2},ct);return;}
             if(mode=="oversized"){await net.WriteAsync(new byte[]{255,255,2,2},ct);return;}
             if(mode=="bad-proof")mac[0]^=1;
-            await Send(2,[..host,..mac]); if(mode=="bad-proof")return;
+            await Send(2,[..host,..mac]); if(mode is "bad-proof" or "wrong-domain")return;
             Require(CryptographicOperations.FixedTimeEquals(await Read(3,32),HMACSHA256.HashData(key,Transcript(3))));
             expectedTicket=Convert.ToHexStringLower(HMACSHA256.HashData(key,Transcript(4)).AsSpan(0,4));
             if(mode is "revoked" or "cancel")
@@ -73,6 +77,19 @@ internal static class ProposalFixture
             byte[] grant=Seal(5,[1]);if(mode=="bad-grant")grant[^1]^=1;
             await Send(5,grant);
             if(mode=="bad-grant"){byte[] b=new byte[1];Require(await net.ReadAsync(b,ct)==0);return;}
+            if(reply)
+            {
+                if(mode=="oversized-offer"){await net.WriteAsync(new byte[]{255,255,2,6},ct);return;}
+                byte[] body=Seal(6,mode=="bad-text" ? Encoding.UTF8.GetBytes("x\u202e") : mode=="bad-utf8" ? new byte[]{255} : Encoding.UTF8.GetBytes(Text));
+                if(mode=="bad-offer")body[^1]^=1;
+                await Send(6,body);
+                if(mode!="success"){byte[] b=new byte[1];Require(await net.ReadAsync(b,ct)==0);return;}
+                byte[] ack=await Read(7,17);
+                byte[] clear=new byte[1], replyKey=HMACSHA256.HashData(key,Transcript(0x87));
+                try{using var aes=new AesGcm(replyKey,16);aes.Decrypt(new byte[12],ack.AsSpan(0,1),ack.AsSpan(1),clear,Transcript(7));Require(clear[0]==1);textObserved=true;}
+                finally{CryptographicOperations.ZeroMemory(clear);CryptographicOperations.ZeroMemory(replyKey);}
+                return;
+            }
             byte[] offer=await Read(6,Encoding.UTF8.GetByteCount(Text)+16);
             Require(!offer.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(Text)));
             byte[] plain=new byte[offer.Length-16];byte[] derived=HMACSHA256.HashData(key,Transcript(0x86));
@@ -83,8 +100,9 @@ internal static class ProposalFixture
         bool ok=false,cancelled=false;
         try
         {
-            var receipt=await AuroraProposalSession.ProposeAsync(port,key,Text,t=>{observedTicket=t;if(mode=="cancel")stop.Cancel();},stop.Token);
-            ok=receipt==new AuroraProposalReceipt(2);
+            void Compare(string t){observedTicket=t;if(mode=="cancel")stop.Cancel();}
+            if(reply)ok=await AuroraProposalSession.ReceiveReplyAsync(port,key,Compare,stop.Token)==Text;
+            else{var receipt=await AuroraProposalSession.ProposeAsync(port,key,Text,Compare,stop.Token);ok=receipt==new AuroraProposalReceipt(2);}
         }
         catch(OperationCanceledException) when(mode=="cancel"){cancelled=true;}
         catch(Exception e) when(mode!="success"&&e is IOException or InvalidDataException){}
