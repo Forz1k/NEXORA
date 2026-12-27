@@ -145,8 +145,13 @@ internal sealed class ConnectOwnedProcess : IDisposable
             var command = new StringBuilder("\"" + verified.ExePath + "\" " + (hostedParentProof?"--qa-normal-shared-parent-fence":windowed?ConnectPackagePin.WindowedLaunchArgument:ConnectPackagePin.LaunchArgument));
             envBuffer = GCHandle.Alloc(BuildEnvironment(), GCHandleType.Pinned);
             verified.Recheck();
+            // DETACHED_PROCESS (0x8) creates a console EXE with no console
+            // association. CREATE_NO_WINDOW only hid the actual hosted console
+            // (process list count 1). Do not combine console creation flags.
+            // This is NOT CREATE_BREAKAWAY_FROM_JOB; the exact private job
+            // attribute and all pre/post-resume identity checks are unchanged.
             if (!CreateProcessW(verified.ExePath, command, IntPtr.Zero, IntPtr.Zero, false,
-                    0x4 | (windowed?0x08000000u:0x10u) | 0x400 | 0x80000, envBuffer.AddrOfPinnedObject(), Path.GetDirectoryName(verified.ExePath)!, ref startup, out var created))
+                    0x4 | (windowed?0x8u:0x10u) | 0x400 | 0x80000, envBuffer.AddrOfPinnedObject(), Path.GetDirectoryName(verified.ExePath)!, ref startup, out var created))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             return created;
         }

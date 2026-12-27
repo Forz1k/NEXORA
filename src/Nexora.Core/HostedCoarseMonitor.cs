@@ -56,9 +56,10 @@ public sealed class HostedCoarseMonitor : IDisposable
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern nint GetConsoleWindow();
 
-    // Microsoft's documented association API returns NULL only when there
-    // is no associated console (pseudoconsoles have a message-only HWND).
-    // Process-list zero alone means failure, not absence. Any positive
+    // Microsoft documents NULL for no associated console (pseudoconsoles
+    // have a message-only HWND). Actual CREATE_NO_WINDOW proved NULL also
+    // with an attached console: the process list returned 1. Neither the
+    // HWND result nor process-list failure alone can authorize. Any positive
     // count or non-null console HWND independently vetoes windowed admission.
     // LastError is observation only; the API does not specify a particular
     // no-console error. No raw handle or PID is retained in diagnostics.

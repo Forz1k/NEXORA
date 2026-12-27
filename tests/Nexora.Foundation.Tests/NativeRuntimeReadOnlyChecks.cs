@@ -105,9 +105,14 @@ internal static class NativeRuntimeReadOnlyChecks
         int a=HostedCoarseMonitor.ObserveWindowedConsoleDenial(true,0,6);
         int b=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,400,1234567);
         int c=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,0,1);
+        // Actual seventh hosted CREATE_NO_WINDOW observation: hidden window
+        // does not imply an unattached console. Preserve this denial.
+        int hidden=HostedCoarseMonitor.ObserveWindowedConsoleDenial(false,1,0);
         Check(NativeRuntimePeer.IsConnectConsoleDenial(a)&&NativeRuntimePeer.IsConnectConsoleDenial(b)&&!NativeRuntimePeer.IsConnectConsoleDenial(c)&&
+            NativeRuntimePeer.IsConnectConsoleDenial(hidden)&&!HostedCoarseMonitor.MatchesWindowedConsoleObservation(false,1)&&
             NativeRuntimePeer.DescribeConnectParentCode(a)=="reason=48;consoleWindow=True;consoleProcessCount=0;win32=6"&&
-            NativeRuntimePeer.DescribeConnectParentCode(b)=="reason=48;consoleWindow=False;consoleProcessCount=255+;win32=0","console denial leaked unexpected detail");
+            NativeRuntimePeer.DescribeConnectParentCode(hidden)=="reason=48;consoleWindow=False;consoleProcessCount=1;win32=0"&&
+            NativeRuntimePeer.DescribeConnectParentCode(b)=="reason=48;consoleWindow=False;consoleProcessCount=255+;win32=0","console denial leaked detail or admitted hidden console");
     }
 
     private static void ParentProofProtocol()
