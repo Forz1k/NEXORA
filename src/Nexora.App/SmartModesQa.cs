@@ -31,7 +31,7 @@ public partial class MainWindow
             Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||safeMode||readOnly||desktopAllowed||desktopWidgetsReady||desktopWidgets is not null||
             !guard()||!string.Equals(Path.GetFullPath(root),store.DirectoryPath,StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Owned hosted Smart Modes fixture required.");
-        var checks=new List<string>();var contrast=new List<object>();
+        var checks=new List<string>();var contrast=new List<object>();var editorViews=new List<object>();
         var original=prefs;var savedClock=smartClock;var savedPower=smartHostedPower;
         var clock=new SmartFixtureClock();var power=SmartPower.Battery;
         bool keyboardFocus=false,logicalFocus=false;
@@ -60,13 +60,47 @@ public partial class MainWindow
             !ReferenceEquals(ResourceBrush("Ground"),appResources["Ground"]);
         void Start(){Modes();Require(SmartModeEnable.IsEnabled,"real opt-in button enabled");Click(SmartModeEnable);UpdateLayout();}
         void Stop(){Click(SmartModesGlobalStop);UpdateLayout();Require(Inactive()&&Untouched()&&ReferenceEquals(ResourceBrush("Ground"),appResources["Ground"]),"global one-click restore exact base");}
+        // Measure the actual scroll viewport, not IsVisible (which also holds
+        // for offscreen WPF elements). Explicitly position the relevant card,
+        // then reject a screenshot if its controls are clipped on any edge.
+        FrameworkElement PositionSection(FrameworkElement anchor)
+        {
+            PageScroll.ApplyTemplate();UpdateLayout();
+            var viewport=PageScroll.Template.FindName("PART_ScrollContentPresenter",PageScroll) as FrameworkElement
+                ?? throw new InvalidOperationException("Actual Modes scroll viewport missing.");
+            var first=anchor.TransformToAncestor(viewport).Transform(new Point(0,0));
+            PageScroll.ScrollToVerticalOffset(Math.Clamp(PageScroll.VerticalOffset+first.Y-8,0,PageScroll.ScrollableHeight));UpdateLayout();
+            return viewport;
+        }
+        static bool FullyInside(FrameworkElement viewport,FrameworkElement element)
+        {
+            if(!element.IsVisible||element.ActualWidth<=0||element.ActualHeight<=0)return false;
+            var region=element.TransformToAncestor(viewport).TransformBounds(new Rect(new Point(),element.RenderSize));
+            return region.Left>=-1&&region.Top>=-1&&region.Right<=viewport.ActualWidth+1&&region.Bottom<=viewport.ActualHeight+1;
+        }
+        double LabelContrast(TextBlock label)=>label.Foreground is SolidColorBrush brush
+            ?new[]{Tone("Ground"),Tone("Panel"),Tone("Elevated")}.Min(bg=>StudioContrast(brush.Color,bg)):0;
+        void CaptureEditor(string name,bool active)
+        {
+            Modes();SequenceCatalogPanel.IsExpanded=false;AuroraAppearancePanel.IsExpanded=false;UpdateLayout();
+            var viewport=PositionSection(SmartModesEditorCard);
+            FrameworkElement[] controls=[SmartModesEditorHeading,SmartModeList,SmartModePreset,SmartModeTrigger,SmartModePriority,
+                SmartModeStart,SmartModeEnd,SmartModeAdd,SmartModeUpdate,SmartModeRemove,SmartModeEnable,SmartModeStop,SmartModeStatus,SmartModeSources];
+            bool whole=FullyInside(viewport,SmartModesEditorCard)&&controls.All(control=>FullyInside(viewport,control));
+            if(!whole)throw new InvalidOperationException($"Smart Modes editor viewport {viewport.ActualWidth:F0}x{viewport.ActualHeight:F0}; card {SmartModesEditorCard.ActualWidth:F0}x{SmartModesEditorCard.ActualHeight:F0}; clipped owned controls: "+string.Join(",",controls.Where(x=>!FullyInside(viewport,x)).Select(x=>x.Name)));
+            double titleRatio=LabelContrast(SmartModesEditorHeading);
+            Require(whole&&titleRatio>=4.5&&SmartModesBanner.IsVisible==active&&
+                (active?SmartModeStop.IsEnabled&&!SmartModeEnable.IsEnabled:SmartModeEnable.IsEnabled&&SmartModeAdd.IsEnabled&&!SmartModeStop.IsEnabled),
+                name+" actual Smart Modes editor fully visible");
+            editorViews.Add(new{view=name,active,entireCard=whole,controls=controls.Length,headingContrast=titleRatio,
+                viewportWidth=viewport.ActualWidth,viewportHeight=viewport.ActualHeight,cardHeight=SmartModesEditorCard.ActualHeight});
+            CaptureWindow(Path.Combine(root,"studio-smart-modes-editor-"+name+".png"));
+        }
         void CheckModesContrast(string name)
         {
-            Modes();SequenceCatalogPanel.IsExpanded=true;AuroraAppearancePanel.IsExpanded=true;
-            AuroraAppearancePanel.BringIntoView();UpdateLayout();AuroraAppearanceKey.ApplyTemplate();
-            var labels=new[]{AuroraAppearancePortLabel,AuroraAppearanceKeyLabel,SmartReminderHeading,SmartDailyHeading};
-            var surfaces=new[]{Tone("Ground"),Tone("Panel"),Tone("Elevated")};
-            double labelMin=labels.Min(label=>label.Foreground is SolidColorBrush brush?surfaces.Min(bg=>StudioContrast(brush.Color,bg)):0);
+            Modes();SequenceCatalogPanel.IsExpanded=true;AuroraAppearancePanel.IsExpanded=true;UpdateLayout();AuroraAppearanceKey.ApplyTemplate();
+            var labels=new[]{SequenceCatalogHeading,AuroraAppearancePortLabel,AuroraAppearanceKeyLabel,SmartReminderHeading,SmartDailyHeading};
+            double labelMin=labels.Min(LabelContrast),catalogHeaderRatio=LabelContrast(SequenceCatalogHeading);
             double passwordRatio=AuroraAppearanceKey.Background is SolidColorBrush bg&&AuroraAppearanceKey.Foreground is SolidColorBrush fg?StudioContrast(bg.Color,fg.Color):0;
             var peer=UIElementAutomationPeer.CreatePeerForElement(AuroraAppearanceKey);
             Require(labelMin>=4.5&&passwordRatio>=4.5&&labels.All(l=>l.IsVisible)&&AuroraAppearanceKey.IsVisible&&AuroraAppearanceKey.IsEnabled&&
@@ -78,9 +112,16 @@ public partial class MainWindow
             // No code, ticket, private data or actual connection in visual evidence.
             AuroraAppearanceKey.Clear();AuroraAppearancePort.Clear();
             using(var empty=AuroraAppearanceKey.SecurePassword)Require(empty.Length==0&&auroraAppearanceActive is null,name+" empty password/no transport");
-            contrast.Add(new {theme=name,labelMinimum=labelMin,password=passwordRatio,keyboardFocus=AuroraAppearanceKey.IsKeyboardFocused});
+            var viewport=PositionSection(SequenceCatalogHeading);
+            FrameworkElement[] bridgeControls=[SequenceCatalogHeading,AuroraAppearancePortLabel,AuroraAppearancePort,
+                AuroraAppearanceKeyLabel,AuroraAppearanceKey,AuroraAppearanceReceive,AuroraAppearanceCancel];
+            bool bridgeVisible=bridgeControls.All(control=>FullyInside(viewport,control));
+            if(!bridgeVisible)throw new InvalidOperationException($"Smart Modes bridge viewport {viewport.ActualWidth:F0}x{viewport.ActualHeight:F0}; clipped owned controls: "+string.Join(",",bridgeControls.Where(x=>!FullyInside(viewport,x)).Select(x=>x.Name)));
+            Require(catalogHeaderRatio>=4.5&&bridgeVisible,name+" actual catalog header contrast and whole bridge input row visible");
+            contrast.Add(new {theme=name,labelMinimum=labelMin,catalogHeader=catalogHeaderRatio,password=passwordRatio,
+                wholeBridgeRow=bridgeVisible,keyboardFocus=AuroraAppearanceKey.IsKeyboardFocused});
             CaptureWindow(Path.Combine(root,"studio-smart-modes-"+name+".png"));
-            AuroraAppearancePanel.IsExpanded=false;SequenceCatalogPanel.IsExpanded=false;
+            CaptureEditor(name,active:true);
         }
         try
         {
@@ -95,7 +136,7 @@ public partial class MainWindow
             Editor("games",0,"90");Click(SmartModeAdd);Require(smartDraft.Count==3&&smartDraft[2].Priority==90,"actual overlapping time rule added");
             Editor("games",0,"91");Click(SmartModeUpdate);Require(smartDraft[2].Priority==91,"actual edit selected rule");
             Editor("games",0,"90");Click(SmartModeUpdate);Require(smartDraft[2].Priority==90,"actual equal-priority edit");
-            Require(Untouched(),"editing rules never writes profile");
+            Require(Untouched(),"editing rules never writes profile");CaptureEditor("draft",active:false);
             Start();Require(smartWinner?.ProfileId=="games"&&RenderedStudioAppearance is {Theme:"Dark",Accent:"#75D5FB",ReduceMotion:true}&&
                 smartMinute.IsEnabled&&smartTimeSubscribed&&smartMinute.Interval>TimeSpan.Zero&&smartMinute.Interval<=TimeSpan.FromMinutes(1)&&
                 !SmartModeAdd.IsEnabled&&!SmartModeUpdate.IsEnabled&&!SmartModeRemove.IsEnabled&&!StudioMotionAvailable&&LocalPaint()&&Untouched(),"actual dark overlay stable tie and one-minute demand");
@@ -139,6 +180,6 @@ public partial class MainWindow
         using var report=new FileStream(Path.Combine(root,"smart-modes-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),syntheticClockPower=true,realClockRead=true,
             actualWpfControls=true,windowResourceOverlay=true,appGlobalResourcesUnchanged=true,automaticWrites=false,keyboardFocus,logicalFocus,
-            count=checks.Count,checks,contrast,hostedOnly=true});
+            count=checks.Count,checks,contrast,editorViews,hostedOnly=true});
     }
 }

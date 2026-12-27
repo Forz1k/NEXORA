@@ -2205,10 +2205,10 @@
                     <Border x:Name="SequenceCard" Style="{StaticResource Card}" Margin="0,0,0,12" IsEnabled="False">
                         <StackPanel>
                             <TextBlock Text="СЦЕНАРИИ ОФОРМЛЕНИЯ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
-                            <TextBlock Text="Собери свой профиль" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,4"/>
+                            <TextBlock Text="Собери свой профиль" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,4"/>
                             <TextBlock Text="До восьми шагов: только тема, акцент и движение в NEXORA. Применяется итог, а не промежуточные шаги."
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-                            <TextBlock Text="Название сценария" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                            <TextBlock Text="Название сценария" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,3"/>
                             <TextBox x:Name="SequenceName" MaxLength="48" TextChanged="SequenceNameChanged" AutomationProperties.Name="Название сценария" Margin="0,0,0,10"/>
                             <WrapPanel Margin="0,0,0,6">
                                 <ComboBox x:Name="SequenceKind" Width="142" SelectedIndex="0" SelectionChanged="SequenceKindChanged" AutomationProperties.Name="Тип шага сценария" Margin="0,0,6,6">
@@ -2250,7 +2250,7 @@
                                 <Button x:Name="SequenceNew" Click="SequenceNewDraft" Content="Новый сценарий" Margin="0,0,6,5"/>
                             </WrapPanel>
                             <Expander x:Name="SequenceCatalogPanel" Margin="0,0,0,10">
-                                <Expander.Header><TextBlock Text="Сохранённые сценарии"/></Expander.Header>
+                                <Expander.Header><TextBlock x:Name="SequenceCatalogHeading" Text="Сохранённые сценарии" Foreground="{DynamicResource Ink}"/></Expander.Header>
                                 <StackPanel Margin="0,8,0,0">
                                     <TextBlock Text="До 32 локальных сценариев. Сохранение создаёт новую запись; открытие меняет только черновик."
                                                Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
@@ -2347,7 +2347,7 @@
                             <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,9">
                                 <StackPanel>
                                     <TextBlock Text="ПРЕДПРОСМОТР ИЗМЕНЕНИЙ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
-                                    <TextBlock x:Name="SequencePreviewText" Text="Добавь шаги и открой предпросмотр." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="SequencePreviewText" Text="Добавь шаги и открой предпросмотр." Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 </StackPanel>
                             </Border>
                             <WrapPanel Margin="0,0,0,6">
@@ -2355,15 +2355,15 @@
                                 <Button x:Name="SequenceUndo" Click="SequenceUndoClicked" Content="Вернуть предыдущий вид" IsEnabled="False" Margin="0,0,6,5"/>
                             </WrapPanel>
                             <TextBlock x:Name="SequenceStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                            <Expander Header="История сценариев за сеанс" Margin="0,6,0,0">
+                            <Expander Header="История сценариев за сеанс" Foreground="{DynamicResource Ink}" Margin="0,6,0,0">
                                 <TextBlock x:Name="SequenceHistory" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                             </Expander>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <Border x:Name="SmartModesEditorCard" Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="SMART MODES · ТЕКУЩАЯ STUDIO" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
-                            <TextBlock Text="Автоматическое оформление" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                            <TextBlock x:Name="SmartModesEditorHeading" Text="Автоматическое оформление" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
                             <TextBlock Text="Правила временно меняют только тему и акцент этого окна. Уменьшение движения можно только усилить. Настройки не записываются; после отключения вернётся сохранённый вид. Правила не сохраняются после закрытия Studio."
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,10"/>
                             <ListBox x:Name="SmartModeList" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" SelectionChanged="SmartModeSelectionChanged" AutomationProperties.Name="Правила автоматического оформления" Margin="0,0,0,8">
