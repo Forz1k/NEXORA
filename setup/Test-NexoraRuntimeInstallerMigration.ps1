@@ -17,7 +17,11 @@ if ($DisposableWin10Client){
  $expectedLabAccount=[Environment]::MachineName+'\NexoraQALab'
  if (!$eligibleVm -or ![string]::Equals($identity.Name,$expectedLabAccount,[StringComparison]::OrdinalIgnoreCase)){throw 'Only a separately provisioned disposable VM using its local NexoraQALab account is supported. Never use an owner account.'}
  $kind='windows10-disposable-client'
-} elseif ($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows') {$kind='windows-hosted-server'}
+} elseif ($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted' -and $env:RUNNER_OS -ceq 'Windows') {
+ . (Join-Path $PSScriptRoot 'NexoraPrivateInstallerEvent.ps1')
+ Assert-NexoraPrivateInstallerEvent
+ $kind='windows-hosted-server'
+}
 else {throw 'Never use the owner account. Provision a separate disposable client and explicitly select it.'}
 . (Join-Path $PSScriptRoot 'NexoraPrivateProfileCheckpoint.ps1')
 function Get-Digest([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
