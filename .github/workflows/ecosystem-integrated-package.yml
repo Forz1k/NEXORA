@@ -19,7 +19,7 @@ jobs:
       - name: Parse exact gate and check private event guard without installing
         run: |
           $ErrorActionPreference='Stop'
-          foreach($script in @('Stage-NexoraConnectPackage.ps1','Test-NexoraConnectLaunchFixture.ps1','Test-NexoraConnectPackageHosted.ps1','Test-NexoraIntegratedPackageFixtures.ps1','NexoraPrivateInstallerEvent.ps1','Test-NexoraPrivateInstallerEvent.ps1','NexoraIntegratedPackageInventory.ps1','Test-NexoraIntegratedPackageInventory.ps1','New-NexoraPrivateRuntimeInstaller.ps1','Test-NexoraRuntimeInstallerMigration.ps1')){
+          foreach($script in @('Stage-NexoraConnectPackage.ps1','Test-NexoraConnectLaunchFixture.ps1','Test-NexoraConnectPackageHosted.ps1','Test-NexoraIntegratedPackageFixtures.ps1','NexoraIntegratedProcessExit.ps1','Test-NexoraIntegratedProcessExit.ps1','native-pilot-bench/Invoke-NexoraQaChild.ps1','NexoraPrivateInstallerEvent.ps1','Test-NexoraPrivateInstallerEvent.ps1','NexoraIntegratedPackageInventory.ps1','Test-NexoraIntegratedPackageInventory.ps1','New-NexoraPrivateRuntimeInstaller.ps1','Test-NexoraRuntimeInstallerMigration.ps1')){
             $tokens=$null;$errors=$null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD ('setup/'+$script)),[ref]$tokens,[ref]$errors)|Out-Null
             if($errors.Count){$errors|Out-Host;throw 'Invalid PowerShell source.'}
@@ -30,6 +30,9 @@ jobs:
           $inventoryTest=& ./setup/Test-NexoraIntegratedPackageInventory.ps1
           if($inventoryTest -cne 'NEXORA_INTEGRATED_INVENTORY_TEST=8/8;exact_byte_map_and_manifest;synthetic_only'){throw 'Full package inventory tests failed.'}
           Write-Host $inventoryTest
+          $exitTest=& ./setup/Test-NexoraIntegratedProcessExit.ps1
+          if($exitTest -cne 'NEXORA_INTEGRATED_EXIT_TEST=12/12;exact_signaled_generation;no_process_started'){throw 'Exact retired process tests failed.'}
+          Write-Host $exitTest
       # Do not rebuild the framework-dependent Studio or rerun Foundation
       # here. The exact branch has separate full/source and focused CI lanes.
       # This job's goal is one coherent normal protected app-local payload.
@@ -53,7 +56,7 @@ jobs:
              $f.privateInstallerRefused -ne $true -or $f.profilesCleaned -ne $true -or $f.installed -ne $false -or $f.physical -ne $false -or
              $f.actualExplorer -ne $false -or $f.phone -ne $false -or $f.provider -ne $false -or @($f.native).Count -ne 6 -or @($f.studio).Count -ne 3){throw 'Unexpected exact integrated fixture receipt.'}
           foreach($expected in @('actual_packaged_read_only_ffi','normal_owned_lab_refused','unprepared_physical_studio_refused','unprepared_physical_worker_refused','actual_packaged_native_reopen_ipc_crash','unlisted_inert_leaf_refused')){
-             if(@($f.native|Where-Object {$_.name -ceq $expected}).Count -ne 1){throw 'Missing exact native scenario.'}
+             if(@($f.native|Where-Object {$_.name -ceq $expected -and $_.exitSignaled -eq $true}).Count -ne 1){throw 'Missing exact native scenario.'}
           }
           foreach($expected in @('smart_modes','playlist','durable_workflow')){if(@($f.studio|Where-Object {$_.name -ceq $expected}).Count -ne 1){throw 'Missing actual packaged Studio scenario.'}}
           $inventory=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/package-inventory.json') -Raw|ConvertFrom-Json

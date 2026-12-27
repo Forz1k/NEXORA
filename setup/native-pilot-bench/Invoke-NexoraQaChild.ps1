@@ -36,6 +36,7 @@ function Invoke-NexoraQaChild {
         [switch]$BinaryOutput,
         [switch]$KeepStdinOpen,
         [switch]$CaptureProcessIdentity,
+        [switch]$RequireSignaledExit,
         [string]$OwnedFixtureDirectory
     )
     if (![IO.Path]::IsPathRooted($File) -or ![IO.File]::Exists($File)) {
@@ -77,6 +78,7 @@ function Invoke-NexoraQaChild {
     $exitCode = $null
     $ownedPid = $null
     $createdFileTime = $null
+    $exitSignaled = $false
     try {
         $owned = $process.Start()
         if (!$owned) { throw 'Failed to start owned QA process.' }
@@ -115,6 +117,13 @@ function Invoke-NexoraQaChild {
             }
             if ($exhausted) { break }
             if ($null -eq $reads[0] -and $null -eq $reads[1] -and $process.HasExited) {
+                # Optional stricter hosted lifecycle receipt: HasExited may
+                # observe an exit code before the process handle is signaled.
+                # WaitForExit(0) checks the exact Process owned from Start.
+                if ($RequireSignaledExit) {
+                    $exitSignaled = $process.WaitForExit(0)
+                    if (!$exitSignaled) { Start-Sleep -Milliseconds 10; continue }
+                }
                 $status = 'EXITED'
                 $exitCode = $process.ExitCode
                 break
@@ -127,9 +136,13 @@ function Invoke-NexoraQaChild {
             try { $process.Kill() } catch [InvalidOperationException] { if (!$process.HasExited) { throw } }
             if (!$process.WaitForExit(2000)) { throw 'Owned QA process did not stop after cancellation.' }
         }
-        $process.Dispose()
+        try {
+            if ($owned -and $RequireSignaledExit -and !$process.WaitForExit(2000)) {
+                throw 'Exact QA process exit was not signaled.'
+            }
+        } finally { $process.Dispose() }
     }
-    [pscustomobject]@{
+    $result = [pscustomobject]@{
         status = $status
         exitCode = $exitCode
         stdout = $stdout.ToString()
@@ -139,4 +152,6 @@ function Invoke-NexoraQaChild {
         processId = $ownedPid
         processCreatedFileTime = $createdFileTime
     }
+    if ($RequireSignaledExit) { $result | Add-Member -NotePropertyName exitSignaled -NotePropertyValue $exitSignaled }
+    return $result
 }

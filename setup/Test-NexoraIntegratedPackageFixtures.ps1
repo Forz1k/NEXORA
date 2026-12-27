@@ -23,6 +23,7 @@ if($identity.sourceCommit -cne $SourceCommit -or $identity.testedCommit -cne $en
  $identity.treesEquivalent -ne $true -or $identity.sourceTreeVerifiedByCheckout -ne $true){throw 'Exact integrated source required.'}
 . (Join-Path $PSScriptRoot 'native-pilot-bench/Invoke-NexoraQaChild.ps1')
 . (Join-Path $PSScriptRoot 'NexoraPrivateInstallerEvent.ps1')
+. (Join-Path $PSScriptRoot 'NexoraIntegratedProcessExit.ps1')
 $runner=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:RUNNER_TEMP))
 $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
 $payload=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($PayloadDirectory))
@@ -46,14 +47,34 @@ function RequireFile([string]$path,[long]$maximum=33554432){
  if(($item.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline -bor [IO.FileAttributes]::Device)) -or
   $item.Length -le 0 -or $item.Length -gt $maximum){throw 'Unexpected owned file identity or bound.'}
 }
-function RequireNoWorker {
- if(@(Get-Process -Name Nexora,nexora-host,Nexora.Connect,notepad -ErrorAction SilentlyContinue).Count){throw 'Unexpected remaining product/Notepad process; no broad termination.'}
+$exe=Join-Path $payload 'Nexora.exe'
+function RequireNoWorker([string]$phase='preflight',$completed=$null){
+ # No blanket wait/retry for other processes. If the OS briefly still lists
+ # the same exact signaled generation, dispose enumeration handles and
+ # require an empty list in a bounded window. Do not send any termination.
+ $settle=[Diagnostics.Stopwatch]::StartNew()
+ $observed=$false
+ do{
+  $remaining=@(Get-Process -Name Nexora,nexora-host,Nexora.Connect,notepad -ErrorAction SilentlyContinue)
+  if(!$remaining.Count){break}
+  try{
+   if($remaining.Count -gt 16){throw 'Unexpected product process enumeration bound.'}
+   $observations=@(foreach($p in $remaining){Get-NexoraIntegratedProcessObservation $p $exe})
+   Write-Host ('INTEGRATED_PROCESS_OBSERVATION='+([ordered]@{phase=$phase;completedPid=$(if($null -ne $completed){$completed.processId});completedGeneration=$(if($null -ne $completed){$completed.processCreatedFileTime});remaining=$observations}|ConvertTo-Json -Compress -Depth 4))
+   if($remaining.Count -ne 1 -or !(Test-NexoraIntegratedRetiredProcess $observations[0] $completed)){
+    throw 'Unexpected remaining product/Notepad process; no broad termination.'
+   }
+   $observed=$true
+  }finally{foreach($p in $remaining){$p.Dispose()}}
+  if($settle.ElapsedMilliseconds -ge 2000){throw 'Exact retired Studio still enumerated after bounded settle.'}
+  Start-Sleep -Milliseconds 50
+ }while($true)
+ if($observed){Write-Host ('INTEGRATED_EXACT_RETIRED_PROCESS_SETTLED='+([ordered]@{phase=$phase;pid=$completed.processId;creationFileTime=$completed.processCreatedFileTime;elapsedMs=$settle.ElapsedMilliseconds}|ConvertTo-Json -Compress))}
  foreach($pattern in @('NEXORA-native-fixture-*','NEXORA-v19-observed-*')){
   if(@(Get-ChildItem -LiteralPath $temp -Directory -Force -Filter $pattern).Count){throw 'Existing or remaining exact native QA scratch.'}
  }
 }
 RequirePlain $runner;RequirePlain $temp;RequirePlain $payload;RequirePlain $evidence;RequireNoWorker
-$exe=Join-Path $payload 'Nexora.exe'
 function RequireAnchor {
  foreach($leaf in @('Nexora.exe','Nexora.dll','nexora-app-local.sha256','native-runtime/nexora-host.exe','native-pilot/nexora_native_ffi.dll','connect/Nexora.Connect.exe','hostfxr.dll','coreclr.dll')){
   RequireFile (Join-Path $payload $leaf) (64MB)
@@ -70,17 +91,18 @@ if(!$privateRefused){throw 'Integrated package lane must never authorize the pri
 $native=[Collections.Generic.List[object]]::new()
 $studio=[Collections.Generic.List[object]]::new()
 function Native([string]$name,[string[]]$argv,[int]$exit,[int]$timeout,[string[]]$required=@(),[string]$errorText=''){
- RequireAnchor;RequireNoWorker
- $r=Invoke-NexoraQaChild -File $exe -Arguments $argv -TimeoutMilliseconds $timeout -MaximumCharacters 65536 -CaptureProcessIdentity
+ RequireAnchor;RequireNoWorker ("before_"+$name)
+ $r=Invoke-NexoraQaChild -File $exe -Arguments $argv -TimeoutMilliseconds $timeout -MaximumCharacters 65536 -CaptureProcessIdentity -RequireSignaledExit
+ Write-Host ('INTEGRATED_NATIVE_EXIT='+([ordered]@{name=$name;status=$r.status;pid=$r.processId;creationFileTime=$r.processCreatedFileTime;exit=$r.exitCode;exitSignaled=$r.exitSignaled}|ConvertTo-Json -Compress))
  $out=([string]$r.stdout).Trim();$err=([string]$r.stderr).Trim();$lines=@($out -split '\r?\n')
- if($r.status -cne 'EXITED' -or $r.exitCode -ne $exit -or $r.processId -le 0 -or
+ if($r.status -cne 'EXITED' -or $r.exitSignaled -ne $true -or $r.exitCode -ne $exit -or $r.processId -le 0 -or
   $r.processCreatedFileTime -cnotmatch '^[1-9][0-9]{1,18}$' -or $err -cne $errorText){
   Write-Host "Integrated native fixture $name stdout: $out";Write-Host "stderr: $err";throw "Unexpected exact native $name outcome."
  }
  foreach($line in $required){if($lines -cnotcontains $line){throw "Missing exact native proof for $name."}}
  if($exit -ne 0 -and $out.Length){throw 'Denied fixture returned positive evidence.'}
- RequireNoWorker
- $native.Add([ordered]@{name=$name;pid=$r.processId;creationFileTime=$r.processCreatedFileTime;exit=$r.exitCode;elapsedMs=$r.elapsedMilliseconds;stdout=$out;stderr=$err})
+ RequireNoWorker ("after_"+$name) $r
+ $native.Add([ordered]@{name=$name;pid=$r.processId;creationFileTime=$r.processCreatedFileTime;exit=$r.exitCode;exitSignaled=$r.exitSignaled;elapsedMs=$r.elapsedMilliseconds;stdout=$out;stderr=$err})
  Write-Host ('INTEGRATED_NATIVE_CASE='+($native[$native.Count-1]|ConvertTo-Json -Compress))
  return $lines
 }
@@ -140,11 +162,17 @@ function StartStudio([string]$flag,[string]$dir,[string]$marker,[string]$errorNa
   if($p.ExitCode -ne 0){$errorFile=Join-Path $dir $errorName;if(Test-Path -LiteralPath $errorFile){RequireFile $errorFile 1MB;Get-Content -LiteralPath $errorFile|Out-Host};throw "Owned Studio $flag failed: $($p.ExitCode)"}
   RequireFile $log 4MB
   if(!(Select-String -Quiet -LiteralPath $log -Pattern (' '+[regex]::Escape($marker)+'$'))){throw 'Missing exact Studio receipt marker.'}
-  RequireNoWorker
+  $receipt=[pscustomobject]@{status='EXITED';exitSignaled=$true;processId=$pidOwned;processCreatedFileTime=$created}
+  # Release the exact owned handle before checking enumeration.
+  $p.Dispose();$p=$null
+  RequireNoWorker ("after_"+$flag) $receipt
   return [ordered]@{flag=$flag;pid=$pidOwned;creationFileTime=$created;exit=0;marker=$marker}
  }finally{
-  if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Exact owned Studio still alive.'}}
-  $p.Dispose();RequireNoWorker
+  if($null -ne $p){
+   if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Exact owned Studio still alive.'}}
+   if(!$p.WaitForExit(2000)){throw 'Exact owned Studio exit unconfirmed.'}
+   $p.Dispose();RequireNoWorker ("failed_"+$flag)
+  }
  }
 }
 function CleanProfile([string]$dir){
