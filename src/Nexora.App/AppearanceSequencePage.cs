@@ -194,7 +194,9 @@ public partial class MainWindow
         var result=session.Commit(offer,confirmed,default);
         if(result is SessionOutcome.Saved or SessionOutcome.Unchanged){reminderPreviewOrigin?.Finish();dailyPreviewOrigin?.Finish();}
         bool commandApplied=localCommandPreview is not null && result is (SessionOutcome.Saved or SessionOutcome.Unchanged);
+        bool auroraApplied=commandApplied&&localCommandFromAurora;
         ClearSequenceOffer();
+        if(auroraApplied)AuroraAppearanceStatus.Text=TranslateStudio(result==SessionOutcome.Saved?"Оформление из Aurora применено после подтверждения.":"Оформление из Aurora подтверждено; изменений не потребовалось.");
         if(commandApplied)SequenceCommandStatus.Text=TranslateStudio("Команда подтверждена. Итоговое оформление проверено.");
         if (result==SessionOutcome.Saved)
         {

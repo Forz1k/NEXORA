@@ -416,7 +416,7 @@ public partial class MainWindow
 
     private sealed class ProposalQaPeer : IAsyncDisposable
     {
-        private readonly bool reply;
+        private readonly bool reply,appearance;
         private readonly byte[] key = RandomNumberGenerator.GetBytes(16);
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource lifetime = new(TimeSpan.FromSeconds(9));
@@ -434,9 +434,10 @@ public partial class MainWindow
         internal string? ExpectedTicket => Volatile.Read(ref expectedTicket);
         internal Task Completion { get; }
 
-        internal ProposalQaPeer(string text, string mode, bool reply=false)
+        internal ProposalQaPeer(string text, string mode, bool reply=false,bool appearance=false)
         {
-            this.text = text; this.mode = mode; this.reply=reply;
+            if(reply&&appearance)throw new ArgumentException("single fixture direction only");
+            this.text = text; this.mode = mode; this.reply=reply; this.appearance=appearance;
             listener.Start(1); Port = checked((ushort)((IPEndPoint)listener.LocalEndpoint).Port);
             Completion = Task.Run(Run);
         }
@@ -465,11 +466,11 @@ public partial class MainWindow
                 header[2] = 2; header[3] = op;
                 await stream.WriteAsync(header, ct); await stream.WriteAsync(body, ct);
             }
-            byte[] hello = await Read(1, 17); Assert(hello[0] == (reply ? 2 : 1), "exact transfer capability");
+            byte[] hello = await Read(1, 17); Assert(hello[0] == (appearance?3:reply ? 2 : 1), "exact transfer capability");
             byte[] nonce = RandomNumberGenerator.GetBytes(16);
             byte[] Transcript(byte role)
             {
-                using var buffer = new MemoryStream(); buffer.Write(reply ? "AURORA-LOCAL-REPLY"u8 : "AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2, role, reply ? (byte)2 : (byte)1]);
+                using var buffer = new MemoryStream(); buffer.Write(appearance?"AURORA-LOCAL-APPEARANCE-PREVIEW"u8:reply ? "AURORA-LOCAL-REPLY"u8 : "AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2, role, appearance?(byte)3:reply ? (byte)2 : (byte)1]);
                 byte[] ports = new byte[4]; BinaryPrimitives.WriteUInt16BigEndian(ports, Port);
                 BinaryPrimitives.WriteUInt16BigEndian(ports.AsSpan(2), checked((ushort)((IPEndPoint)sock.Client.RemoteEndPoint!).Port));
                 buffer.Write(ports); buffer.Write(hello, 1, 16); buffer.Write(nonce); return buffer.ToArray();
@@ -508,9 +509,12 @@ public partial class MainWindow
                 Assert(await stream.ReadAsync(new byte[1], ct) == 0, "plaintext or request after bad grant");
                 Interlocked.Exchange(ref closedBeforeOffer, 1); return;
             }
-            if(reply)
+            if(reply||appearance)
             {
-                await Send(6,Seal(6,Encoding.UTF8.GetBytes(text)));
+                byte[] payload=Encoding.UTF8.GetBytes(text);
+                if(appearance)payload=[mode=="bad-type"?(byte)2:(byte)1,..payload];
+                await Send(6,Seal(6,payload));
+                if(mode=="bad-type"){Assert(await stream.ReadAsync(new byte[1],ct)==0,"untyped offer refused without receipt");return;}
                 byte[] ack=await Read(7,17), clear=new byte[1];
                 byte[] replyKey=HMACSHA256.HashData(key,Transcript(0x87));
                 try

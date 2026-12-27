@@ -20,10 +20,17 @@ internal static class ProposalFixture
         { await One(mode); Console.WriteLine($"PASS proposal-v2 {mode}"); }
         Console.WriteLine("PROPOSAL_V2 9/9 grouped local synthetic scenarios");
         foreach (var mode in new[]{"success", "bad-version", "oversized", "bad-proof", "bad-grant", "revoked", "cancel", "bad-offer", "bad-text", "bad-utf8", "oversized-offer", "wrong-domain"})
-        { await One(mode,reply: true); Console.WriteLine($"PASS reply-v2 {mode}"); }
+        { await One(mode,cap: 2); Console.WriteLine($"PASS reply-v2 {mode}"); }
         Console.WriteLine("REPLY_V2 12/12 grouped local synthetic scenarios");
+        Require(AuroraProposalSession.ValidAppearanceName("  ФОКУС Café  ")&&AuroraProposalSession.ValidAppearanceName(new string('я',96)));
+        foreach(var value in new[]{""," ","x\n","x\t","x\u202e","x\u0600","x\U000110BD","x\U000E0001","x\ud800",new string('x',129),new string('я',97)})
+            Require(!AuroraProposalSession.ValidAppearanceName(value));
+        Console.WriteLine("PASS appearance-v2 exact bounded name input");
+        foreach (var mode in new[]{"success", "bad-version", "oversized", "bad-proof", "bad-grant", "revoked", "cancel", "bad-offer", "bad-text", "bad-utf8", "oversized-offer", "oversized-name", "wrong-domain", "wrong-type", "format-name"})
+        {await One(mode,cap:3); Console.WriteLine($"PASS appearance-v2 {mode}");}
+        Console.WriteLine("APPEARANCE_V2 16/16 grouped local synthetic scenarios");
     }
-    private static async Task One(string mode, bool reply=false)
+    private static async Task One(string mode, byte cap=1)
     {
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -34,8 +41,8 @@ internal static class ProposalFixture
         string? expectedTicket = null;
         string? observedTicket = null;
         bool textObserved = false;
-        const string Text = "Привет /chatgpt login";
-        byte cap = reply ? (byte)2 : (byte)1;
+        bool reply=cap==2, appearance=cap==3;
+        string Text = appearance ? "ФОКУС Café" : "Привет /chatgpt login";
         var server = Task.Run(async () =>
         {
             using var sock = await listener.AcceptTcpClientAsync(ct);
@@ -54,7 +61,7 @@ internal static class ProposalFixture
             byte[] host = RandomNumberGenerator.GetBytes(16);
             byte[] Transcript(byte role)
             {
-                using var buffer = new MemoryStream(); buffer.Write(reply && mode!="wrong-domain" ? "AURORA-LOCAL-REPLY"u8 : "AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2,role,cap]);
+                using var buffer = new MemoryStream(); buffer.Write(appearance ? (mode=="wrong-domain"?"AURORA-LOCAL-REPLY"u8:"AURORA-LOCAL-APPEARANCE-PREVIEW"u8) : reply && mode!="wrong-domain" ? "AURORA-LOCAL-REPLY"u8 : "AURORA-LOCAL-PROPOSAL"u8); buffer.Write([2,role,cap]);
                 byte[] ports = new byte[4]; BinaryPrimitives.WriteUInt16BigEndian(ports,port);
                 BinaryPrimitives.WriteUInt16BigEndian(ports.AsSpan(2),(ushort)((IPEndPoint)sock.Client.RemoteEndPoint!).Port);
                 buffer.Write(ports);buffer.Write(hello,1,16);buffer.Write(host);return buffer.ToArray();
@@ -77,10 +84,14 @@ internal static class ProposalFixture
             byte[] grant=Seal(5,[1]);if(mode=="bad-grant")grant[^1]^=1;
             await Send(5,grant);
             if(mode=="bad-grant"){byte[] b=new byte[1];Require(await net.ReadAsync(b,ct)==0);return;}
-            if(reply)
+            if(reply||appearance)
             {
                 if(mode=="oversized-offer"){await net.WriteAsync(new byte[]{255,255,2,6},ct);return;}
-                byte[] body=Seal(6,mode=="bad-text" ? Encoding.UTF8.GetBytes("x\u202e") : mode=="bad-utf8" ? new byte[]{255} : Encoding.UTF8.GetBytes(Text));
+                if(mode=="oversized-name") { byte[] header=new byte[4]; BinaryPrimitives.WriteUInt16BigEndian(header,(ushort)(2+16+1+193));header[2]=2;header[3]=6;await net.WriteAsync(header,ct);return; }
+                byte[] clearBody=mode=="bad-text" ? Encoding.UTF8.GetBytes("x\u202e") : mode=="bad-utf8" ? new byte[]{255} :
+                    mode=="format-name" ? Encoding.UTF8.GetBytes("x\u0600") : Encoding.UTF8.GetBytes(Text);
+                if(appearance)clearBody=[mode=="wrong-type"?(byte)2:(byte)1,..clearBody];
+                byte[] body=Seal(6,clearBody);
                 if(mode=="bad-offer")body[^1]^=1;
                 await Send(6,body);
                 if(mode!="success"){byte[] b=new byte[1];Require(await net.ReadAsync(b,ct)==0);return;}
@@ -101,7 +112,8 @@ internal static class ProposalFixture
         try
         {
             void Compare(string t){observedTicket=t;if(mode=="cancel")stop.Cancel();}
-            if(reply)ok=await AuroraProposalSession.ReceiveReplyAsync(port,key,Compare,stop.Token)==Text;
+            if(appearance)ok=await AuroraProposalSession.ReceiveAppearanceNameAsync(port,key,Compare,stop.Token)==Text;
+            else if(reply)ok=await AuroraProposalSession.ReceiveReplyAsync(port,key,Compare,stop.Token)==Text;
             else{var receipt=await AuroraProposalSession.ProposeAsync(port,key,Text,Compare,stop.Token);ok=receipt==new AuroraProposalReceipt(2);}
         }
         catch(OperationCanceledException) when(mode=="cancel"){cancelled=true;}

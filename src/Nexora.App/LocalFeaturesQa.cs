@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -24,7 +24,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -44,7 +44,7 @@ public partial class App
                 display = secondary[0];
             }
             Directory.CreateDirectory(target);
-            if(hosted && (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly)) hostedFixture=target;
+            if(hosted && (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -73,6 +73,16 @@ public partial class App
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
+                    if (auroraAppearanceOnly)
+                    {
+                        phase="aurora-appearance-studio";
+                        if(auroraAppearanceCross)await window.VerifyAuroraAppearanceCrossAsync(target,guard);
+                        else await window.VerifyAuroraAppearanceStudioAsync(target,guard);
+                        if(!guard())throw new InvalidOperationException("Owned appearance fixture changed.");
+                        proof.Write(auroraAppearanceCross?"aurora_appearance_cross_studio_verified":"aurora_appearance_studio_hosted_verified");
+                        Stop(0);
+                        return;
+                    }
                     if (auroraProposalOnly)
                     {
                         phase = "aurora-proposal-studio";
@@ -196,7 +206,7 @@ public partial class App
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);
                 }
-                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly) File.WriteAllText(Path.Combine(target,noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly) File.WriteAllText(Path.Combine(target,auroraAppearanceOnly ? "aurora-appearance-error.txt" : noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
             }
             window.Show();
         }
@@ -204,7 +214,7 @@ public partial class App
         {
             log?.Write("local_features_setup_failed_" + ex.GetType().Name);
             // Never write a report before all supplied-path/host restrictions are satisfied.
-            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString());
+            if (hostedFixture is not null) File.WriteAllText(Path.Combine(hostedFixture,auroraAppearanceOnly ? "aurora-appearance-error.txt" : noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString());
             Stop(2);
         }
     }
