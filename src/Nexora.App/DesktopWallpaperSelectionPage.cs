@@ -21,6 +21,7 @@ public partial class MainWindow
         WorkerWallpaperSave.IsEnabled = MaySetWorkerWallpaper && SelectedMedia is {} item &&
             (item.Video != null || item.Animation != null) && ScreenName.Length > 0;
         WorkerWallpaperDisable.IsEnabled = MaySetWorkerWallpaper;
+        UpdateWorkerPlaylistControls();
         if (!WorkerWallpaperPackaged) WorkerWallpaperInfo.Text = "Для независимого воспроизведения нужен проверенный комплект с Native Host.";
     }
 

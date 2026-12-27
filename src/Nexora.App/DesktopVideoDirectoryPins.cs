@@ -43,10 +43,17 @@ internal sealed class DesktopVideoDirectoryPins : IDisposable
     }
     // GIF bytes are decoded from a held immutable snapshot rather than
     // reopened by path. Still pin its exact managed NTFS ancestor chain.
-    internal static DesktopVideoDirectoryPins AcquireGif(string root)
+    internal static DesktopVideoDirectoryPins AcquireGif(string root)=>AcquireFixedNtfs(root,"gif-library-v1");
+    internal static DesktopVideoDirectoryPins AcquirePlaylistVideo(string root,string hash)
+    {
+        if(hash is not {Length:64}||!System.Linq.Enumerable.All(hash,c=>char.IsAsciiDigit(c)||c is >= 'A' and <= 'F'))
+            throw new InvalidDataException("Invalid playlist video identity.");
+        return AcquireFixedNtfs(root,Path.Combine("video-library-v1",hash));
+    }
+    private static DesktopVideoDirectoryPins AcquireFixedNtfs(string root,string fixedFolder)
     {
         if(!Path.IsPathFullyQualified(root))throw new InvalidDataException("Verified profile required.");
-        string folder=Path.GetFullPath(Path.Combine(root,"gif-library-v1"));
+        string folder=Path.GetFullPath(Path.Combine(root,fixedFolder));
         string? drive=Path.GetPathRoot(folder);
         if(drive is not { Length:3 } || new DriveInfo(drive) is not {DriveType:DriveType.Fixed} disk ||
             !string.Equals(disk.DriveFormat,"NTFS",StringComparison.OrdinalIgnoreCase))

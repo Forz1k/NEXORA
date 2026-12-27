@@ -218,12 +218,18 @@ public partial class MainWindow
         // Premultiplied components are exact samples composited on black.
         return (pixel[2]<<16)|(pixel[1]<<8)|pixel[0];
     }
-    private static void SaveGifQaVisual(System.Windows.Controls.Grid surface,string path)
+    private static RenderTargetBitmap RenderGifQaVisual(System.Windows.Controls.Grid surface)
     {
         surface.UpdateLayout();var dpi=VisualTreeHelper.GetDpi(surface);
         int w=(int)Math.Ceiling(surface.ActualWidth*dpi.DpiScaleX),h=(int)Math.Ceiling(surface.ActualHeight*dpi.DpiScaleY);
         if(w is <32 or >1024||h is <32 or >1024)throw new InvalidOperationException("Owned GIF surface has invalid geometry.");
         var bitmap=new RenderTargetBitmap(w,h,dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);bitmap.Render(surface);
+        return bitmap;
+    }
+    private static void SaveGifQaVisual(System.Windows.Controls.Grid surface,string path)=>SaveGifQaVisual(RenderGifQaVisual(surface),path);
+    private static void SaveGifQaVisual(RenderTargetBitmap bitmap,string path)
+    {
+        int w=bitmap.PixelWidth,h=bitmap.PixelHeight;
         byte[] pixels=new byte[w*h*4];bitmap.CopyPixels(pixels,w*4,0);
         if(!pixels.Where((_,i)=>i%4!=3).Any(v=>v>128))throw new InvalidOperationException("Owned GIF surface did not render visible pixels.");
         var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
