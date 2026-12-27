@@ -812,7 +812,9 @@
                                         <CheckBox Style="{StaticResource StudioSwitch}" x:Name="LimitVideo" Content="До 30 кадров/с" ToolTip="Ограничивает вывод, декодирование продолжается."/>
                                         <ComboBox x:Name="GalleryScreen" SelectionChanged="ChangeScreen" AutomationProperties.Name="Монитор"/>
                                         <TextBlock Text="Рабочий стол без Studio" FontWeight="SemiBold" Margin="0,10,0,2"/>
-                                        <Button x:Name="WorkerWallpaperSave" Content="Сохранить MP4/GIF для фонового режима" Click="ConfigureWorkerWallpaper" IsEnabled="False"/>
+                                        <Button x:Name="WorkerWallpaperSave" Content="Сохранить один монитор (заменить выбор)" Click="ConfigureWorkerWallpaper" IsEnabled="False" ToolTip="Сохраняет только выбранный экран. Прежняя пара или плейлист будут заменены."/>
+                                        <Button x:Name="WorkerWallpaperAddSecond" Content="Добавить второй монитор" Click="ConfigureWorkerWallpaperPair" IsEnabled="False" Margin="0,3,0,0" ToolTip="Сначала сохрани один экран кнопкой выше. Затем выбери другой экран и локальный MP4 или GIF."/>
+                                        <TextBlock Text="Пара: GIF + GIF или MP4 до 1080p/30 + GIF. Каждый GIF — до 48 МБ декодированных кадров, вывод до 30 кадров/с." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,3"/>
                                         <Button x:Name="WorkerWallpaperDisable" Content="Отключить фоновые обои" Click="DisableWorkerWallpaper" IsEnabled="False" Margin="0,3,0,0"/>
                                         <TextBlock x:Name="WorkerWallpaperInfo" Text="Сначала выбери локальный MP4 или GIF и экран. Запуск и остановка доступны в нативном трее." TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,4"/>
                                         <TextBlock Text="Масштаб" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>

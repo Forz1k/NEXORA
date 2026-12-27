@@ -24,6 +24,7 @@ internal sealed class DesktopGifPlayback : IDisposable
     private readonly Image image;
     private readonly int fps;
     private readonly double speed;
+    private readonly long frameBudget;
     private GifPreviewSource? source;
     private GifClip? clip;
     private CancellationTokenSource? decoding;
@@ -46,12 +47,14 @@ internal sealed class DesktopGifPlayback : IDisposable
     internal event Action? FreshFrame;
     internal event Action? Failed;
 
-    internal DesktopGifPlayback(GifPreviewSource verified,DesktopWallpaperSelection choice)
+    internal DesktopGifPlayback(GifPreviewSource verified,DesktopWallpaperSelection choice,long frameBudget=96_000_000)
     {
-        if(!choice.Valid || choice.SourceKind!=DesktopWallpaperSource.Gif ||
+        if(frameBudget is <1 or >96_000_000 ||
+            (long)verified.Width*verified.Height*verified.FrameMilliseconds.Length*4>frameBudget ||
+            !choice.Valid || choice.SourceKind!=DesktopWallpaperSource.Gif ||
             !WallpaperPlaybackLimits.For(choice.Quality,choice.CustomSize,choice.CustomRate).AllowsGeometry(verified.Width,verified.Height))
             throw new InvalidDataException("Invalid GIF playback settings.");
-        source=verified;
+        source=verified;this.frameBudget=frameBudget;
         fps=Math.Min(choice.Fps,WallpaperPlaybackLimits.For(choice.Quality,choice.CustomSize,choice.CustomRate).GifFps);
         speed=choice.Speed;
         image=new Image
@@ -103,7 +106,7 @@ internal sealed class DesktopGifPlayback : IDisposable
                 // accepting a new generation (all frames are frozen).
                 if(decoded.Frames.Length!=bytes.FrameMilliseconds.Length ||
                     decoded.Frames.Any(f=>!f.IsFrozen||f.PixelWidth!=bytes.Width||f.PixelHeight!=bytes.Height) ||
-                    decoded.Frames.Sum(f=>(long)f.PixelWidth*f.PixelHeight*4)>96_000_000)
+                    decoded.Frames.Sum(f=>(long)f.PixelWidth*f.PixelHeight*4)>frameBudget)
                     throw new InvalidDataException("GIF retained pixel budget exceeded.");
                 clip=decoded;displayed=-1;
                 motion.Start();
