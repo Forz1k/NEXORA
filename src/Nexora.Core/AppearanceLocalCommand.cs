@@ -24,7 +24,7 @@ internal static class AppearanceLocalCommand
         return id==Guid.Empty?LocalAppearanceMatch.Unknown:LocalAppearanceMatch.Matched;
     }
 
-    private static string? Normalize(string? text)
+    internal static string? Normalize(string? text)
     {
         if(text is null||text.Length is 0 or >MaximumInput)return null;
         try

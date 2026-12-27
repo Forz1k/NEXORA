@@ -91,6 +91,7 @@ public partial class MainWindow
             SelectedMode() is not { } profile)
             return;
 
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         var status = ModeProfileTransaction.Apply(profile, prefs, store.SaveIfUnchanged, out var undo);
         if (status == ModeWriteStatus.Saved && undo is not null)
@@ -105,6 +106,7 @@ public partial class MainWindow
     private void RestorePreviousMode(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly || !ModesPage.IsVisible || modeUndo is not { } previous) return;
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         var status = ModeProfileTransaction.Undo(previous, prefs, store.SaveIfUnchanged);
         if (status == ModeWriteStatus.Saved)
@@ -123,6 +125,7 @@ public partial class MainWindow
 
     private void ShowModePreferences(Preferences next)
     {
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         InvalidateAuroraProposal();
         prefs = next;

@@ -95,6 +95,8 @@
                   </Grid>
                 </Button>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
+                 <Button x:Name="WorkflowGlobalCancel" Content="Отменить сценарий" Click="WorkflowCancelClicked" Visibility="Collapsed" IsEnabled="False"
+                         ToolTip="Остановить оставшиеся шаги сценария" AutomationProperties.Name="Отменить выполняемый локальный сценарий" Margin="0,0,6,0"/>
                  <Button x:Name="DailyHeaderButton" Content="Сценарий готов" Click="SequenceDailyReviewClicked" Visibility="Collapsed"
                          ToolTip="Открыть ежедневный предпросмотр" AutomationProperties.Name="Открыть ежедневный предпросмотр" AutomationProperties.LiveSetting="Polite" Margin="0,0,6,0"/>
                  <Button x:Name="ReminderHeaderButton" Content="Сценарий готов" Click="SequenceReminderReviewClicked" Visibility="Collapsed"
@@ -2431,6 +2433,80 @@
                             <TextBlock x:Name="SmartModeStatus" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,4"/>
                             <TextBlock x:Name="SmartModeSources" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
                         </StackPanel>
+                    </Border>
+                    <Border x:Name="WorkflowCard" Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <Expander x:Name="WorkflowPanel" IsExpanded="False" Foreground="{DynamicResource Ink}">
+                            <Expander.Header><TextBlock Text="Локальные команды · сценарии" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold"/></Expander.Header>
+                            <StackPanel Margin="0,10,0,0">
+                                <TextBlock Text="Собери свою команду из разрешённых шагов. До 8 сценариев на текущий сеанс Studio. Без фонового запуска, голосовых или удалённых команд. После закрытия список исчезнет." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <TextBlock Text="Сценарии текущей Studio" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+                                <ComboBox x:Name="WorkflowSaved" DisplayMemberPath="Phrase" AutomationProperties.Name="Локальный сценарий текущей Studio" SelectionChanged="WorkflowSelectionChanged" Margin="0,4,0,6"/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <Button x:Name="WorkflowOpen" Content="Открыть в черновике" Click="WorkflowOpenClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowNew" Content="Новый черновик" Click="WorkflowNewClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowDelete" Content="Убрать сценарий" Click="WorkflowDeleteClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                </WrapPanel>
+                                <TextBlock Text="Фраза команды" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <TextBox x:Name="WorkflowPhrase" MaxLength="48" IsUndoEnabled="False" TextChanged="WorkflowDraftEdited" AutomationProperties.Name="Фраза локального сценария" Margin="0,0,0,8"/>
+                                <TextBlock Text="Условие для всего сценария" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="WorkflowPowerSelect" SelectedIndex="0" SelectionChanged="WorkflowDraftEdited" AutomationProperties.Name="Условие питания сценария" Margin="0,0,0,8">
+                                    <ComboBoxItem Content="Любое питание"/><ComboBoxItem Content="Только от сети (или без батареи)"/><ComboBoxItem Content="Только от батареи"/>
+                                </ComboBox>
+                                <TextBlock Text="Порядок шагов" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button x:Name="WorkflowAdd" DockPanel.Dock="Right" Content="Добавить шаг" IsEnabled="False" Click="WorkflowEditStep" Margin="6,0,0,0"/>
+                                    <ComboBox x:Name="WorkflowStepChoice" SelectedIndex="0" MaxDropDownHeight="300" AutomationProperties.Name="Разрешённое действие сценария">
+                                        <ComboBoxItem Tag="Overview" Content="Открыть Обзор"/><ComboBoxItem Tag="Appearance" Content="Открыть Оформление"/>
+                                        <ComboBoxItem Tag="Profiles" Content="Открыть Профили"/><ComboBoxItem Tag="Effects" Content="Открыть Эффекты"/>
+                                        <ComboBoxItem Tag="Workshop" Content="Открыть Мастерскую"/><ComboBoxItem Tag="Diagnostics" Content="Открыть Мониторинг"/>
+                                        <ComboBoxItem Tag="Notepad" Content="Запросить открытие Блокнота"/>
+                                        <ComboBoxItem Tag="Wait1" Content="Пауза 1 с"/><ComboBoxItem Tag="Wait3" Content="Пауза 3 с"/><ComboBoxItem Tag="Wait5" Content="Пауза 5 с"/>
+                                        <ComboBoxItem Tag="PreviewGames" Content="Предпросмотр: Игра"/><ComboBoxItem Tag="PreviewWork" Content="Предпросмотр: Работа"/>
+                                        <ComboBoxItem Tag="PreviewStream" Content="Предпросмотр: Стрим"/><ComboBoxItem Tag="PreviewNight" Content="Предпросмотр: Ночь"/><ComboBoxItem Tag="PreviewMusic" Content="Предпросмотр: Музыка"/>
+                                    </ComboBox>
+                                </DockPanel>
+                                <ListBox x:Name="WorkflowDraftSteps" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" SelectionChanged="WorkflowSelectionChanged" AutomationProperties.Name="Порядок действий локального сценария" Margin="0,0,0,6">
+                                    <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/></DataTemplate></ListBox.ItemTemplate>
+                                    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="WorkflowRow" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="8,4"><ContentPresenter/></Border>
+                                        <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger></ControlTemplate.Triggers>
+                                    </ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+                                </ListBox>
+                                <WrapPanel>
+                                    <Button x:Name="WorkflowUpdate" Content="Заменить шаг" Click="WorkflowEditStep" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowUp" Content="Выше" Click="WorkflowMoveStep" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowDown" Content="Ниже" Click="WorkflowMoveStep" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowRemove" Content="Убрать шаг" Click="WorkflowRemoveStep" IsEnabled="False" Margin="0,0,6,5"/>
+                                </WrapPanel>
+                                <TextBlock Text="До 8 шагов и 15 секунд пауз суммарно. Блокнот можно запросить только один раз; предпросмотр профиля допустим последним шагом. Никаких путей, аргументов или системных настроек." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,5"/>
+                                <TextBlock x:Name="WorkflowDraftValidity" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                                <WrapPanel Margin="0,0,0,9">
+                                    <Button x:Name="WorkflowSave" Content="Сохранить на сеанс" Style="{StaticResource Primary}" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowReplace" Content="Заменить выбранный сценарий" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                </WrapPanel>
+                                <Expander Foreground="{DynamicResource Ink}" Header="Обмен данными вручную" Margin="0,0,0,10">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Скопируй или вставь текст JSON вручную. Импорт открывает только черновик; выполнение и сохранение требуют отдельных действий." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                                        <TextBox x:Name="WorkflowExchangeText" MaxLength="4096" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="82" MaxHeight="130" VerticalScrollBarVisibility="Auto" IsUndoEnabled="False" TextChanged="WorkflowExchangeEdited" AutomationProperties.Name="Данные сценария для ручного обмена" Margin="0,6,0,6"/>
+                                        <WrapPanel><Button x:Name="WorkflowExport" Content="Показать JSON черновика" Click="WorkflowExportClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                            <Button x:Name="WorkflowImport" Content="Открыть JSON в черновике" Click="WorkflowImportClicked" IsEnabled="False" Margin="0,0,6,5"/></WrapPanel>
+                                    </StackPanel>
+                                </Expander>
+                                <Separator Margin="0,4,0,8"/>
+                                <TextBlock Text="Выполнение локальной команды" Foreground="{DynamicResource Ink}" FontSize="17" FontWeight="SemiBold"/>
+                                <TextBlock Text="Введи точную фразу сохранённого сценария. Регистр и лишние пробелы не важны. Предпросмотр действует 60 секунд; выполнение требует отдельного подтверждения." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,5"/>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button x:Name="WorkflowReview" DockPanel.Dock="Right" Content="Показать шаги" Click="WorkflowReviewClicked" IsEnabled="False" Margin="6,0,0,0"/>
+                                    <TextBox x:Name="WorkflowCommandInput" MaxLength="128" IsUndoEnabled="False" AutomationProperties.Name="Ввод фразы локального сценария" PreviewKeyDown="WorkflowCommandKey"/>
+                                </DockPanel>
+                                <Border Background="{DynamicResource Elevated}" CornerRadius="8" Padding="11" Margin="0,0,0,6"><TextBlock x:Name="WorkflowPreviewText" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></Border>
+                                <WrapPanel><Button x:Name="WorkflowExecute" Content="Выполнить один раз" Style="{StaticResource Primary}" Click="WorkflowExecuteClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    <Button x:Name="WorkflowCancel" Content="Отменить сценарий" Click="WorkflowCancelClicked" IsEnabled="False" Margin="0,0,6,5"/></WrapPanel>
+                                <TextBlock x:Name="WorkflowStatus" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,4,0,7"/>
+                                <Expander x:Name="WorkflowHistoryPanel" Foreground="{DynamicResource Ink}" Header="История шагов за сеанс"><TextBlock x:Name="WorkflowHistory" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.Name="Результаты шагов сценариев" Margin="0,6,0,0"/></Expander>
+                            </StackPanel>
+                        </Expander>
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>

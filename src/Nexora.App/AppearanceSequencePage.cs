@@ -189,6 +189,7 @@ public partial class MainWindow
     private void SequenceApplyClicked(object sender,RoutedEventArgs e)
     {
         if (!CanEditSequence || sequenceSession is not { } session || sequenceOffer is not { } offer || prefs!=offer.Before || !CheckReminderPreview() || !CheckLocalCommandPreview() || !CheckDailyPreview()) return;
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         bool confirmed=ConfirmAppearanceSequence(TranslateStudio("Применить только итоговое оформление NEXORA? Настройки Windows не меняются.")+"\n\n"+DescribeSequencePrefs(offer.After));
         if (!CanEditSequence || !ReferenceEquals(sequenceSession,session) || !ReferenceEquals(sequenceOffer,offer) || prefs!=offer.Before || !CheckReminderPreview() || !CheckLocalCommandPreview() || !CheckDailyPreview()) confirmed=false;
@@ -208,6 +209,7 @@ public partial class MainWindow
     private void SequenceUndoClicked(object sender,RoutedEventArgs e)
     {
         if (!CanEditSequence || sequenceUndo is not { } undo || prefs!=undo.Preview.After) return;
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         bool confirmed=ConfirmAppearanceSequence(TranslateStudio("Вернуть предыдущее оформление NEXORA?")+"\n\n"+DescribeSequencePrefs(undo.Preview.Before));
         if (!CanEditSequence || sequenceUndo is not { } current || !ReferenceEquals(current.Session,undo.Session) || prefs!=undo.Preview.After) confirmed=false;

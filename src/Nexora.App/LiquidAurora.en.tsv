@@ -1095,3 +1095,87 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Отключить фоновые обои	Disable background wallpaper
 Сначала выбери локальный MP4 или GIF и экран. Запуск и остановка доступны в нативном трее.	Choose a local MP4 or GIF and display first. Start and stop are available in the native tray.
 Фоновые обои отключены в настройках. В трее перечитай настройки или останови рабочий стол.	Background wallpaper disabled in settings. Reload desktop settings or stop it in the tray.
+Отменить сценарий	Cancel workflow
+Остановить оставшиеся шаги сценария	Stop the remaining workflow steps
+Отменить выполняемый локальный сценарий	Cancel running local workflow
+Локальные команды · сценарии	Local commands · workflows
+Собери свою команду из разрешённых шагов. До 8 сценариев на текущий сеанс Studio. Без фонового запуска, голосовых или удалённых команд. После закрытия список исчезнет.	Build your own command from allowed steps. Up to 8 workflows in the current Studio session. No background startup, voice or remote commands. The list is cleared when Studio closes.
+Сценарии текущей Studio	Current Studio workflows
+Локальный сценарий текущей Studio	Local workflow in this Studio
+Новый черновик	New draft
+Убрать сценарий	Remove workflow
+Фраза команды	Command phrase
+Фраза локального сценария	Local workflow phrase
+Условие для всего сценария	Condition for the entire workflow
+Условие питания сценария	Workflow power condition
+Любое питание	Any power state
+Только от сети (или без батареи)	AC power only (or no battery)
+Только от батареи	Battery only
+Порядок шагов	Step order
+Разрешённое действие сценария	Allowed workflow action
+Открыть Обзор	Open Overview
+Открыть Оформление	Open Appearance
+Открыть Профили	Open Profiles
+Открыть Эффекты	Open Effects
+Открыть Мастерскую	Open Workshop
+Открыть Мониторинг	Open Monitoring
+Запросить открытие Блокнота	Request Notepad launch
+Пауза 1 с	Wait 1 s
+Пауза 3 с	Wait 3 s
+Пауза 5 с	Wait 5 s
+Предпросмотр: Игра	Preview: Gaming
+Предпросмотр: Работа	Preview: Work
+Предпросмотр: Стрим	Preview: Streaming
+Предпросмотр: Ночь	Preview: Night
+Предпросмотр: Музыка	Preview: Music
+Порядок действий локального сценария	Local workflow action order
+Заменить шаг	Replace step
+Убрать шаг	Remove step
+До 8 шагов и 15 секунд пауз суммарно. Блокнот можно запросить только один раз; предпросмотр профиля допустим последним шагом. Никаких путей, аргументов или системных настроек.	Up to 8 steps and 15 seconds of total waits. Notepad may be requested once; an appearance preview must be the final step. No paths, arguments or system settings.
+Черновик готов к сохранению в текущей Studio.	Draft is ready to save in this Studio session.
+Нужна фраза и допустимая последовательность с хотя бы одним действием.	Enter a phrase and a valid sequence with at least one action.
+Сохранить на сеанс	Save for this session
+Заменить выбранный сценарий	Replace selected workflow
+Обмен данными вручную	Manual data exchange
+Скопируй или вставь текст JSON вручную. Импорт открывает только черновик; выполнение и сохранение требуют отдельных действий.	Copy or paste JSON text yourself. Import opens a draft only; execution and saving require separate actions.
+Данные сценария для ручного обмена	Workflow data for manual exchange
+Показать JSON черновика	Show draft JSON
+Открыть JSON в черновике	Open JSON in draft
+Выполнение локальной команды	Run a local command
+Введи точную фразу сохранённого сценария. Регистр и лишние пробелы не важны. Предпросмотр действует 60 секунд; выполнение требует отдельного подтверждения.	Enter the exact phrase of a saved workflow. Case and extra spaces do not matter. Preview is valid for 60 seconds; execution requires separate confirmation.
+Показать шаги	Show steps
+Ввод фразы локального сценария	Enter local workflow phrase
+Выполнить один раз	Run once
+История шагов за сеанс	Step history for this session
+Результаты шагов сценариев	Workflow step results
+Сценарии хранятся только в этой Studio.	Workflows exist only in this Studio session.
+Сценарий завершён. Блокнот, если запрошен, не закрывается автоматически.	Workflow completed. Notepad, if requested, will not close automatically.
+Предпросмотр или время выполнения истекло. Открой новый предпросмотр.	Preview or execution time expired. Open a new preview.
+Черновик, настройки или список сценариев изменились. Оставшиеся шаги не выполнены.	Draft, preferences, or workflow list changed. Remaining steps were not run.
+Источник условия питания недоступен. Оставшиеся шаги не выполнены.	Power condition source is unavailable. Remaining steps were not run.
+Условие питания не совпало. Оставшиеся шаги не выполнены.	Power condition did not match. Remaining steps were not run.
+Шаг не выполнен. Повторного запуска и автоматической отмены действий нет.	Step failed. No automatic retry or undo.
+Сценарий отменён. Уже выполненные действия не откатываются.	Workflow cancelled. Completed actions are not undone.
+Сценарий:	Workflow:
+Условие:	Condition:
+Предпросмотр оформления не применяет настройки. Запрос открытия Блокнота не гарантирует новое окно и не отменяется.	An appearance preview does not apply preferences. A Notepad launch request does not guarantee a new window and cannot be undone.
+Введи точную фразу сохранённого сценария для предпросмотра.	Enter the exact phrase of a saved workflow to review it.
+Черновик сценария изменён. Проверь ограничения перед сохранением.	Workflow draft changed. Check the limits before saving.
+Черновик открыт. Ничего не выполнено.	Draft opened. Nothing has run.
+Заменить текущий черновик сценария?	Replace the current workflow draft?
+Заменить выбранный сценарий в текущей Studio?	Replace the selected workflow in this Studio session?
+Сценарий сохранён только до закрытия Studio.	Workflow saved only until Studio closes.
+Фраза уже занята или список заполнен.	Phrase is already used or list is full.
+Убрать выбранный сценарий из текущей Studio?	Remove selected workflow from this Studio session?
+Сценарий убран. Настройки не изменены.	Workflow removed. Preferences were not changed.
+Данные готовы для ручного копирования. Буфер обмена не изменён.	Data is ready to copy manually. Clipboard was not changed.
+Некорректные данные сценария. Ничего не выполнено.	Invalid workflow data. Nothing has run.
+Фраза не совпала с сохранённым сценарием.	Phrase did not match a saved workflow.
+Проверь все шаги. Для выполнения нужна отдельная команда.	Review every step. Execution needs a separate action.
+Выполнить показанные шаги один раз?	Run the displayed steps once?
+Сценарий выполняется. Можно остановить оставшиеся шаги.	Workflow running. You can stop the remaining steps.
+Выполнено	Completed
+Запрос открытия принят	Launch request accepted
+Не выполнено	Failed
+Шаг прерван	Step interrupted
+Не запущено	Not run

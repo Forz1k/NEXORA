@@ -55,6 +55,7 @@ public partial class MainWindow
     private void UpdateStudioOptions(StudioOptions value)
     {
         if (safeMode || readOnly) return;
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         if (value == studioOptions) return;
         InvalidateAuroraProposal();
@@ -145,6 +146,7 @@ public partial class MainWindow
         if (!ready || syncing || StudioLanguage.SelectedIndex < 0) return;
         UpdateStudioOptions(studioOptions with { English = StudioLanguage.SelectedIndex == 1 });
         if (smartInitialized) RefreshSmartRuleList(SmartModeList.SelectedIndex);
+        if (workflowReady) RefreshWorkflowDraft(WorkflowDraftSteps.SelectedIndex);
         SyncControls();
         RefreshMonitors();
         RefreshStudioFacts();

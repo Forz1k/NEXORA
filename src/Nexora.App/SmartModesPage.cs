@@ -158,7 +158,9 @@ public partial class MainWindow
     private void EnableSmartModes(object sender,RoutedEventArgs e)
     {
         if (!CanEditSmartModes||SmartModeSession.Create(smartDraft,prefs) is not {} candidate)return;
+        CancelWorkflowForManualChange();
         smartSession=candidate;
+        RefreshWorkflowAvailability();
         if(candidate.HasTime)
         {
             try{SystemEvents.TimeChanged+=SmartSystemTimeChanged;smartTimeSubscribed=true;}
@@ -289,5 +291,6 @@ public partial class MainWindow
         smartStatus=smartTimeCleanupFailed?"Оформление остановлено; отключение уведомлений не подтверждено. Закрой Studio.":reason;
         if(!keepSources)smartSources=TranslateStudio("Источники не запрашиваются, пока автоматическое оформление выключено.");
         RenderSmartModes();
+        RefreshWorkflowAvailability();
     }
 }

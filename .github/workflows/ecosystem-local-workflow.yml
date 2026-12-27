@@ -1,0 +1,106 @@
+name: Local typed command workflows
+on:
+  push:
+    branches: [integration/intelligent-desktop-v56, feature/local-workflow-session]
+permissions:
+  contents: read
+jobs:
+  studio:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Foundation warnings-as-errors and local workflow rules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build tests/Nexora.Foundation.Tests -c Release -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Foundation build failed'}
+          dotnet run --no-build --project tests/Nexora.Foundation.Tests -c Release
+          if($LASTEXITCODE -ne 0){throw 'Foundation checks failed'}
+      - run: dotnet build src/Nexora.App -c Release -warnaserror
+      - name: Actual owned WPF editor and fixed Notepad request
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-local-workflow-'+[Guid]::NewGuid().ToString('N'))
+          function RequirePlainAncestors([string]$path){
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture ancestor'}
+            }
+          }
+          function RequireOwnReceipt([string]$path){
+            RequirePlainAncestors $dir
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Missing or redirected fixture receipt'}
+          }
+          function RequireNoProductProcess {
+            if(@(Get-Process -Name Nexora,nexora-host,notepad -ErrorAction SilentlyContinue).Count){throw 'Unexpected product or Notepad process; no broad termination'}
+          }
+          RequirePlainAncestors $temp
+          RequireNoProductProcess
+          if(Test-Path -LiteralPath $dir){throw 'Fixture already exists'}
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          New-Item -ItemType Directory -Path evidence -Force | Out-Null
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-local-workflow-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if(!$p.WaitForExit(150000)){throw 'Owned WPF local workflow QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if(Test-Path -LiteralPath $log){RequireOwnReceipt $log;Get-Content -LiteralPath $log|Out-Host}
+            if($p.ExitCode -ne 0){$errorFile=Join-Path $dir 'local-workflow-error.txt';if(Test-Path -LiteralPath $errorFile){RequireOwnReceipt $errorFile;Get-Content -LiteralPath $errorFile};throw "Owned workflow QA failed: $($p.ExitCode)"}
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern ' local_workflow_studio_hosted_verified$')){throw 'Missing actual Studio receipt'}
+            foreach($file in @('workflow-result.json','studio-workflow-editor.png','studio-workflow-review.png','studio-workflow-result.png')){
+              $f=Join-Path $dir $file;RequireOwnReceipt $f
+              if((Get-Item -LiteralPath $f).Length -le 0 -or (Get-Item -LiteralPath $f).Length -gt 33554432){throw 'Invalid synthetic receipt size'}
+              Copy-Item -LiteralPath $f -Destination evidence
+              if($file.EndsWith('.json')){
+                $r=Get-Content -Raw -LiteralPath $f|ConvertFrom-Json
+                if($r.commit -cne $env:GITHUB_SHA -or $r.physical -ne $false -or $r.syntheticPower -ne $true -or $r.actualWpfControls -ne $true -or
+                    $r.actualDelay -ne $true -or $r.actualFixedNotepad -ne $true -or $r.exactOwnedNormalClose -ne $true -or $r.automaticWrites -ne $false -or
+                    $r.remote -ne $false -or $r.userProfile -ne $false -or $r.persistentRecipes -ne $false -or $r.count -ne @($r.checks).Count -or $r.count -lt 35){throw 'Incomplete workflow receipt'}
+                $required=@('no automatic recipe or process','actual add update reordering typed actions','duplicate phrase refused','actual data-only manual export',
+                    'hostile exchange did not change draft or run','valid exchange opens only draft','normalized exact phrase opens complete typed preview only',
+                    'decline and replay cannot launch','actual draft edit revokes review','revoked confirmation cannot launch','expired review has no effects',
+                    'unknown source no effect','condition mismatch no effect','power drift no launch, truthful not-run history',
+                    'explicit cancellation leaves completed route and no launch','manual route preserved, no launch','resume never replays','show never replays',
+                    'external state preserved, remaining steps not run','actual bounded elapsed delay measured','actual built-in preview shown without applying preferences',
+                    'truthful exact per-step result sequence','actual original owned Notepad HWND and native path verified','actual original Notepad normal close verified',
+                    'consumed authorization cannot launch twice','actual session recipe removal','exact owned process cleanup, saved profile unmodified by recipe',
+                    'studio-workflow-editor visible actual editor surface','studio-workflow-review visible actual editor surface','studio-workflow-result visible actual editor surface')
+                foreach($check in $required){if($r.checks -cnotcontains $check){throw 'Missing mandatory actual workflow scenario'}}
+                Get-Content -LiteralPath $f
+              }
+              Get-FileHash -LiteralPath $f -Algorithm SHA256
+            }
+            $prov=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();appHostSha256=(Get-FileHash $exe).Hash;run=$env:GITHUB_RUN_ID;physical=$false}
+            Write-Output ('NEXORA_WORKFLOW_PROVENANCE='+($prov|ConvertTo-Json -Compress))
+          } finally {
+            if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Exact owned Studio still alive'}}
+            $p.Dispose();RequireNoProductProcess
+            if(Test-Path -LiteralPath $dir){
+              RequirePlainAncestors $dir
+              $stack=[Collections.Generic.Stack[string]]::new();$stack.Push($dir);$count=0
+              while($stack.Count){foreach($item in Get-ChildItem -LiteralPath ($stack.Pop()) -Force){
+                $count++;if($count -gt 100000 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Refuse cleanup of redirected/oversized owned fixture'}
+                if($item.PSIsContainer){$stack.Push($item.FullName)}
+              }}
+              [IO.Directory]::Delete($dir,$true)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned fixture remains'}
+            Write-Output 'NEXORA_WORKFLOW_CLEANUP=VERIFIED;exact_owned_studio_and_normal_notepad_close;bounded_plain_scratch'
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: local-workflow-synthetic-studio-evidence
+          path: |
+            evidence/workflow-result.json
+            evidence/studio-workflow-editor.png
+            evidence/studio-workflow-review.png
+            evidence/studio-workflow-result.png
+          if-no-files-found: error
+          retention-days: 1
