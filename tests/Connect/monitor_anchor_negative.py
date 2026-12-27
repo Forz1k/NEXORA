@@ -19,7 +19,7 @@ print("PASS normal publication contains no adjacent Host; exact hosted latches c
 # Markerless normal/single-file build cannot opt into the new sibling scope, even with synthetic markers.
 env=dict(os.environ,NEXORA_CONNECT_SHARED_MONITOR_HOSTED="1")
 for extra in [["--tls-loopback","missing.pfx","missing.pem","0"*64,"0"*64,"--synthetic-fixture-stdin","--synthetic-shared-monitor-lab"],
-              ["--qa-normal-shared-monitor-anchor"],["--qa-normal-shared-parent-fence"]]:
+              ["--qa-normal-shared-monitor-anchor"],["--qa-normal-shared-parent-fence"],["--owner-setup-windowed"]]:
     blocked=subprocess.run([str(a.exe)]+extra,stdin=subprocess.DEVNULL,text=True,capture_output=True,timeout=10,env=env)
     assert blocked.returncode==3 and "CONNECT " not in blocked.stdout and "_REJECTED;" in blocked.stdout
 print("PASS markerless normal shared monitor/anchor diagnostic denied without listener")

@@ -512,6 +512,7 @@
                                     <TextBlock Text="Studio должна оставаться запущенной. Закрытие, блокировка, сон и игровой режим останавливают Connect. Автозапуска нет." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,6"/>
                                     <WrapPanel>
                                         <Button x:Name="ConnectStart" Content="Открыть Connect" IsEnabled="False" Click="OpenConnectClicked" Margin="0,0,8,4"/>
+                                        <Button x:Name="ConnectMonitorStart" Content="Пульт с мониторингом" IsEnabled="False" Click="OpenConnectClicked" Margin="0,0,8,4"/>
                                         <Button x:Name="ConnectStop" Content="Остановить Connect" IsEnabled="False" Click="StopConnectClicked" Margin="0,0,0,4"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="ConnectStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,0"/>

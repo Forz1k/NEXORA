@@ -51,6 +51,7 @@ public partial class MainWindow
         if (!connectReady || connectClosed) return;
         if (!ConnectAllowed && (connectOpening || connectWindow is not null)) StopConnectOwned();
         ConnectStart.IsEnabled = ConnectCanStart;
+        ConnectMonitorStart.IsEnabled = ConnectCanStart;
         ConnectStop.IsEnabled = connectWindow is { StopRequested: false } || connectOpening;
         ConnectAvailability.Text = TranslateStudio(!ConnectPackagePin.IsPackaged(ConnectDigest)
             ? "Connect недоступен: нужен проверенный комплект установки."
@@ -60,7 +61,8 @@ public partial class MainWindow
 
     private async void OpenConnectClicked(object sender, RoutedEventArgs e)
     {
-        if (!ConnectCanStart) return;
+        if (!ConnectCanStart || sender is not System.Windows.Controls.Button button || (button!=ConnectStart&&button!=ConnectMonitorStart)) return;
+        bool windowed=button==ConnectMonitorStart;
         connectOpening = true;
         connectLastExit = null; connectLastLaunchConfirmed = false;
         long generation = ++connectGeneration;
@@ -74,12 +76,12 @@ public partial class MainWindow
                 !SettingsPage.IsVisible || !ConnectPanel.IsExpanded || connectWindow is not null)
             { ConnectStatus.Text = TranslateStudio("Открытие Connect отменено."); return; }
             var owned = new ConnectOwnedProcess(prepared,()=>generation==connectGeneration && ConnectAllowed && IsVisible &&
-                WindowState!=WindowState.Minimized && SettingsPage.IsVisible && ConnectPanel.IsExpanded && connectWindow is null);
+                WindowState!=WindowState.Minimized && SettingsPage.IsVisible && ConnectPanel.IsExpanded && connectWindow is null,windowed);
             connectLastLaunchConfirmed = owned.LaunchConfirmed;
             prepared = null; // child owns exact file/directory pins
             connectWindow = owned;
             ConnectStatus.Text = TranslateStudio(owned.LaunchConfirmed
-                ? "Открыт Connect. Выбери параметры в его отдельном окне; Studio должна оставаться запущенной."
+                ? (windowed?"Запрошен пульт с мониторингом. Отдельное окно появится только после проверки защищённого запуска.":"Открыт Connect. Выбери параметры в его отдельном окне; Studio должна оставаться запущенной.")
                 : "Запуск Connect не подтверждён. Ожидается завершение собственного процесса.");
             _ = ObserveConnectExit(owned);
             // Launch itself does NOT establish any listener or pairing. The

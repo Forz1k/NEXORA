@@ -51,6 +51,17 @@ internal static class OwnerSetupChecks
         else throw new InvalidOperationException("Owned setup result mismatch.");
     }
     [SupportedOSPlatform("windows")]
+    internal static async Task BindUi(string expected)
+    {
+        HostedOnly();
+        if(expected is not ("confirm" or "cancel" or "stale"))throw new InvalidOperationException("Unknown bind fixture.");
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var result=await OwnerSetupPanel.ConfirmBindAsync(PrivateLanPolicy.ParsePrivate(AddressFixture)!.Value,24,
+            ()=>expected!="stale"||clock.ElapsedMilliseconds<5000);
+        if(result!=(expected=="confirm"))throw new InvalidOperationException("Owned bind result mismatch.");
+        Console.WriteLine("OWNED_BIND_"+expected.ToUpperInvariant());
+    }
+    [SupportedOSPlatform("windows")]
     internal static void Read(string root,string scenario)
     {
         HostedOnly();

@@ -7,13 +7,14 @@ namespace Nexora.Connect;
 // Connect process. No new HTTP endpoint, service, DLL package or application
 // authority. All state mutations are the exact existing Pairing scope.
 [SupportedOSPlatform("windows")]
-internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligible,CancellationToken cancel,MonitorCoordinator? monitor)
+internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligible,CancellationToken cancel,MonitorCoordinator? monitor,bool windowed)
 {
     internal enum Result { Console, Stop, Unavailable }
     internal const string ClassName="NEXORA.Connect.OwnerPanel.1";
     private const int InviteButton=101,ApproveButton=102,RevokeButton=103,AllButton=104,StopButton=105,CloseButton=106,
         DeviceList=110,CodeLabel=112,StatusLabel=113,SelectionLabel=114,MonitorGrantButton=115,MonitorRevokeButton=116;
     private const int Width=780;
+    private bool Windowed=>windowed;
     private int Height=>monitor is null?480:532;
     private const uint BaseStyle=0x00CA0000, Child=0x50000000, Tab=0x10000;
     private static readonly Native.Procedure Procedure=WindowProc;
@@ -33,7 +34,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
     private Pairing.OwnerRow? pendingMonitorTarget;
     private readonly Dictionary<int,(int X,int Y,int W,int H)> layout=[];
 
-    internal static async Task<Result> ShowAsync(Pairing state,PairingQr qr,Func<bool> eligible,CancellationToken cancel,MonitorCoordinator? monitor=null)
+    internal static async Task<Result> ShowAsync(Pairing state,PairingQr qr,Func<bool> eligible,CancellationToken cancel,MonitorCoordinator? monitor=null,bool windowed=false)
     {
         lock(Opening){if(active)return Result.Unavailable;active=true;}
         try
@@ -41,7 +42,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
             var completed=new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
             var thread=new Thread(()=>
             {
-                try{completed.TrySetResult(new OwnerPanel(state,qr,eligible,cancel,monitor).Run());}
+                try{completed.TrySetResult(new OwnerPanel(state,qr,eligible,cancel,monitor,windowed).Run());}
                 catch(Exception e) when(e is InvalidOperationException or ExternalException or ArgumentException or NotSupportedException)
                 {completed.TrySetResult(Result.Unavailable);}
             }){IsBackground=true,Name="Nexora Connect owner panel"};
@@ -89,8 +90,8 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
             Add("BUTTON","Отозвать выбранное",RevokeButton,530,380,230,32,Tab);
             Add("BUTTON","Отозвать все",AllButton,310,420,211,32,Tab);
             Add("STATIC",monitor is null?"Только статус и отключение":"Мониторинг — опционально",204,18,332,264,24);
-            Add("BUTTON","Вернуться в консоль",CloseButton,18,360,264,32,Tab);
-            Add("BUTTON","Остановить Connect",StopButton,18,400,264,32,Tab);
+            if(!windowed)Add("BUTTON","Вернуться в консоль",CloseButton,18,360,264,32,Tab);
+            Add("BUTTON","Остановить Connect",StopButton,18,windowed?360:400,264,32,Tab);
             if(monitor is not null)
             {
                 Add("BUTTON","Разрешить CPU/RAM (120 с)",MonitorGrantButton,310,462,211,32,Tab);
@@ -106,6 +107,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
             if(Native.SetTimer(window,1,1000,0)==0)return Result.Unavailable;
             result=Result.Console;
             Native.ShowWindow(window,5);
+            if(!Native.IsWindowVisible(window))return Result.Unavailable;
             Native.UpdateWindow(window);
             Native.SetFocus(controls[InviteButton]);
             int get;
@@ -122,7 +124,8 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
             // No hidden invitation or pending grant after leaving this window.
             // Established sessions remain exactly as they were unless explicitly revoked.
             CancelPendingMonitor();
-            if(created)pairing.OwnerCancelUnclaimed();
+            if(windowed)pairing.OwnerRevokeAll();
+            else if(created)pairing.OwnerCancelUnclaimed();
             code=null;
             if(window!=0){Native.KillTimer(window,1);Native.DestroyWindow(window);}
             if(font!=0)Native.DeleteObject(font);
@@ -343,7 +346,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
                 case 0x111:p.Command((int)(wp.ToInt64()&0xffff),(int)((wp.ToInt64()>>16)&0xffff),lp);return 0;
                 case 0x113:if(wp==1)p.Refresh();return 0;
                 case 0x02E0:p.dpi=(int)(wp.ToInt64()&0xffff);p.Resize(lp);return 0;
-                case 0x10:p.End(p.Current()?Result.Console:Result.Stop);return 0;
+                case 0x10:p.End(p.Windowed||!p.Current()?Result.Stop:Result.Console);return 0;
                 case 0x02:Native.KillTimer(hwnd,1);p.window=0;Native.PostQuitMessage(0);return 0;
             }
         }
@@ -379,6 +382,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
         [DllImport("user32.dll")] internal static extern nint DispatchMessageW(ref Message message);
         [DllImport("user32.dll")] internal static extern bool DestroyWindow(nint w);
         [DllImport("user32.dll")] internal static extern void PostQuitMessage(int exit);
+        [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] internal static extern bool IsWindowVisible(nint w);
         [DllImport("user32.dll")] internal static extern bool ShowWindow(nint w,int cmd);
         [DllImport("user32.dll")] internal static extern bool UpdateWindow(nint w);
         [DllImport("user32.dll")] internal static extern nint SetFocus(nint w);

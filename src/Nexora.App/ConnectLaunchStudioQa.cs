@@ -39,18 +39,19 @@ public partial class MainWindow
         }
         Require(NoWorker()&&connectWindow is null&&!connectOpening&&!ConnectPanel.IsExpanded,"no_auto_launch");
         SettingsNav.IsChecked=true;ConnectPanel.IsExpanded=true;ConnectPanel.BringIntoView();UpdateLayout();
-        Require(ConnectPanel.IsVisible&&ConnectStart.ActualWidth>0&&ConnectStop.ActualWidth>0&&
-            !ConnectStop.IsEnabled&&ConnectStart.IsEnabled==packaged&&NoWorker(),"visible_opt_in_controls_no_worker");
+        Require(ConnectPanel.IsVisible&&ConnectStart.ActualWidth>0&&ConnectMonitorStart.ActualWidth>0&&ConnectStop.ActualWidth>0&&
+            !ConnectStop.IsEnabled&&ConnectStart.IsEnabled==packaged&&ConnectMonitorStart.IsEnabled==packaged&&NoWorker(),"visible_opt_in_controls_no_worker");
         try
         {
             if(!packaged)
             {
                 Click(ConnectStart);Require(!connectOpening&&connectWindow is null&&NoWorker()&&Untouched(),"ordinary_unanchored_package_denied");
+                Click(ConnectMonitorStart);Require(!connectOpening&&connectWindow is null&&NoWorker()&&Untouched(),"windowed_unanchored_package_denied");
             }
             else
             {
                 Click(ConnectStart);Require(connectOpening&&!ConnectStart.IsEnabled&&ConnectStop.IsEnabled,"real_verification_before_launch");
-                long generation=connectGeneration;Click(ConnectStart);
+                long generation=connectGeneration;Click(ConnectStart);Click(ConnectMonitorStart);
                 Require(connectGeneration==generation,"repeated_open_refused");
                 Click(ConnectStop);await Wait(()=>!connectOpening,"owner_cancels_pending_verification");
                 Require(connectWindow is null&&connectLastExit is null&&NoWorker()&&Untouched(),"cancel_no_child");
@@ -92,6 +93,17 @@ public partial class MainWindow
                     }
                 }
                 finally{Environment.SetEnvironmentVariable(hookName,previousHook);}
+                Click(ConnectMonitorStart);
+                Require(connectOpening&&!ConnectStart.IsEnabled&&!ConnectMonitorStart.IsEnabled&&ConnectStop.IsEnabled,
+                    "separate_windowed_opt_in_uses_same_owned_lifecycle");
+                long windowedGeneration=connectGeneration;Click(ConnectStart);Click(ConnectMonitorStart);
+                Require(connectGeneration==windowedGeneration,"windowed_repeated_or_console_open_refused");
+                Click(ConnectStop);await Wait(()=>!connectOpening,"owner_cancels_pending_windowed_verification");
+                Require(connectWindow is null&&connectLastExit is null&&NoWorker()&&Untouched(),"windowed_cancel_no_child");
+                Click(ConnectMonitorStart);
+                await Wait(()=>!connectOpening&&connectWindow is null&&connectLastExit.HasValue,"actual_owned_windowed_product_exit");
+                Require(connectLastLaunchConfirmed&&connectLastExit==3&&NoWorker()&&ConnectStart.IsEnabled&&ConnectMonitorStart.IsEnabled&&Untouched(),
+                    "exact_normal_windowed_owner_setup_hosted_refused_before_listener");
                 // Revoke between the initial launch permission and the final
                 // resume boundary, while the actual proof pipe is waiting.
                 int permitCount=0;
@@ -145,7 +157,7 @@ public partial class MainWindow
                     $"actual_normal_parent_fence_exit_{childDiagnostic};server_start={ownerProof.ParentProofStartReceipt};server={serverOutcome};handshake_job({NativeRuntimePeer.DescribeConnectParentCode(handshakeJob,true)});parent_suspended({suspendedDiagnostic});parent_resumed({resumedDiagnostic})");
                 Require(NoWorker(),"actual_normal_parent_fence_no_remaining_worker");
                 Require(Untouched(),"actual_normal_parent_fence_profile_unchanged");
-                Require(true,"actual_normal_parent_fence_verified_without_listener");
+                Require(true,"actual_normal_windowed_parent_fence_verified_no_console_without_listener");
 
             }
             ConnectPanel.BringIntoView();UpdateLayout();
@@ -155,6 +167,6 @@ public partial class MainWindow
         using var report=new FileStream(Path.Combine(root,"connect-studio-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),packaged,checks,
             actualOwnedStudioControls=true,actualNormalConnectChild=packaged,normalHostedOwnerSetupRefused=packaged,certificate=false,listener=false,phone=false,
-            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,localParentProofPipe=packaged,localParentWrongPeerDenied=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
+            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,localParentProofPipe=packaged,localParentWrongPeerDenied=packaged,actualWindowedNoConsoleProof=packaged,normalHostedWindowedSetupRefused=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
     }
 }

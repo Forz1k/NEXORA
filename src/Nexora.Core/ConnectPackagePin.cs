@@ -14,6 +14,7 @@ internal sealed class ConnectPackagePin : IDisposable
     internal const string ExeName = "Nexora.Connect.exe";
     internal const string Manifest = "nexora-app-local.sha256";
     internal const string LaunchArgument = "--owner-setup";
+    internal const string WindowedLaunchArgument = "--owner-setup-windowed";
     private const int MaxManifest = 256 * 1024, MaxFile = 64 * 1024 * 1024;
     private const long MaxTotal = 384L * 1024 * 1024;
     private readonly List<SafeFileHandle> directories = [];

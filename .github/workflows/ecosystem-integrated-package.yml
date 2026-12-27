@@ -64,8 +64,11 @@ jobs:
           foreach($expected in @('smart_modes','playlist','durable_workflow')){if(@($f.studio|Where-Object {$_.name -ceq $expected}).Count -ne 1){throw 'Missing actual packaged Studio scenario.'}}
           $studioConnectProof=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/packaged/connect-studio-result.json') -Raw|ConvertFrom-Json
           if($studioConnectProof.commit -cne $p.commit -or $studioConnectProof.actualOwnedNormalMonitorParentFence -ne $true -or $studioConnectProof.localParentProofPipe -ne $true -or $studioConnectProof.localParentWrongPeerDenied -ne $true -or
-             $studioConnectProof.normalHostedOwnerSetupRefused -ne $true -or $studioConnectProof.listener -ne $false -or
-             $studioConnectProof.checks -cnotcontains 'actual_normal_parent_fence_verified_without_listener' -or
+             $studioConnectProof.normalHostedOwnerSetupRefused -ne $true -or $studioConnectProof.actualWindowedNoConsoleProof -ne $true -or $studioConnectProof.normalHostedWindowedSetupRefused -ne $true -or $studioConnectProof.listener -ne $false -or
+             $studioConnectProof.checks -cnotcontains 'actual_normal_windowed_parent_fence_verified_no_console_without_listener' -or
+             $studioConnectProof.checks -cnotcontains 'windowed_repeated_or_console_open_refused' -or
+             $studioConnectProof.checks -cnotcontains 'windowed_cancel_no_child' -or
+             $studioConnectProof.checks -cnotcontains 'exact_normal_windowed_owner_setup_hosted_refused_before_listener' -or
              $studioConnectProof.checks -cnotcontains 'actual_parent_proof_cancel_exact_child_and_pipe_cleanup' -or
              $studioConnectProof.checks -cnotcontains 'actual_local_parent_proof_wrong_client_connection_denied' -or
              $studioConnectProof.checks -cnotcontains 'actual_protected_child_missing_one_shot_proof_denied_without_network'){throw 'Missing actual normal protected parent proof.'}

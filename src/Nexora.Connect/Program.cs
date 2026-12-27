@@ -38,18 +38,23 @@ var preview=previewLab?HostedPreviewPresenter.CreateHosted(args,hosted):null;
 if((previewLab||HostedPreviewPresenter.IsLabBuild)&&preview is null)
 {Console.WriteLine("PREVIEW_LAB_REJECTED; no listener started.");return 3;}
 // A protected normal child consumes its one-shot local creator proof before
-// waiting for any human setup. Direct/unanchored guided setup still works
-// status-only and hosted ordinary setup still refuses without this pipe.
-using var normalOwnerProof=args is ["--owner-setup"]&&!hosted?await HostedCoarseMonitor.AcquireNormalOwnerProofAsync():null;
+// waiting for any human setup. Direct/unanchored console guided setup
+// remains pairing/status-only; hosted product setup refuses both routes.
+bool windowedOwner=args is ["--owner-setup-windowed"];
+if(windowedOwner&&(!OperatingSystem.IsWindows()||hosted||!HostedCoarseMonitor.IsWindowedOwnerSession()||
+    System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture!=System.Runtime.InteropServices.Architecture.X64))
+{Console.WriteLine("OWNER_SETUP_REJECTED; no listener started.");return 3;}
+using var normalOwnerProof=windowedOwner?await HostedCoarseMonitor.AcquireNormalOwnerProofAsync():null;
+if(windowedOwner&&normalOwnerProof is null){Console.WriteLine("OWNER_PROOF_REJECTED; no listener started.");return 3;}
 OwnerSetupSelection? guidedOwner=null;
-if(args is ["--owner-setup"])
+if(windowedOwner||args is ["--owner-setup"])
 {
     // An ordinary visible owner session only. The test form lives in a
     // separate friend test executable and can never start a server.
     if(!OperatingSystem.IsWindows()||hosted||System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture!=System.Runtime.InteropServices.Architecture.X64||
-        Console.IsInputRedirected||Console.IsOutputRedirected||Console.IsErrorRedirected)
+        (!windowedOwner&&(Console.IsInputRedirected||Console.IsOutputRedirected||Console.IsErrorRedirected)))
     {Console.WriteLine("OWNER_SETUP_REJECTED; no listener started.");return 3;}
-    var setup=await OwnerSetupPanel.ShowAsync();
+    var setup=await OwnerSetupPanel.ShowAsync(windowedOwner);
     if(setup.Status==OwnerSetupPanel.Status.Cancelled)
     {Console.WriteLine("OWNER_SETUP_CANCELLED; no listener started.");return 0;}
     if(setup.Status!=OwnerSetupPanel.Status.Submitted||setup.Selection is not {} selection)
@@ -71,6 +76,7 @@ var pfxMode = (args.Length==5||fixtureStdin)&&args[0]=="--tls-loopback";
 if(!pfxMode&&!storeMode&&!privateLan){
     Console.WriteLine("NEXORA Connect: --tls-loopback LEAF.pfx CA.pem LEAF_SHA256 CA_SHA256 (HTTPS only, no LAN listener).");
     Console.WriteLine("Windows guided setup (existing owner certificate): --owner-setup");
+    Console.WriteLine("Protected Studio windowed setup requires its exact Studio launcher.");
     Console.WriteLine("Windows pre-provisioned: --tls-current-user-cert CA.pem LEAF_SHA256 CA_SHA256");
     Console.WriteLine("Experimental private LAN (visible owner console, separately confirmed): --tls-private-lan IPV4 CA.pem LEAF_SHA256 CA_SHA256");
     return args.Length==0?0:2;
@@ -97,7 +103,7 @@ try {
     if(privateLan){
         // No test harness/proxy/redirection/private network guessed from configuration.
         if(!OperatingSystem.IsWindows()||hosted||transferLab||fixtureStdin||storeFixture||
-            Console.IsInputRedirected||Console.IsOutputRedirected||Console.IsErrorRedirected ||
+            (!windowedOwner&&(Console.IsInputRedirected||Console.IsOutputRedirected||Console.IsErrorRedirected)) ||
             PrivateLanPolicy.ParsePrivate(args[1]) is not {} exact){
             Console.WriteLine("LAN_ELIGIBILITY_REJECTED; no listener started.");return 3;
         }
@@ -110,14 +116,17 @@ try {
         Console.WriteLine("Only same-subnet peers, TLS, one-use invitation plus separate owner pairing approval, own status/disconnect. Optional read-only monitor requires a separate owner grant and verified existing Host. No transfer or computer control.");
         Console.WriteLine("Private IP is not network trust. Confirm intended home adapter and separately verified client CA trust; no firewall or trust-store changes will be made.");
         Console.WriteLine($"Type BIND {bindAddress} to explicitly start, otherwise exit.");
-        if(!PrivateLanPolicy.Confirm(exact,Console.ReadLine()) || !lan.IsCurrent() || !identity.IsCurrent()){
+        bool consent=windowedOwner
+            ? await OwnerSetupPanel.ConfirmBindAsync(exact,lan.Prefix,()=>lan.IsCurrent()&&identity.IsCurrent())
+            : PrivateLanPolicy.Confirm(exact,Console.ReadLine());
+        if(!consent || !lan.IsCurrent() || !identity.IsCurrent()){
             identity.Dispose();lan.Dispose();Console.WriteLine("LAN_CONSENT_OR_IDENTITY_REJECTED; no listener started.");return 3;
         }
     }else if(storeMode){
         if(transferLab||fixtureStdin)throw new InvalidOperationException();
         if(!OperatingSystem.IsWindows())throw new InvalidOperationException();
         if(storeFixture ? !hosted || !Console.IsInputRedirected || !Console.IsOutputRedirected || !Console.IsErrorRedirected :
-            Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected)
+            (!windowedOwner&&(Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected)))
             throw new InvalidOperationException();
         identity=guidedOwner is null?ServerIdentity.LoadCurrentUser(args[1],args[2],args[3],storeFixture,IPAddress.Loopback):
             ServerIdentity.LoadCurrentUser(guidedOwner,IPAddress.Loopback);
@@ -162,6 +171,7 @@ if(publishLab)
 // qualification may offer a separate read-only capability.
 using var normalMonitor=guidedOwner is not null&&identity.IsCurrent()&&(lan==null||lan.IsCurrent())?
     HostedCoarseMonitor.CreateNormalOwner(normalOwnerProof):null;
+if(windowedOwner&&normalMonitor is null){Console.WriteLine("SHARED_MONITOR_UNAVAILABLE; no listener started.");return 3;}
 if(guidedOwner is not null&&normalMonitor is null)Console.WriteLine("SHARED_MONITOR_UNAVAILABLE; pairing/status only.");
 var anchoredMonitor=labMonitor??normalMonitor;
 using var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null,publication,preview!=null);
@@ -338,6 +348,24 @@ var address=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddre
 if(!Uri.TryCreate(address,UriKind.Absolute,out var bound)||bound.Scheme!="https"||
     bound.Host!=bindAddress.ToString()||bound.Port<=0||bound.AbsolutePath!="/"||bound.Query.Length!=0||
     lan!=null&&!lan.IsCurrent()){await app.StopAsync();return 4;}
+// Protected windowed route never enters console input or leaves a hidden
+// listener. Closing or failure of its sole native owner panel ends all grants.
+if(windowedOwner)
+{
+    try
+    {
+        if(!OperatingSystem.IsWindows()||!identity.IsCurrent()||lan!=null&&!lan.IsCurrent()||
+            PairingQr.Create(bindAddress,bound.Port) is not {} ownerQr)return 4;
+        var outcome=await OwnerPanel.ShowAsync(state,ownerQr,
+            ()=>identity.IsCurrent()&&(lan==null||lan.IsCurrent()),app.Lifetime.ApplicationStopping,monitor,windowed:true);
+        return outcome==OwnerPanel.Result.Stop?0:4;
+    }
+    finally
+    {
+        state.OwnerRevokeAll();lan?.Revoke();
+        await app.StopAsync(TimeSpan.FromSeconds(3));
+    }
+}
 Console.WriteLine("\nENROLLED LEAF_SHA256 "+identity.Leaf.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("ENROLLED CA_SHA256 "+identity.Root.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256));
 Console.WriteLine("CONNECT "+address);

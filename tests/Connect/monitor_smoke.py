@@ -66,7 +66,7 @@ with fixtures(a.dotnet) as f:
                     rejected.returncode==3 and lab_rejected in rejected.stdout and "CONNECT " not in rejected.stdout and f["password"] not in rejected.stdout+rejected.stderr)
             finally:shutil.rmtree(negative)
         # Exact marked fixture cannot enter ordinary owner setup or legacy lab.
-        for marker in ["--owner-setup","--qa-normal-shared-monitor-anchor","--qa-normal-shared-parent-fence"]:
+        for marker in ["--owner-setup","--owner-setup-windowed","--qa-normal-shared-monitor-anchor","--qa-normal-shared-parent-fence"]:
             refused=subprocess.run([str(target),marker],stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=8)
             check("synthetic sibling executable refuses "+marker,refused.returncode==3 and "CONNECT " not in refused.stdout)
     else:

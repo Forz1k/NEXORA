@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Nexora.Core;
 
@@ -47,7 +48,16 @@ public sealed class HostedCoarseMonitor : IDisposable
     private static bool Hosted=>Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"&&
         Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
     private static bool FixtureRedirected=>Console.IsInputRedirected&&Console.IsOutputRedirected&&Console.IsErrorRedirected;
-    private static bool Interactive=>!Console.IsInputRedirected&&!Console.IsOutputRedirected&&!Console.IsErrorRedirected;
+    // Actual kernel console membership, not environment or redirected-stream heuristics.
+    [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetConsoleProcessList([Out] uint[] ids,uint count);
+    public static bool IsWindowedOwnerSession()
+    {
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045))return false;
+        uint result=GetConsoleProcessList(new uint[1],1);
+        return result==0&&Marshal.GetLastPInvokeError()==6; // ERROR_INVALID_HANDLE: no console
+    }
     private static string? Marker(Assembly entry,string name)=>entry.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(x=>x.Key==name)?.Value;
     private static bool ApprovedEntry(Assembly entry,EntryKind kind)
     {
@@ -58,8 +68,8 @@ public sealed class HostedCoarseMonitor : IDisposable
             EntryKind.HostedAdjacent=>Marker(entry,"NexoraConnectHostedMonitor")=="v33"&&
                 Hosted&&Environment.GetEnvironmentVariable("NEXORA_CONNECT_MONITOR_HOSTED")=="1"&&FixtureRedirected&&
                 Environment.GetCommandLineArgs()[1..] is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-monitor-lab"],
-            EntryKind.NormalSibling=>Marker(entry,"NexoraConnectNormalSharedMonitor")=="v1"&&!Hosted&&Interactive&&
-                Environment.GetCommandLineArgs()[1..] is ["--owner-setup"],
+            EntryKind.NormalSibling=>Marker(entry,"NexoraConnectNormalSharedMonitor")=="v1"&&!Hosted&&IsWindowedOwnerSession()&&
+                Environment.GetCommandLineArgs()[1..] is ["--owner-setup-windowed"],
             EntryKind.HostedSibling=>Marker(entry,"NexoraConnectHostedSharedMonitor")=="v1"&&Hosted&&FixtureRedirected&&
                 Environment.GetEnvironmentVariable("NEXORA_CONNECT_SHARED_MONITOR_HOSTED")=="1"&&OwnedHostedSource()&&OwnedSiblingFixturePath(allowProducer:false)&&
                 Environment.GetCommandLineArgs()[1..] is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-shared-monitor-lab"],
@@ -151,6 +161,7 @@ public sealed class HostedCoarseMonitor : IDisposable
         try
         {
             using var owner=NativeRuntimePeer.RetainConnectStudioCreatorForProof(pin);
+            if(!IsWindowedOwnerSession())return (int)NativeRuntimePeer.ConnectParentReason.ConsoleAttached;
             var result=await ConnectParentProof.VerifyCreatorReplyAsync(owner).ConfigureAwait(false);
             return result;
         }

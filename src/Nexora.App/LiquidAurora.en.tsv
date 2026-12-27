@@ -1207,3 +1207,5 @@ Smart Modes · включено, нет совпавшего правила	Smar
 Сохранить один монитор (заменить выбор)	Save one monitor (replace selection)
 Сохраняет только выбранный экран. Прежняя пара или плейлист будут заменены.	Saves only the selected screen. Any prior pair or playlist is replaced.
 Сохранённый первый монитор изменился или занят. Пара не сохранена; повтори выбор.	The saved first monitor changed or is busy. The pair was not saved; select again.
+Пульт с мониторингом	Remote with monitoring
+Запрошен пульт с мониторингом. Отдельное окно появится только после проверки защищённого запуска.	Remote with monitoring requested. A separate window opens only after protected launch verification.

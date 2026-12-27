@@ -123,7 +123,7 @@ internal sealed class NativeRuntimePeer : IDisposable
         Verified=0,EntryDenied=3,PackageUnavailable=20,JobAbsent=21,JobAbi=22,JobLimitQuery=23,JobLimitLength=24,JobPolicyFlags=25,
         JobActiveLimit=26,JobListQuery=27,JobListLength=28,JobMembership=29,CreatorQuery=31,CreatorInfo=32,ChildTime=33,
         CreatorOpen=34,CreatorGeneration=35,CreatorSession=36,CreatorToken=37,CreatorSid=38,StudioPin=39,CreatorImage=40,
-        CreatorExited=41,RetainWait=42,Unexpected=43,ProofUnavailable=44,ProofServerIdentity=45,ProofFrame=46,ProofIo=47
+        CreatorExited=41,RetainWait=42,Unexpected=43,ProofUnavailable=44,ProofServerIdentity=45,ProofFrame=46,ProofIo=47,ConsoleAttached=48
     }
     internal sealed class ConnectParentDenied(ConnectParentReason reason,int nativeError=0):UnauthorizedAccessException("Protected Studio owner fence unavailable.")
     {
