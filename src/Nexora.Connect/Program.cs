@@ -11,6 +11,27 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Nexora.Connect;
 using Nexora.Core;
 
+var hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
+    Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
+OwnerSetupSelection? guidedOwner=null;
+if(args is ["--owner-setup"])
+{
+    // An ordinary visible owner session only. The test form lives in a
+    // separate friend test executable and can never start a server.
+    if(!OperatingSystem.IsWindows()||hosted||System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture!=System.Runtime.InteropServices.Architecture.X64||
+        Console.IsInputRedirected||Console.IsOutputRedirected||Console.IsErrorRedirected)
+    {Console.WriteLine("OWNER_SETUP_REJECTED; no listener started.");return 3;}
+    var setup=await OwnerSetupPanel.ShowAsync();
+    if(setup.Status==OwnerSetupPanel.Status.Cancelled)
+    {Console.WriteLine("OWNER_SETUP_CANCELLED; no listener started.");return 0;}
+    if(setup.Status!=OwnerSetupPanel.Status.Submitted||setup.Selection is not {} selection)
+    {Console.WriteLine("OWNER_SETUP_UNAVAILABLE; no listener started.");return 3;}
+    guidedOwner=selection;
+    // Not a general command line editor or subprocess launch. The only two
+    // typed selection routes are the pre-existing CurrentUser and private LAN
+    // modes, with the original certificate and interface gates below.
+    args=selection.ExistingArguments();
+}
 var publishLab = args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-transfer-lab","--synthetic-publish-lab",_];
 var transferLab = publishLab || args.Length == 7 && args[0]=="--tls-loopback" && args[5]=="--synthetic-fixture-stdin" && args[6]=="--synthetic-transfer-lab";
 var monitorLab=args is ["--tls-loopback",_,_,_,_,"--synthetic-fixture-stdin","--synthetic-monitor-lab"];
@@ -19,10 +40,9 @@ var privateLan = args.Length == 5 && args[0]=="--tls-private-lan";
 var storeFixture = args.Length == 5 && args[4]=="--synthetic-store-fixture";
 var storeMode = args.Length is 4 or 5 && args[0]=="--tls-current-user-cert" && (args.Length==4||storeFixture);
 var pfxMode = (args.Length==5||fixtureStdin)&&args[0]=="--tls-loopback";
-var hosted = Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
-    Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
 if(!pfxMode&&!storeMode&&!privateLan){
     Console.WriteLine("NEXORA Connect: --tls-loopback LEAF.pfx CA.pem LEAF_SHA256 CA_SHA256 (HTTPS only, no LAN listener).");
+    Console.WriteLine("Windows guided setup (existing owner certificate): --owner-setup");
     Console.WriteLine("Windows pre-provisioned: --tls-current-user-cert CA.pem LEAF_SHA256 CA_SHA256");
     Console.WriteLine("Experimental private LAN (visible owner console, separately confirmed): --tls-private-lan IPV4 CA.pem LEAF_SHA256 CA_SHA256");
     return args.Length==0?0:2;
@@ -54,7 +74,8 @@ try {
         lan=PrivateLanLease.Acquire(exact,WindowsLanObservation.Read);
         if(lan==null){Console.WriteLine("LAN_ELIGIBILITY_REJECTED; selected active adapter not qualified.");return 3;}
         bindAddress=lan.Address;
-        identity=ServerIdentity.LoadCurrentUser(args[2],args[3],args[4],false,bindAddress);
+        identity=guidedOwner is null?ServerIdentity.LoadCurrentUser(args[2],args[3],args[4],false,bindAddress):
+            ServerIdentity.LoadCurrentUser(guidedOwner,bindAddress);
         Console.WriteLine($"Experimental LAN: https://{bindAddress} (random port); observed subnet prefix /{lan.Prefix}; maximum 15 minutes from eligibility.");
         Console.WriteLine("Only same-subnet peers, TLS, one-use invitation plus separate owner pairing approval, own status/disconnect. No transfer or computer control.");
         Console.WriteLine("Private IP is not network trust. Confirm intended home adapter and separately verified client CA trust; no firewall or trust-store changes will be made.");
@@ -68,13 +89,14 @@ try {
         if(storeFixture ? !hosted || !Console.IsInputRedirected || !Console.IsOutputRedirected || !Console.IsErrorRedirected :
             Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected)
             throw new InvalidOperationException();
-        identity=ServerIdentity.LoadCurrentUser(args[1],args[2],args[3],storeFixture,IPAddress.Loopback);
+        identity=guidedOwner is null?ServerIdentity.LoadCurrentUser(args[1],args[2],args[3],storeFixture,IPAddress.Loopback):
+            ServerIdentity.LoadCurrentUser(guidedOwner,IPAddress.Loopback);
     }else{
         var password=ServerIdentity.ReadPassword(fixtureStdin);
         if(password is null) throw new InvalidOperationException();
         identity=ServerIdentity.Load(args[1],args[2],args[3],args[4],password,fixtureStdin);
     }
-} catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException) {
+} catch(Exception e) when (e is System.Security.Cryptography.CryptographicException or ArgumentException or InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException) {
     // No path, password, certificate subject, inner exception or other sensitive material in logs.
     identity?.Dispose();lan?.Dispose();Console.WriteLine("CERTIFICATE_REJECTED; no listener started.");
     return 3;
@@ -272,9 +294,13 @@ if(monitor!=null)Console.WriteLine("Synthetic hosted monitor laboratory. Owner-o
 if(transferLab)Console.WriteLine("Synthetic transfer lab. transfer-list | transfer-approve ID | transfer-reject ID");
 if(publishLab)Console.WriteLine("Synthetic publication lab only. Review verified job then explicitly issue transfer-publish ID; one fixed new file, no overwrite.");
 else if(transferLab)Console.WriteLine("No disk destination.");
+bool guidedPanel=guidedOwner!=null;
 async Task<string?> NextOwnerLine(){
+    if(lan!=null&&(!lan.IsCurrent()||!identity.IsCurrent())){lan.Revoke();return null;}
+    // The setup submit explicitly requested this owner UI; it opens the
+    // already-authorized listener's QR panel, not an invitation or session.
+    if(guidedPanel){guidedPanel=false;return "panel";}
     if(lan==null)return await Console.In.ReadLineAsync();
-    if(!lan.IsCurrent()||!identity.IsCurrent()){lan.Revoke();return null;}
     // Console read may block synchronously; stop waiting and close the listener at expiry or
     // observed interface invalidation regardless of whether the operator types again.
     try{return await Task.Run(()=>Console.ReadLine()).WaitAsync(lan.Remaining,lan.Invalidated);}

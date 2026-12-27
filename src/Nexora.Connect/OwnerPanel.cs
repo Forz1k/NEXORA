@@ -277,7 +277,7 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
         return Native.DefWindowProcW(hwnd,msg,wp,lp);
     }
 
-    private static class Native
+    internal static class Native
     {
         [StructLayout(LayoutKind.Sequential)] internal struct Rect{internal int Left,Top,Right,Bottom;}
         [StructLayout(LayoutKind.Sequential)] internal struct Point{internal int X,Y;}
@@ -314,6 +314,8 @@ internal sealed class OwnerPanel(Pairing pairing,PairingQr qr,Func<bool> eligibl
         [DllImport("user32.dll")] internal static extern bool SetWindowPos(nint w,nint after,int x,int y,int cx,int cy,uint flags);
         [DllImport("user32.dll")] internal static extern bool EnableWindow(nint w,bool enabled);
         [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] internal static extern bool SetWindowTextW(nint w,string text);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] internal static extern int GetWindowTextLengthW(nint w);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] internal static extern int GetWindowTextW(nint w,System.Text.StringBuilder text,int count);
         [DllImport("user32.dll")] internal static extern nint SendMessageW(nint w,uint msg,nint wp,nint lp);
         [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode,ExactSpelling=true)] internal static extern nint SendTextW(nint w,uint msg,nint wp,string text);
         [DllImport("user32.dll")] internal static extern nuint SetTimer(nint w,nuint id,uint ms,nint callback);

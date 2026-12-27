@@ -283,3 +283,60 @@ HTTPS loopback transfer/publish/receipt, cancellation/revoke, replaced
 directory identity, reparse and hardlink sentinels, cleanup and baseline
 memory-only tests. A blocked collision injection is explicitly NOT_RUN;
 no filesystem PASS is fabricated from Linux or a compile-only run.
+
+## V46 · guided Windows owner setup (standalone)
+
+For an ordinary x64 Windows owner console, explicitly run the existing
+standalone Connect executable with `--owner-setup`. No-argument behavior
+remains help and exit; no startup/autostart, Studio integration, installer
+shortcut or external service is enabled. Normal guided mode rejects hosted or
+redirected invocation, and cannot be combined with synthetic flags.
+
+The pre-bind native owner form begins with **no chosen mode** and blank
+fields. Select the local browser (this PC only) or experimental phone/private
+LAN. In the LAN mode enter the exact intended private IPv4; no address is
+discovered or guessed by the setup window. Enter an existing public CA PEM
+file's canonical local absolute path and both independently known DER SHA-256
+fingerprints (64 hexadecimal digits). No certificate creation/import,
+OS/iPhone trust changes, firewall changes, path browsing, processes,
+credentials, data persistence, or network activity is initiated by editing the
+form. Invalid input stays on the form; Cancel or window close exits without
+starting a listener.
+
+Only explicit **Проверить и продолжить** submits the selection. The new
+path reader accepts an absolute DOS .pem path on a fixed local NTFS volume,
+no shares, UNC, device aliases, relative/dot/trailing components or ADS
+syntax. It opens each bare component relative to an already-held parent
+directory handle without following reparse objects, verifies path and volume,
+pins parent identities and reads at most 16 KiB from the same existing
+single-link regular file handle with write/delete sharing denied. Other readers
+are not excluded. It never opens named alternate streams or an arbitrary
+network location. The exact byte snapshot flows to the existing parser,
+CurrentUser/My pin, key, direct chain, SAN, validity and other identity checks;
+no re-open via path or weakening of certificate policy. Invalid files fail
+closed, including reparse/offline/changed objects.
+
+For experimental private LAN the existing selected adapter and certificate
+eligibility checks and separate visible typed `BIND <selected IPv4>` are
+unchanged. No network trust inferred, no wildcard bind or automatic firewall
+change. The local mode can start only after explicit submit and the existing
+strict pre-provisioned owner certificate checks. After a successful authorized
+listener bind the existing owner QR/device window opens directly in the same
+worker. It does **not** create a pairing invitation or approve any client.
+Separate invite and exact owner grant are still required. The QR contains only
+the exact HTTPS origin; never accept an untrusted certificate. Panel close,
+stop, lease, revoke and session limits remain existing behavior.
+
+The new workflow publishes the exact ordinary app-local standalone executable
+on a disposable Windows hosted runner (no binary upload), checks empty
+invocation and hosted/redirected setup refusal, and exercises the same actual
+form through a separate friend test executable which cannot start a server:
+owned HWND buttons, invalid/cancel/close, explicit local and LAN selections,
+stale IP clearing and no auto-submit. A dedicated owned directory tests the
+actual selected-reader success and hardlink, junction, oversized, empty and
+missing-file rejection. The synthetic form capture is taken blank via owned
+PrintWindow, no personal windows or input. None of these checks enrolls a
+certificate or binds a listener. Existing actual synthetic TLS tests remain
+separate. Actual owner guided use, installed integration, certificate
+provisioning, trusted mobile CA setup, private network bind and iPhone camera
+pairing remain **NOT_RUN**; this is not product release approval.

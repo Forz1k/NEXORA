@@ -69,9 +69,10 @@ internal sealed class ServerIdentity : IDisposable
         using var ec = certificate.GetECDsaPublicKey();
         return rsa is not null ? rsa.KeySize >= 2048 : ec is not null && ec.KeySize is 256 or 384 or 521;
     }
-    static X509Certificate2 LoadPublicRoot(string caFile)
+    static X509Certificate2 LoadPublicRoot(string caFile)=>LoadPublicRoot(ReadLimitedFile(caFile,16384));
+    static X509Certificate2 LoadPublicRoot(byte[] exactBytes)
     {
-            var pem = new UTF8Encoding(false, true).GetString(ReadLimitedFile(caFile, 16384));
+            var pem = new UTF8Encoding(false, true).GetString(exactBytes);
             if (!PemEncoding.TryFind(pem, out var fields) || pem[fields.Label] != "CERTIFICATE" ||
                 pem[..fields.Location.Start.Value].Trim().Length != 0 ||
                 pem[fields.Location.End.Value..].Trim().Length != 0)
@@ -159,14 +160,32 @@ internal sealed class ServerIdentity : IDisposable
     }
 
     [SupportedOSPlatform("windows")]
-    internal static ServerIdentity LoadCurrentUser(string caFile,string leafPin,string caPin,bool synthetic,IPAddress expectedAddress)
+    internal static ServerIdentity LoadCurrentUser(string caFile,string leafPin,string caPin,bool synthetic,IPAddress expectedAddress) =>
+        LoadCurrentUserCore(()=>LoadPublicRoot(caFile),leafPin,caPin,synthetic,expectedAddress);
+
+    [SupportedOSPlatform("windows")]
+    internal static ServerIdentity LoadCurrentUser(OwnerSetupSelection selected,IPAddress expectedAddress)
+    {
+        if(selected.SelectedMode==OwnerSetupSelection.Mode.Local?!IPAddress.Loopback.Equals(expectedAddress):
+            PrivateLanPolicy.V4(expectedAddress)!=PrivateLanPolicy.ParsePrivate(selected.Address))
+            throw new CryptographicException("Setup address changed");
+        // New owner form never reopens the CA by pathname through the CLI
+        // reader. One handle-bound local snapshot feeds the same exact parser,
+        // trust-chain, pin, SAN, validity, key and existing-store checks.
+        byte[] exact=OwnerSetupPublicCa.Read(selected.PublicCaPath);
+        try{return LoadCurrentUserCore(()=>LoadPublicRoot(exact),selected.LeafPin,selected.CaPin,false,expectedAddress);}
+        finally{CryptographicOperations.ZeroMemory(exact);}
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static ServerIdentity LoadCurrentUserCore(Func<X509Certificate2> readRoot,string leafPin,string caPin,bool synthetic,IPAddress expectedAddress)
     {
         X509Certificate2? leaf=null,root=null;
         try{
             // No synthetic test mode can authorize an alternative bind address.
             if(synthetic&&!IPAddress.Loopback.Equals(expectedAddress))throw new CryptographicException("Synthetic LAN denied");
             leaf=FindPinnedCurrentUserLeaf(leafPin);
-            root=LoadPublicRoot(caFile);
+            root=readRoot();
             ValidateIdentity(leaf,root,leafPin,caPin,expectedAddress);
             if(HasNetworkHints(leaf,root)||synthetic&&!IsSyntheticFixture(leaf,root))
                 throw new CryptographicException("Unsupported certificate policy");

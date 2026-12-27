@@ -1,0 +1,53 @@
+name: Connect guided owner setup
+on:
+  push:
+    branches: [integration/intelligent-desktop-v46]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  owner-setup:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Connect/ProtocolChecks -c Release
+      - name: Build exact normal standalone Connect (no lab anchors)
+        shell: pwsh
+        run: |
+          $out="$env:RUNNER_TEMP/connect-setup-publish"
+          dotnet publish src/Nexora.Connect -c Release -r win-x64 --self-contained true -o $out -warnaserror
+          if($LASTEXITCODE -ne 0){throw 'Normal Connect publish failed'}
+          if(!(Test-Path -LiteralPath "$out/QR_LICENSE.txt" -PathType Leaf)){throw 'QR license missing'}
+      - name: Actual owned pre-bind setup form and pinned CA reader
+        shell: pwsh
+        env:
+          NEXORA_CONNECT_SETUP_HOSTED: '1'
+        run: |
+          $out="$env:RUNNER_TEMP/connect-setup-evidence"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          python tests/Connect/owner_setup_smoke.py --checks tests/Connect/ProtocolChecks/bin/Release/net10.0/Nexora.Connect.ProtocolChecks.dll --exe "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.exe" --evidence $out 2>&1 | Tee-Object "$out/setup-form.log"
+          if($LASTEXITCODE -ne 0){throw 'Actual owned setup fixture failed'}
+          $log=Get-Content -Raw "$out/setup-form.log"
+          $expected=@(
+            'NEXORA_OWNER_SETUP_HOSTED_V46=PASS;form=OWNED_HWND;local_ca=EXACT_READ_ONLY;listener=NOT_RUN;actual_lan=NOT_RUN;physical=NOT_RUN',
+            'PASS owned setup outcome exact local',
+            'PASS owned setup outcome exact lan',
+            'PASS owned setup outcome exact cancel',
+            'PASS actual local CA reader valid',
+            'PASS actual local CA reader junction',
+            'PASS actual local CA reader hardlink'
+          )
+          foreach($marker in $expected){if(!$log.Contains($marker)){throw 'Missing exact scoped setup evidence'}}
+          $p=[ordered]@{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();connectExeSha256=(Get-FileHash "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.exe").Hash;connectDllSha256=(Get-FileHash "$env:RUNNER_TEMP/connect-setup-publish/Nexora.Connect.dll").Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;physical='NOT_RUN';standaloneOnly=$true;listener='NOT_RUN'}
+          $p|ConvertTo-Json|Tee-Object "$out/provenance.json"
+      - name: Preserve synthetic diagnostics only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-v46-connect-setup-evidence
+          path: ${{ runner.temp }}/connect-setup-evidence
+          retention-days: 7
+          if-no-files-found: warn

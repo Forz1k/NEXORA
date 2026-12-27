@@ -1,4 +1,14 @@
 using Nexora.Connect;
+if(args is ["--owner-setup-ui-fixture",var expectedSetup])
+{
+    if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");
+    await OwnerSetupChecks.Ui(expectedSetup);return;
+}
+if(args is ["--owner-setup-ca-fixture",var setupRoot,var setupCase])
+{
+    if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");
+    OwnerSetupChecks.Read(setupRoot,setupCase);return;
+}
 if(args is ["--owned-publication-fixture"])
 {
     PublicationChecks.Run();return;
@@ -60,6 +70,7 @@ Check(panelState.Status(fresh)==null&&panelState.OwnerSnapshot() is {Rows.Length
 MonitorChecks.Run(Check);
 TransferChecks.Run(Check);
 PublicationChecks.BoundaryFilters(Check);
+OwnerSetupChecks.Run(Check);
 LanChecks.Run(Check);
 QrChecks.Run(Check);
 Console.WriteLine($"TOTAL {count}");
