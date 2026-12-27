@@ -496,3 +496,169 @@ pub(crate) mod media {
         }
     }
 }
+
+/// Default render endpoint volume only. Pure state and menu policy; no OS calls.
+#[cfg(any(test, windows))]
+pub(crate) mod volume {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    pub(crate) struct State {
+        level: f32,
+        muted: bool,
+    }
+    impl State {
+        pub(crate) fn new(level: f32, muted: bool) -> Option<Self> {
+            (level.is_finite() && (0.0..=1.0).contains(&level)).then_some(Self { level, muted })
+        }
+        pub(crate) fn label(self) -> String {
+            format!(
+                "Громкость Windows: {}%{}",
+                (self.level * 100.0).round() as u32,
+                if self.muted {
+                    " · звук выключен"
+                } else {
+                    ""
+                }
+            )
+        }
+        #[cfg(test)]
+        pub(crate) fn level(self) -> f32 {
+            self.level
+        }
+        #[cfg(test)]
+        pub(crate) fn muted(self) -> bool {
+            self.muted
+        }
+    }
+    // Endpoint ID is used only for the in-memory transaction fence, never
+    // displayed/serialized/logged. It is not a process ID or an audio source.
+    #[derive(Clone, PartialEq)]
+    pub(crate) struct Snapshot {
+        pub(crate) endpoint: Box<[u16]>,
+        pub(crate) state: State,
+    }
+    #[derive(Clone, Copy, Eq, PartialEq, Debug)]
+    #[repr(u32)]
+    pub(crate) enum Command {
+        Down = 0x4930,
+        Up,
+        Mute,
+        Unmute,
+    }
+    impl Command {
+        pub(crate) const ENTRIES: [(Self, &'static str); 4] = [
+            (Self::Down, "Уменьшить (−5 п.п.)"),
+            (Self::Up, "Увеличить (+5 п.п.)"),
+            (Self::Mute, "Выключить звук"),
+            (Self::Unmute, "Включить звук"),
+        ];
+        pub(crate) fn from_menu(id: u32) -> Option<Self> {
+            Self::ENTRIES
+                .iter()
+                .map(|(c, _)| *c)
+                .find(|c| *c as u32 == id)
+        }
+        pub(crate) fn change(self, state: State) -> Option<Change> {
+            match self {
+                Self::Down if state.level > 0.0 => {
+                    Some(Change::Level((state.level - 0.05).max(0.0)))
+                }
+                Self::Up if state.level < 1.0 => Some(Change::Level((state.level + 0.05).min(1.0))),
+                Self::Mute if !state.muted => Some(Change::Mute(true)),
+                Self::Unmute if state.muted => Some(Change::Mute(false)),
+                _ => None,
+            }
+        }
+        pub(crate) fn confirms(self, before: State, after: State) -> bool {
+            match self {
+                Self::Down => after.level < before.level && after.muted == before.muted,
+                Self::Up => after.level > before.level && after.muted == before.muted,
+                Self::Mute => after.muted && after.level == before.level,
+                Self::Unmute => !after.muted && after.level == before.level,
+            }
+        }
+    }
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    pub(crate) enum Change {
+        Level(f32),
+        Mute(bool),
+    }
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    pub(crate) enum Outcome {
+        Applied(State),
+        Stale,
+        Unavailable,
+        Unconfirmed,
+    }
+    impl Outcome {
+        pub(crate) fn label(self) -> String {
+            match self {
+                Self::Applied(value) => format!("Подтверждено: {}", value.label()),
+                Self::Stale => "Устройство или громкость изменились. Откройте меню снова.".into(),
+                Self::Unavailable => "Громкость недоступна".into(),
+                Self::Unconfirmed => "Изменение не подтверждено; повторов нет".into(),
+            }
+        }
+    }
+    pub(crate) fn plan(
+        expected: &Snapshot,
+        observed: &Snapshot,
+        command: Command,
+    ) -> Result<Change, Outcome> {
+        if expected != observed {
+            Err(Outcome::Stale)
+        } else {
+            command.change(expected.state).ok_or(Outcome::Stale)
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn volume_clamps_and_invalid_values_are_unavailable() {
+            for n in [f32::NAN, f32::INFINITY, -0.01, 1.01] {
+                assert!(State::new(n, false).is_none());
+            }
+            let s = State::new(0.03, true).unwrap();
+            assert_eq!(s.label(), "Громкость Windows: 3% · звук выключен");
+            assert!(s.muted() && s.level() == 0.03);
+            assert_eq!(Command::Down.change(s), Some(Change::Level(0.0)));
+            assert_eq!(
+                Command::Up.change(State::new(0.98, false).unwrap()),
+                Some(Change::Level(1.0))
+            );
+            assert_eq!(Command::Down.change(State::new(0.0, false).unwrap()), None);
+            assert_eq!(Command::Up.change(State::new(1.0, false).unwrap()), None);
+            assert_eq!(Command::Mute.change(s), None);
+            assert_eq!(Command::Unmute.change(s), Some(Change::Mute(false)));
+            assert_eq!(Command::from_menu(Command::Up as u32), Some(Command::Up));
+            assert_eq!(Command::from_menu(0), None);
+        }
+        #[test]
+        fn volume_exact_endpoint_and_state_and_confirmed_readback() {
+            let state = State::new(0.5, false).unwrap();
+            let a = Snapshot {
+                endpoint: Box::new([1]),
+                state,
+            };
+            let b = Snapshot {
+                endpoint: Box::new([2]),
+                state,
+            };
+            let c = Snapshot {
+                endpoint: Box::new([1]),
+                state: State::new(0.5, true).unwrap(),
+            };
+            assert_eq!(plan(&a, &b, Command::Up), Err(Outcome::Stale));
+            assert_eq!(plan(&a, &c, Command::Mute), Err(Outcome::Stale));
+            assert_eq!(plan(&a, &a, Command::Down), Ok(Change::Level(0.45)));
+            assert!(Command::Down.confirms(state, State::new(0.45, false).unwrap()));
+            assert!(!Command::Down.confirms(state, State::new(0.45, true).unwrap()));
+            assert!(!Command::Up.confirms(state, state));
+            assert!(Command::Mute.confirms(state, c.state));
+            assert!(!Command::Mute.confirms(state, State::new(0.49, true).unwrap()));
+            assert!(Outcome::Applied(c.state).label().contains("50%"));
+            assert!(Outcome::Unavailable.label().contains("недоступна"));
+            assert!(Outcome::Unconfirmed.label().contains("не подтверждено"));
+        }
+    }
+}

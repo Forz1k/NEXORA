@@ -31,6 +31,7 @@ const GAME_ON: u32 = 6;
 const GAME_OFF: u32 = 7;
 const TOGGLE_ISLAND: u32 = 8;
 const EXPAND_ISLAND: u32 = 9;
+use crate::island_model::volume::Command as VolumeCommand;
 use crate::island_model::{Focus, FocusCommand};
 const ANCHOR_ISLAND: u32 = 11;
 const MOTION_ISLAND: u32 = 12;
@@ -363,6 +364,7 @@ fn menu(
     supported: bool,
     active: bool,
     focus: Option<Focus>,
+    volume: Option<&island::VolumeView>,
     status: Option<&str>,
 ) -> u32 {
     // SAFETY: Win32 allocates a temporary menu, destroyed before returning.
@@ -416,6 +418,7 @@ fn menu(
                 .as_ptr(),
             ) == 0
             || focus.is_some_and(|f| !island::append_focus_menu(menu, f))
+            || (focus.is_some() && !island::append_volume_menu(menu, volume))
             || (focus.is_some()
                 && [
                     (EXPAND_ISLAND, "Island: закрепить / свернуть"),
@@ -483,11 +486,24 @@ unsafe extern "system" fn window_proc(
                         .as_ref()
                         .filter(|i| i.live())
                         .map(island::Island::focus_menu);
+                    let mut volume_menu = context
+                        .island
+                        .borrow()
+                        .as_ref()
+                        .filter(|i| i.live())
+                        .map(island::Island::volume_menu);
+                    if let Some(v) = &mut volume_menu {
+                        v.capture();
+                    }
+                    if unsafe { GetWindowLongPtrW(window, -21) } != state as isize {
+                        return Some(0);
+                    }
                     match menu(
                         window,
                         context.persistent && context.package.desktop_available(),
                         active,
                         focus_menu.as_ref().map(island::FocusMenu::state),
+                        volume_menu.as_ref().and_then(island::VolumeMenu::view),
                         status.as_deref(),
                     ) {
                         OPEN_STUDIO => context.launch(),
@@ -537,6 +553,10 @@ unsafe extern "system" fn window_proc(
                         id => {
                             if let Some(cmd) = FocusCommand::from_menu(id)
                                 && let Some(menu) = focus_menu
+                            {
+                                menu.dispatch(cmd);
+                            } else if let Some(cmd) = VolumeCommand::from_menu(id)
+                                && let Some(menu) = volume_menu
                             {
                                 menu.dispatch(cmd);
                             }

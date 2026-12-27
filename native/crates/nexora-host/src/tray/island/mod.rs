@@ -3,6 +3,7 @@
 #[cfg(feature = "gsmtc-media")]
 mod media;
 mod paint;
+mod volume;
 use super::studio_route::{AuroraRoute, RouteResult};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
@@ -11,6 +12,9 @@ use super::{
 };
 #[cfg(feature = "gsmtc-media")]
 use crate::island_model::media::{Action, Choice, MAX_SESSIONS, Mode, Request, Select, Snapshot};
+use crate::island_model::volume::{
+    Command as VolumeCommand, Outcome as VolumeOutcome, Snapshot as VolumeSnapshot,
+};
 use crate::island_model::{Focus, FocusCommand, Transition, power_label};
 use std::cell::{Cell, RefCell};
 use std::mem::{size_of, zeroed};
@@ -237,6 +241,8 @@ struct Data {
     position: Cell<u8>,
     curve: Cell<Transition>,
     focus: Cell<Focus>,
+    volume_revision: Cell<u64>,
+    volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<String>,
     size: Cell<(i32, i32)>,
     standalone: bool,
@@ -550,11 +556,66 @@ impl Data {
         self.announce_timer();
         self.redraw();
     }
+    fn volume_permitted(&self, w: Raw) -> bool {
+        !w.is_null()
+            && self.window.get() == w
+            && !self.suppressed.get()
+            && !self.suspended.get()
+            && unsafe { IsWindowVisible(w) } != 0
+            && unsafe { GetWindowLongPtrW(w, -21) } == self as *const Data as isize
+    }
+    fn next_volume_revision(&self) -> u64 {
+        let next = self.volume_revision.get().wrapping_add(1);
+        self.volume_revision.set(next);
+        next
+    }
+    fn capture_volume(&self) -> VolumeView {
+        let w = self.window.get();
+        let revision = self.next_volume_revision();
+        let mut snapshot = if self.volume_permitted(w) {
+            volume::query()
+        } else {
+            None
+        };
+        // COM may pump messages on this STA. Do not retain a stale result if
+        // the owner closed/hid/reopened the Island during that explicit read.
+        if self.volume_revision.get() != revision || !self.volume_permitted(w) {
+            snapshot = None
+        }
+        VolumeView {
+            revision,
+            snapshot,
+            previous: self.volume_outcome.get(),
+        }
+    }
+    fn dispatch_volume(&self, w: Raw, view: VolumeView, command: VolumeCommand, pointer: bool) {
+        let permitted =
+            || self.volume_permitted(w) && (!pointer || self.focus_pointer_available(w));
+        if self.volume_revision.get() != view.revision || !permitted() {
+            return;
+        }
+        let Some(expected) = view.snapshot else {
+            return;
+        };
+        if command.change(expected.state).is_none() {
+            return;
+        }
+        let consumed = self.next_volume_revision();
+        let outcome = volume::apply(&expected, command, || {
+            self.volume_revision.get() == consumed && permitted()
+        });
+        if self.volume_revision.get() == consumed && permitted() {
+            self.volume_outcome.set(Some(outcome))
+        }
+    }
     fn visibility(&self) {
         self.watch_foreground();
         let w = self.window.get();
         let hide = self.suspended.get() || self.game.get() || full_foreground(w, self.mon.get());
         let changed = self.suppressed.replace(hide) != hide;
+        if changed {
+            self.next_volume_revision();
+        }
         if hide {
             self.aurora_presented.set(false);
             if changed {
@@ -608,6 +669,33 @@ impl FocusMenu {
                 // with click-through or hidden Island. The deadline is rechecked here.
                 data.set_focus(command);
             }
+        }
+    }
+}
+
+pub(super) struct VolumeView {
+    revision: u64,
+    snapshot: Option<VolumeSnapshot>,
+    previous: Option<VolumeOutcome>,
+}
+/// Captured weak lifetime before entering a native modal tray menu. COM reads
+/// occur only after the parent releases its RefCell borrow.
+pub(super) struct VolumeMenu {
+    target: Weak<Data>,
+    view: Option<VolumeView>,
+}
+impl VolumeMenu {
+    pub(super) fn capture(&mut self) {
+        self.view = self.target.upgrade().map(|d| d.capture_volume());
+    }
+    pub(super) fn view(&self) -> Option<&VolumeView> {
+        self.view.as_ref()
+    }
+    pub(super) fn dispatch(self, command: VolumeCommand) {
+        if let Some(data) = self.target.upgrade()
+            && let Some(view) = self.view
+        {
+            data.dispatch_volume(data.window.get(), view, command, false);
         }
     }
 }
@@ -697,6 +785,8 @@ impl Island {
                 to: 0.,
             }),
             focus: Cell::new(Focus::Idle),
+            volume_revision: Cell::new(0),
+            volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
             size: Cell::new((0, 0)),
             standalone,
@@ -758,6 +848,12 @@ impl Island {
             target: Rc::downgrade(&self.data),
         }
     }
+    pub(super) fn volume_menu(&self) -> VolumeMenu {
+        VolumeMenu {
+            target: Rc::downgrade(&self.data),
+            view: None,
+        }
+    }
     #[cfg(feature = "gsmtc-media")]
     pub(in crate::tray) fn toggle_media(&self) {
         self.data.toggle_media();
@@ -771,6 +867,7 @@ impl Island {
         if w.is_null() {
             return;
         }
+        self.data.next_volume_revision();
         let old = unsafe { GetWindowLongPtrW(w, -20) };
         let next = if old & 0x20 == 0 {
             old | 0x20
@@ -1107,8 +1204,60 @@ fn focus_popup(w: Raw, d: &Data) {
     unsafe { DestroyMenu(menu) };
     d.dispatch_focus_pointer(w, id);
 }
+/// Native HMENU supports keyboard navigation; no live readings or control
+/// callbacks exist outside the explicit menu opening and selection.
+pub(super) fn append_volume_menu(parent: Raw, view: Option<&VolumeView>) -> bool {
+    use super::{AppendMenuW, CreatePopupMenu, DestroyMenu};
+    let sub = unsafe { CreatePopupMenu() };
+    if sub.is_null() {
+        return false;
+    }
+    let state = view.and_then(|v| v.snapshot.as_ref()).map(|v| v.state);
+    let name = state
+        .map(|s| s.label())
+        .unwrap_or_else(|| "Громкость Windows недоступна".into());
+    let ready = unsafe { AppendMenuW(sub, 1, 0, wide(&name).as_ptr()) } != 0
+        && VolumeCommand::ENTRIES.iter().all(|(c, title)| unsafe {
+            AppendMenuW(
+                sub,
+                if state.and_then(|s| c.change(s)).is_some() {
+                    0
+                } else {
+                    1
+                },
+                *c as usize,
+                wide(title).as_ptr(),
+            ) != 0
+        })
+        && view.and_then(|v| v.previous).is_none_or(|outcome| unsafe {
+            AppendMenuW(
+                sub,
+                1,
+                0,
+                wide(&format!("Ранее: {}", outcome.label())).as_ptr(),
+            ) != 0
+        });
+    if !ready
+        || unsafe {
+            AppendMenuW(
+                parent,
+                0x10,
+                sub as usize,
+                wide("Громкость Windows").as_ptr(),
+            )
+        } == 0
+    {
+        unsafe { DestroyMenu(sub) };
+        return false;
+    }
+    true
+}
 fn popup(w: Raw, d: &Data) {
     use super::{AppendMenuW, CreatePopupMenu, DestroyMenu, TrackPopupMenuEx};
+    if !d.focus_pointer_available(w) {
+        return;
+    }
+    let mut volume_view = Some(d.capture_volume());
     if !d.focus_pointer_available(w) {
         return;
     }
@@ -1139,7 +1288,9 @@ fn popup(w: Raw, d: &Data) {
             },
         ),
     ];
-    let ready = append_focus_menu(menu, d.focus.get().tick(Instant::now()))
+    let ready = d.focus_pointer_available(w)
+        && append_focus_menu(menu, d.focus.get().tick(Instant::now()))
+        && append_volume_menu(menu, volume_view.as_ref())
         && entries.iter().all(|(id, text)| unsafe {
             AppendMenuW(
                 menu,
@@ -1184,6 +1335,13 @@ fn popup(w: Raw, d: &Data) {
         6 => d.toggle_media(),
         #[cfg(feature = "gsmtc-media")]
         7 => media_popup(w, d),
+        id if VolumeCommand::from_menu(id).is_some() => {
+            if let Some(command) = VolumeCommand::from_menu(id)
+                && let Some(view) = volume_view.take()
+            {
+                d.dispatch_volume(w, view, command, true)
+            }
+        }
         id => d.dispatch_focus_pointer(w, id),
     }
 }
@@ -1542,6 +1700,145 @@ mod hosted_qualification {
 
         println!(
             "NEXORA_FOCUS_OWNED_V35=PASS;presets=5,15,25,45;popup=HMENU_IDS;input=OWNED_WM_LBUTTONUP;expiry=SEEDED_DEADLINE_REAL_WM_TIMER;idle_repaint=0;lifecycle_dispatch=EXACT_INSTANCE;keyboard_automation=NOT_RUN"
+        );
+    }
+
+    #[test]
+    #[ignore = "explicit hosted owned native HWND + fake endpoint only"]
+    fn native_volume_owned_menu_fence() {
+        use crate::island_model::volume::State;
+        use VolumeCommand::*;
+        use VolumeOutcome::*;
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetSubMenu(menu: Raw, index: i32) -> Raw;
+            fn GetMenuItemCount(menu: Raw) -> i32;
+            fn GetMenuItemID(menu: Raw, index: i32) -> u32;
+            fn GetMenuState(menu: Raw, id: u32, flags: u32) -> u32;
+            fn GetMenuStringW(menu: Raw, id: u32, text: *mut u16, len: i32, flags: u32) -> i32;
+        }
+        assert_eq!(
+            std::env::var("RUNNER_ENVIRONMENT").as_deref(),
+            Ok("github-hosted")
+        );
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(
+            std::env::var("NEXORA_ISLAND_HOSTED_HWND").as_deref(),
+            Ok("1")
+        );
+        let snapshot = |id: u16, level: f32, muted: bool| VolumeSnapshot {
+            endpoint: Box::new([id]),
+            state: State::new(level, muted).unwrap(),
+        };
+        let fake = volume::fake::Scope::install(Some(snapshot(1, 0.5, false)));
+        let island = Island::open(false).expect("owned HWND");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        island.reduced();
+        island.toggle_pin();
+        assert_eq!(
+            fake.counts(),
+            (0, 0),
+            "no query on idle or visual animation"
+        );
+        let build = || {
+            let mut menu = island.volume_menu();
+            menu.capture();
+            menu
+        };
+        let menu = build();
+        let parent = unsafe { super::super::CreatePopupMenu() };
+        assert!(!parent.is_null());
+        assert!(append_volume_menu(parent, menu.view()));
+        let sub = unsafe { GetSubMenu(parent, 0) };
+        assert!(!sub.is_null() && unsafe { GetMenuItemCount(sub) } >= 5);
+        let mut label = [0u16; 128];
+        let n = unsafe { GetMenuStringW(sub, 0, label.as_mut_ptr(), 128, 0x400) };
+        assert!(n > 0 && String::from_utf16_lossy(&label[..n as usize]).contains("50%"));
+        let ids = (1..=4)
+            .map(|pos| VolumeCommand::from_menu(unsafe { GetMenuItemID(sub, pos) }).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(ids, [Down, Up, Mute, Unmute]);
+        assert_eq!(unsafe { GetMenuState(sub, Mute as u32, 0) } & 3, 0);
+        assert_ne!(unsafe { GetMenuState(sub, Unmute as u32, 0) } & 3, 0);
+        assert_ne!(unsafe { super::super::DestroyMenu(parent) }, 0);
+        menu.dispatch(ids[0]); // exact shared tray dispatch from actual HMENU item
+        assert_eq!(fake.counts(), (1, 1));
+        assert!(
+            matches!(d.volume_outcome.get(),Some(Applied(state)) if state.level()==0.45&&!state.muted())
+        );
+        build().dispatch(Mute);
+        assert!(
+            matches!(d.volume_outcome.get(),Some(Applied(state)) if state.level()==0.45&&state.muted())
+        );
+        let writes = fake.counts().1;
+        let stale = build();
+        fake.replace(Some(snapshot(2, 0.45, true)));
+        stale.dispatch(Unmute);
+        assert_eq!(fake.counts().1, writes);
+        assert_eq!(d.volume_outcome.get(), Some(Stale));
+        let stale = build();
+        fake.replace(Some(snapshot(2, 0.51, true)));
+        stale.dispatch(Down);
+        assert_eq!(fake.counts().1, writes);
+        let stale = build();
+        let fresh = build();
+        stale.dispatch(Down);
+        assert_eq!(fake.counts().1, writes);
+        fresh.dispatch(Unmute);
+        assert_eq!(fake.counts().1, writes + 1);
+        let writes = fake.counts().1;
+        let stale = d.capture_volume();
+        island.pass_through();
+        island.pass_through();
+        d.dispatch_volume(w, stale, Down, true);
+        assert_eq!(fake.counts().1, writes);
+        let stale = build();
+        island.hide_for_game(true);
+        assert_eq!(unsafe { IsWindowVisible(w) }, 0);
+        let qs = fake.counts().0;
+        build().dispatch(Down);
+        assert_eq!(fake.counts().0, qs, "no read while suppressed");
+        island.hide_for_game(false);
+        stale.dispatch(Down);
+        assert_eq!(fake.counts().1, writes);
+        // Both pointer dispatch and tray dispatch share the exact same state fence.
+        let view = d.capture_volume();
+        d.dispatch_volume(w, view, Up, true);
+        assert_eq!(fake.counts().1, writes + 1);
+        let writes = fake.counts().1;
+        let old = build();
+        let keep = island.data.clone();
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        let recreated = Island::open(false).expect("reopen exact instance");
+        old.dispatch(Down);
+        assert_eq!(fake.counts().1, writes);
+        drop(keep);
+        fake.replace(None);
+        let mut menu = recreated.volume_menu();
+        menu.capture();
+        let parent = unsafe { super::super::CreatePopupMenu() };
+        assert!(append_volume_menu(parent, menu.view()));
+        let sub = unsafe { GetSubMenu(parent, 0) };
+        assert!(!sub.is_null());
+        for command in [Down, Up, Mute, Unmute] {
+            let flag = unsafe { GetMenuState(sub, command as u32, 0) };
+            assert_ne!(flag, u32::MAX);
+            assert_ne!(flag & 3, 0);
+        }
+        unsafe { super::super::DestroyMenu(parent) };
+        menu.dispatch(Mute);
+        assert_eq!(fake.counts().1, writes);
+        drop(recreated);
+        println!(
+            "NEXORA_VOLUME_OWNED_V42=PASS;menu=REAL_HMENU;endpoint=FAKE;dispatch=EXACT_INSTANCE_GENERATION_STATE;idle_queries=0;unavailable=DISABLED;keyboard_automation=NOT_RUN"
         );
     }
 
