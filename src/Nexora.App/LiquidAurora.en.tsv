@@ -927,3 +927,18 @@ Aurora подтвердила приём по локальному каналу.
 Не удалось отозвать фото. Убери карточку или останови рабочий стол в трее.	Could not revoke photo. Remove the card or stop the desktop from the tray.
 Не удалось отозвать снимок или фото. Фоновая раскладка отключена; перечитай настройки в трее.	Could not revoke a snapshot or photo. Background layout disabled; reload desktop settings from the tray.
 Виджеты скрыты, но снимок или фото не удалось отозвать.	Widgets hidden, but a snapshot or photo could not be revoked.
+Локальная команда	Local command
+Введи название сохранённого сценария. Регистр и лишние пробелы не важны; команда только открывает предпросмотр, не применяет настройки.	Enter a saved sequence name. Letter case and extra spaces do not matter; the command only opens the preview and never applies settings.
+Название сценария для команды	Sequence name for command
+Открыть команду	Open command
+Предпросмотр команды закрыт.	Command preview closed.
+Время команды истекло. Введи название снова.	The command expired. Enter its name again.
+Каталог изменился или недоступен. Команда не применена.	The library changed or is unavailable. The command was not applied.
+Команда отменена. Настройки не изменены.	Command cancelled. Settings unchanged.
+Каталог недоступен. Команда не найдена.	Library unavailable. Command not found.
+Несколько сценариев совпадают. Выбери запись в каталоге.	Several sequences match. Choose one in the library.
+Сценарий с таким названием не найден.	No sequence with that name.
+Введи одно название без управляющих символов.	Enter one name without control characters.
+Команда найдена. Проверь предпросмотр и отдельно подтверди применение.	Command found. Review the preview and confirm applying separately.
+Сценарий команды:	Command sequence:
+Команда подтверждена. Итоговое оформление проверено.	Command confirmed. Resulting appearance checked.

@@ -176,3 +176,7 @@ A new optional desktop card displays only explicitly shared completed/total coun
 ## V40 candidate — local desktop photo card
 
 Optional explicitly selected clean PNG, bounded WIC normalization and preview, exact-layout atomic private photo snapshot, real shared image renderer, explicit reload/remove and existing quiet header-only revocation. No paths or original metadata in snapshot. See [photo-card scope](docs/local-desktop-photo.md).
+
+## V41 candidate — local appearance command by exact saved name
+
+Add a Studio-only text command entry using the existing saved typed sequence name. Unique normalized matching opens the existing preview; a monotonic one-use ticket binds the precise catalog version and separately confirmed Apply/Undo. Unknown or ambiguous text never applies anything. No voice/remote/model execution. See [local command](docs/local-appearance-command.md).

@@ -2220,6 +2220,16 @@
                                     </WrapPanel>
                                     <TextBlock x:Name="SequenceCatalogStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                     <Separator Margin="0,8"/>
+                                    <TextBlock Text="Локальная команда" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Введи название сохранённого сценария. Регистр и лишние пробелы не важны; команда только открывает предпросмотр, не применяет настройки."
+                                               TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
+                                    <DockPanel Margin="0,0,0,5">
+                                        <Button x:Name="SequenceCommandLookup" DockPanel.Dock="Right" Content="Открыть команду" Click="LookupSequenceCommand" Margin="6,0,0,0"/>
+                                        <TextBox x:Name="SequenceCommandInput" MaxLength="128" MinWidth="100" IsUndoEnabled="False"
+                                                 AutomationProperties.Name="Название сценария для команды" TextChanged="SequenceCommandChanged" PreviewKeyDown="SequenceCommandKey"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="SequenceCommandStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}"/>
+                                    <Separator Margin="0,8"/>
                                     <TextBlock Text="Одноразовый предпросмотр" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери запись и укажи местное время на ближайшие 24 часа. Предложение действует 2 минуты, пока Studio открыта и не свёрнута. Само ничего не применяется."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>

@@ -1,0 +1,43 @@
+name: Ecosystem local appearance command
+on:
+  push:
+    branches: [feature/nexora-local-appearance-command, integration/intelligent-desktop-v41]
+    paths: ['src/Nexora.App/**', 'src/Nexora.Core/**', 'tests/Nexora.Foundation.Tests/**', '.github/workflows/ecosystem-appearance-command.yml']
+permissions:
+  contents: read
+jobs:
+  local-command:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet run --project tests/Nexora.Foundation.Tests -c Release
+      - run: dotnet build src/Nexora.App -c Release
+      - name: Real isolated hosted Studio command editor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-local-features-'+[Guid]::NewGuid().ToString('N'))
+          $exe=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $p=Start-Process -FilePath $exe -ArgumentList @('--qa-local-features-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if (!$p.WaitForExit(150000)) {throw 'Owned QA timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if ($p.ExitCode -ne 0) {Get-Content $log -ErrorAction SilentlyContinue;Get-Content (Join-Path $dir 'local-command-error.txt') -ErrorAction SilentlyContinue;throw "Owned QA failed: $($p.ExitCode)"}
+            if (!(Select-String -Quiet -LiteralPath $log -Pattern ' local_features_hosted_verified$') -or
+                !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_local_command_hosted_verified$') -or
+                !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_reminder_hosted_verified$') -or
+                !(Select-String -Quiet -LiteralPath $log -Pattern ' appearance_catalog_hosted_verified$')) {throw 'Missing appearance command receipt'}
+            $frame=Join-Path $dir 'studio-local-command.png'
+            if (!(Test-Path -LiteralPath $frame -PathType Leaf) -or (Get-Item -LiteralPath $frame).Length -lt 1000) {throw 'Missing synthetic command frame'}
+            Get-FileHash $frame -Algorithm SHA256
+            Get-Content -LiteralPath $log | Where-Object {$_ -match 'appearance_local_command|appearance_reminder|appearance_catalog|local_features_hosted_verified'}
+            $tree=(git rev-parse 'HEAD^{tree}').Trim()
+            $proof=[ordered]@{commit=$env:GITHUB_SHA;tree=$tree;appHostSha256=(Get-FileHash $exe).Hash;sdk=(dotnet --version);run=$env:GITHUB_RUN_ID;runner=$env:ImageVersion;physical=$false}
+            Write-Output ('LOCAL_COMMAND_PROVENANCE='+($proof|ConvertTo-Json -Compress))
+          } finally {
+            if (!$p.HasExited) {$p.Kill(); $p.WaitForExit()}
+          }
+      # No public screenshots, executable or installer artifacts.
