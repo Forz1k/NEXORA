@@ -8,15 +8,16 @@ namespace Nexora.Core;
 
 internal enum CatalogOutcome { Saved, Opened, Unchanged, Conflict, DuplicateName, Full, Invalid, Unavailable, RecoveryRequired }
 internal sealed record SavedAppearanceSequence(Guid Id, AppearanceSequence Sequence);
-internal sealed class SequenceCatalogSnapshot(string scope, string? stamp, SavedAppearanceSequence[] entries)
+internal sealed class SequenceCatalogSnapshot(string scope, string? stamp, SavedAppearanceSequence[] entries, DailyAppearanceRule? daily = null)
 {
     internal string Scope { get; } = scope;
     internal string? Stamp { get; } = stamp;
     internal ReadOnlyCollection<SavedAppearanceSequence> Entries { get; } = Array.AsReadOnly(entries.ToArray());
+    internal DailyAppearanceRule? Daily { get; } = daily;
 }
 internal sealed record SequenceCatalogResult(CatalogOutcome Outcome, SequenceCatalogSnapshot? Snapshot = null, Guid? EntryId = null);
 
-// One app-owned JSON document; no external paths, plans, triggers, credentials or
+// One app-owned JSON document; optional explicit daily review metadata, no external paths, credentials or
 // permission to apply a sequence. Scope and raw-byte stamp are local CAS tokens,
 // not authentication against an adversarial process in the owner's session.
 internal sealed class AppearanceSequenceCatalog
@@ -31,6 +32,8 @@ internal sealed class AppearanceSequenceCatalog
     internal const int MaximumRecoveryBytes = 3 * MaximumBytes + 4096;
     private sealed record EntryDocument(Guid Id, JsonElement Sequence);
     private sealed record Document(int Schema, Guid Revision, EntryDocument[] Entries);
+    private sealed record ScheduledDocument(int Schema, Guid Revision, EntryDocument[] Entries, DailyAppearanceRule Daily);
+    private sealed record WritePlan(CatalogOutcome Status, SavedAppearanceSequence[]? Entries = null, DailyAppearanceRule? Daily = null, Guid? EntryId = null);
     private sealed record RecoveryDocument(int Schema, Guid Transaction, string? BeforeSha256, string AfterSha256,
         byte[]? BeforeBytes, byte[] AfterBytes);
     private sealed record LocalFile(byte[] Bytes, WindowsCatalogFile.Identity? Id);
@@ -109,11 +112,51 @@ internal sealed class AppearanceSequenceCatalog
     internal SequenceCatalogResult Remove(SequenceCatalogSnapshot expected, Guid id) =>
         Change(expected, current => current.Any(e => e.Id == id) ? (CatalogOutcome.Saved, null) : (CatalogOutcome.Invalid, null), id);
 
+    internal SequenceCatalogResult EnableDaily(SequenceCatalogSnapshot expected, Guid id, TimeOnly time, TimeZoneInfo zone, DateTimeOffset now) =>
+        ChangeDocument(expected,current =>
+        {
+            if(current.Daily is not null || !current.Entries.Any(e=>e.Id==id) ||
+                DailyAppearanceRule.Create(id,time,zone,now) is not {} rule)return new(CatalogOutcome.Invalid);
+            return new(CatalogOutcome.Saved,current.Entries.ToArray(),rule,id);
+        });
+
+    internal SequenceCatalogResult RevokeDaily(SequenceCatalogSnapshot expected) =>
+        ChangeDocument(expected,current => current.Daily is null?new(CatalogOutcome.Unchanged):
+            new(CatalogOutcome.Saved,current.Entries.ToArray(),null,current.Daily.EntryId));
+
+    internal SequenceCatalogResult SuspendDaily(SequenceCatalogSnapshot expected) =>
+        ChangeDocument(expected,current => current.Daily is not {Suspended:false} rule?new(CatalogOutcome.Invalid):
+            new(CatalogOutcome.Saved,current.Entries.ToArray(),rule with {Suspended=true},rule.EntryId));
+
+    // Consumption is durable before a Ready button is exposed. Competing
+    // windows must win the same exact CAS; a conflict never retries a claim.
+    internal SequenceCatalogResult ClaimDaily(SequenceCatalogSnapshot expected, DateTimeOffset due, TimeZoneInfo zone, TimeProvider clock) =>
+        ChangeDocument(expected,current =>
+        {
+            if(current.Daily is not {} rule||!rule.InWindow(due,zone,clock.GetUtcNow(),claimed:false))return new(CatalogOutcome.Invalid);
+            return new(CatalogOutcome.Saved,current.Entries.ToArray(),
+                rule with {ConsumedThrough=DateOnly.FromDateTime(due.DateTime)},rule.EntryId);
+        });
+
+    // A real catalog edit disarms a daily rule rather than silently retargeting
+    // it; no-op/failed edits leave the original bytes intact.
+    private SequenceCatalogResult Change(SequenceCatalogSnapshot expected,
+        Func<SavedAppearanceSequence[], (CatalogOutcome Status, SavedAppearanceSequence? Replacement)> plan, Guid? replaceId) =>
+        ChangeDocument(expected,current =>
+        {
+            var entries=current.Entries.ToArray();
+            var (status,replacement)=plan(entries);
+            if(status!=CatalogOutcome.Saved)return new(status,EntryId:replacement?.Id);
+            var next=replaceId is null?entries.Append(replacement!).ToArray():
+                entries.Where(e=>e.Id!=replaceId||replacement is not null)
+                    .Select(e=>e.Id==replaceId?replacement!:e).ToArray();
+            return new(CatalogOutcome.Saved,next,null,replacement?.Id);
+        });
+
     // All catalog writers take the same nonblocking named lease per canonical
     // profile path in this session. The existing ordinary Studio is a singleton.
     // Re-read raw content before publication, including after staging/flush.
-    private SequenceCatalogResult Change(SequenceCatalogSnapshot expected,
-        Func<SavedAppearanceSequence[], (CatalogOutcome Status, SavedAppearanceSequence? Replacement)> plan, Guid? replaceId)
+    private SequenceCatalogResult ChangeDocument(SequenceCatalogSnapshot expected, Func<SequenceCatalogSnapshot,WritePlan> plan)
     {
         bool started = false;
         try
@@ -132,14 +175,9 @@ internal sealed class AppearanceSequenceCatalog
                 var current = ReadLive();
                 if (!Same(expected, current.Snapshot)) return new(CatalogOutcome.Conflict, current.Snapshot);
 
-                var entries = current.Snapshot.Entries.ToArray();
-                var (status, replacement) = plan(entries);
-                if (status != CatalogOutcome.Saved) return new(status, current.Snapshot, replacement?.Id);
-                var next = replaceId is null
-                    ? entries.Append(replacement!).ToArray()
-                    : entries.Where(e => e.Id != replaceId || replacement is not null)
-                        .Select(e => e.Id == replaceId ? replacement! : e).ToArray();
-                byte[] data = Encode(next);
+                var change=plan(current.Snapshot);
+                if(change.Status!=CatalogOutcome.Saved)return new(change.Status,current.Snapshot,change.EntryId);
+                byte[] data=Encode(change.Entries!,change.Daily);
                 var updated = Decode(data);
                 Directory.CreateDirectory(root);
                 WallpaperLibrary.RequireLocal(path, requireLeaf: false);
@@ -179,7 +217,7 @@ internal sealed class AppearanceSequenceCatalog
                 else if (Exists(backup)) return new(CatalogOutcome.RecoveryRequired);
                 DeleteOwned(recovery, marker, MaximumRecoveryBytes); // guard is last
                 started = false;
-                return new(CatalogOutcome.Saved, updated, replacement?.Id);
+                return new(CatalogOutcome.Saved, updated, change.EntryId);
             }
             finally { lease.ReleaseMutex(); }
         }
@@ -280,8 +318,21 @@ internal sealed class AppearanceSequenceCatalog
     {
         if (bytes.Length is < 2 or > MaximumBytes) throw new InvalidDataException("Catalog size.");
         _ = AppearanceSequence.StrictUtf8.GetCharCount(bytes);
-        var document = JsonSerializer.Deserialize<Document>(bytes, Json);
-        if (document is not { Schema: 1, Entries.Length: <= MaximumEntries } || document.Revision == Guid.Empty)
+        using var root=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=9});
+        if(root.RootElement.ValueKind!=JsonValueKind.Object||
+            !root.RootElement.TryGetProperty("schema",out var schema)||schema.ValueKind!=JsonValueKind.Number||
+            !schema.TryGetInt32(out int version))throw new InvalidDataException("Unsupported catalog schema.");
+        Document? document;
+        DailyAppearanceRule? daily=null;
+        if(version==1)document=JsonSerializer.Deserialize<Document>(bytes,Json);
+        else if(version==2)
+        {
+            var scheduled=JsonSerializer.Deserialize<ScheduledDocument>(bytes,Json);
+            if(scheduled?.Daily is not {IsValid:true} rule)throw new InvalidDataException("Invalid daily review rule.");
+            daily=rule;document=new Document(scheduled.Schema,scheduled.Revision,scheduled.Entries);
+        }
+        else throw new InvalidDataException("Unsupported catalog schema.");
+        if(document is not {Entries.Length: <= MaximumEntries} || document.Revision==Guid.Empty)
             throw new InvalidDataException("Unsupported catalog schema.");
         var ids = new HashSet<Guid>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -295,15 +346,22 @@ internal sealed class AppearanceSequenceCatalog
                 throw new InvalidDataException("Invalid or duplicate catalog sequence.");
             entries.Add(new(e.Id, sequence));
         }
-        return new(scope, Convert.ToHexString(SHA256.HashData(bytes)), entries.ToArray());
+        if(daily is not null&&!ids.Contains(daily.EntryId))throw new InvalidDataException("Unknown daily review target.");
+        return new(scope,Convert.ToHexString(SHA256.HashData(bytes)),entries.ToArray(),daily);
     }
 
-    private static byte[] Encode(SavedAppearanceSequence[] entries) =>
-        JsonSerializer.SerializeToUtf8Bytes(new Document(1, Guid.NewGuid(), entries.Select(e =>
+    private static byte[] Encode(SavedAppearanceSequence[] entries,DailyAppearanceRule? daily)
+    {
+        var records=entries.Select(e=>
         {
-            using var document = JsonDocument.Parse(e.Sequence.Export());
-            return new EntryDocument(e.Id, document.RootElement.Clone());
-        }).ToArray()), Json);
+            using var document=JsonDocument.Parse(e.Sequence.Export());
+            return new EntryDocument(e.Id,document.RootElement.Clone());
+        }).ToArray();
+        // Keep the exact legacy format until explicitly creating a schedule;
+        // revocation/ordinary catalog edits restore the original schema.
+        return daily is null?JsonSerializer.SerializeToUtf8Bytes(new Document(1,Guid.NewGuid(),records),Json):
+            JsonSerializer.SerializeToUtf8Bytes(new ScheduledDocument(2,Guid.NewGuid(),records,daily),Json);
+    }
 
     private static bool Same(SequenceCatalogSnapshot a, SequenceCatalogSnapshot b) => a.Scope == b.Scope && a.Stamp == b.Stamp;
     private static bool SameName(string a, string b) =>

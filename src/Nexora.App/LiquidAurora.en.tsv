@@ -942,3 +942,25 @@ Aurora подтвердила приём по локальному каналу.
 Команда найдена. Проверь предпросмотр и отдельно подтверди применение.	Command found. Review the preview and confirm applying separately.
 Сценарий команды:	Command sequence:
 Команда подтверждена. Итоговое оформление проверено.	Command confirmed. Resulting appearance checked.
+Открыть ежедневный предпросмотр	Open daily preview
+Ежедневный предпросмотр	Daily preview
+Выбери один сценарий и местное время. Напоминание сохранится на 30 календарных дней и сработает только в открытой Studio. Пропущенные дни не восполняются; изменения каталога отключают правило.	Choose a saved sequence and local time. The reminder lasts 30 calendar days and only works while Studio is open. Missed days are skipped; catalog edits disable the rule.
+Ежедневное местное время	Daily local time
+Включить ежедневно	Enable daily
+Отключить ежедневное	Disable daily
+Часы или часовой пояс изменились. Включи ежедневное напоминание заново.	The clock or time zone changed. Enable the daily reminder again.
+Каталог недоступен. Ежедневное напоминание не запущено.	Catalog unavailable. Daily reminder is not running.
+Каталог изменился. Ежедневное напоминание остановлено.	Catalog changed. Daily reminder stopped.
+Изменения часов нельзя отслеживать. Включи ежедневное напоминание заново.	Clock changes cannot be monitored. Enable the daily reminder again.
+Не удалось сохранить остановку. Проверь каталог перед следующим запуском.	Could not save the suspension. Check the catalog before the next launch.
+Не удалось подтвердить дату в каталоге. Предложение не открыто.	Could not claim this date in the catalog. No proposal opened.
+Ежедневное напоминание выключено.	Daily reminder disabled.
+Ежедневное напоминание приостановлено. Отключи и настрой заново.	Daily reminder suspended. Disable and set up again.
+Следующий ежедневный предпросмотр	Next daily preview
+Ежедневное напоминание ждёт открытой Studio.	Daily reminder is waiting for visible Studio.
+Срок ежедневного напоминания истёк.	Daily reminder period ended.
+До даты (не включая)	Until date (exclusive)
+Укажи однозначную настройку ежедневного времени (ЧЧ:ММ).	Enter a valid daily time (HH:mm).
+Сохранить ежедневное напоминание на 30 календарных дней? Только открытая Studio; пропуски не восполняются, применение всегда отдельно.	Save a daily reminder for 30 calendar days? Visible Studio only; missed dates are skipped and applying requires separate confirmation.
+Не удалось сохранить ежедневное напоминание. Проверь каталог.	Could not save the daily reminder. Check the catalog.
+Не удалось отключить запись на диске. Напоминание остановлено в этой Studio; проверь каталог.	Could not disable the stored rule. Reminder stopped in this Studio; check the catalog.

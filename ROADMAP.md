@@ -1,8 +1,8 @@
 # NEXORA roadmap
 
-## V34 appearance automation
+## V45 appearance automation
 
-One-time Studio-open local reminders for saved typed sequences are implemented; the existing hosted Windows fixture is the UI acceptance gate. Running while closed, unattended execution and recurring schedules are out of scope. See [the catalog guide](docs/profile-sequence-catalog.md#one-time-reminder-in-the-open-studio-v34).
+One-time Studio-open reminders and an explicitly opted-in, bounded daily local-time preview rule for saved typed sequences are implemented; the existing isolated hosted Windows fixture is the UI acceptance gate. No unattended appearance application, scheduling while closed, catch-up or general automation service. See [daily reminder](docs/daily-appearance-reminder.md) and [one-time reminder](docs/profile-sequence-catalog.md#one-time-reminder-in-the-open-studio-v34).
 
 ## Intelligent Desktop Ecosystem (V24 engineering lane)
 

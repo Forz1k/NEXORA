@@ -16,8 +16,10 @@ public partial class MainWindow
 
     private void InitializeAppearanceCatalog()
     {
-        // No startup catalog read, background polling, or auto-apply.
+        // An eligible visible Studio may read its explicitly opted-in daily rule.
+        // No background polling or auto-apply.
         InitializeAppearanceReminder();
+        InitializeDailyReminder();
         InitializeLocalCommand();
         SequenceCatalogPanel.Expanded += (_, _) => { if (CanEditSequence) RefreshSequenceCatalog(); };
         ModesPage.IsVisibleChanged += (_, _) => RefreshSequenceAvailability();
@@ -29,6 +31,7 @@ public partial class MainWindow
     {
         if (!ready) return;
         CancelReminderForUnavailableWindow();
+        RefreshDailyAvailability();
         RefreshLocalCommandAvailability();
         if (!CanEditSequence) ClearSequenceOffer();
         const string unavailable = "Недоступно: нет уведомлений Windows о блокировке и сне.";
@@ -52,6 +55,7 @@ public partial class MainWindow
         SequenceCatalogRename.IsEnabled = selected && !string.IsNullOrEmpty(SequenceCatalogRenameName.Text);
         SequenceCatalogRefresh.IsEnabled = edit;
         RenderReminder();
+        RenderDaily();
         RenderLocalCommand();
     }
 
@@ -71,6 +75,7 @@ public partial class MainWindow
     {
         sequenceCatalogRead = true;
         sequenceCatalogSnapshot = current;
+        DailyCatalogObserved(current);
         LocalCommandCatalogUpdated(current);
         if(appearanceReminder is {Live:true} r && (current is null || current.Stamp!=r.Snapshot.Stamp || current.Scope!=r.Snapshot.Scope))
         {

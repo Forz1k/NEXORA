@@ -1,5 +1,9 @@
 # Changelog
 
+## V45 candidate: bounded daily Studio appearance reminder
+
+One explicit 30-calendar-day local daily preview rule for a saved appearance sequence, durable one-date claim, strictly future restoration after visible Studio returns, daylight-saving gap/overlap skipping, observed clock/zone suspension and catalog-edit disarming. No unattended or desktop/Windows action. Existing one-time reminder, local text command and ordinary preview/confirmation/CAS/Undo remain.
+
 ## V34 candidate: one-time Studio appearance reminder
 
 Added a local time reminder to the existing saved appearance sequences. Crossing the deadline only offers a preview; manual confirmation and preferences undo are unchanged. No OS task, background process or scheduled writes.
