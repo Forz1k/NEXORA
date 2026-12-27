@@ -104,7 +104,8 @@ public partial class MainWindow
                 // Do not retain an exited child merely because its diagnostic
                 // denied; finish exact owned job cleanup before reporting.
                 Require(ownerProof.FinishAfterExit(),"actual_normal_parent_fence_exact_cleanup");
-                Require(parentCode==0,$"actual_normal_parent_fence_exit_{parentCode}");
+                Require(parentCode==0,(parentCode>>16)==27?$"actual_normal_parent_fence_exit_27_win32_{parentCode&0xffff}":
+                    $"actual_normal_parent_fence_exit_{parentCode}");
                 Require(NoWorker(),"actual_normal_parent_fence_no_remaining_worker");
                 Require(Untouched(),"actual_normal_parent_fence_profile_unchanged");
                 Require(true,"actual_normal_parent_fence_verified_without_listener");

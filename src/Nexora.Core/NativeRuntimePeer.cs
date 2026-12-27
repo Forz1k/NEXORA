@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
@@ -115,7 +116,8 @@ internal sealed class NativeRuntimePeer : IDisposable
     private static extern IntPtr GetCurrentProcess();
 
     // Safe fixed diagnostic categories. No process IDs, SID, paths, job
-    // fields, raw Win32 errors or personal data leave the boundary.
+    // fields or personal data leave the boundary. The hosted list-query
+    // diagnostic may carry only a bounded numeric Win32 error.
     internal enum ConnectParentReason
     {
         Verified=0,EntryDenied=3,PackageUnavailable=20,JobAbsent=21,JobAbi=22,JobLimitQuery=23,JobLimitLength=24,JobPolicyFlags=25,
@@ -123,8 +125,12 @@ internal sealed class NativeRuntimePeer : IDisposable
         CreatorOpen=34,CreatorGeneration=35,CreatorSession=36,CreatorToken=37,CreatorSid=38,StudioPin=39,CreatorImage=40,
         CreatorExited=41,RetainWait=42,Unexpected=43
     }
-    internal sealed class ConnectParentDenied(ConnectParentReason reason):UnauthorizedAccessException("Protected Studio owner fence unavailable.")
-    { internal ConnectParentReason Reason {get;}=reason; }
+    internal sealed class ConnectParentDenied(ConnectParentReason reason,int nativeError=0):UnauthorizedAccessException("Protected Studio owner fence unavailable.")
+    {
+        internal int DiagnosticCode {get;}=ConnectParentDiagnosticCode(reason,nativeError);
+    }
+    internal static int ConnectParentDiagnosticCode(ConnectParentReason reason,int nativeError) =>
+        reason==ConnectParentReason.JobListQuery&&nativeError is >0 and <=65535 ? ((int)reason<<16)|nativeError : (int)reason;
 
     // Current-process-only creator ID; no process enumeration, arbitrary
     // PID, environment token, parent override or new launch permission.
@@ -135,8 +141,7 @@ internal sealed class NativeRuntimePeer : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct JobIo {public ulong A,B,C,D,E,F;}
     [StructLayout(LayoutKind.Sequential)] private struct JobLimit
     { public BasicJobLimit Basic;public JobIo Io;public nuint Process,Job,PeakProcess,PeakJob; }
-    [StructLayout(LayoutKind.Sequential)] private struct JobIds
-    { public uint Assigned,Listed;public nuint Pid; }
+    private const int ConnectJobListBytes=256,ConnectJobListOneMemberBytes=16;
     [DllImport("ntdll.dll",ExactSpelling=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int NtQueryInformationProcess(IntPtr process,uint kind,out BasicProcess basic,uint size,out uint returned);
@@ -149,19 +154,36 @@ internal sealed class NativeRuntimePeer : IDisposable
     [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobLimit(IntPtr job,int kind,out JobLimit value,uint size,out uint returned);
-    [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject")]
+    [DllImport("kernel32.dll",ExactSpelling=true,EntryPoint="QueryInformationJobObject",SetLastError=true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobIds(IntPtr job,int kind,out JobIds value,uint size,out uint returned);
+    [return:MarshalAs(UnmanagedType.Bool)] private static extern bool QueryJobIds(IntPtr job,int kind,IntPtr buffer,uint size,out uint returned);
 
     // NULL job means the current process's innermost job. The existing
     // protected launcher creates this exact private one-member job before
     // resume; a generic outer runner job alone does not satisfy the gate.
     internal static bool MatchesConnectJob(uint flags,uint activeLimit,uint assigned,uint listed,nuint pid,uint self)=>
         flags==0x2008&&activeLimit==1&&assigned==1&&listed==1&&pid==self&&self!=0;
-    internal static bool InConnectOwnerJob()=>InspectConnectOwnerJob()==ConnectParentReason.Verified;
-    private static ConnectParentReason InspectConnectOwnerJob()
+    // JOBOBJECT_BASIC_PROCESS_ID_LIST is variable-length, even for one
+    // admitted child. Use a fixed bounded padded buffer, then accept only a
+    // successful complete one-member list with this exact PID. No retry on
+    // ERROR_MORE_DATA or use of partial data. x64 DWORD + DWORD + ULONG_PTR.
+    internal static bool MatchesConnectJobList(uint flags,uint activeLimit,ReadOnlySpan<byte> buffer,uint bytes,uint self)
     {
-        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||IntPtr.Size!=8||Marshal.SizeOf<JobLimit>()!=144||Marshal.SizeOf<JobIds>()!=16)
+        if(bytes<ConnectJobListOneMemberBytes||bytes>buffer.Length||buffer.Length>ConnectJobListBytes)return false;
+        uint assigned=BinaryPrimitives.ReadUInt32LittleEndian(buffer),listed=BinaryPrimitives.ReadUInt32LittleEndian(buffer[4..]);
+        ulong pid=BinaryPrimitives.ReadUInt64LittleEndian(buffer[8..]);
+        return pid<=uint.MaxValue&&MatchesConnectJob(flags,activeLimit,assigned,listed,(nuint)pid,self);
+    }
+    internal static bool InConnectOwnerJob()=>InspectConnectOwnerJob(out _)==ConnectParentReason.Verified;
+    internal static int ConnectOwnerJobDiagnostic()
+    {
+        var reason=InspectConnectOwnerJob(out int nativeError);
+        return ConnectParentDiagnosticCode(reason,nativeError);
+    }
+    private static ConnectParentReason InspectConnectOwnerJob(out int nativeError)
+    {
+        nativeError=0;
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||IntPtr.Size!=8||Marshal.SizeOf<JobLimit>()!=144)
             return ConnectParentReason.JobAbi;
         if(!IsProcessInJob(GetCurrentProcess(),IntPtr.Zero,out bool anyJob))return ConnectParentReason.JobLimitQuery;
         if(!anyJob)return ConnectParentReason.JobAbsent;
@@ -169,17 +191,28 @@ internal sealed class NativeRuntimePeer : IDisposable
         if(limitBytes!=144)return ConnectParentReason.JobLimitLength;
         if(value.Basic.Flags!=0x2008)return ConnectParentReason.JobPolicyFlags;
         if(value.Basic.ActiveProcesses!=1)return ConnectParentReason.JobActiveLimit;
-        if(!QueryJobIds(IntPtr.Zero,3,out var ids,16,out uint listBytes))return ConnectParentReason.JobListQuery;
-        if(listBytes!=16)return ConnectParentReason.JobListLength;
-        return MatchesConnectJob(value.Basic.Flags,value.Basic.ActiveProcesses,ids.Assigned,ids.Listed,ids.Pid,(uint)Environment.ProcessId)
+        var buffer=new byte[ConnectJobListBytes];
+        var pinned=GCHandle.Alloc(buffer,GCHandleType.Pinned);
+        uint listBytes;
+        try
+        {
+            if(!QueryJobIds(IntPtr.Zero,3,pinned.AddrOfPinnedObject(),(uint)buffer.Length,out listBytes))
+            {
+                nativeError=Marshal.GetLastPInvokeError();
+                return ConnectParentReason.JobListQuery;
+            }
+        }
+        finally{pinned.Free();}
+        if(listBytes<ConnectJobListOneMemberBytes||listBytes>buffer.Length)return ConnectParentReason.JobListLength;
+        return MatchesConnectJobList(value.Basic.Flags,value.Basic.ActiveProcesses,buffer,listBytes,(uint)Environment.ProcessId)
             ?ConnectParentReason.Verified:ConnectParentReason.JobMembership;
     }
     internal static NativeRuntimeGenerationFence RetainConnectStudioParent(NativeRuntimePackagePin scoped)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||Marshal.SizeOf<BasicProcess>()!=48)
             throw new ConnectParentDenied(ConnectParentReason.JobAbi);
-        var job=InspectConnectOwnerJob();
-        if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job);
+        var job=InspectConnectOwnerJob(out int jobError);
+        if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job,jobError);
         var selfProcess=GetCurrentProcess();uint selfPid=(uint)Environment.ProcessId;
         if(NtQueryInformationProcess(selfProcess,0,out var basic,48,out uint returned)!=0||returned!=48)
             throw new ConnectParentDenied(ConnectParentReason.CreatorQuery);
@@ -213,7 +246,7 @@ internal sealed class NativeRuntimePeer : IDisposable
             if(!QueryFullProcessImageNameW(parent,0,image,ref length)||!string.Equals(image.ToString(),expected,StringComparison.OrdinalIgnoreCase))
                 throw new ConnectParentDenied(ConnectParentReason.CreatorImage);
             if(WaitForSingleObject(parent,0)!=258)throw new ConnectParentDenied(ConnectParentReason.CreatorExited);
-            job=InspectConnectOwnerJob();if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job);
+            job=InspectConnectOwnerJob(out jobError);if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job,jobError);
             scoped.RequireActive();
             try{return RetainWaitOnly(parent,new NativeTelemetryGeneration(parentPid,creation));}
             catch(Exception ex) when(ex is InvalidDataException or System.ComponentModel.Win32Exception or ObjectDisposedException)

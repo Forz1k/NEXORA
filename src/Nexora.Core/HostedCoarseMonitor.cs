@@ -120,9 +120,9 @@ public sealed class HostedCoarseMonitor : IDisposable
         try
         {
             using var owner=NativeRuntimePeer.RetainConnectStudioParent(pin);
-            return owner.IsLive&&NativeRuntimePeer.InConnectOwnerJob()?0:(int)NativeRuntimePeer.ConnectParentReason.CreatorExited;
+            return owner.IsLive?NativeRuntimePeer.ConnectOwnerJobDiagnostic():(int)NativeRuntimePeer.ConnectParentReason.CreatorExited;
         }
-        catch(NativeRuntimePeer.ConnectParentDenied ex){return (int)ex.Reason;}
+        catch(NativeRuntimePeer.ConnectParentDenied ex){return ex.DiagnosticCode;}
         catch(Exception ex) when(BoundaryFailure(ex)){return (int)NativeRuntimePeer.ConnectParentReason.Unexpected;}
     }
     private static bool OwnedSiblingFixturePath(bool allowProducer)

@@ -9,7 +9,8 @@ internal static class NativeRuntimeReadOnlyChecks
         ("Shared NX12 read-only adapter rejects malformed capability, frame and snapshot masks", _ => Negative()),
         ("Shared NX12 adapter cancellation does not write or accept an unauthenticated package", _ => Cancellation()),
         ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse()),
-        ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob())
+        ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob()),
+        ("Connect owner variable-length job list requires bounded complete exact membership", _ => OwnerJobVariableList())
     ];
 
     private static void Coarse()
@@ -34,6 +35,35 @@ internal static class NativeRuntimeReadOnlyChecks
             !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,2,123,123)&&
             !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,123,124)&&
             !NativeRuntimePeer.MatchesConnectJob(0x2008,1,1,1,0,0),"loose or foreign job accepted");
+    }
+
+    private static void OwnerJobVariableList()
+    {
+        byte[] list=new byte[256];
+        BinaryPrimitives.WriteUInt32LittleEndian(list,1);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),1);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),123);
+        Check(NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123)&&
+            NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123)&&
+            NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,256,123),"complete exact padded list denied");
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,15,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,257,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list.AsSpan(0,8),16,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,new byte[257],16,123)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,124)&&
+            !NativeRuntimePeer.MatchesConnectJobList(0x2000,1,list,16,123),"truncated, oversized, foreign or loose list accepted");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,2);
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123),"partially listed job accepted");
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),2);
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,24,123),"multiple members accepted");
+        BinaryPrimitives.WriteUInt32LittleEndian(list,1);
+        BinaryPrimitives.WriteUInt32LittleEndian(list.AsSpan(4),1);
+        BinaryPrimitives.WriteUInt64LittleEndian(list.AsSpan(8),0x10000007bUL);
+        Check(!NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123),"truncated 64-bit foreign PID accepted");
+        Check(NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,234)==(27<<16|234)&&
+            NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,-1)==27&&
+            NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobListQuery,65536)==27&&
+            NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.JobMembership,234)==29,"unsafe or incorrect native error receipt");
     }
 
     private sealed class WireFixture(byte[] replies, Action<int>? onWrite = null) : MemoryStream(replies, writable: false)

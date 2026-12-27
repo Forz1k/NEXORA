@@ -24,7 +24,9 @@ if(args is ["--qa-normal-shared-monitor-anchor"])
 if(args is ["--qa-normal-shared-parent-fence"])
 {
     int reason=HostedCoarseMonitor.VerifyNormalParentHosted();
-    Console.WriteLine(reason==0?"NORMAL_SHARED_MONITOR_PARENT_VERIFIED;no_listener;no_sampling":$"NORMAL_SHARED_MONITOR_PARENT_REJECTED;reason={reason};no_listener");
+    Console.WriteLine(reason==0?"NORMAL_SHARED_MONITOR_PARENT_VERIFIED;no_listener;no_sampling":
+        (reason>>16)==27?$"NORMAL_SHARED_MONITOR_PARENT_REJECTED;reason=27;win32={reason&0xffff};no_listener":
+        $"NORMAL_SHARED_MONITOR_PARENT_REJECTED;reason={reason};no_listener");
     return reason;
 }
 bool sharedLabBuild=Assembly.GetEntryAssembly()!.GetCustomAttributes<AssemblyMetadataAttribute>().Any(x=>x.Key=="NexoraConnectHostedSharedMonitor");
