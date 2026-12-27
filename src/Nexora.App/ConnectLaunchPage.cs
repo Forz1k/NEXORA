@@ -55,7 +55,7 @@ public partial class MainWindow
         ConnectAvailability.Text = TranslateStudio(!ConnectPackagePin.IsPackaged(ConnectDigest)
             ? "Connect недоступен: нужен проверенный комплект установки."
             : !ConnectAllowed ? "Connect недоступен в текущем состоянии."
-            : "Проверенный локальный комплект Connect.");
+            : "Комплект Connect доступен; целостность проверяется перед запуском.");
     }
 
     private async void OpenConnectClicked(object sender, RoutedEventArgs e)

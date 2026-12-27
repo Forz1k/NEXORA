@@ -1033,7 +1033,7 @@ Studio должна оставаться запущенной. Закрытие,
 Connect открывается только по твоей команде. Сеть не запускается автоматически.	Connect opens only by your command. Networking does not start automatically.
 Connect недоступен: нужен проверенный комплект установки.	Connect unavailable: a verified installation package is required.
 Connect недоступен в текущем состоянии.	Connect unavailable in the current state.
-Проверенный локальный комплект Connect.	Verified local Connect package.
+Комплект Connect доступен; целостность проверяется перед запуском.	Connect package available; integrity is checked before launch.
 Проверяется целостность Connect…	Verifying Connect integrity…
 Открытие Connect отменено.	Opening Connect cancelled.
 Открыт Connect. Выбери параметры в его отдельном окне; Studio должна оставаться запущенной.	Connect opened. Choose settings in its separate window; Studio must remain running.
