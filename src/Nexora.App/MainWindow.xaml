@@ -95,6 +95,8 @@
                   </Grid>
                 </Button>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
+                 <Button x:Name="ReminderHeaderButton" Content="Сценарий готов" Click="SequenceReminderReviewClicked" Visibility="Collapsed"
+                         ToolTip="Открыть запланированный предпросмотр" AutomationProperties.LiveSetting="Polite" Margin="0,0,6,0"/>
                  <Button x:Name="ActivityButton" Click="ToggleActivityPanel" Style="{StaticResource ShellIconButton}" ToolTip="Уведомления этой сессии" AutomationProperties.Name="Уведомления этой сессии"><Path Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20a2 2 0 0 0 4 0" Style="{StaticResource HeaderGlyph}"/></Button>
                  <Button x:Name="HeaderSettings" Click="OpenShellSettings" Style="{StaticResource ShellIconButton}" ToolTip="Настройки" AutomationProperties.Name="Настройки"><Path Data="{StaticResource IconSettingsNav}" Style="{StaticResource HeaderGlyph}"/></Button>
                 </StackPanel>
@@ -2144,6 +2146,18 @@
                                         <TextBlock x:Name="SequenceCatalogCount" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,0,5"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="SequenceCatalogStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <Separator Margin="0,8"/>
+                                    <TextBlock Text="Одноразовый предпросмотр" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Выбери запись и укажи местное время на ближайшие 24 часа. Предложение действует 2 минуты, пока Studio открыта и не свёрнута. Само ничего не применяется."
+                                               TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
+                                    <WrapPanel>
+                                        <TextBox x:Name="SequenceReminderDate" MaxLength="10" ToolTip="YYYY-MM-DD" AutomationProperties.Name="Дата напоминания" Width="118" Margin="0,0,6,5"/>
+                                        <TextBox x:Name="SequenceReminderTime" Width="72" MaxLength="5" ToolTip="ЧЧ:ММ" AutomationProperties.Name="Местное время" Margin="0,0,6,5"/>
+                                        <Button x:Name="SequenceReminderArm" Content="Запланировать" Click="SequenceReminderArmClicked" Margin="0,0,6,5"/>
+                                        <Button x:Name="SequenceReminderCancel" Content="Отменить напоминание" Click="SequenceReminderCancelClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                        <Button x:Name="SequenceReminderReview" Content="Посмотреть сценарий" Click="SequenceReminderReviewClicked" IsEnabled="False" Margin="0,0,6,5"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="SequenceReminderStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 </StackPanel>
                             </Expander>
                             <WrapPanel Margin="0,0,0,8">

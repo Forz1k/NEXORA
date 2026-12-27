@@ -832,3 +832,22 @@ Aurora подтвердила приём по локальному каналу.
 Каталог заполнен: максимум 32 сценария.	Catalog is full: 32 sequences maximum.
 Недопустимое название или запись.	Invalid name or entry.
 Каталог требует проверки восстановления. Запись заблокирована; не удаляй оставшиеся файлы.	Catalog recovery needs review. Writes are blocked; retain the remaining files.
+Сценарий готов	Sequence ready
+Открыть запланированный предпросмотр	Open scheduled preview
+Одноразовый предпросмотр	One-time preview
+Выбери запись и укажи местное время на ближайшие 24 часа. Предложение действует 2 минуты, пока Studio открыта и не свёрнута. Само ничего не применяется.	Select a saved sequence and a local time within the next 24 hours. Review within 2 minutes while Studio is open and visible. Nothing applies automatically.
+Дата напоминания	Reminder date
+Местное время	Local time
+ЧЧ:ММ	HH:mm
+Запланировать	Schedule
+Отменить напоминание	Cancel reminder
+Посмотреть сценарий	Review sequence
+Запланирован предпросмотр	Preview scheduled
+Время наступило. Открой предпросмотр.	Your sequence is ready to preview.
+Предпросмотр открыт. Применение требует подтверждения.	Preview open. Applying requires confirmation.
+Часы изменились. Запланируй заново.	The clock changed. Schedule again.
+Время истекло. Сценарий не запущен.	The reminder expired. No sequence ran.
+Каталог изменился или недоступен. Запланируй заново.	The library changed or is unavailable. Schedule again.
+Напоминание отменено.	Reminder cancelled.
+Выбери однозначное местное время в следующие 24 часа (ЧЧ:ММ).	Choose an unambiguous local time within the next 24 hours (HH:mm).
+Напоминание завершено.	Reminder completed.

@@ -1,5 +1,9 @@
 # NEXORA roadmap
 
+## V34 appearance automation
+
+One-time Studio-open local reminders for saved typed sequences are implemented; the existing hosted Windows fixture is the UI acceptance gate. Running while closed, unattended execution and recurring schedules are out of scope. See [the catalog guide](docs/profile-sequence-catalog.md#one-time-reminder-in-the-open-studio-v34).
+
 ## Intelligent Desktop Ecosystem (V24 engineering lane)
 
 [Specification](specs/043-intelligent-desktop/spec.md) · [Plan](specs/043-intelligent-desktop/plan.md) · [Tasks](specs/043-intelligent-desktop/tasks.md). Preserve accepted desktop/runtime and keep every new capability opt-in. Cloud, physical and LAN acceptance are separate. P0 baseline/integration; P1 Island; P2 Aurora Bridge; P3 Connect; P4 typed provider and automation; P5 wallpaper/widgets; P6 Browser ecosystem. No release without independent acceptance.
