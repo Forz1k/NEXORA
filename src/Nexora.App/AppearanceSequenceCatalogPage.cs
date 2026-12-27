@@ -32,6 +32,7 @@ public partial class MainWindow
     {
         if (!ready) return;
         RefreshSmartModesAvailability();
+        RefreshWorkflowAvailability();
         CancelReminderForUnavailableWindow();
         RefreshDailyAvailability();
         RefreshLocalCommandAvailability();

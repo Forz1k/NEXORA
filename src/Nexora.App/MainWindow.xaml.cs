@@ -101,6 +101,7 @@ public partial class MainWindow : Window
         ready = true;
         InitializeAppearanceCatalog();
         InitializeSmartModes();
+        InitializeLocalWorkflow();
         InitializeAuroraProposal();
         InitializeConnectLaunch();
         IsVisibleChanged += (_, _) => { if (!IsVisible) LeaveRgbPage(); };
@@ -237,7 +238,7 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     private void SystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e) =>
-        Dispatcher.BeginInvoke((Action)(() => { StopSmartModes("Настройки среды изменились. Включи автоматическое оформление заново."); ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
+        Dispatcher.BeginInvoke((Action)(() => { CancelWorkflowForManualChange(); StopSmartModes("Настройки среды изменились. Включи автоматическое оформление заново."); ApplyTheme(); ApplyWidgetSurface(); RefreshMonitors(); }));
 
     private static readonly ShellComposition FoundationShell = new(
         [new("overview", "foundation", true), new("appearance", "foundation", true), new("wallpaper", "wallpaper", true), new("widgets", "widgets", true), new("effects", "effects", true), new("modes", "profiles", true), new("gaming", "gaming", true), new("rgb", "rgb", true), new("workshop", "workshop", true), new("dock", "customizer", true), new("system-care", "foundation", true), new("settings", "foundation", true), new("diagnostics", "foundation", true)],
@@ -260,6 +261,7 @@ public partial class MainWindow : Window
             ReferenceEquals(sender, SettingsNav) ? "settings" :
             ReferenceEquals(sender, DiagnosticsNav) ? "diagnostics" : null;
         if (routeId is null || FoundationShell.FindVisible(routeId) is null) return;
+        ObserveWorkflowNavigation();
         if(sender is System.Windows.Controls.RadioButton nav) RecordShellRoute(nav);
         if (routeId != "rgb") LeaveRgbPage();
 
@@ -374,6 +376,7 @@ public partial class MainWindow : Window
 
     private void Change(Preferences next)
     {
+        CancelWorkflowForManualChange();
         StopSmartModes("Автоматическое оформление остановлено ручным изменением.");
         if (next == prefs) return;
         InvalidateAuroraProposal();

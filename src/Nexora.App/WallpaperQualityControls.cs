@@ -108,7 +108,7 @@ public partial class MainWindow
         if (Dispatcher.HasShutdownStarted) return;
         if (e.Mode == PowerModes.StatusChange)
         {
-            _ = Dispatcher.BeginInvoke((Action)(() => { if (desktopNotificationsActive) RefreshSmartModesPower(); }));
+            _ = Dispatcher.BeginInvoke((Action)(() => { if (desktopNotificationsActive) { RefreshSmartModesPower(); RefreshWorkflowPower(); } }));
             return;
         }
         if (e.Mode is not (PowerModes.Suspend or PowerModes.Resume)) return;
