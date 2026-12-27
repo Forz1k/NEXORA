@@ -92,12 +92,46 @@ public partial class MainWindow
                     }
                 }
                 finally{Environment.SetEnvironmentVariable(hookName,previousHook);}
-                // Same actual normal binary, same protected creation-time job,
-                // only the closed hosted parent-fence diagnostic. It cannot
-                // open setup, listener, Host, grant or sample.
+                // Revoke between the initial launch permission and the final
+                // resume boundary, while the actual proof pipe is waiting.
+                int permitCount=0;
+                using(var cancelledPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly))
+                using(var cancelledProof=ConnectOwnedProcess.VerifyHostedParentFence(cancelledPin,()=>++permitCount==1&&guard()&&ConnectAllowed))
+                {
+                    Require(cancelledProof.JobMembershipConfirmed&&cancelledProof.StopRequested&&!cancelledProof.LaunchConfirmed&&
+                        cancelledProof.ParentProofStartReceipt=="created","actual_parent_proof_wait_created_then_revoked_before_resume");
+                    Require(await cancelledProof.ParentProofCompletion.WaitAsync(TimeSpan.FromSeconds(10))!=ConnectParentProof.ServerOutcome.Verified,
+                        "actual_parent_proof_wait_cancels_without_reply");
+                    int? stopped=await cancelledProof.Exit.WaitAsync(TimeSpan.FromSeconds(15));
+                    Require(stopped.HasValue&&cancelledProof.TryGetExit(out int stopCode)&&stopped==stopCode&&cancelledProof.FinishAfterExit()&&NoWorker()&&Untouched(),
+                        "actual_parent_proof_cancel_exact_child_and_pipe_cleanup");
+                }
+                // Same actual normal binary and actual protected job. First
+                // a same-user wrong peer (the parent PID, not created child)
+                // consumes the one-shot channel and receives no job proof.
+                using(var wrongPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly))
+                using(var wrongPeer=ConnectOwnedProcess.VerifyHostedParentFence(wrongPin,()=>guard()&&ConnectAllowed,foreignPeer:true))
+                {
+                    Require(wrongPeer.JobMembershipConfirmed&&wrongPeer.LaunchConfirmed&&wrongPeer.HostedForeignProofDenied,
+                        $"actual_local_parent_proof_wrong_client_connection_denied_start_{wrongPeer.ParentProofStartReceipt}");
+                    Require(true,"actual_local_parent_proof_wrong_client_connection_denied");
+                    Require(await wrongPeer.ParentProofCompletion.WaitAsync(TimeSpan.FromSeconds(10))==ConnectParentProof.ServerOutcome.WrongClient,
+                        "actual_wrong_client_one_shot_closed_without_reply");
+                    int? rejected=await wrongPeer.Exit.WaitAsync(TimeSpan.FromSeconds(15));
+                    Require(rejected.HasValue&&wrongPeer.TryGetExit(out int wrongCode)&&rejected==wrongCode,"actual_wrong_client_child_exact_signaled_exit");
+                    Require(wrongPeer.FinishAfterExit(),"actual_wrong_client_child_exact_cleanup");
+                    Require(rejected==NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.ProofUnavailable,2),
+                        $"actual_wrong_client_child_denial_{NativeRuntimePeer.DescribeConnectParentCode(rejected!.Value)}");
+                    Require(NoWorker()&&Untouched(),"actual_protected_child_missing_one_shot_proof_denied_without_network");
+                }
+                // Positive same normal executable, same real exact job, same
+                // authenticated local proof as normal startup (no user UI,
+                // network listener, Host access, sample or device grant).
                 using var ownerPin=ConnectPackagePin.Open(typeof(MainWindow).Assembly);
                 using var ownerProof=ConnectOwnedProcess.VerifyHostedParentFence(ownerPin,()=>guard()&&ConnectAllowed);
                 Require(ownerProof.JobMembershipConfirmed&&ownerProof.LaunchConfirmed,"actual_normal_parent_probe_in_owned_job");
+                var serverOutcome=await ownerProof.ParentProofCompletion.WaitAsync(TimeSpan.FromSeconds(10));
+                int handshakeJob=ownerProof.ParentProofJobDiagnostic;
                 int? parentReceipt=await ownerProof.Exit.WaitAsync(TimeSpan.FromSeconds(15));
                 Require(parentReceipt.HasValue,"actual_normal_parent_fence_signaled_receipt");
                 Require(ownerProof.TryGetExit(out int parentCode)&&parentCode==parentReceipt,"actual_normal_parent_fence_exact_exit_code");
@@ -107,10 +141,12 @@ public partial class MainWindow
                 string childDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(parentCode);
                 string suspendedDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(ownerProof.HostedJobSuspendedDiagnostic,true);
                 string resumedDiagnostic=NativeRuntimePeer.DescribeConnectParentCode(ownerProof.HostedJobResumedDiagnostic,true);
-                Require(parentCode==0,$"actual_normal_parent_fence_exit_{childDiagnostic};parent_suspended({suspendedDiagnostic});parent_resumed({resumedDiagnostic})");
+                Require(parentCode==0&&serverOutcome==ConnectParentProof.ServerOutcome.Verified,
+                    $"actual_normal_parent_fence_exit_{childDiagnostic};server_start={ownerProof.ParentProofStartReceipt};server={serverOutcome};handshake_job({NativeRuntimePeer.DescribeConnectParentCode(handshakeJob,true)});parent_suspended({suspendedDiagnostic});parent_resumed({resumedDiagnostic})");
                 Require(NoWorker(),"actual_normal_parent_fence_no_remaining_worker");
                 Require(Untouched(),"actual_normal_parent_fence_profile_unchanged");
                 Require(true,"actual_normal_parent_fence_verified_without_listener");
+
             }
             ConnectPanel.BringIntoView();UpdateLayout();
             CaptureWindow(Path.Combine(root,"connect-studio-synthetic.png"));
@@ -119,6 +155,6 @@ public partial class MainWindow
         using var report=new FileStream(Path.Combine(root,"connect-studio-result.json"),FileMode.CreateNew);
         JsonSerializer.Serialize(report,new{physical=false,commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),packaged,checks,
             actualOwnedStudioControls=true,actualNormalConnectChild=packaged,normalHostedOwnerSetupRefused=packaged,certificate=false,listener=false,phone=false,
-            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
+            installedMigration=false,actualSuspendedJobForcedStop=packaged,actualOwnedNormalMonitorParentFence=packaged,localParentProofPipe=packaged,localParentWrongPeerDenied=packaged,activeOwnerSessionLifecycle="NOT_RUN"});
     }
 }

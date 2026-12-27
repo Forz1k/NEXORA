@@ -23,7 +23,7 @@ if(args is ["--qa-normal-shared-monitor-anchor"])
 }
 if(args is ["--qa-normal-shared-parent-fence"])
 {
-    int reason=HostedCoarseMonitor.VerifyNormalParentHosted();
+    int reason=await HostedCoarseMonitor.VerifyNormalParentHostedAsync();
     Console.WriteLine(reason==0?"NORMAL_SHARED_MONITOR_PARENT_VERIFIED;no_listener;no_sampling":
         $"NORMAL_SHARED_MONITOR_PARENT_REJECTED;{HostedCoarseMonitor.DescribeNormalParentHostedCode(reason)};no_listener");
     return reason;
@@ -37,6 +37,10 @@ var preview=previewLab?HostedPreviewPresenter.CreateHosted(args,hosted):null;
 // independently marked WPF lab build cannot enter any ordinary owner mode.
 if((previewLab||HostedPreviewPresenter.IsLabBuild)&&preview is null)
 {Console.WriteLine("PREVIEW_LAB_REJECTED; no listener started.");return 3;}
+// A protected normal child consumes its one-shot local creator proof before
+// waiting for any human setup. Direct/unanchored guided setup still works
+// status-only and hosted ordinary setup still refuses without this pipe.
+using var normalOwnerProof=args is ["--owner-setup"]&&!hosted?await HostedCoarseMonitor.AcquireNormalOwnerProofAsync():null;
 OwnerSetupSelection? guidedOwner=null;
 if(args is ["--owner-setup"])
 {
@@ -157,7 +161,7 @@ if(publishLab)
 // a verified protected normal guided owner entry after existing trust/adapter
 // qualification may offer a separate read-only capability.
 using var normalMonitor=guidedOwner is not null&&identity.IsCurrent()&&(lan==null||lan.IsCurrent())?
-    HostedCoarseMonitor.CreateNormalOwner():null;
+    HostedCoarseMonitor.CreateNormalOwner(normalOwnerProof):null;
 if(guidedOwner is not null&&normalMonitor is null)Console.WriteLine("SHARED_MONITOR_UNAVAILABLE; pairing/status only.");
 var anchoredMonitor=labMonitor??normalMonitor;
 using var state=new Pairing(TimeProvider.System,transferLab,anchoredMonitor!=null,publication,preview!=null);

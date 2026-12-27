@@ -123,7 +123,7 @@ internal sealed class NativeRuntimePeer : IDisposable
         Verified=0,EntryDenied=3,PackageUnavailable=20,JobAbsent=21,JobAbi=22,JobLimitQuery=23,JobLimitLength=24,JobPolicyFlags=25,
         JobActiveLimit=26,JobListQuery=27,JobListLength=28,JobMembership=29,CreatorQuery=31,CreatorInfo=32,ChildTime=33,
         CreatorOpen=34,CreatorGeneration=35,CreatorSession=36,CreatorToken=37,CreatorSid=38,StudioPin=39,CreatorImage=40,
-        CreatorExited=41,RetainWait=42,Unexpected=43
+        CreatorExited=41,RetainWait=42,Unexpected=43,ProofUnavailable=44,ProofServerIdentity=45,ProofFrame=46,ProofIo=47
     }
     internal sealed class ConnectParentDenied(ConnectParentReason reason,int nativeError=0):UnauthorizedAccessException("Protected Studio owner fence unavailable.")
     {
@@ -132,7 +132,7 @@ internal sealed class NativeRuntimePeer : IDisposable
     private const int ListObservationTag=0x50000000,ListObservationMask=unchecked((int)0xf0000000);
     internal static int ConnectParentDiagnosticCode(ConnectParentReason reason,int detail) =>
         reason==ConnectParentReason.JobMembership&&(detail&ListObservationMask)==ListObservationTag ? detail :
-        reason==ConnectParentReason.JobListQuery&&detail is >0 and <=65535 ? ((int)reason<<16)|detail : (int)reason;
+        (reason is ConnectParentReason.JobListQuery or ConnectParentReason.ProofUnavailable)&&detail is >0 and <=65535 ? ((int)reason<<16)|detail : (int)reason;
     private static int CountByte(uint count)=>(int)Math.Min(count,255u);
     private static string CountLabel(int count)=>count==255?"255+":count.ToString(System.Globalization.CultureInfo.InvariantCulture);
     internal static string DescribeConnectParentCode(int code,bool snapshot=false)
@@ -142,7 +142,7 @@ internal sealed class NativeRuntimePeer : IDisposable
             int fields=(code>>24)&15;
             return (snapshot?"list_observation":"reason=29")+$";assigned={CountLabel(code&255)};listed={CountLabel((code>>8)&255)};firstMatch={(fields&1)!=0};containsCurrent={(fields&2)!=0};completeFit={(fields&4)!=0};active={( (fields&8)!=0 ? CountLabel((code>>16)&255):"unknown")}";
         }
-        return (code>>16)==27?$"reason=27;win32={code&0xffff}":$"reason={code}";
+        return (code>>16) is 27 or 44?$"reason={code>>16};win32={code&0xffff}":$"reason={code}";
     }
 
     // Current-process-only creator ID; no process enumeration, arbitrary
@@ -198,15 +198,12 @@ internal sealed class NativeRuntimePeer : IDisposable
         ulong pid=BinaryPrimitives.ReadUInt64LittleEndian(buffer[8..]);
         return pid<=uint.MaxValue&&MatchesConnectJob(flags,activeLimit,assigned,listed,(nuint)pid,self);
     }
-    internal static bool InConnectOwnerJob()=>InspectConnectOwnerJob(out _)==ConnectParentReason.Verified;
-    internal static int ConnectOwnerJobDiagnostic()
+    // Actual hosted evidence showed that NULL JobList/Accounting may
+    // report two despite the creator's explicit private job containing one.
+    // These local policy checks cannot authorize a monitor on their own.
+    internal static bool InConnectOwnerJobPolicy()=>InspectConnectLocalJobPolicy()==ConnectParentReason.Verified;
+    private static ConnectParentReason InspectConnectLocalJobPolicy()
     {
-        var reason=InspectConnectOwnerJob(out int nativeError);
-        return ConnectParentDiagnosticCode(reason,nativeError);
-    }
-    private static ConnectParentReason InspectConnectOwnerJob(out int nativeError)
-    {
-        nativeError=0;
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||IntPtr.Size!=8||Marshal.SizeOf<JobLimit>()!=144)
             return ConnectParentReason.JobAbi;
         if(!IsProcessInJob(GetCurrentProcess(),IntPtr.Zero,out bool anyJob))return ConnectParentReason.JobLimitQuery;
@@ -214,16 +211,74 @@ internal sealed class NativeRuntimePeer : IDisposable
         if(!QueryJobLimit(IntPtr.Zero,9,out var value,144,out uint limitBytes))return ConnectParentReason.JobLimitQuery;
         if(limitBytes!=144)return ConnectParentReason.JobLimitLength;
         if(value.Basic.Flags!=0x2008)return ConnectParentReason.JobPolicyFlags;
-        if(value.Basic.ActiveProcesses!=1)return ConnectParentReason.JobActiveLimit;
-        if(!ReadConnectJobList(IntPtr.Zero,out byte[] buffer,out uint listBytes,out nativeError))return ConnectParentReason.JobListQuery;
-        if(listBytes<ConnectJobListOneMemberBytes||listBytes>buffer.Length)return ConnectParentReason.JobListLength;
-        if(MatchesConnectJobList(value.Basic.Flags,value.Basic.ActiveProcesses,buffer,listBytes,(uint)Environment.ProcessId))
-            return ConnectParentReason.Verified;
-        // Diagnostic only: a mismatch never authorizes membership regardless
-        // of accounting or any PID in this list.
-        nativeError=ObserveConnectJobList(buffer,listBytes,(uint)Environment.ProcessId,ReadActiveAccounting(IntPtr.Zero));
-        return ConnectParentReason.JobMembership;
+        return value.Basic.ActiveProcesses==1?ConnectParentReason.Verified:ConnectParentReason.JobActiveLimit;
     }
+    internal static NativeTelemetryGeneration ConnectCurrentGeneration()
+    {
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||
+            !GetSelfTimes(GetCurrentProcess(),out long creation,out _,out _,out _)||creation<=0)
+            throw new ConnectParentDenied(ConnectParentReason.ChildTime);
+        return new((uint)Environment.ProcessId,creation);
+    }
+    internal static NativeTelemetryGeneration ConnectHeldGeneration(SafeProcessHandle process)
+    {
+        uint pid=GetProcessId(process);
+        if(pid==0||WaitForSingleObject(process,0)!=258||!GetProcessTimes(process,out long creation,out _,out _,out _)||creation<=0)
+            throw new ConnectParentDenied(ConnectParentReason.CreatorGeneration);
+        return new(pid,creation);
+    }
+    internal static bool IsConnectHeldGenerationLive(SafeProcessHandle process,NativeTelemetryGeneration generation)
+    {
+        try{return !process.IsInvalid&&!process.IsClosed&&GetProcessId(process)==generation.ProcessId&&
+            GetProcessTimes(process,out long creation,out _,out _,out _)&&creation==generation.CreationFileTime&&WaitForSingleObject(process,0)==258;}
+        catch(ObjectDisposedException){return false;}
+    }
+    // Parent-only proof from the exact already-held original job/child
+    // handles. No generic endpoint, job duplication or child access to job.
+    internal static bool VerifyOwnedConnectChild(SafeFileHandle job,SafeProcessHandle child,NativeTelemetryGeneration generation,out int diagnostic)
+    {
+        diagnostic=(int)ConnectParentReason.JobMembership;
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||job.IsInvalid||job.IsClosed||!IsConnectHeldGenerationLive(child,generation))return false;
+        if(!ProcessIdToSessionId(generation.ProcessId,out uint childSession)||!ProcessIdToSessionId((uint)Environment.ProcessId,out uint ownSession)||childSession!=ownSession)
+        {diagnostic=(int)ConnectParentReason.CreatorSession;return false;}
+        if(!OpenProcessToken(child,8,out SafeAccessTokenHandle token)){diagnostic=(int)ConnectParentReason.CreatorToken;return false;}
+        using(var self=WindowsIdentity.GetCurrent())
+        using(token)
+        using(var peer=new WindowsIdentity(token.DangerousGetHandle()))
+            if(self.User?.Value is not {} sid||!string.Equals(peer.User?.Value,sid,StringComparison.Ordinal))
+            {diagnostic=(int)ConnectParentReason.CreatorSid;return false;}
+        bool held=false;
+        try
+        {
+            job.DangerousAddRef(ref held);
+            if(!IsProcessInExactJob(child,job,out bool exact)||!exact)return false;
+            IntPtr handle=job.DangerousGetHandle();
+            if(!QueryJobLimit(handle,9,out var value,144,out uint limitBytes)){diagnostic=(int)ConnectParentReason.JobLimitQuery;return false;}
+            if(limitBytes!=144){diagnostic=(int)ConnectParentReason.JobLimitLength;return false;}
+            if(value.Basic.Flags!=0x2008){diagnostic=(int)ConnectParentReason.JobPolicyFlags;return false;}
+            if(value.Basic.ActiveProcesses!=1){diagnostic=(int)ConnectParentReason.JobActiveLimit;return false;}
+            if(!ReadConnectJobList(handle,out byte[] list,out uint bytes,out int error))
+            {diagnostic=ConnectParentDiagnosticCode(ConnectParentReason.JobListQuery,error);return false;}
+            uint? active=ReadActiveAccounting(handle);
+            diagnostic=ObserveConnectJobList(list,bytes,generation.ProcessId,active);
+            if(!MatchesConnectJobList(value.Basic.Flags,value.Basic.ActiveProcesses,list,bytes,generation.ProcessId)||active!=1)return false;
+            return !job.IsClosed&&IsProcessInExactJob(child,job,out bool confirmed)&&confirmed&&IsConnectHeldGenerationLive(child,generation);
+        }
+        catch(ObjectDisposedException){return false;}
+        finally{if(held)job.DangerousRelease();}
+    }
+    // Fixed generation-derived local rendezvous only, with the original
+    // read/write mask that excludes append / create pipe instance rights.
+    internal static NamedPipeClientStream? OpenConnectProofClient(string name,out int nativeError)
+    {
+        nativeError=0;if(!ConnectParentProof.IsValidName(name))return null;
+        var pipe=OpenPipe(@"\\.\pipe\"+name,0x0012019B,0,IntPtr.Zero,3,0x40110000,IntPtr.Zero);
+        if(pipe.IsInvalid){nativeError=Marshal.GetLastPInvokeError();pipe.Dispose();return null;}
+        try{return new NamedPipeClientStream(PipeDirection.InOut,true,true,pipe);}
+        catch{pipe.Dispose();throw;}
+    }
+    internal static bool IsConnectProofServer(SafePipeHandle pipe,NativeRuntimeGenerationFence creator)=>
+        creator.IsLive&&GetNamedPipeServerProcessId(pipe,out uint pid)&&pid==creator.Generation.ProcessId&&creator.IsLive;
     private static bool ReadConnectJobList(IntPtr job,out byte[] buffer,out uint bytes,out int nativeError)
     {
         nativeError=0;buffer=new byte[ConnectJobListBytes];
@@ -279,12 +334,14 @@ internal sealed class NativeRuntimePeer : IDisposable
         {return (int)ConnectParentReason.Unexpected;}
         finally{if(held)job.DangerousRelease();}
     }
-    internal static NativeRuntimeGenerationFence RetainConnectStudioParent(NativeRuntimePackagePin scoped)
+    // Exact creator identity for the one-shot proof only. Local job policy
+    // and creator identity without the authenticated parent reply grant nothing.
+    internal static NativeRuntimeGenerationFence RetainConnectStudioCreatorForProof(NativeRuntimePackagePin scoped)
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,19045)||Marshal.SizeOf<BasicProcess>()!=48)
             throw new ConnectParentDenied(ConnectParentReason.JobAbi);
-        var job=InspectConnectOwnerJob(out int jobError);
-        if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job,jobError);
+        var job=InspectConnectLocalJobPolicy();
+        if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job);
         var selfProcess=GetCurrentProcess();uint selfPid=(uint)Environment.ProcessId;
         if(NtQueryInformationProcess(selfProcess,0,out var basic,48,out uint returned)!=0||returned!=48)
             throw new ConnectParentDenied(ConnectParentReason.CreatorQuery);
@@ -318,7 +375,7 @@ internal sealed class NativeRuntimePeer : IDisposable
             if(!QueryFullProcessImageNameW(parent,0,image,ref length)||!string.Equals(image.ToString(),expected,StringComparison.OrdinalIgnoreCase))
                 throw new ConnectParentDenied(ConnectParentReason.CreatorImage);
             if(WaitForSingleObject(parent,0)!=258)throw new ConnectParentDenied(ConnectParentReason.CreatorExited);
-            job=InspectConnectOwnerJob(out jobError);if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job,jobError);
+            job=InspectConnectLocalJobPolicy();if(job!=ConnectParentReason.Verified)throw new ConnectParentDenied(job);
             scoped.RequireActive();
             try{return RetainWaitOnly(parent,new NativeTelemetryGeneration(parentPid,creation));}
             catch(Exception ex) when(ex is InvalidDataException or System.ComponentModel.Win32Exception or ObjectDisposedException)

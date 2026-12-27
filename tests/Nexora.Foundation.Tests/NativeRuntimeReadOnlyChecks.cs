@@ -11,13 +11,14 @@ internal static class NativeRuntimeReadOnlyChecks
         ("Hosted coarse monitor rejects ordinary entry and invalid metrics", _ => Coarse()),
         ("Connect normal owner job rejects loose, foreign or extra-member job shapes", _ => OwnerJob()),
         ("Connect owner variable-length job list requires bounded complete exact membership", _ => OwnerJobVariableList()),
-        ("Connect job mismatch diagnostics retain only bounded counts and boolean identity evidence", _ => OwnerJobCoarseObservation())
+        ("Connect job mismatch diagnostics retain only bounded counts and boolean identity evidence", _ => OwnerJobCoarseObservation()),
+        ("Connect exact generation local proof framing rejects role/nonce/length mismatches", _ => ParentProofProtocol())
     ];
 
     private static void Coarse()
     {
         Check(HostedCoarseMonitor.CreateHosted() is null&&HostedCoarseMonitor.CreateNormalOwner() is null&&HostedCoarseMonitor.CreateHostedSibling() is null&&
-            !HostedCoarseMonitor.VerifyNormalAnchorHosted()&&HostedCoarseMonitor.VerifyNormalParentHosted()==3,"ordinary unanchored entry accepted");
+            !HostedCoarseMonitor.VerifyNormalAnchorHosted()&&HostedCoarseMonitor.VerifyNormalParentHostedAsync().GetAwaiter().GetResult()==3&&HostedCoarseMonitor.AcquireNormalOwnerProofAsync().GetAwaiter().GetResult() is null,"ordinary unanchored entry accepted");
         Check(HostedCoarseMonitor.CoarsePercent(null) is null && HostedCoarseMonitor.CoarsePercent(double.NaN) is null &&
             HostedCoarseMonitor.CoarsePercent(double.PositiveInfinity) is null && HostedCoarseMonitor.CoarsePercent(-1) is null &&
             HostedCoarseMonitor.CoarsePercent(101) is null && HostedCoarseMonitor.CoarsePercent(0)==0 &&
@@ -92,6 +93,41 @@ internal static class NativeRuntimeReadOnlyChecks
         Check(NativeRuntimePeer.DescribeConnectParentCode(NativeRuntimePeer.ObserveConnectJobList(list,16,123456,1),true)==
             "list_observation;assigned=1;listed=1;firstMatch=True;containsCurrent=True;completeFit=True;active=1"&&
             NativeRuntimePeer.MatchesConnectJobList(0x2008,1,list,16,123456),"exact observation changed predicate");
+    }
+
+    private static void ParentProofProtocol()
+    {
+        var parent=new NativeTelemetryGeneration(123456,123456789);
+        var child=new NativeTelemetryGeneration(456789,123456999);
+        string name=ConnectParentProof.Name(parent,child);
+        Check(ConnectParentProof.IsValidName(name)&&name==ConnectParentProof.Name(parent,child)&&
+            name!=ConnectParentProof.Name(parent,child with{CreationFileTime=123457000})&&
+            name!=ConnectParentProof.Name(parent with{ProcessId=123457},child)&&!name.Contains("123456789")&&
+            !ConnectParentProof.IsValidName(name+"/other")&&!ConnectParentProof.IsValidName(name.ToUpperInvariant()),"generation rendezvous is not fixed and private");
+        byte[] nonce=Enumerable.Range(1,16).Select(n=>(byte)n).ToArray();
+        byte[] request=ConnectParentProof.Frame(false,nonce),reply=ConnectParentProof.Frame(true,nonce),ack=ConnectParentProof.Ack(nonce),end=ConnectParentProof.End(nonce);
+        Check(request.Length==24&&reply.Length==24&&ack.Length==24&&end.Length==24&&ConnectParentProof.RequestNonce(request)?.SequenceEqual(nonce)==true&&
+            ConnectParentProof.ValidResponse(reply,nonce)&&ConnectParentProof.ValidAck(ack,nonce)&&ConnectParentProof.ValidEnd(end,nonce),"fixed local proof frames rejected");
+        byte[] other=nonce.ToArray();other[0]^=1;
+        Check(ConnectParentProof.RequestNonce(reply) is null&&ConnectParentProof.RequestNonce(ack) is null&&ConnectParentProof.RequestNonce(request[..23]) is null&&
+            ConnectParentProof.RequestNonce([..request,0]) is null&&!ConnectParentProof.ValidResponse(request,nonce)&&!ConnectParentProof.ValidResponse(reply,other)&&
+            !ConnectParentProof.ValidResponse([..reply,0],nonce)&&!ConnectParentProof.ValidAck(reply,nonce)&&!ConnectParentProof.ValidAck(ack,other)&&
+            !ConnectParentProof.ValidAck(ack[..23],nonce)&&!ConnectParentProof.ValidEnd(ack,nonce)&&!ConnectParentProof.ValidEnd(reply,nonce)&&
+            !ConnectParentProof.ValidEnd(end,other)&&!ConnectParentProof.ValidEnd(end[..23],nonce)&&!ConnectParentProof.ValidEnd([..end,0],nonce),"malformed/role/replay proof frame accepted");
+        // ReadExactly must deny EOF after ACK, partial final and a wrong role
+        // even if the earlier response was authenticated and nonce-matched.
+        using(var absent=new MemoryStream([]))
+        using(var truncated=new MemoryStream(end[..23]))
+        using(var wrongRole=new MemoryStream(ack))
+        using(var exact=new MemoryStream(end))
+        {
+            Check(!ConnectParentProof.ReadEndAsync(absent,nonce,CancellationToken.None).GetAwaiter().GetResult()&&
+                !ConnectParentProof.ReadEndAsync(truncated,nonce,CancellationToken.None).GetAwaiter().GetResult()&&
+                !ConnectParentProof.ReadEndAsync(wrongRole,nonce,CancellationToken.None).GetAwaiter().GetResult()&&
+                ConnectParentProof.ReadEndAsync(exact,nonce,CancellationToken.None).GetAwaiter().GetResult(),"EOF/truncated or wrong final accepted, or exact final denied");
+        }
+        Check(NativeRuntimePeer.ConnectParentDiagnosticCode(NativeRuntimePeer.ConnectParentReason.ProofUnavailable,2)==(44<<16|2)&&
+            NativeRuntimePeer.DescribeConnectParentCode(44<<16|2)=="reason=44;win32=2", "bad unavailable proof receipt");
     }
 
     private sealed class WireFixture(byte[] replies, Action<int>? onWrite = null) : MemoryStream(replies, writable: false)

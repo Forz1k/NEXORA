@@ -18,6 +18,16 @@ public sealed class HostedCoarseMonitor : IDisposable
         internal void Retire()=>fence.Dispose();
     }
 
+    // Opaque startup-only proof. The completed pipe is already closed.
+    // Only the retained creator wait handle transfers once into a normal monitor.
+    public sealed class NormalOwnerProof : IDisposable
+    {
+        private NativeRuntimeGenerationFence? creator;
+        internal NormalOwnerProof(NativeRuntimeGenerationFence creator)=>this.creator=creator;
+        internal NativeRuntimeGenerationFence? Take()=>Interlocked.Exchange(ref creator,null);
+        public void Dispose()=>Take()?.Dispose();
+    }
+
     public readonly record struct Reading(int? CpuPercent, int? RamUsedPercent);
     private readonly Assembly consumer;
     private readonly string selector;
@@ -69,11 +79,12 @@ public sealed class HostedCoarseMonitor : IDisposable
     }
 
     public static HostedCoarseMonitor? CreateHosted()=>Create(EntryKind.HostedAdjacent);
-    public static HostedCoarseMonitor? CreateNormalOwner()=>Create(EntryKind.NormalSibling);
+    public static HostedCoarseMonitor? CreateNormalOwner(NormalOwnerProof? proof=null)=>Create(EntryKind.NormalSibling,proof);
     public static HostedCoarseMonitor? CreateHostedSibling()=>Create(EntryKind.HostedSibling);
-    private static HostedCoarseMonitor? Create(EntryKind kind)
+    private static HostedCoarseMonitor? Create(EntryKind kind,NormalOwnerProof? proof=null)
     {
-        if(Assembly.GetEntryAssembly() is not {} entry || !ApprovedEntry(entry,kind))return null;
+        if(Assembly.GetEntryAssembly() is not {} entry || !ApprovedEntry(entry,kind)||kind==EntryKind.NormalSibling&&proof is null)return null;
+        NativeRuntimeGenerationFence? retainedOwner=null;
         try
         {
             bool adjacent=kind==EntryKind.HostedAdjacent;
@@ -83,10 +94,12 @@ public sealed class HostedCoarseMonitor : IDisposable
             // Host. Every actual read repeats the exact file identity proof.
             using var pin=new NativeRuntimePackagePin(entry,adjacent?RuntimePinScope.Adjacent:RuntimePinScope.ConnectSibling);
             pin.RequireActive();
-            NativeRuntimeGenerationFence? owner=kind==EntryKind.NormalSibling?NativeRuntimePeer.RetainConnectStudioParent(pin):null;
-            return new HostedCoarseMonitor(entry,digest![..32].ToLowerInvariant(),kind,owner);
+            retainedOwner=kind==EntryKind.NormalSibling?proof!.Take():null;
+            if(kind==EntryKind.NormalSibling&&(retainedOwner is not {IsLive:true}||!NativeRuntimePeer.InConnectOwnerJobPolicy()))return null;
+            var monitor=new HostedCoarseMonitor(entry,digest![..32].ToLowerInvariant(),kind,retainedOwner);retainedOwner=null;return monitor;
         }
         catch(Exception ex) when(BoundaryFailure(ex)){return null;}
+        finally{retainedOwner?.Dispose();}
     }
 
     // Exact normal EXE's hosted anchor diagnostic. Cannot instantiate a
@@ -105,10 +118,28 @@ public sealed class HostedCoarseMonitor : IDisposable
         }
         catch(Exception ex) when(BoundaryFailure(ex)){return false;}
     }
-    // Actual normal EXE, in the existing protected Studio child job. This
-    // separate hosted diagnostic confirms only the local parent/job fence.
-    // Never authorizes owner setup, listener, Host access or device grants.
-    public static int VerifyNormalParentHosted()
+    // Called at the exact normal entry BEFORE the potentially long guided
+    // setup. No Host IPC, sampling, owner grant or network listener. The
+    // one-shot local proof is already closed before returning.
+    public static async Task<NormalOwnerProof?> AcquireNormalOwnerProofAsync()
+    {
+        if(Assembly.GetEntryAssembly() is not {} entry||!ApprovedEntry(entry,EntryKind.NormalSibling))return null;
+        NativeRuntimeGenerationFence? creator=null;
+        try
+        {
+            using var pin=new NativeRuntimePackagePin(entry,RuntimePinScope.ConnectSibling);
+            creator=NativeRuntimePeer.RetainConnectStudioCreatorForProof(pin);
+            if(await ConnectParentProof.VerifyCreatorReplyAsync(creator).ConfigureAwait(false)!=(int)NativeRuntimePeer.ConnectParentReason.Verified)return null;
+            pin.RequireActive();
+            if(!creator.IsLive||!NativeRuntimePeer.InConnectOwnerJobPolicy())return null;
+            var proof=new NormalOwnerProof(creator);creator=null;return proof;
+        }
+        catch(Exception ex) when(BoundaryFailure(ex)){return null;}
+        finally{creator?.Dispose();}
+    }
+    // Actual normal EXE in the protected Studio child job. Same one-shot
+    // parent proof as normal startup, but no setup, network or owner grant.
+    public static async Task<int> VerifyNormalParentHostedAsync()
     {
         if(Assembly.GetEntryAssembly() is not {} entry||!Hosted||Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows"||
             Environment.GetCommandLineArgs()[1..] is not ["--qa-normal-shared-parent-fence"]||
@@ -119,8 +150,9 @@ public sealed class HostedCoarseMonitor : IDisposable
         using(pin)
         try
         {
-            using var owner=NativeRuntimePeer.RetainConnectStudioParent(pin);
-            return owner.IsLive?NativeRuntimePeer.ConnectOwnerJobDiagnostic():(int)NativeRuntimePeer.ConnectParentReason.CreatorExited;
+            using var owner=NativeRuntimePeer.RetainConnectStudioCreatorForProof(pin);
+            var result=await ConnectParentProof.VerifyCreatorReplyAsync(owner).ConfigureAwait(false);
+            return result;
         }
         catch(NativeRuntimePeer.ConnectParentDenied ex){return ex.DiagnosticCode;}
         catch(Exception ex) when(BoundaryFailure(ex)){return (int)NativeRuntimePeer.ConnectParentReason.Unexpected;}
@@ -154,7 +186,7 @@ public sealed class HostedCoarseMonitor : IDisposable
 
     private bool OwnerCurrent()
     {
-        try{return kind!=EntryKind.NormalSibling||studioOwner is {IsLive:true}&&NativeRuntimePeer.InConnectOwnerJob();}
+        try{return kind!=EntryKind.NormalSibling||studioOwner is {IsLive:true}&&NativeRuntimePeer.InConnectOwnerJobPolicy();}
         catch(Exception ex) when(BoundaryFailure(ex)){return false;}
     }
     public bool IsCurrent(Scope scope)=>Volatile.Read(ref disposed)==0&&ReferenceEquals(Volatile.Read(ref current),scope)&&

@@ -63,9 +63,12 @@ jobs:
           }
           foreach($expected in @('smart_modes','playlist','durable_workflow')){if(@($f.studio|Where-Object {$_.name -ceq $expected}).Count -ne 1){throw 'Missing actual packaged Studio scenario.'}}
           $studioConnectProof=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/packaged/connect-studio-result.json') -Raw|ConvertFrom-Json
-          if($studioConnectProof.commit -cne $p.commit -or $studioConnectProof.actualOwnedNormalMonitorParentFence -ne $true -or
+          if($studioConnectProof.commit -cne $p.commit -or $studioConnectProof.actualOwnedNormalMonitorParentFence -ne $true -or $studioConnectProof.localParentProofPipe -ne $true -or $studioConnectProof.localParentWrongPeerDenied -ne $true -or
              $studioConnectProof.normalHostedOwnerSetupRefused -ne $true -or $studioConnectProof.listener -ne $false -or
-             $studioConnectProof.checks -cnotcontains 'actual_normal_parent_fence_verified_without_listener'){throw 'Missing actual normal protected parent proof.'}
+             $studioConnectProof.checks -cnotcontains 'actual_normal_parent_fence_verified_without_listener' -or
+             $studioConnectProof.checks -cnotcontains 'actual_parent_proof_cancel_exact_child_and_pipe_cleanup' -or
+             $studioConnectProof.checks -cnotcontains 'actual_local_parent_proof_wrong_client_connection_denied' -or
+             $studioConnectProof.checks -cnotcontains 'actual_protected_child_missing_one_shot_proof_denied_without_network'){throw 'Missing actual normal protected parent proof.'}
           $monitorProof=Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'nexora-integrated-package-evidence/normal-monitor-anchor.json') -Raw|ConvertFrom-Json
           if($monitorProof.schema -cne 'nexora.connect-normal-anchor.v1' -or $monitorProof.commit -cne $p.commit -or $monitorProof.tree -cne $p.tree -or $monitorProof.hostSha256 -cne $p.hostSha256 -or $monitorProof.connectSha256 -cne $p.connectExeSha256 -or
              $monitorProof.actualNormalExe -ne $true -or $monitorProof.fixedSibling -ne $true -or $monitorProof.listener -ne $false -or $monitorProof.sampling -ne $false -or
