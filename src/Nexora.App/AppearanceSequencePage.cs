@@ -54,6 +54,7 @@ public partial class MainWindow
         SequenceApply.IsEnabled = can && sequenceSession is not null && sequenceOffer is not null;
         SequenceUndo.IsEnabled = can && sequenceUndo is not null;
         RenderSequenceCatalog();
+        UpdateReminderPreviewPresentation();
     }
 
     private void PopulateSequenceChoices()
@@ -105,10 +106,11 @@ public partial class MainWindow
         if(reminderPreviewOrigin is {} reminder)
         {
             if(reminder.State==ReminderState.Reviewed)reminder.Cancel();
-            reminderPreviewOrigin=null;reminderWake.Stop();UpdateReminderStatus();RenderReminder();
+            reminderPreviewOrigin=null;reminderWake.Stop();UpdateReminderStatus();RenderReminderSchedules();
         }
         sequenceSession=null; sequenceOffer=null;
         if (SequencePreviewText is not null) SequencePreviewText.Text=TranslateStudio("Добавь шаги и открой предпросмотр.");
+        UpdateReminderPreviewPresentation();
     }
     private void ClearSequenceOfferAndRefresh() { ClearSequenceOffer(); RenderAppearanceSequence(); }
     private void InvalidateAppearanceSequenceState()
@@ -305,5 +307,6 @@ public partial class MainWindow
         if (sequenceHistory.Count==8) sequenceHistory.Dequeue();
         sequenceHistory.Enqueue($"{DateTime.Now:HH:mm} · {text}");
         SequenceHistory.Text=string.Join("\n",sequenceHistory.Reverse());
+        RefreshAutomationHistoryPresentation();
     }
 }

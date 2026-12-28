@@ -20,6 +20,37 @@ public partial class MainWindow
     private IReadOnlyList<LocalWorkflow> WorkflowEntries=>workflowBook?.Entries??(IReadOnlyList<LocalWorkflow>)[];
     private CatalogOutcome workflowCatalogStatus=CatalogOutcome.Unavailable;
     private readonly List<WorkflowStep> workflowDraft=[];
+    private sealed record WorkflowStepPresentation(int Index,string Label,string Kind)
+    {
+        public string Text=>$"{Index}. {Label}";
+        public override string ToString()=>Text;
+    }
+    private void LayoutWorkflowEditor()
+    {
+        if(WorkflowEditorGrid==null)return;
+        bool visual=automationRoute==48,wide=visual&&StudioClientWidth>=1190;
+        WorkflowCheckColumn.Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        Grid.SetRow(WorkflowCheckCard,wide?0:1);Grid.SetColumn(WorkflowCheckCard,wide?1:0);
+        WorkflowEditorPrimary.Margin=new Thickness(0,0,wide?7:0,0);
+        WorkflowCheckCard.Margin=wide?new Thickness(7,0,0,0):new Thickness(0,visual?8:0,0,0);
+        WorkflowCheckCard.Padding=new Thickness(visual?14:0);WorkflowCheckCard.BorderThickness=new Thickness(visual?1:0);
+        WorkflowCheckCard.CornerRadius=new CornerRadius(8);WorkflowCheckCard.SetResourceReference(Border.BorderBrushProperty,"Divider");
+        if(visual)WorkflowCheckCard.SetResourceReference(Border.BackgroundProperty,"Panel");else WorkflowCheckCard.Background=null;
+        WorkflowCheckHeading.Visibility=visual?Visibility.Visible:Visibility.Collapsed;
+        bool inline=visual&&StudioClientWidth>=900;
+        WorkflowPowerColumn.Width=inline?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        Grid.SetRow(WorkflowPowerField,inline?0:1);Grid.SetColumn(WorkflowPowerField,inline?1:0);
+        WorkflowPhraseField.Margin=new Thickness(0,0,inline?7:0,0);
+        WorkflowPowerField.Margin=new Thickness(inline?7:0,0,0,0);
+        var rowHeight=wide?74.0:58.0;var rowMargin=new Thickness(0,0,0,wide?18:8);
+        if(!Equals(WorkflowDraftSteps.Resources["WorkflowChainRowHeight"],rowHeight))WorkflowDraftSteps.Resources["WorkflowChainRowHeight"]=rowHeight;
+        if(!Equals(WorkflowDraftSteps.Resources["WorkflowChainRowMargin"],rowMargin))WorkflowDraftSteps.Resources["WorkflowChainRowMargin"]=rowMargin;
+        var cardStyle=(Style)FindResource(visual?"WorkspaceCard":"Card");if(WorkflowCard.Style!=cardStyle)WorkflowCard.Style=cardStyle;
+        WorkflowDraftSteps.Tag=visual;
+        WorkflowDraftSteps.MaxHeight=visual?double.PositiveInfinity:170;
+        WorkflowDraftSteps.SetResourceReference(Control.BackgroundProperty,visual?"Panel":"Ground");
+        WorkflowDraftSteps.BorderThickness=new Thickness(visual?0:1);
+    }
     private readonly Queue<(int Run,int Index,WorkflowStep Step,string Result)> workflowHistory=new();
     private readonly DispatcherTimer workflowReviewWake=new(DispatcherPriority.Background){Interval=WorkflowRun.ReviewLifetime};
     private WorkflowRun? workflowTicket;
@@ -110,11 +141,13 @@ public partial class MainWindow
         });
         WorkflowPreviewText.Text=workflowTicket?.State is WorkflowState.Review or WorkflowState.Running?DescribeWorkflow(workflowTicket.Recipe):TranslateStudio("Введи точную фразу сохранённого сценария для предпросмотра.");
         WorkflowHistory.Text=string.Join("\n",workflowHistory.OrderByDescending(h=>h.Run).ThenBy(h=>h.Index).Select(h=>$"#{h.Run} · {h.Index+1}. {WorkflowLabel(h.Step)} · {TranslateStudio(h.Result)}"));
+        RefreshAutomationHistoryPresentation();
         RenderAuroraWorkflow();
     }
     private void RefreshWorkflowBook(LocalWorkflow? selected)
     {
         workflowSync=true;try{WorkflowSaved.ItemsSource=WorkflowEntries.ToArray();WorkflowSaved.SelectedItem=selected;}finally{workflowSync=false;}
+        RefreshAutomationCatalogPresentation();
         RenderWorkflow();
     }
     private void LoadWorkflowCatalog()
@@ -163,7 +196,7 @@ public partial class MainWindow
     }
     private void RefreshWorkflowDraft(int selection)
     {
-        workflowSync=true;try{WorkflowDraftSteps.ItemsSource=workflowDraft.Select((s,i)=>$"{i+1}. {WorkflowLabel(s)}").ToArray();
+        workflowSync=true;try{WorkflowDraftSteps.ItemsSource=workflowDraft.Select((s,i)=>new WorkflowStepPresentation(i+1,WorkflowLabel(s),TranslateStudio("ДЕЙСТВИЕ"))).ToArray();
             WorkflowDraftSteps.SelectedIndex=Math.Clamp(selection,-1,workflowDraft.Count-1);
             if(WorkflowDraftSteps.SelectedIndex>=0)WorkflowStepChoice.SelectedItem=WorkflowStepChoice.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,workflowDraft[WorkflowDraftSteps.SelectedIndex].ToString()));}
         finally{workflowSync=false;}

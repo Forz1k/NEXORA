@@ -102,11 +102,12 @@ public sealed class WallpaperProjects(string profile)
         return report.ToArray();
     }
 
-    public string ImportVideo(string path, CancellationToken token)
+    public string ImportVideo(string path,CancellationToken token)=>ImportVideo(path,token,out _);
+    internal string ImportVideo(string path, CancellationToken token,out string? newKey)
     {
         if (!Path.IsPathFullyQualified(path)) throw new InvalidDataException();
         using var file = Mp4PreviewProbe.OpenVerified(path);
-        return Publish(file, new ProjectInfo(Path.GetFileNameWithoutExtension(path), "", ""), token);
+        return Publish(file, new ProjectInfo(Path.GetFileNameWithoutExtension(path), "", ""), token,out newKey);
     }
 
     private string CopyVideo(string dir, JsonElement obj, ProjectInfo info, CancellationToken token)
@@ -120,7 +121,7 @@ public sealed class WallpaperProjects(string profile)
         if (parts.Length > 4 || parts.Any(part => !AllowedComponent(part))) return "путь или формат заблокирован";
         string full = parts.Aggregate(dir, Path.Combine);
         using var clip = Mp4PreviewProbe.OpenVerified(full, requireFinalPath: true);
-        return Publish(clip, info, token);
+        return Publish(clip, info, token,out _);
     }
 
     private static bool AllowedComponent(string part)
@@ -133,8 +134,9 @@ public sealed class WallpaperProjects(string profile)
             stem.StartsWith("LPT", StringComparison.Ordinal)) && "0123456789¹²³".Contains(stem[3]));
     }
 
-    private string Publish(FileStream clip, ProjectInfo info, CancellationToken token)
+    private string Publish(FileStream clip, ProjectInfo info, CancellationToken token,out string? newKey)
     {
+        newKey=null;
         string id = Convert.ToHexString(SHA256.HashData(clip));
         clip.Position = 0;
         WallpaperLibrary.RequireLocal(root, false);
@@ -153,6 +155,7 @@ public sealed class WallpaperProjects(string profile)
         using (var meta = File.Open(Path.Combine(stage, "info.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
             JsonSerializer.Serialize(meta, info, JsonSerializerOptions.Web);
         Directory.Move(stage, target);
+        newKey=id;
         return "добавлено для предпросмотра";
     }
 }

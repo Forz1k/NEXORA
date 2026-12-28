@@ -1,6 +1,146 @@
 //! Event-driven model for the native Island: no I/O, threads, or background scheduler.
 use std::time::{Duration, Instant};
 
+/// Deliberately projected PC snapshot, not per-process, GPU or physical-disk counters.
+/// No prior CPU sample = no CPU rate. Invalid memory totals and absent monotonic
+/// timestamps are unavailable rather than synthetic zeroes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PcNumbers {
+    pub(crate) cpu: Option<u32>,
+    pub(crate) memory: Option<nexora_telemetry::Memory>,
+    pub(crate) logical: Option<u32>,
+    pub(crate) uptime_ms: Option<u64>,
+}
+impl PcNumbers {
+    pub(crate) fn from_samples(
+        first: &nexora_telemetry::RuntimeSnapshot,
+        last: &nexora_telemetry::RuntimeSnapshot,
+    ) -> Self {
+        let sample = last.sample;
+        Self {
+            cpu: nexora_telemetry::cpu_rates(&first.sample, &sample).system_basis_points,
+            memory: sample.memory.filter(|m| {
+                sample.monotonic_100ns != 0
+                    && m.physical_total_bytes != 0
+                    && m.physical_available_bytes <= m.physical_total_bytes
+            }),
+            logical: (sample.logical_processors != 0).then_some(sample.logical_processors),
+            uptime_ms: last.counters.uptime_millis,
+        }
+    }
+}
+const MAX_RESULT_AGE: Duration = Duration::from_secs(2);
+// Documented broker cache bound; raw sample's QPC midpoint can be up to 100 ms
+// from the oldest core counter. Neither bound alone covers slow extended reads.
+const BROKER_CACHE_MAX: Duration = Duration::from_millis(300);
+const CORE_COUNTER_MARGIN: Duration = Duration::from_millis(100);
+
+pub(crate) fn pc_fresh_at(observed: Instant, at: Instant) -> bool {
+    at.checked_duration_since(observed)
+        .is_some_and(|age| age <= MAX_RESULT_AGE)
+}
+pub(crate) fn pc_observation_at(
+    before_demand: Instant,
+    after_reads: Instant,
+    sample_qpc: u64,
+    now_qpc: u64,
+) -> Option<Instant> {
+    // The broker timestamps cache age after extended counters finish. QPC age
+    // is required too, so another caller's slow cached sample cannot appear new.
+    let ticks = now_qpc.checked_sub(sample_qpc)?;
+    if sample_qpc == 0 || ticks > 20_000_000 {
+        return None;
+    }
+    let age = Duration::from_nanos(ticks * 100).checked_add(CORE_COUNTER_MARGIN)?;
+    let clock_observation = after_reads.checked_sub(age)?;
+    let conservative = before_demand.checked_sub(BROKER_CACHE_MAX + CORE_COUNTER_MARGIN)?;
+    let observed = clock_observation.min(conservative);
+    pc_fresh_at(observed, after_reads).then_some(observed)
+}
+#[cfg(test)]
+mod pc_tests {
+    use super::*;
+    use nexora_telemetry::{Memory, RawSample, RuntimeSnapshot, SystemCpu};
+    #[test]
+    fn pc_receipt_rejects_stale_cached_or_delayed_sample() {
+        let at = Instant::now() + Duration::from_secs(3);
+        let now_qpc = 100_000_000;
+        let demand = at - Duration::from_millis(100);
+        let observed = pc_observation_at(demand, at, now_qpc - 900_000, now_qpc).unwrap();
+        assert_eq!(at.duration_since(observed), Duration::from_millis(500));
+        assert!(pc_fresh_at(observed, at + Duration::from_millis(1_500)));
+        assert!(!pc_fresh_at(observed, at + Duration::from_millis(1_501)));
+        assert!(!pc_fresh_at(observed, observed - Duration::from_millis(1)));
+        assert!(pc_observation_at(demand, at, 0, now_qpc).is_none());
+        assert!(pc_observation_at(demand, at, now_qpc + 1, now_qpc).is_none());
+        // A broker receipt can be recent even though extended counters made the
+        // actual QPC sample ancient. Reject old samples and incoherent clocks.
+        assert!(pc_observation_at(demand, at, now_qpc - 19_000_001, now_qpc).is_none());
+        assert!(pc_observation_at(at - Duration::from_secs(2), at, now_qpc, now_qpc).is_none());
+    }
+
+    #[test]
+    fn actual_pc_counter_projection_distinguishes_unavailable_and_valid() {
+        let bad = RuntimeSnapshot {
+            sample: RawSample {
+                memory: Some(Memory {
+                    physical_total_bytes: 15,
+                    physical_available_bytes: 16,
+                }),
+                ..RawSample::default()
+            },
+            ..RuntimeSnapshot::default()
+        };
+        let n = PcNumbers::from_samples(&RuntimeSnapshot::default(), &bad);
+        assert_eq!(n, PcNumbers::default());
+        let snap = |tick, idle, kernel, user| RuntimeSnapshot {
+            sample: RawSample {
+                monotonic_100ns: tick,
+                logical_processors: 4,
+                system_cpu: Some(SystemCpu {
+                    idle_100ns: idle,
+                    kernel_100ns: kernel,
+                    user_100ns: user,
+                }),
+                memory: Some(Memory {
+                    physical_total_bytes: 100,
+                    physical_available_bytes: 40,
+                }),
+                ..RawSample::default()
+            },
+            ..RuntimeSnapshot::default()
+        };
+        let before = snap(1, 0, 0, 0);
+        let after = snap(9_000_001, 40, 60, 40);
+        let valid = PcNumbers::from_samples(&before, &after);
+        assert_eq!(valid.cpu, Some(6000));
+        assert_eq!(valid.logical, Some(4));
+        assert_eq!(valid.memory.unwrap().physical_available_bytes, 40);
+        assert_eq!(PcNumbers::from_samples(&after, &after).cpu, None);
+        let zero_clock = RuntimeSnapshot {
+            sample: RawSample {
+                monotonic_100ns: 0,
+                ..after.sample
+            },
+            ..after
+        };
+        assert_eq!(PcNumbers::from_samples(&before, &zero_clock).memory, None);
+        let corrupt = RuntimeSnapshot {
+            sample: RawSample {
+                memory: Some(Memory {
+                    physical_total_bytes: 100,
+                    physical_available_bytes: 101,
+                }),
+                ..after.sample
+            },
+            ..after
+        };
+        assert_eq!(PcNumbers::from_samples(&before, &corrupt).memory, None);
+        let zero_busy = snap(10_000_001, 100, 100, 0);
+        assert_eq!(PcNumbers::from_samples(&before, &zero_busy).cpu, Some(0));
+    }
+}
+
 pub(crate) const MOTION: Duration = Duration::from_millis(180);
 // These are local menu IDs, not an IPC protocol or a public extension point.
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
@@ -508,6 +648,10 @@ pub(crate) mod volume {
     impl State {
         pub(crate) fn new(level: f32, muted: bool) -> Option<Self> {
             (level.is_finite() && (0.0..=1.0).contains(&level)).then_some(Self { level, muted })
+        }
+        #[cfg(windows)]
+        pub(crate) fn display_percent(self) -> u32 {
+            (self.level * 100.0).round() as u32
         }
         pub(crate) fn label(self) -> String {
             format!(

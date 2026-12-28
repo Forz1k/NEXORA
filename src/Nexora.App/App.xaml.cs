@@ -152,6 +152,12 @@ public partial class App : Application
             StartLocalFeaturesQa(e.Args[2], hosted: false, audioOnly: true);
             return;
         }
+        if (e.Args.FirstOrDefault() == "--qa-desktop-clock-position-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartDesktopPositionHostedQa(fixture);
+            return;
+        }
         if (e.Args.FirstOrDefault() == "--qa-independent-pair-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
@@ -228,6 +234,12 @@ public partial class App : Application
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
             StartLocalFeaturesQa(fixture, hosted: true, staticImportOnly: true);
+            return;
+        }
+        if (e.Args.FirstOrDefault()=="--qa-liquid-reference-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartLocalFeaturesQa(fixture,hosted:true,referenceOnly:true);
             return;
         }
         if (e.Args.FirstOrDefault()=="--qa-studio-scenes-hosted")
@@ -370,7 +382,9 @@ public partial class App : Application
                         {
                             await window.RunEffectsMotionSmokeAsync(directory);
                             log.Write("effects_motion_hosted_verified");
+                            log.Write("effects_probe_phase_audio_endpoint");
                             log.Write(await RunHostedAudioEndpointQaAsync(directory));
+                            log.Write("effects_probe_phase_benchmark");
                             await window.RunEffectsBenchmarkAsync(directory, "windows-server-ci", hosted: true);
                             log.Write("effects_benchmark_hosted_verified");
                         }

@@ -16,14 +16,15 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
     internal readonly record struct Outcome(Status Status,OwnerSetupSelection? Selection=null);
     private const int Local=101,Lan=102,Address=103,CaPath=104,LeafPin=105,CaPin=106,
         Continue=107,Cancel=108,Message=109,BindAnswer=110;
-    private const int Width=740,Height=446;
+    private const int Width=740,Height=534;
     private const uint BaseStyle=0x00CA0000,Child=0x50000000,Tab=0x10000;
     private static readonly Native.Procedure Procedure=WindowProc;
     private static readonly object Opening=new();
     [ThreadStatic] private static OwnerSetupPanel? current;
     private static bool registered,active;
 
-    private nint window,font;
+    private nint window;
+    private OwnerVisuals? visuals;
     private int dpi=96;
     private Mode mode=Mode.None;
     private Outcome outcome=new(Status.Unavailable);
@@ -71,49 +72,51 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
         current=this;
         try
         {
+            visuals=new OwnerVisuals();
             window=Native.CreateWindowExW(0x10000,ClassName,bindAddress.HasValue?"NEXORA Connect · Подтверждение сети":"NEXORA Connect · Подготовка подключения",
                 BaseStyle,unchecked((int)0x80000000),unchecked((int)0x80000000),Width,Height,0,0,instance,0);
             if(window==0)return new(Status.Unavailable);
             if(bindAddress is {} exact)
             {
                 string address=PrivateLanPolicy.AddressOf(exact).ToString();
-                Label(200,$"Частная сеть: https://{address} (случайный порт), подсеть /{prefix}. Сервер выключен.",18,14,704,42);
-                Label(201,"Не более 15 минут от момента проверки адаптера. Только устройства в той же подсети. Адрес не является доказательством доверия.",18,66,704,56);
-                Label(202,"Убедись, что выбран нужный домашний адаптер и доверие CA проверено независимо на клиенте. Брандмауэр и хранилища доверия не меняются.",18,132,704,72);
-                Label(203,"Введи точно: BIND "+address,18,214,704,32);
-                Edit(BindAnswer,18,254,704,32,21);
-                Label(Message,"",18,361,704,34);
-                Add("BUTTON","Подтвердить запуск HTTPS",Continue,18,401,352,34,Tab);
-                Add("BUTTON","Отмена",Cancel,382,401,340,34,Tab);
+                Label(207,"Подтвердить частную сеть",18,12,704,28);
+                Label(200,$"Частная сеть: https://{address} (случайный порт), подсеть /{prefix}. Сервер выключен.",28,59,684,40);
+                Label(201,"Не более 15 минут от момента проверки адаптера. Только устройства в той же подсети. Адрес не является доказательством доверия.",28,113,684,54);
+                Label(202,"Убедись, что выбран нужный домашний адаптер и доверие CA проверено независимо на клиенте. Брандмауэр и хранилища доверия не меняются.",28,174,684,66);
+                Label(208,"Явное подтверждение",28,257,684,26);
+                Label(203,"Введи точно: BIND "+address,28,291,684,27);
+                Edit(BindAnswer,30,328,680,27,21);
+                Label(Message,"",28,393,684,34);
+                Add("BUTTON","Подтвердить запуск HTTPS",Continue,370,477,342,36,Tab);
+                Add("BUTTON","Отмена",Cancel,28,477,330,36,Tab);
                 if(eligible?.Invoke()!=true||Native.SetTimer(window,1,1000,0)==0)return new(Status.Unavailable);
             }
             else
             {
-            Label(200,"Выбери режим подключения. Сейчас сервер выключен.",18,14,704,26);
-            Label(201,"Требуется заранее подготовленный сертификат владельца и два независимо полученных SHA-256 отпечатка.",18,42,704,42);
-            // Two explicit manual toggle-like choices. Native radio
-            // focus/check semantics are intentionally not used. Both are
-            // independent tab stops; only Select changes the exclusive state.
-            Add("BUTTON","Локальный браузер (только этот ПК)",Local,18,89,704,28,Tab|0x1000|2);
-            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,18,116,704,28,Tab|0x1000|2);
-            Label(202,"Точный IPv4 для сети:",18,158,200,26);
-            Edit(Address,220,154,502,27,16);
-            Label(203,"Локальный PEM-файл CA:",18,194,200,26);
-            Edit(CaPath,220,190,502,27,241);
-            Label(204,"SHA-256 сертификата:",18,230,200,26);
-            Edit(LeafPin,220,226,502,27,65);
-            Label(205,"SHA-256 CA:",18,266,200,26);
-            Edit(CaPin,220,262,502,27,65);
-            Label(206,"Не устанавливаем сертификаты, не доверяем новым CA и не меняем брандмауэр. Не игнорируй предупреждения TLS. QR откроет только адрес.",18,307,704,52);
-            Label(Message,"Выбери режим и введи данные существующего сертификата.",18,361,704,34);
-            Add("BUTTON","Проверить и продолжить",Continue,18,401,352,34,Tab);
-            Add("BUTTON","Отмена",Cancel,382,401,340,34,Tab);
+            Label(207,"Подготовка подключения",18,12,704,28);
+            Label(200,"Выбери режим подключения. Сейчас сервер выключен.",28,59,684,22);
+            Label(201,"Требуется заранее подготовленный сертификат владельца и два независимо полученных SHA-256 отпечатка.",28,83,684,40);
+            // Both native manual checked mode controls remain distinct tab stops.
+            Add("BUTTON","Локальный браузер (только этот ПК)",Local,28,128,684,32,Tab|0x1000|2);
+            Add("BUTTON","Телефон / частная сеть (экспериментально, отдельное подтверждение)",Lan,28,165,684,32,Tab|0x1000|2);
+            Label(202,"Точный IPv4 для сети:",28,220,202,26);
+            Edit(Address,242,219,468,27,16);
+            Label(203,"Локальный PEM-файл CA:",28,256,202,26);
+            Edit(CaPath,242,255,468,27,241);
+            Label(204,"SHA-256 сертификата:",28,292,202,26);
+            Edit(LeafPin,242,291,468,27,65);
+            Label(205,"SHA-256 CA:",28,328,202,26);
+            Edit(CaPin,242,327,468,27,65);
+            Label(206,"Не устанавливаем сертификаты, не доверяем новым CA и не меняем брандмауэр. Не игнорируй предупреждения TLS. QR откроет только адрес.",28,371,684,49);
+            Label(Message,"Выбери режим и введи данные существующего сертификата.",28,426,684,38);
+            Add("BUTTON","Проверить и продолжить",Continue,370,477,342,36,Tab);
+            Add("BUTTON","Отмена",Cancel,28,477,330,36,Tab);
             Native.SendMessageW(controls[Local],0xF1,0,0);
             Native.SendMessageW(controls[Lan],0xF1,0,0);
             Native.EnableWindow(controls[Address],false);
             }
             dpi=(int)Math.Max(96,Native.GetDpiForWindow(window));
-            Resize(0);
+            if(!Resize(0))return new(Status.Unavailable);
             outcome=new(Status.Cancelled);
             Native.ShowWindow(window,5);
             if(!Native.IsWindowVisible(window))return new(Status.Unavailable);
@@ -132,13 +135,14 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
         finally
         {
             if(window!=0){if(bindAddress.HasValue)Native.KillTimer(window,1);Native.DestroyWindow(window);}
-            if(font!=0)Native.DeleteObject(font);
+            visuals?.Dispose();visuals=null;
             controls.Clear();layout.Clear();current=null;
             if(oldDpi!=0)Native.SetThreadDpiAwarenessContext(oldDpi);
         }
     }
     private nint Add(string cls,string text,int id,int x,int y,int w,int h,uint style=0,uint ex=0)
     {
+        if(OwnerVisuals.IsPushButton(cls,style))style|=0x0B; // native BUTTON still owns keyboard and click
         nint handle=Native.CreateWindowExW(ex,cls,text,Child|style,0,0,1,1,window,(nint)id,Native.GetModuleHandleW(null),0);
         if(handle==0)throw new InvalidOperationException("Owner setup control unavailable");
         controls.Add(id,handle);layout.Add(id,(x,y,w,h));return handle;
@@ -146,31 +150,27 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
     private void Label(int id,string text,int x,int y,int w,int h)=>Add("STATIC",text,id,x,y,w,h);
     private void Edit(int id,int x,int y,int w,int h,int limit)
     {
-        var handle=Add("EDIT","",id,x,y,w,h,Tab|0x80,0x200);
+        var handle=Add("EDIT","",id,x,y,w,h,Tab|0x80);
         // One extra character beyond the valid bound is intentional: a
         // too-long paste remains invalid instead of truncating into a valid
         // prefix of a fingerprint, address or path.
         Native.SendMessageW(handle,0xC5,limit,0); // EM_LIMITTEXT
     }
     private int Dip(int n)=>(int)Math.Round(n*dpi/96.0);
-    private void Resize(nint suggested)
+    private bool Resize(nint suggested)
     {
-        var rect=new Native.Rect{Right=Dip(Width),Bottom=Dip(Height)};
-        Native.AdjustWindowRectExForDpi(ref rect,BaseStyle,false,0x10000,(uint)dpi);
-        int x=0,y=0;uint flags=0x14;
-        if(suggested!=0){var origin=Marshal.PtrToStructure<Native.Rect>(suggested);x=origin.Left;y=origin.Top;}
-        else flags|=2;
-        Native.SetWindowPos(window,0,x,y,rect.Right-rect.Left,rect.Bottom-rect.Top,flags);
-        var next=Native.CreateFontW(-Dip(16),0,0,0,400,0,0,0,1,0,0,5,0,"Segoe UI");
-        nint used=next!=0?next:Native.GetStockObject(17);
+        int scale=dpi;
+        if(!OwnerVisuals.PlaceWindow(window,BaseStyle,(uint)scale,Dip(Width),Dip(Height),suggested)||window==0||dpi!=scale)return false;
         foreach(var (id,control) in controls)
         {
             var box=layout[id];
-            Native.MoveWindow(control,Dip(box.X),Dip(box.Y),Dip(box.W),Dip(box.H),true);
-            Native.SendMessageW(control,0x30,used,1);
+            if(!Native.MoveWindow(control,Dip(box.X),Dip(box.Y),Dip(box.W),Dip(box.H),true)||window==0||dpi!=scale)return false;
+            if(id is Address or CaPath or LeafPin or CaPin or BindAnswer)
+            {int margin=Dip(6);Native.SendMessageW(control,0xD3,3,(nint)(margin|(margin<<16)));}
         }
-        if(font!=0)Native.DeleteObject(font);font=next;
+        visuals?.AssignFonts(dpi,controls,id=>id==207?2:id==208?1:0);
         Native.InvalidateRect(window,0,true);
+        return true;
     }
     private void Text(int id,string value)
     {if(!Native.SetWindowTextW(controls[id],value))throw new InvalidOperationException("Owner setup text unavailable");}
@@ -192,6 +192,7 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
         // focus (or cancels on Cancel); no implicit/default submit from edits.
         if(msg.Id is not (0x100 or 0x101)||msg.WParam is not (9 or 13 or 27))return false;
         if(msg.Id==0x101)return true;
+        if(msg.WParam==13&&(msg.LParam.ToInt64()&0x40000000L)!=0)return true;
         nint focused=GetFocus();
         if(msg.Window!=focused||!controls.ContainsValue(focused))return true;
         if(msg.WParam==9)
@@ -246,6 +247,47 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
         }
     }
     private void CheckBind(){if(bindAddress.HasValue&&eligible?.Invoke()!=true)End(new(Status.Unavailable));}
+    private void Paint()
+    {
+        nint dc=Native.BeginPaint(window,out var paint);
+        if(dc==0)return;
+        try{PaintScene(dc);}
+        finally{Native.EndPaint(window,ref paint);}
+    }
+    private void PaintScene(nint dc)
+    {
+        if(dc==0||visuals is null||!Native.GetClientRect(window,out var area))return;
+        visuals.BackgroundPaint(dc,area);
+        if(bindAddress.HasValue)
+        {
+            visuals.Card(dc,14,47,712,196);
+            visuals.Card(dc,14,249,712,118);
+        }
+        else
+        {
+            visuals.Card(dc,14,47,712,158);
+            visuals.Card(dc,14,211,712,149);
+        }
+        visuals.Card(dc,14,bindAddress.HasValue?373:363,712,bindAddress.HasValue?93:103);
+        visuals.Card(dc,14,471,712,50);
+        foreach(var id in new[]{Address,CaPath,LeafPin,CaPin,BindAnswer})if(layout.TryGetValue(id,out var box))
+            visuals.Card(dc,box.X-2,box.Y-3,box.W+4,box.H+6,OwnerVisuals.Surface.Well,6);
+    }
+    private OwnerVisuals.ButtonRole ButtonStyle(int id)=>id==Continue?OwnerVisuals.ButtonRole.Primary:OwnerVisuals.ButtonRole.Ordinary;
+    private nint ControlColors(nint dc,nint control,uint msg)
+    {
+        if(visuals is null||!controls.ContainsValue(control))return 0;
+        int id=controls.First(x=>x.Value==control).Key;
+        var surface=id==207?OwnerVisuals.Surface.Ground:
+            id is Address or CaPath or LeafPin or CaPin or BindAnswer?OwnerVisuals.Surface.Well:OwnerVisuals.Surface.Card;
+        var role=!Native.IsWindowEnabled(control)?OwnerVisuals.TextRole.Disabled:id is 201 or 206 or Message?OwnerVisuals.TextRole.Muted:OwnerVisuals.TextRole.Ink;
+        return visuals.Colors(dc,surface,role);
+    }
+    private void InvalidateControls()
+    {
+        Native.InvalidateRect(window,0,true);
+        foreach(var control in controls.Values)Native.InvalidateRect(control,0,true);
+    }
     private static nint WindowProc(nint hwnd,uint msg,nint wp,nint lp)
     {
         var p=current;
@@ -254,9 +296,18 @@ internal sealed class OwnerSetupPanel(bool windowed=false,uint? bindAddress=null
         {
             switch(msg)
             {
+                case 0x0F:p.Paint();return 0;
+                case 0x14:return 1;
+                case 0x318:p.PaintScene(wp);return 0;
+                case 0x2B:if(p.visuals?.PaintButton(lp,p.controls,p.ButtonStyle)==true)return 1;break;
+                case 0x133:case 0x134:case 0x135:case 0x138:
+                    var brush=p.ControlColors(wp,lp,msg);if(brush!=0)return brush;break;
+                case 0x1A:p.visuals?.ReloadContrast();if(!p.Resize(0)){p.End(new(Status.Unavailable));return 0;}p.InvalidateControls();break;
+                case 0x7E:case 0x232: // display/work-area change or end of same-DPI monitor move
+                    if(!p.Resize(0))p.End(new(Status.Unavailable));return 0;
                 case 0x111:p.Command((int)(wp.ToInt64()&0xffff),(int)((wp.ToInt64()>>16)&0xffff),lp);return 0;
                 case 0x113:if(wp==1)p.CheckBind();return 0;
-                case 0x02E0:p.dpi=(int)(wp.ToInt64()&0xffff);p.Resize(lp);return 0;
+                case 0x02E0:p.dpi=Math.Clamp((int)(wp.ToInt64()&0xffff),48,768);if(!p.Resize(lp))p.End(new(Status.Unavailable));return 0;
                 case 0x10:p.End(new(Status.Cancelled));return 0;
                 case 0x02:Native.KillTimer(hwnd,1);p.window=0;Native.PostQuitMessage(0);return 0;
             }

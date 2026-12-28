@@ -108,23 +108,35 @@ internal static class DesktopWorkerWidgetSettings
         catch (FileNotFoundException) { return null; }
     }
 
-    internal static void Save(string root, byte[]? exactLayout)
+    internal static WindowsCatalogFile.Identity? Save(string root, byte[]? exactLayout,Action? fence=null)
     {
+        fence?.Invoke();
         var path = At(root, Marker);
         var next = exactLayout is null ? Disabled : Bind(exactLayout);
         var prior = ReadMarker(root);
-        if (prior is null && exactLayout is null && !HasMarker(root)) return;
-        if (prior != null && prior.AsSpan().SequenceEqual(next)) return;
-        // Never open the stable name for writing or truncate an existing target. A failed
-        // binding never activates a different layout. Existing managed settings stay usable.
+        if (prior is null && exactLayout is null && !HasMarker(root)) return null;
+        if (prior != null && prior.AsSpan().SequenceEqual(next)) return null;
+        // Never open the stable name for writing or truncate an existing target.
+        // Supported Studio transactions additionally verify the stage identity
+        // at the final name and serialize all cooperating writers under lease.
         string tmp = Path.Combine(root, ".widgets-" + Guid.NewGuid().ToString("N") + ".tmp");
-        using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        WindowsCatalogFile.Identity? stageIdentity=null;bool created=false;
+        try
         {
-            try { stream.Write(next); stream.Flush(flushToDisk: true); }
-            catch { stream.Dispose(); File.Delete(tmp); throw; }
+            using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                created=true;
+                if(fence is not null)stageIdentity=WindowsCatalogFile.ReadIdentity(stream,tmp,true)??throw new InvalidDataException("Marker stage identity required.");
+                stream.Write(next);stream.Flush(true);
+            }
+            fence?.Invoke();File.Move(tmp,path,overwrite:prior is not null||fence is null);
+            return stageIdentity;
         }
-        try { File.Move(tmp, path, overwrite: true); }
-        finally { File.Delete(tmp); }
+        finally
+        {
+            if(fence is not null)MainWindow.CleanupPositionStage(tmp,stageIdentity);
+            else if(created)File.Delete(tmp);
+        }
     }
 }
 

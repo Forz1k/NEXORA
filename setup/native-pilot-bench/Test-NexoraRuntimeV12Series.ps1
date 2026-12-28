@@ -21,7 +21,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (![BitConverter]::IsLittleEndian) { throw 'NX12 requires a little-endian client.' }
 # The child treats 15 seconds of inactivity as EOF. Keep every planned pull safely below that.
-if ([long]$SampleCount * $IntervalMilliseconds -gt 3250000) {
+# Economy cache TTL is exactly 2000 ms. A nominal Start-Sleep can wake just before that
+# boundary on Windows; wait from the prior reply on a monotonic clock with a small guard.
+# This changes only the diagnostic client cadence, never the Broker or its cache policy.
+$cadenceGuardMilliseconds = 75
+$minimumPullMilliseconds = $IntervalMilliseconds + $cadenceGuardMilliseconds
+if ([long]$SampleCount * $minimumPullMilliseconds -gt 3250000) {
     throw 'Requested sampling window leaves too little headroom before the 3600 s Host deadline.'
 }
 
@@ -133,7 +138,7 @@ try {
         declaredSourceCommit=$source; target=$(if ($windowsHost) {'windows'} else {'transport-smoke'})
         scope='Owned child alone; not WPF/Studio/application consumption; not a full-hour soak'
         ownedTelemetry='NX12'; threadObservation='Windows Process.Threads.Count for this exact child'
-        intervalMs=$IntervalMilliseconds; plannedSamples=$SampleCount; hostDeadlineSeconds=3600
+        intervalMs=$IntervalMilliseconds; actualMinPullGapMs=$minimumPullMilliseconds; cadenceGuardMs=$cadenceGuardMilliseconds; plannedSamples=$SampleCount; hostDeadlineSeconds=3600
         clientDeadlineSeconds=3300; startedUtc=[DateTime]::UtcNow.ToString('O')
     })
     $phase = 'start'
@@ -151,17 +156,34 @@ try {
     $id++
     [void](Invoke-SeriesExchange 2 $id 0 2)
     $previous = [uint64]0
+    $previousReplyTicks = [long]0
     $phase = 'sampling'
     for ($i=0; $i -lt $SampleCount; $i++) {
-        if ($clock.ElapsedMilliseconds + $IntervalMilliseconds + 5000 -ge 3300000) {
+        if ($clock.ElapsedMilliseconds + $minimumPullMilliseconds + 5000 -ge 3300000) {
             throw [TimeoutException]::new('Client series deadline; collected samples are retained.')
         }
-        if ($i -gt 0) { Start-Sleep -Milliseconds $IntervalMilliseconds }
+        if ($i -gt 0) {
+            $earliest = $previousReplyTicks + [long][Math]::Ceiling($minimumPullMilliseconds * [Diagnostics.Stopwatch]::Frequency / 1000.0)
+            while ($clock.ElapsedTicks -lt $earliest) {
+                $remainingMilliseconds = ($earliest - $clock.ElapsedTicks) * 1000.0 / [Diagnostics.Stopwatch]::Frequency
+                Start-Sleep -Milliseconds ([int][Math]::Max(1,[Math]::Ceiling($remainingMilliseconds)))
+            }
+        }
+        if ($clock.ElapsedMilliseconds + 5000 -ge 3300000) {
+            throw [TimeoutException]::new('Client series deadline; collected samples are retained.')
+        }
         $id++
+        $requestElapsedTicks = $clock.ElapsedTicks
+        $replyGapMs = if ($i -gt 0) { [Math]::Round(($requestElapsedTicks - $previousReplyTicks)*1000.0/[Diagnostics.Stopwatch]::Frequency,3) } else { $null }
         [byte[]]$sample = Invoke-SeriesExchange 3 $id 184
+        $previousReplyTicks = $clock.ElapsedTicks
         $seq = [BitConverter]::ToUInt64($sample,0)
         $valid = [BitConverter]::ToUInt64($sample,8)
         if ($seq -le $previous -or ($valid -shr 21) -ne 0) {
+            Write-SeriesEvent ([ordered]@{
+                event='rejected-sample'; sampleIndex=$i + 1; previousHostSequence=$previous; hostSequence=$seq
+                validityMask=$valid; elapsedMs=$clock.ElapsedMilliseconds; sincePreviousReplyMs=$replyGapMs
+            })
             throw 'Runtime did not advance sequence after the sampling interval or returned unknown fields.'
         }
         $previous = $seq
@@ -176,7 +198,7 @@ try {
             catch [ComponentModel.Win32Exception] { $threads = $null }
         }
         Write-SeriesEvent ([ordered]@{
-            event='sample'; sampleIndex=$i + 1; hostSequence=$seq; elapsedMs=$clock.ElapsedMilliseconds
+            event='sample'; sampleIndex=$i + 1; hostSequence=$seq; elapsedMs=$clock.ElapsedMilliseconds; sincePreviousReplyMs=$replyGapMs
             utc=[DateTime]::UtcNow.ToString('O'); validityMask=$valid
             hostTimestamp100ns=(Get-SeriesField $sample $valid 0)
             logicalProcessors=(Get-SeriesField $sample $valid 1)

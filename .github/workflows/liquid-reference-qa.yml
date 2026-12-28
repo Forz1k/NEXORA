@@ -1,0 +1,100 @@
+name: Liquid Aurora reference Studio
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build -c Release -warnaserror src/Nexora.App/Nexora.App.csproj
+      - name: Foundation regression
+        run: dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+      - name: Actual disposable WPF reference surfaces
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_REF -cne 'refs/heads/design/liquid-reference-rc' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Exact hosted source required'}
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-liquid-reference-'+[Guid]::NewGuid().ToString('N'))
+          if(Test-Path -LiteralPath $dir){throw 'Fresh fixture required'}
+          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=Start-Process -FilePath $app -ArgumentList @('--qa-liquid-reference-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(150000)){throw 'Owned WPF timed out'}
+            if($p.ExitCode -ne 0){
+              $err=Join-Path $dir 'design-error.txt';if(Test-Path -LiteralPath $err){Get-Content -LiteralPath $err}
+              throw "Owned WPF exited $($p.ExitCode)"
+            }
+            $result=Get-Content -Raw -LiteralPath (Join-Path $dir 'views/result.json')|ConvertFrom-Json
+            $files=@('001_overview.png','002_wallpapers.png','002-compact-inspector.png','002-minimum-focused-inspector.png','002-extreme-focused-inspector.png','003_wallpaper-collections.png','004_wallpaper-playlists.png','005_wallpaper-import.png','007_wallpaper-preview.png','008_widgets.png','008-desktop-position-controls.png','009_widget-library.png','010_widget-templates.png','011_widget-creator.png','012_widget-privacy.png','013_appearance.png','014_appearance-colors.png','014-colors-compact.png','014-material-glass.png','layout-014-material-glass.png','017_appearance-browser.png','018_effects.png','layout-001_overview.png','layout-002_wallpapers.png','layout-003_wallpaper-collections.png','layout-004_wallpaper-playlists.png','layout-005_wallpaper-import.png','layout-007_wallpaper-preview.png','layout-008_widgets.png','layout-009_widget-library.png','layout-010_widget-templates.png','layout-011_widget-creator.png','layout-012_widget-privacy.png','layout-013_appearance.png','layout-014_appearance-colors.png','layout-017_appearance-browser.png','layout-018_effects.png','019_dock.png','layout-019_dock.png','020_monitoring.png','layout-020_monitoring.png','021_monitor-processes.png','layout-021_monitor-processes.png','022_monitor-network.png','layout-022_monitor-network.png','023_monitor-nexora.png','layout-023_monitor-nexora.png','024_monitor-history.png','layout-024_monitor-history.png','015_appearance-windows.png','layout-015_appearance-windows.png','016_appearance-sounds.png','layout-016_appearance-sounds.png','033_aurora.png','layout-033_aurora.png','036_aurora-commands.png','036-commands-revealed.png','layout-036_aurora-commands.png','037_aurora-permissions.png','layout-037_aurora-permissions.png','038_connect.png','layout-038_connect.png','039_connect-pair.png','layout-039_connect-pair.png','042_connect-requests.png','layout-042_connect-requests.png','047_automation.png','layout-047_automation.png','047-automation-revealed.png','048_automation-editor.png','layout-048_automation-editor.png','049_automation-reminder.png','layout-049_automation-reminder.png','049-reminder-preview.png','049-daily-preview.png','050_automation-log.png','layout-050_automation-log.png','025_gaming.png','layout-025_gaming.png','026_game-profile.png','layout-026_game-profile.png','029_cleanup.png','layout-029_cleanup.png','030_cleanup-scan.png','layout-030_cleanup-scan.png','030_cleanup-not-run.png','layout-030_cleanup-not-run.png','031_cleanup-files.png','031-consent-disabled-light.png','031-consent-disabled-oled.png','layout-031_cleanup-files.png','032_cleanup-result.png','layout-032_cleanup-result.png','043_profiles.png','layout-043_profiles.png','044_profile-edit.png','layout-044_profile-edit.png','045_profile-sequences.png','layout-045_profile-sequences.png','046_profile-import.png','layout-046_profile-import.png','051_workshop.png','layout-051_workshop.png','124_component-menus.png','layout-124_component-menus.png','125_shell-light.png','layout-125_shell-light.png','126_shell-oled.png','layout-126_shell-oled.png','128_shell-compact.png','layout-128_shell-compact.png','004_compact.png','052_rgb.png','layout-052_rgb.png','085_island.png','layout-085_island.png','065_settings-general.png','layout-065_settings-general.png','066_settings-appearance.png','layout-066_settings-appearance.png','067_settings-island.png','layout-067_settings-island.png','069_settings-season.png','layout-069_settings-season.png','070_settings-desktop.png','layout-070_settings-desktop.png','073_settings-games.png','layout-073_settings-games.png','075_settings-aurora.png','layout-075_settings-aurora.png','076_settings-connect.png','layout-076_settings-connect.png','077_settings-automation.png','layout-077_settings-automation.png','078_settings-performance.png','layout-078_settings-performance.png','079_settings-privacy.png','layout-079_settings-privacy.png','080_settings-hotkeys.png','layout-080_settings-hotkeys.png','081_settings-data.png','layout-081_settings-data.png','082_settings-diagnostics.png','layout-082_settings-diagnostics.png','083_settings-about.png','layout-083_settings-about.png','053_tools.png','layout-053_tools.png','059_tool-timer.png','layout-059_tool-timer.png','061_tool-notes.png','layout-061_tool-notes.png','108-restore-dialog-only.png','109-remove-copy-own.png','112-task-counts-own.png','result.json')
+            $modal=@('108-restore-dialog-only.png','109-remove-copy-own.png','112-task-counts-own.png')
+            $expectedFrames=@($files|Where-Object {$_ -like '*.png' -and $_ -cnotin $modal})
+            $actualFrames=@($result.frames|ForEach-Object {$_.name+'.png'})
+            $uniqueFrames=@($actualFrames|Sort-Object -CaseSensitive -Unique)
+            $missing=@($expectedFrames|Where-Object {$actualFrames -cnotcontains $_})
+            $unexpected=@($actualFrames|Where-Object {$expectedFrames -cnotcontains $_})
+            $identity=$result.commit -ceq $env:GITHUB_SHA
+            if(!$identity -or !$result.nativeOwnedWindow -or $result.physical -or $result.desktopChanged -or $expectedFrames.Count -ne 152 -or $actualFrames.Count -ne 152 -or
+                $uniqueFrames.Count -ne 152 -or $missing.Count -ne 0 -or $unexpected.Count -ne 0 -or $result.checks.Count -lt 70){
+              # Only fixed synthetic frame labels and numeric counts; never report content or arbitrary paths.
+              $safeUnexpected=@($unexpected|ForEach-Object {if($_ -cmatch '^[A-Za-z0-9_-]+\.png$'){$_}else{'INVALID_NAME'}})
+              Write-Host "Reference evidence mismatch: commitMatch=$identity owned=$($result.nativeOwnedWindow) physical=$($result.physical) desktopChanged=$($result.desktopChanged) expected=$($expectedFrames.Count) actual=$($actualFrames.Count) unique=$($uniqueFrames.Count) checks=$($result.checks.Count) missing=$($missing -join ',') unexpected=$($safeUnexpected -join ',')"
+              throw 'Incomplete reference evidence'
+            }
+            Add-Type -AssemblyName System.Drawing
+            foreach($frame in $result.frames){
+              $n=$frame.name+'.png';$file=Get-Item -LiteralPath (Join-Path $dir ('views/'+$n))
+              if($file.Length -le 0 -or $file.Length -gt 12MB -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Invalid declared frame: $n"}
+              $im=[Drawing.Bitmap]::new($file.FullName)
+              try{
+                if($im.Width -ne $frame.pixelWidth -or $im.Height -ne $frame.pixelHeight -or $im.Width -le 0 -or $im.Height -le 0){throw "Frame size mismatch: $n manifest=$($frame.pixelWidth)x$($frame.pixelHeight) decoded=$($im.Width)x$($im.Height)"}
+              }finally{$im.Dispose()}
+              if($frame.name.StartsWith('layout-')){
+                $pair=@($result.frames|Where-Object {$_.name -ceq $frame.name.Substring(7)})
+                if(!$frame.viewportMatches -or $frame.source -cne 'independent full WPF layout, clipped on hosted screen; not an HWND-sized screen capture' -or
+                   $pair.Count -ne 1 -or $frame.actualHwndViewportMatches -ne $pair[0].viewportMatches -or
+                   [Math]::Abs($frame.width-$frame.requestedWidth) -gt .01 -or [Math]::Abs($frame.height-$frame.requestedHeight) -gt .01){throw "Full layout request mismatch: $n"}
+              }elseif($frame.nativeClientWidth -le 0 -or $frame.nativeClientHeight -le 0){throw "Missing positive own-client bounds: $n"}
+            }
+            $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'liquid-reference-proof')
+            foreach($n in $files){
+              $file=Get-Item -LiteralPath (Join-Path $dir ('views/'+$n))
+              if($file.Length -le 0 -or $file.Length -gt 12MB -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected evidence'}
+              Copy-Item -LiteralPath $file.FullName -Destination $out
+            }
+            Write-Host "REFERENCE_INVENTORY=PASS;exact=152;unique=152;decoded_dimensions=152;separate_modal_files=3"
+            $result|ConvertTo-Json -Depth 6
+          }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit(5000)|Out-Null};$p.Dispose()}
+      - name: Actual synthetic private-note preview and owner-modal refusal
+        shell: pwsh
+        env:
+          NEXORA_DESIGN_NOTE_SURFACES: '1'
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne 'refs/heads/design/liquid-reference-rc' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Exact owned hosted source required'}
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-note-widget-'+[Guid]::NewGuid().ToString('N'))
+          if(Test-Path -LiteralPath $dir){throw 'Fresh fixture required'}
+          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=Start-Process -FilePath $app -ArgumentList @('--qa-note-widget-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          try{
+            if(!$p.WaitForExit(90000) -or $p.ExitCode -ne 0){throw 'Owned note fixture failed'}
+            $report=Get-Content -Raw -LiteralPath (Join-Path $dir 'note-studio-result.json')|ConvertFrom-Json
+            if($report.commit -cne $env:GITHUB_SHA -or !$report.actualOwnedModal -or !$report.modalDefaultCancel -or $report.modalContainsPrivateText -or !$report.syntheticReference -or !$report.layoutRevoke -or $report.physical){throw 'Note proof mismatch'}
+            $out=Join-Path $env:RUNNER_TEMP 'liquid-reference-proof'
+            foreach($n in '129-note-own.png','129-note-layout.png','130-note-modal-own.png','note-studio-result.json'){
+              $file=Get-Item -LiteralPath (Join-Path $dir $n)
+              if($file.Length -le 0 -or $file.Length -gt 12MB -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid synthetic note proof'}
+              Copy-Item -LiteralPath $file.FullName -Destination $out
+            }
+          }finally{if(!$p.HasExited){$p.Kill();$p.WaitForExit(5000)|Out-Null};$p.Dispose()}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-reference-owned-window
+          path: ${{ runner.temp }}/liquid-reference-proof/
+          retention-days: 1
+          if-no-files-found: error

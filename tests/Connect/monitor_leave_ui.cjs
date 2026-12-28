@@ -6,7 +6,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const elements=new Map(),requests=[];
 function element(id){
- if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',value:'',disabled:false,focus(){},querySelector(){return null;},addEventListener(){}});
+ if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',value:'',disabled:false,setAttribute(){},removeAttribute(){},focus(){},querySelector(){return null;},addEventListener(){}});
  return elements.get(id);
 }
 const context=vm.createContext({document:{getElementById:element},window:{addEventListener(){}},

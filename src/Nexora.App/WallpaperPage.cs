@@ -230,12 +230,19 @@ public partial class MainWindow
 
     private void RemoveWallpaper(object sender, RoutedEventArgs e)
     {
-        if (safeMode || importInProgress || undoProblem || undoPending || batchPending || batchBusy || batchUnavailable || planUnavailable ||
-            WallpaperList.SelectedItem is not WallpaperEntry entry || cachedPlan.Any(a => a.FileName == entry.FileName)) return;
-        if (MessageBox.Show(this, "Убрать копию из NEXORA? Исходный файл останется на месте.",
-            "Библиотека обоев", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (sender!=WallpaperRemove||WallpaperList.SelectedItem is not WallpaperEntry entry) return;
+        var selectionEpoch=previewRevision;
+        bool Current()=>WallpaperRemove.IsEnabled&&!importInProgress&&!undoProblem&&!undoPending&&!batchPending&&!batchBusy&&!batchUnavailable&&!planUnavailable&&
+            selectionEpoch==previewRevision&&Equals(WallpaperList.SelectedItem,entry)&&!cachedPlan.Any(a=>a.FileName==entry.FileName);
         try
         {
+            if(!ready||safeMode||readOnly||gaming||desktopSessionLocked||!WallpaperRemove.IsVisible||!Current())return;
+            using(WallLibrary.HoldCopyForRemoval(entry)){
+                if(!ConfirmReferenceOperation(StudioConsentKind.RemoveLibraryCopy,WallpaperRemove,Current,entry.Title))return;
+                UpdateWallpaperActionButtons();
+                if(!WallLibrary.List().Contains(entry)||!Current())return;
+            }
+            // Release the read pin only for the existing synchronous removal. Never open/delete the original source.
             WallLibrary.Remove(entry);
             ReloadWallpapers();
         }
@@ -423,15 +430,13 @@ public partial class MainWindow
 
     private void RestoreWallpaper(object sender, RoutedEventArgs e)
     {
-        if (!StaticWallpaperContext || !WallpaperRestore.IsEnabled) return;
-        var topology = wallpaperActiveTargets.ToArray();
-        if (MessageBox.Show(this, "Вернуть прежние обои Windows?", "Возврат обоев",
-                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        if (!StaticWallpaperContext || !WallpaperRestore.IsEnabled || wallpaperSessions.Snapshot().Length != 0 ||
-            !topology.SequenceEqual(wallpaperActiveTargets)) return;
-        string message;
+        if(sender!=WallpaperRestore||!StaticWallpaperContext||!WallpaperRestore.IsVisible||!WallpaperRestore.IsEnabled)return;
+        var topology=wallpaperActiveTargets.ToArray();string message;
         try
         {
+            var record=DesktopUndo.Read();
+            bool Current()=>StaticWallpaperContext&&WallpaperRestore.IsEnabled&&wallpaperSessions.Snapshot().Length==0&&topology.SequenceEqual(wallpaperActiveTargets);
+            if(record==null||!ConfirmReferenceOperation(StudioConsentKind.RestoreStaticWallpaper,WallpaperRestore,Current)||!Equals(record,DesktopUndo.Read()))return;
             var outcome = new WallpaperTransaction(StaticDesktop(topology), DesktopUndo).Restore();
             offerManualWallpaperRecovery = outcome == WallpaperOperation.ExternalChange;
             message = outcome switch

@@ -1,0 +1,710 @@
+//! Only compiled into tests of the optional media build. Render fixed synthetic snapshots on
+//! the real GDI Island window; never request a screen DC, live media, audio, or desktop frames.
+use super::*;
+use std::io::Write;
+use std::path::Path;
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateCompatibleDC(dc: Raw) -> Raw;
+    fn CreateDIBSection(
+        dc: Raw,
+        header: *const u8,
+        usage: u32,
+        bits: *mut Raw,
+        section: Raw,
+        offset: u32,
+    ) -> Raw;
+    fn SelectObject(dc: Raw, object: Raw) -> Raw;
+    fn DeleteDC(dc: Raw) -> i32;
+    fn PtInRegion(r: Raw, x: i32, y: i32) -> i32;
+    fn GdiFlush() -> i32;
+}
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetWindowRgn(w: Raw, r: Raw) -> i32;
+    fn UpdateWindow(w: Raw) -> i32;
+    fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
+}
+
+fn capture(island: &Island, dir: &Path, name: &str) {
+    let w = island.data.window.get();
+    let mut pid = 0;
+    let mut r = Rect::default();
+    assert!(island.live() && !w.is_null());
+    assert_ne!(
+        unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+        0
+    );
+    assert_eq!(pid, std::process::id());
+    assert_ne!(unsafe { IsWindowVisible(w) }, 0);
+    assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
+    assert!((48..=1200).contains(&r.r) && (15..=1000).contains(&r.b));
+    let expanded = island.data.curve.get().to == 1.;
+    if expanded {
+        assert!(r.r >= island.data.dip(340));
+        assert_eq!(island.data.logical(r.b), island.data.content_height.get());
+    } else {
+        assert_eq!(island.data.logical(r.r), scene::COMPACT_W);
+        assert_eq!(island.data.logical(r.b), scene::COMPACT_H);
+    }
+    let region = unsafe { CreateRoundRectRgn(0, 0, 4, 4, 1, 1) };
+    assert!(!region.is_null());
+    assert!(unsafe { GetWindowRgn(w, region) } > 0);
+    assert_ne!(
+        unsafe { PtInRegion(region, r.r / 2, island.data.dip(18)) },
+        0
+    );
+    if expanded {
+        assert_eq!(
+            unsafe { PtInRegion(region, r.r / 2, island.data.dip(45)) },
+            0,
+            "real gap must not intercept desktop input"
+        );
+        assert_ne!(
+            unsafe { PtInRegion(region, r.r / 2, island.data.dip(68)) },
+            0
+        );
+    }
+    unsafe { DeleteObject(region) };
+    let bytes = (4 * r.r * r.b) as usize;
+    #[repr(C, align(4))]
+    struct BitmapHeader([u8; 40]);
+    let mut aligned = BitmapHeader([0u8; 40]);
+    let info = &mut aligned.0;
+    info[0..4].copy_from_slice(&40u32.to_le_bytes());
+    info[4..8].copy_from_slice(&r.r.to_le_bytes());
+    info[8..12].copy_from_slice(&(-r.b).to_le_bytes());
+    info[12..14].copy_from_slice(&1u16.to_le_bytes());
+    info[14..16].copy_from_slice(&32u16.to_le_bytes());
+    info[20..24].copy_from_slice(&(bytes as u32).to_le_bytes());
+    let mut bits = null_mut();
+    let dc = unsafe { CreateCompatibleDC(null_mut()) };
+    assert!(!dc.is_null());
+    let bmp = unsafe { CreateDIBSection(dc, info.as_ptr(), 0, &mut bits, null_mut(), 0) };
+    assert!(!bmp.is_null() && !bits.is_null());
+    let old = unsafe { SelectObject(dc, bmp) };
+    assert!(!old.is_null() && old as isize != -1);
+    // WM_PRINTCLIENT is only delivered to the verified process-owned window. Its handler uses
+    // paint::render, the exact scene also used by WM_PAINT. Not a physical screenshot.
+    unsafe { SendMessageW(w, 0x318, dc as usize, 4) };
+    unsafe { GdiFlush() };
+    let pixels = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) }.to_vec();
+    unsafe {
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+    }
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[0] != pixels[0] || p[1] != pixels[1] || p[2] != pixels[2])
+    );
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(name))
+        .unwrap();
+    f.write_all(b"BM").unwrap();
+    f.write_all(&((54 + bytes) as u32).to_le_bytes()).unwrap();
+    f.write_all(&[0; 4]).unwrap();
+    f.write_all(&54u32.to_le_bytes()).unwrap();
+    f.write_all(info).unwrap();
+    f.write_all(&pixels).unwrap();
+}
+
+#[test]
+#[ignore = "explicit owned Island rendering on a disposable hosted runner only"]
+fn native_reference_owned_frames() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-reference-bmp");
+    std::fs::create_dir(&dir).expect("Fresh test-owned output directory");
+    let island = Island::open(false).expect("Owned GDI Island");
+    let d = &island.data;
+    let w = d.window.get();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    *d.power.borrow_mut() = PowerView {
+        source: "От сети · тестовый источник",
+        battery: "Нет данных",
+        percent: None,
+        summary: "От сети · тестовый источник".into(),
+    };
+    d.no_motion.set(true);
+    capture(&island, &dir, "086-compact.bmp");
+    island.toggle_pin();
+    capture(&island, &dir, "088-expanded.bmp");
+    unsafe { UpdateWindow(w) };
+    let press = |target| unsafe {
+        UpdateWindow(w);
+        SendMessageW(w, 0x202, 0, d.test_point(target));
+    };
+    press(Target::Tab(Page::Timer));
+    assert_eq!(d.page.get(), Page::Timer);
+    press(Target::Focus);
+    assert!(matches!(island.focus(), Focus::Running(_)));
+    capture(&island, &dir, "097-timer.bmp");
+    press(Target::Focus);
+    assert!(matches!(island.focus(), Focus::Paused(_)));
+    capture(&island, &dir, "097-paused.bmp");
+    for width in [340, 408] {
+        let controls = scene::buttons(d, width);
+        let resume = controls.iter().find(|b| b.target == Target::Focus).unwrap();
+        assert_eq!(resume.text, "Продолжить");
+        assert!(
+            resume.area.r - resume.area.l >= 114 && resume.fits(width, scene::Page::Timer.size().1)
+        );
+        assert!(
+            paint::button_text_fits(d, resume),
+            "actual Segoe UI resume label does not fit"
+        );
+    }
+    d.qa_width.set(Some(340));
+    d.paint_layout(true);
+    unsafe { UpdateWindow(w) };
+    press(Target::Focus);
+    assert!(matches!(island.focus(), Focus::Running(_)));
+    press(Target::Focus);
+    assert!(matches!(island.focus(), Focus::Paused(_)));
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    press(Target::Cancel);
+    assert_eq!(island.focus(), Focus::Idle);
+    // Synchronous paint of a seeded view. No worker creation, session acquisition, or action:
+    // do not toggle the production media switch or pump incoming OS messages while it is seeded.
+    assert!(d.media_client.borrow().is_none());
+    d.media_enabled.set(true);
+    *d.media_view.borrow_mut() = Snapshot {
+        generation: 1,
+        title: "Тестовый трек".into(),
+        artist: "NEXORA Fixture".into(),
+        source: "Тестовый плеер".into(),
+        state: "Пауза",
+        actions: Action::Play.bit() | Action::Next.bit(),
+        ..Snapshot::default()
+    };
+    press(Target::Tab(Page::Home));
+    press(Target::Tab(Page::Music));
+    assert_eq!(d.page.get(), Page::Music);
+    capture(&island, &dir, "089-media.bmp");
+    *d.media_view.borrow_mut() = Snapshot {
+        state: "Источник недоступен",
+        ..Snapshot::default()
+    };
+    capture(&island, &dir, "089-unavailable.bmp");
+    // Power remains separate actual Home/PC functionality, not a direct top tab.
+    press(Target::Tab(Page::Home));
+    press(Target::Tab(Page::Power));
+    assert_eq!(d.page.get(), Page::Power);
+    capture(&island, &dir, "135-power.bmp");
+    // Seed display-only volume; never activate the production endpoint acquisition or mutate sound.
+    d.page.set(Page::Volume);
+    d.volume_read
+        .set(crate::island_model::volume::State::new(0.7, false));
+    d.paint_layout(true);
+    capture(&island, &dir, "134-volume.bmp");
+    assert!(d.volume_outcome.get().is_none());
+    d.media_enabled.set(false);
+    assert!(d.media_client.borrow().is_none());
+    // Real HWND at the small-page boundaries. Do not query an endpoint, start a media
+    // session, move the cursor, or include these diagnostic assertions as reference frames.
+    d.to_page(Page::Home);
+    for width in [340, 400, 480, 550, 619, 620] {
+        d.qa_width.set(Some(width));
+        d.paint_layout(true);
+        unsafe { UpdateWindow(w) };
+        let mut r = Rect::default();
+        assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
+        let lw = d.logical(r.r);
+        assert_eq!(lw, width);
+        assert!(d.can_paint_controls(w, r));
+        let buttons = scene::buttons(d, lw);
+        for (i, b) in buttons.iter().enumerate() {
+            assert!(b.fits(lw, d.original_y(d.logical(r.b))));
+            let a = b.area;
+            assert!(a.r - a.l >= 26 && d.fit_y(a.b) - d.fit_y(a.t) >= 23);
+            for other in &buttons[..i] {
+                let t = other.area;
+                assert!(
+                    a.l >= t.r || t.l >= a.r || a.t >= t.b || t.t >= a.b,
+                    "overlapping actions at {lw} DIP"
+                );
+            }
+        }
+        let old = d.focus.get();
+        unsafe {
+            SendMessageW(
+                w,
+                0x202,
+                0,
+                ((d.dip(223) as isize) << 16) | (r.r as isize + 1),
+            );
+        }
+        assert_eq!(d.focus.get(), old);
+        press(Target::Tab(Page::Power));
+        assert_eq!(d.page.get(), Page::Power);
+        press(Target::Tab(Page::Home));
+        assert_eq!(d.page.get(), Page::Home);
+    }
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    println!(
+        "NEXORA_ISLAND_NARROW=PASS;widths=340,400,480,550,619,620;owned=1;geometry_failure=SEPARATE"
+    );
+    // Fail after forming an HWND-owned candidate region but before transferring ownership.
+    // Reject the whole scene; never keep old clickable coordinates on a stale shape.
+    d.force_bad_region.set(true);
+    d.paint_layout(true);
+    assert!(d.region_failed.get());
+    assert_eq!(unsafe { IsWindowVisible(w) }, 0);
+    assert!(d.drawn.get().is_none());
+    let focus = d.focus.get();
+    unsafe { SendMessageW(w, 0x202, 0, (85 << 16) | 50) };
+    assert_eq!(d.focus.get(), focus);
+    d.force_bad_region.set(false);
+    d.paint_layout(true);
+    assert!(!d.region_failed.get());
+    assert_ne!(unsafe { IsWindowVisible(w) }, 0);
+    assert!(d.media_client.borrow().is_none());
+    drop(island);
+    println!(
+        "NEXORA_ISLAND_REFERENCE=PASS;frames=8;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;clock=FIXED;power=FIXED;volume=DISPLAY_ONLY;audio=NOT_OPENED;desktop=NOT_CAPTURED"
+    );
+}
+
+#[test]
+#[ignore = "explicit owned Island PC rendering on a disposable hosted runner only"]
+fn native_pc_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-pc-reference-bmp");
+    std::fs::create_dir(&dir).expect("Fresh PC output");
+    let island = Island::open(false).expect("owned PC Island");
+    let d = &island.data;
+    let w = d.window.get();
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    // Deliberate direct synthetic snapshot for art QA only: never call Page::Pc's acquisition entry point.
+    d.page.set(Page::Pc);
+    *d.pc_view.borrow_mut() = pc::View::Ready(pc::Reading::fixture(
+        crate::island_model::PcNumbers {
+            cpu: Some(640),
+            memory: Some(nexora_telemetry::Memory {
+                physical_total_bytes: 32 * 1_073_741_824,
+                physical_available_bytes: 18 * 1_073_741_824,
+            }),
+            logical: Some(24),
+            uptime_ms: Some(9_000_000),
+        },
+        PowerView {
+            source: "Тестовый источник",
+            battery: "Нет данных",
+            percent: None,
+            summary: "Электросеть · тестовый источник".into(),
+        },
+    ));
+    d.paint_layout(true);
+    capture(&island, &dir, "091-pc-synthetic.bmp");
+    for width in [340, 550, 620] {
+        d.qa_width.set(Some(width));
+        d.paint_layout(true);
+        unsafe { UpdateWindow(w) };
+        let buttons = scene::buttons(d, width);
+        for (i, b) in buttons.iter().enumerate() {
+            assert!(b.fits(width, Page::Pc.size().1));
+            for other in &buttons[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || t.l >= a.r || a.t >= t.b || t.t >= a.b);
+            }
+        }
+    }
+    d.qa_width.set(None);
+    *d.pc_view.borrow_mut() = pc::View::Unavailable;
+    d.paint_layout(true);
+    capture(&island, &dir, "091-pc-unavailable.bmp");
+    assert!(d.pc_job.borrow().is_none());
+    assert_eq!(pc::acquisition_count(), before);
+    drop(island);
+    println!(
+        "NEXORA_ISLAND_PC_REFERENCE=PASS;frames=2;values=SYNTHETIC_AND_UNAVAILABLE;acquisitions=0;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}
+
+#[test]
+#[ignore = "explicit hosted Windows synthetic widgets catalog own client only"]
+fn native_widget_catalog_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    struct NoLaunch;
+    impl StudioRoute for NoLaunch {
+        fn request_aurora(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_widgets(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+    }
+    let router: Rc<dyn StudioRoute> = Rc::new(NoLaunch);
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-widget-catalog-bmp");
+    std::fs::create_dir(&dir).expect("fresh catalogue output");
+    let island =
+        Island::open_with_studio_route(false, Some(Rc::downgrade(&router))).expect("owned Island");
+    let d = &island.data;
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.to_page(Page::Widgets);
+    capture(&island, &dir, "093-widget-catalog.bmp");
+    d.qa_width.set(Some(340));
+    d.paint_layout(true);
+    capture(&island, &dir, "093-widget-catalog-narrow.bmp");
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    for width in [340, 550, 620, 850] {
+        let cards = scene::widget_cards(width);
+        let controls = scene::buttons(d, width);
+        let editor = controls
+            .iter()
+            .find(|b| b.target == Target::WidgetEditor)
+            .unwrap();
+        assert!(paint::button_text_fits(d, editor));
+        assert_eq!(
+            (editor.area.l, editor.area.t, editor.area.r, editor.area.b),
+            (18, 516, 178, 552)
+        );
+        assert_eq!((cards[0].l, cards[0].t), (18, 131));
+        for (i, c) in cards.iter().enumerate() {
+            assert!(c.l >= 0 && c.r <= width && c.t >= 100 && c.b < editor.area.t);
+            for previous in &cards[..i] {
+                assert!(
+                    c.l >= previous.r
+                        || c.r <= previous.l
+                        || c.t >= previous.b
+                        || c.b <= previous.t
+                );
+            }
+        }
+        for (i, b) in controls.iter().enumerate() {
+            assert!(b.fits(width, Page::Widgets.size().1));
+            for other in &controls[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+            }
+        }
+    }
+    // Real bounded owned HWND layouts at all target widths and two compressed
+    // heights. No new screenshot or desktop capture: the existing 093 two
+    // frames are the only exported files. GDI measures the actual font widths;
+    // in the short scene all 12 captions and icon/value bands remain legible,
+    // separate from the one real uncompressed 36 DIP CTA.
+    let hwnd = d.window.get();
+    for height in [566, 420, 360] {
+        for width in [340, 550, 620, 850] {
+            d.qa_width.set(Some(width));
+            d.qa_height.set(Some(height));
+            d.paint_layout(true);
+            unsafe { UpdateWindow(hwnd) };
+            let mut client = Rect::default();
+            assert_ne!(unsafe { GetClientRect(hwnd, &mut client) }, 0);
+            assert_eq!(d.logical(client.r), width);
+            assert_eq!(d.logical(client.b), height);
+            assert!(d.can_paint_controls(hwnd, client));
+            assert_eq!(d.drawn.get(), Some((Page::Widgets, width, height)));
+            let editor = scene::WIDGET_EDITOR;
+            assert_eq!(d.fit_y(editor.b) - d.fit_y(editor.t), 36);
+            assert_eq!(d.original_y(d.fit_y(editor.t)), editor.t);
+            assert_eq!(d.original_y(d.fit_y(editor.b)), editor.b);
+            assert_eq!(d.original_y(height), Page::Widgets.size().1);
+            for card in scene::widget_cards(width) {
+                assert!(d.fit_y(card.t) < d.fit_y(card.b));
+                assert!(d.fit_y(card.b) < d.fit_y(editor.t));
+            }
+            paint::assert_widget_text_fit(d, width);
+        }
+    }
+    d.qa_width.set(None);
+    d.qa_height.set(None);
+    d.paint_layout(true);
+    // Existing common tab text-extents and nonoverlapping painted control bounds for every
+    // tabbed scene without acquiring PC/media or invoking any hidden action.
+    for page in [
+        Page::Home,
+        Page::Pc,
+        Page::Tools,
+        Page::Widgets,
+        Page::Aurora,
+        Page::Music,
+    ] {
+        d.page.set(page);
+        for width in [340, 550, 850] {
+            let controls = scene::buttons(d, width);
+            let tabs: Vec<_> = controls.iter().filter(|b| b.area.t == 65).collect();
+            assert_eq!(tabs.len(), Page::TABS.len());
+            for (i, b) in controls.iter().enumerate() {
+                assert!(b.fits(width, page.size().1));
+                if b.area.t == 65 {
+                    assert!(
+                        paint::tab_text_fits(d, b, width),
+                        "tab {:?} width {} text {}",
+                        page,
+                        width,
+                        b.text
+                    );
+                }
+                for other in &controls[..i] {
+                    let a = b.area;
+                    let t = other.area;
+                    assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+                }
+            }
+        }
+    }
+    d.page.set(Page::Widgets);
+    assert_eq!(pc::acquisition_count(), before);
+    assert!(matches!(d.widgets_result.get(), RouteResult::Ready));
+    drop(island);
+    let without_route = Island::open(false).expect("owned catalog without verified route");
+    without_route.data.page.set(Page::Widgets);
+    assert!(
+        !scene::buttons(&without_route.data, 850)
+            .iter()
+            .any(|b| b.target == Target::WidgetEditor)
+    );
+    drop(without_route);
+    println!(
+        "NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+    println!(
+        "NEXORA_ISLAND_WIDGET_LAYOUT=PASS;owned_hwnd;client_layouts=12;widths_340_550_620_850;heights_360_420_566;left_cta_160x36;all_12_card_icon_value_caption_bands;actual_gdi_text_extents;frames=2;acquisitions=0;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}
+
+#[test]
+#[ignore = "explicit hosted Windows synthetic Tools own client only"]
+fn native_tools_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    struct NoLaunch {
+        held: RefCell<Option<Rc<()>>>,
+    }
+    impl StudioRoute for NoLaunch {
+        fn request_aurora(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_widgets(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn notes_fence(&self) -> Option<NotesFence> {
+            self.held.borrow().as_ref().map(NotesFence::capture)
+        }
+        fn request_notes(&self, _: &NotesFence) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+    }
+    let router = Rc::new(NoLaunch {
+        held: RefCell::new(None),
+    });
+    let route: Rc<dyn StudioRoute> = router.clone();
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-tools-reference-bmp");
+    std::fs::create_dir(&dir).expect("fresh tools output");
+    let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
+        .expect("owned Tools window");
+    let d = &island.data;
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.to_page(Page::Tools);
+    d.qa_width.set(Some(340));
+    d.paint_layout(true);
+    capture(&island, &dir, "092-tools-timer-only.bmp");
+    assert!(
+        !scene::buttons(d, 340)
+            .iter()
+            .any(|b| b.target == Target::NotesLanding)
+    );
+    let only = scene::buttons(d, 340);
+    let only_tiles: Vec<_> = only.iter().filter(|b| b.area.t == 118).collect();
+    assert_eq!(only_tiles.len(), 1);
+    assert_eq!(only_tiles[0].target, Target::Tab(Page::Timer));
+    assert_eq!(only_tiles[0].area.r - only_tiles[0].area.l, 149);
+    assert_eq!(only_tiles[0].area.b - only_tiles[0].area.t, 72);
+    *router.held.borrow_mut() = Some(Rc::new(()));
+    d.qa_width.set(None);
+    d.to_page(Page::Tools);
+    d.paint_layout(true);
+    capture(&island, &dir, "092-tools-held-notes.bmp");
+    for width in [340, 550, 850] {
+        let controls = scene::buttons(d, width);
+        let tiles: Vec<_> = controls.iter().filter(|b| b.area.t == 118).collect();
+        assert_eq!(tiles.len(), 2);
+        let cols = if width < 620 { 2 } else { 4 };
+        let gap = if width < 620 { 6 } else { 8 };
+        let cell = (width - 36 - gap * (cols - 1)) / cols;
+        assert!(
+            tiles
+                .iter()
+                .enumerate()
+                .all(|(i, b)| b.area.r - b.area.l == cell
+                    && b.area.b - b.area.t == 72
+                    && b.area.l == 18 + i as i32 * (cell + gap))
+        );
+        assert!(
+            tiles.iter().any(|b| b.target == Target::Tab(Page::Timer))
+                && tiles.iter().any(|b| b.target == Target::NotesLanding)
+        );
+        assert!(tiles.iter().all(|b| paint::button_text_fits(d, b)));
+        for (i, b) in controls.iter().enumerate() {
+            assert!(b.fits(width, Page::Tools.size().1));
+            if b.area.t == 65 {
+                assert!(
+                    paint::tab_text_fits(d, b, width),
+                    "Tools nav text {} width {}",
+                    b.text,
+                    width
+                );
+            }
+            for other in &controls[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+            }
+        }
+    }
+    assert_eq!(island.focus(), Focus::Idle);
+    assert_eq!(pc::acquisition_count(), before);
+    drop(island);
+    println!(
+        "NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}
+
+#[test]
+#[ignore = "explicit hosted Windows synthetic Aurora page own client only"]
+fn native_aurora_page_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    struct NoLaunch;
+    impl StudioRoute for NoLaunch {
+        fn request_aurora(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_widgets(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_notes(&self, _: &NotesFence) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+    }
+    let router: Rc<dyn StudioRoute> = Rc::new(NoLaunch);
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-aurora-page-bmp");
+    std::fs::create_dir(&dir).expect("fresh Aurora output");
+    let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&router)))
+        .expect("owned Aurora window");
+    let d = &island.data;
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.to_page(Page::Aurora);
+    capture(&island, &dir, "094-aurora-route.bmp");
+    for width in [340, 550, 850] {
+        let controls = scene::buttons(d, width);
+        let actions: Vec<_> = controls.iter().filter(|b| b.area.t != 65).collect();
+        assert_eq!(actions.len(), 1, "no fake input/mic/model actions");
+        let opener = actions[0];
+        assert_eq!(opener.target, Target::Aurora);
+        assert_eq!(opener.area.r - opener.area.l, 160);
+        assert_eq!(opener.area.b - opener.area.t, 36);
+        assert!(paint::button_text_fits(d, opener));
+        for (i, b) in controls.iter().enumerate() {
+            assert!(b.fits(width, Page::Aurora.size().1));
+            if b.area.t == 65 {
+                assert!(
+                    paint::tab_text_fits(d, b, width),
+                    "Aurora nav width {} label {}",
+                    width,
+                    b.text
+                );
+            }
+            for other in &controls[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+            }
+        }
+    }
+    assert_eq!(pc::acquisition_count(), before);
+    drop(island);
+    drop(router);
+    let without = Island::open(false).expect("owned Aurora no route");
+    let d = &without.data;
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    without.toggle_pin();
+    d.qa_width.set(Some(340));
+    d.to_page(Page::Aurora);
+    capture(&without, &dir, "094-aurora-no-route-narrow.bmp");
+    assert!(scene::buttons(d, 340).iter().all(|b| b.area.t == 65));
+    unsafe {
+        UpdateWindow(d.window.get());
+    }
+    assert!(!d.aurora_presented.get());
+    assert_eq!(pc::acquisition_count(), before);
+    drop(without);
+    println!(
+        "NEXORA_ISLAND_AURORA_REFERENCE=PASS;frames=2;fixed_clock=YES;route_available_or_absent_SYNTHETIC;static_orb;one_real_open_or_no_action;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;no_input_mic_model_reply;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}

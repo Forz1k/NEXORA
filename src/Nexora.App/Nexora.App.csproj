@@ -20,7 +20,12 @@
     <Compile Include="../Nexora.AuroraBridge/AuroraProposalSession.cs" Link="Bridge/AuroraProposalSession.cs" />
     <Resource Include="nexora.ico" />
     <Resource Include="Assets/StudioScenes/*.jpg" />
+    <Resource Include="Assets/Aurora/*.png" />
     <Resource Include="Assets/liquid-aurora-wallpaper.png" />
+    <Resource Include="Assets/RibbonWordmark_Refined.png" />
+    <Resource Include="Assets/RibbonWordmark_Refined_Light.png" />
+    <Resource Include="Assets/Signature_Premium.png" />
+    <EmbeddedResource Include="../../THIRD_PARTY_NOTICES.md" LogicalName="Nexora.App.ThirdPartyRegister" />
     <EmbeddedResource Include="LiquidAurora.en.tsv" LogicalName="Nexora.App.LiquidAurora.en.tsv" />
   </ItemGroup>
   <ItemGroup Condition="'$(NexoraNativePilotFile)' != '' and '$(NexoraNativePilotSha256)' != ''">

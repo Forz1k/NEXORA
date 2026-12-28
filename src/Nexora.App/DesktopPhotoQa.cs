@@ -126,7 +126,7 @@ public partial class MainWindow
             throw new InvalidOperationException("Expected isolated hosted photo fixture.");
         void Require(bool ok,string step){if(!ok||!guard())throw new InvalidOperationException("Photo Studio QA: "+step);}
         void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        WidgetsNav.IsChecked=true;UpdateLayout();
+        WidgetsNav.IsChecked=true;Click(EditorTab);UpdateLayout();
         Require(PhotoUiAvailable&&!File.Exists(DesktopWidgetFile),"inactive editor");
         var chooser=CreateDesktopPhotoDialog();
         Require(!chooser.AddToRecent&&!chooser.DereferenceLinks&&!chooser.Multiselect&&chooser.CheckFileExists&&chooser.CheckPathExists,
@@ -156,6 +156,7 @@ public partial class MainWindow
         }
         try
         {
+            Click(PrivacyTab);UpdateLayout();Require(DesktopPhotoChoose.IsVisible&&!BoardContent.IsVisible,"scope is the visible privacy pane");
             await Select(null);Require(photoDraft is null&&!File.Exists(active),"picker cancellation");
             await Select(bad);Require(photoDraft is null&&DesktopPhotoPreview.Source is null&&!File.Exists(active),"invalid source");
             await Select(path);
@@ -172,7 +173,7 @@ public partial class MainWindow
             SaveDesktopWidgetLayout([]);SaveDesktopWidgetLayout(rows);
             Require(exact.SequenceEqual(File.ReadAllBytes(DesktopWidgetFile))&&data.Load(exact)==null,"exact old layout cannot revive photo");
             await Select(path);HomeNav.IsChecked=true;UpdateLayout();Require(DesktopPhotoPreview.Source is null&&photoDraft is null,"navigation clears private preview");
-            WidgetsNav.IsChecked=true;UpdateLayout();await Select(path);Click(DesktopPhotoPublish);Require(data.Load(exact)!=null,"explicit second publication");
+            WidgetsNav.IsChecked=true;Click(PrivacyTab);UpdateLayout();await Select(path);Click(DesktopPhotoPublish);Require(data.Load(exact)!=null,"explicit second publication");
             Click(DesktopPhotoClear);Require(data.Load(exact)==null&&File.ReadAllBytes(active).SequenceEqual("disabled"u8.ToArray())&&
                 original.SequenceEqual(File.ReadAllBytes(path))&&desktopWidgets is null&&!DesktopWorkerWidgetSettings.HasMarker(fixtureRoot),"clear only owned copy, no real activation");
             DesktopPhotoQa.VerifyWorker(this,fixtureRoot,normalized);

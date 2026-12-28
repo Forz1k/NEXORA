@@ -23,8 +23,18 @@ public partial class MainWindow
             right.Margin=new Thickness(beside ? 6 : 0,0,0,10);
         }
         Pair(CareVolumeCard,CareShortcuts,CareSideColumn,2);
+        if(beside)CareSideColumn.Width=new GridLength(1.5,GridUnitType.Star);
         Pair(GamingHeroCard,GameLibraryCard,GameLibraryColumn,5);
+        GameCardList.Tag=StudioClientWidth>=1190?3:StudioClientWidth>=850?2:1;
+        WorkshopShortcuts.Columns=StudioClientWidth>=900?4:2;ReferenceMenuGrid.Columns=IslandReferenceGrid.Columns=StudioClientWidth>=890?2:1;
+        Pair(GameRuleCard,GameRestoreCard,GameRestoreColumn,1);
+        Pair(ProfilePreviewCard,ProfileParamCard,ProfileParamColumn,1);
+        ProfileReferenceScene.Height=Math.Clamp((StudioClientWidth-Sidebar.Width-96)*(beside?.6667:1)/1.8,170,515);
+        Pair(ProfileImportCard,ProfileExportCard,ProfileExportColumn,1);
+        CareMetrics.Columns=StudioClientWidth<650?1:3;
         MonitoringCards.Columns=StudioClientWidth>=850 ? 2 : 1;
+        MonitorTopTiles.Columns=StudioClientWidth>=1000?4:2;
+        ReferenceDockCanvas.Height=Math.Clamp((StudioClientWidth-Sidebar.Width-100)*.36,180,520);
         StudioModeCards.Tag=StudioClientWidth>=1190 ? 3 : StudioClientWidth>=760 ? 2 : 1;
     }
 
@@ -32,25 +42,9 @@ public partial class MainWindow
     {
         // Navigation only: no scan, consent, deletion, or change to selected categories.
         if (!SystemCarePage.IsVisible || careOptions.Children.Count==0) return;
+        SelectCareRoute(30);if(!CareAnalysisPane.IsVisible)return;
         careOptions.BringIntoView();
         if (careOptions.Children[0] is Border {Child: CheckBox option} && option.IsEnabled) option.Focus();
-    }
-
-    private static Geometry? CapacityArc(double? percent)
-    {
-        if(percent is not (>0 and <=100)) return null;
-        const double r=44.5, c=53;
-        if(percent==100) return new EllipseGeometry(new Point(c,c),r,r);
-        double angle=percent.Value*Math.PI/50;
-        var path=new StreamGeometry();
-        using(var dc=path.Open())
-        {
-            dc.BeginFigure(new Point(c,c-r),false,false);
-            dc.ArcTo(new Point(c+r*Math.Sin(angle),c-r*Math.Cos(angle)),new Size(r,r),0,
-                percent>50,SweepDirection.Clockwise,true,false);
-        }
-        path.Freeze();
-        return path;
     }
 
     // Existing visible-only performance timer drives these charts; retain only fresh, valid observations.
@@ -59,14 +53,14 @@ public partial class MainWindow
     {
         if(line.Tag is not Queue<double> q) line.Tag=q=new();
         // Fill and line are derived from the exact same bounded observations, including unavailable gaps.
-        Polygon area=line==MonitorCpuLine?MonitorCpuArea:line==MonitorRamLine?MonitorRamArea:MonitorGpuArea;
+        Polygon area=line==MonitorCpuLine?MonitorCpuArea:line==MonitorRamLine?MonitorRamArea:line==MonitorVramLine?MonitorVramArea:MonitorGpuArea;
         area.Points.Clear();
         line.Points.Clear();
         if(value is not (>=0 and <=100))
         {
-            q.Clear(); text.Text="—"; return;
+            q.Clear(); text.Text="—";RefreshHistoryCaptureAvailability();return;
         }
-        text.Text=$"{value:F1} %";
+        text.Text=$"{value:F1} %";RefreshHistoryCaptureAvailability();
         if(q.Count==30) q.Dequeue();
         q.Enqueue(value.Value);
         if(q.Count<2) return;
@@ -91,14 +85,13 @@ public partial class MainWindow
         try
         {
             var sample=await ProcessLoad.SharedGpu.Read();
-            if(gen!=monitorGeneration || !DiagnosticsPage.IsVisible || WindowState==WindowState.Minimized ||
-               safeMode || readOnly || gaming || monitorGpuStamp==sample.Tick) return;
+            if(gen!=monitorGeneration || !HardwareMonitorDemand || monitorGpuStamp==sample.Tick) return;
             monitorGpuStamp=sample.Tick;
-            PaintMonitor(MonitorGpuValue,MonitorGpuLine,sample.Value.Usage);
+            PaintMonitor(MonitorGpuValue,MonitorGpuLine,sample.Value.Usage);PaintMonitor(MonitorVramValue,MonitorVramLine,sample.Value.Vram);
         }
         catch(Exception ex) when(ex is Win32Exception or InvalidOperationException or NotSupportedException)
         {
-            if(gen==monitorGeneration) PaintMonitor(MonitorGpuValue,MonitorGpuLine,null);
+            if(gen==monitorGeneration){PaintMonitor(MonitorGpuValue,MonitorGpuLine,null);PaintMonitor(MonitorVramValue,MonitorVramLine,null);}
         }
         finally { monitorGpuPending=false; }
     }

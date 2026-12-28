@@ -75,11 +75,11 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     }
 
 
-    internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null, string? profileRoot = null)
+    internal DesktopWidgetHost(DesktopWidgetPlacement[] placements, Action retired, bool onlySyntheticSecondary = false, string? expectedQaTarget = null, string? profileRoot = null, bool positionEditing = false)
         : this(FindDesktopView(IntPtr.Zero).Visible, placements, retired, ObserveDesktopView,
             production: true, onlySyntheticSecondary: onlySyntheticSecondary, expectedQaTarget: expectedQaTarget,
             taskReader: ProgressReader(profileRoot,placements),photoSource:DesktopPhotoBinding.Create(profileRoot,placements),
-            noteReader: NoteReader(profileRoot,placements)) { }
+            noteReader: NoteReader(profileRoot,placements), positionRoot: positionEditing && !onlySyntheticSecondary ? profileRoot : null) { }
 
     private static Func<TaskProgressReading>? ProgressReader(string? profile,DesktopWidgetPlacement[] items)
     {
@@ -102,7 +102,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         Func<long>? clock = null, bool production = false, bool onlySyntheticSecondary = false, string? expectedQaTarget = null,
         Func<DateTime>? localWallClock = null, Func<WidgetPowerReading?>? powerReader = null,
         Func<TaskProgressReading>? taskReader = null, Func<long>? utcClock = null,DesktopPhotoBinding? photoSource=null,
-        Func<DesktopNoteReading>? noteReader = null)
+        Func<DesktopNoteReading>? noteReader = null, string? positionRoot = null, Func<string,string?>? positionToken = null,
+        Func<System.Drawing.Point?>? positionPointer = null)
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
         photoBinding=photoSource;
@@ -110,7 +111,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         if (onlySyntheticSecondary && !QaOnlySecondary(placements, expectedQaTarget))
             throw new InvalidOperationException("The selected isolated display is not the unique secondary screen.");
         this.parent = parent;
-        this.placements = placements;
+        this.placements = placements.ToArray();
+        InitializePositionEditing(positionRoot, positionToken, positionPointer);
         this.retired = retired;
         this.observeHost = observeHost;
         readBounds = boundsProvider ?? ReadBounds;
@@ -185,6 +187,9 @@ internal sealed partial class DesktopWidgetHost : IDisposable
                 if (!SetWindowPos(source.Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0053))
                     throw new InvalidOperationException("Desktop widget could not be shown.");
             }
+            // Grips are separate verified children; all underlying cards stay click-through.
+            SyncPositionGrips(stamp);
+            if(disposed) throw new InvalidOperationException("Owned desktop position initialization retired the renderer.");
             // The note source must actually be visible before it may read a snapshot.
             RefreshNoteCard();
             ScheduleNextTick(visible: true);
@@ -351,13 +356,14 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     // The test factory may only parent to this process's already visible synthetic window.
     internal static DesktopWidgetHost CreateOwnedQaHost(Window surface, DesktopWidgetPlacement[] items, Action retired,
         Func<DateTime>? localWallClock = null, Func<long>? clock = null, Func<TaskProgressReading>? taskReader=null,Func<long>? utcClock=null,DesktopPhotoBinding? photoSource=null,
-        Func<DesktopNoteReading>? noteReader=null,Func<bool>? noteVisibleHost=null)
+        Func<DesktopNoteReading>? noteReader=null,Func<bool>? noteVisibleHost=null,
+        string? positionRoot=null,Func<string,string?>? positionToken=null,Func<System.Drawing.Point?>? positionPointer=null)
     {
         var handle = new WindowInteropHelper(surface).Handle;
         if (handle == IntPtr.Zero || !IsWindowVisible(handle) ||
             GetWindowThreadProcessId(handle, out uint pid) == 0 || pid != (uint)Environment.ProcessId)
             throw new InvalidOperationException("Expected an owned visible QA surface.");
-        return new DesktopWidgetHost(handle, items, retired, _ => noteVisibleHost?.Invoke() == false ? HostVisibility.Hidden : HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock,photoSource:photoSource,noteReader:noteReader);
+        return new DesktopWidgetHost(handle, items, retired, _ => noteVisibleHost?.Invoke() == false ? HostVisibility.Hidden : HostVisibility.Visible, localWallClock: localWallClock, clock: clock, taskReader:taskReader,utcClock:utcClock,photoSource:photoSource,noteReader:noteReader,positionRoot:positionRoot,positionToken:positionToken,positionPointer:positionPointer);
     }
 
     // Explicit, same-process synthetic HWND only. Validate the actual WPF child
@@ -757,6 +763,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
     internal void RequestGeometryRefresh()
     {
         if (disposed) return;
+        InvalidatePositionGeometry();
+        if (disposed) return;
         geometry.Invalidate();
         // Display notifications are rare. Coalesce them without delaying this
         // recheck on subsequent notifications or activating any owned window.
@@ -798,6 +806,8 @@ internal sealed partial class DesktopWidgetHost : IDisposable
             if (state != HostVisibility.Visible) geometry.Invalidate();
             if (state == HostVisibility.Hidden)
             {
+                SuspendPositionGrips();
+                if (disposed) return;
                 ClearNoteCard();
                 // In-flight work is read-only and completes on its worker, but cannot update hidden cards.
                 if (!networkHidden)
@@ -816,7 +826,11 @@ internal sealed partial class DesktopWidgetHost : IDisposable
                 throw new InvalidOperationException("Desktop parent geometry is unavailable.");
             if (geometry.NeedsWorkArea(stamp, monotonicMilliseconds()))
             {
+                RefreshPositionAuthority(stamp);
+                if (disposed) return;
                 ReconcileWorkArea(stamp);
+                SyncPositionGrips(stamp);
+                if(disposed) return;
                 geometry.Record(stamp, monotonicMilliseconds());
             }
             RefreshLabels();
@@ -942,6 +956,7 @@ internal sealed partial class DesktopWidgetHost : IDisposable
         timer.Tick -= CheckAndRefresh;
         try
         {
+            DisposePositionGrips();
             foreach (var source in sources) source.Dispose();
             sources.Clear();
             ReleaseNetworkSampling();

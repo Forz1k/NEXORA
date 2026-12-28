@@ -13,7 +13,7 @@ public partial class MainWindow
     private static readonly Guid ClockTileId = new("830e7dc6-7ff8-4fc7-a2af-18696c446ad0");
     private static readonly Guid NoteTileId = new("35b843f6-f6e1-4120-ba1b-409700cb81f4");
     private readonly DispatcherTimer widgetClockTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-    private bool widgetNoteOpened;
+    private bool widgetNoteOpened,widgetSurfaceOpened,desktopPositionFirstOpened;
     private WidgetBoardStore WidgetStore => new(Path.Combine(store.DirectoryPath, "widgets"));
 
     private void InitializeWidgets()
@@ -31,11 +31,13 @@ public partial class MainWindow
             jump.Click += (_, _) => card.BringIntoView();
             index.Children.Add(jump);
         }
-        WidgetsPage.Children.Insert(1, index);
+        BoardContent.Children.Insert(0, index);
         InitializeChecklist();
         TimerControls.IsEnabled = !safeMode && !readOnly;
         widgetClockTimer.Tick += (_, _) =>
         {
+            if(ToolsPage.IsVisible){if(toolRoute==59)RenderWidgetTimer();return;}
+            if(WidgetCreatorPage.IsVisible)return;
             RenderClock();
             RenderSystemMemory();
             RenderSystemCpu();
@@ -50,14 +52,21 @@ public partial class MainWindow
 
     private void OpenWidgets()
     {
+        if(WidgetCreatorPage.IsVisible){RefreshWidgetCreatorProtection();UpdateClockTimer();return;}
+        if(!desktopPositionFirstOpened){desktopPositionFirstOpened=true;SelectWidgetPane(DesktopPositionTab,new RoutedEventArgs());}
+        RefreshDesktopPositionStudio();
         RenderClock();
         RenderSystemMemory(force: true);
         RenderSystemDisk(force: true);
         RenderSystemPower(force: true);
+        if(!widgetSurfaceOpened){LoadWidgetSurface();InitializeFloatingClockCorner();widgetSurfaceOpened=true;}
+        LoadWidgetBoardForEditing();
+    }
+
+    private void LoadWidgetBoardForEditing()
+    {
         if (widgetNoteOpened) return;
         widgetNoteOpened = true;
-        LoadWidgetSurface();
-        InitializeFloatingClockCorner();
         if (safeMode || readOnly)
         {
             WidgetStatus.Text = "Локальная заметка недоступна в режиме без записи.";
@@ -94,7 +103,9 @@ public partial class MainWindow
 
     private void UpdateClockTimer()
     {
-        bool animate = IsVisible && WindowState != WindowState.Minimized && WidgetsPage.Visibility == Visibility.Visible;
+        bool toolTimer=IsVisible && toolRoute==59 && ToolsPage.IsVisible && !desktopSessionLocked && !gaming && !safeMode && !readOnly;
+        if(toolTimer && WindowState!=WindowState.Minimized){RenderWidgetTimer();widgetClockTimer.Start();return;}
+        bool animate = IsVisible && WindowState != WindowState.Minimized && WidgetsPage.Visibility == Visibility.Visible && !WidgetCreatorPage.IsVisible;
         if (animate)
         {
             RenderClock();
@@ -111,10 +122,11 @@ public partial class MainWindow
 
     private void SaveWidgetNote(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly || widgetNoteHidden || !WidgetSave.IsEnabled) return;
+        if (safeMode || readOnly || widgetNoteHidden || !WidgetSave.IsEnabled || (toolRoute==61&&(!MayUseTool||!WidgetSave.IsVisible))) return;
         var tiles = board.Tiles.Select(t => t.Id == NoteTileId ? t with { Note = WidgetNote.Text } : t).ToArray();
         if (SaveBoard(new(1, tiles), "Заметка сохранена на этом компьютере."))
         { DropDesktopNotePreview(); noteDraftDirty = false; RefreshDesktopNoteProtection(); }
+        if(toolRoute==61&&MayUseTool)ToolNoteStatus.Text=TranslateStudio(WidgetStatus.Text);
     }
 
     private bool SaveBoard(WidgetBoard next, string success)

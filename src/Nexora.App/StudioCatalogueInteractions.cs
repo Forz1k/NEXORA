@@ -14,7 +14,17 @@ public partial class MainWindow
 
     private void StudioModeCardChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ReferenceEquals(e.Source, StudioModeCards) || StudioProfilePreview is not { } preview) return;
+        if (!ReferenceEquals(e.Source, StudioModeCards) || ModePresetSelect == null) return;
+        // The extra creation tile is an action, never a selectable saved preset.
+        // Keep the original selector as the single source of truth for actual profiles.
+        var choice=ProfileChoiceForKey(ProfileSelectorKey(StudioModeCards.SelectedItem));
+        if(choice==null)
+        {
+            SyncActualProfileCard();
+            return;
+        }
+        if(ModePresetSelect.SelectedItem!=choice)ModePresetSelect.SelectedItem=choice;
+        if (StudioProfilePreview is not { } preview) return;
         PlayStudioDetailReveal(preview, ModesPage.IsVisible, 210);
     }
 

@@ -54,6 +54,8 @@ public partial class MainWindow
 
     private void RefreshMapGestureAvailability()
     {
+        RefreshWidgetCreatorProtection();
+        RefreshDesktopPositionStudio();
         if(mapRows.Length==0||mapClosed)return;
         bool available=MapGesturesAvailable;
         if(mapLastAvailable==available)return;
@@ -76,8 +78,9 @@ public partial class MainWindow
             WallpaperLibrary.RequireLocal(DesktopWidgetFile,requireLeaf:false);
             var current=ReadDesktopWidgetFile();
             WallpaperLibrary.RequireLocal(DesktopWidgetFile,requireLeaf:false);
-            return current is null?desktopWidgetSnapshot is null:
+            bool original=current is null?desktopWidgetSnapshot is null:
                 desktopWidgetSnapshot is not null&&current.SequenceEqual(desktopWidgetSnapshot);
+            return original&&CurrentDesktopPositionDraft();
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or
             NotSupportedException or System.Security.SecurityException){return false;}

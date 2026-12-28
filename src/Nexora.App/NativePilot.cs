@@ -421,7 +421,7 @@ public partial class MainWindow
         panel.Children.Add(report);
         button.Click += async (_, _) =>
         {
-            if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized) return;
+            if (gaming || desktopSessionLocked || !MonitorSelfPane.IsVisible || WindowState == WindowState.Minimized) return;
             button.IsEnabled = false;
             report.Text = "Проверка…";
             using var cancel = new CancellationTokenSource();
@@ -431,7 +431,7 @@ public partial class MainWindow
             };
             watch.Tick += (_, _) =>
             {
-                if (gaming || !DiagnosticsPage.IsVisible || WindowState == WindowState.Minimized)
+                if (gaming || desktopSessionLocked || !MonitorSelfPane.IsVisible || WindowState == WindowState.Minimized)
                     cancel.Cancel();
             };
             EventHandler closing = (_, _) => cancel.Cancel();

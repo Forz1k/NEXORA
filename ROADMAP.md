@@ -1,4 +1,34 @@
+## W28 visual candidate
+Actual Studio-only material and corner radius on workspace cards and standard buttons, preview and explicit local save. Opaque defaults unchanged; no Windows compositor, desktop sampling or global settings changes. Hosted UI, palette and migration QA plus independent review required; no physical/release claim.
+
+## W27 visual candidate
+Existing Automation 047/048/050 surfaces and intermediate Widget Creator 011 are polished without new execution or desktop permissions. Native Island Tools 092 retains the Focus Timer and offers Notes landing only for the same held owning Studio child. Unsupported capture, dictation and other tools remain absent. Exact hosted UI and independent artistic review required; no physical or release claim.
+
+## W26 visual candidate
+Polish real existing Appearance Colors 014 UI and state parity; remaining conceptual global material/radius controls are not implemented or simulated. Native Island 093 genuine read-only catalogue and guarded owning Studio editor navigation; actual installed/physical relationship separate.
+
+## W25 visual candidate
+Add the actual one-instance built-in Widget Creator (011) with static same-source preview and validated draft insertion. Arbitrary multi-component custom renderer remains a separate future capability. PC Island 091 visual and actual bounded-demand hosted qualification is separate from physical performance. No new desktop permission.
+
+## W24 visual candidate
+Hosted WPF parity for real existing Aurora 033/036/037 and Connect 038/039/042 capabilities; private rows are explicit local reveal and guarded review only. Actual new-profile draft action and compact System Care refinements. No live pairing/voice/provider, remote execution or apply-on-open claim.
+
+## W23 visual candidate
+Hosted-only theme/consent regressions and extreme viewport. No file removal or profile execution in this visual slice.
+
+## W22 visual candidate
+Hosted WPF visual validation of 004/007/010/013/021/022/043/044/061; no new desktop permissions or 1:1 claim for incomplete product screens.
+
 # NEXORA roadmap
+
+## Liquid Aurora · W21 focused art corrections
+Recheck 002, 008, 012, 020, 031 and 079 against the owner references in both a hosted native window and a separately labelled full-size WPF layout. Owner hardware, final artistic approval and release remain separate gates.
+
+## Studio V2 · Liquid Aurora (private draft)
+B0/B1 candidate on the V57 draft stack. Keep C (gallery and widget redesign) gated by Windows, accessibility and independent review. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
+
+## Liquid Aurora Studio · design V1
+[Scope and acceptance](specs/052-liquid-aurora-studio/spec.md). WPF navigation, appearance tokens and Overview on the V52 draft. Gallery, widgets, native Island, system and ecosystem redesigns remain separate. Do not promote without independent native Windows review.
 
 ## V45 appearance automation
 

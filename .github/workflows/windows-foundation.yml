@@ -78,6 +78,16 @@ jobs:
           NEXORA_V18_APP_LOCAL_ARTIFACT: ${{ github.event.repository.private && github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/v18-product-runtime' && github.event.pull_request.head.repo.full_name == github.repository && 'hosted' || '' }}
         run: ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
 
+      - name: Verify installed synthetic photo and checklist consent receipts on design RC
+        if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'design/liquid-reference-rc' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'nexora-verification/logs/local-features.log'
+          foreach($case in @('studio_photo_hosted_verified','studio_checklist_hosted_verified','local_features_hosted_verified')){
+            if(!(Select-String -Quiet -LiteralPath $log -Pattern (' '+$case+'$'))){throw "Missing installed synthetic consent receipt: $case"}
+          }
+          Write-Host 'PHOTO_CHECKLIST_EXISTING_INSTALLED_RECEIPTS=PASS'
+
       - name: Verify native product binaries without publishing them
         # The protected installer already builds its own fresh payload. This gate covers
         # the integrated Studio PR only. It never uploads DLLs, executables or installers.
@@ -175,7 +185,7 @@ jobs:
             ${{ runner.temp }}/nexora-verification/logs/**/*.tsv
             ${{ runner.temp }}/nexora-verification/logs/**/*.png
           if-no-files-found: warn
-          retention-days: ${{ job.status == 'success' && 1 || 7 }}
+          retention-days: ${{ (job.status == 'success' || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'design/liquid-reference-rc' && github.event.pull_request.head.repo.full_name == github.repository)) && 1 || 7 }}
 
       - name: Upload verified private installer
         if: success() && github.event.repository.private && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:installer') || startsWith(github.event.pull_request.title, '[installer]'))

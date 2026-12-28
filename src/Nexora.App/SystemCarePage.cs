@@ -116,6 +116,18 @@ public partial class MainWindow
     private CancellationTokenSource? cacheCareOperation;
     private sealed record PlanRow(string Name, long Bytes)
     {
+        // Name remains the exact original opaque key for exclusions. Presentation is one-way only.
+        public string DisplayName {get;}=FileLabel(Name);
+        private static string FileLabel(string id)
+        {
+            int prefix=id.LastIndexOf(" / ",StringComparison.Ordinal);
+            var key=prefix>=0?id[(prefix+3)..]:id;
+            var leaf=key[(Math.Max(key.LastIndexOf('/'),key.LastIndexOf('\\'))+1)..];
+            if(leaf.Length==0)return "—";
+            return leaf.Length<=46?leaf:leaf[..29]+"…"+leaf[^12..];
+        }
+        public string Category {get;}=Name.Contains(" / ",StringComparison.Ordinal)?Name[..Name.IndexOf(" / ",StringComparison.Ordinal)]:"—";
+        public string Size {get;}=CareVolume(Bytes);
         public override string ToString() => $"Исключить: {Name} · {Bytes:N0} байт";
     }
 
@@ -140,8 +152,12 @@ public partial class MainWindow
 
     private void RefreshCleanupHistory()
     {
-        if (safeMode) { CleanupHistory.ItemsSource = null; return; }
-        CleanupHistory.ItemsSource = log.ReadCleanupHistory().Select(entry =>
+        var entries=safeMode?Array.Empty<CleanupHistoryEntry>():log.ReadCleanupHistory();
+        var latest=entries.FirstOrDefault();
+        CareHistoryRemoved.Text=latest?.Removed?.ToString("N0")??"—"; CareHistorySkipped.Text=latest?.Skipped?.ToString("N0")??"—";
+        CareHistoryBytes.Text=latest?.LogicalBytes is long bytes?CareVolume(bytes):"—";
+        if(safeMode){CleanupHistory.ItemsSource=null;CareLatestResult.Text=TranslateStudio("Недоступно в безопасном режиме");return;}
+        CleanupHistory.ItemsSource = entries.Select(entry =>
         {
             string outcome = entry.Outcome switch
             {
@@ -154,11 +170,14 @@ public partial class MainWindow
                 row += $" · удалено: {removed} · пропущено: {skipped} · {bytes:N0} байт";
             return row;
         }).ToArray();
+        CareLatestResult.Text=CleanupHistory.Items.Cast<string>().FirstOrDefault()??TranslateStudio("Нет сохранённых итогов очистки.");
+
     }
 
     private void DiscardCacheCarePlan()
     {
         cacheCareOperation?.Cancel();
+        ClearCareFileDetail();
         PermitCache.IsChecked = false;
         if (cachePlan is not null)
         {
@@ -178,7 +197,7 @@ public partial class MainWindow
 
     private async void QuickCleanClick(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || diskScan != null || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
+        if (!CareFilesPane.IsVisible || desktopSessionLocked || cacheCareBusy || diskScan != null || safeMode || readOnly || gaming || PermitCache.IsChecked != true ||
             !PermitCache.IsEnabled || cachePlan is not { Count: > 0 } plan)
             return;
         PermitCache.IsChecked = false;
@@ -218,7 +237,7 @@ public partial class MainWindow
 
     private async void AnalyzeCache(object sender, RoutedEventArgs e)
     {
-        if (cacheCareBusy || diskScan != null || safeMode || gaming) return;
+        if (!CareAnalysisPane.IsVisible || desktopSessionLocked || cacheCareBusy || diskScan != null || safeMode || gaming) return;
         PermitCache.IsChecked = false;
         careSize.Text = "— МиБ";
         cachePlan = null;

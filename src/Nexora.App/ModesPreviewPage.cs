@@ -19,6 +19,11 @@ public partial class MainWindow
     }
     private void ModesPreviewChanged(object sender, RoutedEventArgs e)
     {
+        if (ReferenceEquals(sender,ModePresetSelect)&&ModePresetSelect!=null)
+        {
+            SyncActualProfileCard();
+            if(ready)RefreshProfileCreationAccess();
+        }
         if (ready && ModesPage.IsVisible) RenderModesPreview();
     }
 
@@ -47,19 +52,17 @@ public partial class MainWindow
     private void ImportModeProfile(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly || !ModesPage.IsVisible) return;
-        var dialog = new OpenFileDialog
-        {
-            Filter = "Профили NEXORA (*.json)|*.json", CheckFileExists = true, CheckPathExists = true,
-            Multiselect = false, Title = "Открыть профиль в предпросмотре"
-        };
-        if (dialog.ShowDialog(this) != true) return;
-        if (ModeProfileFiles.Import(dialog.FileName) is not { } profile)
-        {
-            ModeWriteStatusText.Text = "Не удалось открыть профиль. Нужен локальный JSON NEXORA до 4 КБ.";
-            return;
-        }
-        LoadModePreview(profile);
-        ModeWriteStatusText.Text = "Профиль открыт в предпросмотре. Настройки не изменены.";
+        var path=PickModeImportPath();if(path==null||safeMode||readOnly||!ModesPage.IsVisible)return;
+        if(ModeProfileFiles.Import(path) is not { } profile){ModeWriteStatusText.Text=TranslateStudio(ModeReadFailure);return;}
+        LoadModePreview(profile);ModeWriteStatusText.Text=TranslateStudio(ModeReadSuccess);
+    }
+    private const string ModeReadFailure="Не удалось открыть профиль. Нужен локальный JSON NEXORA до 4 КБ.";
+    private const string ModeReadSuccess="Профиль открыт в предпросмотре. Настройки не изменены.";
+    private string? PickModeImportPath()
+    {
+        var dialog=new OpenFileDialog{Filter="Профили NEXORA (*.json)|*.json",CheckFileExists=true,CheckPathExists=true,
+            Multiselect=false,AddToRecent=false,DereferenceLinks=false,Title=TranslateStudio("Открыть профиль в предпросмотре")};
+        return dialog.ShowDialog(this)==true?dialog.FileName:null;
     }
 
     private void LoadModePreview(ModeProfile profile)
@@ -73,17 +76,17 @@ public partial class MainWindow
     private void ExportModeProfile(object sender, RoutedEventArgs e)
     {
         if (safeMode || readOnly || !ModesPage.IsVisible || SelectedMode() is not { } profile) return;
-        var dialog = new SaveFileDialog
-        {
-            Filter = "Профили NEXORA (*.json)|*.json", DefaultExt = ".json",
-            AddExtension = true, CheckPathExists = true, OverwritePrompt = false,
-            FileName = "nexora-profile.json", Title = "Сохранить новый файл профиля"
-        };
-        if (dialog.ShowDialog(this) != true) return;
-        ModeWriteStatusText.Text = ModeProfileFiles.ExportNew(dialog.FileName, profile)
-            ? "Новый файл профиля сохранён."
-            : "Файл не сохранён. Выбери новое имя в локальной папке.";
+        var path=PickModeExportPath();
+        if(path!=null && !safeMode && !readOnly && ModesPage.IsVisible && SelectedMode()==profile)ModeWriteStatusText.Text=WriteNewMode(path,profile);
     }
+    private string? PickModeExportPath()
+    {
+        var dialog=new SaveFileDialog{Filter="Профили NEXORA (*.json)|*.json",DefaultExt=".json",AddExtension=true,
+            CheckPathExists=true,OverwritePrompt=false,AddToRecent=false,DereferenceLinks=false,FileName="nexora-profile.json",Title=TranslateStudio("Сохранить новый файл профиля")};
+        return dialog.ShowDialog(this)==true?dialog.FileName:null;
+    }
+    private string WriteNewMode(string path,ModeProfile profile)=>TranslateStudio(ModeProfileFiles.ExportNew(path,profile)?
+        "Новый файл профиля сохранён.":"Файл не сохранён. Выбери новое имя в локальной папке.");
 
     private void ApplySelectedMode(object sender, RoutedEventArgs e)
     {
@@ -147,7 +150,7 @@ public partial class MainWindow
     private void VerifyModesPreviewSmoke()
     {
         var before = prefs;
-        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled || SequenceCatalogPanel.IsEnabled || SequenceCatalogSave.IsEnabled || SequenceCatalogRemove.IsEnabled)
+        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || ProfileCreateDraft.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled || SequenceCatalogPanel.IsEnabled || SequenceCatalogSave.IsEnabled || SequenceCatalogRemove.IsEnabled)
             throw new InvalidOperationException("Protected mode enabled profile writes.");
         ModePresetSelect.SelectedIndex = 3;
         ModeExampleFullscreen.IsChecked = false;
@@ -164,7 +167,7 @@ public partial class MainWindow
         if (ModeExampleResult.Text != "Работа" || prefs != before)
             throw new InvalidOperationException("The battery example did not have its local effect only.");
         LoadModePreview(new ModeProfile { Name = "Тест импорта", Theme = "Light", Accent = "#002288" });
-        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled)
+        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled || StudioModeCards.SelectedItem!=ProfileImportedItem || ModePresetSelect.SelectedItem!=ModeImportedOption)
             throw new InvalidOperationException("The import preview changed preferences or bypassed protected mode.");
     }
 }

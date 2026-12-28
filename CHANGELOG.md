@@ -1,4 +1,74 @@
+## Liquid Aurora WDP1 · direct desktop clock placement (first scoped candidate)
+- Studio opens practical desktop controls first: choose and configure clocks, explicitly permit a move or lock the last committed placement, and leave the existing map as an optional canvas.
+- The independent desktop renderer keeps its ordinary cards click-through. An explicitly permitted clock receives a small verified no-activate grip; only its own captured pointer can preview position and a successful release persists one exact revision. Lock/revoke/hold, lost capture, stale topology or authority cancel without a write. Running equivalent boards re-read explicit permission/lock on the existing geometry cadence; new layouts still use the existing explicit Runtime start/reload path.
+- A dedicated position-only file binds the exact NTFS base and marker identities, display token, generation and revision. Cooperating Studio writers preserve the latest committed position and freeze before changes. No private board position grant, new desktop attachment mechanism, global input hook, automatic start, or cross-display migration.
+- Hosted owned-window and FileID regression qualification pending; physical Explorer-child drag and client multi-monitor/DPI are not established by synthetic parent tests. Existing UI/runtime remain supported; no release or approval implied.
+
+## Liquid Aurora W29.1 · paired live schedule control state
+- W29 focused hosted check exposed an immediate stale enable state: one-time reminder arming did not refresh the mutually exclusive daily form. Render both existing schedule forms together on their actual state changes; retain all execution, consent, expiry and persistence guards.
+- Preserve the original W29 failure and require separate immediate Waiting/wake/control/file checks and terminal re-enable, including forged competing action denial. Windows hosted qualification pending.
+
+## Liquid Aurora W29 · visible reminder review and compact automation editor
+- Keep the original before/steps/after card visible on the actual reminder route. Header navigation reaches the existing guarded visible route, and leaving a prepared review cancels it without arming, revoking or applying schedules.
+- Consolidate the actual schedule selector and both original mutually exclusive schedule forms, preserving warnings, status, explicit Review and confirmation. Stack naturally at narrow widths.
+- Actual workflow catalogue disclosure and responsive phrase/power fields bring the existing typed chain above the fold, without new triggers, execution behavior or persistence. Windows hosted qualification pending.
+
+## Liquid Aurora W28 · real Studio workspace material and rounding
+- Add genuine static in-app translucent card material and bounded 4–20 DIP workspace corner setting with exact default opaque/12, sample-only draft, explicit Save and cancel. Standard workspace buttons adapt; shell caption, specialized controls, media and desktop stay unchanged.
+- Choose frozen partial-alpha gradient only when conservative composited text contrast for all actual palette inks is at least 4.5; otherwise use and report opaque fallback. System High Contrast keeps original opaque geometry.
+- Extend the existing bounded local Studio options only, normalize an invalid new radius, preserve old defaults and all unrelated core/profile/Browser settings. Report write failure as session-only; no writes on slider changes.
+
+## Liquid Aurora W27 · real automation layouts and held-only native tools
+- Present opened local catalog counts and explicitly revealed, bounded names as real table rows. Hide, leaving, reselection, lock, minimize and catalog snapshot replacement revoke the names; no new reads, review or execution.
+- Visual numbered steps and responsive genuine validation/save form for the existing typed workflow editor. Center the real current-session empty journal, with navigation to the catalog list; retain actual history only.
+- Keep creator sources beside the real preview at intermediate client widths; properties follow below, extreme width remains stacked.
+- Native Island 092 offers the existing Focus Timer and an exact held-only private Notes landing route; no capture, voice, clipboard, new launch or automatic note reading. Hosted actual and physical qualification remain separate.
+
+## Liquid Aurora W26 · real accent controls and sample states
+- Align the existing valid HEX editor on the right, preserve all seven real accent choices and actual apply/reset actions; wider filled-circle targets and selected/focused/disabled states.
+- Readable single-row display samples and actual contrast bar, compact stacked editor, no fake material or corner-radius settings.
+- Revealed local command table uses shared scenario/action columns, compact genuine stacked rows and explicit reveal/hide state copy. No authorization change.
+- Native Island 093 read-only widget type catalog and one exact private owning Studio editor navigation route; preserve protected reviews, creator/other drafts and old terminal close semantics.
+
+## Liquid Aurora W25 · bounded widget creator
+- Add real single-card constructor using existing typed layout types, unique slots, current display, font/panel/scale and existing preview. Add only changes the editor draft; no new renderer, subscription, disk write or desktop apply.
+- Native Island PC 091 uses one bounded explicit broker demand, validated fresh CPU/RAM availability and separate synthetic visual fixtures. No invented GPU/VRAM/history, raw data logging or hidden polls.
+- No arbitrary text/graph/image composition or developer plugins. Hosted synthetic QA covers exact source, missing metric, capacity, current monitor, lock and stale cancellation.
+
+## Liquid Aurora W24.2 · restore exact hosted reference viewport
+- Preserve the prior requested reference viewport after the actual 036 extreme-size check. W24.1 owned WPF process exited normally, but the subsequent strict manifest gate failed; the earlier restore to 1024 px omitted subsequent full-layout frames.
+- Retain 143 unique declared frames and three separate synthetic modal images, validate the exact frame-name inventory and decoded dimensions, and report a safe diagnostic if the evidence gate fails.
+
+## Liquid Aurora W24.1 · exact profile selector correction
+- Match actual preset cards to the existing typed selector by stable key. The creation action is the sixth visual tile; an imported file remains a separate seventh card when actually available.
+- Preserve W24 hosted failure: the 043 fixture had already legitimately imported a profile on screen 017. Check all five built-ins, actual imported identity, action visibility and non-selectability separately.
+
+## Liquid Aurora W24 · real local ecosystem views
+- Mount original Aurora/Connect controls in their reference routes; restore on exit, revoke on same-route reselection.
+- Reveal real local command names only on explicit action; existing review path remains bounded and separately confirmed. Hide, lock, route changes and detached stale controls revoke the visible list.
+- System Care capacity is content-sized; real diagnostic buttons share a row on wide windows. New profile tile opens the existing validated JSON draft editor; no apply, selected preset or file changes on opening.
+- No fabricated conversation history, QR, connected phone or permission toggle.
+
+## Liquid Aurora W23 · controls and compact content
+- Native checkbox and expander theme templates with system High Contrast fallback; preserve real consent and UI Automation.
+- Compact System Care and named, ordered draft-row visual refinements; test extreme 440×300 owned HWND.
+
+## Liquid Aurora W22 · targeted visual refinements
+- A single local schematic for wallpaper, appearance, template and profile previews; real read-only recent metrics, no desktop image or new subscription.
+- Proportional profile covers and explicit draft/preview actions, ordered list and monitor spacing, grouped note controls.
+
 # Changelog
+
+## Liquid Aurora · W21 focused art corrections
+Six focused visual repairs after independent W20.1 review: readable wallpaper monitor/fit fields, whole widget palette rows and distinct placement controls, natural-height privacy cards, untruncated settings labels, quieter real-sample charts and themed cleanup exclusions. Commands, permissions, imported data and native chrome are unchanged.
+
+## Studio V2 · Liquid Aurora (private draft)
+Fit the overview around a bounded preview and anonymous geometry, keep both cancellation controls above search, restore temporary theme branding, and anchor local Aurora settings. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
+
+## Liquid Aurora Studio · unreleased
+- Grouped the thirteen existing destinations. Preserved history, offline search, native window controls and the compact preference.
+- Replaced the Overview campaign banner with an explicitly illustrative workspace, status, device VRAM when reported, a shortcut to local Aurora settings and bundled wallpaper recommendations.
+- Applied original static V5 branding and a restrained shell palette. No new host, device access, startup task, installer or account.
 
 ## V47 candidate: direct desktop widget canvas editing
 

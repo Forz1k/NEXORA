@@ -1,5 +1,11 @@
 # NEXORA Studio — Liquid Aurora
 
+## Studio V2 · Liquid Aurora (private draft)
+V2 temporarily collapses below 700 client DIP, honors the saved 62 DIP preference and expands to 192/224. Bound preview height to client space and separate device metrics from private board geometry. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
+
+### Studio V1 shell (candidate)
+224 DIP navigation, 192 DIP at intermediate widths, 62 DIP compact. Below 560 DIP the rail collapses temporarily. Keep the saved choice intact. The preview uses a bundled image, local clock, monitor count and widget count. Current scene does not mean applied wallpaper. The system panel reuses existing demand-only sources. Use the approved V5 static dark/light wordmarks and compact symbol. System High Contrast prefers system brushes and the text name. Retain the native frame.
+
 Current design uses a quiet darker studio for Windows 10: ground `#090B12`, panels `#141824`, elevation `#1D2233`, violet `#9D87FF`, mint `#65DFD2`, ink `#F3F5FF`, secondary text `#9EA7BF`. Semantic WPF resources in `src/Nexora.App/Themes/LiquidAurora.xaml`; runtime chooses contrast-safe text on each accent. Light and OLED variants and OS High Contrast maintain hierarchy without transparency.
 
 - Segoe UI Variable, Windows Segoe UI fallback; vector/MDL2 geometry, not emoji. Layout uses explicit content and a responsive two-column overview with the live display diagram as the focal workspace card.

@@ -46,7 +46,7 @@ public partial class MainWindow
     private void FitGallery()
     {
         if (GalleryWorkspace == null) return;
-        GalleryWorkspace.Height = Math.Max(350, StudioClientHeight - (StudioClientWidth>=1460 && StudioClientHeight>=820?86:StudioClientWidth>=1460?119:StudioClientWidth>=1200?147:205));
+        GalleryWorkspace.Height = Math.Max(550, StudioClientHeight - 215);
         ResizeGallery(null!, null!);
     }
 
@@ -54,6 +54,15 @@ public partial class MainWindow
     {
         if (GalleryBody == null || GalleryWorkspace.ActualWidth == 0) return;
         double width = GalleryWorkspace.ActualWidth;
+        int columns = Math.Clamp((int)(width/165),1,6);
+        CollectionTiles.Tag = Math.Max(62,(width-48)/columns);
+        bool stackPlaylist=width<780;
+        Grid.SetRow(PlaylistPlaybackCard,stackPlaylist?1:0);
+        Grid.SetColumn(PlaylistPlaybackCard,stackPlaylist?0:2);
+        PlaylistLayout.ColumnDefinitions[1].Width=new GridLength(stackPlaylist?0:14);
+        PlaylistLayout.ColumnDefinitions[2].Width=new GridLength(stackPlaylist?0:1,stackPlaylist?GridUnitType.Pixel:GridUnitType.Star);
+        PlaylistPlaybackCard.Margin=new Thickness(0,stackPlaylist?12:0,0,0);
+        InspectorToggle.Visibility=GalleryBody.Visibility;
         bool narrow = width < 660;
         if (narrow != narrowGallery) narrowInspectorOpen = false;
         narrowGallery = narrow;
@@ -64,30 +73,34 @@ public partial class MainWindow
         GalleryPreviewFrame.Height=StudioClientHeight<785 || width<930 ? 102 : 179;
         GalleryLeft.Visibility = narrow && !hide ? Visibility.Collapsed : Visibility.Visible;
         var col = GalleryBody.ColumnDefinitions[2];
-        col.MinWidth = hide || narrow ? 0 : 225;
+        // Keep the full monitor identifier and fit value readable next to their labels.
+        // Narrow single-pane mode still uses the entire viewport.
+        const double inspectorMinimum = 310;
+        col.MinWidth = hide || narrow ? 0 : inspectorMinimum;
         col.MaxWidth = hide ? 0 : narrow ? double.PositiveInfinity : Math.Min(440, width - 305);
         col.Width = hide ? new GridLength(0) : narrow ? new GridLength(1, GridUnitType.Star) :
-            new GridLength(Math.Clamp(wideInspectorWidth ?? width * (StudioClientWidth>=1460?.29:.26), 225, col.MaxWidth));
+            new GridLength(Math.Clamp(wideInspectorWidth ?? (width-14)/3.1, inspectorMinimum, col.MaxWidth));
         GalleryBody.ColumnDefinitions[0].Width = new GridLength(narrow && !hide ? 0 : 1, GridUnitType.Star);
         GalleryBody.ColumnDefinitions[1].Width = new GridLength(hide || narrow ? 0 : 14);
         InspectorSplitter.Visibility = hide || narrow ? Visibility.Collapsed : Visibility.Visible;
-        bool top=width>=930 && StudioClientWidth>=1200 && !narrow;
-        bool library=GalleryBody.Visibility==Visibility.Visible;
-        Grid.SetRow(Inspector,top?0:1);Grid.SetRowSpan(Inspector,top?2:1);
-        Inspector.HorizontalAlignment=HorizontalAlignment.Right;
-        double inspectorWidth=narrow?width:col.Width.Value;
-        Inspector.Width=Math.Max(0,hide?0:inspectorWidth);
-        WallHeaderGroup.Margin=new Thickness(0,0,top && !hide && library?inspectorWidth+14:0,0);
-        bool reference=top && StudioClientWidth>=1460 && StudioClientHeight>=820;
-        GalleryLeft.Margin=reference?new Thickness(0,24,0,0):new Thickness(0);
-        // Keep the footer button completely visible at every user-selected inspector width;
-        // give it the concept's 271×48 only when the column actually has the room.
-        ApplyMedia.Width=reference?Math.Clamp(inspectorWidth-38,0,271):double.NaN;
-        ApplyMedia.HorizontalAlignment=reference?HorizontalAlignment.Left:HorizontalAlignment.Stretch;
-        ApplyMedia.Margin=reference?new Thickness(7,9,0,24):new Thickness(0,9,0,0);
-        WallDescription.Visibility=top?Visibility.Visible:Visibility.Collapsed;
-        WallTitle.FontSize=top?35:26;
-        GalleryPreviewFrame.Height=top && StudioClientHeight>=800?191:StudioClientHeight<785 || width<930?102:179;
+        bool library = GalleryBody.Visibility == Visibility.Visible;
+        bool stack = width < 800;
+        Grid.SetColumn(FilterStrip,stack ? 0 : 1);
+        Grid.SetRow(FilterStrip,stack ? 1 : 0);
+        FilterStrip.Margin = new Thickness(0,stack ? 8 : 0,0,0);
+        MediaType.Width = stack ? 136 : 195;
+        MediaSort.Width = 117;
+        Inspector.Width = Math.Max(0,hide ? 0 : narrow ? width : col.Width.Value);
+
+        // A genuine ultra-narrow client still uses every original picker and handler.
+        foreach(var picker in new[]{GalleryScreen,MediaFit})
+            if(picker.Parent is DockPanel row&&row.Children[0] is TextBlock heading){
+                bool stackLabels=StudioClientWidth<560;DockPanel.SetDock(heading,stackLabels?Dock.Top:Dock.Left);
+                heading.Margin=stackLabels?new Thickness(0,0,0,6):new Thickness(0,0,8,0);
+                picker.HorizontalAlignment=stackLabels?HorizontalAlignment.Left:HorizontalAlignment.Right;
+            }
+        ApplyMedia.Margin = new Thickness(0);
+        GalleryLeft.Margin = new Thickness(0,0,-12,0);
         Inspector.Visibility = hide || !library ? Visibility.Collapsed : Visibility.Visible;
         InspectorToggle.Content = TranslateStudio(narrow && !hide ? "Назад к обоям" :
             hide ? "Показать параметры" : "Скрыть параметры");
@@ -209,7 +222,9 @@ public partial class MainWindow
     private void ResizeTiles(object sender, RoutedEventArgs e)
     {
         if (ThumbSize == null || MediaGrid == null) return;
-        double space = Math.Max(115, GalleryLeft.ActualWidth - 21);
+        // Reserve the scrollbar even for a short gallery: vertically overflowing six large
+        // covers can otherwise measure at a two-column width but wrap into a single column.
+        double space = Math.Max(115, GalleryLeft.ActualWidth - Math.Max(19,SystemParameters.VerticalScrollBarWidth+2));
         // The middle of the existing density slider denotes the default layout. A larger
         // physical viewport shows larger covers, not seven postage stamps. Manual zoom remains relative.
         bool compactBeside = StudioClientWidth is >= 900 and < 1200 && !narrowGallery &&
@@ -218,34 +233,97 @@ public partial class MainWindow
             compactBeside ? Math.Clamp(space / 2.0, 185, 285) : 165;
         double targetWidth = defaultWidth * ThumbSize.Value / 165.0;
         double width = Math.Floor(space / Math.Clamp(Math.Round(space / targetWidth), 1, 7));
-        var height = Math.Max(66, (width - 17) * (StudioClientWidth >= 1200 || compactBeside ? .52 : .6));
-        var dimensions = new GalleryTileSize(width, height, height + 72);
+        var height = Math.Max(66, (width - 17) * (StudioClientWidth >= 1200 || compactBeside ? .617 : .6));
+        var dimensions = new GalleryTileSize(width, height, height + 70);
         if (!Equals(MediaGrid.Tag, dimensions)) MediaGrid.Tag = dimensions;
         QueueWallpaperStudioThumbnails();
     }
 
     private void RoundTile(object sender, SizeChangedEventArgs e)
     {
-        if (sender is Grid image) image.Clip = new RectangleGeometry(new Rect(e.NewSize), 7, 7);
+        if (sender is FrameworkElement image)
+        {
+            var radius=image is Border b ? b.CornerRadius.TopLeft : 7;
+            image.Clip = new RectangleGeometry(new Rect(e.NewSize),radius,radius);
+        }
+    }
+
+    private void ShowStillReview(object sender, RoutedEventArgs e)
+    {
+        if (SelectedMedia?.Kind != "PNG" || MediaStill.Source is null || !ReviewImage.IsEnabled) return;
+        RefreshWorkspaceSnapshot();
+        LayoutStillSurface(GalleryWorkspace.ActualWidth);
+        StillReview.Visibility = Visibility.Visible;
+        GalleryWorkspace.Visibility = Visibility.Collapsed;
+        PageTitle.Text = TranslateStudio("Предпросмотр обоев");
+        PageSubtitle.Text = TranslateStudio("Проверка выбранного дисплея перед применением.");
+        PageScroll.ScrollToTop();
+        StillGuides.Content=PreviewSnapshot();
+
+        ChangeStillGuides(this,new RoutedEventArgs());StillMonitorHeading.Focus();PageScroll.ScrollToTop();
+    }
+
+    private void LayoutStillSurface(double width)
+    {
+        FullPreviewFrame.Height=Math.Clamp((width-38)/1.8,205,810);
+
+    }
+
+    private void ChangeStillGuides(object sender,RoutedEventArgs e)
+    {
+        if(StillGuideLayer!=null)StillGuideLayer.Visibility=StillGuideToggle?.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+    }
+
+    private void OpenStillApplySettings(object sender,RoutedEventArgs e)
+    {
+        if(!StillReview.IsVisible)return;
+        HideStillReview(sender,e);UpdateLayout();
+        if(narrowGallery)narrowInspectorOpen=true;else wideInspectorHidden=false;
+        ResizeGallery(null!,null!);UpdateLayout();
+        GalleryScreen.BringIntoView();GalleryScreen.Focus(); // just review the target; never apply from the preview
+    }
+
+    private void HideStillReview(object sender, RoutedEventArgs e)
+    {
+        StillReview.Visibility = Visibility.Collapsed;
+        GalleryWorkspace.Visibility = Visibility.Visible;
+        PageTitle.Text = TranslateStudio("Обои");
+        PageSubtitle.Text = TranslateStudio("Локальная библиотека и назначение по мониторам.");
+        ReviewImage.Focus();
+    }
+
+    private void StillReviewKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Escape) return;
+        HideStillReview(sender,e);
+        e.Handled = true;
     }
 
     private void GalleryTab(object sender, RoutedEventArgs e)
     {
         bool importing = sender == AddMedia;
         bool viewingPlaylists = sender == PlaylistTab;
+        bool collections = sender == CollectionsTab;
+        if(importing && ImportPanel.Visibility!=Visibility.Visible && !importInProgress && importCancellation==null) ProjectReport.Text="";
+        if(!importing)LeaveStagedImport();else if(!stagedImportInFlight)RefreshImportDestinations();
+        if(!collections) CloseCollectionEdit();
+        SetWallpaperPageHeading(sender);
         ImportPanel.Visibility = importing ? Visibility.Visible : Visibility.Collapsed;
         PlaylistPanel.Visibility = viewingPlaylists ? Visibility.Visible : Visibility.Collapsed;
-        WallpaperSessionBar.Visibility = viewingPlaylists ? Visibility.Collapsed : Visibility.Visible;
-        GalleryBody.Visibility = importing || viewingPlaylists ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var button in new[] { AllMedia, StarMedia, AddMedia, PlaylistTab })
+        GalleryBody.Visibility = importing || viewingPlaylists || collections ? Visibility.Collapsed : Visibility.Visible;
+        CollectionTools.Visibility = sender == CollectionsTab ? Visibility.Visible : Visibility.Collapsed;
+        MediaTools.Visibility = GalleryBody.Visibility;
+        RefreshWallpaperBarVisibility();
+        foreach (var button in new[] { AllMedia, CollectionsTab, StarMedia, AddMedia, PlaylistTab })
         {
-            button.SetResourceReference(ForegroundProperty, sender == button ? "SceneActionText" : "Ink");
-            if(sender==button) button.SetResourceReference(BackgroundProperty,"SceneAction"); else button.Background=Brushes.Transparent;
-            if(sender==button) button.SetResourceReference(BorderBrushProperty,"ShellSelectedEdge"); else button.BorderBrush=Brushes.Transparent;
+            button.SetResourceReference(ForegroundProperty, sender == button ? "Ink" : "Muted");
+
+            if(sender==button) button.SetResourceReference(BorderBrushProperty,"Accent"); else button.BorderBrush=Brushes.Transparent;
             button.FontWeight = sender == button ? FontWeights.SemiBold : FontWeights.Normal;
         }
         ResizeGallery(null!,null!);
-        if (importing || viewingPlaylists) { PauseGif(); PauseVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }
+        if (collections) RebuildCollectionCards();
+        if (importing || viewingPlaylists || collections) { ++mediaVersion; ClearGif(); ClearVideo(); AnimateMedia.Content = TranslateStudio("Просмотр"); return; }
         starsOnly = sender == StarMedia;
         if (narrowGallery) { narrowInspectorOpen = false; ResizeGallery(null!, null!); }
         FilterGallery();
@@ -264,7 +342,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (IsWallpaperError(ex) || ex is System.Text.Json.JsonException)
         {
-            preferencesLocked = true;
+            preferencesLocked = true; RevokeStagedImport();
             BackgroundStatus.Text = "Не удалось прочитать библиотеку. Настройки защищены от записи.";
         }
         ResizeGallery(null!, null!);
@@ -305,6 +383,8 @@ public partial class MainWindow
         if (!rebuildingCollections && GalleryCollection?.IsLoaded == true)
         {
             ClearCollectionRename();
+            CloseCollectionEdit();
+            SyncCollectionCardSelection();
             MediaFilter(sender, e);
         }
     }
@@ -329,6 +409,7 @@ public partial class MainWindow
         }
         finally { rebuildingCollections = false; }
         ClearCollectionRename();
+        if (CollectionTools.Visibility==Visibility.Visible) RebuildCollectionCards();
     }
 
     private void ClearCollectionRename()
@@ -342,6 +423,7 @@ public partial class MainWindow
     private void ShowCollectionRename(object sender, RoutedEventArgs e)
     {
         if (!CanRenameCollection) return;
+        CloseCollectionEdit();
         CollectionRenameName.Text = SelectedGalleryCollection!;
         CollectionRenameError.Text = "";
         CollectionRenameEditor.Visibility = Visibility.Visible;
@@ -450,7 +532,7 @@ public partial class MainWindow
         EmptyMedia.Text = TranslateStudio(catalogItems.Length == 0 ? "Перетащи сюда обои или добавь файлы с диска" : "Нет подходящих обоев");
         MediaCount.Text = $"{TranslateStudio("Обои")}   {cards.Length} / {catalogItems.Length}";
         ResizeTiles(null!, null!);
-        if (key != SelectedMedia?.Key || key == null || (SelectedMedia?.Video != null && videoPreview == null && !videoOpening) || (SelectedMedia?.Animation != null && gifClip == null)) ShowGallerySelection();
+        if (key != SelectedMedia?.Key || key == null || (GalleryBody.Visibility==Visibility.Visible && SelectedMedia?.Picture!=null && MediaStill.Source==null) || (SelectedMedia?.Video != null && videoPreview == null && !videoOpening) || (SelectedMedia?.Animation != null && gifClip == null)) ShowGallerySelection();
         else UpdateMediaControls();
         QueueWallpaperStudioThumbnails();
     }
@@ -485,6 +567,7 @@ public partial class MainWindow
         int version = ++mediaVersion;
         ClearGif();
         ClearVideo();
+        ReviewImage.IsEnabled = false;
         MediaStill.Source = null;
         UpdateMediaControls();
         AnimateMedia.Content = TranslateStudio("Просмотр");
@@ -494,14 +577,14 @@ public partial class MainWindow
         MediaCollectionName.Text = item == null ? "" : Choice(item.Key).Collection;
         string size = item == null ? "" : item.Bytes < 1048576 ? $"{item.Bytes / 1024d:0.#} KiB" : $"{item.Bytes / 1048576d:0.##} MiB";
         MediaInfo.Text = item == null ? "" : $"{item.Kind}   ·   {size}   {item.Author}";
-        if (item == null) return;
+        if (item == null || GalleryBody.Visibility!=Visibility.Visible) return;
         try
         {
             var library = WallLibrary;
             await previewGate.WaitAsync();
             try
             {
-                if (version != mediaVersion || WallpaperPage.Visibility != Visibility.Visible) return;
+                if (version != mediaVersion || WallpaperPage.Visibility != Visibility.Visible || GalleryBody.Visibility!=Visibility.Visible) return;
                 if (item.Picture != null)
                 {
                     var result = await Task.Run(() =>
@@ -512,13 +595,14 @@ public partial class MainWindow
                     if (version == mediaVersion)
                     {
                         MediaStill.Source = result.Image;
+                        ReviewImage.IsEnabled = result.Image != null && item.Kind == "PNG";
                         MediaInfo.Text += $"   ·   {result.Width} × {result.Height}";
                     }
                 }
                 else if (item.Animation != null && !gaming)
                 {
                     var clip = await Task.Run(() => DecodeGif(StudioLibrary.ReadAnimation(item.Animation)));
-                    if (version != mediaVersion || gaming || !WallpaperPage.IsVisible) return;
+                    if (version != mediaVersion || gaming || !WallpaperPage.IsVisible || GalleryBody.Visibility!=Visibility.Visible) return;
                     gifClip = clip;
                     gifElapsed.Reset();
                     GifSurface.Source = clip.Frames[0];

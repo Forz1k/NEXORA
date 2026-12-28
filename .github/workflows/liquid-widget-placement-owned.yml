@@ -1,0 +1,100 @@
+name: Liquid Aurora owned clock desktop placement
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+    paths:
+      - 'src/Nexora.App/**'
+      - 'src/Nexora.Core/**'
+      - 'tests/Nexora.Foundation.Tests/**'
+      - '.github/workflows/liquid-widget-placement-owned.yml'
+permissions:
+  contents: read
+jobs:
+  owned-clock:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.full_name == github.repository && github.event_name == 'push' && github.ref == 'refs/heads/design/liquid-reference-rc'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: dotnet build -c Release -warnaserror src/Nexora.App/Nexora.App.csproj
+      - name: Exact owned clock grip and position CAS (no Explorer)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
+              $env:GITHUB_REF -cne 'refs/heads/design/liquid-reference-rc' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+              $env:RUNNER_OS -cne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact isolated hosted checkout required'}
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          if($tree -cnotmatch '^[a-f0-9]{40}$'){throw 'Source tree identity unavailable'}
+          $temp=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))
+          $dir=Join-Path $temp ('NEXORA-clock-position-'+[Guid]::NewGuid().ToString('N'))
+          if([IO.Path]::GetDirectoryName($dir) -cne $temp -or (Split-Path -Leaf $dir) -cnotmatch '^NEXORA-clock-position-[a-f0-9]{32}$' -or
+              [IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp)).DriveType -ne [IO.DriveType]::Fixed -or
+              [IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp)).DriveFormat -cne 'NTFS' -or (Test-Path -LiteralPath $dir)){throw 'Unowned fixture path/volume'}
+          function RequirePlainAncestors([string]$path){
+            for($part=[IO.DirectoryInfo]::new($path);$null -ne $part;$part=$part.Parent){
+              if(!$part.Exists -or ($part.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Fixture ancestor unavailable or redirected'}
+            }
+          }
+          function RequireNoNexoraProcess {
+            if(@(Get-Process -Name Nexora,nexora-host -ErrorAction SilentlyContinue).Count){throw 'Unexpected NEXORA process present'}
+          }
+          RequirePlainAncestors $temp
+          RequireNoNexoraProcess
+          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=$null;$verified=$false
+          try{
+            $p=Start-Process -FilePath $app -ArgumentList @('--qa-desktop-clock-position-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+            $null=$p.SafeHandle
+            $born=$p.StartTime.ToUniversalTime().ToFileTimeUtc()
+            if(!$p.WaitForExit(60000)){throw 'Owned clock fixture timed out'}
+            $log=Join-Path $dir 'nexora.log'
+            if($p.ExitCode -ne 0){
+              if(Test-Path -LiteralPath $log -PathType Leaf){
+                RequirePlainAncestors $dir
+                $item=Get-Item -LiteralPath $log
+                if($item.Length -le 16384 -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+                  Get-Content -LiteralPath $log | ForEach-Object { if($_ -cmatch ' (clock_position_[a-z_]+_verified|desktop_widget_position_grip_(?:setup_)?failed_[A-Za-z0-9_]{1,100})$'){Write-Host $Matches[1]}}
+                }
+              }
+              throw "Owned clock fixture failed: $($p.ExitCode)"
+            }
+            RequirePlainAncestors $dir
+            $logItem=Get-Item -LiteralPath $log
+            if($logItem.Length -le 0 -or $logItem.Length -gt 16384 -or ($logItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unverified fixture log'}
+            $expected=@('clock_position_legacy_and_styles_verified','clock_position_competing_capture_verified',
+              'clock_position_preview_and_single_release_verified','clock_position_cancel_capture_loss_deadline_verified',
+              'clock_position_worker_hold_resume_verified','clock_position_live_display_token_failclosed_verified',
+              'clock_position_revocation_preserves_geometry_verified','clock_position_live_lock_without_reload_verified',
+              'clock_position_live_unlock_without_reload_verified','clock_position_explicit_base_replacement_verified',
+              'clock_position_non_position_config_requires_reload_verified','clock_position_lock_and_cleanup_verified',
+              'clock_position_private_board_refused_verified','desktop_widget_position_grip_owned_verified')
+            $actual=@(Get-Content -LiteralPath $log|ForEach-Object{if($_ -cmatch ' (clock_position_[a-z_]+_verified|desktop_widget_position_grip_owned_verified)$'){$Matches[1]}})
+            if($actual.Count -ne $expected.Count -or ($actual -join '|') -cne ($expected -join '|')){throw 'Missing, duplicate or out-of-order clock position proof'}
+            foreach($id in $actual){Write-Host $id}
+            RequireNoNexoraProcess
+            if((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or (git rev-parse 'HEAD^{tree}').Trim() -cne $tree){throw 'Source revision changed'}
+            $receipt=[ordered]@{commit=$env:GITHUB_SHA;tree=$tree;appHostSha256=(Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash;run=$env:GITHUB_RUN_ID;
+              processId=$p.Id;creationFileTime=$born;exit=$p.ExitCode;markers=$actual.Count;physical=$false;explorerAttached=$false;globalInputInjected=$false}
+            $verified=$true
+          }finally{
+            if($null -ne $p){if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned clock QA process remains'}};$p.Dispose()}
+            RequireNoNexoraProcess
+            if(Test-Path -LiteralPath $dir){
+              RequirePlainAncestors $dir
+              $allowed=@('nexora.log','desktop-widgets-v1.json','desktop-widgets-worker-v19.txt','desktop-widget-positions-v1.json')
+              foreach($item in Get-ChildItem -LiteralPath $dir -Force){
+                if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Name -cnotin $allowed){throw 'Unexpected owned fixture record; refuse cleanup'}
+                Remove-Item -LiteralPath $item.FullName
+              }
+              [IO.Directory]::Delete($dir)
+            }
+            if(Test-Path -LiteralPath $dir){throw 'Owned clock fixture remains'}
+          }
+          if(!$verified){throw 'Incomplete owned clock placement receipt'}
+          $receipt['ownedFixtureRemoved']=$true
+          $receipt['ownedProcessesGone']=$true
+          Write-Host ('DESKTOP_CLOCK_POSITION_HOSTED_PROVENANCE='+($receipt|ConvertTo-Json -Compress))
+      # No artifact publication; only fixed synthetic verification markers and provenance.

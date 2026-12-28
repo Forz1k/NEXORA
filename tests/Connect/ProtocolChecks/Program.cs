@@ -1,4 +1,18 @@
 using Nexora.Connect;
+// Test CLI emits only the locally rendered built-in page, no listener, certificates,
+// profiles or credentials. Used by the isolated offline visual fixture.
+if(args is ["--print-connect-local-html"])
+{
+    using var resource=typeof(Pairing).Assembly.GetManifestResourceStream("Nexora.Connect.Web.index.html")!;
+    using var reader=new StreamReader(resource);
+    Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+    Console.Write(ConnectPage.Render(reader.ReadToEnd(),false));return;
+}
+if(args is ["--owner-panel-ui-fixture"])
+{
+    if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");
+    await OwnerSetupChecks.PanelUi();return;
+}
 if(args is ["--owner-setup-ui-fixture",var expectedSetup])
 {
     if(!OperatingSystem.IsWindows())throw new InvalidOperationException("Windows fixture required.");

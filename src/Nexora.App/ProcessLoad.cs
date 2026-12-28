@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 internal sealed class ProcessLoad
 {
-    internal record Sample(string Name, TimeSpan Cpu, long Ram, ulong? Io);
+    internal record Sample(string Name, TimeSpan Cpu, long Ram, ulong? Io, long Captured = 0);
     internal record Frame(long Time, WidgetResourceObservation<SystemCpuCounters?> Cpu, double? Free, Graphics Gpu, string Power,
         Dictionary<(int Pid, long Born), Sample> Rows, TcpObservedTraffic.Snapshot Traffic);
     [StructLayout(LayoutKind.Sequential)]
@@ -33,23 +33,32 @@ internal sealed class ProcessLoad
         finally { LocalFree(ptr); }
     }
 
+    // The local Studio snapshot reuses the process identity sampler, without I/O, network,
+    // power or GPU reads. The existing game sampler keeps its original full set of fields.
+    internal static Dictionary<(int Pid,long Born),Sample> CaptureProcessRows(bool ownOnly,bool includeIo,int limit,System.Threading.CancellationToken cancellation)
+    {
+        var rows=new Dictionary<(int,long),Sample>();
+        Process[] processes=ownOnly?[Process.GetCurrentProcess()]:Process.GetProcesses();
+        int next=0;
+        try{
+            while(next<processes.Length&&rows.Count<limit){
+                cancellation.ThrowIfCancellationRequested();using var p=processes[next++];
+                try{
+                    int pid=p.Id;if(pid==0)continue;
+                    var key=(pid,p.StartTime.ToUniversalTime().Ticks);
+                    var sample=new Sample(p.ProcessName,p.TotalProcessorTime,p.WorkingSet64,null,Stopwatch.GetTimestamp());
+                    rows[key]=sample;
+                    if(!includeIo)continue;
+                    using var handle=OpenProcess(0x1000,false,pid);
+                    if(!handle.IsInvalid&&GetProcessIoCounters(handle,out var io))rows[key]=sample with{Io=io.ReadBytes+io.WriteBytes};
+                }catch(Exception ex)when(ex is Win32Exception or InvalidOperationException or NotSupportedException){}
+            }
+        }finally{while(next<processes.Length)processes[next++].Dispose();}
+        return rows;
+    }
     internal static Frame Read()
     {
-        var rows = new Dictionary<(int, long), Sample>();
-        foreach (var p in Process.GetProcesses())
-        {
-            using (p)
-            try
-            {
-                if (p.Id == 0) continue;
-                var k = (p.Id, p.StartTime.ToUniversalTime().Ticks);
-                var sample = new Sample(p.ProcessName, p.TotalProcessorTime, p.WorkingSet64, null);
-                rows[k] = sample;
-                using var handle = OpenProcess(0x1000, false, p.Id);
-                if (!handle.IsInvalid && GetProcessIoCounters(handle, out var io)) rows[k] = sample with { Io = io.ReadBytes + io.WriteBytes };
-            }
-            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException) { }
-        }
+        var rows=CaptureProcessRows(false,true,int.MaxValue,System.Threading.CancellationToken.None);
         // CPU and RAM consume the same demand result, never two cache generations
         // if a request completes or the opt-in Host scope changes between checks.
         var shared = NamedRuntimePilot.ReadV14SystemOnDemand();

@@ -1,4 +1,28 @@
-РАБОЧЕЕ ПРОСТРАНСТВО	Workspace
+Аврора	Aurora
+Локальный обмен текстом по запросу.	Local text exchange on request.
+Настройки обмена	Exchange settings
+ПРОЧЕЕ	OTHER
+Версия	Version
+Рабочее пространство	Workspace
+Оформление рабочего стола и состояние компьютера.	Desktop appearance and system status.
+Предпросмотр рабочего стола	Desktop preview
+Выбрать обои	Choose wallpaper
+Видеопамять устройства	Device video memory
+Редактор виджетов	Widget editor
+Ежедневный	Daily preview
+Разовый	One-time preview
+Образец из коллекции Studio. Схема доски не показывает содержимое экрана.	Studio sample. The board diagram contains no screen content.
+Пример с обоями из коллекции Studio. Содержимое экрана скрыто.	Sample from the Studio collection. Screen contents are hidden.
+Прочерк означает, что измерение недоступно.	A dash indicates an unavailable reading.
+Оформление Studio	Studio appearance
+Настроить	Customize
+Все профили	All profiles
+Игры	Games
+Поиск команд	Search commands
+Обычный режим	Normal mode
+Пока нет действий.	No activity yet.
+Компактный предпросмотр без фонового изображения.	Compact preview without a background image.
+РАБОЧЕЕ ПРОСТРАНСТВО	WORKSPACE
 Обзор	Overview
 Оформление	Appearance
 Обои	Wallpapers
@@ -1226,3 +1250,597 @@ Aurora · предложение локальной команды	Aurora · loc
 Проверка локального сопряжения команды…	Verifying local workflow pairing…
 Предложение получено. Ничего не выполнено. Открой все шаги отдельной кнопкой.	Proposal received. Nothing executed. Review all steps with the separate button.
 Открыты все шаги. Для выполнения нужно отдельное подтверждение в Studio.	All steps shown. Execution requires separate confirmation in Studio.
+Образец из коллекции Studio.	Sample from the Studio collection.
+Коллекции обоев	Wallpaper collections
+Организация локальной библиотеки.	Organize your local library.
+Настрой порядок и условия смены обоев.	Set the order and playback options for your wallpapers.
+Выбор источника и проверка совместимости.	Choose a source and check compatibility.
+Обои, которые ты отметил.	Wallpapers you have marked as favorites.
+Пока нет коллекций. Выбери обои из библиотеки для первой коллекции.	No collections yet. Choose a wallpaper from the library to start one.
+Выбери первые обои и назови коллекцию.	Choose the first wallpaper and name your collection.
+Выбери обои для исключения. Сам файл останется в библиотеке.	Choose a wallpaper to remove. The file stays in your library.
+Выбрано файлов	Files selected
+Формат и размер проверяются до добавления в библиотеку.	The format and size are checked before adding the file to your library.
+Защищённый импорт	Validated import
+Выбери локальный файл	Choose a local file
+Проверить и добавить	Check and add
+Отменить выбор	Clear selection
+Локальный файл	Local file
+Выбрать файл	Choose file
+PNG, JPEG, BMP, WebP, GIF и MP4. Доступность WebP зависит от системного кодека.	PNG, JPEG, BMP, WebP, GIF and MP4. WebP requires an available system codec.
+Другие источники и скрытые обои	Other sources and hidden wallpapers
+Открыть коллекцию	Open collection
+Мои коллекции	My collections
+Исключить обои	Remove wallpaper
+Создать коллекцию	Create collection
+Порядок обоев	Wallpaper order
+ПОРЯДОК	ORDER
+ОБОИ	WALLPAPER
+ТИП	TYPE
+Воспроизведение	Playback
+Добавить из коллекции	Add from a collection
+Устройства	Devices
+Автоматизации	Automations
+Доска Studio	Studio board
+Личные данные	Private data
+Текст скрыт	Text hidden
+Поиск виджетов	Search widgets
+Категория виджета	Widget category
+Нет подходящих виджетов.	No matching widgets.
+Перейти в редактор	Open editor
+Открыть редактор	Open editor
+Применить к черновику	Apply to draft
+Предпросмотр шаблона	Template preview
+Открыть список в Studio	Open list in Studio
+Шаблоны виджетов	Widget templates
+Встроенные виджеты и доступные источники.	Built-in widgets and available sources.
+Готовые композиции с предпросмотром.	Review and select a layout.
+Заметки, список задач и фото с явным согласием.	Notes, tasks and photos with explicit sharing.
+Локальные карточки и заметки в Studio.	Local cards and notes inside Studio.
+Настрой виджеты на рабочем столе.	Configure desktop widgets.
+Сначала выбери доступный экран в редакторе.	First select an available display in the editor.
+Изменится только черновик этого экрана. Другие экраны, обои и рабочий стол не изменятся.	Only the draft for this display will change. Other displays, wallpaper and desktop are unchanged.
+Шаблон превышает лимит или текущая раскладка недоступна. Черновик не изменён.	Template exceeds the limit or the layout is unavailable. Draft unchanged.
+Шаблон в черновике. Открой редактор, чтобы проверить и применить раскладку отдельно.	Template is in the draft. Open the editor to review and apply separately.
+Island · управление в трее	Island · tray controls
+Посмотреть расположение на схеме	See placement in preview
+Если Native Host уже запущен, открой его меню в области уведомлений Windows и выбери Island. В меню доступны фокус-таймер и управление громкостью. Открытие этой справки не запускает Host.	If Native Host is running, choose Island in its Windows notification area menu. The menu provides a focus timer and volume controls. Opening this help does not launch Host.
+Без коллекции	No collection
+Коллекция для новых файлов	Collection for new files
+Добавленные файлы оставлены без коллекции.	New files were left unassigned.
+Обои добавлены без назначения: коллекция изменилась или недоступна.	Wallpapers were imported without assignment: the collection changed or is unavailable.
+Шаблоны размещения	Layout templates
+Личные виджеты	Private widgets
+Текст здесь не отображается	No note text appears in this illustration
+Только счётчик	Counts only
+Личное фото	Private photo
+ИНТЕРВАЛ	INTERVAL
+Интервал смены обоев, не длительность видео	Time between wallpaper changes, not clip duration
+Иллюстрация Island и панели задач, не рабочий стол	Preview of Island and the taskbar, not the desktop
+Направляющие рабочего стола	Desktop guides
+Открыть параметры применения	Open apply settings
+Проверка выбранного дисплея перед применением.	Review the selected display before applying.
+Темы и палитра Studio.	Studio themes and palette.
+Цвета и материалы	Colors and materials
+Акцент и образцы элементов Studio.	Accent and Studio controls.
+Связь с NEXORA Browser	NEXORA Browser exchange
+Локальный обмен профилем без передачи истории и аккаунтов.	Transfer a local profile without exposing history or accounts.
+Профиль для экспорта в Browser	Profile to export to Browser
+Применить оформление	Apply appearance
+Текущая тема	Current theme
+Коллекция тем	Theme collection
+Основное действие	Primary action
+Вторичное	Secondary
+Пример элементов	Component samples
+Образец использует текущие цвета Studio.	The sample uses the current Studio colors.
+Экспорт в Browser	Export to Browser
+Выбрать JSON…	Choose JSON…
+Экспортировать JSON…	Export JSON…
+Коллекция эффектов	Effect collection
+Параметры эффекта	Effect settings
+Выбери сцену. Анимация запускается отдельно и только в окне Studio.	Choose a scene. Animation starts separately and only runs inside Studio.
+Цвета и детали	Colors and details
+Тема, цвет и движение относятся только к Studio. Обои Windows не меняются.	Theme, color and motion apply only to Studio. Windows wallpaper is not changed.
+Локальный JSON откроется в предпросмотре профилей. Для применения нужно отдельное действие.	The local JSON opens as a profile preview. Applying it is a separate action.
+Панель по центру нижнего края выбранного экрана. Размер подбирается по рабочей области Windows.	The panel sits at the bottom center of the selected display and fits the Windows work area.
+Предпросмотр панели	Panel preview
+Элементы	Items
+Порядок из локальных настроек панели. Здесь приложения не запускаются.	Local panel order. Apps are not launched here.
+Порядок кнопок панели	Panel button order
+Сохранить порядок	Save order
+Отменить черновик	Discard draft
+Порядок уже изменился. Черновик не записан.	The order has changed. The draft was not saved.
+Порядок недоступен. Исходный файл не изменён.	The order is unavailable. The original file was not changed.
+Порядок не сохранён.	The order was not saved.
+Раньше	Earlier
+Позже	Later
+Порядок кнопок сохранён.	Button order saved.
+Список процессов	Process snapshot
+Снимок по кнопке. Имена программ остаются только на этой вкладке; команды и пути не читаются.	Capture on demand. Process names remain on this tab; commands and paths are never read.
+Область снимка	Snapshot scope
+Только эта Studio	Only this Studio
+Доступные процессы	Accessible processes
+Фильтр по имени	Filter by name
+Снимок процессов	Process snapshot
+Процессы	Processes
+Ресурсы NEXORA	NEXORA resources
+История измерений	Measurement history
+Локальный снимок по запросу, без управления процессами.	Local snapshot on demand, without process control.
+Пассивные счётчики адаптера и отдельная диагностика по кнопке.	Passive adapter counters and explicit diagnostics.
+Показатели только процесса Studio.	Resource use of this Studio process only.
+Снимки этой сессии. Закрытие Studio очищает список.	Session snapshots. Closing Studio clears the list.
+Текущая нагрузка и история наблюдений в открытом окне.	Live usage and observations in the open window.
+Нет снимка. Нажми «Обновить», чтобы прочитать выбранную область.	No snapshot. Select Refresh to read the selected scope.
+До 100 строк по рабочему набору из первых 2048 доступных процессов. CPU приблизительный, от общей мощности логических процессоров.	Up to 100 rows by working set among the first 2,048 accessible processes. CPU is approximate, normalized to all logical processors.
+Снимок недоступен.	Snapshot unavailable.
+Нет сохранённых измерений	No saved measurements
+Измерения	Measurements
+Снимки этой сессии	Session snapshots
+Снимки текущей сессии	Current session snapshots
+Сохранить текущий снимок в сессии	Keep a snapshot for this session
+Очистить снимки сессии	Clear session snapshots
+Занятая видеопамять всего устройства · % · NVML	Device-wide video memory used · % · NVML
+Диагностика задержки · ICMP	Latency diagnostics · ICMP
+Дополнительные локальные показатели	Additional local metrics
+Интерфейс	Interface
+Ёмкость тома профиля. Это не прогноз очистки.	Capacity of the profile volume, not a cleanup estimate.
+Диагностика без удаления	Read-only diagnostics
+Диски	Volumes
+Добавить игру	Add game
+Игровая библиотека	Game library
+История	History
+Карточки сохранённых игр	Saved game cards
+Каталог сообщества	Community catalog
+Локальная библиотека	Local library
+Мои профили	My profiles
+Поиск по названию игры	Search by game title
+Последняя очистка	Last cleanup
+Сетевой каталог не подключён. Ниже только встроенные примеры NEXORA.	The online catalog is not connected. Only built-in NEXORA examples are shown below.
+Том профиля	Profile volume
+Автоматически	Automatic
+Вручную	Manual
+Список недоступен. Исходные профили не изменены.	List unavailable. Original profiles were not changed.
+Пока нет сохранённых игр. Добавь игру для настройки профиля.	No saved games yet. Add one to configure its profile.
+Нет игр по этому запросу.	No games match this search.
+Нет сохранённых итогов очистки.	No saved cleanup results.
+Звуки	Sounds
+Оформление Windows	Windows appearance
+Звуки интерфейса	Interface sounds
+Поддерживаемые страницы настроек Windows.	Supported Windows Settings pages.
+Предпрослушивание отдельных сигналов.	Preview individual sounds.
+Скрыть ярлыки	Hide shortcuts
+Не поддерживается	Not supported
+Цвета Windows	Windows colors
+Открыть в Windows	Open in Windows
+Studio только открывает выбранную страницу «Параметров». Значения Windows и файлы рабочего стола не изменяются.	Studio only opens the selected Settings page. Windows preferences and desktop files remain unchanged.
+Запрос открытия передан Windows.	Windows received the open request.
+Не удалось открыть «Параметры».	Could not open Settings.
+Звуковой профиль	Sound profile
+Звук интерфейса	Interface sounds
+Только по запросу	Only on request
+Громкость	Volume
+Из звуковой схемы Windows	Windows sound scheme
+Раскрытие Island	Expand Island
+Подтверждение	Confirmation
+Ошибка	Error
+▷  Прослушать	▷  Listen
+Это только образцы системных сигналов. Они не назначаются событиям Island или Studio. Общая громкость Windows не меняется.	These are system sound samples, not assigned to Island or Studio events. Windows volume does not change.
+Сигнал запрошен. Звук зависит от выбранной схемы Windows.	Sound requested. Audibility depends on the Windows sound scheme.
+Не удалось запросить звуковой сигнал.	Could not request the sound.
+Компонент	Component
+Рабочий набор	Working set
+Процессы NEXORA	NEXORA processes
+Отдельные показатели Runtime и Island в этой таблице недоступны.	Separate Runtime and Island resource readings are not available in this table.
+Скорость получения	Receive rate
+Скорость отправки	Send rate
+Нет измерения	Not measured
+Мбит/с	Mbps
+Команды	Commands
+Разрешения	Permissions
+Сопряжение	Pairing
+Запросы	Requests
+Каталог ещё не загружен. Открой редактор для просмотра.	Catalog not loaded yet. Open the editor to view it.
+Совпадений нет. Ничего не выполнялось.	No matches. Nothing was run.
+Точное совпадение. Шагов: 	Exact match. Steps:
+Локальный обмен с Aurora Desktop.	Local exchange with Aurora Desktop.
+Диалоги	Conversations
+NEXORA не сохраняет историю чатов. Здесь можно подготовить один текст и проверить его перед передачей.	NEXORA does not store a chat history. Prepare one message and check it before sending.
+Подготовить предложение	Prepare proposal
+Для передачи нужен одноразовый код из Aurora.	A one-time code from Aurora is required to send.
+Команды Авроры	Aurora commands
+Локальные сценарии, без голосового запуска.	Local workflows without voice activation.
+Мои команды	My commands
+Проверь точное совпадение с сохранённой фразой. Для выполнения всегда нужен отдельный просмотр и подтверждение.	Check a phrase against saved entries. Running requires a separate review and confirmation.
+Открыть редактор команд	Open command editor
+Разрешения Авроры	Aurora permissions
+Условия обмена с Aurora Desktop.	Conditions for exchanging data with Aurora Desktop.
+Локальные возможности	Local capabilities
+Постоянного разрешения на передачу текста нет.	No persistent permission to send text.
+К локальному обмену	Go to local exchange
+Предложение текста — только после подтверждения.	Text proposals require confirmation.
+Передача готового ответа — отдельное разрешение в Aurora.	Sharing a completed response requires separate approval in Aurora.
+Микрофон и управление системой в этом разделе не подключены.	Microphone and system control are not connected in this section.
+NEXORA Connect · локальное управление.	NEXORA Connect · local control.
+Мои устройства	My devices
+Studio не получает перечень сопряжённых телефонов. Проверка устройства выполняется в отдельном окне Connect.	Studio does not receive a list of paired phones. Devices are verified in the separate Connect window.
+Без запуска Connect сеть не открывается.	Network access is not opened until Connect starts.
+Сопряжение телефона	Phone pairing
+QR и подтверждение доступны в проверенном Connect.	The QR and confirmation are available in verified Connect.
+Новое приглашение	New invitation
+Открой Connect кнопкой ниже и следуй его мастеру. Код и QR здесь не генерируются и не копируются.	Open Connect below and use its wizard. This page does not generate or copy codes or QR images.
+К параметрам запуска	Go to launch settings
+Проверка сертификата и подтверждение телефона остаются обязательными.	Certificate verification and phone confirmation are still required.
+Входящие запросы	Incoming requests
+Запросы обрабатывает отдельное окно Connect.	The separate Connect window handles requests.
+Запросы устройства	Device requests
+Количество ожидающих запросов в Studio недоступно. Нет данных не означает, что запросов нет.	Studio has no count of pending requests. Missing data does not mean there are no requests.
+К настройкам Connect	Go to Connect settings
+Приглашение не выдаёт разрешения автоматически.	An invitation does not grant permission automatically.
+Предпросмотр оформления не применяет настройки.	An appearance preview does not apply settings.
+Локальный Bridge	Local bridge
+Доступность канала не означает, что модель или голос подключены.	Channel availability does not imply a connected model or voice.
+Локальный мастер запускается вручную. Наличие сети или сопряжения не предполагается.	The local wizard starts manually. No network connection or pairing is assumed.
+Найти последовательность	Find sequence
+Сценарии	Workflows
+Конструктор	Editor
+Напоминания	Reminders
+Журнал	Log
+Конструктор сценария	Workflow editor
+Напоминания оформления	Appearance reminders
+Журнал сценариев	Workflow log
+Сохранённые последовательности и локальные команды.	Saved appearance sequences and local commands.
+Только допустимые действия. Сохранение не запускает сценарий.	Allowed steps only. Saving does not execute a workflow.
+Предпросмотр по локальному времени в открытой Studio.	Local-time reminders in open Studio.
+Только результаты этой сессии.	Results from this session only.
+Мои сценарии	My workflows
+Локальный редактор	Local editor
+Расписание	Schedule
+Оформление и команды хранятся отдельно. Сведения ниже относятся только к уже открытым каталогам.	Appearance and commands are stored separately. Counts include only catalogs already opened.
+Собери шаги ниже. Перед выполнением проверь их и подтверди запуск.	Build steps below. Review and confirm before starting.
+Выбери последовательность и время. Открытие страницы не включает напоминания.	Choose a sequence and time. Opening this page does not arm reminders.
+Команды и изменения оформления не выполняются при просмотре истории.	Viewing history does not run commands or change appearance.
+Локальные команды	Local commands
+Нет выполненных сценариев за сеанс	No workflows completed this session
+Результаты анализа	Analysis results
+История / результат	History / result
+План анализа	Analysis plan
+Просмотреть файлы	Review files
+Проверенные файлы	Reviewed files
+Выделенные строки будут исключены. Ничего не удаляется до отдельного подтверждения.	Selected rows will be excluded. Nothing is deleted without separate confirmation.
+Нет активного плана с файлами.	There is no active plan containing files.
+Назад к анализу	Back to analysis
+Последняя операция	Last operation
+Логический размер	Logical size
+Удалено файлов	Files removed
+Пропущено файлов	Files skipped
+Журнал содержит только итоги. Логический размер файлов не равен изменению свободного места на диске.	The log contains only totals. Logical file size is not a measurement of newly freed disk space.
+Дополнительные средства Windows	Additional Windows tools
+Выбери категории. Построение плана не изменяет файлы.	Choose categories. Building the plan does not modify files.
+Проверь список и исключи файлы перед подтверждением.	Review the list and exclude files before confirming.
+Фактические итоги отдельно от оценки.	Actual outcomes are separate from estimates.
+Профиль игры	Game profile
+Правила профиля	Profile rules
+Восстановление	Recovery
+Настроить профиль	Configure profile
+Явные правила для выбранной игры.	Explicit rules for the selected game.
+Сохранённые локальные игры. Выбор карточки не запускает игру.	Saved local games. Selecting a card does not launch a game.
+Параметры игры и управление сеансом	Game settings and session controls
+Когда последний профиль отпустит игровой режим, NEXORA восстановит собственные модули. Нажатие на карточку не запускает игру.	When the last profile releases gaming mode, NEXORA restores its own modules. Selecting a card never starts a game.
+Локальные примеры	Local examples
+Том профиля · не использование Studio	Profile volume · not Studio usage
+Редактирование	Edit
+Импорт / экспорт	Import / export
+Импорт и экспорт	Import and export
+Название	Name
+Акцент · HEX	Accent · HEX
+Выбрать файл…	Choose file…
+Редактирование профиля	Edit a profile
+Сохранённые варианты оформления.	Saved appearance presets.
+Черновик для нового файла. Параметры NEXORA не меняются.	Draft for a new file. NEXORA settings remain unchanged.
+Проверь шаги перед применением.	Review the steps before applying.
+Локальный обмен без автоматического применения.	Exchange local files without automatically applying them.
+Проверь название, тему и HEX.	Check the name, theme and hex color.
+Образец интерфейса. Обои и настройки рабочего стола не изменяются.	Interface sample. Wallpaper and desktop settings are not changed.
+Выбери локальный файл профиля. Открытие меняет только предпросмотр.	Choose a local profile. Opening it changes the preview only.
+Сохранить в новый JSON	Save to a new JSON file
+Отменить изменения	Discard edits
+Меню и панели	Menus and panels
+Меню и всплывающие панели	Menus and pop-up panels
+Фильтр разделов Studio	Filter Studio sections
+Поиск по разделам, нативные меню и события Studio.	Explore Studio sections, native menus and session events.
+К настройкам	Back to settings
+Проверено	Checked
+Проверено частично	Partially checked
+События этой сессии	Events in this session
+Все команды	All commands
+Открыть события	Open events
+Поиск команд · Ctrl+K	Command search · Ctrl+K
+Открыть настройки Island	Open Island settings
+Диагностика NEXORA	NEXORA diagnostics
+Контекстное меню Island	Island context menu
+Меню принадлежит нативному Island. Здесь можно открыть его настройки, не выводя Island на рабочий стол.	The native Island owns its context menu. Open its settings here without placing it on the desktop.
+Открытие Studio, управление фоном и выход доступны из меню запущенного Native Host. Эта страница не запускает Host.	The running Native Host tray opens Studio, controls the background and exits. This page does not start the Host.
+Показать имена из открытого каталога	Show names from the open catalog
+Контроллеры подсветки	Lighting controllers
+Только чтение. Цвета устройств и настройки Windows не меняются.	Read only. Device lighting and Windows settings are not changed.
+Предпросмотр палитр	Palette preview
+Выбери палитру для трёх условных зон. Это образец в Studio, не профиль устройства.	Choose a palette for three sample zones. This is a Studio preview, not a device profile.
+Палитры подсветки	Lighting palettes
+Зоны и яркость предпросмотра	Preview zones and brightness
+Компактный режим	Compact mode
+Размещение и управление в меню области уведомлений.	Placement and controls in the notification area.
+Управление в трее	Tray controls
+Раскрытие	Expanded view
+Питание · Таймер	Power · Timer
+В настоящем Island нажми на заголовок, чтобы раскрыть панель.	In the native Island, click its header to expand the panel.
+Как раскрыть	How to expand
+5, 15, 25 или 45 минут. Отсчёт работает в нативном Host.	5, 15, 25 or 45 minutes. The native Host runs the countdown.
+Действия таймера	Timer controls
+Медиасессии	Media sessions
+Список и действия зависят от сборки Host, выбора плеера и возможностей Windows.	Availability depends on the Host build, selected player and Windows capabilities.
+Что доступно	Available controls
+К настройкам и инструкции	Settings and instructions
+Режимы и управление нативной панелью. Изображения ниже — схемы, не рабочий стол.	Native panel modes and controls. The examples below are diagrams, not your desktop.
+Нажми заголовок нативного Island ещё раз, чтобы свернуть его. В режиме пропуска нажатий используй меню трея.	Click the native Island header again to collapse it. In click-through mode, use the tray menu.
+В меню «Таймер» самого Island выбери длительность. Пауза, продолжение и отмена доступны только для запущенного отсчёта.	Choose a duration in the native Island timer menu. Pause, resume and cancel apply only to an active countdown.
+В сборке с поддержкой медиасессий источник выбирают в меню Island. Без источника нет команд воспроизведения. Studio не обращается к плееру.	On media-enabled builds, select the source in the native Island menu. No source means no playback actions. Studio does not access the player.
+НАСТРОЙКИ	SETTINGS
+Общие	General
+Внешний вид	Appearance
+Назад в Studio	Back to Studio
+Раздел настроек	Settings category
+Производительность	Performance
+Конфиденциальность	Privacy
+Горячие клавиши	Keyboard shortcuts
+Данные	Data
+О программе	About
+Запуск и окно	Startup and window
+Запускать вместе с Windows	Start with Windows
+Настройка запуска доступна в установленном приложении.	Startup is available in the installed application.
+Логотип при запуске	Show logo at startup
+Язык и управление	Language and navigation
+Все параметры Studio	All Studio settings
+Нативная панель	Native panel
+Внешний вид и режимы	Appearance and modes
+Схемы компактного и раскрытого Island.	Guides to the compact and expanded Island.
+Таймер и медиасессии	Timer and media sessions
+Инструкция	Guide
+Управление находится в нативном меню трея.	Use the native tray menu for these controls.
+Локальная галерея	Local gallery
+Переход не запускает эффект на рабочем столе.	Opening the gallery does not start a desktop effect.
+Плавность интерфейса	Interface motion
+Оформление рабочего стола	Desktop appearance
+Размещение виджетов	Widget layout
+Профили включаются и изменяются отдельно.	Profiles are enabled and edited separately.
+Локальный обмен	Local exchange
+Входящие и исходящие предложения требуют отдельного действия.	Sending or receiving a proposal requires a separate action.
+Это не запускает Connect и не открывает сетевой порт.	Opening this page does not start Connect or open a network port.
+Измерения Studio	Studio metrics
+Использование ресурсов	Resource usage
+Измерение запускается только по отдельному запросу.	Measurement starts only on a separate request.
+Источники данных	Data sources
+Заметка, фото и задачи	Note, photo and tasks
+Публикация содержимого требует отдельного подтверждения.	Publishing content requires separate confirmation.
+Предложения Авроры	Aurora proposals
+Подключённые устройства	Connected devices
+Команды Studio	Studio commands
+Переназначение сочетаний	Custom shortcuts
+Перенос оформления	Transfer appearance
+Экспорт и импорт профиля	Export or import profile
+Файл описывает только поддерживаемые параметры оформления.	The file describes only supported appearance settings.
+Обмен с браузером	Browser exchange
+Диагностика Studio	Studio diagnostics
+Ресурсы приложения	App resources
+Тема Studio	Studio theme
+Уведомления о компонентах	Component notices
+Справочный реестр, не полный перечень зависимостей установленного пакета.	Reference register, not a complete list of the installed package's dependencies.
+Полный идентификатор выбранного исключения	Full identifier of the selected exclusion
+Имя файла	File name
+Категория	Category
+Объём	Size
+Файлы	Files
+Состояние	State
+Подготовка заметки	Prepare a note
+Предпросмотр карточки	Card preview
+Схема размещения, без личного текста. Ничего не публикуется при открытии этой страницы.	Placement diagram without personal text. Opening this page publishes nothing.
+Локальный предпросмотр и отдельное разрешение.	Local preview and separate permission.
+ЛИЧНАЯ ЗАМЕТКА	PRIVATE NOTE
+Показать на рабочем столе?	Show on the desktop?
+Только подготовленный текст. Отображение — до 5 минут.	Only the prepared text. Visible for up to 5 minutes.
+Текст смогут увидеть люди рядом. Отдельная локальная незашифрованная копия остаётся до отзыва или замены; истечение срока скрывает только отображение.	People nearby may see the text. A separate local unencrypted copy remains until revoked or replaced; expiry hides the display only.
+Да, показать	Yes, show it
+Подробнее	Details
+‹   Личные виджеты	‹   Private widgets
+Предпросмотр Island	Island preview
+Поверхность	Surface
+Нативный Host	Native Host
+Схема; эта страница не проверяет и не запускает Host.	Diagram only. This page neither probes nor starts Host.
+Схема компактного Island	Compact Island diagram
+Схема рабочего стола	Desktop diagram
+Композиция	Composition
+Схема оформления Studio; окна, ярлыки и файлы рабочего стола не считываются.	Studio appearance diagram; no desktop windows, shortcuts or files are read.
+Что происходит в игровом режиме	While Gaming Boost is active
+Видеообои и виджеты	Video wallpapers and widgets
+NEXORA приостанавливает собственное воспроизведение и скрывает виджеты.	NEXORA pauses its own playback and hides its widgets.
+Эффекты Studio	Studio effects
+Статично	Static
+Анимации предпросмотра останавливаются. Системные службы и другие приложения не отключаются.	Preview animations stop. System services and other apps are left alone.
+Правила и восстановление	Rules and recovery
+Открыть профиль	Open profile
+Возобновление зависит от снятия последнего активного удержания; открытие профиля не включает Boost.	Resume requires the last active hold to clear. Opening the profile does not enable Boost.
+Отрисовка Studio	Studio rendering
+Движение интерфейса	Interface motion
+Качество предпросмотра эффектов	Effect preview quality
+Экономное · 15 Гц	Economy · 15 Hz
+Сбалансированное · 20 Гц	Balanced · 20 Hz
+Плавное · 30 Гц	Smooth · 30 Hz
+Лимит обновлений предпросмотра в открытом Studio, не игровой FPS.	Update limit for the open Studio preview, not game FPS.
+Текущий процесс Studio	Current Studio process
+CPU с запуска	CPU time since launch
+Время снимка	Sample time
+Обновить снимок	Take a sample
+Фоновые компоненты	Background components
+Этот снимок не ищет и не запускает другие процессы.	This sample does not find or launch other processes.
+Инструменты	Tools
+Быстрые утилиты Studio.	Local Studio tools.
+Заметки	Notes
+Локальные записи.	Local notes.
+Локальный обратный отсчёт.	Local countdown.
+Локальный обратный отсчёт без звука.	Silent local countdown.
+Одна локальная заметка с отдельным разрешением на показ.	One local note with separate desktop display consent.
+Открыть календарь на доске Studio.	Open the calendar on the Studio board.
+Открыть управление локальным списком без раскрытия его содержимого.	Open the local checklist controls without revealing its contents.
+Редактор открывается только по твоему действию. Сохранение и показ на рабочем столе — разные действия.	Open the editor explicitly. Saving and showing a note on the desktop are separate actions.
+Предпросмотр на рабочем столе	Desktop preview
+‹   Все инструменты	‹   All tools
+Снимки и запись экрана, буфер обмена, распознавание текста и диктовка в этой сборке не предлагаются.	Screen capture, recording, clipboard, OCR and dictation are not available in this build.
+Редактор недоступен. Исходная заметка не изменена.	The editor is unavailable. The original note was not changed.
+ГиБ	GiB
+Анализ	Analyze
+История использования памяти всего устройства	Device-wide memory usage history
+ПРИВАТНЫЕ ДАННЫЕ	PRIVATE DATA
+Показать счётчики задач?	Show task counts?
+На рабочем столе появятся только два числа: выполнено и всего.	Only two numbers will appear on the desktop: completed and total.
+Названия задач не передаются. Числа могут увидеть люди рядом. Через 5 минут карточка скрывает числа; отдельный локальный снимок остаётся до отзыва или замены.	Task titles are never shared. People nearby can see the numbers. After five minutes the card hides them; the separate local snapshot remains until revoked or replaced.
+Показать числа	Show counts
+ЛОКАЛЬНАЯ БИБЛИОТЕКА	LOCAL LIBRARY
+Убрать копию обоев?	Remove this wallpaper copy?
+Только выбранная PNG-копия в библиотеке NEXORA.	Only the selected PNG copy in the NEXORA library.
+Исходный файл останется на месте. Чтобы вернуть копию в библиотеку, её потребуется импортировать заново.	The original stays where it is. To add the copy to the library again, import the image once more.
+Вернуть прежние обои?	Restore the previous wallpaper?
+ФОН WINDOWS	WINDOWS WALLPAPER
+Используется сохранённый снимок одного экрана.	This uses the saved snapshot for one display.
+Если фон изменили вне NEXORA, обычный возврат не перезапишет его. Принудительное восстановление здесь не выполняется.	If another app changed the wallpaper, normal restore will not overwrite it. This action never forces a restore.
+Вернуть обои	Restore wallpaper
+Карточка прогресса на рабочем столе	Desktop progress card
+До 5 минут или до отзыва	Up to 5 minutes or until revoked
+Выполнено / всего	Completed / total
+Выбранная копия	Selected copy
+Получатель	Recipient
+Срок	Duration
+Все элементы	All elements
+Свернуть элементы	Show fewer elements
+Открыть	Open
+Предпросмотр изменений профиля	Profile changes preview
+СИСТЕМА	SYSTEM
+Схема рабочего пространства	Workspace illustration
+Поиск процесса	Find a process
+Подготовленный текст (локально)	Prepared text (local)
+Адаптер	Adapter
+Названия скрыты до твоего действия.	Names stay hidden until you reveal them.
+Имена явно открытого локального каталога	Names in the intentionally revealed local catalog
+Сценарий	Workflow
+Действие	Action
+В открытом каталоге нет сохранённых сценариев.	No saved workflows in the open catalog.
+Скрыть имена	Hide names
+Локальный диалог	Local dialogue
+Подготовь одно предложение для Aurora. История чатов в NEXORA не сохраняется.	Prepare one proposal for Aurora. NEXORA keeps no chat history.
+Передача предложения	Send proposal
+По подтверждению	On confirmation
+Готовый ответ Aurora	Completed Aurora reply
+Отдельное разрешение	Separate authorization
+Микрофон и управление системой	Microphone and system control
+Шагов	Steps
+Новый профиль	New profile
+Создать	Create
+Создать новый профиль	Create a new profile
+Новый локальный JSON	New local JSON file
+Временная папка	Temp folder
+Кэши шейдеров	Shader caches
+Создать виджет	Create widget
+Источники	Sources
+Локальное время	Local time
+Размер текста	Text size
+Создание виджета	Create widget
+Встроенный источник, оформление и свойства одного нового элемента.	One built-in source, appearance and properties for a new card.
+Один встроенный виджет. Без сторонних компонентов.	One built-in widget. No third-party components.
+Предпросмотр создаваемого виджета	New widget preview
+Предпросмотр · снимок, не рабочий стол	Preview · snapshot, not desktop
+Размер текста виджета	Widget text size
+Добавить в черновик	Add to draft
+Редактор виджета недоступен в текущем состоянии.	Widget creator unavailable in the current state.
+Добавление меняет только черновик раскладки.	Adding changes the layout draft only.
+Проверь монитор, лимит и доступность черновика.	Check the display, card limit and draft availability.
+Раскладка изменилась или недоступна. Новый виджет не добавлен.	Layout changed or is unavailable. New widget was not added.
+Новый виджет добавлен в черновик. Рабочий стол не изменён.	New widget added to the draft. Desktop unchanged.
+Пользовательский цвет	Custom color
+Контраст корректируется темой автоматически.	Contrast is adjusted automatically by the theme.
+По умолчанию имена скрыты.	Names are hidden by default.
+Имена показаны до скрытия, выхода или блокировки.	Names remain visible until hidden, leaving or session lock.
+Каталог открыт до скрытия, выхода или блокировки.	Catalog remains open until hidden, leaving or session lock.
+КАТАЛОГ	CATALOG
+СЦЕНАРИИ	WORKFLOWS
+СОСТОЯНИЕ	STATUS
+НАЗВАНИЕ	NAME
+ШАГИ	STEPS
+Открытые локальные каталоги	Open local catalogs
+Явно показанные имена сценариев	Explicitly revealed workflow names
+В открытых каталогах нет имён.	No names in the open catalogs.
+По умолчанию имена скрыты. Сведения только из открытых каталогов.	Names are hidden by default. Only already-open catalogs are shown.
+Каталог открыт	Catalog is open
+Не загружен или недоступен	Not loaded or unavailable
+Имена показаны до скрытия, выхода или блокировки. До 8 на каталог.	Names remain visible until hidden, leaving or session lock. Up to 8 per catalog.
+События отображаются только после реального действия.	Events appear only after a real action.
+Перейти к сценариям	Go to workflows
+ДЕЙСТВИЕ	ACTION
+Проверка	Review
+Акцент, материал и скругление Studio.	Studio accent, material and rounding.
+Материал Studio	Studio material
+Только карточки рабочей области, без размытия рабочего стола.	Workspace cards only, no desktop blur.
+Непрозрачный	Opaque
+Стекло Studio	Studio glass
+Скругление	Rounding
+Карточки и обычные кнопки Studio.	Studio cards and standard buttons.
+Скругление карточек Studio, DIP	Studio card rounding, DIP
+Сохранить оформление	Save appearance
+Высокая контрастность: непрозрачный материал и стандартное скругление.	High contrast: opaque material and standard rounding.
+Материал Studio недоступен в текущем состоянии.	Studio material is unavailable in the current state.
+Текущая палитра использует непрозрачный материал для контраста.	The current palette uses opaque material for contrast.
+Сохранённое оформление Studio.	Saved Studio appearance.
+Проверь значение скругления.	Check the rounding value.
+Предпросмотр материала и скругления. Остальная Studio не изменена.	Material and rounding preview. The rest of Studio is unchanged.
+Предпросмотр использует непрозрачный материал для контраста.	The preview uses opaque material for contrast.
+Предпросмотр только в образце. Сохранение применит оформление Studio.	Sample-only preview. Save applies Studio appearance.
+Оформление действует до закрытия Studio. Файл не сохранён.	Appearance applies until Studio closes. File was not saved.
+Сохранено. Текущая палитра использует непрозрачный материал для контраста.	Saved. The current palette uses opaque material for contrast.
+Оформление Studio сохранено.	Studio appearance saved.
+Последовательность	Sequence
+Часы на рабочем столе	Desktop clock
+Включи часы, выбери монитор и оформление. Холст необязателен: позицию можно изменить на самом рабочем столе после отдельного разрешения.	Enable the clock, choose a monitor and style. The canvas is optional: move the clock on the desktop after granting permission.
+Показывать часы	Show clock
+Монитор часов рабочего стола	Desktop clock monitor
+Выбранные часы рабочего стола	Selected desktop clock
+Размер часов рабочего стола	Desktop clock size
+Фон часов рабочего стола	Desktop clock background
+Шрифт часов рабочего стола	Desktop clock font
+Runtime: оставлять виджеты после закрытия Studio	Runtime: keep widgets after closing Studio
+Работающий Desktop Runtime с той же раскладкой перечитает разрешение или фиксацию при очередной проверке (обычно раз в 5 секунд). Для первого запуска, выключенного Runtime или новой раскладки используй нативный трей.	A running Desktop Runtime with the same layout reads permission or locking at its next check (normally every 5 seconds). Use the native tray for first launch, stopped Runtime or a new layout.
+Дополнительный холст	Optional canvas
+Размещение и фиксация	Placement and locking
+Состояние ещё не прочитано.	State has not been read.
+Разрешить перемещение	Allow moving
+Закрепить на текущем месте	Lock at current position
+Обновить позиции	Reload positions
+Разрешение действует только для выбранных часов в обычной раскладке без фото, заметок и задач. Изменения позиции сохраняются после отпускания мыши. Закрепление сохраняет текущие координаты.	Permission applies only to the selected clock in a board without photos, notes or tasks. Positions are saved on mouse release. Locking preserves the current coordinates.
+Виджеты рабочего стола	Desktop widgets
+Включай, настраивай и закрепляй виджеты без обязательного холста.	Enable, configure and lock widgets without requiring the canvas.
+Раскладка, экран или позиция изменились. Обнови позиции и проверь черновик.	Layout, display or position changed. Reload positions and check the draft.
+Позиции недоступны или заняты. Повтори обновление; исходные файлы не перезаписываются.	Positions are unavailable or busy. Reload again; original files are not overwritten.
+Перемещение недоступно в этой файловой системе. Обычный редактор сохранён.	Moving is unavailable on this filesystem. The ordinary editor is still available.
+Позиции недоступны. Обнови позиции; исходные файлы сохранены.	Positions unavailable. Reload positions; original files are preserved.
+Монитор сохранённой позиции изменился или недоступен. Подключи исходный монитор и обнови позиции; координаты не перезаписываются.	The saved display changed or is unavailable. Reconnect the original display and reload; coordinates are not overwritten.
+Не удалось проверить сохранённые позиции. Обнови позиции; исходные файлы сохранены.	Saved positions could not be verified. Reload; original files are preserved.
+Старая позиция не соответствует текущей раскладке. Проверь сохранённые настройки.	An old position does not match the current layout. Check saved settings.
+Сначала примени или обнови черновик; сохранённое расположение не перезаписывается автоматически.	Apply or reload the draft first. Saved positions are not overwritten automatically.
+Перемещение отключено для раскладки с личными виджетами.	Moving is disabled for boards with private widgets.
+Сначала включи и примени выбранные часы.	Enable and apply the selected clock first.
+Закреплено в настройках	Locked in settings
+Перемещение разрешено в настройках	Moving allowed in settings
+Перемещение не разрешено	Moving not allowed
+Есть несохранённые изменения раскладки. Заменить их сохранёнными позициями?	The layout has unsaved changes. Replace them with saved positions?
+Сохранённые позиции прочитаны. Проверь их перед применением.	Saved positions loaded. Check them before applying.
+Позиции недоступны. Исходные файлы сохранены.	Positions unavailable. Original files are preserved.
+Часы закреплены в настройках. Последние координаты сохранены. Работающий Runtime с той же раскладкой перечитает фиксацию при очередной проверке.	Clock locked in settings. Latest coordinates saved. A running Runtime with the same layout reads locking at its next check.
+Перемещение выбранных часов разрешено в настройках. Работающий Runtime с той же раскладкой перечитает разрешение при очередной проверке.	Moving is allowed in settings for the selected clock. A running Runtime with the same layout reads permission at its next check.
+Не удалось полностью сохранить фиксацию или разрешение. Обнови позиции; проверь Runtime.	Could not complete the lock or permission save. Reload positions and check Runtime.
+Последняя прочитанная позиция	Last read position

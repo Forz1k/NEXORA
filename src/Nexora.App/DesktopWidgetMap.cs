@@ -68,15 +68,106 @@ public partial class MainWindow
                 "note"=>"M4 3h16v13l-5 5H4z M15 21v-5h5 M7 7h10 M7 11h10",
                 _=>"M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h6 M10 6h8v9"};
             var button=new Button{Content=row,Tag=Geometry.Parse(glyph),ContentTemplate=(DataTemplate)FindResource("WidgetLibraryEntry"),
-                Margin=new Thickness(1,1,2,3),Padding=new Thickness(2,5,2,5),MinHeight=48,
+                Margin=new Thickness(0,0,0,4),Padding=new Thickness(3,5,3,5),MinHeight=53,
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 ToolTip="Выбрать в редакторе без применения к рабочему столу"};
             System.Windows.Automation.AutomationProperties.SetName(button,row.ToString());
             button.SetResourceReference(BackgroundProperty,"ShellSoft");
-            button.Click+=(_,_)=>{ if(WidgetMapTarget.Items.Contains(row)) WidgetMapTarget.SelectedItem=row; };
+            button.Click+=(_,_)=>SelectDraftItem(row);
             WidgetStripItems.Children.Add(button);
         }
         InitializeMapGestures();
+        InitializeWidgetCreator();
         LoadMapDraft(saved);
+    }
+
+    private bool expandedWidgetLibrary;
+
+    private void SelectWidgetPane(object sender, RoutedEventArgs e)
+    {
+        if (noteConfirmationOpen) return;
+        if(noteReferenceOpen)LeaveNoteReference();
+        InvalidateMapDrag();
+        if (notePreview != null && sender != PrivacyTab) DropDesktopNotePreview();
+        bool privacy = sender == PrivacyTab;
+        bool desktopPosition = sender == DesktopPositionTab;
+        if(!privacy && PrivacyContent.IsVisible)DropPhotoDraft();
+        if(sender!=BoardTab && BoardContent.IsVisible && checklistRevealed)HideChecklist();
+        bool boardOnly = sender == BoardTab;
+        bool templates=sender==TemplatesTab;
+        bool creator=sender==WidgetCreatorTab;
+        if(creator&&WidgetCreatorPage.IsVisible)ClearWidgetCreatorDraft();
+        if(sender==WidgetTemplateEdit)sender=EditorTab;
+        expandedWidgetLibrary = sender == LibraryTab || sender == AllWidgets;
+        foreach (var b in new[] { DesktopPositionTab, EditorTab, LibraryTab, TemplatesTab, WidgetCreatorTab, PrivacyTab, BoardTab })
+        {
+            bool current = b == sender || (b == LibraryTab && expandedWidgetLibrary);
+            if (current) b.SetResourceReference(BorderBrushProperty,"Accent"); else b.BorderBrush=Brushes.Transparent;
+            b.SetResourceReference(ForegroundProperty,current ? "Ink" : "Muted");
+            b.FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+        bool editor=!desktopPosition&&!privacy&&!boardOnly&&!templates&&!creator&&!expandedWidgetLibrary;
+        DesktopPositionPage.Visibility=desktopPosition?Visibility.Visible:Visibility.Collapsed;
+        DesktopWidgetStatus.Visibility=desktopPosition?Visibility.Collapsed:Visibility.Visible;
+        WidgetMapEditor.Visibility = editor ? Visibility.Visible : Visibility.Collapsed;
+        WidgetIndependentControls.Visibility=WidgetRollbackExport.Visibility=editor?Visibility.Visible:Visibility.Collapsed;
+        WidgetCatalogPage.Visibility=expandedWidgetLibrary?Visibility.Visible:Visibility.Collapsed;
+        WidgetTemplatePage.Visibility=templates?Visibility.Visible:Visibility.Collapsed;
+        WidgetCreatorPage.Visibility=creator?Visibility.Visible:Visibility.Collapsed;
+        RefreshWidgetCreatorProtection();UpdateClockTimer();
+        if(expandedWidgetLibrary) RenderWidgetReferenceCatalog();
+        if(templates) RenderWidgetReferenceTemplates();
+        var heading=desktopPosition?("Виджеты рабочего стола","Включай, настраивай и закрепляй виджеты без обязательного холста."):
+            expandedWidgetLibrary?("Библиотека виджетов","Встроенные виджеты и доступные источники."):
+            templates?("Шаблоны размещения","Готовые композиции с предпросмотром."):
+            creator?("Создание виджета","Встроенный источник, оформление и свойства одного нового элемента."):
+            privacy?("Личные виджеты","Заметки, список задач и фото с явным согласием."):
+            boardOnly?("Доска Studio","Локальные карточки и заметки в Studio."):
+            ("Виджеты","Настрой виджеты на рабочем столе.");
+        PageTitle.Text=TranslateStudio(heading.Item1);PageSubtitle.Text=TranslateStudio(heading.Item2);
+        WidgetMapEditor.IsExpanded = true;
+        MapToolbar.Visibility = WidgetCanvasFrame.Visibility = StudioWidgetInspector.Visibility =
+            expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
+        AllWidgets.Visibility = expandedWidgetLibrary ? Visibility.Collapsed : Visibility.Visible;
+        LibraryHeading.Text = TranslateStudio(expandedWidgetLibrary ? "Библиотека виджетов" : "Элементы");
+        ExactPosition.Visibility = editor ? Visibility.Visible : Visibility.Collapsed;
+        PrivacyContent.Visibility = privacy ? Visibility.Visible : Visibility.Collapsed;
+        BoardContent.Visibility = boardOnly ? Visibility.Visible : Visibility.Collapsed;
+        RefreshDesktopNoteProtection();RefreshPhotoProtection();
+        LayoutWidgetLibrary(StudioClientWidth >= 1190);
+        RefreshDesktopPositionStudio();
+        PageScroll.ScrollToTop();
+
+    }
+
+    private void SelectDraftItem(MapRow row)
+    {
+        if (!WidgetMapTarget.Items.Contains(row) || !DesktopWidgetControls.IsEnabled || !WidgetsPage.IsVisible) return;
+        if (expandedWidgetLibrary) SelectWidgetPane(EditorTab,new RoutedEventArgs());
+        WidgetMapTarget.SelectedItem=row;
+        if (readOnly || safeMode || !row.Enabled.IsEnabled || row.Enabled.IsChecked == true) return;
+        if (row.Monitor.SelectedItem == null || mapRows.Count(x=>x.Enabled.IsChecked==true) >= DesktopWidgetLayout.MaxCards)
+        {
+            DesktopWidgetStatus.Text=TranslateStudio("Проверь монитор и лимит виджетов.");
+            return;
+        }
+        row.Enabled.IsChecked=true;
+    }
+
+    private void ChooseMapScreen(object sender, SelectionChangedEventArgs e)
+    {
+        if (mapSync || !MapScreen.IsEnabled || WidgetMapTarget.SelectedItem is not MapRow active ||
+            IsWidgetPositionLocked(active.Key) || MapScreen.SelectedItem is not string display ||
+            !active.Monitor.Items.Contains(display)) return;
+        active.Monitor.SelectedItem=display;
+    }
+
+    private void MapCoordinate(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (mapSync || sender is not Slider { IsEnabled:true } slider ||
+            WidgetMapTarget?.SelectedItem is not MapRow active || IsWidgetPositionLocked(active.Key)) return;
+        var axis = slider == MapX ? active.X : active.Y;
+        if (axis.IsEnabled) axis.Value=e.NewValue;
     }
 
     private void WatchMapRow(MapRow row)
@@ -94,7 +185,7 @@ public partial class MainWindow
     {
         if (safeMode || readOnly || desktopWidgetsReady || desktopWidgets != null || File.Exists(DesktopWidgetFile))
             throw new InvalidOperationException("V9 Studio QA requires an isolated writable profile.");
-        WidgetsNav.IsChecked=true;
+        WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
         WidgetMapEditor.IsExpanded=true;
         WidgetMapEditor.BringIntoView();
         UpdateLayout();
@@ -224,7 +315,9 @@ public partial class MainWindow
             CaptureWindow(Path.Combine(directory,"studio-v9-wallpaper-collection.png"));
 
             // Rename through the visible UI; preserve both the filtered selection and the imported assets.
-            if (!OpenCollectionRename.IsEnabled) throw new InvalidOperationException("V10 collection rename was not offered.");
+            CollectionsTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            CollectionTiles.SelectedItem=CollectionTiles.Items.OfType<WallCollectionCard>().Single(x=>x.Name=="Проверка");
+            if (!CollectionTiles.IsVisible || !OpenCollectionRename.IsVisible || !OpenCollectionRename.IsEnabled) throw new InvalidOperationException("V10 collection rename was not offered.");
             OpenCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CollectionRenameName.Text="../unsafe";
             CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -233,6 +326,9 @@ public partial class MainWindow
                 throw new InvalidOperationException("An invalid collection rename reached storage.");
             CollectionRenameName.Text="Архив проверки";
             CommitCollectionRename.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (!CollectionTiles.Items.OfType<WallCollectionCard>().Any(x=>x.Name=="Архив проверки"))
+                throw new InvalidOperationException("The real collection card was not renamed.");
+            GalleryTab(AllMedia,new RoutedEventArgs());UpdateLayout();
             if (SelectedGalleryCollection != "Архив проверки" || MediaGrid.Items.Count != 1 ||
                 SelectedMedia?.Key != imported[0].FileName || Catalog.ReadChoices().GetValueOrDefault(imported[0].FileName)?.Collection != "Архив проверки" ||
                 CollectionRenameEditor.Visibility != Visibility.Collapsed || imported.Any(row => WallLibrary.Read(row).Bytes.Length == 0))
@@ -305,6 +401,13 @@ public partial class MainWindow
                 bool edit = !IsWidgetPositionLocked(r.Key);
                 r.X.IsEnabled = r.Y.IsEnabled = r.Monitor.IsEnabled = edit;
             }
+            MapScreen.ItemsSource = active.Monitor.ItemsSource;
+            MapScreen.SelectedItem = active.Monitor.SelectedItem;
+            MapScreen.IsEnabled = MapX.IsEnabled = MapY.IsEnabled = !IsWidgetPositionLocked(active.Key);
+            MapX.Value = active.X.Value;
+            MapY.Value = active.Y.Value;
+            MapPosition.Text = $"{active.X.Value:0}% / {active.Y.Value:0}%";
+            StudioWidgetInspectorTitle.Text = TranslateStudio("Свойства") + " · " + active;
             WidgetMapPositionLock.IsChecked = IsWidgetPositionLocked(active.Key);
             WidgetMapScale.IsEnabled = !IsWidgetPositionLocked(active.Key);
             WidgetMapScale.SelectedIndex = WidgetScale(active.Key) switch { 80 => 0, 125 => 2, _ => 1 };
@@ -344,9 +447,15 @@ public partial class MainWindow
                     "network" => TranslateStudio("Сеть"),
                     _ => fullName
                 };
-                var draft=BuildWidgetDraft(r,shortName,factor);
+                var draft=BuildWidgetDraft(r,shortName,factor,w);
                 var tile = new Border { Child=draft, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
                     CornerRadius=new CornerRadius(10), ToolTip=fullName };
+                if(r.Kind=="clock"&&draft is DraftWidgetView clockView)
+                {
+                    var full=System.Windows.Automation.AutomationProperties.GetName(clockView.Source);
+                    tile.ToolTip=fullName+" · "+full;
+                    System.Windows.Automation.AutomationProperties.SetName(tile,fullName+" · "+full);
+                }
                 if (WidgetPanelStyle(r.Key) == 0) tile.SetResourceReference(Border.BackgroundProperty,"Panel");
                 else tile.Background = DesktopWidgetPalette.Panel(WidgetPanelStyle(r.Key));
                 tile.SetResourceReference(Border.BorderBrushProperty,r==active ? "Accent" : "Divider");
@@ -367,6 +476,6 @@ public partial class MainWindow
                 if(restoreFocus&&thumb.IsEnabled)thumb.Focus();
             }
         }
-        finally { mapSync=false; }
+        finally { mapSync=false; RefreshDesktopPositionStudio(); }
     }
 }

@@ -37,10 +37,11 @@ public partial class MainWindow
 
     private void BindCachedStudioTile(Image image)
     {
-        if (safeMode || !image.IsLoaded || !image.IsVisible || image.DataContext is not GalleryCard { Item.Picture: {} entry } ||
-            image.Parent is not FrameworkElement container || !MediaGrid.IsVisible ||
-            !wallpaperStudioCache.TryGetValue(entry,out var decoded) || decoded is null ||
-            FindWallpaperStudioViewport(MediaGrid) is not {} viewport || !WallpaperStudioTileInView(container,viewport)) return;
+        var entry=image.DataContext switch{GalleryCard g=>g.Item.Picture,WallCollectionCard c=>c.Cover,_=>null};
+        var owner=image.DataContext is WallCollectionCard?(FrameworkElement)CollectionTools:MediaGrid;
+        if(safeMode || !image.IsLoaded || !image.IsVisible || entry==null || !owner.IsVisible ||
+            image.Parent is not FrameworkElement container || !wallpaperStudioCache.TryGetValue(entry,out var decoded) || decoded==null ||
+            FindWallpaperStudioViewport(owner) is not {} viewport || !WallpaperStudioTileInView(container,viewport))return;
         // Only previously validated, frozen PNGs. No file reads in a layout, visibility or recycle callback.
         image.Source=decoded; image.Tag=entry;
     }
@@ -84,13 +85,15 @@ public partial class MainWindow
         // itself holds only small frozen thumbnails and reuses them when scrolling back.
         var viewport = WallpaperPage.IsVisible && !safeMode && WallpaperListViewToggle.IsChecked != true
             ? FindWallpaperStudioViewport(WallpaperList) : null;
+        var collectionViewport = CollectionTiles.IsVisible && !safeMode ? FindWallpaperStudioViewport(CollectionTools) : null;
         var mediaViewport = MediaGrid.IsVisible && !safeMode ? FindWallpaperStudioViewport(MediaGrid) : null;
         WallpaperEntry? pending = null;
         foreach (var image in wallpaperStudioImages.ToArray())
         {
             var card = image.DataContext as GalleryCard;
-            var target = card == null ? viewport : mediaViewport;
-            var entry = card?.Item.Picture ?? image.DataContext as WallpaperEntry;
+            var collection = image.DataContext as WallCollectionCard;
+            var target = collection != null ? collectionViewport : card == null ? viewport : mediaViewport;
+            var entry = collection?.Cover ?? card?.Item.Picture ?? image.DataContext as WallpaperEntry;
             if (card != null && entry == null)
             {
                 if (!Equals(image.Tag, card.Item.Key))
@@ -106,7 +109,7 @@ public partial class MainWindow
                 else image.Source = null;
                 continue;
             }
-            if (target is null || entry == null || !WallpaperStudioTileInView(card != null && image.Parent is FrameworkElement container ? container : image, target))
+            if (target is null || entry == null || !WallpaperStudioTileInView((card!=null || collection!=null) && image.Parent is FrameworkElement container ? container : image, target))
             {
                 if (card != null && target != null && image.Tag is WallpaperEntry retained && retained == entry && wallpaperStudioCache.ContainsKey(retained)) continue;
                 if (image.Source is not null) image.Source = null;

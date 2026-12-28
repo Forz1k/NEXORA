@@ -97,7 +97,7 @@ public partial class MainWindow
             throw new InvalidOperationException("Expected existing isolated hosted board fixture.");
         void Require(bool ok,string step){if(!guard()||!ok)throw new InvalidOperationException("Task progress Studio QA: "+step);}
         void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        WidgetsNav.IsChecked=true;widgetNoteOpened=false;OpenWidgets();UpdateLayout();
+        WidgetsNav.IsChecked=true;widgetNoteOpened=false;OpenWidgets();Click(EditorTab);UpdateLayout();
         Require(ChecklistAvailable&&ChecklistTile?.Checklist is not null&&!File.Exists(DesktopWidgetFile),"reloaded synthetic checklist");
         var list=ChecklistTile!.Checklist!;var before=File.ReadAllBytes(Path.Combine(fixtureRoot,"widgets","widget-board.json"));
         var data=new DesktopTaskProgressStore(fixtureRoot);var file=Path.Combine(fixtureRoot,DesktopTaskProgressStore.FileName);
@@ -116,6 +116,7 @@ public partial class MainWindow
         var oldConsent=taskProgressHostedConsent;
         try
         {
+            Click(PrivacyTab);UpdateLayout();Require(TaskProgressPublish.IsVisible&&TaskProgressRevoke.IsVisible&&!BoardContent.IsVisible,"visible scoped privacy controls");
             taskProgressHostedConsent=()=>false;Click(TaskProgressPublish);Require(!File.Exists(file),"declined sharing");
             taskProgressHostedConsent=()=>{
                 SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);return true;

@@ -17,7 +17,9 @@ public partial class MainWindow
     private sealed record StudioScene(string Id, string Name, string Ground, string Panel,
         string Elevated, string Divider, string Accent, string LightSurface);
     private static readonly StudioScene[] Scenes = [
-        new("aurora", "Liquid Aurora", "#0C0D17", "#151522", "#222032", "#383448", "#B18BEF", "#F5F2FA"),
+        new("aurora", "Liquid Aurora", "#090B12", "#141824", "#1D2233", "#2C3447", "#9D87FF", "#F0F3F9"),
+        new("obsidian","Obsidian","#101119","#181923","#23242F","#373946","#B1A5DC","#F5F4F7"),
+        new("pure","Pure","#11141A","#1A1D23","#242831","#3B404A","#B5C9DF","#F3F5F7"),
         new("sakura", "Сакура", "#1A111B", "#251B26", "#372837", "#493849", "#E89DC1", "#FCF2F6"),
         new("abyss", "Бездна", "#09151F", "#10212D", "#19303C", "#304854", "#70D1D1", "#EDF7F8"),
         new("ember", "Угли", "#191415", "#251C1D", "#352929", "#4A3938", "#E9A465", "#FBF3EE")
@@ -34,6 +36,7 @@ public partial class MainWindow
     private string StudioAccentChoice => prefs.Accent == "#9D87FF" && !studioOptions.PinDefaultAccent ? CurrentScene.Accent : prefs.Accent;
     private void SelectCustomStudioAccent(string hex)
     {
+        if(!ready||safeMode||readOnly)return;
         UpdateStudioOptions(studioOptions with { PinDefaultAccent=hex=="#9D87FF" });
         Change(prefs with { Accent=hex }); SyncControls(); ApplyTheme();
     }
@@ -48,7 +51,7 @@ public partial class MainWindow
         if (sceneCovers.TryGetValue(s.Id, out var cached)) return cached;
         var image = new BitmapImage();
         image.BeginInit();
-        image.UriSource = new Uri($"pack://application:,,,/Nexora;component/Assets/StudioScenes/{s.Id}.jpg");
+        image.UriSource = new Uri(s.Id is "obsidian" or "pure" ? $"pack://application:,,,/Nexora;component/Assets/Aurora/{s.Id}.png" : $"pack://application:,,,/Nexora;component/Assets/StudioScenes/{s.Id}.jpg");
         image.CacheOption = BitmapCacheOption.OnLoad;
         image.DecodePixelWidth = 1200;
         image.EndInit();
@@ -64,9 +67,9 @@ public partial class MainWindow
         bool high = SystemParameters.HighContrast;
         var resources = StudioThemeResources;
         Brush cover = high ? SystemColors.WindowBrush : SceneCover(scene);
-        resources["SceneCover"] = cover;
+        resources["SceneCover"] = high || scene.Id!="aurora" ? cover : FindResource("ProfileSample");
         var tint = ((SolidColorBrush)ResourceBrush("Accent")).Color;
-        Color rainbow=scene.Id switch {"aurora"=>C("#D4A3E6"),"sakura"=>C("#F2BEC4"),"abyss"=>C("#8EDCE7"),_=>C("#FFD29E")};
+        Color rainbow=scene.Id switch {"aurora"=>C("#D4A3E6"),"sakura"=>C("#F2BEC4"),"abyss"=>C("#8EDCE7"),"pure"=>C("#D4DDE8"),"obsidian"=>C("#AC9FC7"),_=>C("#FFD29E")};
         resources["SceneBrand"]= high ? SystemColors.WindowTextBrush : new LinearGradientBrush(tint,rainbow,20);
         Color dark=Color.FromRgb((byte)(tint.R*.58),(byte)(tint.G*.48),(byte)(tint.B*.67));
         while(StudioContrast(dark,Colors.White)<4.8)
@@ -75,10 +78,14 @@ public partial class MainWindow
             dark,Color.FromRgb((byte)(dark.R*.78),(byte)(dark.G*.74),(byte)(dark.B*.88)),12);
         resources["SceneActionText"]=high ? SystemColors.HighlightTextBrush : Brushes.White;
         resources["SceneNavFill"] = high ? SystemColors.ControlBrush : new SolidColorBrush(Color.FromArgb(42,tint.R,tint.G,tint.B));
+        resources["EditorArtwork"] = high ? SystemColors.WindowBrush : FindResource("ProfileSample");
         resources["SceneCanvas"] = high ? SystemColors.ControlBrush : cover;
         resources["SceneVeil"] = high ? SystemColors.WindowBrush : new LinearGradientBrush(
             new GradientStopCollection { new(C("#ED11101B"),0), new(C("#C91A1526"),.37), new(C("#60251A30"),.65), new(C("#08151026"),1) },
             new Point(0,.5),new Point(1,.5));
+        bool light=RenderedStudioAppearance.Theme=="Light" || (RenderedStudioAppearance.Theme=="System" && ((SolidColorBrush)ResourceBrush("Ground")).Color.R>128);
+        foreach(var (key,day,night) in new[]{("RoleCpuInk","#514298","#B9AEFF"),("RoleGpuInk","#186B63","#81D7C6"),("RoleRamInk","#694393","#C3A6FF"),("RoleDiskInk","#2C6789","#8CC8EF"),("RoleVramInk","#885722","#EFB980")})
+            resources[key]=high?SystemColors.WindowTextBrush:new SolidColorBrush(C(light?day:night));
         resources["SceneTitle"] = high ? SystemColors.WindowTextBrush : Brushes.White;
         resources["SceneOverline"] = high ? SystemColors.WindowTextBrush : new SolidColorBrush(C(scene.Accent));
         SceneLabel.Text = TranslateStudio(scene.Name);
@@ -121,7 +128,7 @@ public partial class MainWindow
         var matches=MediaGrid.Items.OfType<GalleryCard>().Where(c=>c.Item.Kind=="PNG" &&
             string.Equals(c.Title,art.Name,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         if(matches.Length==1) { MediaGrid.SelectedItem=matches[0];MediaGrid.ScrollIntoView(matches[0]);OpenInspector(sender,e); }
-        else {StudioSceneGallery.IsExpanded=true;WallSceneChoices.Children.OfType<Button>().FirstOrDefault(b=>Equals(b.Tag,id))?.Focus();}
+        else {GalleryTab(CollectionsTab,e);StudioSceneGallery.IsExpanded=true;WallSceneChoices.Children.OfType<Button>().FirstOrDefault(b=>Equals(b.Tag,id))?.Focus();}
     }
     private void ChooseStudioScene(object sender, RoutedEventArgs e)
     {
@@ -133,33 +140,115 @@ public partial class MainWindow
         RememberStudioNotice(TranslateStudio("Оформление") + ": " + TranslateStudio(target.Name));
         PlayStudioThemeChange();
     }
+    private void AlignStudioViewport(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource != PageScroll || MainContent is null || StudioClientWidth < 900) return;
+        var m = MainContent.Margin;
+        m.Right = Math.Max(8, 28 - (PageScroll.ActualWidth - PageScroll.ViewportWidth));
+        MainContent.Margin = m;
+    }
+
+    private void PreviewArtwork(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id } button || SystemParameters.HighContrast ||
+            id is not ("aurora" or "obsidian" or "ocean" or "sakura" or "pure" or "ember")) return;
+        var bitmap = new BitmapImage(new Uri($"pack://application:,,,/Nexora;component/Assets/Aurora/{id}.png"));
+        bitmap.Freeze();
+        StudioArt.Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
+        foreach (Button sample in StudioSamples.Children)
+            sample.SetResourceReference(BorderBrushProperty, sample == button ? "Accent" : "Divider");
+    }
+
     private void LayoutSceneDashboard()
     {
-        bool wide = StudioClientWidth >= 1120;
-        bool roomy=wide && StudioClientHeight>=720;
-        SceneHeader.MinHeight=roomy ? 69 : 0;
-        StudioHero.MinHeight = wide ? Math.Clamp(StudioClientHeight * (roomy ? .35 : .33),225,335) : StudioClientWidth>=790 ? 192 : 0;
-        DashMetrics.MinHeight=roomy ? 124 : 0;
-        DashActions.MinHeight=roomy ? 80 : 0;
-        DashQuickHeading.Margin=DashCoversHeading.Margin=roomy ? new Thickness(2,17,0,9) : new Thickness(3,18,0,6);
-        bool reference=StudioClientWidth>=1460 && StudioClientHeight>=820;
-        StudioHero.Margin=new Thickness(0,0,0,reference?16:7);
-        if(reference) DashCoversHeading.Margin=new Thickness(2,29,0,9);
-        SceneRail.MinHeight=reference?Math.Max(0,StudioClientHeight-88):0;
-        // The reference rail continues below its feature tile: fill the column but do not move the feature to the bottom.
-        RailFeatureButton.Margin=reference?new Thickness(-1,8,-17,49):new Thickness(0,8,0,0);
-        SceneRailColumn.Width = wide ? new GridLength(StudioClientWidth>=1460?1.074:1, GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(SceneRail,wide ? 0 : 1);
-        Grid.SetColumn(SceneRail,wide ? 1 : 0);
-        SceneRail.Margin = wide ? new Thickness(StudioClientWidth>=1460?16:12,StudioClientWidth>=1460?-9:0,0,0) : new Thickness(0,10,0,0);
-        int columns = StudioClientWidth >= 900 ? 4 : StudioClientWidth >= 600 ? 2 : 1;
-        DashMetrics.Columns = DashScenes.Columns = LooksScenes.Columns = DashActions.Columns = WallSceneChoices.Columns = columns;
+        double available = StudioClientWidth - Sidebar.Width - (StudioClientWidth >= 900 ? 56 : 38);
+        bool wide = available >= 820;
+        SceneHeader.MinHeight = 62;
+        SceneRailColumn.Width = wide ? new GridLength(1 - 14 / available, GridUnitType.Star) : new GridLength(0);
+        Grid.SetRow(SceneRail, wide ? 0 : 1);
+        Grid.SetColumn(SceneRail, wide ? 1 : 0);
+        SceneRail.Margin = new Thickness(0);
+        var left = (FrameworkElement)SceneDashboard.Children[0];
+        left.Margin = new Thickness(0,0,wide ? 14 : 0,0);
+        double previewWidth = (wide ? (available - 14) * 2.1 / 3.1 : available) - 38;
+        WorkspacePreview.Height = Math.Clamp(previewWidth / 1.8 - 2, 170, 590);
+        DashMetrics.Columns = previewWidth >= 540 ? 4 : 2;
+        StudioSamples.Columns = available >= 820 ? 6 : available >= 430 ? 3 : 2;
+        DashActions.Columns = (wide ? available / 3.1 - 50 : available - 34) >= 320 ? 4 : 2;
+        DashScenes.Columns = WallSceneChoices.Columns = available >= 630 ? 4 : available >= 320 ? 2 : 1;
     }
+
+    private string StudioThemeLabel()
+    {
+        var rendered = RenderedStudioAppearance;
+        bool en = studioOptions.English;
+        string mode = SystemParameters.HighContrast ? (en ? "High contrast" : "Высокая контрастность")
+            : rendered.Theme switch
+            {
+                "Light" => en ? "Light" : "Светлая",
+                "Dark" when studioOptions.Oled => "OLED",
+                "Dark" => en ? "Dark" : "Тёмная",
+                _ => en ? "System" : "Системная"
+            };
+        return smartWindowAppearance != null
+            ? (en ? $"Temporary theme · {mode}" : $"Временная тема · {mode}")
+            : (en ? $"Studio theme · {mode}" : $"Тема Studio · {mode}");
+    }
+
+    private void RefreshBoardDiagram()
+    {
+        PreviewBoard.Children.Clear();
+        int rows = Math.Max(1, board.Tiles.Select(t => t.Row + t.Height).DefaultIfEmpty().Max());
+        double dx = PreviewBoard.Width / WidgetBoardStore.Columns;
+        double dy = PreviewBoard.Height / rows;
+        foreach (var t in board.Tiles)
+        {
+            // Only grid coordinates. Never bind a tile, its text, task list or photo.
+            var box = new Border
+            {
+                Width = Math.Max(1, t.Width * dx - 7), Height = Math.Max(1, t.Height * dy - 7),
+                BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(8)
+            };
+            box.SetResourceReference(Border.BackgroundProperty, "ShellNavSelected");
+            box.SetResourceReference(Border.BorderBrushProperty, "Accent");
+            Canvas.SetLeft(box, t.Column * dx + 3);
+            Canvas.SetTop(box, t.Row * dy + 3);
+            PreviewBoard.Children.Add(box);
+        }
+    }
+
+    private void ClearVram()
+    {
+        DashVram.Text = "—";
+        VramCapacity.Text = string.Empty;
+        SetMeasuredTrend(TrendVram,FillVram,null);
+    }
+
+    private bool primaryDisplayKnown;
+
+    private void RefreshWorkspaceSnapshot()
+    {
+        var now = DateTime.Now;
+        var culture = System.Globalization.CultureInfo.GetCultureInfo(studioOptions.English ? "en-US" : "ru-RU");
+        WorkspaceClock.Text = now.ToString("HH:mm", culture);
+        var day = now.ToString(studioOptions.English ? "dddd, MMMM d" : "dddd, d MMMM", culture);
+        WorkspaceDay.Text = char.ToUpper(day[0], culture) + day[1..];
+        DashMode.Text = TranslateStudio(gaming ? "Игровой режим" : "Обычный режим");
+        DashDisplays.Text = studioOptions.English ? $"Displays: {MonitorList.Children.Count}" : $"Мониторы: {MonitorList.Children.Count}";
+        if (primaryDisplayKnown)
+            DashDisplays.Text += studioOptions.English ? " · Primary 1" : " · Главный 1";
+        DashWidgetCount.Text = StudioWidgetSummary.Text;
+        EditBoard.Content = studioOptions.English ? "Edit" : "Редактировать";
+    }
+
     private void OpenSceneRoute(object sender, RoutedEventArgs e)
     {
         if (sender is Button {Tag: string id})
         {
-            var route = id switch { "gaming" => GamingNav,"system-care" => SystemCareNav,"modes" => ModesNav,"widgets" => WidgetsNav,_ => null };
+            if(id=="care-analysis"){SelectBaseStudioRoute(SystemCareNav);SelectCareRoute(30);return;}
+            if(id=="local-timer"){SelectBaseStudioRoute(ToolsNav);SelectToolRoute(59);return;}
+            if(id=="widget-map"){SelectBaseStudioRoute(WidgetsNav);SelectWidgetPane(DesktopPositionTab,e);return;}
+            var route = id switch { "gaming" => GamingNav,"system-care" => SystemCareNav,"modes" => ModesNav,"dock" => CustomizerNav,_ => null };
             if (route is not null) route.IsChecked = true;
         }
     }
@@ -183,6 +272,7 @@ public partial class MainWindow
         DashRecentRows.ItemsSource=sessionNotices.Reverse().Take(4).ToArray();
         ActivityRows.ItemsSource=sessionNotices.Reverse().ToArray();
         ActivityText.Text=TranslateStudio("События сессии")+": "+sessionNotices.Count;
+        if(referenceMenusOpen)RefreshMenuReference();
     }
     private void InitializeDashboard()
     {
@@ -193,7 +283,7 @@ public partial class MainWindow
         StateChanged += (_,_) => SyncDashboardSubscription();
         Closed += (_,_) => { ++dashGeneration; t.Stop(); };
     }
-    private bool DashboardVisible => ready && !safeMode && !readOnly && !gaming && IsVisible &&
+    private bool DashboardVisible => ready && !safeMode && !readOnly && !gaming && !desktopSessionLocked && IsVisible &&
         WindowState != WindowState.Minimized && OverviewPage.IsVisible;
     private void SyncDashboardSubscription()
     {
@@ -204,6 +294,7 @@ public partial class MainWindow
         dashCpuObservation.Reset();
         if (!DashboardVisible)
         {
+            ClearVram();
             foreach (var (label,bar) in new[]{ (DashCpu,BarCpu), (DashGpu,BarGpu), (DashRam,BarRam), (DashDisk,BarDisk) })
                 SetGauge(label,bar,null);
             return;
@@ -215,15 +306,21 @@ public partial class MainWindow
     {
         bool valid = value is >=0 and <=100;
         text.Text = valid ? description ?? $"{value:F0} %" : "—";
+        string metric = bar == BarCpu ? "CPU" : bar == BarGpu ? "GPU" : bar == BarRam ? "RAM" : TranslateStudio("Диск");
+        System.Windows.Automation.AutomationProperties.SetName(text, metric + " " +
+            (valid ? text.Text : TranslateStudio("Недоступно")));
         // Do not turn a route change into a reading or erase its recent snapshot.
-        if(DashboardVisible) KeepDraftReading(bar==BarCpu?"cpu":bar==BarGpu?"gpu":bar==BarRam?"ram":"disk",valid?text.Text:null);
+        if(DashboardVisible) KeepDraftReading(bar==BarCpu?"cpu":bar==BarGpu?"gpu":bar==BarRam?"ram":"disk",valid?(bar==BarRam?$"{value:F0} %":text.Text):null);
         bar.Visibility = valid ? Visibility.Visible : Visibility.Hidden;
         bar.Value = valid ? value!.Value : 0;
         var line = bar == BarCpu ? TrendCpu : bar == BarGpu ? TrendGpu : bar == BarRam ? TrendRam : TrendDisk;
+        SetMeasuredTrend(line,bar==BarCpu?FillCpu:bar==BarGpu?FillGpu:bar==BarRam?FillRam:null,valid?value:null);
+    }
+    private static void SetMeasuredTrend(System.Windows.Shapes.Polyline line,System.Windows.Shapes.Polygon? fill,double? value)
+    {
         if (line.Tag is not Queue<double> history) line.Tag = history = new();
-        var fill=bar==BarCpu?FillCpu:bar==BarGpu?FillGpu:bar==BarRam?FillRam:null;
         fill?.Points.Clear();
-        if (!valid) { history.Clear(); line.Points.Clear(); return; }
+        if (value is not (>=0 and <=100)) { history.Clear(); line.Points.Clear(); return; }
         if(history.Count==24) history.Dequeue();
         history.Enqueue(value!.Value);
         line.Points.Clear();
@@ -258,20 +355,21 @@ public partial class MainWindow
         CareCapacity.Text = available is double gb ?
             (studioOptions.English ? $"{gb:F1} GiB free" : $"{gb:F1} ГиБ свободно") : TranslateStudio("Недоступно");
         CareCapacityPercent.Text = pct is double p ? $"{p:F0}%" : "—";
-        CareUsedArc.Data=CapacityArc(pct);
+        CareVolumeLabel.Text=available.HasValue&&path is {Length:3}&&char.IsAsciiLetter(path[0])&&path[1]==':'?TranslateStudio("Том профиля")+" ("+path[0]+":)":TranslateStudio("Том профиля");
+        CareVolumeBar.Visibility=pct.HasValue?Visibility.Visible:Visibility.Hidden;CareVolumeBar.Value=pct??0;
         CareCapacityPercent.ToolTip=TranslateStudio("Использовано");
     }
     private async void ReadDashboard()
     {
         if (!DashboardVisible) { if (dashTimer?.IsEnabled==true) SyncDashboardSubscription(); return; }
-        DashMode.Text = TranslateStudio(gaming ? "Игровой режим" : "Обычный режим");
-        DashDisplays.Text = studioOptions.English ? $"Displays: {MonitorList.Children.Count}" : $"Мониторы: {MonitorList.Children.Count}";
-        DashWidgetCount.Text=StudioWidgetSummary.Text;
+        RefreshWorkspaceSnapshot();
         // The dashboard consumes existing demand brokers only. It never enumerates processes or user files.
         var shared=NamedRuntimePilot.ReadV14SystemOnDemand();
         SetGauge(DashCpu,BarCpu,dashCpuObservation.Observe(ReadOnlySystemCounters.Cpu(shared)));
         var ram=ReadOnlySystemCounters.Memory(shared);
-        SetGauge(DashRam,BarRam,ram is { } m ? 100.0*(m.Total-m.Available)/m.Total : null);
+        if(ram is {} m && m.Total>0 && m.Available<=m.Total)
+            SetGauge(DashRam,BarRam,100d*(m.Total-m.Available)/m.Total,$"{(m.Total-m.Available)/1073741824d:F1} / {m.Total/1073741824d:F1} {TranslateStudio("ГиБ")}");
+        else SetGauge(DashRam,BarRam,null);
         ReadCapacity();
         if (dashReadPending) return;
         int epoch=dashGeneration;
@@ -282,12 +380,22 @@ public partial class MainWindow
             if (DashboardVisible && epoch==dashGeneration)
             {
                 SetGauge(DashGpu,BarGpu,gpu.Value.Usage);
-                KeepDraftReading("vram",gpu.Value.UsedBytes is ulong bytes && gpu.Value.CapacityBytes is ulong cap && cap>0 && bytes<=cap
-                    ? $"{bytes/1073741824d:F1} GiB" : null);
+                if (gpu.Value.UsedBytes is ulong bytes && gpu.Value.CapacityBytes is ulong cap && cap > 0 && bytes <= cap)
+                {
+                    KeepDraftReading("vram", $"{bytes/1073741824d:F1} GiB");
+                    VramCapacity.Text = $"{cap/1073741824d:F1} {TranslateStudio("ГиБ")}";
+                    DashVram.Text = $"{bytes/1073741824d:F1} / {VramCapacity.Text}";
+                    SetMeasuredTrend(TrendVram,FillVram,100d*bytes/cap);
+                }
+                else
+                {
+                    KeepDraftReading("vram", null);
+                    ClearVram();
+                }
             }
         }
         catch(Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
-        { if (DashboardVisible && epoch==dashGeneration) { SetGauge(DashGpu,BarGpu,null); KeepDraftReading("vram",null); } }
+        { if (DashboardVisible && epoch==dashGeneration) { SetGauge(DashGpu,BarGpu,null); KeepDraftReading("vram",null); ClearVram(); } }
         finally { dashReadPending=false; }
     }
 

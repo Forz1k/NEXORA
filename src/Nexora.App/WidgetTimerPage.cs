@@ -21,7 +21,7 @@ public partial class MainWindow
 
     private void OnTimerPreset(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly || sender is not Button { Tag: string value } ||
+        if (safeMode || readOnly || (toolRoute==59&&!MayUseTool) || sender is not Button { Tag: string value } ||
             !int.TryParse(value, out int minutes)) return;
         countdown.SelectMinutes(minutes);
         RenderWidgetTimer();
@@ -29,14 +29,14 @@ public partial class MainWindow
 
     private void ToggleTimer(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly) return;
+        if (safeMode || readOnly || (toolRoute==59&&!MayUseTool)) return;
         countdown.Toggle(Environment.TickCount64);
         RenderWidgetTimer();
     }
 
     private void ResetTimer(object sender, RoutedEventArgs e)
     {
-        if (safeMode || readOnly) return;
+        if (safeMode || readOnly || (toolRoute==59&&!MayUseTool)) return;
         countdown.Reset();
         RenderWidgetTimer();
     }

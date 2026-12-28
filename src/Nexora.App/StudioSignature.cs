@@ -88,10 +88,8 @@ public partial class MainWindow
         // High-contrast and OLED preserve unadorned surfaces; the dark foreground of a Light theme never sits on hero artwork.
         if(!hc && !light && !oled)
         {
-            Slant("ShellNavSelected",Mix(panel,core,.64),Mix(panel,core,.30),Mix(panel,core,.13),.50);
-            Slant("ShellSelectedEdge",Mix(Colors.White,core,.67),Mix(panel,core,.60),Mix(panel,core,.33));
             Slant("ShellEdge",Mix(panel,core,.30),Mix(panel,core,.094),Mix(panel,core,.14),.45);
-            if(s.Id!="aurora"){r["ShellWaves"]=r["SceneSignature"];r["ShellWavesOpacity"]=.92d;}
+
         }
         Color top=Mix(core,Colors.Black,light?.41:.28);
         while(StudioContrast(top,Colors.White)<4.8) top=Mix(top,Colors.Black,.035);
@@ -99,21 +97,13 @@ public partial class MainWindow
         // A neutral cabinet with localised violet accents, sampled from the 1672px Liquid Aurora brief.
         // Do not impose reference colours on a user accent, light / OLED, or system High Contrast.
         bool target=!hc && !light && !oled && s.Id=="aurora" && RenderedStudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
-        Set("ShellIdleNavInk",new SolidColorBrush(target?C("#EEEDF6"):((SolidColorBrush)ResourceBrush("Ink")).Color),SystemColors.WindowTextBrush);
         Set("RecommendedSelectionEdge",new SolidColorBrush(target?C("#B66BF5"):accent),SystemColors.HighlightBrush);
-        Set("HeroCopyInk",new SolidColorBrush(C("#C6C1D4")),SystemColors.WindowTextBrush);
-        Set("HeaderSearchFill",new SolidColorBrush(target?C("#1D1D2B"):panel),SystemColors.ControlBrush);
-        Set("HeaderSearchEdge",new SolidColorBrush(target?C("#494255"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
         Set("SecondaryCtaFill",new SolidColorBrush(target?C("#1D1C2F"):panel),SystemColors.ControlBrush);
         Set("SecondaryCtaEdge",new SolidColorBrush(target?C("#756C85"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
         Slant("QuickTileSurface",target?C("#221F2D"):Mix(panel,core,.08),target?C("#1E1C28"):panel,target?C("#201E29"):Mix(panel,bg,.1));
         Slant("PersonalizationCard",target?C("#362147"):Mix(panel,core,.29),target?C("#251C33"):panel,target?C("#4D2B77"):Mix(panel,core,.35));
         if(target)
         {
-            Slant("ShellHeader",C("#0C0B14"),C("#0D0C16"),C("#0C0B14"));
-            Slant("ShellSide",C("#12121F"),C("#11111C"),C("#171522"));
-            Slant("ShellNavSelected",C("#61429A"),C("#49326F"),C("#2B224C"));
-            Slant("ShellSelectedEdge",C("#B28BE7"),C("#6A5289"),C("#41344F"));
             Slant("SceneRailSurface",C("#12121C"),C("#11111B"),C("#13121D"));
             Slant("ShellEdge",C("#3C384B"),C("#322F3D"),C("#282632"));
             foreach(string role in new[]{"RoleCpu","RoleGpu","RoleRam","RoleDisk","RoleWarm"})
@@ -125,6 +115,17 @@ public partial class MainWindow
             action.Freeze();r["SceneAction"]=action;
             var brand=new LinearGradientBrush(C("#9574E9"),C("#D481C4"),0);brand.Freeze();r["SceneBrand"]=brand;
         }
+        // The shell surrounds the artwork. Use opaque neutral surfaces in every mode.
+        var side = oled ? C("#08090B") : light ? C("#E7EDF7") : s.Id == "aurora" ? C("#10131D") : Mix(bg,panel,.45);
+        Set("StudioBackdrop",new SolidColorBrush(bg),SystemColors.WindowBrush);
+        Set("ShellSide",new SolidColorBrush(side),SystemColors.WindowBrush);
+        Set("ShellHeader",new SolidColorBrush(side),SystemColors.WindowBrush);
+        Set("ShellNavSelected",new SolidColorBrush(Mix(side,accent,light ? .13 : .18)),SystemColors.HighlightBrush);
+        Set("ShellSelectedEdge",new SolidColorBrush(Mix(side,accent,.54)),SystemColors.HighlightBrush);
+        Set("ShellIdleNavInk",new SolidColorBrush(((SolidColorBrush)r["Muted"]).Color),SystemColors.WindowTextBrush);
+        Set("HeaderSearchFill",new SolidColorBrush(panel),SystemColors.ControlBrush);
+        Set("ControlBorder",new SolidColorBrush(C(light ? "#6A7892" : "#7D89A6")),SystemColors.WindowTextBrush);
+        r["HeaderSearchEdge"]=r["ControlBorder"];
         Set("FeatureVeil",new LinearGradientBrush(new GradientStopCollection{
             new(C("#F2090913"),0),new(C("#E210101F"),.29),new(C("#A3131121"),.52),new(C("#00100F1E"),.79)
         },new Point(0,.5),new Point(1,.5)),SystemColors.WindowBrush);

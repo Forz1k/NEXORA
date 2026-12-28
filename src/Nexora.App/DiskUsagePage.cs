@@ -65,6 +65,7 @@ public partial class MainWindow
             PermitCache.IsChecked = false;
             PermitCache.IsEnabled = false;
         }
-        else PermitCache.IsEnabled = !cacheCareBusy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
+        else PermitCache.IsEnabled = CareFilesPane?.IsVisible==true && !desktopSessionLocked && !cacheCareBusy && !safeMode && !readOnly && !gaming && cachePlan is { Count: > 0 };
+        RefreshCareRouteControls();
     }
 }

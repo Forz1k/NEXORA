@@ -262,6 +262,7 @@ public partial class MainWindow
         // Dynamic resources fall back to the untouched App dictionary. Only
         // existing window-specific caption/motion controls need refresh.
         UpdateNativeCaption();
+        RenderedThemeLabel.Text = StudioThemeLabel();
         if(!StudioMotionAvailable)StopStudioMotion();
         RefreshEffects();
     }

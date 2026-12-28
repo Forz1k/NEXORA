@@ -10,6 +10,10 @@ internal static class OwnerSetupChecks
     internal static readonly byte[] Bytes="NEXORA CONNECT OWNED PUBLIC READ PROOF (not a certificate)\n"u8.ToArray();
     internal static void Run(Action<bool,string> check)
     {
+        check(OwnerWindowPlacement.TryFit(780,640,0,0,780,640,100,100,out var fitted)&&fitted==(0,0),"owner placement exact available work area fits");
+        check(!OwnerWindowPlacement.TryFit(780,641,0,0,780,640,0,0,out _),"owner placement refuses clipped last pixel");
+        check(OwnerWindowPlacement.TryFit(800,620,-1920,-1080,0,0,20,20,out var second)&&second==(-800,-620),"owner placement clamps negative monitor coordinates");
+        check(!OwnerWindowPlacement.TryFit(1170,960,0,0,1280,720,0,0,out _),"owner placement refuses high DPI form larger than work area");
         OwnerSetupSelection? Select(Mode m,string ip,string path,string leaf,string ca)=>
             OwnerSetupSelection.Validate(m,ip,path,leaf,ca,out _);
         check(Select(Mode.None,"",PathFixture,Leaf,Ca)==null,"guided mode requires explicit choice");
@@ -34,6 +38,28 @@ internal static class OwnerSetupChecks
             Environment.GetEnvironmentVariable("NEXORA_CONNECT_SETUP_HOSTED")!="1"||
             !Console.IsInputRedirected||!Console.IsOutputRedirected||!Console.IsErrorRedirected)
             throw new InvalidOperationException("Explicit hosted setup fixture required.");
+    }
+    [SupportedOSPlatform("windows")]
+    internal static async Task PanelUi()
+    {
+        HostedOnly();
+        if(Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
+            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||
+            Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/design/liquid-reference-rc")
+            throw new InvalidOperationException("Exact hosted design push required.");
+        // A friend-process-only synthetic Pairing instance and fixed non-listening origin.
+        // No app Program startup, HTTP listener, TLS certificate or monitor source.
+        var state=new Pairing(TimeProvider.System);
+        var kept=state.Begin(state.InviteCode()!,"Synthetic Connected")!.Value;
+        if(!state.Approve(kept.Id)||state.Claim(kept.Ticket).Session==null)throw new InvalidOperationException("Synthetic connection fixture failed.");
+        _=state.Begin(state.InviteCode()!,"Synthetic Waiting")!.Value;
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var qr=PairingQr.Create(System.Net.IPAddress.Loopback,43210)!;
+        var result=await OwnerPanel.ShowAsync(state,qr,()=>true,cancel.Token);
+        var rows=state.OwnerSnapshot().Rows;
+        if(result!=OwnerPanel.Result.Console||rows.Length!=1||rows[0].Id!=kept.Id||rows[0].Phase!=Pairing.OwnerPhase.Connected)
+            throw new InvalidOperationException("Owned owner panel result mismatch.");
+        Console.WriteLine("OWNED_OWNER_PANEL_NO_LISTENER=PASS;exact_connected_retained;pending_revoked_or_cancelled;no_credentials_exported");
     }
     [SupportedOSPlatform("windows")]
     internal static async Task Ui(string expected)

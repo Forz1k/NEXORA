@@ -9,6 +9,13 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private CancellationTokenSource? rgbRequest;
+    private bool MayInspectRgb=>ready&&RgbPage.IsVisible&&IsVisible&&!safeMode&&!readOnly&&!desktopSessionLocked&&!gaming&&WindowState!=WindowState.Minimized;
+    private void RefreshRgbAccess()
+    {
+        if(!ready||RgbRefresh is null||!RgbPage.IsVisible)return;
+        if(!MayInspectRgb)LeaveRgbPage();
+        else RgbRefresh.IsEnabled=rgbRequest==null;
+    }
 
     private void LeaveRgbPage()
     {
@@ -16,7 +23,7 @@ public partial class MainWindow
         rgbRequest = null;
         if (ready)
         {
-            RgbRefresh.IsEnabled = !safeMode && !readOnly;
+            RgbRefresh.IsEnabled = !safeMode && !readOnly && !desktopSessionLocked && !gaming && WindowState != WindowState.Minimized;
             RgbDevices.ItemsSource = null;
             RgbStatus.Text = safeMode || readOnly ? "Проверка отключена в защищённом режиме." :
                 "Не проверено. Подключение только по кнопке.";
@@ -25,7 +32,7 @@ public partial class MainWindow
 
     private async void CheckRgbControllers(object sender, RoutedEventArgs e)
     {
-        if (!IsVisible || !RgbPage.IsVisible || safeMode || readOnly || rgbRequest is not null) return;
+        if (!MayInspectRgb || sender!=RgbRefresh || !RgbRefresh.IsVisible || rgbRequest is not null) return;
         using var request = new CancellationTokenSource();
         rgbRequest = request;
         RgbRefresh.IsEnabled = false;
@@ -34,7 +41,7 @@ public partial class MainWindow
         try
         {
             var result = await OpenRgbLocalProbe.CheckAsync(request.Token);
-            if (rgbRequest != request || !IsVisible || !RgbPage.IsVisible) return;
+            if (rgbRequest != request || !MayInspectRgb) return;
             RgbStatus.Text = result.Status switch
             {
                 OpenRgbCheckStatus.Connected => FormatRgbStatus(result),
@@ -50,7 +57,7 @@ public partial class MainWindow
             if (rgbRequest == request)
             {
                 rgbRequest = null;
-                RgbRefresh.IsEnabled = !safeMode && !readOnly;
+                RgbRefresh.IsEnabled = !safeMode && !readOnly && !desktopSessionLocked && !gaming && WindowState != WindowState.Minimized;
             }
         }
     }

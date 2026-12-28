@@ -1,0 +1,149 @@
+name: Liquid Aurora native Island surfaces
+on:
+  push:
+    branches: [design/liquid-reference-rc]
+    paths:
+      - native/crates/nexora-host/src/island_model.rs
+      - native/crates/nexora-host/src/tray/mod.rs
+      - native/crates/nexora-host/src/tray/studio_route.rs
+      - native/crates/nexora-host/src/tray/island/scene.rs
+      - native/crates/nexora-host/src/tray/island/mod.rs
+      - native/crates/nexora-host/src/tray/island/media.rs
+      - native/crates/nexora-host/src/tray/island/paint.rs
+      - native/crates/nexora-host/src/tray/island/pc.rs
+      - native/crates/nexora-host/src/tray/island/reference_qa.rs
+      - .github/workflows/liquid-island-reference.yml
+permissions:
+  contents: read
+jobs:
+  island:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/liquid-reference-rc'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify ordinary Host and scoped native controls
+        shell: pwsh
+        working-directory: native
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact hosted source only'}
+          cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Ordinary native Host build'}
+          foreach($case in @('native_owner_hit_test_and_release','native_focus_owned_menu_and_countdown','native_volume_owned_menu_fence','native_aurora_owned_click_private_pipe')){
+            $output=cargo test --locked -p nexora-host --bin nexora-host $case -- --ignored --test-threads=1
+            if($LASTEXITCODE -or ($output -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw "Native fixture $case failed"}
+            Write-Host "OWNED_NATIVE_FIXTURE=PASS;case=$case"
+          }
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_pc_owned_demand -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_PC_DEMAND=PASS;actual_cpu_pair=2;actual_memory=VALID;idle_demands=0;cancelled_refresh_second=NOT_ACQUIRED;own_hwnd_removed;telemetry_transfer=NONE;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Actual owned PC demand failed'}
+          Write-Host $marker
+          foreach($case in @('exact_private_route_and_old_close_bytes','ordinary_child_stays_close_only_and_explicit_route_is_lazy','navigation_coalesces_latest_and_keeps_old_terminal_byte')){
+            $output=cargo test --locked -p nexora-host --bin nexora-host $case -- --test-threads=1
+            if($LASTEXITCODE -or ($output -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw "Exact private route test $case failed"}
+            Write-Host "PRIVATE_WIDGET_ROUTE_TEST=PASS;case=$case"
+          }
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_widgets_owned_editor_route -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_WIDGET_EDITOR=PASS;owned_hwnd;typed_0x57;terminal_0x53;owner_slot_gate;collapsed_passthrough_hidden_expired_refused;catalog_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned widget editor route failed'}
+          Write-Host $marker
+          $layoutMarker='NEXORA_ISLAND_WIDGET_LAYOUT_HIT=PASS;owned_hwnd;widths_340_550_620_850;height=360;left_cta_160x36;read_only_cards_and_right_status_inert;explicit_exact_0x57;catalog_acquisitions=0;physical=NOT_RUN'
+          if($log -notmatch ([regex]::Escape($layoutMarker))){throw 'Owned widget route layout hit proof missing'}
+          Write-Host $layoutMarker
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_tools_owned_notes_fence -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_TOOLS_NOTES=PASS;owned_hwnd;held_only_0x4e;terminal_0x53;unheld_stale_generation_hidden_collapsed_passthrough_refused;explicit_lookup_only;focus_session_preserved;no_focus_steal;pc_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned Tools/Notes fence failed'}
+          Write-Host $marker
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_aurora_page_owned_route -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_AURORA_PAGE=PASS;owned_hwnd;existing_0x41_home_and_page;terminal_0x53;tab_no_auto_route;old_page_hidden_collapsed_passthrough_suspended_expired_refused;power_home_preserved;no_focus_steal;pc_acquisitions=0;no_mic_model_text;installed_peer=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned Aurora page route failed'}
+          Write-Host $marker
+      - name: Print sixteen synthetic client states, no real audio, PC metrics, widget layout, Notes or Aurora text
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          $bin=Join-Path $env:RUNNER_TEMP 'island-reference-bmp'
+          $out=Join-Path $env:RUNNER_TEMP 'island-reference-png'
+          if((Test-Path -LiteralPath $bin) -or (Test-Path -LiteralPath $out)){throw 'Fresh fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_reference_owned_frames -- --ignored --test-threads=1 --nocapture
+          if($LASTEXITCODE -or ($result -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed' -or ($result -join "`n") -notmatch 'NEXORA_ISLAND_REFERENCE=PASS;frames=8;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;clock=FIXED;power=FIXED;volume=DISPLAY_ONLY;audio=NOT_OPENED;desktop=NOT_CAPTURED'){throw 'Missing exact native proof'}
+          $pc=Join-Path $env:RUNNER_TEMP 'island-pc-reference-bmp'
+          if(Test-Path -LiteralPath $pc){throw 'Fresh synthetic PC fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_pc_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_PC_REFERENCE=PASS;frames=2;values=SYNTHETIC_AND_UNAVAILABLE;acquisitions=0;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Missing exact synthetic PC reference proof'}
+          Write-Host $marker
+          $widgets=Join-Path $env:RUNNER_TEMP 'island-widget-catalog-bmp'
+          if(Test-Path -LiteralPath $widgets){throw 'Fresh synthetic widget catalog required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_widget_catalog_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic widget catalog proof failed'}
+          Write-Host $marker
+          $layoutMarker='NEXORA_ISLAND_WIDGET_LAYOUT=PASS;owned_hwnd;client_layouts=12;widths_340_550_620_850;heights_360_420_566;left_cta_160x36;all_12_card_icon_value_caption_bands;actual_gdi_text_extents;frames=2;acquisitions=0;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($log -notmatch ([regex]::Escape($layoutMarker))){throw 'Synthetic widget catalogue actual layout proof missing'}
+          Write-Host $layoutMarker
+          $tools=Join-Path $env:RUNNER_TEMP 'island-tools-reference-bmp'
+          if(Test-Path -LiteralPath $tools){throw 'Fresh synthetic Tools fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_tools_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic Tools reference failed'}
+          Write-Host $marker
+          $aurora=Join-Path $env:RUNNER_TEMP 'island-aurora-page-bmp'
+          if(Test-Path -LiteralPath $aurora){throw 'Fresh synthetic Aurora fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_aurora_page_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_AURORA_REFERENCE=PASS;frames=2;fixed_clock=YES;route_available_or_absent_SYNTHETIC;static_orb;one_real_open_or_no_action;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;no_input_mic_model_reply;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic Aurora page proof failed'}
+          Write-Host $marker
+          Add-Type -AssemblyName System.Drawing
+          [void](New-Item -ItemType Directory -Path $out)
+          $meta=@()
+          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable','093-widget-catalog','093-widget-catalog-narrow','092-tools-timer-only','092-tools-held-notes','094-aurora-route','094-aurora-no-route-narrow')){
+            $source=if($name.StartsWith('091-pc-')){$pc}elseif($name.StartsWith('093-widget-')){$widgets}elseif($name.StartsWith('092-tools-')){$tools}elseif($name.StartsWith('094-aurora-')){$aurora}else{$bin}
+            $f=Get-Item -LiteralPath (Join-Path $source ($name+'.bmp'))
+            if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{
+              if($im.Width -notin (48..1200) -or $im.Height -notin (15..1000)){throw 'Unexpected client size'}
+              $dest=Join-Path $out ($name+'.png');$im.Save($dest,[Drawing.Imaging.ImageFormat]::Png)
+              $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
+            }finally{$im.Dispose()}
+          }
+          if($meta.Count -ne 16 -or @($meta.sha256|Sort-Object -Unique).Count -ne 16){throw 'Wrong or duplicate native state'}
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;widgets='read-only catalogue, fixed clock; all 15 supported types; active status not read';widgetsVisualAcquisitions=0;tools='synthetic held-unheld, genuine Focus Timer and held-only Notes landing; no automatic start';toolsVisualAcquisitions=0;aurora='synthetic local route available-or-absent; no input, mic, model or reply';auroraVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-native-island-owned
+          path: |
+            ${{ runner.temp }}/island-reference-png/086-compact.png
+            ${{ runner.temp }}/island-reference-png/088-expanded.png
+            ${{ runner.temp }}/island-reference-png/097-timer.png
+            ${{ runner.temp }}/island-reference-png/097-paused.png
+            ${{ runner.temp }}/island-reference-png/089-media.png
+            ${{ runner.temp }}/island-reference-png/089-unavailable.png
+            ${{ runner.temp }}/island-reference-png/134-volume.png
+            ${{ runner.temp }}/island-reference-png/135-power.png
+            ${{ runner.temp }}/island-reference-png/091-pc-synthetic.png
+            ${{ runner.temp }}/island-reference-png/091-pc-unavailable.png
+            ${{ runner.temp }}/island-reference-png/093-widget-catalog.png
+            ${{ runner.temp }}/island-reference-png/093-widget-catalog-narrow.png
+            ${{ runner.temp }}/island-reference-png/092-tools-timer-only.png
+            ${{ runner.temp }}/island-reference-png/092-tools-held-notes.png
+            ${{ runner.temp }}/island-reference-png/094-aurora-route.png
+            ${{ runner.temp }}/island-reference-png/094-aurora-no-route-narrow.png
+            ${{ runner.temp }}/island-reference-png/manifest.json
+          if-no-files-found: error
+          retention-days: 1

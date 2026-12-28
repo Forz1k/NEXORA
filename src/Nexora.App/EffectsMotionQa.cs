@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,13 +16,42 @@ public partial class MainWindow
     internal async Task RunEffectsMotionSmokeAsync(string directory)
     {
         hostedMotionProbe = true;
+        // The probe owns its synthetic pointer trajectory. A real Windows mouse move over a
+        // repainted window must not replace the injected target. No global pointer is read,
+        // moved or synthesized; ordinary production handlers are restored in finally.
+        int unsolicitedMoves=0,unsolicitedLeaves=0,frames=0,ticks=0,phaseTicks=0;
+        void ObserveMove(object sender,System.Windows.Input.MouseEventArgs e)=>unsolicitedMoves++;
+        void ObserveLeave(object sender,System.Windows.Input.MouseEventArgs e)=>unsolicitedLeaves++;
+        void ObserveFrame()=>frames++;
+        void ObserveTick()=>ticks++;
+        EffectSurface.MouseMove-=EffectPointerMoved;EffectSurface.MouseLeave-=EffectPointerLeft;
+        EffectSurface.MouseMove+=ObserveMove;EffectSurface.MouseLeave+=ObserveLeave;
+        effectsFrameMeasured+=ObserveFrame;
+        effectsTickObserved+=ObserveTick;
+        int phaseFrames=0;
+        long phaseStart=0,phasePulses=0,phasePosts=0,phaseUi=0,uiOperations=0;
+        // Observe actual dispatcher completions, without adding a QA wake/tick or changing frame cadence.
+        void UiCompleted(object? sender,DispatcherHookEventArgs args)=>Interlocked.Increment(ref uiOperations);
+        Dispatcher.Hooks.OperationCompleted+=UiCompleted;
+        void Probe(string stage)
+        {
+            // Fixed numeric diagnostics from the isolated synthetic scene only. No global
+            // pointer coordinates, private state, paths, exception messages or other windows.
+            static int Bound(long n)=>(int)Math.Clamp(n,0,9999);
+            static int Axis(double n)=>double.IsFinite(n)?(int)Math.Round(Math.Clamp(n,-1,1)*1000):0;
+            var actual=effectsTimer?.Snapshot()??default;
+            log.Write(FormattableString.Invariant($"effects_pointer_{stage};x={Axis(pointerOffset.X)};y={Axis(pointerOffset.Y)};tx={Axis(pointerTarget.X)};ty={Axis(pointerTarget.Y)};elapsed={Bound(effectsClock.ElapsedMilliseconds-phaseStart)};frames={Bound(frames-phaseFrames)};moves={Bound(unsolicitedMoves)};leaves={Bound(unsolicitedLeaves)};glows={Bound(atmosphere?.VisibleCursorGlows??0)};ticks={Bound(ticks-phaseTicks)};timer={(EffectRunning?1:0)};eligible={(CanAnimateEffects?1:0)};visible={(EffectsPage.IsVisible&&IsVisible?1:0)};interval={Bound((long)(effectsTimer?.Interval.TotalMilliseconds??0))};due={Bound((long)frameClock.DelayFrom(effectsClock.Elapsed).TotalMilliseconds)};pulses={Bound(actual.Pulses-phasePulses)};posts={Bound(actual.Posts-phasePosts)};pending={(actual.Pending?1:0)};uiops={Bound(Interlocked.Read(ref uiOperations)-phaseUi)}"));
+        }
         try
         {
+            log.Write("effects_probe_phase_start");
             Change(prefs with { ReduceMotion = false });
             EffectsNav.IsChecked = true;
+            log.Write("effects_probe_phase_schedule");
             ExerciseEffectsDailySchedule();
             if (EffectRunning || !EffectToggle.IsEnabled || atmosphere is null)
                 throw new InvalidOperationException("Effects did not wait for explicit opt-in.");
+            log.Write("effects_probe_phase_economy");
             EffectQualitySelection.SelectedIndex = 0;
             if (EffectRunning || atmosphere?.Quality.AtmosphereParticles != 18)
                 throw new InvalidOperationException("Economy mode did not reduce density or started itself.");
@@ -29,6 +60,7 @@ public partial class MainWindow
             EffectToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (!EffectRunning || effectsTimer is null || effectsTimer.Interval > EffectsQuality.FromSelection(0).Interval)
                 throw new InvalidOperationException("Hosted economy preview refused its update budget.");
+            log.Write("effects_probe_phase_quality_change");
             await Task.Delay(180);
             long priorTime = effectsClock.ElapsedMilliseconds;
             EffectQualitySelection.SelectedIndex = 2;
@@ -36,29 +68,44 @@ public partial class MainWindow
                 atmosphere?.Quality.AtmosphereParticles != EffectsAtmosphere.ParticleCount ||
                 effectsClock.ElapsedMilliseconds < priorTime)
                 throw new InvalidOperationException("Switching motion quality reset the animation or missed its update budget.");
+            log.Write("effects_probe_phase_motion");
             await Task.Delay(600);
             if (!EffectRunning || effectsGradient is null || Math.Abs(effectsGradient.GradientStops[1].Offset - offset) < 0.015)
                 throw new InvalidOperationException("The installed WPF scene did not move.");
             if (EffectPointerToggle.IsChecked == true || pointerOffset != default)
                 throw new InvalidOperationException("Cursor parallax was not off by default.");
             EffectPointerToggle.IsChecked = true;
+            log.Write("effects_probe_phase_pointer_input");
             UpdatePointerTarget(new Point(EffectSurface.ActualWidth * 0.9, EffectSurface.ActualHeight * 0.8));
             await Task.Delay(350);
             if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
                 throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
+            log.Write("effects_probe_phase_pointer_leave");
+            phaseFrames=frames;phaseTicks=ticks;phaseStart=effectsClock.ElapsedMilliseconds;var before=effectsTimer.Snapshot();phasePulses=before.Pulses;phasePosts=before.Posts;phaseUi=Interlocked.Read(ref uiOperations);
             EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
             await Task.Delay(850);
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
+            {
+                Probe("return_failed");
                 throw new InvalidOperationException("Scene did not return smoothly after the pointer left.");
+            }
+            Probe("return_pass");
             EffectPointerToggle.IsChecked = false;
             if (EffectTrailToggle.IsChecked == true || atmosphere.VisibleCursorGlows != 0)
+            {
+                Probe("trail_default_failed");
                 throw new InvalidOperationException("Cursor glow was not off by default.");
+            }
+            log.Write("effects_probe_phase_trail");
             EffectTrailToggle.IsChecked = true;
             TrackEffectPointer(new Point(EffectSurface.ActualWidth * 0.6, EffectSurface.ActualHeight * 0.5));
             await Task.Delay(100);
             if (atmosphere.VisibleCursorGlows != 1 || Math.Abs(pointerOffset.X) >= 0.08 ||
                 Math.Abs(pointerOffset.Y) >= 0.08)
+            {
+                Probe("trail_render_failed");
                 throw new InvalidOperationException("Installed cursor glow did not render independently of parallax.");
+            }
             CaptureEffectSample(Path.Combine(directory, "effects-cursor-glow.png"));
             await Task.Delay(500);
             if (atmosphere.VisibleCursorGlows != 0)
@@ -67,6 +114,7 @@ public partial class MainWindow
             EffectTrailToggle.IsChecked = false;
             if (atmosphere.VisibleCursorGlows != 0)
                 throw new InvalidOperationException("Turning off the glow kept samples visible.");
+            log.Write("effects_probe_phase_audio_fixture");
             ExerciseAudioPreviewOff();
             audioPeakFixture = () => 0.74f;
             EffectAudioToggle.IsChecked = true;
@@ -84,6 +132,7 @@ public partial class MainWindow
             EffectQualitySelection.SelectedIndex = 1;
             CaptureEffectSample(Path.Combine(directory, "effects-twilight.png"));
 
+            log.Write("effects_probe_phase_palette");
             EffectPreset.SelectedIndex = 1;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("Аквамарин", StringComparison.Ordinal))
@@ -94,6 +143,7 @@ public partial class MainWindow
             await Task.Delay(500);
             CaptureEffectSample(Path.Combine(directory, "effects-ember.png"));
 
+            log.Write("effects_probe_phase_snow");
             EffectPreset.SelectedIndex = 3;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("снег", StringComparison.Ordinal))
@@ -110,12 +160,14 @@ public partial class MainWindow
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("гирлянда", StringComparison.Ordinal))
                 throw new InvalidOperationException("Garland scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-holiday-garland.png"));
+            log.Write("effects_probe_phase_rain");
             EffectPreset.SelectedIndex = 5;
             await Task.Delay(500);
             if (!EffectRunning || !EffectSceneDescription.Text.Contains("дождь", StringComparison.Ordinal))
                 throw new InvalidOperationException("Rain scene did not run.");
             CaptureEffectSample(Path.Combine(directory, "effects-rain-on-glass.png"));
 
+            log.Write("effects_probe_phase_reduced_motion_exit");
             audioPeakFixture = () => 0.8f;
             EffectAudioToggle.IsChecked = true;
             await Task.Delay(220);
@@ -135,6 +187,11 @@ public partial class MainWindow
         }
         finally
         {
+            effectsFrameMeasured-=ObserveFrame;
+            effectsTickObserved-=ObserveTick;
+            Dispatcher.Hooks.OperationCompleted-=UiCompleted;
+            EffectSurface.MouseMove-=ObserveMove;EffectSurface.MouseLeave-=ObserveLeave;
+            EffectSurface.MouseMove+=EffectPointerMoved;EffectSurface.MouseLeave+=EffectPointerLeft;
             StopEffects();
             hostedMotionProbe = false;
             audioPeakFixture = null;

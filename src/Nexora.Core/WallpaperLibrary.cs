@@ -248,6 +248,17 @@ public sealed class WallpaperLibrary(string directory)
         }
     }
 
+    // A remove prompt concerns the actual local copy, even when its PNG is damaged.
+    // Deny writes/deletes during the owner decision; do not make decoding a prerequisite for removing a broken copy.
+    public IDisposable HoldCopyForRemoval(WallpaperEntry entry)
+    {
+        if(!TryName(entry.FileName,out _)||entry.Length is <=0 or >MaxFileBytes)throw new InvalidDataException("Invalid managed entry.");
+        string path=Path.Combine(root,entry.FileName);RequireLocal(path);
+        var held=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        try{if(held.Length!=entry.Length)throw new InvalidDataException("The selected copy changed.");return held;}
+        catch{held.Dispose();throw;}
+    }
+
     public void Remove(WallpaperEntry entry)
     {
         if (!TryName(entry.FileName, out _)) throw new InvalidDataException("Unknown wallpaper entry.");

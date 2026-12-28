@@ -136,7 +136,7 @@ public partial class MainWindow
 
     internal void RunWidgetLayoutQa()
     {
-        WidgetsNav.IsChecked = true;
+        WidgetsNav.IsChecked = true;SelectWidgetPane(BoardTab,new RoutedEventArgs());
         EditLayout.IsChecked = true;
         UpdateLayout();
         var inputSource = PresentationSource.FromVisual(this) ?? throw new InvalidOperationException("Window handle missing.");

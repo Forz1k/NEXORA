@@ -59,8 +59,7 @@ public partial class MainWindow
         SequenceCatalogOpen.IsEnabled = SequenceCatalogRemove.IsEnabled = SequenceCatalogRenameName.IsEnabled = selected;
         SequenceCatalogRename.IsEnabled = selected && !string.IsNullOrEmpty(SequenceCatalogRenameName.Text);
         SequenceCatalogRefresh.IsEnabled = edit;
-        RenderReminder();
-        RenderDaily();
+        RenderReminderSchedules();
         RenderLocalCommand();
         RenderAuroraAppearance();
     }
@@ -81,6 +80,7 @@ public partial class MainWindow
     {
         sequenceCatalogRead = true;
         sequenceCatalogSnapshot = current;
+        RefreshAutomationCatalogPresentation();
         DailyCatalogObserved(current);
         LocalCommandCatalogUpdated(current);
         AuroraAppearanceCatalogUpdated(current);

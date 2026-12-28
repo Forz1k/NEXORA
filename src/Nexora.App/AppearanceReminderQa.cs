@@ -90,6 +90,6 @@ public partial class MainWindow
             Click(SequenceReminderReview);Require(!SequenceApply.IsEnabled&&Unchanged(),"old reminder not reactivated");
             Click(SequenceNew);SequenceCatalogPanel.IsExpanded=false;
         }
-        finally{reminderWake.Stop();appearanceReminder?.Cancel();reminderPreviewOrigin=null;appearanceReminder=null;reminderClock=oldClock;sequenceHostedConsent=oldConsent;RenderReminder();}
+        finally{reminderWake.Stop();appearanceReminder?.Cancel();reminderPreviewOrigin=null;appearanceReminder=null;reminderClock=oldClock;sequenceHostedConsent=oldConsent;RenderReminderSchedules();}
     }
 }

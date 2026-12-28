@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
+using System.Windows.Media.Imaging;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,18 +16,20 @@ public partial class MainWindow
 {
     private readonly Stopwatch effectsClock = new();
     private readonly EffectsFrameClock frameClock = new();
-    private DispatcherTimer? effectsTimer;
+    private EffectsFramePump? effectsTimer;
     private LinearGradientBrush? effectsGradient;
     private EffectAtmosphere? atmosphere;
     private bool hostedMotionProbe;
     private bool hostedWinterReference;
     private Func<bool>? effectsNonactivatingGuard;
     private Action? effectsFrameMeasured;
+    private Action? effectsTickObserved;
     private EffectsOffset pointerTarget;
+    private long pointerSampleMs;
     private EffectsOffset pointerOffset;
     private readonly EffectsCursorTrail cursorTrail = new();
 
-    private bool CanAnimateEffects => !gaming && EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
+    private bool CanAnimateEffects => !gaming && !desktopSessionLocked && EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
         (effectsNonactivatingGuard is not null ? effectsNonactivatingGuard() : IsActive || hostedMotionProbe),
         WindowState == WindowState.Minimized, RenderedStudioAppearance.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);
@@ -42,7 +46,7 @@ public partial class MainWindow
         Closed += (_, _) =>
         {
             effectsScheduleTimer?.Stop();
-            StopEffects();
+            StopEffects();effectsTimer?.Dispose();effectsTimer=null;
         };
     }
 
@@ -61,10 +65,21 @@ public partial class MainWindow
 
     private void UpdatePointerTarget(Point point)
     {
+        AdvanceEffectPointer(effectsClock.ElapsedMilliseconds);
         pointerTarget = EffectsParallax.Pointer(point.X, point.Y, EffectSurface.ActualWidth, EffectSurface.ActualHeight);
     }
 
-    private void EffectPointerLeft(object sender, MouseEventArgs e) => pointerTarget = default;
+    private void EffectPointerLeft(object sender, MouseEventArgs e)
+    {
+        AdvanceEffectPointer(effectsClock.ElapsedMilliseconds);pointerTarget=default;
+    }
+
+    private void AdvanceEffectPointer(long now)
+    {
+        long dt=Math.Max(0,now-pointerSampleMs);pointerSampleMs=now;
+        if(!EffectRunning){pointerOffset=default;return;}
+        pointerOffset=EffectsParallax.Step(pointerOffset,EffectPointerToggle.IsChecked==true?pointerTarget:default,dt);
+    }
 
     private void EffectPointerPreferenceChanged(object sender, RoutedEventArgs e)
     {
@@ -112,22 +127,15 @@ public partial class MainWindow
         }
 
         if (!CanAnimateEffects) { RefreshEffects(); return; }
-        if (effectsTimer is null)
+        effectsTimer ??= new EffectsFramePump(Dispatcher,()=>
         {
-            effectsTimer = new DispatcherTimer(DispatcherPriority.Background)
-                { Interval = SceneQuality.Interval };
-            effectsTimer.Tick += (_, _) =>
-            {
-                if (!CanAnimateEffects) { RefreshEffects(); return; }
-                if (frameClock.TryAdvance(effectsClock.Elapsed))
-                {
-                    PaintEffect(rebuild: false);
-                    effectsFrameMeasured?.Invoke();
-                }
-                effectsTimer!.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
-            };
-        }
-        effectsClock.Restart();
+            effectsTickObserved?.Invoke();
+            // Every dispatch re-checks real presentation eligibility. Session unlock or route return never starts the scene.
+            if (!CanAnimateEffects) { RefreshEffects(); return; }
+            if(frameClock.TryAdvance(effectsClock.Elapsed)){PaintEffect(rebuild:false);effectsFrameMeasured?.Invoke();}
+            effectsTimer!.Interval=frameClock.DelayFrom(effectsClock.Elapsed);
+        });
+        effectsClock.Restart();pointerSampleMs=0;
         frameClock.Reset(TimeSpan.Zero, SceneQuality.Interval);
         effectsTimer.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
         effectsTimer.Start();
@@ -138,7 +146,7 @@ public partial class MainWindow
     {
         effectsTimer?.Stop();
         effectsClock.Reset();
-        pointerTarget = pointerOffset = default;
+        pointerTarget = pointerOffset = default;pointerSampleMs=0;
         cursorTrail.Clear();
         ResetPreviewAudio();
         atmosphere?.BeginAnimation(OpacityProperty, null);
@@ -154,6 +162,7 @@ public partial class MainWindow
             return;
         }
 
+        PopulateEffectStills();
         if (SystemParameters.HighContrast)
         {
             effectsGradient = null;
@@ -177,14 +186,9 @@ public partial class MainWindow
             "Предпросмотр остановлен. Сам не запустится.";
     }
 
-    private void PaintEffect(bool rebuild, bool transition = false)
+    private static LinearGradientBrush EffectBackground(int preset)
     {
-        if (SystemParameters.HighContrast || !EffectsPage.IsVisible) return;
-        int preset = EffectPreset.SelectedIndex;
-        if (rebuild || effectsGradient is null)
-        {
-            var previous = effectsGradient;
-            (Color left, Color middle, Color right) = EffectPreset.SelectedIndex switch
+            (Color left, Color middle, Color right) = preset switch
             {
                 1 => (C("#062635"), C("#087F83"), C("#87DACC")),
                 2 => (C("#351929"), C("#A4514C"), C("#EAC083")),
@@ -193,11 +197,44 @@ public partial class MainWindow
                 5 => (C("#0C1726"), C("#273F59"), C("#173942")),
                 _ => (C("#101830"), C("#6451A8"), C("#F995A5"))
             };
-            effectsGradient = new LinearGradientBrush
+            return new LinearGradientBrush
             {
                 StartPoint = new Point(0.06, 0.19), EndPoint = new Point(0.94, 0.86),
                 GradientStops = [new GradientStop(left, 0), new GradientStop(middle, 0.5), new GradientStop(right, 1)]
             };
+    }
+
+    private readonly BitmapSource?[] effectReferenceStills=new BitmapSource?[6];
+    private BitmapSource EffectReferenceStill(int preset)
+    {
+        if(effectReferenceStills[preset] is {} cached)return cached;
+        const int w=256,h=112;const long t=1250;
+        var scene=new EffectAtmosphere();scene.Update(preset,t,default,EffectsQuality.FromSelection(1));
+        var backdrop=EffectBackground(preset);backdrop.GradientStops[1].Offset=preset==3?.5:EffectsPreviewMotion.GradientCenter(t);
+        var frame=new Border{Width=w,Height=h,Background=backdrop,Child=scene};
+        frame.Measure(new Size(w,h));frame.Arrange(new Rect(0,0,w,h));frame.UpdateLayout();
+        var still=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);still.Render(frame);still.Freeze();
+        return effectReferenceStills[preset]=still;
+    }
+    private void PopulateEffectStills()
+    {
+        if(!EffectsPage.IsVisible||SystemParameters.HighContrast)return;
+        // Six lazy 256×112 stills from the actual compositor shared with Settings. No animation clock or worker is started.
+        int index=0;
+        foreach(var card in EffectSceneGallery.Items.OfType<ListBoxItem>()){
+            int preset=index++;if(card.Content is not StackPanel view||view.Children[0] is not Border {Child:Image image}||image.Source!=null)continue;
+            image.Source=EffectReferenceStill(preset);
+        }
+    }
+
+    private void PaintEffect(bool rebuild, bool transition = false)
+    {
+        if (SystemParameters.HighContrast || !EffectsPage.IsVisible) return;
+        int preset = EffectPreset.SelectedIndex;
+        if (rebuild || effectsGradient is null)
+        {
+            var previous = effectsGradient;
+            effectsGradient = EffectBackground(preset);
             EffectSurface.Background = effectsGradient;
             if (transition && previous is not null)
             {
@@ -219,9 +256,7 @@ public partial class MainWindow
         bool reference = hostedMotionProbe && hostedWinterReference;
         effectsGradient.GradientStops[1].Offset = preset == 3 && !reference ? 0.5 : EffectsPreviewMotion.GradientCenter(elapsed);
         atmosphere.HostedWinterReference = reference;
-        pointerOffset = EffectRunning && CanAnimateEffects
-            ? EffectsParallax.Step(pointerOffset, EffectPointerToggle.IsChecked == true ? pointerTarget : default)
-            : default;
+        if(EffectRunning&&CanAnimateEffects)AdvanceEffectPointer(elapsed);else{pointerOffset=default;pointerSampleMs=elapsed;}
         atmosphere.Update(preset, elapsed, pointerOffset, SceneQuality,
             EffectRunning && CanAnimateEffects && EffectTrailToggle.IsChecked == true ? cursorTrail : null, StepPreviewAudio(elapsed));
         if (!rebuild) return;

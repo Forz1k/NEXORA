@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false,bool pairWorkerOnly=false,bool auroraWorkflowOnly=false,bool auroraWorkflowCross=false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false,bool pairWorkerOnly=false,bool auroraWorkflowOnly=false,bool auroraWorkflowCross=false,bool referenceOnly=false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -26,8 +26,14 @@ public partial class App
 
         if(auroraWorkflowOnly&&(!hosted||Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA"||
             Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push"||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/nexora-aurora-workflow" or "refs/heads/integration/intelligent-desktop-v62" or "refs/heads/integration/intelligent-desktop-rc")||
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/nexora-aurora-workflow" or "refs/heads/integration/intelligent-desktop-v62" or "refs/heads/integration/intelligent-desktop-rc" or "refs/heads/design/liquid-reference-rc")||
             Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} workflowSha||!workflowSha.All(char.IsAsciiHexDigit)))
+        {Stop(2);return;}
+
+        if(referenceOnly && (!hosted || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
+            Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME")!="push" ||
+            Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/design/liquid-reference-rc" ||
+            Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} refSha || !refSha.All(char.IsAsciiHexDigit)))
         {Stop(2);return;}
 
         LocalLog? log = null;
@@ -36,7 +42,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = auroraWorkflowOnly ? "NEXORA-aurora-workflow-" : pairWorkerOnly ? "NEXORA-independent-pair-" : playlistWorkerOnly ? "NEXORA-independent-playlist-" : localWorkflowOnly ? "NEXORA-local-workflow-" : gifWorkerOnly ? "NEXORA-independent-gif-" : connectLaunchOnly ? "NEXORA-connect-launch-" : smartModesOnly ? "NEXORA-smart-modes-" : auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = referenceOnly ? "NEXORA-liquid-reference-" : auroraWorkflowOnly ? "NEXORA-aurora-workflow-" : pairWorkerOnly ? "NEXORA-independent-pair-" : playlistWorkerOnly ? "NEXORA-independent-playlist-" : localWorkflowOnly ? "NEXORA-local-workflow-" : gifWorkerOnly ? "NEXORA-independent-gif-" : connectLaunchOnly ? "NEXORA-connect-launch-" : smartModesOnly ? "NEXORA-smart-modes-" : auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -60,7 +66,7 @@ public partial class App
                 if(!hosted||!localWorkflowOnly||!Nexora.App.MainWindow.IsOwnedWorkflowReopen(new SettingsStore(target))){Stop(2);return;}
             }
             else Directory.CreateDirectory(target);
-            if(hosted && (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly)) hostedFixture=target;
+            if(hosted && (referenceOnly || scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -201,6 +207,14 @@ public partial class App
                         Stop(0);
                         return;
                     }
+                    if(referenceOnly)
+                    {
+                        phase="liquid-reference";
+                        await window.VerifyReferenceTabsAsync(target,guard);
+                        if(!guard())throw new InvalidOperationException("Owned reference window no longer available.");
+                        proof.Write("liquid_reference_hosted_verified");
+                        Stop(0);return;
+                    }
                     if (scenesOnly)
                     {
                         phase="design-and-scene-gallery";
@@ -284,7 +298,8 @@ public partial class App
                     proof.Write(hosted ? "local_features_hosted_verified" : "local_features_secondary_verified");
                     Stop(0);
                 }
-                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name); if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly) File.WriteAllText(Path.Combine(target,auroraWorkflowOnly ? "aurora-workflow-error.txt" : pairWorkerOnly ? "independent-pair-error.txt" : playlistWorkerOnly ? "independent-playlist-error.txt" : localWorkflowOnly ? "local-workflow-error.txt" : gifWorkerOnly ? "independent-gif-error.txt" : connectLaunchOnly ? "connect-launch-error.txt" : smartModesOnly ? "smart-modes-error.txt" : auroraAppearanceOnly ? "aurora-appearance-error.txt" : noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
+                catch (Exception ex) { proof.Write("local_features_failed_" + phase + "_" + ex.GetType().Name);
+                    if(hosted && phase=="studio-design"){string code=ex.Message.Split(':')[0];if(code is "HERO_LAYOUT" or "HERO_ART" or "HERO_ACTIONS" or "HERO_ACTION_UNREACHABLE")proof.Write("studio_check_"+code);else {var frame=new System.Diagnostics.StackTrace(ex,true).GetFrame(0);proof.Write("studio_check_Line"+(frame?.GetFileLineNumber()??0));}} if(hosted && phase == "studio-photo") File.WriteAllText(Path.Combine(target,"photo-error.txt"),ex.ToString()); if (referenceOnly || scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly) File.WriteAllText(Path.Combine(target,auroraWorkflowOnly ? "aurora-workflow-error.txt" : pairWorkerOnly ? "independent-pair-error.txt" : playlistWorkerOnly ? "independent-playlist-error.txt" : localWorkflowOnly ? "local-workflow-error.txt" : gifWorkerOnly ? "independent-gif-error.txt" : connectLaunchOnly ? "connect-launch-error.txt" : smartModesOnly ? "smart-modes-error.txt" : auroraAppearanceOnly ? "aurora-appearance-error.txt" : noteWidgetOnly ? "note-widget-error.txt" : auroraProposalOnly ? "aurora-proposal-error.txt" : monthWidgetOnly ? "month-widget-error.txt" : staticImportOnly ? "static-import-error.txt" : "design-error.txt"),ex.ToString()); Stop(1); }
             }
             window.Show();
         }
@@ -310,7 +325,7 @@ public partial class MainWindow
         var previousPage = studioCommands.Single(command => command.Route.IsChecked == true).Route;
         try
         {
-            WidgetsNav.IsChecked = true;
+            WidgetsNav.IsChecked = true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
             DesktopWidgetControls.IsEnabled = true;
             UpdateLayout();
             foreach (var axis in axes)
@@ -519,7 +534,7 @@ public partial class MainWindow
                     throw new InvalidOperationException("External widget data changed.");
             }
         }
-        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); }
+        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); LoadDesktopWidgetLayout(); }
     }
 
     internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)

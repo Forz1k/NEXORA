@@ -69,7 +69,7 @@ public partial class MainWindow
         bool keyboardFocusObserved=false,logicalFocusObserved=false;
         try
         {
-            WidgetsNav.IsChecked=true;WidgetMapEditor.IsExpanded=true;WidgetMapEditor.BringIntoView();UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());WidgetMapEditor.IsExpanded=true;WidgetMapEditor.BringIntoView();UpdateLayout();
             string display=Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).DeviceName;
             clock.Monitor.SelectedItem=calendar.Monitor.SelectedItem=display;
             clock.Enabled.IsChecked=calendar.Enabled.IsChecked=true;
@@ -185,7 +185,7 @@ public partial class MainWindow
             InvalidateMapDrag();
             if(ownedLayout is not null&&File.Exists(DesktopWidgetFile)&&File.ReadAllBytes(DesktopWidgetFile).SequenceEqual(ownedLayout))
                 File.Delete(DesktopWidgetFile);
-            desktopWidgetSnapshot=null;
+            LoadDesktopWidgetLayout();
             mapSync=true;
             try
             {

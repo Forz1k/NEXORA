@@ -265,10 +265,11 @@ public partial class MainWindow
         var editor=(StackPanel)GameAuto.Parent; editor.Children.Insert(editor.Children.IndexOf(GameAuto)+1,section);
         var limits=new StackPanel();
         limits.Children.Add(new TextBlock { Text="Действует при подтверждённом автозапуске. Пока идут несколько игр, сохраняются ограничения каждой. После игры мониторинг вернётся, только если он всё ещё включён.", TextWrapping=TextWrapping.Wrap });
+        foreach(var rule in new[]{pauseProfileSampler,ownOnlyProfile,foregroundOnlyProfile,cpuRamProfile})rule.SetResourceReference(StyleProperty,"StudioSettingSwitchRow");
         limits.Children.Add(pauseProfileSampler); limits.Children.Add(ownOnlyProfile);
         limits.Children.Add(foregroundOnlyProfile); limits.Children.Add(cpuRamProfile);
         limits.Children.Add(new TextBlock { Text="Отпускание фокуса подтверждается повторным замером, поэтому переключение окна не меняет режим сразу. Другие игры с авто-режимом могут удерживать режим.", TextWrapping=TextWrapping.Wrap });
-        editor.Children.Insert(editor.Children.IndexOf(section)+1,new Expander { Header="Ограничения авто-режима",Content=limits,Margin=new(0,4,0,2) });
+        GameRuleContents.Children.Add(limits);
         pauseProfileSampler.Click+=EditProfileRestrictions; ownOnlyProfile.Click+=EditProfileRestrictions; foregroundOnlyProfile.Click+=EditProfileRestrictions; cpuRamProfile.Click+=EditProfileRestrictions;
         chooseAlternateGame.Click+=(_,_)=>SetAlternateGame(false);
         clearAlternateGame.Click+=(_,_)=>SetAlternateGame(true);
@@ -305,6 +306,7 @@ public partial class MainWindow
             GamePicker.SelectedItem = gameLibrary.Games.FirstOrDefault(x =>
                 string.Equals(x.Executable, select, StringComparison.OrdinalIgnoreCase)) ?? gameLibrary.Games.FirstOrDefault();
             var game = SelectedGame;
+            GameRuleProfileName.Text=game?.Name??TranslateStudio("Игра не выбрана.");
             bool valid = GameProcessProbe.IsLocalGamePath(game?.Executable);
             GameChoose.IsEnabled = CanEditGames && gameLibrary.Games.Length < GameLibraryData.Limit;
             GameForget.IsEnabled = CanEditGames && game != null;
@@ -331,6 +333,7 @@ public partial class MainWindow
         }
         finally { gameControlsSyncing = false; }
 
+        RenderGameCards();
         bool hasArmed=ArmedGames.Length>0;
         RefreshProfileRestrictions(syncConsumers:hasArmed || !gameBoost.OwnsSession || !gaming);
         if (hasArmed)

@@ -769,9 +769,16 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllBytes(source, MakePng());
         var library = new WallpaperLibrary(libraryPath);
         var entry = library.Add(source, WallpaperLibrary.ReadPng(source));
-        File.WriteAllBytes(Path.Combine(libraryPath, entry.FileName), MakePng(red: 42));
+        var managed=Path.Combine(libraryPath,entry.FileName);
+        File.WriteAllBytes(managed,MakePng(red:42));
         Throws<InvalidDataException>(() => library.Read(entry));
-        library.Remove(entry);
+        var selected=library.List().Single();
+        Throws<InvalidDataException>(()=>{using var wrong=library.HoldCopyForRemoval(selected with{Length=selected.Length+1});});
+        using(library.HoldCopyForRemoval(selected)){
+            Check(File.Exists(managed),"Reviewing the selected copy removed it.");
+            if(OperatingSystem.IsWindows())Throws<IOException>(()=>{using var writer=File.Open(managed,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);});
+        }
+        library.Remove(selected);
         Check(File.Exists(source), "Original was removed.");
     }),
     ("Wallpaper enforces its file count and cleans partial imports", dir =>
@@ -1234,8 +1241,9 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllBytes(path, MakeGif(2));
         Throws<InvalidDataException>(() => catalog.AddGif(path, _ => throw new InvalidDataException()));
         Check(catalog.List([], []).Length == 0, "rejected GIF published");
-        Check(catalog.AddGif(path) && !catalog.AddGif(path), "GIF duplicate");
+        Check(catalog.AddGif(path,null,out var newKey) && !catalog.AddGif(path,null,out var duplicateKey) && duplicateKey==null,"GIF duplicate cannot supply assignment identity");
         var entry = catalog.List([], []).Single();
+        Check(newKey==entry.Key,"GIF publication receipt matches actual catalog key");
         Check(entry.Matches("CLOUD") && entry.Matches("gif") && entry.Animation != path, "GIF catalog entry");
         Check(StudioLibrary.ReadAnimation(entry.Animation!).FrameMilliseconds.Length == 2, "GIF read");
         File.WriteAllBytes(entry.Animation!, MakeGif(3));
@@ -1481,8 +1489,10 @@ var tests = new (string Name, Action<string> Run)[]
         var path = Path.Combine(dir, "standalone.mp4");
         File.WriteAllBytes(path,media);
         var library = new WallpaperProjects(dir);
-        library.ImportVideo(path, default);
+        library.ImportVideo(path,default,out var newKey);
         Check(library.List().Single().Info.Title == "standalone", "missing video");
+        Check(new StudioLibrary(dir).List([],library.List()).Single().Key==newKey &&
+            library.ImportVideo(path,default,out var duplicateKey)=="дубликат" && duplicateKey==null,"MP4 first receipt identifies published catalog entry only");
     }),
     ("Local project import persists metadata, deduplicates content and preserves sources", dir =>
     {
@@ -2158,6 +2168,11 @@ var tests = new (string Name, Action<string> Run)[]
         var frame = EffectsParallax.Step(default, target);
         Check(frame.X is > 0 and < 1 && frame.Y is < 0 and > -1, "initial response did not ease");
         for (int i = 0; i < 50; i++) frame = EffectsParallax.Step(frame, default);
+        var frequent=default(EffectsOffset);for(int i=0;i<6;i++)frequent=EffectsParallax.Step(frequent,target,50);
+        var sparse=EffectsParallax.Step(default,target,300);
+        Check(Math.Abs(frequent.X-sparse.X)<1e-10&&Math.Abs(frequent.Y-sparse.Y)<1e-10,"elapsed response depends on callback rate");
+        var reset=EffectsParallax.Step(sparse,default,850);
+        Check(Math.Abs(reset.X)<.08&&Math.Abs(reset.Y)<.08&&EffectsParallax.Step(target,default,0)==target&&EffectsParallax.Step(target,default,double.NaN)==target,"pause or single delayed return changed logical response");
         Check(frame == default && EffectsParallax.Amplitude(0) < EffectsParallax.Amplitude(2), "depth or return to center failed");
     }),
     ("Cursor glow ignores invalid points, bounds retention, fades and clears", _ =>
@@ -2693,7 +2708,7 @@ tests = [.. tests, ("Wallpaper resume stays hidden to a fresh commit and bounds 
 tests = [.. tests, ("Independent two-monitor snapshot and aggregate media caps", DesktopPairWorkerChecks.Verify), ("Independent paired target finite recovery and holds", _=>DesktopPairWorkerChecks.Recovery()), .. DesktopGifWorkerChecks.All, ("Independent playlist immutable schema/snapshot and exact local source identity", dir => DesktopPlaylistWorkerChecks.Verify(dir, () => MakeMp4Structure())), ("Independent playlist holds preserve elapsed active time and bounded candidate order", _ => DesktopPlaylistWorkerChecks.Timing()), ("Independent wallpaper accepts only the opted-in, bound, imported selection", dir => DesktopWorkerWallpaperChecks.Verify(dir, () => MakeMp4Structure()))];
 tests = [.. tests, .. NetworkDiagnosticsCases.All];
 tests = [.. tests, .. CareV9Tests.All, .. CareWorkerV20Checks.All];
-tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. AppearanceDailyReminderChecks.All, .. SmartModeChecks.All, .. LocalWorkflowChecks.All, .. WorkflowCatalogChecks.All, .. ModeHandoffExportChecks.All, .. WidgetMapGestureChecks.All, .. AppearanceLocalCommandChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. DesktopPhotoChecks.All, .. DesktopNoteChecks.All, .. NativeRuntimeReadOnlyChecks.All];
+tests = [.. tests, .. AppearanceSequenceCatalogChecks.All, .. AppearanceReminderChecks.All, .. AppearanceDailyReminderChecks.All, .. SmartModeChecks.All, .. LocalWorkflowChecks.All, .. WorkflowCatalogChecks.All, .. ModeHandoffExportChecks.All, .. WidgetMapGestureChecks.All, .. AppearanceLocalCommandChecks.All, .. WidgetChecklistChecks.All, .. DesktopTaskProgressChecks.All, .. DesktopPhotoChecks.All, .. DesktopNoteChecks.All, .. NativeRuntimeReadOnlyChecks.All, .. DesktopWidgetPositionChecks.All];
 
 var failures = 0;
 try

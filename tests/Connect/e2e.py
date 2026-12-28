@@ -78,9 +78,12 @@ def run(a,f):
             write("approve "+shown);read("APPROVED");page.locator("#active").wait_for(timeout=7000)
             record("owner approval activates actual device",page.locator("#devname").inner_text()=="Тестовый пульт")
             record("status reads live process uptime",re.fullmatch(r"\d+ с",page.locator("#uptime").inner_text()) is not None)
-            record("transfer UI only explicit lab",page.locator("#transferlab").is_visible()==a.transfer)
+            record("transfer entry only enabled in explicit lab",page.locator("#nav-files").is_enabled()==a.transfer)
+            record("home does not start or expose transfer",page.locator("#transferlab").is_hidden())
             record("unanchored monitor remains hidden and empty",page.locator("#monitorlab").is_hidden() and page.locator("#monitorcpu").inner_text()=="—" and page.locator("#monitorram").inner_text()=="—")
             if a.transfer:
+                page.locator("#nav-files").click()
+                record("explicit Files reveals permitted transfer",page.locator("#transferlab").is_visible() and page.locator("#transferdetails").is_hidden())
                 page.locator("#transferstart").click();page.locator("#transferid").wait_for()
                 tid=read("TRANSFER_REQUEST ").split()[1]
                 page.get_by_text("Сверь ID в консоли ПК.",exact=False).wait_for()
@@ -106,6 +109,7 @@ def run(a,f):
                     assert time.monotonic()<end;time.sleep(.15)
                 write("transfer-approve "+tid);read("TRANSFER_DENIED");record("cancelled browser transfer can't be approved",True)
 
+            page.locator("#nav-home").click()
             page.get_by_role("button",name="Проверить связь").click()
             record("no secret stored in browser persistence",page.evaluate("localStorage.length===0 && sessionStorage.length===0 && document.cookie===''"))
             page.screenshot(path=str(a.evidence/"portrait-connected.png"))

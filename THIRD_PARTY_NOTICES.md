@@ -1,5 +1,8 @@
 # Third-party notices and reference register
 
+## NEXORA identity
+The owner-supplied V5 Flow masters RibbonWordmark_Refined.png, RibbonWordmark_Refined_Light.png and Signature_Premium.png are embedded unchanged in the Studio assembly. No motion exports, QA fonts, reference artwork from other products, or external runtime dependencies are included. See specs/052-liquid-aurora-studio/identity.md.
+
 References only, not bundled components. No code, icons, graphics, recordings or UI assets from these references are approved for reuse.
 
 | Reference | Declared project license / relationship | Design lesson, not reused code |

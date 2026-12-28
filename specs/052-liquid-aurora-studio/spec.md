@@ -1,0 +1,3 @@
+# Liquid Aurora Studio · shell and overview
+
+Use the existing WPF window and native caption. Group all thirteen Studio routes, preserve the search/keyboard/restore paths and full and compact navigation. Lead with an illustrative workspace using bundled artwork and a time snapshot. Never show actual desktop content. Keep display inventory and diagram, sampler, preview-only library shortcuts and session events. Show the selected Studio scene independently of applied Windows wallpaper or a saved mode. No speculative commands, no new IPC or host startup. RGB remains a legacy palette entry only. The default scene uses the V1 semantic colours; custom themes, system colours and contrast take precedence.

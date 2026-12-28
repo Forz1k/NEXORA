@@ -113,8 +113,10 @@ public sealed class StudioLibrary(string profile)
         return source;
     }
 
-    public bool AddGif(string path, Action<GifPreviewSource>? validate = null)
+    public bool AddGif(string path, Action<GifPreviewSource>? validate = null)=>AddGif(path,validate,out _);
+    internal bool AddGif(string path,Action<GifPreviewSource>? validate,out string? newKey)
     {
+        newKey=null;
         var source = GifPreviewProbe.Read(path);
         validate?.Invoke(source);
         string suffix = "--" + Convert.ToHexString(SHA256.HashData(source.Bytes)) + ".gif";
@@ -127,7 +129,8 @@ public sealed class StudioLibrary(string profile)
         string name = new(Path.GetFileNameWithoutExtension(path).Where(c => char.IsLetterOrDigit(c) || c == ' ').Take(56).ToArray());
         var temp = Path.Combine(GifRoot, Guid.NewGuid().ToString("N"));
         using (var stream = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.Write(source.Bytes);
-        File.Move(temp, Path.Combine(GifRoot, "gif-" + (name.Length == 0 ? "GIF" : name) + suffix));
+        string key="gif-" + (name.Length == 0 ? "GIF" : name) + suffix;
+        File.Move(temp,Path.Combine(GifRoot,key));newKey=key;
         return true;
     }
 

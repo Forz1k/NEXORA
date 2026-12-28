@@ -34,7 +34,7 @@ public partial class MainWindow
         {
             LooksNav.IsChecked=true;
             var choice=LooksScenes.Children.OfType<Button>().Single(x=>Equals(x.Tag,scene.Id));
-            choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (CurrentScene.Id!=scene.Id || (scene!=Scenes[0] && ReadStudioOptions(dir,false).Scene!=scene.Id) ||
                 !(ResourceBrush("SceneCover") is ImageBrush {ImageSource: not null}) ||
                 StudioContrast(((SolidColorBrush)ResourceBrush("Ink")).Color,((SolidColorBrush)ResourceBrush("Ground")).Color)<4.5)
@@ -58,7 +58,7 @@ public partial class MainWindow
             Capture("overview-"+scene.Id);
         }
         File.WriteAllText(Path.Combine(proof,"signature-materials.json"),JsonSerializer.Serialize(signatureReceipts));
-        LooksNav.IsChecked=true;LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LooksNav.IsChecked=true;LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         HomeNav.IsChecked=true;
         var preRecommendation=cachedWallpaperEntries.Length;
         DashScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -201,13 +201,16 @@ public partial class MainWindow
                    StudioContrast(fg.Color,bg.Color)<4.5) throw new InvalidOperationException($"Actual profile title contrast: {mode}/{name}.");
                 sampled.Add(name,StudioContrast(fg.Color,bg.Color));
             }
-            if(sampled.Count!=5) throw new InvalidOperationException("Five product preset labels must be measured.");
+            if(sampled.Count!=(ModeImportedOption.Visibility==Visibility.Visible?7:6)||!sampled.ContainsKey("Новый профиль")||
+               StudioModeCards.Items.OfType<ListBoxItem>().Where(c=>c.IsVisible&&c!=ProfileCreateItem&&c!=ProfileImportedItem)
+                   .Select(ProfileSelectorKey).SequenceEqual(new[]{"games","work","stream","night","music"})==false)
+                throw new InvalidOperationException("Five product preset labels, independent create action, and a real imported card only when present must be measured.");
             profileTitleContrast.Add(mode,sampled);
             LooksNav.IsChecked=true;
         }
         void CheckInspector(string mode)
         {
-            WidgetsNav.IsChecked=true; UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs()); UpdateLayout();
             if (!StudioWidgetInspectorTitle.IsVisible || StudioWidgetInspectorTitle.Foreground is not SolidColorBrush fg ||
                 ResourceBrush("Ink") is not SolidColorBrush intended || fg.Color != intended.Color ||
                 ResourceBrush("Panel") is not SolidColorBrush panel || StudioContrast(fg.Color,panel.Color)<4.5)
@@ -216,7 +219,7 @@ public partial class MainWindow
             CheckProfileTitles(mode);
             LooksNav.IsChecked=true;
         }
-        HomeNav.IsChecked=true; SettingsNav.IsChecked=true; WidgetsNav.IsChecked=true;
+        HomeNav.IsChecked=true; SettingsNav.IsChecked=true; WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
         HeaderBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!SettingsPage.IsVisible || !HeaderForward.IsEnabled) throw new InvalidOperationException("Back did not restore Settings.");
         HeaderForward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -231,9 +234,9 @@ public partial class MainWindow
         OledTheme.IsChecked=true; Capture("appearance-oled"); CheckInspector("oled");
         SystemTheme.IsChecked=true; Capture("appearance-system");
         DarkTheme.IsChecked=true;
-        LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,"sakura")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,"sakura")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckProfileTitles("sakura-dark");
-        LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Width=760; Height=620; HomeNav.IsChecked=true; UpdateLayout(); Capture("overview-compact");
         if (PageScroll.ExtentWidth>PageScroll.ViewportWidth+1 || Grid.GetRow(SceneRail)!=1)
             throw new InvalidOperationException("Compact dashboard does not reflow.");
@@ -241,11 +244,13 @@ public partial class MainWindow
         if (!StudioIconsOnly || Math.Abs(Sidebar.ActualWidth-62)>1) throw new InvalidOperationException("Icon rail.");
         // A narrow return must stack these panels without overlapping the source controls.
         GamingNav.IsChecked=true; UpdateLayout();
+        GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));PageScroll.ScrollToTop();UpdateLayout();
         if(Grid.GetRow(GameLibraryCard)!=1 || GameLibraryCard.TranslatePoint(new Point(),GamingPage).Y<=GamingHeroCard.ActualHeight-1)
             throw new InvalidOperationException("Compact gaming layout overlaps.");
         ModesNav.IsChecked=true; UpdateLayout();
         var compactItems=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
-        if(compactItems.Length!=5 || compactItems.Any(x=>x.ActualWidth<110)) throw new InvalidOperationException("Compact profiles.");
+        if(compactItems.Length!=(ModeImportedOption.Visibility==Visibility.Visible?7:6)||compactItems[5]!=ProfileCreateItem||
+            compactItems.Any(x=>x.ActualWidth<110)||!ProfileCreateDraft.IsVisible) throw new InvalidOperationException("Compact profiles and real create action.");
         SystemCareNav.IsChecked=true; UpdateLayout();
         if (careOptions.Parent != CarePlanOptionsHost || careAdvancedGroup.Parent != CarePlanOptionsHost ||
             CarePlanOptionsHost.Children.Contains(CacheAnalysis) || !CareExternalToolsHost.Children.Contains(nativeStorage) ||
@@ -258,11 +263,11 @@ public partial class MainWindow
             monitoringColumns=MonitoringCards.Columns,profiles=(int)StudioModeCards.Tag,careStacked=true,gamingStacked=true}));
         HomeNav.IsChecked=true;
         // The Actions VM often has only a 1024px monitor. Keep its actual client frames above.
-        // Separately arrange the exact SAME loaded control tree at the reference's DIPs in a WPF Viewbox.
+        // Separately arrange the same loaded WPF control tree, unscaled, inside a clipped Canvas.
         // This is a true native layout render, not a physical 1672px monitor or a scaled bitmap.
         StudioNavCompact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var referenceHost=new Viewbox { Stretch=Stretch.Uniform };
-        Content=null; referenceHost.Child=StudioRoot; Content=referenceHost;
+        var referenceHost=new Canvas { ClipToBounds=true };
+        Content=null; referenceHost.Children.Add(StudioRoot); Content=referenceHost; Canvas.SetLeft(StudioRoot,0);Canvas.SetTop(StudioRoot,0);
         try
         {
             var languageLayouts=new System.Collections.Generic.List<object>();
@@ -307,16 +312,18 @@ public partial class MainWindow
                 throw new InvalidOperationException("The reference-size client did not establish its native wide layout.");
             HomeNav.IsChecked=true; UpdateLayout();
             // The product's normal visible-only sampler supplies these values. Wait for observed points
-            // rather than fabricating a pretty trend; selecting other themes here does not leave Overview.
+            // rather than fabricating a pretty trend; return to Overview after explicitly selecting each theme.
             var wait=System.Diagnostics.Stopwatch.StartNew();
             while(TrendCpu.Points.Count<3 && wait.ElapsedMilliseconds<18000) await Task.Delay(180);
             foreach(var scene in Scenes)
             {
-                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                LooksNav.IsChecked=true;UpdateLayout();
+                LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,scene.Id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(CurrentScene.Id!=scene.Id)throw new InvalidOperationException("Staged scene was not committed: "+scene.Id);
+                HomeNav.IsChecked=true;UpdateLayout();await Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 Capture("reference-layout-"+scene.Id);
             }
-            if(StudioHeroTitle.FontSize<44 || HomeNav.ActualHeight<46 || HeaderShortcut.Visibility!=Visibility.Visible ||
+            if(PageTitle.FontSize!=34 || StudioHeroTitle.FontSize!=18 || HomeNav.ActualHeight!=40 || HeaderShortcut.Visibility!=Visibility.Visible ||
                !(StudioArt.Background is ImageBrush {ImageSource: not null}) || RailThemePreview.ActualHeight<85 ||
                WidgetStripItems.Children.Count<5 || TrendCpu.Points.Count>24 ||
                (TrendCpu.Points.Count>=2 && FillCpu.Points.Count!=TrendCpu.Points.Count+2))
@@ -327,7 +334,7 @@ public partial class MainWindow
                 cpuPoints=TrendCpu.Points.Count,ramPoints=TrendRam.Points.Count,gpuPoints=TrendGpu.Points.Count,
                 source="Existing visible WPF product sampler; no pre-seeded history."}));
             LooksNav.IsChecked=true;
-            LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            LooksScenes.Children.OfType<Button>().First().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AppearanceApplyScene.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             HomeNav.IsChecked=true; UpdateLayout();
             object Rect(FrameworkElement element)
             {
@@ -336,24 +343,37 @@ public partial class MainWindow
             }
             File.WriteAllText(Path.Combine(proof,"reference-geometry.json"),JsonSerializer.Serialize(new
             {
-                unit="WPF client DIPs", type="Same loaded Studio visual tree laid out inside hosted Viewbox; not monitor capture",
+                unit="WPF client DIPs", type="Same loaded Studio visual tree laid out inside unscaled clipped Canvas; not monitor capture",
                 client=Rect(StudioRoot),sidebar=Rect(Sidebar),hero=Rect(StudioHero),rail=Rect(SceneRail),
                 metrics=Rect(DashMetrics),actions=Rect(DashActions),covers=Rect(DashScenes),
                 primary=Rect(WallpaperShortcut),secondary=Rect(StudioEffectsShortcut),nav=Rect(HomeNav),search=Rect(StudioSearchButton),
                 header=Rect(SceneHeader),firstMetric=Rect((FrameworkElement)DashMetrics.Children[0]),firstAction=Rect((FrameworkElement)DashActions.Children[0]),firstCover=Rect((FrameworkElement)DashScenes.Children[0]),feature=Rect(RailFeatureButton)
 
             },new JsonSerializerOptions{WriteIndented=true}));
-            if(Math.Abs(WallpaperShortcut.ActualWidth-274)>1 || Math.Abs(StudioEffectsShortcut.ActualWidth-200)>1 ||
-                Math.Abs(WallpaperShortcut.ActualHeight-48)>1 || Math.Abs(StudioSearchButton.ActualWidth-592)>1 ||
-                Math.Abs(HomeNav.ActualHeight-51)>1)
-                throw new InvalidOperationException("Wide reference control dimensions changed.");
             static bool Matches(double actual,double target,double tolerance)=>Math.Abs(actual-target)<=tolerance;
             double T(FrameworkElement el)=>el.TranslatePoint(new Point(),StudioRoot).Y;
-            if(!Matches(T(WallpaperShortcut),327,3) || !Matches(T((FrameworkElement)DashMetrics.Children[0]),428,3) ||
-                !Matches(T((FrameworkElement)DashActions.Children[0]),606,3) || !Matches(T((FrameworkElement)DashScenes.Children[0]),752,3) ||
-                !Matches(T(SceneRail)+SceneRail.ActualHeight,924,3) || !Matches(T(RailFeatureButton),679,5) ||
-                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3) || NavPerformanceSection.Text!=TranslateStudio("ПРОИЗВОДИТЕЛЬНОСТЬ"))
-                throw new InvalidOperationException($"Reference rhythm: CTA {T(WallpaperShortcut):F1}, KPI {T((FrameworkElement)DashMetrics.Children[0]):F1}, actions {T((FrameworkElement)DashActions.Children[0]):F1}, covers {T((FrameworkElement)DashScenes.Children[0]):F1}, rail bottom {T(SceneRail)+SceneRail.ActualHeight:F1}, feature {T(RailFeatureButton):F1}.");
+            // Design V1 replaces the 2.0 promotional banner with a sample and a separate action rail.
+            // Text widths depend on the Segoe UI fallback. Measure containment and spacing in DIPs.
+            double X(FrameworkElement el)=>el.TranslatePoint(new Point(),StudioRoot).X;
+            if (!Matches(Sidebar.ActualWidth,224,1) || !Matches(HomeNav.ActualHeight,40,1) ||
+                !Matches(StudioSearchButton.ActualWidth,480,1) || !Matches(StudioSearchButton.ActualHeight,40,1) ||
+                !Matches(WallpaperShortcut.ActualHeight,40,1) || !Matches(StudioEffectsShortcut.ActualHeight,40,1) ||
+                WallpaperShortcut.ActualWidth<100 || StudioEffectsShortcut.ActualWidth<74 ||
+                !Matches(X(StudioEffectsShortcut)-X(WallpaperShortcut)-WallpaperShortcut.ActualWidth,8,1) ||
+                !Matches(X(StudioHero),252,1) || !Matches(X(SceneRail)-X(StudioHero)-StudioHero.ActualWidth,16,1))
+                throw new InvalidOperationException("Wide Studio workspace dimensions changed.");
+            var firstMetric=(FrameworkElement)DashMetrics.Children[0];
+            var firstAction=(FrameworkElement)DashActions.Children[0];
+            var firstCover=(FrameworkElement)DashScenes.Children[0];
+            if (!Matches(T(WallpaperShortcut)-T(WorkspacePreview)-WorkspacePreview.ActualHeight,12,1) ||
+                !Matches(T(firstMetric)-T(StudioHero)-StudioHero.ActualHeight,73,4) ||
+                !Matches(T(firstAction)-T(DashQuickHeading)-DashQuickHeading.ActualHeight,12,1) ||
+                !Matches(T(firstCover)-T(DashCoversHeading)-DashCoversHeading.ActualHeight,15,1) ||
+                !Matches(T(SceneRail),T(StudioHero),1) || !Matches(T(RailFeatureButton)-T(SceneRail),53,3) ||
+                T(DashScenes)<T(SceneRail)+SceneRail.ActualHeight || X(DashActions)<X(SceneRail) ||
+                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3) ||
+                NavPerformanceSection.Text!=TranslateStudio("СИСТЕМА"))
+                throw new InvalidOperationException("Workspace preview, metric, action or collection alignment changed.");
             // Sample the capture itself, not resource declarations; colour coordinates follow real control
             // layout and avoid text, focus rings and antialiased corners. The original reference RGB is read
             // from the owner's artwork during independent packaging, never embedded as an image of the UI.
@@ -370,11 +390,11 @@ public partial class MainWindow
                     throw new InvalidOperationException($"Rendered {role} at {x},{y}: {data[2]},{data[1]},{data[0]}.");
                 return new{role,x,y,rgb=new[]{(int)data[2],data[1],data[0]},target=new[]{rr,(int)gg,bb},tolerance};
             }
-            var rasterAudit=new[]{CheckPixel("primary-left",WallpaperShortcut,.055,.29,165,105,244,17),
-                CheckPixel("primary-right",WallpaperShortcut,.92,.28,115,67,213,14),
-                CheckPixel("secondary",StudioEffectsShortcut,.88,.25,28,28,48,13),
-                CheckPixel("rail",SceneRail,.94,.33,17,17,27,17),
-                CheckPixel("search",StudioSearchButton,.61,.41,29,29,43,12)};
+            var rasterAudit=new[]{CheckPixel("primary-left",WallpaperShortcut,.08,.28,157,135,255,12),
+                CheckPixel("primary-right",WallpaperShortcut,.91,.27,157,135,255,12),
+                CheckPixel("secondary",StudioEffectsShortcut,.88,.25,29,34,51,12),
+                CheckPixel("rail",SceneRail,.98,.015,20,24,36,12),
+                CheckPixel("search",StudioSearchButton,.61,.41,20,24,36,12)};
             File.WriteAllText(Path.Combine(proof,"reference-control-pixels.json"),JsonSerializer.Serialize(rasterAudit));
             WallpaperNav.IsChecked=true; await WaitForGalleryPaint(true); Capture("reference-layout-wallpapers");
             if(Inspector.TranslatePoint(new Point(),StudioRoot).Y>WallTitle.TranslatePoint(new Point(),StudioRoot).Y+10 ||
@@ -385,7 +405,7 @@ public partial class MainWindow
                 throw new InvalidOperationException($"Reference gallery bounds: inspector {T(Inspector):F1}/{Inspector.ActualHeight:F1}, action {ApplyMedia.ActualWidth:F1}/{T(ApplyMedia):F1}, grid {T(MediaGrid):F1}.");
             File.WriteAllText(Path.Combine(proof,"reference-library-bounds.json"),JsonSerializer.Serialize(new{inspector=Rect(Inspector),
                 title=Rect(WallTitle),selectedTab=Rect(AllMedia),import=Rect(GalleryAdd),apply=Rect(ApplyMedia),grid=Rect(MediaGrid)}));
-            WidgetsNav.IsChecked=true;UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());UpdateLayout();
             // The product editor is used for two drafts only, not for launching any desktop widget.
             var clockRow=mapRows.Single(r=>r.Kind=="clock" && r.Slot==0);
             var summaryRow=mapRows.Single(r=>r.Kind=="summary" && r.Slot==0);
@@ -425,6 +445,7 @@ public partial class MainWindow
                 WidgetMapTarget.SelectedItem=previousTarget;
             }
             GamingNav.IsChecked=true; UpdateLayout();
+            GameTab26.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));GameShowSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));PageScroll.ScrollToTop();UpdateLayout();
             if(Grid.GetColumn(GameLibraryCard)!=1 || Grid.GetRow(GameLibraryCard)!=0 ||
                 GamingHeroCard.ActualWidth<410 || GameLibraryCard.ActualWidth<330 || !GamingButton.IsVisible || !GameChoose.IsVisible)
                 throw new InvalidOperationException("Wide gaming cards or existing game commands not visible.");
@@ -436,10 +457,11 @@ public partial class MainWindow
 
             ModesNav.IsChecked=true; UpdateLayout();
             var cards=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
-            if(cards.Length!=5 || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
+            if(cards.Length!=(ModeImportedOption.Visibility==Visibility.Visible?7:6)||cards[5]!=ProfileCreateItem ||
+                (ModeImportedOption.Visibility==Visibility.Visible&&cards[6]!=ProfileImportedItem)|| !ProfileCreateDraft.IsVisible || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
                 Math.Abs(cards[0].TranslatePoint(new Point(),StudioModeCards).Y-cards[2].TranslatePoint(new Point(),StudioModeCards).Y)>1 ||
                 cards[3].TranslatePoint(new Point(),StudioModeCards).Y<cards[0].ActualHeight-1)
-                throw new InvalidOperationException("Expected 3 + 2 genuine preset cards.");
+                throw new InvalidOperationException("Expected 3 + 2 genuine preset cards and one independent new draft action.");
             var saved=prefs;
             StudioModeCards.SelectedIndex=3; UpdateLayout();
             if(ModePresetSelect.SelectedIndex!=3 || ModePreviewName.Text!="Ночь" || prefs!=saved)
@@ -452,12 +474,16 @@ public partial class MainWindow
 
             SystemCareNav.IsChecked=true; UpdateLayout();
             if(Grid.GetRow(CareShortcuts)!=0 || Grid.GetColumn(CareShortcuts)!=1 || !DeepAudit.IsVisible ||
-                !GameAudit.IsVisible || !CareReviewCategories.IsVisible || !CacheAnalysis.IsVisible ||
-                (CareCapacityPercent.Text=="—" && CareUsedArc.Data is not null))
+                !GameAudit.IsVisible || !CareReviewCategories.IsVisible || !CareTab30.IsVisible ||
+                Math.Abs(DeepAudit.TranslatePoint(new Point(),CareShortcuts).Y-GameAudit.TranslatePoint(new Point(),CareShortcuts).Y)>1 ||
+                CareVolumeCard.VerticalAlignment!=VerticalAlignment.Top ||
+                (CareCapacityPercent.Text=="—" && CareVolumeBar.IsVisible))
                 throw new InvalidOperationException("Capacity or safe actions inconsistent.");
             Capture("reference-layout-system-care");
             var careGeometry=new{volume=Rect(CareVolumeCard),audits=Rect(CareShortcuts),capacity=CareCapacityPercent.Text,
-                ring=CareUsedArc.Data is not null, action=Rect(CareReviewCategories)};
+                capacityBar=CareVolumeBar.IsVisible, action=Rect(CareReviewCategories)};
+            CareTab30.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));UpdateLayout();
+            if(!CacheAnalysis.IsVisible || !CarePlanOptionsHost.IsVisible || QuickClean.IsVisible || PermitCache.IsChecked==true)throw new InvalidOperationException("Analysis controls must be reachable without file consent.");
 
             DiagnosticsNav.IsChecked=true; UpdateLayout();
             // The product timer, not a QA sampler, supplies up to 30 unique measurements.
@@ -484,9 +510,9 @@ public partial class MainWindow
                     gpuSamples=MonitorGpuLine.Points.Count,ram=MonitorRamValue.Text,ramSamples=MonitorRamLine.Points.Count,
                     disk=MonitorDiskValue.Text, diskBar=MonitorDiskBar.IsVisible}},new JsonSerializerOptions{WriteIndented=true}));
             LooksNav.IsChecked=true; UpdateLayout();
-            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=2 ||
-                AppearanceModeTiles.Columns!=4 || new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Any(t=>t.ActualWidth<140) ||
-                !TimeOnly.TryParseExact(AppearanceWallClock.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
+            if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=6 ||
+                AppearanceModeTiles.Columns!=4 || new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Any(t=>!t.IsVisible || t.ActualWidth<64) ||
+                AppearanceGuides.Content is not ReferencePreview guide || !TimeOnly.TryParseExact(guide.Clock,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
                 throw new InvalidOperationException("The selected palette must have a separate real wide preview.");
             var appearanceBounds=Rect(AppearancePreview);
             double minModeTileWidth=new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Min(t=>t.ActualWidth);
@@ -507,11 +533,11 @@ public partial class MainWindow
             var activityBounds=Rect(ActivityPanel);var activityStatusBounds=Rect(ActivityStatus);
             Capture("reference-layout-activity");CloseActivityButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             StudioSearchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));StudioSearchBox.Text="";UpdateLayout();
-            if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count!=13)throw new InvalidOperationException("Search must expose all actual routes.");
+            if(!StudioSearchPanel.IsVisible || StudioCommands.Items.Count!=14 || !studioCommands.Any(c=>c.Route==ToolsNav))throw new InvalidOperationException("Search must expose all actual routes.");
             Capture("reference-layout-search");CloseStudioSearch();
             foreach(var (route,file) in new[]{(CustomizerNav,"dock"),(WorkshopNav,"workshop"),(EffectsNav,"effects"),(RgbNav,"rgb")})
             {route.IsChecked=true;UpdateLayout();Capture("reference-layout-"+file);}
-            WidgetsNav.IsChecked=true;UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());UpdateLayout();
             if(Grid.GetColumn(WidgetLibrary)!=0 || Grid.GetColumn(WidgetCanvasFrame)!=1 || Grid.GetColumn(StudioWidgetInspector)!=2 ||
                 WidgetStripItems.Children.Count!=15 || WidgetStripItems.Columns!=2 || WidgetCanvasFrame.ActualWidth<=260 || StudioWidgetInspector.ActualWidth<=180)
                 throw new InvalidOperationException("Three separate bands, eleven actual editor types and inspector required.");
@@ -521,7 +547,7 @@ public partial class MainWindow
         }
         finally
         {
-            referenceHost.Child=null; Content=null;
+            referenceHost.Children.Remove(StudioRoot); Content=null;
             StudioRoot.ClearValue(WidthProperty); StudioRoot.ClearValue(HeightProperty); Content=StudioRoot;
             UpdateLayout(); ResizeLayout();
         }

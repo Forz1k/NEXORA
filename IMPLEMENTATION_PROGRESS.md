@@ -1,5 +1,11 @@
 # Implementation progress
 
+## Studio V2 · Liquid Aurora (private draft)
+Local integration only. Baseline 299/300 Foundation in restricted profile. No promotion while Windows checks remain incomplete. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
+
+## Studio V1 · partial QA
+Local candidate based on V52. See [acceptance](specs/052-liquid-aurora-studio/acceptance.md). Existing Foundation external-sort scratch requires LocalAppData write access. WPF visual receipts and mapping are in the private QA bundle. Hosted Windows gates, independent review, actual DPI changes, High Contrast and physical validation remain outstanding.
+
 ## Wallpaper Studio V2
 The PR #38 follow-up builds on 40bf9e3. Synthetic checks cover content identity, per-monitor preferences, 180-second MP4 boundaries and cleanup exclusions. Isolated WPF captures exercise the actual gallery, outside the installed user profile. Windows client signoff, upgrade tests and simultaneous monitor rendering are outstanding.
 
