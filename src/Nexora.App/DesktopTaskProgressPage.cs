@@ -16,7 +16,7 @@ public partial class MainWindow
         WindowState!=WindowState.Minimized && WidgetsPage.IsVisible;
     private void PublishTaskProgressClicked(object sender,RoutedEventArgs e)
     {
-        if(!TaskProgressUiAvailable)return;
+        if(!TaskProgressUiAvailable||sender!=TaskProgressPublish||!TaskProgressPublish.IsVisible)return;
         try
         {
             if(!ChecklistAvailable||ChecklistTile?.Checklist is not {} list||!CheckCurrentTaskBoard()||
@@ -25,12 +25,10 @@ public partial class MainWindow
             {DesktopWidgetStatus.Text=TranslateStudio("Нужны локальный список задач и сохранённая раскладка с карточкой прогресса.");return;}
             var generation=taskProgressConsentGeneration;
             int completed=list.Items.Count(t=>t.Completed),total=list.Items.Count;
-            var text=TranslateStudio("Показать на рабочем столе только эти числа на срок до 5 минут? Названия задач не передаются.")+
-                $"\n\n{completed} / {total}";
-            bool consent=taskProgressHostedConsent?.Invoke()??MessageBox.Show(this,text,TranslateStudio("Прогресс задач"),
-                MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+            bool Current()=>TaskProgressUiAvailable&&TaskProgressPublish.IsVisible&&ChecklistAvailable&&generation==taskProgressConsentGeneration&&list.Equals(ChecklistTile?.Checklist);
+            bool consent=taskProgressHostedConsent?.Invoke()??ConfirmReferenceOperation(StudioConsentKind.TaskCounts,TaskProgressPublish,Current,$"{completed} / {total}");
             if(!consent){DesktopWidgetStatus.Text=TranslateStudio("Новый снимок не передан. Прежний снимок не обновлён.");return;}
-            if(!ChecklistAvailable||generation!=taskProgressConsentGeneration||!list.Equals(ChecklistTile?.Checklist)||!CheckCurrentTaskBoard()||
+            if(!Current()||!CheckCurrentTaskBoard()||
                 desktopWidgetSnapshot?.SequenceEqual(layout)!=true||ReadDesktopWidgetFile()?.SequenceEqual(layout)!=true)
             {DesktopWidgetStatus.Text=TranslateStudio("Данные изменились. Новый снимок не передан.");return;}
             new DesktopTaskProgressStore(store.DirectoryPath).Publish(layout,completed,total,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),Environment.TickCount64);

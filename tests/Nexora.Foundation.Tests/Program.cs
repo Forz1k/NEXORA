@@ -769,9 +769,16 @@ var tests = new (string Name, Action<string> Run)[]
         File.WriteAllBytes(source, MakePng());
         var library = new WallpaperLibrary(libraryPath);
         var entry = library.Add(source, WallpaperLibrary.ReadPng(source));
-        File.WriteAllBytes(Path.Combine(libraryPath, entry.FileName), MakePng(red: 42));
+        var managed=Path.Combine(libraryPath,entry.FileName);
+        File.WriteAllBytes(managed,MakePng(red:42));
         Throws<InvalidDataException>(() => library.Read(entry));
-        library.Remove(entry);
+        var selected=library.List().Single();
+        Throws<InvalidDataException>(()=>{using var wrong=library.HoldCopyForRemoval(selected with{Length=selected.Length+1});});
+        using(library.HoldCopyForRemoval(selected)){
+            Check(File.Exists(managed),"Reviewing the selected copy removed it.");
+            if(OperatingSystem.IsWindows())Throws<IOException>(()=>{using var writer=File.Open(managed,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);});
+        }
+        library.Remove(selected);
         Check(File.Exists(source), "Original was removed.");
     }),
     ("Wallpaper enforces its file count and cleans partial imports", dir =>

@@ -106,7 +106,7 @@ public partial class MainWindow
     {
         if (!GamingButton.IsEnabled || gaming == enable) return;
         gaming = enable;GameGlobalRestore.Visibility=gaming?Visibility.Visible:Visibility.Collapsed;RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();
-        if (gaming) { RevokeStagedImport(); RevokeDesktopNoteForPrivacy(); }
+        if (gaming) { RevokeReferenceOperation(); RevokeStagedImport(); RevokeDesktopNoteForPrivacy(); }
         RefreshSequenceAvailability(); RefreshChecklistProtection(); RefreshMapGestureAvailability();
         InvalidateAuroraProposal();
         SyncDashboardSubscription();

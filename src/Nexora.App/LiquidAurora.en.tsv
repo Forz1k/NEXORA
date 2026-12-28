@@ -1698,3 +1698,23 @@ CPU с запуска	CPU time since launch
 ГиБ	GiB
 Анализ	Analyze
 История использования памяти всего устройства	Device-wide memory usage history
+ПРИВАТНЫЕ ДАННЫЕ	PRIVATE DATA
+Показать счётчики задач?	Show task counts?
+На рабочем столе появятся только два числа: выполнено и всего.	Only two numbers will appear on the desktop: completed and total.
+Названия задач не передаются. Числа могут увидеть люди рядом. Через 5 минут карточка скрывает числа; отдельный локальный снимок остаётся до отзыва или замены.	Task titles are never shared. People nearby can see the numbers. After five minutes the card hides them; the separate local snapshot remains until revoked or replaced.
+Показать числа	Show counts
+ЛОКАЛЬНАЯ БИБЛИОТЕКА	LOCAL LIBRARY
+Убрать копию обоев?	Remove this wallpaper copy?
+Только выбранная PNG-копия в библиотеке NEXORA.	Only the selected PNG copy in the NEXORA library.
+Исходный файл останется на месте. Чтобы вернуть копию в библиотеку, её потребуется импортировать заново.	The original stays where it is. To add the copy to the library again, import the image once more.
+Вернуть прежние обои?	Restore the previous wallpaper?
+ФОН WINDOWS	WINDOWS WALLPAPER
+Используется сохранённый снимок одного экрана.	This uses the saved snapshot for one display.
+Если фон изменили вне NEXORA, обычный возврат не перезапишет его. Принудительное восстановление здесь не выполняется.	If another app changed the wallpaper, normal restore will not overwrite it. This action never forces a restore.
+Вернуть обои	Restore wallpaper
+Карточка прогресса на рабочем столе	Desktop progress card
+До 5 минут или до отзыва	Up to 5 minutes or until revoked
+Выполнено / всего	Completed / total
+Выбранная копия	Selected copy
+Получатель	Recipient
+Срок	Duration
