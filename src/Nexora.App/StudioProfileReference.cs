@@ -79,7 +79,7 @@ public partial class MainWindow
             ProfileEditorRef.Visibility=Visibility.Visible;ReadSelectedProfileDraft();
             if(SystemParameters.HighContrast)ProfileReferenceScene.SetResourceReference(Border.BackgroundProperty,"Ground");
             else ProfileReferenceScene.Background=ReferenceSceneCover(CurrentScene.Id);
-            ProfileGuides.Content=PreviewSnapshot();
+            ProfileGuides.Content=PreviewSnapshot(compactArtwork:true);
         }
         if(route==46){ProfileFileRef.Visibility=Visibility.Visible;RefreshProfileFileChoices();}
         PageTitle.Text=TranslateStudio(route switch{44=>"Редактирование профиля",45=>"Последовательности оформления",46=>"Импорт и экспорт",_=>"Профили"});
@@ -123,7 +123,7 @@ public partial class MainWindow
         var p=ReadProfileDraft();ProfileSaveDraft.IsEnabled=ProfileMayWrite&&p!=null;
         if(p==null){ProfileSampleName.Text=TranslateStudio("Проверь название, тему и HEX.");ProfileSampleLegend.Text="";ProfileSampleAccent.ClearValue(Border.BackgroundProperty);return;}
         ModePreviewView.Render(p,p.PreviewOn(prefs)??prefs,ProfileSampleName,ProfileSampleLegend,ProfileSampleAccent);
-        ProfileGuides.Content=PreviewSnapshot();
+        ProfileGuides.Content=PreviewSnapshot(compactArtwork:true);
         if(SystemParameters.HighContrast||p.Theme=="System"){
             ProfileDraftSurface.SetResourceReference(Border.BackgroundProperty,"Panel");
             ProfileSampleName.SetResourceReference(TextBlock.ForegroundProperty,"Ink");

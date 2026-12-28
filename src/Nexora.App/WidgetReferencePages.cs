@@ -135,6 +135,7 @@ public partial class MainWindow
                 card.SetResourceReference(Border.BackgroundProperty,"Panel");card.SetResourceReference(Border.BorderBrushProperty,"Divider");
                 if(row.Kind=="summary"){
                     // Same stored placement; only the schematic's rendering weight changes.
+                    card.Background=Brushes.Transparent;card.BorderThickness=new Thickness(0);
                     card.Child=new Viewbox { Stretch=Stretch.Uniform,Child=new ContentControl{Content=PreviewSnapshot(),
                         ContentTemplate=(DataTemplate)FindResource("ReferencePreviewMetrics"),IsTabStop=false} };
                 }

@@ -937,7 +937,7 @@ mod hosted {
             "no unsolicited or unsupported controls"
         );
         // Click exact owned controls through production WndProc, never global input.
-        let press = |action: Action, button: Button, x: i32| {
+        let press = |action: Action, button: Button| {
             let mut shown = 0;
             assert!(
                 until(|| {
@@ -977,7 +977,7 @@ mod hosted {
                     w,
                     0x202,
                     0,
-                    ((d.dip(218) as isize) << 16) | (d.dip(x) as isize),
+                    d.test_point(crate::tray::island::Target::Transport(action)),
                 );
             }
 
@@ -1003,7 +1003,7 @@ mod hosted {
             );
             assert!(rx.try_recv().is_err(), "no extra fixture control events");
         };
-        press(Action::Pause, Button::Pause, 150);
+        press(Action::Pause, Button::Pause);
         fixture.0.SetPlaybackStatus(LocalStatus::Paused).unwrap();
         assert!(
             until(|| d.media_view.borrow().state == "На паузе"
@@ -1025,7 +1025,7 @@ mod hosted {
             generation,
             action: Action::Pause
         }));
-        press(Action::Play, Button::Play, 150);
+        press(Action::Play, Button::Play);
         fixture.0.SetPlaybackStatus(LocalStatus::Playing).unwrap();
         // Start with Next/Previous disabled, then change advertised capability in our fixture.
         fixture.0.SetIsPreviousEnabled(true).unwrap();
@@ -1036,8 +1036,8 @@ mod hosted {
                     == (Action::Previous.bit() | Action::Pause.bit() | Action::Next.bit())),
             "real changed capability set"
         );
-        press(Action::Previous, Button::Previous, 55);
-        press(Action::Next, Button::Next, 255);
+        press(Action::Previous, Button::Previous);
+        press(Action::Next, Button::Next);
         if fixed_supported {
             island.hide_for_game(true);
             assert!(
@@ -1382,7 +1382,7 @@ mod hosted {
                 w,
                 0x202,
                 0,
-                ((d.dip(218) as isize) << 16) | (d.dip(150) as isize),
+                d.test_point(crate::tray::island::Target::Transport(Action::Pause)),
             );
         }
         let (victim, window, victim_rx, other, other_window, other_rx) = if expected == a_title {

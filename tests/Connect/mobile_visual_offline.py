@@ -78,6 +78,28 @@ $tile=$r.Clone([Drawing.Rectangle]::new(0,0,402,874),[Drawing.Imaging.PixelForma
             raw=output.read_bytes()
             if raw[:8]!=b"\x89PNG\r\n\x1a\n" or struct.unpack(">II",raw[16:24])!=(402,874):raise ValueError("Unexpected PNG viewport")
             rows.append({"id":stem,"state":case,"width":402,"height":874,"source":"unscaled actual Edge child viewport, own offline page, pixel crop","sha256":hashlib.sha256(raw).hexdigest()})
+        # Secondary real Chromium executions only verify compact and landscape layout.
+        # Do not publish extra images or widen the artifact allowlist; each is a local file-only
+        # fixture using the original scripts, fixed viewport and the same exact receipt.
+        responsive = [(stem,case,320,640) for stem,case in CASES.items()]
+        responsive += [("102-pair","join",844,390),("104-wait","waiting",844,390)]
+        for stem,case,width,height in responsive:
+            name=f"{stem}-{width}x{height}"
+            page=root/(name+".html")
+            page.write_text(template.replace('<html lang="ru">',f'<html lang="ru" data-qa-case="{case}" data-qa-width="{width}" data-qa-height="{height}">'),encoding="utf-8")
+            shell=root/("respond-"+name+".html")
+            shell.write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+shell_csp+'">'
+                +'<link rel="stylesheet" href="stage.css"><script src="stage.js"></script><iframe id="client" title="Isolated NEXORA client" data-case="'+case+'" src="'+page.name+'"></iframe>',encoding="utf-8")
+            (root/"stage.css").write_text(f'html,body{{margin:0;overflow:hidden}}iframe{{display:block;width:{width}px;height:{height}px;border:0}}',encoding="utf-8")
+            (root/"stage.js").write_text(f'''window.addEventListener("message",e=>{{const c=document.querySelector("iframe");if(e.source!==c.contentWindow||e.data!=="layout:{case}:{width}x{height}")return;
+            const r=c.getBoundingClientRect();if(r.x===0&&r.y===0&&r.width==={width}&&r.height==={height}&&devicePixelRatio===1)document.documentElement.dataset.qaResult="pass-{case}-{width}x{height}";}});''',encoding="utf-8")
+            profile=root/("profile-"+name)
+            # Keep all security/network switches from the actual capture command; only profile and outer stage size differ.
+            args=[v for v in argv if not v.startswith(("--user-data-dir=","--window-size="))]
+            args.extend(["--window-size=980,1080","--user-data-dir="+str(profile)])
+            dom=run(args+["--dump-dom",shell.as_uri()]).decode("utf-8","replace")
+            if f'data-qa-result="pass-{case}-{width}x{height}"' not in dom:raise ValueError("Unreachable or clipped local control: "+name)
+            print("OFFLINE_CONNECT_RESPONSIVE=PASS;case="+case+";viewport="+str(width)+"x"+str(height))
     if len(set(r["sha256"] for r in rows))!=len(CASES):raise ValueError("Duplicate surfaces")
     (evidence/"manifest.json").write_text(json.dumps({"commit":commit,"tree":tree,"engine":"installed Edge headless, desktop CSS viewport","render":"actual local client template/CSS/JS with offline synthetic responses","physical":False,"listener":False,"phone":False,"remoteDebugging":False,"scopesReal":False,"pidOrHostReported":False,"frames":rows},indent=2),encoding="utf-8")
     print("OFFLINE_CONNECT_LAYOUT=PASS;own_client=6;CSS_viewport=402x874;listener=NOT_RUN;iPhone=NOT_RUN")

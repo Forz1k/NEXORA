@@ -3,6 +3,8 @@
 #[cfg(feature = "gsmtc-media")]
 mod media;
 mod paint;
+mod scene;
+use scene::{Page, Target};
 mod volume;
 use super::studio_route::{AuroraRoute, RouteResult};
 use super::{
@@ -26,6 +28,8 @@ use std::time::Instant;
 const CLASS: &str = "NEXORA.IntelligentDesktop.Island.1";
 const MOTION_TICK: usize = 0x4911;
 const FOCUS_TICK: usize = 0x4912;
+const CLOCK_TICK: usize = 0x4913;
+const LEAVE_TICK: usize = 0x4914;
 const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
 const PMV2: isize = -4;
 const REPOSITION: u32 = 0x0010 | 0x0040; // SWP_NOACTIVATE | SHOWWINDOW
@@ -103,10 +107,12 @@ unsafe extern "system" {
 #[link(name = "gdi32")]
 unsafe extern "system" {
     fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, ew: i32, eh: i32) -> Raw;
+    fn CombineRgn(dst: Raw, a: Raw, b: Raw, mode: i32) -> i32;
     fn DeleteObject(o: Raw) -> i32;
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    fn GetLocalTime(v: *mut [u16; 8]);
     fn GetSystemPowerStatus(data: *mut Power) -> i32;
 }
 #[repr(C)]
@@ -147,6 +153,34 @@ fn sample_power() -> String {
     } else {
         power_label(v.ac, v.flag, v.percent)
     }
+}
+// SYSTEMTIME is eight WORDs: year, month, day-of-week, day, hour, minute, seconds, millis.
+fn local_time() -> [u16; 8] {
+    let mut v = [0u16; 8];
+    unsafe { GetLocalTime(&mut v) };
+    v
+}
+fn clock_caption(v: [u16; 8]) -> String {
+    let day = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"]
+        .get(v[2] as usize)
+        .unwrap_or(&"‧");
+    let month = [
+        "янв.",
+        "февр.",
+        "мар.",
+        "апр.",
+        "мая",
+        "июн.",
+        "июл.",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек.",
+    ]
+    .get(v[1].saturating_sub(1) as usize)
+    .unwrap_or(&"");
+    format!("{day}, {} {month} · {:02}:{:02}", v[3], v[4], v[5])
 }
 fn monitor_info(m: Raw) -> Option<Monitor> {
     let mut i = Monitor {
@@ -233,14 +267,26 @@ struct Data {
     singleton: RefCell<Option<Instance>>,
     pinned: Cell<bool>,
     hover: Cell<bool>,
+    leave_pending: Cell<bool>,
+    content_height: Cell<i32>,
+    region_failed: Cell<bool>,
+    #[cfg(all(test, feature = "gsmtc-media"))]
+    force_bad_region: Cell<bool>,
+    #[cfg(all(test, feature = "gsmtc-media"))]
+    qa_width: Cell<Option<i32>>,
     no_motion: Cell<bool>,
     system_reduced: Cell<bool>,
     suppressed: Cell<bool>,
     game: Cell<bool>,
     suspended: Cell<bool>,
     position: Cell<u8>,
+    page: Cell<Page>,
+    drawn: Cell<Option<(Page, i32, i32)>>,
+    #[cfg(test)]
+    reference_clock: Cell<Option<[u16; 8]>>,
     curve: Cell<Transition>,
     focus: Cell<Focus>,
+    volume_read: Cell<Option<crate::island_model::volume::State>>,
     volume_revision: Cell<u64>,
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<String>,
@@ -297,8 +343,162 @@ unsafe extern "system" {
     fn SetLayeredWindowAttributes(w: Raw, color: u32, alpha: u8, flags: u32) -> i32;
 }
 impl Data {
-    fn aurora_extra(&self) -> i32 {
-        if self.aurora_route.is_some() { 38 } else { 0 }
+    fn clock(&self) -> [u16; 8] {
+        #[cfg(test)]
+        if let Some(sample) = self.reference_clock.get() {
+            return sample;
+        }
+        local_time()
+    }
+    fn schedule_clock(&self) {
+        let w = self.window.get();
+        if w.is_null() {
+            return;
+        }
+        unsafe { KillTimer(w, CLOCK_TICK) };
+        if self.suppressed.get() || self.region_failed.get() {
+            return;
+        }
+        let v = local_time();
+        let delay = 60_000u32
+            .saturating_sub(u32::from(v[6]) * 1000 + u32::from(v[7]))
+            .max(50);
+        unsafe { SetTimer(w, CLOCK_TICK, delay, null_mut()) };
+    }
+    fn read_volume_page(&self) {
+        let view = self.capture_volume();
+        let state = view.snapshot.map(|snap| snap.state);
+        if self.volume_revision.get() == view.revision
+            && self.page.get() == Page::Volume
+            && self.focus_pointer_available(self.window.get())
+        {
+            self.volume_read.set(state);
+            self.redraw()
+        }
+    }
+    fn to_page(&self, p: Page) {
+        self.next_volume_revision();
+        self.drawn.set(None);
+        self.aurora_presented.set(false);
+        #[cfg(feature = "gsmtc-media")]
+        self.media_presented.set(0);
+        self.page.set(p);
+        self.volume_read.set(None);
+        self.paint_layout(true);
+        if p == Page::Volume {
+            self.read_volume_page()
+        }
+        self.redraw()
+    }
+    fn logical(&self, v: i32) -> i32 {
+        (v * 96 + self.dpi() as i32 / 2) / self.dpi() as i32
+    }
+    fn fit_y(&self, y: i32) -> i32 {
+        let nominal = self.page.get().size().1;
+        let fit = self.content_height.get();
+        if y <= 104 || fit >= nominal {
+            return y;
+        }
+        104 + (y - 104) * (fit - 104).max(1) / (nominal - 104)
+    }
+    fn original_y(&self, y: i32) -> i32 {
+        let nominal = self.page.get().size().1;
+        let fit = self.content_height.get();
+        if y <= 104 || fit >= nominal {
+            return y;
+        }
+        104 + (y - 104) * (nominal - 104) / (fit - 104).max(1)
+    }
+    fn can_paint_controls(&self, w: Raw, r: Rect) -> bool {
+        self.focus_pointer_available(w)
+            && self.curve.get().to == 1.
+            && !self.curve.get().animating(Instant::now())
+            && r.r >= self.dip(340)
+            && self.content_height.get() >= self.page.get().size().1.min(360)
+            && self.logical(r.b) >= self.content_height.get()
+    }
+    fn click(&self, w: Raw, x: i32, y: i32) {
+        let mut r = Rect::default();
+        if !self.focus_pointer_available(w) || unsafe { GetClientRect(w, &mut r) } == 0 {
+            return;
+        }
+        if x < 0 || y < 0 || x >= r.r || y >= r.b {
+            return;
+        }
+        let lw = self.logical(r.r);
+        let h = self.logical(r.b);
+        let hit = |r: Rect| {
+            x >= self.dip(r.l)
+                && x < self.dip(r.r)
+                && y >= self.dip(self.fit_y(r.t))
+                && y < self.dip(self.fit_y(r.b))
+        };
+        if hit(scene::pill(lw)) {
+            self.pinned.set(!self.pinned.get());
+            self.target();
+            return;
+        }
+        if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
+            return;
+        }
+        let Some(b) = scene::buttons(self, lw)
+            .into_iter()
+            .find(|b| b.fits(lw, self.original_y(h)) && hit(b.area))
+        else {
+            return;
+        };
+        match b.target {
+            Target::Tab(p) => {
+                self.pinned.set(true);
+                self.to_page(p);
+            }
+            Target::Focus => self.set_focus(self.focus.get().primary()),
+            Target::Cancel => self.set_focus(FocusCommand::Cancel),
+            Target::Presets => focus_popup(w, self),
+            Target::Volume => {
+                popup(w, self);
+                if self.page.get() == Page::Volume && self.focus_pointer_available(w) {
+                    self.read_volume_page()
+                }
+            }
+            Target::Refresh => {
+                if self.page.get() == Page::Volume {
+                    self.read_volume_page()
+                } else {
+                    *self.power.borrow_mut() = sample_power();
+                    self.redraw()
+                }
+            }
+            Target::Aurora => {
+                if self.aurora_presented.get() {
+                    self.request_aurora()
+                }
+            }
+            #[cfg(feature = "gsmtc-media")]
+            Target::EnableMedia => {
+                if !self.media_enabled.get() {
+                    self.toggle_media();
+                }
+            }
+            #[cfg(feature = "gsmtc-media")]
+            Target::Players => {
+                if self.media_presented.get() != 0 {
+                    media_popup(w, self)
+                }
+            }
+            #[cfg(feature = "gsmtc-media")]
+            Target::Transport(action) => {
+                let generation = self.media_presented.get();
+                if generation != 0
+                    && self
+                        .media_view
+                        .borrow()
+                        .accepts(Request { generation, action })
+                {
+                    self.media_command(generation, action);
+                }
+            }
+        }
     }
     fn request_aurora(&self) {
         let result = self
@@ -310,16 +510,6 @@ impl Data {
         self.redraw();
     }
 
-    fn media_enabled(&self) -> bool {
-        #[cfg(feature = "gsmtc-media")]
-        {
-            self.media_enabled.get()
-        }
-        #[cfg(not(feature = "gsmtc-media"))]
-        {
-            false
-        }
-    }
     #[cfg(feature = "gsmtc-media")]
     fn toggle_media(&self) {
         self.media_enabled.set(!self.media_enabled.get());
@@ -328,12 +518,19 @@ impl Data {
         } else {
             self.close_media();
         }
-        self.paint_layout(false);
-        self.redraw();
+        self.to_page(if self.media_enabled.get() {
+            Page::Music
+        } else {
+            Page::Home
+        });
     }
     #[cfg(feature = "gsmtc-media")]
     fn open_media(&self) {
-        if self.media_enabled.get() && self.media_client.borrow().is_none() {
+        if self.media_enabled.get()
+            && !self.region_failed.get()
+            && !self.suppressed.get()
+            && self.media_client.borrow().is_none()
+        {
             let c = media::Client::open(self.window.get(), self.media_follow_windows.get());
             *self.media_view.borrow_mut() = c.as_ref().map_or_else(
                 || Snapshot {
@@ -453,6 +650,23 @@ impl Data {
             unsafe { InvalidateRect(w, null(), 0) };
         }
     }
+    fn fail_geometry(&self, w: Raw) {
+        self.region_failed.set(true);
+        self.drawn.set(None);
+        self.aurora_presented.set(false);
+        self.leave_pending.set(false);
+        self.volume_read.set(None);
+        self.next_volume_revision();
+        unsafe {
+            ShowWindow(w, 0);
+            KillTimer(w, CLOCK_TICK);
+            KillTimer(w, FOCUS_TICK);
+            KillTimer(w, LEAVE_TICK);
+            KillTimer(w, MOTION_TICK);
+        }
+        #[cfg(feature = "gsmtc-media")]
+        self.close_media();
+    }
     fn paint_layout(&self, force: bool) {
         if self.suppressed.get() {
             return;
@@ -466,16 +680,18 @@ impl Data {
             return;
         };
         let area = info.work;
+        let (ew, nominal) = self.page.get().size();
+        #[cfg(all(test, feature = "gsmtc-media"))]
+        let ew = self.qa_width.get().map_or(ew, |limit| ew.min(limit));
+        let eh = nominal.min(self.logical((area.b - area.t - self.dip(12)).max(1)));
+        self.content_height.set(eh);
+        let cw = scene::COMPACT_W;
+        let ch = scene::COMPACT_H;
         let width = self
-            .dip((178. + 154. * t).round() as _)
+            .dip((f64::from(cw) + f64::from(ew - cw) * t).round() as i32)
             .min((area.r - area.l).max(1));
         let height = self
-            .dip(
-                (40. + ((if self.media_enabled() { 214. } else { 98. })
-                    + f64::from(self.aurora_extra()))
-                    * t)
-                    .round() as _,
-            )
+            .dip((f64::from(ch) + f64::from(eh - ch) * t).round() as i32)
             .min((area.b - area.t).max(1));
         let pad = self.dip(12);
         let mid = (area.l + area.r - width) / 2;
@@ -488,12 +704,55 @@ impl Data {
         let y = (area.t + pad).min(area.b - height);
         let size = (width, height);
         if force || self.size.get() != size {
+            self.drawn.set(None);
+            self.aurora_presented.set(false);
             self.size.set(size);
-            unsafe { SetWindowPos(w, -1isize as Raw, x, y, width, height, REPOSITION) };
-            let rad = self.dip(36).min(height);
-            let region = unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, rad, rad) };
-            if !region.is_null() && unsafe { SetWindowRgn(w, region, 1) } == 0 {
+            if unsafe { SetWindowPos(w, -1isize as Raw, x, y, width, height, REPOSITION & !0x0040) }
+                == 0
+            {
+                self.fail_geometry(w);
+                return;
+            }
+            // The gap really belongs to the desktop. Compose only our two visible regions;
+            // transfer ownership of the final region only on successful SetWindowRgn.
+            let pw = self.dip(cw).min(width);
+            let l = (width - pw) / 2;
+            let ph = self.dip(ch).min(height);
+            let y = self.dip(scene::PANEL_Y);
+            let region = unsafe { CreateRoundRectRgn(l, 0, l + pw + 1, ph + 1, ph, ph) };
+            if region.is_null() {
+                self.fail_geometry(w);
+                return;
+            }
+            let ok = if height > y {
+                let rad = self.dip(40);
+                let panel = unsafe { CreateRoundRectRgn(0, y, width + 1, height + 1, rad, rad) };
+                if panel.is_null() {
+                    false
+                } else {
+                    let joined = unsafe { CombineRgn(region, region, panel, 2) } != 0;
+                    unsafe { DeleteObject(panel) };
+                    joined
+                }
+            } else {
+                true
+            };
+            #[cfg(all(test, feature = "gsmtc-media"))]
+            let ok = ok && !self.force_bad_region.get();
+            if !ok || unsafe { SetWindowRgn(w, region, 1) } == 0 {
                 unsafe { DeleteObject(region) };
+                self.fail_geometry(w);
+                return;
+            }
+            let recovered = self.region_failed.replace(false);
+            unsafe { ShowWindow(w, 4) }; // SW_SHOWNOACTIVATE
+            if recovered {
+                self.focus.set(self.focus.get().tick(Instant::now()));
+                self.arm_timer();
+                self.schedule_clock();
+                self.announce_timer();
+                #[cfg(feature = "gsmtc-media")]
+                self.open_media();
             }
             self.redraw();
         }
@@ -507,6 +766,7 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
+            self.drawn.set(None);
             self.aurora_presented.set(false);
         }
         let w = self.window.get();
@@ -522,7 +782,10 @@ impl Data {
     }
     fn arm_timer(&self) {
         let w = self.window.get();
-        if matches!(self.focus.get(), Focus::Running(_)) && !self.suppressed.get() {
+        if matches!(self.focus.get(), Focus::Running(_))
+            && !self.suppressed.get()
+            && !self.region_failed.get()
+        {
             if unsafe { SetTimer(w, FOCUS_TICK, 1000, null_mut()) } == 0 {
                 self.focus
                     .set(self.focus.get().apply(Instant::now(), FocusCommand::Pause));
@@ -531,8 +794,20 @@ impl Data {
             unsafe { KillTimer(w, FOCUS_TICK) };
         }
     }
+    #[cfg(test)]
+    fn test_point(&self, target: Target) -> isize {
+        let width = self.logical(self.size.get().0).max(340);
+        let r = scene::buttons(self, width)
+            .into_iter()
+            .find(|b| b.target == target)
+            .expect("available intended control")
+            .area;
+        ((self.dip(self.fit_y((r.t + r.b) / 2)) as isize) << 16)
+            | (self.dip((r.l + r.r) / 2) as isize)
+    }
     fn focus_pointer_available(&self, w: Raw) -> bool {
         !w.is_null()
+            && !self.region_failed.get()
             && self.window.get() == w
             && !self.suppressed.get()
             && !self.passthrough.get()
@@ -558,6 +833,7 @@ impl Data {
     }
     fn volume_permitted(&self, w: Raw) -> bool {
         !w.is_null()
+            && !self.region_failed.get()
             && self.window.get() == w
             && !self.suppressed.get()
             && !self.suspended.get()
@@ -617,6 +893,8 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.volume_read.set(None);
+            self.leave_pending.set(false);
             self.aurora_presented.set(false);
             if changed {
                 self.hover.set(false);
@@ -625,6 +903,9 @@ impl Data {
                 unsafe {
                     KillTimer(w, MOTION_TICK);
                     KillTimer(w, FOCUS_TICK);
+                    KillTimer(w, CLOCK_TICK);
+                    KillTimer(w, LEAVE_TICK);
+                    self.drawn.set(None);
                     ShowWindow(w, 0)
                 };
             }
@@ -633,6 +914,7 @@ impl Data {
         if changed {
             #[cfg(feature = "gsmtc-media")]
             self.open_media();
+            self.schedule_clock();
             self.focus.set(self.focus.get().tick(Instant::now()));
             self.arm_timer();
             self.announce_timer();
@@ -641,10 +923,6 @@ impl Data {
         }
     }
 }
-
-// Shared paint and hit bounds in device-independent units.
-const CANCEL_X: i32 = 144;
-const OPTIONS_X: i32 = 232;
 
 /// The tray may run a nested modal message loop. Fence its menu to the actual Instance,
 /// even if its HWND value is later recycled. Weak does not prolong the Island lifetime.
@@ -773,18 +1051,30 @@ impl Island {
             hook: Cell::new(null_mut()),
             pinned: Cell::new(false),
             hover: Cell::new(false),
+            leave_pending: Cell::new(false),
+            content_height: Cell::new(Page::Home.size().1),
+            region_failed: Cell::new(false),
+            #[cfg(all(test, feature = "gsmtc-media"))]
+            force_bad_region: Cell::new(false),
+            #[cfg(all(test, feature = "gsmtc-media"))]
+            qa_width: Cell::new(None),
             no_motion: Cell::new(false),
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
             game: Cell::new(false),
             suspended: Cell::new(false),
             position: Cell::new(0),
+            page: Cell::new(Page::Home),
+            drawn: Cell::new(None),
+            #[cfg(test)]
+            reference_clock: Cell::new(None),
             curve: Cell::new(Transition {
                 start: Instant::now(),
                 from: 0.,
                 to: 0.,
             }),
             focus: Cell::new(Focus::Idle),
+            volume_read: Cell::new(None),
             volume_revision: Cell::new(0),
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
@@ -838,6 +1128,9 @@ impl Island {
     pub(in crate::tray) fn toggle_pin(&self) {
         self.data.pinned.set(!self.data.pinned.get());
         self.data.target();
+        if self.data.region_failed.get() {
+            self.data.paint_layout(true)
+        }
     }
     fn focus(&self) -> Focus {
         self.data.focus.get().tick(Instant::now())
@@ -947,109 +1240,58 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x200 => {
-                if !d.passthrough.get() && !d.hover.get() {
+                if d.suppressed.get() || d.region_failed.get() {
+                    return Some(0);
+                }
+                d.leave_pending.set(false);
+                unsafe { KillTimer(w, LEAVE_TICK) };
+                if !d.passthrough.get() {
                     let mut t = Track {
                         size: size_of::<Track>() as _,
                         flags: 2,
                         window: w,
                         delay: 0,
                     };
-                    if unsafe { TrackMouseEvent(&mut t) } != 0 {
-                        d.hover.set(true);
+                    if unsafe { TrackMouseEvent(&mut t) } != 0 && !d.hover.replace(true) {
                         d.target();
                     }
                 }
                 Some(0)
             }
             0x2a3 => {
+                if d.suppressed.get() || d.region_failed.get() {
+                    return Some(0);
+                }
+                d.leave_pending.set(true);
+                if d.pinned.get() || unsafe { SetTimer(w, LEAVE_TICK, 190, null_mut()) } == 0 {
+                    d.hover.set(false);
+                    d.target();
+                }
+                Some(0)
+            }
+            0x113 if a == LEAVE_TICK => {
+                if !d.leave_pending.replace(false) {
+                    return Some(0);
+                }
+                unsafe { KillTimer(w, LEAVE_TICK) };
                 d.hover.set(false);
                 d.target();
                 Some(0)
             }
+            0x113 if a == CLOCK_TICK => {
+                if !d.suppressed.get() && !d.region_failed.get() {
+                    d.schedule_clock();
+                    d.redraw()
+                }
+                Some(0)
+            }
+            0x001e => {
+                d.schedule_clock();
+                d.redraw();
+                Some(0)
+            }
             0x202 => {
-                let y = (b >> 16) as i16 as i32;
-                let x = b as i16 as i32;
-                if d.aurora_route.is_some() && y >= d.dip(134) && y < d.dip(172) {
-                    let mut area = Rect::default();
-                    if d.aurora_presented.get()
-                        && d.curve.get().to == 1.
-                        && !d.passthrough.get()
-                        && !d.suppressed.get()
-                        && unsafe { IsWindowVisible(w) } != 0
-                        && unsafe { GetClientRect(w, &mut area) } != 0
-                        && area.r >= d.dip(317)
-                        && area.b >= d.dip(164)
-                        && x >= d.dip(15)
-                        && x < d.dip(317)
-                        && y < d.dip(164)
-                    {
-                        d.request_aurora();
-                    }
-                    return Some(0);
-                }
-                #[cfg(feature = "gsmtc-media")]
-                if d.media_enabled.get() && y >= d.dip(134 + d.aurora_extra()) {
-                    if y >= d.dip(140 + d.aurora_extra())
-                        && y < d.dip(159 + d.aurora_extra())
-                        && x >= d.dip(242)
-                        && x < d.dip(315)
-                        && d.media_presented.get() != 0
-                    {
-                        media_popup(w, d);
-                        return Some(0);
-                    }
-                    if y >= d.dip(207 + d.aurora_extra())
-                        && y < d.dip(234 + d.aurora_extra())
-                        && d.media_presented.get() != 0
-                    {
-                        let v = d.media_view.borrow();
-                        let action = if x >= d.dip(18) && x < d.dip(108) {
-                            Some(Action::Previous)
-                        } else if x >= d.dip(120) && x < d.dip(210) {
-                            v.actions()
-                                .find(|a| matches!(a, Action::Play | Action::Pause))
-                        } else if x >= d.dip(222) && x < d.dip(314) {
-                            Some(Action::Next)
-                        } else {
-                            None
-                        };
-                        let req = action.filter(|&action| {
-                            v.accepts(Request {
-                                generation: d.media_presented.get(),
-                                action,
-                            })
-                        });
-                        drop(v);
-                        if let Some(action) = req {
-                            d.media_command(d.media_presented.get(), action);
-                        }
-                    }
-                    return Some(0);
-                }
-                if d.curve.get().to == 1. && y >= d.dip(95) {
-                    let mut area = Rect::default();
-                    if d.focus_pointer_available(w)
-                        && unsafe { GetClientRect(w, &mut area) } != 0
-                        && area.r >= d.dip(317)
-                        && area.b >= d.dip(126)
-                        && x >= d.dip(15)
-                        && x < d.dip(317)
-                        && y >= d.dip(98)
-                        && y < d.dip(126)
-                    {
-                        if x >= d.dip(OPTIONS_X) {
-                            focus_popup(w, d);
-                        } else if x >= d.dip(CANCEL_X) && d.focus.get().allows(FocusCommand::Cancel)
-                        {
-                            d.set_focus(FocusCommand::Cancel);
-                        } else {
-                            d.set_focus(d.focus.get().primary());
-                        }
-                    }
-                } else {
-                    d.pinned.set(!d.pinned.get());
-                    d.target();
-                }
+                d.click(w, b as i16 as i32, (b >> 16) as i16 as i32);
                 Some(0)
             }
             0x205 => {
@@ -1057,6 +1299,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x113 if a == MOTION_TICK => {
+                if d.region_failed.get() || d.suppressed.get() {
+                    unsafe { KillTimer(w, MOTION_TICK) };
+                    return Some(0);
+                }
                 let c = d.curve.get();
                 if !c.animating(Instant::now()) {
                     unsafe { KillTimer(w, MOTION_TICK) };
@@ -1067,6 +1313,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             0x113 if a == FOCUS_TICK => {
                 // KillTimer does not discard an already queued WM_TIMER.
                 if !d.suppressed.get()
+                    && !d.region_failed.get()
                     && let Focus::Running(_) = d.focus.get()
                 {
                     let next = d.focus.get().tick(Instant::now());
@@ -1116,6 +1363,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                unsafe {
+                    KillTimer(w, CLOCK_TICK);
+                    KillTimer(w, LEAVE_TICK);
+                }
                 #[cfg(feature = "gsmtc-media")]
                 d.close_media();
                 let lh = d.location_hook.replace(null_mut());
@@ -1289,6 +1540,7 @@ fn popup(w: Raw, d: &Data) {
         ),
     ];
     let ready = d.focus_pointer_available(w)
+        && Page::TABS.iter().enumerate().all(|(ix,p)| unsafe{AppendMenuW(menu,if d.page.get()==*p {8}else{0},100+ix,wide(p.nav().0).as_ptr())}!=0)
         && append_focus_menu(menu, d.focus.get().tick(Instant::now()))
         && append_volume_menu(menu, volume_view.as_ref())
         && entries.iter().all(|(id, text)| unsafe {
@@ -1335,6 +1587,11 @@ fn popup(w: Raw, d: &Data) {
         6 => d.toggle_media(),
         #[cfg(feature = "gsmtc-media")]
         7 => media_popup(w, d),
+        id if (100..100 + Page::TABS.len() as u32).contains(&id) => {
+            d.pinned.set(true);
+            d.to_page(Page::TABS[(id - 100) as usize]);
+            d.target();
+        }
         id if VolumeCommand::from_menu(id).is_some() => {
             if let Some(command) = VolumeCommand::from_menu(id)
                 && let Some(view) = volume_view.take()
@@ -1579,7 +1836,8 @@ mod hosted_qualification {
         island.reduced();
         island.toggle_pin();
         let click = || {
-            let pt = (d.dip(108) as isize) << 16 | d.dip(85) as isize;
+            unsafe { UpdateWindow(w) };
+            let pt = d.test_point(Target::Focus);
             unsafe { SendMessageW(w, 0x202, 0, pt) };
         };
         let name = || {
@@ -1905,7 +2163,7 @@ mod hosted_qualification {
                 UpdateWindow(w);
             }
         };
-        click(85, 149); // outside the actual collapsed client: never dispatch
+        click(85, 535); // outside the actual collapsed client: never dispatch
         assert_eq!(sink.calls.get(), 0);
         island.reduced();
         island.toggle_pin();
@@ -1916,11 +2174,14 @@ mod hosted_qualification {
         );
         let mut r = Rect::default();
         assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
-        assert!(r.r >= d.dip(317) && r.b >= d.dip(164));
-        click(85, 108); // original timer still independent
+        assert!(r.r >= d.dip(340) && r.b >= d.dip(Page::Home.size().1));
+        let tap = |target| {
+            unsafe { SendMessageW(w, 0x202, 0, d.test_point(target)) };
+        };
+        tap(Target::Focus); // original timer still independent
         assert!(matches!(d.focus.get(), Focus::Running(_)));
         assert_eq!(sink.calls.get(), 0);
-        click(85, 149);
+        tap(Target::Aurora);
         assert_eq!(sink.calls.get(), 1);
         assert_eq!(d.aurora_result.get(), RouteResult::Queued);
         let mut byte = [0];
@@ -1928,19 +2189,20 @@ mod hosted_qualification {
         assert_eq!(byte, [0x41]);
         #[cfg(feature = "gsmtc-media")]
         {
-            // Verify shifted empty media layout, not playback/session control.
-            // No adapter or source subscription is created.
-            d.media_enabled.set(true);
-            d.paint_layout(true);
+            // Neither the music view nor its empty state inherits the home route hotspot.
+            // No adapter or source subscription is created by switching a view.
+            let old = d.test_point(Target::Aurora);
+            d.to_page(Page::Music);
             paint();
-            assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
-            assert!(r.b >= d.dip(234 + d.aurora_extra()) && d.aurora_presented.get());
-            d.media_enabled.set(false);
-            d.paint_layout(true);
+            assert!(!d.aurora_presented.get());
+            unsafe { SendMessageW(w, 0x202, 0, old) };
+            assert_eq!(sink.calls.get(), 1);
+            d.to_page(Page::Home);
             paint();
+            assert!(d.aurora_presented.get());
         }
         island.pass_through();
-        click(85, 149);
+        tap(Target::Aurora);
         assert_eq!(
             sink.calls.get(),
             1,
@@ -1949,7 +2211,7 @@ mod hosted_qualification {
         island.pass_through();
         paint();
         island.hide_for_game(true);
-        click(85, 149);
+        tap(Target::Aurora);
         assert_eq!(sink.calls.get(), 1, "hidden Island refuses route");
         island.hide_for_game(false);
         paint();
@@ -1961,7 +2223,7 @@ mod hosted_qualification {
         assert_eq!(read.read(&mut byte).unwrap(), 0);
         drop(route);
         drop(sink);
-        click(85, 149); // expired weak capability, no dangling owner or launch
+        tap(Target::Aurora); // expired weak capability, no dangling owner or launch
         assert_eq!(d.aurora_result.get(), RouteResult::Unavailable);
         drop(island);
         assert_eq!(unsafe { IsWindow(w) }, 0);

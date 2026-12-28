@@ -70,13 +70,14 @@ public partial class MainWindow
                         VisualDescendants<Button>(tile).Count()==2,"W22 original profile cards with proportional cover and actual actions "+label);
                 }
             } else if(name=="021_monitor-processes"){
-                Test(ProcessListFilter.ActualWidth>280&&ProcessListFilter.TranslatePoint(new Point(),MonitorProcessesPane).Y>ProcessListScope.TranslatePoint(new Point(),MonitorProcessesPane).Y,
+                Test(ProcessListFilter.ActualWidth>280&&Math.Abs(ProcessListFilter.TranslatePoint(new Point(),MonitorProcessesPane).Y-ProcessListScope.TranslatePoint(new Point(),MonitorProcessesPane).Y)<=4&&
+                    ProcessListFilter.TranslatePoint(new Point(),MonitorProcessesPane).Y<ProcessReferenceTable.TranslatePoint(new Point(),MonitorProcessesPane).Y,
                     "W22 independent process search row "+label);
             } else if(name=="022_monitor-network"){
                 Test(networkAdapter.IsVisible&&networkAdapter.TranslatePoint(new Point(),MonitorNetworkPane).Y<NetworkReferenceCharts.TranslatePoint(new Point(),MonitorNetworkPane).Y,
                     "W22 actual adapter above both graphs "+label);
             } else if(name=="061_tool-notes"){
-                Test(WidgetNote.MinHeight>=120&&PortableNoteActions.Children.Contains(WidgetSave)&&PortableNoteActions.Children.Contains(WidgetNotePrivacy),
+                Test(WidgetNote.MinHeight>=120&&PortableNoteActions.Children.Contains(WidgetSave)&&PortableNoteActions.Children.Contains(WidgetNotePrivacy)&&PortableNoteActions.Children.Contains(ToolNoteToPreview),
                     "W22 same editor with grouped explicit privacy and save controls "+label);
             } else if(name=="002_wallpapers") {
                 Test(Inspector.IsVisible&&MediaFit.IsVisible&&GalleryScreen.IsVisible&&MediaFit.ActualWidth>=115&&GalleryScreen.ActualWidth>=145,
@@ -125,7 +126,7 @@ public partial class MainWindow
         {
             async Task Ready()
             {
-                Keyboard.ClearFocus();if(name=="002-minimum-focused-inspector")MediaFit.BringIntoView();else PageScroll.ScrollToTop();if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
+                Keyboard.ClearFocus();if(name is "002-minimum-focused-inspector" or "002-extreme-focused-inspector")MediaFit.BringIntoView();else PageScroll.ScrollToTop();if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
                 await Idle();await Task.Delay(45);await Idle();
                 if(name.StartsWith("003_",StringComparison.Ordinal) || name.StartsWith("002_",StringComparison.Ordinal))
                 {
@@ -401,7 +402,17 @@ public partial class MainWindow
         for(int i=0;i<100 && cacheCareBusy;i++)await Task.Delay(50);
         Test(!cacheCareBusy&&cachePlan?.Count==2&&fixtureLeaves.All(File.Exists)&&PermitCache.IsChecked!=true,"030 actual read-only plan for two owned fixture files");Test(CareCategoryBreakdown.IsVisible&&CareCategoryBreakdown.Items.Count==1&&cachePlan!.LogicalBytes==fixtureMedia.LongLength*2,"030 category summary matches measured logical bytes, not reclaimed space");await Shot("030_cleanup-scan");Click(CareInspectFiles);await Idle();
         Test(CareFilesPane.IsVisible&&CachePlanItems.Items.Count==2&&CachePlanItems.Items.Cast<PlanRow>().All(row=>row.Category!="—"&&row.DisplayName!=row.Name&&row.Bytes==fixtureMedia.LongLength)&&PermitCache.IsEnabled,"031 actual review binds two candidates");await Shot("031_cleanup-files");
-        PermitCache.IsChecked=true;CachePlanItems.SelectedIndex=0;
+        PermitCache.ApplyTemplate();
+        var glyph=PermitCache.Template.FindName("SquareMark",PermitCache) as Border;
+        Test(PermitCache.IsChecked==false&&glyph is {ActualWidth:>=18}&&new System.Windows.Automation.Peers.CheckBoxAutomationPeer(PermitCache).GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)!=null,
+            "W23 real square native consent remains unchecked and UIA toggle");
+        var consentToggle=(System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.CheckBoxAutomationPeer(PermitCache).GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)!;
+        consentToggle.Toggle();await Idle();Test(PermitCache.IsChecked==true&&PermitCache.Template.FindName("SquareTick",PermitCache) is System.Windows.Shapes.Path {Visibility:Visibility.Visible},"W23 visible checked mark without deleting");
+        CachePlanItems.SelectedIndex=0;
+        Test(CareFileDetails.Template.FindName("DisclosureHeader",CareFileDetails) is System.Windows.Controls.Primitives.ToggleButton&&
+            new System.Windows.Automation.Peers.ExpanderAutomationPeer(CareFileDetails).GetPattern(System.Windows.Automation.Peers.PatternInterface.ExpandCollapse)!=null,
+            "W23 genuine expandable details retain UIA expand collapse");
+
         Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled&&fixtureLeaves.All(File.Exists),"031 changing exclusions invalidates prior consent");
         CareFileDetails.IsExpanded=true;Test(CareFileDetailValue.Text==((PlanRow)CachePlanItems.SelectedItem).Name&&!QuickClean.IsEnabled,"031 local explicit detail retains opaque exclusion key, grants nothing");CareFileDetails.IsExpanded=false;Test(CareFileDetailValue.Text=="","031 detail collapse erases full name");
         PermitCache.IsChecked=true;Click(CareTab32);Test(PermitCache.IsChecked!=true&&!QuickClean.IsEnabled,"032 history revokes file consent");
@@ -431,7 +442,15 @@ public partial class MainWindow
         var firstDraftBytes=File.ReadAllBytes(editedFile);ProfileDraftName.Text="Второй пример";
         FinishDraftFile(profilePickerScope,ReadProfileDraft()!,editedFile);Test(File.ReadAllBytes(editedFile).SequenceEqual(firstDraftBytes),"044 new file only never overwrites existing profile");
         Click(ProfileResetDraft);Test(ReadProfileDraft()==SelectedMode(),"044 reset restores original draft");
-        Click(ProfileTab45);await Idle();Test(SequenceCard.IsVisible&&!ProfileEditorRef.IsVisible&&!WorkflowCard.IsVisible&&sequenceOffer==null,"045 original sequence editor with no pending authorization");await Shot("045_profile-sequences");
+        Click(ProfileTab45);await Idle();Test(SequenceCard.IsVisible&&!ProfileEditorRef.IsVisible&&!WorkflowCard.IsVisible&&sequenceOffer==null,"045 original sequence editor with no pending authorization");
+        Click(SequenceNew);SequenceName.Text="Вечернее оформление";
+        SequenceKind.SelectedIndex=1;SequenceValue.SelectedIndex=0;Click(SequenceAdd);
+        SequenceKind.SelectedIndex=2;SequenceAccent.Text="#9D87FF";Click(SequenceAdd);
+        SequenceKind.SelectedIndex=3;SequenceValue.SelectedIndex=0;Click(SequenceAdd);await Idle();
+        Test(sequenceDraft.Count==3&&SequenceSteps.Items.Count==3&&sequenceOffer==null&&!SequenceApply.IsEnabled&&prefs==originalPrefs,
+            "W23 three genuine synthetic typed steps staged, not applied");
+        await Shot("045_profile-sequences");Click(SequenceNew);
+
         Click(ProfileTab46);await Idle();Test(ProfileFileRef.IsVisible&&ProfileExportSource.Items.Count>=5&&!SequenceCard.IsVisible,"046 typed exchange separate from application");await Shot("046_profile-import");
         var exchangeScope=profilePickerScope;var oldExport=(ModeProfile)ProfileExportSource.SelectedItem;var noExport=Path.Combine(dir,"stale-profile-export.json");
         Click(ProfileTab43);Click(ProfileTab46);FinishProfileExchangeExport(exchangeScope,oldExport,noExport);Test(!File.Exists(noExport),"046 tab re-entry cannot resurrect an open picker");FinishProfileExchangeImport(profilePickerScope,editedFile);
@@ -566,8 +585,14 @@ public partial class MainWindow
         ToolsNav.IsChecked=true;await Idle();Click(Tool(2));await Idle();Test(PrivacyContent.IsVisible&&!checklistRevealed,"053 checklist entry opens actual privacy controls without revealing text");
         var shellTheme=prefs.Theme;bool shellOled=studioOptions.Oled;
         LooksNav.IsChecked=true;LightTheme.IsChecked=true;HomeNav.IsChecked=true;await Viewport(1600,1296);await Idle();Test(prefs.Theme=="Light"&&!studioOptions.Oled&&OverviewPage.IsVisible,"125 actual light Studio theme");await Shot("125_shell-light");
-        LooksNav.IsChecked=true;OledTheme.IsChecked=true;HomeNav.IsChecked=true;await Idle();Test(prefs.Theme=="Dark"&&studioOptions.Oled&&ResourceBrush("Ground") is SolidColorBrush {Color:{R:0,G:0,B:0}},"126 real OLED black surface");await Shot("126_shell-oled");
-        LooksNav.IsChecked=true;if(shellOled)OledTheme.IsChecked=true;else if(shellTheme=="Dark")DarkTheme.IsChecked=true;else if(shellTheme=="Light")LightTheme.IsChecked=true;else SystemTheme.IsChecked=true;
+        SystemCareNav.IsChecked=true;Click(CareTab31);await Viewport(1024,720);await Idle();
+        Test(!PermitCache.IsEnabled&&PermitCache.IsChecked==false&&PermitCache.Template.FindName("SquareMark",PermitCache) is Border,
+            "W23 light theme native disabled consent, no active plan");await Shot("031-consent-disabled-light");
+        LooksNav.IsChecked=true;OledTheme.IsChecked=true;HomeNav.IsChecked=true;await Viewport(1600,1296);await Idle();Test(prefs.Theme=="Dark"&&studioOptions.Oled&&ResourceBrush("Ground") is SolidColorBrush {Color:{R:0,G:0,B:0}},"126 real OLED black surface");await Shot("126_shell-oled");
+        SystemCareNav.IsChecked=true;Click(CareTab31);await Viewport(1024,720);await Idle();
+        Test(!PermitCache.IsEnabled&&PermitCache.IsChecked==false&&PermitCache.Template.FindName("SquareMark",PermitCache) is Border,
+            "W23 OLED theme native disabled consent, no active plan");await Shot("031-consent-disabled-oled");
+        await Viewport(1600,1296);LooksNav.IsChecked=true;if(shellOled)OledTheme.IsChecked=true;else if(shellTheme=="Dark")DarkTheme.IsChecked=true;else if(shellTheme=="Light")LightTheme.IsChecked=true;else SystemTheme.IsChecked=true;
         HomeNav.IsChecked=true;bool priorIcons=StudioIconsOnly;if(!priorIcons)Click(StudioNavCompact);await Viewport(1600,1370);await Idle();Test(StudioIconsOnly&&Math.Abs(Sidebar.ActualWidth-62)<1,"128 actual compact rail with available routes");await Shot("128_shell-compact");
         if(!priorIcons)Click(StudioNavCompact);await Idle();Test(prefs.Theme==shellTheme&&studioOptions.Oled==shellOled&&StudioIconsOnly==priorIcons,"125/126/128 restored fixture theme and rail");
         WallpaperNav.IsChecked=true;await Viewport(720,720);Click(PlaylistTab);await Idle();
@@ -578,9 +603,22 @@ public partial class MainWindow
         await Shot("002-compact-inspector");
         await Viewport(650,460);await Idle();
         if(!Inspector.IsVisible){Click(InspectorToggle);await Idle();}
-        CheckArtLayout("002_wallpapers","minimum compact inspector");
+        CheckArtLayout("002_wallpapers","650 DIP compact inspector");
         MediaFit.BringIntoView();await Idle();
         await Shot("002-minimum-focused-inspector");
+        await Viewport(440,300);await Idle();
+        if(!Inspector.IsVisible){Click(InspectorToggle);await Idle();}
+        Test(Math.Abs(StudioRoot.ActualWidth-440)<1&&Math.Abs(StudioRoot.ActualHeight-300)<1,"W23 genuine extreme native client size");
+        MediaFit.BringIntoView();await Idle();
+        var extreme=MediaFit.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),MediaFit.RenderSize));
+        Test(MediaFit.IsVisible&&extreme.Left>=0&&extreme.Right<=StudioRoot.ActualWidth+1&&extreme.Top>=0&&extreme.Bottom<=StudioRoot.ActualHeight+1,
+            "W23 scroll reaches genuine fill field in extreme native window");
+        foreach(var cap in new[]{CaptionMinimize,CaptionMaximize,CaptionClose}){
+            var bounds=cap.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),cap.RenderSize));
+            Test(cap.Focusable&&cap.IsVisible&&cap.IsEnabled&&bounds.Left>=0&&bounds.Right<=StudioRoot.ActualWidth+1&&bounds.Top>=0&&bounds.Bottom<=StudioRoot.ActualHeight+1,
+                "W23 all native caption actions inside extreme client "+cap.Name);
+        }
+        await Shot("002-extreme-focused-inspector");
         await Viewport(720,720);await Idle();
         Click(PlaylistTab);await Idle();
         foreach(var cap in new[]{CaptionMinimize,CaptionMaximize,CaptionClose})

@@ -42,7 +42,7 @@ public partial class MainWindow
             if(SequenceCatalogPanel.Content is StackPanel controls){
                 bool reminders=false;
                 foreach(var e in controls.Children.OfType<FrameworkElement>()){
-                    if(e==SmartReminderHeading)reminders=true;
+                    if(e==ReminderScheduleCards)reminders=true;
                     if(!reminders&&e!=SequenceCatalogList&&e!=SequenceCatalogStatus)HideAutomation(e);
                 }
             }

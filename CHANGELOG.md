@@ -1,3 +1,7 @@
+## Liquid Aurora W23 · controls and compact content
+- Native checkbox and expander theme templates with system High Contrast fallback; preserve real consent and UI Automation.
+- Compact System Care and named, ordered draft-row visual refinements; test extreme 440×300 owned HWND.
+
 ## Liquid Aurora W22 · targeted visual refinements
 - A single local schematic for wallpaper, appearance, template and profile previews; real read-only recent metrics, no desktop image or new subscription.
 - Proportional profile covers and explicit draft/preview actions, ordered list and monitor spacing, grouped note controls.

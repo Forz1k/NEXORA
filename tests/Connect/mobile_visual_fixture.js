@@ -4,6 +4,8 @@
 (async()=>{
  const $=id=>document.getElementById(id), scenario=document.documentElement.dataset.qaCase;
  const ins=(yes)=>{if(!yes)throw new Error("state")};
+ const width=Number(document.documentElement.dataset.qaWidth||402),height=Number(document.documentElement.dataset.qaHeight||874);
+ ins((width===402&&height===874)||(width===320&&height===640)||(width===844&&height===390));
  let calls=[],cap=scenario==="files"?["connect.synthetic-transfer"]:scenario==="appearance"?["connect.synthetic-night-preview"]:[];
  const fixtureDevice="Тестовый пульт", fixtureId="0000ABCD";
  Object.defineProperty(window,"fetch",{value:async (url,init)=>{
@@ -35,15 +37,28 @@
    if(scenario==="connection")ins($("grant-files").textContent==="Недоступно" && !$("leave").closest("[hidden]"));
    const expected=scenario==="join"?[]:scenario==="waiting"?["/v1/pair","/v1/claim"]:["/v1/pair","/v1/claim","/v1/status"];
    ins(JSON.stringify(calls)===JSON.stringify(expected));ins(!$("code").value);
-   ins(document.documentElement.scrollWidth<=innerWidth&&innerWidth===402&&innerHeight===874);
+   ins(document.documentElement.scrollWidth<=innerWidth&&innerWidth===width&&innerHeight===height);
    ins(getComputedStyle(document.body).backgroundColor!=="rgb(255, 255, 255)"&&getComputedStyle(document.querySelector("nav")).position==="fixed");
    const visible=document.querySelectorAll("nav button");ins(visible.length===4&&[...visible].every(b=>b.getBoundingClientRect().height>=44));
+   const nav=document.querySelector("nav").getBoundingClientRect(), shown=e=>e.getClientRects().length>0;
+   ins(nav.top>0&&Math.abs(nav.bottom-innerHeight)<=1&&nav.left===0&&Math.abs(nav.right-innerWidth)<=1);
+   // Every real visible action is touch sized, contained by the page and reachable without
+   // falling under the fixed bottom bar. Long safe-area/zoom content may legitimately scroll.
+   const actions=[...document.querySelectorAll("main button, main input")].filter(shown);
+   for(const action of actions){
+     let r=action.getBoundingClientRect();ins(r.height>=44&&r.left>=0&&r.right<=innerWidth+0.1);
+     action.scrollIntoView({block:"center",inline:"nearest"});r=action.getBoundingClientRect();
+     ins(r.top>=-0.1&&r.bottom<=nav.top+0.5);
+     const hit=document.elementFromPoint(Math.min(innerWidth-1,(r.left+r.right)/2),(r.top+r.bottom)/2);
+     ins(hit===action||action.contains(hit));
+   }
+   ins(actions.length>0&&document.querySelectorAll("input[type=file]").length===0);
    document.activeElement?.blur();window.scrollTo(0,0);
    // No real peer, uptime or clock is asserted; label the fixture in the client footer.
    document.querySelector("footer").textContent="Изолированный пример интерфейса · без подключения к ПК";
-   document.documentElement.setAttribute("data-qa-result","pass-"+scenario+"-402x874");
+   document.documentElement.setAttribute("data-qa-result","pass-"+scenario+"-"+width+"x"+height);
    // Opaque local file origins cannot share DOM. Only this fixed case receipt crosses to the
    // isolated headless capture stage. No ID, text, clock, href, grant or proof crosses.
-   if(parent!==window)parent.postMessage("layout:"+scenario+":402x874","*");
+   if(parent!==window)parent.postMessage("layout:"+scenario+":"+width+"x"+height,"*");
  }catch{document.documentElement.setAttribute("data-qa-result","failed");}
 })()

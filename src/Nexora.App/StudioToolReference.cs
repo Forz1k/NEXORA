@@ -45,6 +45,7 @@ public partial class MainWindow
     private void ResetToolEditor()
     {
         if(ToolNoteSlot.Content!=null){
+            PortableNoteActions.Children.Remove(ToolNoteToPreview);ToolNoteRouteActions.Children.Add(ToolNoteToPreview);
             ToolNoteSlot.Content=null;BoardNoteSlot.Content=PortableNoteEditor;
         }
         ToolNoteOpen.Visibility=Visibility.Visible;ToolNoteStatus.Text="";
@@ -83,6 +84,7 @@ public partial class MainWindow
         // Move the existing editor after an explicit click. There is only one draft, one privacy
         // toggle and one original stale-store check; no mirror, no persisted route or desktop grant.
         BoardNoteSlot.Content=null;ToolNoteSlot.Content=PortableNoteEditor;ToolNoteOpen.Visibility=Visibility.Collapsed;
+        ToolNoteRouteActions.Children.Remove(ToolNoteToPreview);PortableNoteActions.Children.Add(ToolNoteToPreview);
         ToolNoteStatus.Text="";WidgetNotePrivacy.Focus();
     }
     private void OpenToolNotePreview(object sender,RoutedEventArgs e)

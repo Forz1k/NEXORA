@@ -18,8 +18,8 @@ public partial class MainWindow
         NoteReferenceLock.Visibility=OpenAdvancedNotePreview.Visibility=Visibility.Collapsed;
         NoteReferenceInspector.Visibility=CloseAdvancedNotePreview.Visibility=Visibility.Visible;
         DesktopNotePreviewFrame.HorizontalAlignment=HorizontalAlignment.Stretch;DesktopNotePreviewFrame.MaxWidth=double.PositiveInfinity;
-        DesktopNotePreviewFrame.MinHeight=72;DesktopNotePreview.VerticalAlignment=VerticalAlignment.Center;
-        DesktopNotePreview.HorizontalAlignment=HorizontalAlignment.Center;LayoutNoteReference();
+        DesktopNotePreviewFrame.MinHeight=120;DesktopNotePreview.VerticalAlignment=VerticalAlignment.Top;
+        DesktopNotePreview.HorizontalAlignment=HorizontalAlignment.Stretch;LayoutNoteReference();
         NoteReferenceTitle.Text=TranslateStudio("Подготовка заметки");PageTitle.Text=TranslateStudio("Заметка на рабочем столе");
         PageSubtitle.Text=TranslateStudio("Локальный предпросмотр и отдельное разрешение.");PageScroll.ScrollToTop();
     }

@@ -23,6 +23,7 @@ public partial class MainWindow
             right.Margin=new Thickness(beside ? 6 : 0,0,0,10);
         }
         Pair(CareVolumeCard,CareShortcuts,CareSideColumn,2);
+        if(beside)CareSideColumn.Width=new GridLength(1.5,GridUnitType.Star);
         Pair(GamingHeroCard,GameLibraryCard,GameLibraryColumn,5);
         GameCardList.Tag=StudioClientWidth>=1190?3:StudioClientWidth>=850?2:1;
         WorkshopShortcuts.Columns=StudioClientWidth>=900?4:2;ReferenceMenuGrid.Columns=IslandReferenceGrid.Columns=StudioClientWidth>=890?2:1;

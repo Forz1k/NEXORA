@@ -81,7 +81,11 @@ public partial class MainWindow
             networkAdapter.ItemsSource = new[] { NoNetworkAdapter };
             networkAdapter.SelectedIndex = 0;
             networkAdapter.DropDownOpened += (_, _) => ReadNetworkAdapters();
-            panel.Children.Add(networkAdapter);
+            var row=new DockPanel{LastChildFill=true};
+            var label=new TextBlock{Text=TranslateStudio("Адаптер"),VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,9,0)};
+            DockPanel.SetDock(label,Dock.Left);row.Children.Add(label);
+            networkAdapter.MaxWidth=350;networkAdapter.HorizontalAlignment=HorizontalAlignment.Right;networkAdapter.MinHeight=36;
+            row.Children.Add(networkAdapter);panel.Children.Add(row);
             panel.Children.Add(monitorButton);
             panel.Children.Add(monitorReport);
             monitorButton.Click += MonitorClick;

@@ -50,25 +50,25 @@
         <Geometry x:Key="IconDiagnosticsNav">M22 12 L19.52 12 C18.6218 11.9981 17.8325 12.5952 17.59 13.46 L15.24 21.82 C15.2089 21.9267 15.1111 22 15 22 C14.8889 22 14.7911 21.9267 14.76 21.82 L9.24 2.18 C9.2089 2.0733 9.1111 2 9 2 C8.8889 2 8.7911 2.0733 8.76 2.18 L6.41 10.54 C6.1685 11.4013 5.3845 11.9974 4.49 12 L2 12</Geometry>
         <!-- Scaled composition ONLY inside a labelled, non-interactive preview. The real desktop is not read. -->
         <DataTemplate x:Key="ReferencePreviewMetrics">
-            <Border CornerRadius="9" Padding="10,8" Background="{Binding Panel}" BorderBrush="{Binding Edge}" BorderThickness="1" Width="310">
+            <Border CornerRadius="9" Padding="{Binding MetricPadding}" Background="{Binding Panel}" BorderBrush="{Binding Edge}" BorderThickness="1" Width="310">
                 <StackPanel>
-                    <TextBlock Text="{Binding Heading}" Foreground="{Binding Muted}" FontSize="10" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Heading}" Foreground="{Binding Muted}" FontSize="{Binding HeadingSize}" FontWeight="SemiBold"/>
                     <ItemsControl ItemsSource="{Binding Metrics}">
-                        <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,3,0,0"><TextBlock Text="{Binding Text}" FontSize="12" Foreground="{Binding Foreground}"/><Border Background="{Binding Track}" CornerRadius="3" Height="5" Margin="0,2,0,0"><Border Background="{Binding Accent}" HorizontalAlignment="Left" Width="{Binding Width}" CornerRadius="3"/></Border></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                        <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="{Binding RowMargin}"><TextBlock Text="{Binding Text}" FontSize="{Binding LabelSize}" Foreground="{Binding Foreground}"/><Border Background="{Binding Track}" CornerRadius="3" Height="{Binding BarHeight}" Margin="0,2,0,0"><Border Background="{Binding Accent}" HorizontalAlignment="Left" Width="{Binding Width}" CornerRadius="3"/></Border></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </StackPanel>
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="ReferencePreviewGuides">
             <Viewbox Stretch="Uniform" IsHitTestVisible="False"><Canvas Width="1200" Height="675">
-                <Border Canvas.Top="27" Canvas.Left="532" Width="136" Height="28" Background="{Binding Panel}" BorderBrush="{Binding Edge}" BorderThickness="1" CornerRadius="14"><TextBlock Text="{Binding Island}" Foreground="{Binding Foreground}" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+                <Border Canvas.Top="27" Canvas.Left="{Binding IslandLeft}" Width="{Binding IslandWidth}" Height="{Binding IslandHeight}" Background="{Binding Panel}" BorderBrush="{Binding Edge}" BorderThickness="1" CornerRadius="14"><TextBlock Text="{Binding Island}" Foreground="{Binding Foreground}" FontSize="{Binding CaptionSize}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
                 <Border Canvas.Top="138" Canvas.Left="69" Background="{Binding ClockSurface}" Padding="4" CornerRadius="6" Visibility="{Binding WidgetVisibility}">
-                    <StackPanel><TextBlock Text="{Binding Clock}" Foreground="{Binding Foreground}" FontSize="64" FontWeight="Light" Typography.NumeralAlignment="Tabular" TextWrapping="NoWrap"/><TextBlock Text="{Binding Date}" Foreground="{Binding Foreground}" FontSize="13" TextWrapping="NoWrap"/></StackPanel>
+                    <StackPanel><TextBlock Text="{Binding Clock}" Foreground="{Binding Foreground}" FontSize="{Binding ClockSize}" FontWeight="Normal" Typography.NumeralAlignment="Tabular" TextWrapping="NoWrap"/><TextBlock Text="{Binding Date}" Foreground="{Binding Foreground}" FontSize="{Binding DateSize}" TextWrapping="NoWrap"/></StackPanel>
                 </Border>
                 <ContentControl Canvas.Left="830" Canvas.Top="163" Content="{Binding}" ContentTemplate="{StaticResource ReferencePreviewMetrics}" Visibility="{Binding WidgetVisibility}" IsTabStop="False"/>
-                <Border Canvas.Top="643" Width="1200" Height="32" Background="{Binding Panel}" Padding="12,0"><DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Clock}" Foreground="{Binding Foreground}" FontSize="11" VerticalAlignment="Center"/>
-                    <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconHomeNav}" Width="14" Height="14" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconWallpaperNav}" Width="14" Height="14" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconWorkshopNav}" Width="14" Height="14" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconEffectsNav}" Width="14" Height="14" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconWidgetsNav}" Width="14" Height="14" Stroke="{Binding Foreground}" Stretch="Uniform"/></StackPanel>
+                <Border Canvas.Top="{Binding DockTop}" Width="1200" Height="{Binding DockHeight}" Background="{Binding Panel}" Padding="12,0"><DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Clock}" Foreground="{Binding Foreground}" FontSize="{Binding CaptionSize}" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconHomeNav}" Width="{Binding GlyphSize}" Height="{Binding GlyphSize}" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconWallpaperNav}" Width="{Binding GlyphSize}" Height="{Binding GlyphSize}" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconWorkshopNav}" Width="{Binding GlyphSize}" Height="{Binding GlyphSize}" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconEffectsNav}" Width="{Binding GlyphSize}" Height="{Binding GlyphSize}" Margin="0,0,13,0" Stroke="{Binding Foreground}" Stretch="Uniform"/><Path Data="{StaticResource IconWidgetsNav}" Width="{Binding GlyphSize}" Height="{Binding GlyphSize}" Stroke="{Binding Foreground}" Stretch="Uniform"/></StackPanel>
                 </DockPanel></Border>
             </Canvas></Viewbox>
         </DataTemplate>
@@ -506,21 +506,16 @@
 <Grid x:Name="CareOverviewGrid">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="CareSideColumn" Width="2*"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                        <Border x:Name="CareVolumeCard" Background="{DynamicResource RoleGpuSurface}" Style="{StaticResource Card}" Padding="22" Margin="0,0,6,10">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                <Grid Width="38" Height="38" Margin="0,0,13,0"><Path Data="{StaticResource IconDiagnosticsNav}" Stroke="{DynamicResource RoleGpuInk}" StrokeThickness="1.5" Stretch="Uniform" Width="22" Height="22"/></Grid>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="Диски" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,12"/>
-<TextBlock x:Name="CareVolumeLabel" Text="Том профиля" FontSize="17" FontWeight="SemiBold"/>
-<TextBlock x:Name="CareCapacity" Text="Нет данных" Foreground="{DynamicResource Muted}" Margin="0,4,0,3"/>
-<Grid Margin="0,4,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><ProgressBar x:Name="CareVolumeBar" Height="8" Maximum="100" VerticalAlignment="Center" Foreground="{DynamicResource RoleGpuInk}" Margin="0,0,8,0"/><TextBlock x:Name="CareCapacityPercent" Text="—" Grid.Column="1" Foreground="{DynamicResource Muted}"/></Grid>
-<TextBlock Text="Ёмкость тома профиля. Это не прогноз очистки." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"/>
-                                    <Button x:Name="CareReviewCategories" Content="Выбрать категории" Click="ReviewCareCategories" Style="{StaticResource ShellHeroPrimary}" Margin="0,12,0,0" HorizontalAlignment="Left"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    <Border x:Name="CareShortcuts" Grid.Column="1" Style="{StaticResource Card}" Padding="21" Margin="6,0,0,10">
+                        <Border x:Name="CareVolumeCard" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="0,0,6,10"><StackPanel>
+<TextBlock Text="Диски" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/>
+<Grid x:Name="CareVolumeRow" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+<StackPanel Margin="0,0,10,0"><TextBlock x:Name="CareVolumeLabel" Text="Том профиля" FontSize="15" FontWeight="SemiBold"/><TextBlock x:Name="CareCapacity" Text="Нет данных" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
+<StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock x:Name="CareCapacityPercent" Text="—" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right"/><ProgressBar x:Name="CareVolumeBar" Height="6" Width="70" Maximum="100" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Background="{DynamicResource Elevated}" Margin="0,3,0,0"/></StackPanel>
+</Grid>
+<Border Background="{DynamicResource Elevated}" CornerRadius="8" Padding="10,7" Margin="0,4,0,8"><TextBlock Text="Ёмкость тома профиля. Это не прогноз очистки." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"/></Border>
+<Button x:Name="CareReviewCategories" Content="Выбрать категории" Click="ReviewCareCategories" Style="{StaticResource StudioPrimary}" Margin="0,3,0,0" HorizontalAlignment="Left"/>
+</StackPanel></Border>
+<Border x:Name="CareShortcuts" Grid.Column="1" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="6,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Последняя очистка" Style="{StaticResource WorkspaceHeading}"/><Border Background="{DynamicResource Ground}" CornerRadius="8" Padding="12" Margin="0,9,0,8"><StackPanel><TextBlock x:Name="CareLatestResult" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/><Button x:Name="CareHistoryLink" Content="История" HorizontalAlignment="Left" Click="OpenCleanupHistoryView" Margin="0,9,0,0"/></StackPanel></Border>
 <TextBlock Text="Диагностика без удаления" FontWeight="SemiBold" Margin="0,3,0,6"/>
@@ -534,7 +529,7 @@
                     </Grid>
 <Border x:Name="CareAnalysisPane" Style="{StaticResource WorkspaceCard}" Padding="18" Visibility="Collapsed"><StackPanel>
 <TextBlock Text="План анализа" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="По умолчанию выбраны только копии NEXORA. Расширенные кэши требуют повторной загрузки или компиляции; офлайн-копия может стать недоступна. Журналы нужны для диагностики. Проверь план до удаления." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,13"/>
-<StackPanel x:Name="CarePlanOptionsHost"/><Grid Margin="5,8,5,0" Visibility="{Binding Visibility,ElementName=CareCategoryBreakdown}"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width=".6*"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Text="Категория" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="1" Text="Файлы" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="2" Text="Объём" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="3" Text="Состояние" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/></Grid><ItemsControl x:Name="CareCategoryBreakdown" Visibility="Collapsed" Margin="0,6,0,10" AutomationProperties.Name="Оценка полного плана по проверенным категориям"><ItemsControl.ItemTemplate><DataTemplate><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="5,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width=".6*"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="{Binding Title}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/><TextBlock Grid.Column="1" Text="{Binding Count}"/><TextBlock Grid.Column="2" Text="{Binding Size}"/><TextBlock Grid.Column="3" Text="{Binding State}" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><WrapPanel><Button x:Name="CacheAnalysis" Style="{StaticResource Primary}" Content="Подготовить план без удаления" Click="AnalyzeCache" Margin="0,0,7,7"/><Button x:Name="CareInspectFiles" Content="Просмотреть файлы" Click="OpenCareRoute" Tag="31" Margin="0,0,0,7"/></WrapPanel>
+<StackPanel x:Name="CarePlanOptionsHost"/><Grid Background="{DynamicResource Elevated}" Height="34" Margin="0,8,0,0" Visibility="{Binding Visibility,ElementName=CareCategoryBreakdown}"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width=".6*"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Text="Категория" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="5,0"/><TextBlock Grid.Column="1" Text="Файлы" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="5,0"/><TextBlock Grid.Column="2" Text="Объём" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="5,0"/><TextBlock Grid.Column="3" Text="Состояние" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="5,0"/></Grid><ItemsControl x:Name="CareCategoryBreakdown" Visibility="Collapsed" Margin="0,6,0,10" AutomationProperties.Name="Оценка полного плана по проверенным категориям"><ItemsControl.ItemTemplate><DataTemplate><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="5,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width=".6*"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions><TextBlock Text="{Binding Title}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/><TextBlock Grid.Column="1" Text="{Binding Count}"/><TextBlock Grid.Column="2" Text="{Binding Size}"/><TextBlock Grid.Column="3" Text="{Binding State}" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl><WrapPanel><Button x:Name="CacheAnalysis" Style="{StaticResource Primary}" Content="Подготовить план без удаления" Click="AnalyzeCache" Margin="0,0,7,7"/><Button x:Name="CareInspectFiles" Content="Просмотреть файлы" Click="OpenCareRoute" Tag="31" Margin="0,0,0,7"/></WrapPanel>
 </StackPanel></Border>
 <Border x:Name="CareFilesPane" Style="{StaticResource WorkspaceCard}" Padding="18" Visibility="Collapsed"><StackPanel>
 <TextBlock Text="Проверенные файлы" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Выделенные строки будут исключены. Ничего не удаляется до отдельного подтверждения." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,12"/>
@@ -548,9 +543,9 @@
 <StackPanel x:Name="CareSharedFeedback" Margin="0,7,0,5"><Button x:Name="CancelCacheCare" Content="Отменить" Click="CancelCacheCareClick" Visibility="Collapsed" HorizontalAlignment="Left"/><TextBlock x:Name="CareReport" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></StackPanel>
 <Border x:Name="CareHistoryPane" Style="{StaticResource WorkspaceCard}" Padding="18" Visibility="Collapsed"><StackPanel>
 <TextBlock Text="Последняя операция" Style="{StaticResource WorkspaceHeading}"/><UniformGrid x:Name="CareMetrics" Columns="3" Margin="0,10,0,8">
-<Border Style="{StaticResource Card}" Margin="0,0,5,5" Padding="12"><StackPanel><TextBlock Text="Логический размер" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CareHistoryBytes" FontWeight="SemiBold" Margin="0,5,0,0"/></StackPanel></Border>
-<Border Style="{StaticResource Card}" Margin="0,0,5,5" Padding="12"><StackPanel><TextBlock Text="Удалено файлов" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CareHistoryRemoved" FontWeight="SemiBold" Margin="0,5,0,0"/></StackPanel></Border>
-<Border Style="{StaticResource Card}" Margin="0,0,0,5" Padding="12"><StackPanel><TextBlock Text="Пропущено файлов" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CareHistorySkipped" FontWeight="SemiBold" Margin="0,5,0,0"/></StackPanel></Border></UniformGrid>
+<Border Style="{StaticResource Card}" Margin="0,0,5,5" Padding="12"><StackPanel><TextBlock Text="Логический размер" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CareHistoryBytes" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,0"/></StackPanel></Border>
+<Border Style="{StaticResource Card}" Margin="0,0,5,5" Padding="12"><StackPanel><TextBlock Text="Удалено файлов" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CareHistoryRemoved" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,0"/></StackPanel></Border>
+<Border Style="{StaticResource Card}" Margin="0,0,0,5" Padding="12"><StackPanel><TextBlock Text="Пропущено файлов" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CareHistorySkipped" FontSize="25" FontWeight="SemiBold" Margin="0,5,0,0"/></StackPanel></Border></UniformGrid>
 <TextBlock Text="{Binding ElementName=CareLatestResult,Path=Text}" TextWrapping="Wrap" Margin="0,0,0,9"/><TextBlock Text="Журнал содержит только итоги. Логический размер файлов не равен изменению свободного места на диске." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
 <Expander x:Name="CareHistoryDetails" Header="История очистки"><ItemsControl x:Name="CleanupHistory" AutomationProperties.Name="Итоги последних очисток" Margin="0,6,0,0"/></Expander>
 </StackPanel></Border>
@@ -1338,10 +1333,10 @@
 <Border Style="{StaticResource WorkspaceCard}"><StackPanel>
 <TextBlock Text="Предпросмотр шаблона" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/>
 <Grid ClipToBounds="True" SizeChanged="RoundTile"><Grid x:Name="WidgetTemplateCanvas" Height="360" ClipToBounds="True" SizeChanged="ReferenceTemplateResized"/><ContentControl x:Name="WidgetTemplateGuides" ContentTemplate="{StaticResource ReferencePreviewGuides}" IsHitTestVisible="False" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" AutomationProperties.Name="Иллюстрация Island и панели задач, не рабочий стол"/></Grid>
-<TextBlock x:Name="WidgetTemplateHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,5"/>
+
 <WrapPanel><Button x:Name="WidgetTemplateUse" Style="{StaticResource StudioPrimary}" Content="Применить к черновику" Click="UseReferenceWidgetTemplate" Margin="0,0,6,5"/>
 <Button x:Name="WidgetTemplateUndo" Content="Отменить шаблон" IsEnabled="False" Click="UndoReferenceWidgetTemplate" Margin="0,0,6,5"/>
-<Button x:Name="WidgetTemplateEdit" Content="Открыть редактор" Click="SelectWidgetPane"/></WrapPanel></StackPanel></Border></StackPanel>
+<Button x:Name="WidgetTemplateEdit" Content="Открыть редактор" Click="SelectWidgetPane"/></WrapPanel><TextBlock x:Name="WidgetTemplateHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,5"/></StackPanel></Border></StackPanel>
 <Expander x:Name="WidgetMapEditor" IsExpanded="True">
  <Expander.Template><ControlTemplate TargetType="Expander"><ContentPresenter/></ControlTemplate></Expander.Template>
  <StackPanel>
@@ -1585,7 +1580,7 @@
                                     <Button x:Name="TaskProgressRevoke" Content="Отозвать снимок" Click="RevokeTaskProgressClicked" Margin="0,0,6,5"/>
                                 </WrapPanel>
                                 </StackPanel></Border>
-<Border x:Name="PrivateNoteCard" Style="{StaticResource WorkspaceCard}" Margin="0,0,9,10" VerticalAlignment="Top"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition x:Name="NoteReferenceSideWidth" Width="0"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel x:Name="NoteReferenceMain"><DockPanel><Button x:Name="OpenAdvancedNotePreview" Content="Подробнее" Click="OpenNoteReference" DockPanel.Dock="Right" Padding="8,3"/><TextBlock x:Name="NoteReferenceTitle" Style="{StaticResource WorkspaceHeading}" Text="Заметка" VerticalAlignment="Center"/></DockPanel><Button x:Name="CloseAdvancedNotePreview" Content="‹   Личные виджеты" Click="ReturnFromNoteReference" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,6,0,10"/><Border x:Name="NoteReferenceLock" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="9" Padding="8" Margin="0,10,0,8" MinHeight="116"><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><Path Data="M5 10H19V21H5ZM8 10V6A4 4 0 0 1 16 6V10" Stroke="{DynamicResource Accent}" StrokeThickness="1.6" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Текст здесь не отображается" Foreground="{DynamicResource Muted}" TextAlignment="Center" Margin="0,7,0,0"/></StackPanel></Border><TextBlock Text="Только выбранный сохранённый текст, до 120 символов и 4 строк. Для показа нужно отдельное подтверждение." Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/>                                <Border x:Name="DesktopNotePreviewFrame" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12" Margin="0,5,0,3" HorizontalAlignment="Left" MinWidth="160" MaxWidth="400">
+<Border x:Name="PrivateNoteCard" Style="{StaticResource WorkspaceCard}" Margin="0,0,9,10" VerticalAlignment="Top"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition x:Name="NoteReferenceSideWidth" Width="0"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel x:Name="NoteReferenceMain"><DockPanel><Button x:Name="OpenAdvancedNotePreview" Content="Подробнее" Click="OpenNoteReference" DockPanel.Dock="Right" Padding="8,3"/><TextBlock x:Name="NoteReferenceTitle" Style="{StaticResource WorkspaceHeading}" Text="Заметка" VerticalAlignment="Center"/></DockPanel><Button x:Name="CloseAdvancedNotePreview" Content="‹   Личные виджеты" Click="ReturnFromNoteReference" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,6,0,10"/><Border x:Name="NoteReferenceLock" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="9" Padding="8" Margin="0,10,0,8" MinHeight="116"><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><Path Data="M5 10H19V21H5ZM8 10V6A4 4 0 0 1 16 6V10" Stroke="{DynamicResource Accent}" StrokeThickness="1.6" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Текст здесь не отображается" Foreground="{DynamicResource Muted}" TextAlignment="Center" Margin="0,7,0,0"/></StackPanel></Border><TextBlock Text="Только выбранный сохранённый текст, до 120 символов и 4 строк. Для показа нужно отдельное подтверждение." Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/>                                <TextBlock x:Name="DesktopNotePreparedLabel" Text="Подготовленный текст (локально)" Foreground="{DynamicResource Muted}" FontWeight="SemiBold" Margin="0,5,0,0" Visibility="{Binding Visibility,ElementName=DesktopNotePreviewFrame}"/><Border x:Name="DesktopNotePreviewFrame" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12" Margin="0,5,0,3" HorizontalAlignment="Left" MinWidth="160" MaxWidth="400">
                                     <TextBlock x:Name="DesktopNotePreview" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
                                 </Border>
 <Button x:Name="PrivacyNoteBoard" Content="Открыть заметку в Studio" Click="OpenPrivateBoardCard" HorizontalAlignment="Left" Margin="0,6"/><WrapPanel Margin="0,6,0,0">
@@ -1597,7 +1592,7 @@
 
                                 <TextBlock x:Name="DesktopNoteStatus" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite"/>
 </StackPanel><Border x:Name="NoteReferenceInspector" Grid.Column="1" Visibility="Collapsed" Margin="15,0,0,0" Style="{StaticResource WorkspaceCard}" Padding="13" VerticalAlignment="Top"><StackPanel>
-<TextBlock Text="Предпросмотр карточки" Style="{StaticResource WorkspaceHeading}"/><Border Background="{DynamicResource SceneHeroCover}" CornerRadius="8" Height="140" Margin="0,9,0,7" Padding="10">
+<TextBlock Text="Предпросмотр карточки" Style="{StaticResource WorkspaceHeading}"/><Border Background="{DynamicResource SceneHeroCover}" CornerRadius="8" Height="230" Margin="0,9,0,7" Padding="10">
 <Border VerticalAlignment="Center" HorizontalAlignment="Right" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="7" Padding="10"><StackPanel><TextBlock Text="Заметка" FontWeight="SemiBold"/><TextBlock Text="Текст скрыт" Foreground="{DynamicResource Muted}" FontSize="11"/></StackPanel></Border></Border>
 <TextBlock Text="Схема размещения, без личного текста. Ничего не публикуется при открытии этой страницы." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
 </StackPanel></Border></Grid></Border>
@@ -2145,12 +2140,8 @@
 <StackPanel x:Name="AutomationLocalNames" Visibility="Collapsed"><Button x:Name="AutomationRevealNames" Content="Показать имена из открытого каталога" Click="RevealLoadedLocalNames" Margin="0,5" HorizontalAlignment="Left"/><ItemsControl x:Name="AutomationLocalNameRows"/></StackPanel><StackPanel x:Name="AutomationHistoryContents" Visibility="Collapsed"><Border x:Name="AutomationEmptyState" Style="{StaticResource WorkspaceCard}" Background="{DynamicResource Ground}" Padding="18" Margin="0,4,0,9"><StackPanel HorizontalAlignment="Center"><Path Data="{StaticResource IconDiagnosticsNav}" Style="{StaticResource RailGlyph}" Width="30" Height="30" HorizontalAlignment="Center" Margin="0,7"/><TextBlock x:Name="AutomationNoHistory" Text="Нет выполненных сценариев за сеанс" HorizontalAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,14"/></StackPanel></Border><TextBlock Text="{Binding Text,ElementName=WorkflowHistory}" TextWrapping="Wrap"/><TextBlock Text="{Binding Text,ElementName=SequenceHistory}" TextWrapping="Wrap"/></StackPanel>
 <Button x:Name="AutomationAction" Click="OpenAutomationEditor" HorizontalAlignment="Left" Style="{StaticResource Primary}" Margin="0,7,0,0" Content="Открыть редактор"/>
 </StackPanel></Border></StackPanel>
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                    <Border Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,12">
                         <StackPanel>
-
-                            <TextBlock Text="Мои профили" FontSize="18" FontWeight="SemiBold" Margin="0,4,0,4"/>
-                            <TextBlock Text="Выбери карточку, чтобы увидеть настройки. Они применяются только к NEXORA."
-                                       Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
                             <ComboBox x:Name="ModePresetSelect" SelectedIndex="0" Visibility="Collapsed" Focusable="False"
                                       SelectionChanged="ModesPreviewChanged" AutomationProperties.Name="Профиль оформления">
                                 <ComboBoxItem Tag="games" Content="Игра"/>
@@ -2262,7 +2253,7 @@
                                                        AutomationProperties.LiveSetting="Polite"/>
                                             <TextBlock x:Name="ModePreviewDetails" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                         </StackPanel>
-                                    </DockPanel>
+                                    </DockPanel><TextBlock Text="Выбери карточку, чтобы увидеть настройки. Они применяются только к NEXORA." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
                             <WrapPanel Margin="0,12,0,2">
@@ -2297,7 +2288,7 @@
                                 <Button x:Name="SequenceAdd" Content="Добавить шаг" IsEnabled="False" Click="SequenceAddStep" Margin="0,0,0,6"/>
                             </WrapPanel>
                             <ListBox x:Name="SequenceSteps" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" Foreground="{DynamicResource Ink}"
-                                     MinHeight="62" MaxHeight="166" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SequenceStepSelected"
+                                     MinHeight="62" MaxHeight="275" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SequenceStepSelected"
                                      AutomationProperties.Name="Порядок шагов сценария" Margin="0,0,0,6">
                                 <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/></DataTemplate></ListBox.ItemTemplate>
                                 <ListBox.ItemContainerStyle>
@@ -2305,13 +2296,13 @@
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                         <Setter Property="Template">
                                             <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                                                <Border x:Name="SequenceRow" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="3,2">
+                                                <Border x:Name="SequenceRow" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="6" Padding="8,8" Margin="3,2">
                                                     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SequenceRow" Property="Background" Value="{DynamicResource Ground}"/></Trigger>
                                                     <Trigger Property="IsSelected" Value="True"><Setter TargetName="SequenceRow" Property="Background" Value="{DynamicResource Ground}"/><Setter TargetName="SequenceRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SequenceRow" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SequenceRow" Property="BorderThickness" Value="2"/><Setter TargetName="SequenceRow" Property="Padding" Value="7,4"/></Trigger>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SequenceRow" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SequenceRow" Property="BorderThickness" Value="2"/><Setter TargetName="SequenceRow" Property="Padding" Value="7,7"/></Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate></Setter.Value>
                                         </Setter>
@@ -2390,7 +2381,7 @@
                                         </StackPanel>
                                     </Expander>
                                     <Separator Margin="0,8"/>
-                                    <TextBlock x:Name="SmartReminderHeading" Text="Одноразовый предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+                                    <UniformGrid x:Name="ReminderScheduleCards" Columns="1" Margin="0,5,0,8"><Border Style="{StaticResource WorkspaceCard}" Margin="0,0,5,0" VerticalAlignment="Top"><StackPanel><TextBlock x:Name="SmartReminderHeading" Text="Одноразовый предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери запись и укажи местное время на ближайшие 24 часа. Предложение действует 2 минуты, пока Studio открыта и не свёрнута. Само ничего не применяется."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <WrapPanel>
@@ -2401,8 +2392,8 @@
                                         <Button x:Name="SequenceReminderReview" Content="Посмотреть сценарий" Click="SequenceReminderReviewClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="SequenceReminderStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                                    <Separator Margin="0,8"/>
-                                    <TextBlock x:Name="SmartDailyHeading" Text="Ежедневный предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+
+                                    </StackPanel></Border><Border Style="{StaticResource WorkspaceCard}" Margin="5,0,0,0" VerticalAlignment="Top"><StackPanel><TextBlock x:Name="SmartDailyHeading" Text="Ежедневный предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери один сценарий и местное время. Напоминание сохранится на 30 календарных дней и сработает только в открытой Studio. Пропущенные дни не восполняются; изменения каталога отключают правило."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <WrapPanel>
@@ -2411,7 +2402,7 @@
                                         <Button x:Name="SequenceDailyRevoke" Content="Отключить ежедневное" Click="SequenceDailyRevokeClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                         <Button x:Name="SequenceDailyReview" Content="Посмотреть сценарий" Click="SequenceDailyReviewClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     </WrapPanel>
-                                    <TextBlock x:Name="SequenceDailyStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="SequenceDailyStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border></UniformGrid>
                                 </StackPanel>
                             </Expander>
                             <WrapPanel Margin="0,0,0,8">
@@ -2758,7 +2749,7 @@
                         <TextBlock Text="Заметки" Style="{StaticResource WorkspaceHeading}"/>
                         <TextBlock Text="Редактор открывается только по твоему действию. Сохранение и показ на рабочем столе — разные действия." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,8"/>
                         <ContentControl x:Name="ToolNoteSlot" HorizontalContentAlignment="Stretch"/>
-                        <WrapPanel><Button x:Name="ToolNoteOpen" Content="Открыть редактор" Click="OpenToolNoteEditor" Style="{StaticResource StudioPrimary}" Margin="0,4,6,2"/>
+                        <WrapPanel x:Name="ToolNoteRouteActions"><Button x:Name="ToolNoteOpen" Content="Открыть редактор" Click="OpenToolNoteEditor" Style="{StaticResource StudioPrimary}" Margin="0,4,6,2"/>
                             <Button x:Name="ToolNoteToPreview" Content="Предпросмотр на рабочем столе" Click="OpenToolNotePreview" Margin="0,4,0,2"/></WrapPanel>
                         <TextBlock x:Name="ToolNoteStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel></Border>
@@ -2997,12 +2988,11 @@
                         </Border>
 </UniformGrid></StackPanel>
 
-                    <Border x:Name="MonitorProcessesPane" Style="{StaticResource WorkspaceCard}" Visibility="Collapsed"><StackPanel>
-<TextBlock Text="Список процессов" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Снимок по кнопке. Имена программ остаются только на этой вкладке; команды и пути не читаются." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,9"/>
-<ComboBox x:Name="ProcessListScope" HorizontalAlignment="Left" SelectedIndex="0" MinWidth="145" Margin="0,0,7,5" SelectionChanged="ReferenceProcessScopeChanged" AutomationProperties.Name="Область снимка"><ComboBoxItem Content="Только эта Studio"/><ComboBoxItem Content="Доступные процессы"/></ComboBox>
-<DockPanel x:Name="ProcessSearchRow" Margin="0,5,0,0"><Button x:Name="ProcessListCapture" DockPanel.Dock="Right" Content="Обновить" Style="{StaticResource StudioPrimary}" Click="SnapshotMonitorProcesses"/><TextBox x:Name="ProcessListFilter" MaxLength="72" MinHeight="36" Margin="0,0,7,0" AutomationProperties.Name="Фильтр по имени" ToolTip="Фильтр по имени" TextChanged="FilterMonitorProcesses"/></DockPanel>
+                    <Border x:Name="MonitorProcessesPane" Background="Transparent" BorderThickness="0" Padding="0" Visibility="Collapsed"><StackPanel>
+<DockPanel x:Name="ProcessSearchRow" Margin="0,0,0,10"><ComboBox x:Name="ProcessListScope" HorizontalAlignment="Right" DockPanel.Dock="Right" SelectedIndex="0" MinWidth="145" Margin="7,0,0,0" MinHeight="36" SelectionChanged="ReferenceProcessScopeChanged" AutomationProperties.Name="Область снимка"><ComboBoxItem Content="Только эта Studio"/><ComboBoxItem Content="Доступные процессы"/></ComboBox><Grid><TextBox x:Name="ProcessListFilter" MaxLength="72" MinHeight="36" Margin="0" AutomationProperties.Name="Фильтр по имени" ToolTip="Фильтр по имени" TextChanged="FilterMonitorProcesses"/><TextBlock Text="Поиск процесса" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Muted}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding Text,ElementName=ProcessListFilter}" Value=""/><Condition Binding="{Binding IsKeyboardFocused,ElementName=ProcessListFilter}" Value="False"/></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible"/></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid></DockPanel><Border Style="{StaticResource WorkspaceCard}"><StackPanel><TextBlock Text="Список процессов" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Снимок по кнопке. Имена программ остаются только на этой вкладке; команды и пути не читаются." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,9"/>
+
 <ListView x:Name="ProcessReferenceTable" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" ItemContainerStyle="{StaticResource ReferenceTableRow}" Margin="0,10,0,9" MaxHeight="380" SizeChanged="ReferenceProcessTableSize" AutomationProperties.Name="Снимок процессов"><ListView.Resources><Style TargetType="GridViewColumnHeader"><Setter Property="Background" Value="{DynamicResource Elevated}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Padding" Value="6,5"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GridViewColumnHeader"><Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0,0,1,1" Padding="{TemplateBinding Padding}"><Grid><ContentPresenter/><Thumb x:Name="PART_HeaderGripper" Width="6" HorizontalAlignment="Right" Cursor="SizeWE" Margin="0,0,-6,0" Opacity="0"/></Grid></Border></ControlTemplate></Setter.Value></Setter></Style></ListView.Resources><ListView.View><GridView><GridViewColumn Header="Процесс" DisplayMemberBinding="{Binding Name}" Width="160"/><GridViewColumn Header="PID" DisplayMemberBinding="{Binding Pid}" Width="68"/><GridViewColumn Header="CPU" DisplayMemberBinding="{Binding Cpu}" Width="78"/><GridViewColumn Header="RAM · МиБ" DisplayMemberBinding="{Binding Ram}" Width="100"/></GridView></ListView.View></ListView>
-<TextBlock x:Name="ProcessListStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
+<TextBlock x:Name="ProcessListStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/><Button x:Name="ProcessListCapture" HorizontalAlignment="Left" Margin="0,5,0,0" Content="Обновить" Style="{StaticResource StudioPrimary}" Click="SnapshotMonitorProcesses"/></StackPanel></Border></StackPanel></Border>
 <StackPanel x:Name="MonitorSelfPane" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,10">
                         <StackPanel>

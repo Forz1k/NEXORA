@@ -509,6 +509,10 @@ pub(crate) mod volume {
         pub(crate) fn new(level: f32, muted: bool) -> Option<Self> {
             (level.is_finite() && (0.0..=1.0).contains(&level)).then_some(Self { level, muted })
         }
+        #[cfg(windows)]
+        pub(crate) fn display_percent(self) -> u32 {
+            (self.level * 100.0).round() as u32
+        }
         pub(crate) fn label(self) -> String {
             format!(
                 "Громкость Windows: {}%{}",

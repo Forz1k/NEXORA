@@ -71,6 +71,43 @@
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="local:StudioNavSelection.SystemContrast" Value="{DynamicResource {x:Static SystemParameters.HighContrastKey}}"/>
+            <Style.Triggers><Trigger Property="local:StudioNavSelection.SystemContrast" Value="False"><Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}"><DockPanel>
+                        <Border x:Name="SquareMark" DockPanel.Dock="Left" Width="18" Height="18" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource ControlBorder}" Background="{DynamicResource Ground}" VerticalAlignment="Center" Margin="0,0,9,0">
+                            <Grid><Path x:Name="SquareTick" Data="M4,9 L7,12 13,5" Stroke="{DynamicResource OnAccent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="None" Visibility="Collapsed"/><Border x:Name="SquareMixed" Width="9" Height="2" Background="{DynamicResource OnAccent}" CornerRadius="1" Visibility="Collapsed"/></Grid>
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True"/>
+                    </DockPanel></Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SquareMark" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="SquareMark" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="SquareMark" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SquareTick" Property="Visibility" Value="Visible"/></Trigger>
+                        <Trigger Property="IsChecked" Value="{x:Null}"><Setter TargetName="SquareMark" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="SquareMark" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="SquareMixed" Property="Visibility" Value="Visible"/></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SquareMark" Property="BorderThickness" Value="2"/><Setter TargetName="SquareMark" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value></Setter></Trigger></Style.Triggers>
+        </Style>
+        <!-- Keep real Expander and expand/collapse automation; only the Down header's glyph is themed. -->
+        <Style TargetType="Expander">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="local:StudioNavSelection.SystemContrast" Value="{DynamicResource {x:Static SystemParameters.HighContrastKey}}"/>
+            <Style.Triggers><MultiTrigger><MultiTrigger.Conditions><Condition Property="local:StudioNavSelection.SystemContrast" Value="False"/><Condition Property="ExpandDirection" Value="Down"/></MultiTrigger.Conditions>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+                    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <ToggleButton x:Name="DisclosureHeader" IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" ContentTemplateSelector="{TemplateBinding HeaderTemplateSelector}" Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="Stretch" Padding="2,4">
+                            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="DisclosureChrome" BorderThickness="1" BorderBrush="Transparent" CornerRadius="5" Background="Transparent" Padding="{TemplateBinding Padding}"><DockPanel>
+                                <Path x:Name="DisclosureGlyph" DockPanel.Dock="Left" Data="M5,3 L11,8 L5,13" Width="14" Height="14" Stretch="None" Stroke="{DynamicResource Muted}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin=".5,.5" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                            </DockPanel></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="DisclosureGlyph" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DisclosureChrome" Property="Background" Value="{DynamicResource Elevated}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="DisclosureChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".62"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template>
+                        </ToggleButton>
+                        <ContentPresenter Grid.Row="1" x:Name="DisclosureContent" ContentSource="Content" Visibility="Collapsed"/>
+                    </Grid><ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="DisclosureContent" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value></Setter>
+            </MultiTrigger></Style.Triggers>
         </Style>
         <Style x:Key="Nav" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>

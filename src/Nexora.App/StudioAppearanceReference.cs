@@ -73,7 +73,7 @@ public partial class MainWindow
     {
         var scene=Scenes.FirstOrDefault(x=>x.Id==stagedTheme)??CurrentScene;
         AppearancePreview.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:ReferenceSceneCover(scene.Id);
-        AppearanceGuides.Content=PreviewSnapshot();
+        AppearanceGuides.Content=PreviewSnapshot(compactArtwork:true);
         AppearanceChosen.Text=scene.Id==CurrentScene.Id?TranslateStudio("Текущая тема")+": "+DisplayReferenceScene(scene):TranslateStudio("Предпросмотр")+": "+DisplayReferenceScene(scene);
         AppearanceApplyScene.IsEnabled=MayUseAppearancePanel&&stagedTheme!=null&&stagedTheme!=CurrentScene.Id;
         foreach(Button b in LooksScenes.Children){bool selected=Equals(b.Tag,scene.Id);b.SetResourceReference(BorderBrushProperty,selected?"Accent":"Divider");b.BorderThickness=new Thickness(selected?2:1);}

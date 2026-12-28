@@ -92,6 +92,13 @@ public partial class MainWindow
         MediaSort.Width = 117;
         Inspector.Width = Math.Max(0,hide ? 0 : narrow ? width : col.Width.Value);
 
+        // A genuine ultra-narrow client still uses every original picker and handler.
+        foreach(var picker in new[]{GalleryScreen,MediaFit})
+            if(picker.Parent is DockPanel row&&row.Children[0] is TextBlock heading){
+                bool stackLabels=StudioClientWidth<560;DockPanel.SetDock(heading,stackLabels?Dock.Top:Dock.Left);
+                heading.Margin=stackLabels?new Thickness(0,0,0,6):new Thickness(0,0,8,0);
+                picker.HorizontalAlignment=stackLabels?HorizontalAlignment.Left:HorizontalAlignment.Right;
+            }
         ApplyMedia.Margin = new Thickness(0);
         GalleryLeft.Margin = new Thickness(0,0,-12,0);
         Inspector.Visibility = hide || !library ? Visibility.Collapsed : Visibility.Visible;

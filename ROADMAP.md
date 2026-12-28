@@ -1,3 +1,6 @@
+## W23 visual candidate
+Hosted-only theme/consent regressions and extreme viewport. No file removal or profile execution in this visual slice.
+
 ## W22 visual candidate
 Hosted WPF visual validation of 004/007/010/013/021/022/043/044/061; no new desktop permissions or 1:1 claim for incomplete product screens.
 

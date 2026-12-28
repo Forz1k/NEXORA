@@ -17,10 +17,13 @@ unsafe extern "system" {
     ) -> Raw;
     fn SelectObject(dc: Raw, object: Raw) -> Raw;
     fn DeleteDC(dc: Raw) -> i32;
+    fn PtInRegion(r: Raw, x: i32, y: i32) -> i32;
     fn GdiFlush() -> i32;
 }
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn GetWindowRgn(w: Raw, r: Raw) -> i32;
+    fn UpdateWindow(w: Raw) -> i32;
     fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 
@@ -37,6 +40,33 @@ fn capture(island: &Island, dir: &Path, name: &str) {
     assert_ne!(unsafe { IsWindowVisible(w) }, 0);
     assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
     assert!((48..=1200).contains(&r.r) && (15..=1000).contains(&r.b));
+    let expanded = island.data.curve.get().to == 1.;
+    if expanded {
+        assert!(r.r >= island.data.dip(340));
+        assert_eq!(island.data.logical(r.b), island.data.content_height.get());
+    } else {
+        assert_eq!(island.data.logical(r.r), scene::COMPACT_W);
+        assert_eq!(island.data.logical(r.b), scene::COMPACT_H);
+    }
+    let region = unsafe { CreateRoundRectRgn(0, 0, 4, 4, 1, 1) };
+    assert!(!region.is_null());
+    assert!(unsafe { GetWindowRgn(w, region) } > 0);
+    assert_ne!(
+        unsafe { PtInRegion(region, r.r / 2, island.data.dip(18)) },
+        0
+    );
+    if expanded {
+        assert_eq!(
+            unsafe { PtInRegion(region, r.r / 2, island.data.dip(45)) },
+            0,
+            "real gap must not intercept desktop input"
+        );
+        assert_ne!(
+            unsafe { PtInRegion(region, r.r / 2, island.data.dip(68)) },
+            0
+        );
+    }
+    unsafe { DeleteObject(region) };
     let bytes = (4 * r.r * r.b) as usize;
     #[repr(C, align(4))]
     struct BitmapHeader([u8; 40]);
@@ -67,7 +97,9 @@ fn capture(island: &Island, dir: &Path, name: &str) {
     }
     assert!(
         pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|p| p[0] != pixels[0] || p[1] != pixels[1] || p[2] != pixels[2])
     );
     let mut f = std::fs::OpenOptions::new()
@@ -101,18 +133,27 @@ fn native_reference_owned_frames() {
     std::fs::create_dir(&dir).expect("Fresh test-owned output directory");
     let island = Island::open(false).expect("Owned GDI Island");
     let d = &island.data;
+    let w = d.window.get();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
     *d.power.borrow_mut() = "От сети · тестовый источник".into();
     d.no_motion.set(true);
     capture(&island, &dir, "086-compact.bmp");
     island.toggle_pin();
     capture(&island, &dir, "088-expanded.bmp");
-    island.focus_menu().dispatch(FocusCommand::Five);
+    unsafe { UpdateWindow(w) };
+    let press = |target| unsafe {
+        UpdateWindow(w);
+        SendMessageW(w, 0x202, 0, d.test_point(target));
+    };
+    press(Target::Tab(Page::Timer));
+    assert_eq!(d.page.get(), Page::Timer);
+    press(Target::Focus);
     assert!(matches!(island.focus(), Focus::Running(_)));
     capture(&island, &dir, "097-timer.bmp");
-    island.focus_menu().dispatch(FocusCommand::Pause);
+    press(Target::Focus);
     assert!(matches!(island.focus(), Focus::Paused(_)));
     capture(&island, &dir, "097-paused.bmp");
-    island.focus_menu().dispatch(FocusCommand::Cancel);
+    press(Target::Cancel);
     assert_eq!(island.focus(), Focus::Idle);
     // Synchronous paint of a seeded view. No worker creation, session acquisition, or action:
     // do not toggle the production media switch or pump incoming OS messages while it is seeded.
@@ -127,17 +168,89 @@ fn native_reference_owned_frames() {
         actions: Action::Play.bit() | Action::Next.bit(),
         ..Snapshot::default()
     };
-    d.paint_layout(true);
+    press(Target::Tab(Page::Home));
+    press(Target::Tab(Page::Music));
+    assert_eq!(d.page.get(), Page::Music);
     capture(&island, &dir, "089-media.bmp");
     *d.media_view.borrow_mut() = Snapshot {
         state: "Источник недоступен",
         ..Snapshot::default()
     };
     capture(&island, &dir, "089-unavailable.bmp");
+    press(Target::Tab(Page::Power));
+    assert_eq!(d.page.get(), Page::Power);
+    capture(&island, &dir, "135-power.bmp");
+    // Seed display-only volume; never activate the production endpoint acquisition or mutate sound.
+    d.page.set(Page::Volume);
+    d.volume_read
+        .set(crate::island_model::volume::State::new(0.7, false));
+    d.paint_layout(true);
+    capture(&island, &dir, "134-volume.bmp");
+    assert!(d.volume_outcome.get().is_none());
     d.media_enabled.set(false);
+    assert!(d.media_client.borrow().is_none());
+    // Real HWND at the small-page boundaries. Do not query an endpoint, start a media
+    // session, move the cursor, or include these diagnostic assertions as reference frames.
+    d.to_page(Page::Home);
+    for width in [340, 400, 480, 550, 619, 620] {
+        d.qa_width.set(Some(width));
+        d.paint_layout(true);
+        unsafe { UpdateWindow(w) };
+        let mut r = Rect::default();
+        assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
+        let lw = d.logical(r.r);
+        assert_eq!(lw, width);
+        assert!(d.can_paint_controls(w, r));
+        let buttons = scene::buttons(d, lw);
+        for (i, b) in buttons.iter().enumerate() {
+            assert!(b.fits(lw, d.original_y(d.logical(r.b))));
+            let a = b.area;
+            assert!(a.r - a.l >= 26 && d.fit_y(a.b) - d.fit_y(a.t) >= 23);
+            for other in &buttons[..i] {
+                let t = other.area;
+                assert!(
+                    a.l >= t.r || t.l >= a.r || a.t >= t.b || t.t >= a.b,
+                    "overlapping actions at {lw} DIP"
+                );
+            }
+        }
+        let old = d.focus.get();
+        unsafe {
+            SendMessageW(
+                w,
+                0x202,
+                0,
+                ((d.dip(223) as isize) << 16) | (r.r as isize + 1),
+            );
+        }
+        assert_eq!(d.focus.get(), old);
+        press(Target::Tab(Page::Power));
+        assert_eq!(d.page.get(), Page::Power);
+        press(Target::Tab(Page::Home));
+        assert_eq!(d.page.get(), Page::Home);
+    }
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    println!(
+        "NEXORA_ISLAND_NARROW=PASS;widths=340,400,480,550,619,620;owned=1;geometry_failure=SEPARATE"
+    );
+    // Fail after forming an HWND-owned candidate region but before transferring ownership.
+    // Reject the whole scene; never keep old clickable coordinates on a stale shape.
+    d.force_bad_region.set(true);
+    d.paint_layout(true);
+    assert!(d.region_failed.get());
+    assert_eq!(unsafe { IsWindowVisible(w) }, 0);
+    assert!(d.drawn.get().is_none());
+    let focus = d.focus.get();
+    unsafe { SendMessageW(w, 0x202, 0, (85 << 16) | 50) };
+    assert_eq!(d.focus.get(), focus);
+    d.force_bad_region.set(false);
+    d.paint_layout(true);
+    assert!(!d.region_failed.get());
+    assert_ne!(unsafe { IsWindowVisible(w) }, 0);
     assert!(d.media_client.borrow().is_none());
     drop(island);
     println!(
-        "NEXORA_ISLAND_REFERENCE=PASS;frames=6;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;audio=NOT_OPENED;desktop=NOT_CAPTURED"
+        "NEXORA_ISLAND_REFERENCE=PASS;frames=8;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;clock=FIXED;power=FIXED;volume=DISPLAY_ONLY;audio=NOT_OPENED;desktop=NOT_CAPTURED"
     );
 }
