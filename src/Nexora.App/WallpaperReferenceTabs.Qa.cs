@@ -102,6 +102,22 @@ public partial class MainWindow
                 if(WidgetPaletteDisclosure.IsVisible)
                     Test(WidgetStrip.ScrollableHeight<1&&WidgetStripItems.Children.Cast<UIElement>().Count(c=>c.Visibility==Visibility.Visible)==WidgetStripItems.Columns*2,
                         "W21 two complete element rows without inner scrolling "+label);
+            } else if(name=="011_widget-creator") {
+                Test(CreatorPreview.Content is Viewbox {Child:Border {Child:DraftWidgetView}}&&CreatorCanvas.ActualHeight>=250&&CreatorSources.Children.Count==6&&CreatorAdd.IsEnabled,
+                    "W25 actual single built-in card snapshot and real creator action "+label);
+                if(StudioClientWidth>=1190)
+                {
+                    double leftEnd=CreatorSourcesCard.TranslatePoint(new Point(CreatorSourcesCard.ActualWidth,0),WidgetCreatorPage).X;
+                    double canvasStart=CreatorCanvasCard.TranslatePoint(new Point(),WidgetCreatorPage).X;
+                    double canvasEnd=CreatorCanvasCard.TranslatePoint(new Point(CreatorCanvasCard.ActualWidth,0),WidgetCreatorPage).X;
+                    double rightStart=CreatorPropertiesCard.TranslatePoint(new Point(),WidgetCreatorPage).X;
+                    Test(Grid.GetRow(CreatorSourcesCard)==0&&Grid.GetRow(CreatorCanvasCard)==0&&Grid.GetRow(CreatorPropertiesCard)==0&&
+                        Math.Abs(CreatorSourcesCard.ActualWidth-244)<2&&Math.Abs(CreatorPropertiesCard.ActualWidth-317)<2&&
+                        Math.Abs(CreatorCanvasCard.ActualWidth-(WidgetCreatorPage.ActualWidth-258-317-14))<2&&
+                        Math.Abs(canvasStart-leftEnd-14)<2&&Math.Abs(rightStart-canvasEnd-14)<2,
+                        "W25 exact three-column creator proportions and 14 DIP gaps "+label);
+                }
+                else Test(Grid.GetRow(CreatorCanvasCard)==1&&Grid.GetRow(CreatorPropertiesCard)==2,"W25 compact stacked creator "+label);
             } else if(name=="012_widget-privacy") {
                 var cards=PrivacyContent.Children.OfType<Border>().Where(c=>c.IsVisible).ToArray();
                 Test(cards.Length==3&&PrivacyContent.RowDefinitions.Cast<RowDefinition>().All(r=>r.Height.IsAuto),
@@ -279,6 +295,76 @@ public partial class MainWindow
         var other=new DesktopWidgetPlacement("clock","Synthetic other display",11,22,125,true,0,2,2);
         var merged=MergeReferenceLayout([other],"Synthetic target",LayoutChoices[0]);
         Test(merged!=null && merged.Contains(other) && merged.Any(p=>p.Display=="Synthetic target"&&p.Kind=="clock"&&p.Slot==1),"010 pure policy kept other monitor and allocated free slot");
+        await Viewport(1600,1000);Click(WidgetCreatorTab);await Idle();
+        var creatorInitialDraft=DesktopWidgetDraft();
+        string creatorDisplay=(string)CreatorScreen.SelectedItem;
+        Test(WidgetCreatorPage.IsVisible&&!WidgetMapEditor.IsVisible&&!WidgetTemplatePage.IsVisible&&creatorHasContext&&CreatorAdd.IsEnabled&&
+            CreatorSource.Items.OfType<ComboBoxItem>().Select(c=>(string)c.Tag).SequenceEqual(CreatorKinds)&&!widgetClockTimer.IsEnabled,
+            "W25 six genuine non-private supported sources; no creator telemetry timer");
+        var clockPreview=(DraftWidgetView)((Border)((Viewbox)CreatorPreview.Content).Child).Child;
+        Test(CreatorKind=="clock"&&DateTime.TryParseExact(clockPreview.Value.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,out _)&&DesktopWidgetDraft().SequenceEqual(creatorInitialDraft),
+            "W25 actual local clock snapshot, unchanged map before adding");
+        await Shot("011_widget-creator");
+        var hadCpu=draftReadout.TryGetValue("cpu",out var savedCpu);KeepDraftReading("cpu",null);
+        try{
+            CreatorSource.SelectedItem=CreatorSource.Items.OfType<ComboBoxItem>().Single(c=>Equals(c.Tag,"cpu"));await Idle();
+            Test(((DraftWidgetView)((Border)((Viewbox)CreatorPreview.Content).Child).Child).Value.Text=="—"&&!widgetClockTimer.IsEnabled,
+                "W25 missing CPU snapshot remains unavailable, no substitute zero or subscription");
+        }finally{if(hadCpu)draftReadout["cpu"]=savedCpu;else draftReadout.Remove("cpu");}
+        var clockPick=VisualDescendants<Button>(CreatorSources).Single(b=>Equals(b.Tag,"clock"));
+        Click(clockPick);CreatorPanel.SelectedIndex=2;CreatorFont.Value=2;CreatorScale.SelectedIndex=2;await Idle();
+        var customPreview=(Border)((Viewbox)CreatorPreview.Content).Child;
+        Test(CreatorKind=="clock"&&CreatorFontStyle==2&&CreatorScaleValue==125&&customPreview.Width==262.5&&
+            customPreview.Child is DraftWidgetView cv&&cv.Value.FontSize>40,
+            "W25 actual source button and validated font/panel/size update only preview");
+        await Viewport(440,300);CreatorAdd.BringIntoView();await Idle();Reach(CreatorAdd,"W25 creator at 440×300");
+        Test(Grid.GetRow(CreatorCanvasCard)==1&&Grid.GetRow(CreatorPropertiesCard)==2,"W25 narrow creator uses page scrolling, not clipped inspector");
+        Click(CreatorCancel);await Idle();Click(CreatorAdd);
+        Test(WidgetMapEditor.IsVisible&&CreatorPreview.Content==null&&DesktopWidgetDraft().SequenceEqual(creatorInitialDraft)&&!File.Exists(DesktopWidgetFile),
+            "W25 cancel and stale action after leaving preserve exact draft and no file");
+        await Viewport(1024,720);Click(WidgetCreatorTab);await Idle();
+        CreatorScreen.ItemsSource=new[]{"Synthetic disconnected monitor"};CreatorScreen.SelectedItem="Synthetic disconnected monitor";await Idle();
+        Test(!CreatorAdd.IsEnabled,"W25 forged missing monitor disables actual draft action");Click(CreatorAdd);
+        Test(DesktopWidgetDraft().SequenceEqual(creatorInitialDraft),"W25 missing monitor never adds");
+        Click(WidgetCreatorTab);await Idle();Test(CreatorScreen.SelectedItem is string d&&CurrentMapDisplay(d),"W25 explicit re-entry rebuilds current monitor choices");
+        SetWallpaperSessionLocked(true);await Idle();Click(CreatorAdd);
+        Test(!CreatorAdd.IsEnabled&&CreatorPreview.Content==null&&DesktopWidgetDraft().SequenceEqual(creatorInitialDraft),"W25 locked creator clears preview and cannot add");
+        SetWallpaperSessionLocked(false);await Idle();
+        Test(CreatorAdd.IsEnabled&&CreatorKind=="clock"&&DesktopWidgetDraft().SequenceEqual(creatorInitialDraft),"W25 unlock starts fresh configuration, never auto-adds");
+        CreatorPanel.SelectedIndex=-1;await Idle();Click(CreatorAdd);
+        Test(!CreatorAdd.IsEnabled&&DesktopWidgetDraft().SequenceEqual(creatorInitialDraft),"W25 invalid style denied");
+        Click(CreatorCancel);Click(WidgetCreatorTab);await Idle();
+        Test(CreatorAdd.IsEnabled&&!File.Exists(DesktopWidgetFile),"W25 fresh empty persisted layout before synthetic stale-file case");
+        byte[] staleLayout=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
+            new[]{new DesktopWidgetPlacement("clock",creatorDisplay,15,20)},DesktopWidgetLayout.Json);
+        using(var stale=new FileStream(DesktopWidgetFile,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stale.Write(staleLayout);}
+        try{
+            Click(CreatorAdd);await Idle();
+            Test(!CreatorAdd.IsEnabled&&DesktopWidgetDraft().SequenceEqual(creatorInitialDraft)&&File.ReadAllBytes(DesktopWidgetFile).SequenceEqual(staleLayout),
+                "W25 exact newer synthetic persisted file denies draft action, bytes untouched");
+        }finally{if(File.ReadAllBytes(DesktopWidgetFile).SequenceEqual(staleLayout))File.Delete(DesktopWidgetFile);}
+        Click(CreatorCancel);
+        var lockedClock=new DesktopWidgetPlacement("clock",creatorDisplay,90,9,100,true,0,1,1);
+        var sibling=new DesktopWidgetPlacement("disk",creatorDisplay,10,55,80,false,0,0,0);
+        LoadMapDraft([lockedClock,sibling]);widgetFonts["ram"]=2;widgetPanels["ram"]=1;
+        Click(WidgetCreatorTab);await Idle();CreatorPanel.SelectedIndex=2;CreatorFont.Value=2;CreatorScale.SelectedIndex=2;await Idle();
+        var expectedCreated=BuildCreatedWidgetPlacement();
+        Test(expectedCreated is {Kind:"clock",Slot:1,Panel:2,Font:2,Scale:125,Locked:false}&&CreatorAdd.IsEnabled&&CreatorAdd.Focusable&&CreatorAdd.IsTabStop&&
+            new System.Windows.Automation.Peers.ButtonAutomationPeer(CreatorAdd).GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!=null,
+            "W25 protected existing lock allocates independent typed slot with actual keyboard/UIA action");
+        Click(CreatorAdd);await Idle();var createdRows=DesktopWidgetDraft();Click(CreatorAdd);
+        Test(WidgetMapEditor.IsVisible&&WidgetMapTarget.SelectedItem is MapRow {Kind:"clock",Slot:1}&&createdRows.Length==3&&
+            createdRows.Contains(lockedClock)&&createdRows.Contains(sibling)&&createdRows.Contains(expectedCreated!)&&DesktopWidgetDraft().SequenceEqual(createdRows)&&
+            widgetFonts["ram"]==2&&widgetPanels["ram"]==1&&!File.Exists(DesktopWidgetFile)&&!DesktopWidgetApply.IsEnabled&&desktopWidgets==null,
+            "W25 one explicit action adds unique real instance, preserves all other and inactive styles, no apply/write/replay");
+        var fullKinds=new[]{"clock","calendar","month","disk","cpu","ram","uptime","summary","gpu","vram"};
+        var full=fullKinds.Select(k=>new DesktopWidgetPlacement(k,creatorDisplay,50,50)).ToArray();LoadMapDraft(full);
+        Click(WidgetCreatorTab);await Idle();Click(CreatorAdd);
+        Test(!CreatorAdd.IsEnabled&&SameLayout(full,DesktopWidgetDraft()),"W25 ten-card capacity fails closed without truncation");
+        Click(CreatorCancel);LoadMapDraft(creatorInitialDraft);
+        Test(SameLayout(creatorInitialDraft,DesktopWidgetDraft())&&!File.Exists(DesktopWidgetFile)&&desktopWidgets==null,
+            "W25 restores isolated fixture and retains original editor/010 state");
         await Viewport(1600,1000);Click(PrivacyTab);await Idle();
         Test(PrivacyContent.IsVisible&&PrivacyContent.Children.Count==3&&PrivacyTasksBoard.IsVisible&&PrivacyNoteBoard.IsVisible&&DesktopPhotoChoose.IsVisible&&
             !BoardContent.IsVisible&&DesktopNotePreview.Text==""&&DesktopPhotoPreview.Source==null,"012 three isolated permission cards with no private content");

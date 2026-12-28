@@ -1,3 +1,8 @@
+## Liquid Aurora W25 · bounded widget creator
+- Add real single-card constructor using existing typed layout types, unique slots, current display, font/panel/scale and existing preview. Add only changes the editor draft; no new renderer, subscription, disk write or desktop apply.
+- Native Island PC 091 uses one bounded explicit broker demand, validated fresh CPU/RAM availability and separate synthetic visual fixtures. No invented GPU/VRAM/history, raw data logging or hidden polls.
+- No arbitrary text/graph/image composition or developer plugins. Hosted synthetic QA covers exact source, missing metric, capacity, current monitor, lock and stale cancellation.
+
 ## Liquid Aurora W24.2 · restore exact hosted reference viewport
 - Preserve the prior requested reference viewport after the actual 036 extreme-size check. W24.1 owned WPF process exited normally, but the subsequent strict manifest gate failed; the earlier restore to 1024 px omitted subsequent full-layout frames.
 - Retain 143 unique declared frames and three separate synthetic modal images, validate the exact frame-name inventory and decoded dimensions, and report a safe diagnostic if the evidence gate fails.

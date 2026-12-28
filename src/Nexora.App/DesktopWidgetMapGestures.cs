@@ -54,6 +54,7 @@ public partial class MainWindow
 
     private void RefreshMapGestureAvailability()
     {
+        RefreshWidgetCreatorProtection();
         if(mapRows.Length==0||mapClosed)return;
         bool available=MapGesturesAvailable;
         if(mapLastAvailable==available)return;

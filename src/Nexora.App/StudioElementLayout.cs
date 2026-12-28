@@ -87,6 +87,7 @@ public partial class MainWindow
         WidgetCatalogTiles.Columns=width>=950?4:width>=710?3:width>=420?2:1;
         WidgetTemplateChoices.Columns=width>=840?6:width>=460?3:2;
         WidgetTemplateCanvas.Height=Math.Clamp((width-48)/1.8,170,810);
+        LayoutWidgetCreator(roomy);
         LayoutPrivacyCards();LayoutNoteReference();
         if(StillReview.IsVisible)LayoutStillSurface(width);
         bool library = expandedWidgetLibrary;

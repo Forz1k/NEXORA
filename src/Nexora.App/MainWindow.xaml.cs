@@ -540,6 +540,7 @@ public partial class MainWindow : Window
         PreviewMonitors.Children.Clear();
         MonitorList.Children.Clear();
         var monitors = Forms.Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
+        if(WidgetCreatorPage?.IsVisible==true)RefreshCreatorDisplays(monitors.Select(screen=>screen.DeviceName).ToArray());
         if (WallpaperPage.IsVisible && !safeMode) { RefreshGalleryScreens(); RefreshPlaylistDisplays(); }
         if (desktopWidgetsReady)
         {

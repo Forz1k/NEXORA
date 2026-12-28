@@ -1335,7 +1335,7 @@
                             <Setter Property="CornerRadius" Value="12"/>
                         </Style>
                     </StackPanel.Resources>
-<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,17"><WrapPanel><Button x:Name="EditorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Редактор" BorderBrush="{DynamicResource Accent}" FontWeight="SemiBold"/><Button x:Name="LibraryTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Библиотека" /><Button x:Name="TemplatesTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Шаблоны" /><Button x:Name="PrivacyTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Личные данные" /><Button x:Name="BoardTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Доска Studio" /></WrapPanel></Border>
+<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,17"><WrapPanel><Button x:Name="EditorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Редактор" BorderBrush="{DynamicResource Accent}" FontWeight="SemiBold"/><Button x:Name="LibraryTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Библиотека" /><Button x:Name="TemplatesTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Шаблоны" /><Button x:Name="WidgetCreatorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Создать виджет"/><Button x:Name="PrivacyTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Личные данные" /><Button x:Name="BoardTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Доска Studio" /></WrapPanel></Border>
 <StackPanel x:Name="DesktopWidgetControls">
 <StackPanel x:Name="WidgetCatalogPage" Visibility="Collapsed">
 <Grid Margin="0,0,0,15"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -1354,6 +1354,46 @@
 <WrapPanel><Button x:Name="WidgetTemplateUse" Style="{StaticResource StudioPrimary}" Content="Применить к черновику" Click="UseReferenceWidgetTemplate" Margin="0,0,6,5"/>
 <Button x:Name="WidgetTemplateUndo" Content="Отменить шаблон" IsEnabled="False" Click="UndoReferenceWidgetTemplate" Margin="0,0,6,5"/>
 <Button x:Name="WidgetTemplateEdit" Content="Открыть редактор" Click="SelectWidgetPane"/></WrapPanel><TextBlock x:Name="WidgetTemplateHint" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,5"/></StackPanel></Border></StackPanel>
+<Grid x:Name="WidgetCreatorPage" Visibility="Collapsed">
+<Grid.ColumnDefinitions><ColumnDefinition x:Name="CreatorLeftColumn" Width="258"/><ColumnDefinition/><ColumnDefinition x:Name="CreatorRightColumn" Width="317"/></Grid.ColumnDefinitions>
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<Border x:Name="CreatorSourcesCard" Style="{StaticResource WorkspaceCard}" Padding="13" VerticalAlignment="Top" Margin="0,0,14,10">
+<StackPanel><TextBlock Text="Источники" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,6"/>
+<StackPanel x:Name="CreatorSources"/>
+<TextBlock Text="Один встроенный виджет. Без сторонних компонентов." Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
+</StackPanel></Border>
+<Border x:Name="CreatorCanvasCard" Grid.Column="1" Style="{StaticResource WorkspaceCard}" Padding="13" VerticalAlignment="Top" Margin="0,0,14,10">
+<StackPanel><TextBlock Text="Холст" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,12"/>
+<Border CornerRadius="9" Background="{DynamicResource Ground}" ClipToBounds="True">
+<Grid x:Name="CreatorCanvas" Height="290" ClipToBounds="True" SizeChanged="RoundTile">
+<Rectangle IsHitTestVisible="False"><Rectangle.Fill>
+<DrawingBrush Viewbox="0,0,14,14" ViewboxUnits="Absolute" Viewport="0,0,14,14" ViewportUnits="Absolute" TileMode="Tile">
+<DrawingBrush.Drawing><GeometryDrawing Brush="{DynamicResource Divider}"><GeometryDrawing.Geometry><EllipseGeometry Center="7,7" RadiusX="0.8" RadiusY="0.8"/></GeometryDrawing.Geometry></GeometryDrawing></DrawingBrush.Drawing>
+</DrawingBrush></Rectangle.Fill></Rectangle>
+<StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12"><ContentControl x:Name="CreatorPreview" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" IsTabStop="False" AutomationProperties.Name="Предпросмотр создаваемого виджета"/>
+<TextBlock Text="Предпросмотр · снимок, не рабочий стол" FontSize="12" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel>
+</Grid></Border>
+</StackPanel></Border>
+<Border x:Name="CreatorPropertiesCard" Grid.Column="2" Style="{StaticResource WorkspaceCard}" Padding="13" VerticalAlignment="Top" Margin="0,0,0,10">
+<StackPanel><TextBlock Text="Свойства" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,7"/>
+<Label Target="{Binding ElementName=CreatorSource}" Content="Источник" Padding="0,5,0,3"/>
+<ComboBox x:Name="CreatorSource" MinHeight="36" SelectionChanged="WidgetCreatorChanged" SelectedIndex="0">
+<ComboBoxItem Tag="clock" Content="Локальное время"/><ComboBoxItem Tag="calendar" Content="Календарь"/><ComboBoxItem Tag="summary" Content="CPU + RAM"/><ComboBoxItem Tag="cpu" Content="CPU"/><ComboBoxItem Tag="ram" Content="RAM"/><ComboBoxItem Tag="disk" Content="Диски"/>
+</ComboBox>
+<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9,0,8"><StackPanel>
+<DockPanel><TextBlock x:Name="CreatorFontLabel" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBlock Text="Размер текста" FontWeight="SemiBold"/></DockPanel>
+<Slider x:Name="CreatorFont" Style="{StaticResource StudioSlider}" Minimum="0" Maximum="2" Value="1" TickFrequency="1" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" ValueChanged="WidgetCreatorChanged" AutomationProperties.Name="Размер текста виджета" Margin="0,6,0,0"/>
+</StackPanel></Border>
+<Label Target="{Binding ElementName=CreatorPanel}" Content="Фон" Padding="0,9,0,3"/>
+<ComboBox x:Name="CreatorPanel" MinHeight="36" SelectionChanged="WidgetCreatorChanged" SelectedIndex="0"><ComboBoxItem Content="Обычный фон"/><ComboBoxItem Content="Полупрозрачный"/><ComboBoxItem Content="Тёмный фон"/></ComboBox>
+<Label Target="{Binding ElementName=CreatorScale}" Content="Размер" Padding="0,9,0,3"/>
+<ComboBox x:Name="CreatorScale" MinHeight="36" SelectedIndex="1" SelectionChanged="WidgetCreatorChanged"><ComboBoxItem Content="80 %"/><ComboBoxItem Content="100 %"/><ComboBoxItem Content="125 %"/></ComboBox>
+<Label Target="{Binding ElementName=CreatorScreen}" Content="Монитор виджета" Padding="0,9,0,3"/>
+<ComboBox x:Name="CreatorScreen" MinHeight="36" SelectionChanged="WidgetCreatorChanged"/>
+<WrapPanel Margin="0,12,0,0"><Button x:Name="CreatorAdd" Content="Добавить в черновик" Style="{StaticResource StudioPrimary}" Click="AddCreatedWidgetToDraft" IsEnabled="False" Margin="0,0,6,6"/><Button x:Name="CreatorCancel" Content="Отмена" Click="CancelWidgetCreator" Margin="0,0,0,6"/></WrapPanel>
+<TextBlock x:Name="CreatorStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite"/>
+</StackPanel></Border>
+</Grid>
 <Expander x:Name="WidgetMapEditor" IsExpanded="True">
  <Expander.Template><ControlTemplate TargetType="Expander"><ContentPresenter/></ControlTemplate></Expander.Template>
  <StackPanel>

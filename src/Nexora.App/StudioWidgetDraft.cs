@@ -25,18 +25,19 @@ public partial class MainWindow
     {
         internal readonly TextBlock Title=new(), Value=new(), Source=new();
     }
-    private FrameworkElement BuildWidgetDraft(MapRow row,string title,double factor,double width=double.PositiveInfinity)
+    private FrameworkElement BuildWidgetDraft(MapRow row,string title,double factor,double width=double.PositiveInfinity,int? panelOverride=null,int? fontOverride=null)
     {
         var clock=DateTime.Now;
+        int panel=panelOverride??WidgetPanelStyle(row.Key),font=fontOverride??WidgetFontStyle(row.Key);
         if(row.Kind=="note")
         {
             var size=DesktopWidgetLayout.CardSize(row.Kind);
-            return new Viewbox { Child=new DesktopNoteCard(WidgetPanelStyle(row.Key),WidgetFontStyle(row.Key)) { Width=size.Width, Height=size.Height }, Stretch=Stretch.Uniform, IsHitTestVisible=false };
+            return new Viewbox { Child=new DesktopNoteCard(panel,font) { Width=size.Width, Height=size.Height }, Stretch=Stretch.Uniform, IsHitTestVisible=false };
         }
         if (row.Kind=="month")
         {
             var size=DesktopWidgetLayout.CardSize(row.Kind);
-            var month=new DesktopMonthCard(WidgetPanelStyle(row.Key),WidgetFontStyle(row.Key)) { Width=size.Width, Height=size.Height };
+            var month=new DesktopMonthCard(panel,font) { Width=size.Width, Height=size.Height };
             // Match the existing independent worker's Russian desktop labels, even
             // when the Studio shell itself is translated.
             month.Update(DesktopMonthCalendar.Build(DateOnly.FromDateTime(clock)),(label,text)=>label.Text=text);
@@ -44,21 +45,21 @@ public partial class MainWindow
         }
         var draft=new DraftWidgetView { Margin=new Thickness(10*factor,5*factor,7*factor,4*factor),
             VerticalAlignment=VerticalAlignment.Center, IsHitTestVisible=false };
-        var chosenFont=WidgetFontStyle(row.Key) switch { 1=>.87,2=>1.09,_=>1.0 };
+        var chosenFont=font switch { 1=>.87,2=>1.09,_=>1.0 };
         var line=new DockPanel();var glyph=WidgetStripItems.Children.OfType<Button>()
             .FirstOrDefault(b=>b.Content is MapRow candidate && candidate.Kind==row.Kind)?.Tag as Geometry;
         if(glyph!=null)
         {
             var icon=new System.Windows.Shapes.Path{Data=glyph,Stretch=Stretch.Uniform,Width=14*factor,Height=14*factor,
                 StrokeThickness=1.6,Margin=new Thickness(0,0,6*factor,0)};
-            if(WidgetPanelStyle(row.Key)==0)icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Accent");
+            if(panel==0)icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Accent");
             else icon.Stroke=DesktopWidgetPalette.Ink;
             line.Children.Add(icon);
         }
         foreach(var label in new[]{draft.Title,draft.Value,draft.Source})
         {
             label.TextTrimming=TextTrimming.CharacterEllipsis;label.TextWrapping=TextWrapping.NoWrap;
-            if(WidgetPanelStyle(row.Key)==0)label.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
+            if(panel==0)label.SetResourceReference(TextBlock.ForegroundProperty,"Ink");
             else label.Foreground=DesktopWidgetPalette.Ink;
         }
         draft.Title.Text=title;draft.Title.FontSize=12*factor*chosenFont;draft.Title.FontWeight=FontWeights.SemiBold;

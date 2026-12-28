@@ -280,3 +280,73 @@ fn native_reference_owned_frames() {
         "NEXORA_ISLAND_REFERENCE=PASS;frames=8;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;clock=FIXED;power=FIXED;volume=DISPLAY_ONLY;audio=NOT_OPENED;desktop=NOT_CAPTURED"
     );
 }
+
+#[test]
+#[ignore = "explicit owned Island PC rendering on a disposable hosted runner only"]
+fn native_pc_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-pc-reference-bmp");
+    std::fs::create_dir(&dir).expect("Fresh PC output");
+    let island = Island::open(false).expect("owned PC Island");
+    let d = &island.data;
+    let w = d.window.get();
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    // Deliberate direct synthetic snapshot for art QA only: never call Page::Pc's acquisition entry point.
+    d.page.set(Page::Pc);
+    *d.pc_view.borrow_mut() = pc::View::Ready(pc::Reading::fixture(
+        crate::island_model::PcNumbers {
+            cpu: Some(640),
+            memory: Some(nexora_telemetry::Memory {
+                physical_total_bytes: 32 * 1_073_741_824,
+                physical_available_bytes: 18 * 1_073_741_824,
+            }),
+            logical: Some(24),
+            uptime_ms: Some(9_000_000),
+        },
+        PowerView {
+            source: "Тестовый источник",
+            battery: "Нет данных",
+            percent: None,
+            summary: "Электросеть · тестовый источник".into(),
+        },
+    ));
+    d.paint_layout(true);
+    capture(&island, &dir, "091-pc-synthetic.bmp");
+    for width in [340, 550, 620] {
+        d.qa_width.set(Some(width));
+        d.paint_layout(true);
+        unsafe { UpdateWindow(w) };
+        let buttons = scene::buttons(d, width);
+        for (i, b) in buttons.iter().enumerate() {
+            assert!(b.fits(width, Page::Pc.size().1));
+            for other in &buttons[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || t.l >= a.r || a.t >= t.b || t.t >= a.b);
+            }
+        }
+    }
+    d.qa_width.set(None);
+    *d.pc_view.borrow_mut() = pc::View::Unavailable;
+    d.paint_layout(true);
+    capture(&island, &dir, "091-pc-unavailable.bmp");
+    assert!(d.pc_job.borrow().is_none());
+    assert_eq!(pc::acquisition_count(), before);
+    drop(island);
+    println!(
+        "NEXORA_ISLAND_PC_REFERENCE=PASS;frames=2;values=SYNTHETIC_AND_UNAVAILABLE;acquisitions=0;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}

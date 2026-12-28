@@ -253,6 +253,11 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
             ],
             &[(12, 6), (12, 12), (16, 15)],
         ],
+        Icon::Pc => &[
+            &[(3, 4), (21, 4), (21, 17), (3, 17), (3, 4)],
+            &[(12, 17), (12, 21)],
+            &[(7, 21), (17, 21)],
+        ],
         Icon::Power => &[
             &[(3, 6), (18, 6), (18, 18), (3, 18), (3, 6)],
             &[(20, 10), (20, 14)],
@@ -428,6 +433,191 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         fill(dc, rect(18, 109, w - 18, 110), edge);
     }
     match page {
+        Page::Pc => {
+            let view = d.pc_view.borrow();
+            let reading = if let super::pc::View::Ready(r) = &*view {
+                Some(r)
+            } else {
+                None
+            };
+            let n = reading.map(|r| r.numbers).unwrap_or_default();
+            let cpu = n
+                .cpu
+                .map(|v| format!("{:.1}%", v as f64 / 100.))
+                .unwrap_or_else(|| "Недоступно".into());
+            let gib =
+                |bytes: u64| format!("{:.1}", bytes as f64 / 1_073_741_824.).replace('.', ",");
+            let ram = n
+                .memory
+                .map(|m| {
+                    format!(
+                        "{} / {} ГиБ",
+                        gib(m.physical_total_bytes - m.physical_available_bytes),
+                        gib(m.physical_total_bytes)
+                    )
+                })
+                .unwrap_or_else(|| "Недоступно".into());
+            let used = n.memory.map(|m| {
+                (((m.physical_total_bytes - m.physical_available_bytes) as u128 * 10_000)
+                    / m.physical_total_bytes as u128) as u32
+            });
+            let cards = scene::pc_cards(w);
+            let values = [
+                ("CPU · группа Windows", cpu, n.cpu, 0x82aaff),
+                ("GPU · загрузка", "Недоступно".into(), None, 0x65dfd2),
+                ("RAM", ram, used, 0x9d87ff),
+                ("VRAM", "Недоступно".into(), None, 0xffd287),
+            ];
+            for (r, (title, value, fraction, color)) in cards.into_iter().zip(values) {
+                box_(rect(r.l, r.t, r.r, r.b), 8, tile, edge);
+                txt(title, r.l + 10, r.t + 7, r.r - 10, r.t + 25, 11, 400, low);
+                txt(
+                    &value,
+                    r.l + 10,
+                    r.t + 26,
+                    r.r - 9,
+                    r.t + 51,
+                    if scene::narrow(w) { 14 } else { 19 },
+                    650,
+                    ink,
+                );
+                if let Some(bp) = fraction.filter(|v| *v <= 10_000) {
+                    let l = r.l + 10;
+                    let right = r.r - 10;
+                    let y = r.b - 15;
+                    rounded(dc, rect(l, y, right, y + 5), dp(6), edge);
+                    let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
+                    if pos > l {
+                        rounded(dc, rect(l, y, pos, y + 5), dp(6), theme(color, 8));
+                    }
+                } else {
+                    txt(
+                        "Нет измерения",
+                        r.l + 10,
+                        r.b - 25,
+                        r.r - 9,
+                        r.b - 7,
+                        10,
+                        400,
+                        low,
+                    );
+                }
+            }
+            let narrow = scene::narrow(w);
+            let sy = scene::pc_system_top(w);
+            let gy = scene::pc_groups_top(w);
+            let mid = w / 2;
+            box_(rect(16, sy, w - 16, gy - 8), 12, card, edge);
+            txt("Система", 28, sy + 6, w - 28, sy + 30, 15, 600, ink);
+            let logical = n
+                .logical
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "Недоступно".into());
+            let uptime = n
+                .uptime_ms
+                .map(|v| format!("{} ч {} мин", v / 3_600_000, (v / 60_000) % 60))
+                .unwrap_or_else(|| "Недоступно".into());
+            txt(
+                if narrow {
+                    "CPU · группа"
+                } else {
+                    "Логические CPU (группа)"
+                },
+                28,
+                sy + 29,
+                mid - 8,
+                sy + 47,
+                12,
+                400,
+                low,
+            );
+            txt(&logical, 28, sy + 48, mid - 8, sy + 68, 15, 600, ink);
+            txt(
+                if narrow {
+                    "Время работы"
+                } else {
+                    "Время работы Windows"
+                },
+                mid + 8,
+                sy + 29,
+                w - 28,
+                sy + 47,
+                12,
+                400,
+                low,
+            );
+            txt(&uptime, mid + 8, sy + 48, w - 28, sy + 68, 15, 600, ink);
+            txt(
+                "Диск · нет достоверного источника",
+                28,
+                sy + 73,
+                w - 28,
+                sy + 91,
+                11,
+                400,
+                low,
+            );
+            box_(rect(16, gy, mid - 4, 491), 12, card, edge);
+            box_(rect(mid + 4, gy, w - 16, 491), 12, card, edge);
+            txt("Питание", 28, gy + 4, mid - 12, gy + 25, 15, 600, ink);
+            let power = reading
+                .map(|r| r.power.summary.as_str())
+                .unwrap_or("Нет снимка");
+            txt(
+                power,
+                28,
+                gy + 26,
+                mid - 12,
+                gy + if narrow { 46 } else { 54 },
+                12,
+                400,
+                low,
+            );
+            txt("Звук", mid + 16, gy + 4, w - 28, gy + 25, 15, 600, ink);
+            txt(
+                "По запросу",
+                mid + 16,
+                gy + 26,
+                w - 28,
+                gy + if narrow { 46 } else { 54 },
+                12,
+                400,
+                low,
+            );
+            let status = match &*view {
+                super::pc::View::Idle => "Снимок по запросу",
+                super::pc::View::Reading => "Чтение · окно CPU около 1 с",
+                super::pc::View::Busy => {
+                    if narrow {
+                        "Чтение занято"
+                    } else {
+                        "Предыдущее чтение ещё выполняется"
+                    }
+                }
+                super::pc::View::Unavailable => "Снимок недоступен",
+                super::pc::View::Ready(_) => {
+                    if narrow {
+                        "Разовый снимок"
+                    } else {
+                        "Снимок · обнови для новых данных"
+                    }
+                }
+            };
+            txt(
+                status,
+                18,
+                497,
+                if matches!(*view, super::pc::View::Reading) {
+                    w - 18
+                } else {
+                    w - 152
+                },
+                532,
+                12,
+                500,
+                low,
+            );
+        }
         Page::Home => {
             txt(
                 match time[4] {

@@ -37,6 +37,7 @@ public partial class MainWindow
         widgetClockTimer.Tick += (_, _) =>
         {
             if(ToolsPage.IsVisible){if(toolRoute==59)RenderWidgetTimer();return;}
+            if(WidgetCreatorPage.IsVisible)return;
             RenderClock();
             RenderSystemMemory();
             RenderSystemCpu();
@@ -51,6 +52,7 @@ public partial class MainWindow
 
     private void OpenWidgets()
     {
+        if(WidgetCreatorPage.IsVisible){RefreshWidgetCreatorProtection();UpdateClockTimer();return;}
         RenderClock();
         RenderSystemMemory(force: true);
         RenderSystemDisk(force: true);
@@ -101,7 +103,7 @@ public partial class MainWindow
     {
         bool toolTimer=IsVisible && toolRoute==59 && ToolsPage.IsVisible && !desktopSessionLocked && !gaming && !safeMode && !readOnly;
         if(toolTimer && WindowState!=WindowState.Minimized){RenderWidgetTimer();widgetClockTimer.Start();return;}
-        bool animate = IsVisible && WindowState != WindowState.Minimized && WidgetsPage.Visibility == Visibility.Visible;
+        bool animate = IsVisible && WindowState != WindowState.Minimized && WidgetsPage.Visibility == Visibility.Visible && !WidgetCreatorPage.IsVisible;
         if (animate)
         {
             RenderClock();

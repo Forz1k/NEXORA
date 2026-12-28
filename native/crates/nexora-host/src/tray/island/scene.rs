@@ -8,6 +8,7 @@ pub(super) enum Page {
     Home,
     #[cfg(feature = "gsmtc-media")]
     Music,
+    Pc,
     Power,
     Timer,
     Volume,
@@ -17,6 +18,7 @@ impl Page {
         match self {
             Self::Home => (850, 600),
             Self::Volume => (550, 230),
+            Self::Pc => (850, 540),
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
@@ -27,7 +29,8 @@ impl Page {
         match self {
             Self::Home => ("Главная", Icon::Home),
             Self::Volume => ("Звук", Icon::Sound),
-            Self::Power => ("ПК", Icon::Power),
+            Self::Pc => ("ПК", Icon::Pc),
+            Self::Power => ("Питание", Icon::Power),
             Self::Timer => ("Таймер", Icon::Clock),
             #[cfg(feature = "gsmtc-media")]
             Self::Music => ("Музыка", Icon::Music),
@@ -37,6 +40,7 @@ impl Page {
         Self::Home,
         #[cfg(feature = "gsmtc-media")]
         Self::Music,
+        Self::Pc,
         Self::Power,
         Self::Timer,
         Self::Volume,
@@ -46,6 +50,7 @@ impl Page {
 pub(super) enum Icon {
     Home,
     Clock,
+    Pc,
     Power,
     Sound,
     Options,
@@ -109,6 +114,23 @@ pub(super) fn cover_size(width: i32) -> i32 {
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_bottom(width: i32) -> i32 {
     if narrow(width) { 270 } else { 282 }
+}
+pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
+    let narrow = narrow(w);
+    let cols = if narrow { 2 } else { 4 };
+    let width = (w - 32 - (cols - 1) * 8) / cols;
+    std::array::from_fn(|i| {
+        let i = i as i32;
+        let x = 16 + (i % cols) * (width + 8);
+        let y = 122 + (i / cols) * 86;
+        rect(x, y, x + width, y + if narrow { 78 } else { 106 })
+    })
+}
+pub(super) fn pc_system_top(w: i32) -> i32 {
+    if narrow(w) { 296 } else { 238 }
+}
+pub(super) fn pc_groups_top(w: i32) -> i32 {
+    if narrow(w) { 405 } else { 348 }
 }
 pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
     let mut v = Vec::with_capacity(16);
@@ -218,6 +240,36 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         );
     }
     match page {
+        Page::Pc => {
+            let y = pc_groups_top(w);
+            let mid = w / 2;
+            let by = y + if narrow(w) { 47 } else { 63 };
+            add(
+                rect(28, by, mid - 10, by + 36),
+                Target::Tab(Page::Power),
+                "Питание",
+                Some(Icon::Power),
+                false,
+            );
+            add(
+                rect(mid + 10, by, w - 28, by + 36),
+                Target::Tab(Page::Volume),
+                "Звук Windows",
+                Some(Icon::Sound),
+                false,
+            );
+            // No invisible target during in-flight acquisition. Explicit navigation
+            // to the current PC tab may recover a lost timer receipt, but cannot queue reads.
+            if !matches!(*d.pc_view.borrow(), super::pc::View::Reading) {
+                add(
+                    rect(w - 146, 497, w - 18, 532),
+                    Target::Refresh,
+                    "Обновить",
+                    Some(Icon::Options),
+                    true,
+                );
+            }
+        }
         Page::Home => {
             let s = split(w);
             let cell = |col: i32, row: i32| {

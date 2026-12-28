@@ -77,6 +77,7 @@ public partial class MainWindow
             WidgetStripItems.Children.Add(button);
         }
         InitializeMapGestures();
+        InitializeWidgetCreator();
         LoadMapDraft(saved);
     }
 
@@ -93,24 +94,29 @@ public partial class MainWindow
         if(sender!=BoardTab && BoardContent.IsVisible && checklistRevealed)HideChecklist();
         bool boardOnly = sender == BoardTab;
         bool templates=sender==TemplatesTab;
+        bool creator=sender==WidgetCreatorTab;
+        if(creator&&WidgetCreatorPage.IsVisible)ClearWidgetCreatorDraft();
         if(sender==WidgetTemplateEdit)sender=EditorTab;
         expandedWidgetLibrary = sender == LibraryTab || sender == AllWidgets;
-        foreach (var b in new[] { EditorTab, LibraryTab, TemplatesTab, PrivacyTab, BoardTab })
+        foreach (var b in new[] { EditorTab, LibraryTab, TemplatesTab, WidgetCreatorTab, PrivacyTab, BoardTab })
         {
             bool current = b == sender || (b == LibraryTab && expandedWidgetLibrary);
             if (current) b.SetResourceReference(BorderBrushProperty,"Accent"); else b.BorderBrush=Brushes.Transparent;
             b.SetResourceReference(ForegroundProperty,current ? "Ink" : "Muted");
             b.FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        bool editor=!privacy&&!boardOnly&&!templates&&!expandedWidgetLibrary;
+        bool editor=!privacy&&!boardOnly&&!templates&&!creator&&!expandedWidgetLibrary;
         WidgetMapEditor.Visibility = editor ? Visibility.Visible : Visibility.Collapsed;
         WidgetIndependentControls.Visibility=WidgetRollbackExport.Visibility=editor?Visibility.Visible:Visibility.Collapsed;
         WidgetCatalogPage.Visibility=expandedWidgetLibrary?Visibility.Visible:Visibility.Collapsed;
         WidgetTemplatePage.Visibility=templates?Visibility.Visible:Visibility.Collapsed;
+        WidgetCreatorPage.Visibility=creator?Visibility.Visible:Visibility.Collapsed;
+        RefreshWidgetCreatorProtection();UpdateClockTimer();
         if(expandedWidgetLibrary) RenderWidgetReferenceCatalog();
         if(templates) RenderWidgetReferenceTemplates();
         var heading=expandedWidgetLibrary?("Библиотека виджетов","Встроенные виджеты и доступные источники."):
             templates?("Шаблоны размещения","Готовые композиции с предпросмотром."):
+            creator?("Создание виджета","Встроенный источник, оформление и свойства одного нового элемента."):
             privacy?("Личные виджеты","Заметки, список задач и фото с явным согласием."):
             boardOnly?("Доска Studio","Локальные карточки и заметки в Studio."):
             ("Виджеты","Настрой виджеты на рабочем столе.");

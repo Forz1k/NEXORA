@@ -8,6 +8,7 @@ on:
       - native/crates/nexora-host/src/tray/island/mod.rs
       - native/crates/nexora-host/src/tray/island/media.rs
       - native/crates/nexora-host/src/tray/island/paint.rs
+      - native/crates/nexora-host/src/tray/island/pc.rs
       - native/crates/nexora-host/src/tray/island/reference_qa.rs
       - .github/workflows/liquid-island-reference.yml
 permissions:
@@ -35,7 +36,12 @@ jobs:
             if($LASTEXITCODE -or ($output -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw "Native fixture $case failed"}
             Write-Host "OWNED_NATIVE_FIXTURE=PASS;case=$case"
           }
-      - name: Print eight synthetic client states, no real music or audio endpoint
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_pc_owned_demand -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_PC_DEMAND=PASS;actual_cpu_pair=2;actual_memory=VALID;idle_demands=0;cancelled_refresh_second=NOT_ACQUIRED;own_hwnd_removed;telemetry_transfer=NONE;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Actual owned PC demand failed'}
+          Write-Host $marker
+      - name: Print ten synthetic client states, no real audio endpoint or raw PC telemetry
         working-directory: native
         shell: pwsh
         env:
@@ -46,11 +52,19 @@ jobs:
           if((Test-Path -LiteralPath $bin) -or (Test-Path -LiteralPath $out)){throw 'Fresh fixture required'}
           $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_reference_owned_frames -- --ignored --test-threads=1 --nocapture
           if($LASTEXITCODE -or ($result -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed' -or ($result -join "`n") -notmatch 'NEXORA_ISLAND_REFERENCE=PASS;frames=8;gdi=OWNED_WM_PRINTCLIENT;media=SYNTHETIC;clock=FIXED;power=FIXED;volume=DISPLAY_ONLY;audio=NOT_OPENED;desktop=NOT_CAPTURED'){throw 'Missing exact native proof'}
+          $pc=Join-Path $env:RUNNER_TEMP 'island-pc-reference-bmp'
+          if(Test-Path -LiteralPath $pc){throw 'Fresh synthetic PC fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_pc_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_PC_REFERENCE=PASS;frames=2;values=SYNTHETIC_AND_UNAVAILABLE;acquisitions=0;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Missing exact synthetic PC reference proof'}
+          Write-Host $marker
           Add-Type -AssemblyName System.Drawing
           [void](New-Item -ItemType Directory -Path $out)
           $meta=@()
-          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power')){
-            $f=Get-Item -LiteralPath (Join-Path $bin ($name+'.bmp'))
+          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable')){
+            $source=if($name.StartsWith('091-pc-')){$pc}else{$bin}
+            $f=Get-Item -LiteralPath (Join-Path $source ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
             $im=[Drawing.Bitmap]::new($f.FullName)
             try{
@@ -59,11 +73,22 @@ jobs:
               $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
             }finally{$im.Dispose()}
           }
-          if(@($meta.sha256|Sort-Object -Unique).Count -ne 8){throw 'Duplicate native state'}
-          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+          if(@($meta.sha256|Sort-Object -Unique).Count -ne 10){throw 'Duplicate native state'}
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: liquid-native-island-owned
-          path: ${{ runner.temp }}/island-reference-png/
+          path: |
+            ${{ runner.temp }}/island-reference-png/086-compact.png
+            ${{ runner.temp }}/island-reference-png/088-expanded.png
+            ${{ runner.temp }}/island-reference-png/097-timer.png
+            ${{ runner.temp }}/island-reference-png/097-paused.png
+            ${{ runner.temp }}/island-reference-png/089-media.png
+            ${{ runner.temp }}/island-reference-png/089-unavailable.png
+            ${{ runner.temp }}/island-reference-png/134-volume.png
+            ${{ runner.temp }}/island-reference-png/135-power.png
+            ${{ runner.temp }}/island-reference-png/091-pc-synthetic.png
+            ${{ runner.temp }}/island-reference-png/091-pc-unavailable.png
+            ${{ runner.temp }}/island-reference-png/manifest.json
           if-no-files-found: error
           retention-days: 1

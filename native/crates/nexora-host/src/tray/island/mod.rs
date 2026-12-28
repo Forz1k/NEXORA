@@ -3,6 +3,7 @@
 #[cfg(feature = "gsmtc-media")]
 mod media;
 mod paint;
+mod pc;
 mod scene;
 use scene::{Page, Target};
 mod volume;
@@ -30,6 +31,7 @@ const MOTION_TICK: usize = 0x4911;
 const FOCUS_TICK: usize = 0x4912;
 const CLOCK_TICK: usize = 0x4913;
 const LEAVE_TICK: usize = 0x4914;
+const PC_RESULT_TICK: usize = 0x4915;
 const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
 const PMV2: isize = -4;
 const REPOSITION: u32 = 0x0010 | 0x0040; // SWP_NOACTIVATE | SHOWWINDOW
@@ -322,6 +324,8 @@ struct Data {
     volume_revision: Cell<u64>,
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<PowerView>,
+    pc_job: RefCell<Option<pc::Job>>,
+    pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
     standalone: bool,
     aurora_route: Option<Weak<dyn AuroraRoute>>,
@@ -408,7 +412,94 @@ impl Data {
             self.redraw()
         }
     }
+    fn set_pc_view(&self, view: pc::View) {
+        self.drawn.set(None);
+        *self.pc_view.borrow_mut() = view;
+        self.redraw()
+    }
+    fn cancel_pc(&self) {
+        let w = self.window.get();
+        if !w.is_null() {
+            unsafe { KillTimer(w, PC_RESULT_TICK) };
+        }
+        let had = self.pc_job.borrow_mut().take().is_some();
+        if had || !matches!(*self.pc_view.borrow(), pc::View::Idle) {
+            self.set_pc_view(pc::View::Idle);
+        }
+    }
+    fn pc_permitted(&self) -> bool {
+        let w = self.window.get();
+        self.page.get() == Page::Pc
+            && self.focus_pointer_available(w)
+            && !self.suspended.get()
+            && (self.pinned.get() || self.hover.get() || self.curve.get().to == 1.)
+            && unsafe { GetWindowLongPtrW(w, -21) } == self as *const Data as isize
+    }
+    fn request_pc(&self) {
+        if !self.pc_permitted() {
+            return;
+        }
+        // If a timer receipt was delayed, a second explicit navigation/refresh
+        // consumes that exact owned receiver first. It cannot queue another worker.
+        let pending = self.pc_job.borrow().is_some();
+        if pending {
+            self.poll_pc();
+            if self.pc_job.borrow().is_some() {
+                return;
+            }
+        }
+        match pc::Job::start() {
+            Ok(job) => {
+                let w = self.window.get();
+                if unsafe { SetTimer(w, PC_RESULT_TICK, 50, null_mut()) } == 0 {
+                    drop(job);
+                    self.set_pc_view(pc::View::Unavailable);
+                    return;
+                }
+                *self.pc_job.borrow_mut() = Some(job);
+                self.set_pc_view(pc::View::Reading);
+            }
+            Err(pc::StartError::Busy) => self.set_pc_view(pc::View::Busy),
+            Err(pc::StartError::Unavailable) => self.set_pc_view(pc::View::Unavailable),
+        }
+    }
+    fn poll_pc(&self) {
+        if !self.pc_permitted() {
+            self.cancel_pc();
+            return;
+        }
+        let result = match self.pc_job.borrow().as_ref() {
+            Some(job) if Instant::now() >= job.deadline => Some(None),
+            Some(job) => job.take(),
+            None => {
+                unsafe { KillTimer(self.window.get(), PC_RESULT_TICK) };
+                return;
+            }
+        };
+        let Some(result) = result else {
+            return;
+        };
+        self.pc_job.borrow_mut().take();
+        unsafe { KillTimer(self.window.get(), PC_RESULT_TICK) };
+        self.set_pc_view(match result {
+            Some(r) if r.fresh() => pc::View::Ready(r),
+            _ => pc::View::Unavailable,
+        });
+    }
+    fn explicit_pc_open(&self) {
+        if self.pinned.get()
+            && self.page.get() == Page::Pc
+            && matches!(*self.pc_view.borrow(), pc::View::Idle)
+        {
+            self.request_pc();
+        }
+    }
     fn to_page(&self, p: Page) {
+        if p == Page::Pc && self.page.get() == Page::Pc {
+            self.request_pc();
+            return;
+        }
+        self.cancel_pc();
         self.next_volume_revision();
         self.drawn.set(None);
         self.aurora_presented.set(false);
@@ -419,6 +510,8 @@ impl Data {
         self.paint_layout(true);
         if p == Page::Volume {
             self.read_volume_page()
+        } else if p == Page::Pc {
+            self.request_pc()
         }
         self.redraw()
     }
@@ -468,6 +561,7 @@ impl Data {
         if hit(scene::pill(lw)) {
             self.pinned.set(!self.pinned.get());
             self.target();
+            self.explicit_pc_open();
             return;
         }
         if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
@@ -496,6 +590,8 @@ impl Data {
             Target::Refresh => {
                 if self.page.get() == Page::Volume {
                     self.read_volume_page()
+                } else if self.page.get() == Page::Pc {
+                    self.request_pc()
                 } else {
                     *self.power.borrow_mut() = sample_power();
                     self.redraw()
@@ -683,6 +779,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
+        self.cancel_pc();
         self.region_failed.set(true);
         self.drawn.set(None);
         self.aurora_presented.set(false);
@@ -798,6 +895,7 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
+            self.cancel_pc();
             self.drawn.set(None);
             self.aurora_presented.set(false);
         }
@@ -925,6 +1023,7 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.cancel_pc();
             self.volume_read.set(None);
             self.leave_pending.set(false);
             self.aurora_presented.set(false);
@@ -1110,6 +1209,8 @@ impl Island {
             volume_revision: Cell::new(0),
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
+            pc_job: RefCell::new(None),
+            pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),
             standalone,
             aurora_route,
@@ -1163,6 +1264,7 @@ impl Island {
         if self.data.region_failed.get() {
             self.data.paint_layout(true)
         }
+        self.data.explicit_pc_open();
     }
     fn focus(&self) -> Focus {
         self.data.focus.get().tick(Instant::now())
@@ -1208,6 +1310,7 @@ impl Island {
             .set(unsafe { GetWindowLongPtrW(w, -20) } & 0x20 != 0);
         self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
+            self.data.cancel_pc();
             self.data.hover.set(false);
             self.data.target();
         } else {
@@ -1342,6 +1445,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.paint_layout(false);
                 Some(0)
             }
+            0x113 if a == PC_RESULT_TICK => {
+                d.poll_pc();
+                Some(0)
+            }
             0x113 if a == FOCUS_TICK => {
                 // KillTimer does not discard an already queued WM_TIMER.
                 if !d.suppressed.get()
@@ -1395,6 +1502,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                d.cancel_pc();
                 unsafe {
                     KillTimer(w, CLOCK_TICK);
                     KillTimer(w, LEAVE_TICK);
@@ -1602,7 +1710,8 @@ fn popup(w: Raw, d: &Data) {
     match cmd {
         1 => {
             d.pinned.set(!d.pinned.get());
-            d.target()
+            d.target();
+            d.explicit_pc_open()
         }
         3 => {
             d.position.set((d.position.get() + 1) % 3);
@@ -1764,6 +1873,111 @@ mod hosted_qualification {
         fn SendMessageW(w: Raw, message: u32, a: usize, b: isize) -> isize;
         fn UpdateWindow(w: Raw) -> i32;
     }
+    #[test]
+    #[ignore = "explicit hosted Windows actual on-demand owned PC panel, no desktop image"]
+    fn native_pc_owned_demand() {
+        use std::time::Duration;
+        for (k, v) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+            ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+            ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+        ] {
+            assert_eq!(std::env::var(k).as_deref(), Ok(v));
+        }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn PeekMessageW(msg: *mut Msg, w: Raw, min: u32, max: u32, flags: u32) -> i32;
+        }
+        let island = Island::open(false).expect("owned PC HWND");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        island.reduced();
+        island.toggle_pin();
+        let pump = || {
+            let mut msg: Msg = unsafe { zeroed() };
+            while unsafe { PeekMessageW(&mut msg, w, 0, 0, 1) } != 0 {
+                unsafe {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg)
+                };
+            }
+        };
+        let until = |condition: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                pump();
+                if condition() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            false
+        };
+        let press = |target| unsafe {
+            UpdateWindow(w);
+            SendMessageW(w, 0x202, 0, d.test_point(target));
+        };
+        assert!(!pc::worker_busy());
+        let initial = pc::acquisition_count();
+        let idle = Instant::now() + Duration::from_millis(150);
+        while Instant::now() < idle {
+            pump();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(pc::acquisition_count(), initial);
+        assert!(d.pc_job.borrow().is_none());
+        press(Target::Tab(Page::Pc));
+        assert_eq!(d.page.get(), Page::Pc);
+        assert!(d.pc_job.borrow().is_some());
+        assert!(until(&|| matches!(*d.pc_view.borrow(), pc::View::Ready(_))));
+        assert_eq!(pc::acquisition_count(), initial + 2);
+        assert!(d.pc_job.borrow().is_none());
+        if let pc::View::Ready(r) = &*d.pc_view.borrow() {
+            let n = r.numbers;
+            assert!(n.cpu.is_some_and(|x| x <= 10_000));
+            assert!(n.memory.is_some_and(|m| m.physical_total_bytes > 0
+                && m.physical_available_bytes <= m.physical_total_bytes));
+        } else {
+            panic!("actual PC snapshot missing");
+        }
+        let idle = Instant::now() + Duration::from_millis(170);
+        while Instant::now() < idle {
+            pump();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(pc::acquisition_count(), initial + 2);
+        // Refresh remains explicit. Exit the PC tab as soon as the first demand is observed,
+        // proving the pending second demand and any old UI result are cancelled.
+        press(Target::Refresh);
+        assert!(until(&|| pc::acquisition_count() == initial + 3));
+        press(Target::Tab(Page::Home));
+        assert_eq!(d.page.get(), Page::Home);
+        assert!(d.pc_job.borrow().is_none());
+        assert!(matches!(*d.pc_view.borrow(), pc::View::Idle));
+        assert!(until(&|| !pc::worker_busy()));
+        assert_eq!(pc::acquisition_count(), initial + 3);
+        let idle = Instant::now() + Duration::from_millis(150);
+        while Instant::now() < idle {
+            pump();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(pc::acquisition_count(), initial + 3);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        println!(
+            "NEXORA_ISLAND_PC_DEMAND=PASS;actual_cpu_pair=2;actual_memory=VALID;idle_demands=0;cancelled_refresh_second=NOT_ACQUIRED;own_hwnd_removed;telemetry_transfer=NONE;physical=NOT_RUN"
+        );
+    }
+
     #[test]
     #[ignore = "explicit hosted Windows HWND only"]
     fn native_owner_hit_test_and_release() {

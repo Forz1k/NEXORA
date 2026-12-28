@@ -1747,3 +1747,19 @@ CPU с запуска	CPU time since launch
 Новый локальный JSON	New local JSON file
 Временная папка	Temp folder
 Кэши шейдеров	Shader caches
+Создать виджет	Create widget
+Источники	Sources
+Локальное время	Local time
+Размер текста	Text size
+Создание виджета	Create widget
+Встроенный источник, оформление и свойства одного нового элемента.	One built-in source, appearance and properties for a new card.
+Один встроенный виджет. Без сторонних компонентов.	One built-in widget. No third-party components.
+Предпросмотр создаваемого виджета	New widget preview
+Предпросмотр · снимок, не рабочий стол	Preview · snapshot, not desktop
+Размер текста виджета	Widget text size
+Добавить в черновик	Add to draft
+Редактор виджета недоступен в текущем состоянии.	Widget creator unavailable in the current state.
+Добавление меняет только черновик раскладки.	Adding changes the layout draft only.
+Проверь монитор, лимит и доступность черновика.	Check the display, card limit and draft availability.
+Раскладка изменилась или недоступна. Новый виджет не добавлен.	Layout changed or is unavailable. New widget was not added.
+Новый виджет добавлен в черновик. Рабочий стол не изменён.	New widget added to the draft. Desktop unchanged.

@@ -1,3 +1,6 @@
+## W25 visual candidate
+Add the actual one-instance built-in Widget Creator (011) with static same-source preview and validated draft insertion. Arbitrary multi-component custom renderer remains a separate future capability. PC Island 091 visual and actual bounded-demand hosted qualification is separate from physical performance. No new desktop permission.
+
 ## W24 visual candidate
 Hosted WPF parity for real existing Aurora 033/036/037 and Connect 038/039/042 capabilities; private rows are explicit local reveal and guarded review only. Actual new-profile draft action and compact System Care refinements. No live pairing/voice/provider, remote execution or apply-on-open claim.
 
