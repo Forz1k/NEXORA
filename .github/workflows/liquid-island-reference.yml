@@ -4,6 +4,8 @@ on:
     branches: [design/liquid-reference-rc]
     paths:
       - native/crates/nexora-host/src/island_model.rs
+      - native/crates/nexora-host/src/tray/mod.rs
+      - native/crates/nexora-host/src/tray/studio_route.rs
       - native/crates/nexora-host/src/tray/island/scene.rs
       - native/crates/nexora-host/src/tray/island/mod.rs
       - native/crates/nexora-host/src/tray/island/media.rs
@@ -41,7 +43,17 @@ jobs:
           $marker='NEXORA_ISLAND_PC_DEMAND=PASS;actual_cpu_pair=2;actual_memory=VALID;idle_demands=0;cancelled_refresh_second=NOT_ACQUIRED;own_hwnd_removed;telemetry_transfer=NONE;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Actual owned PC demand failed'}
           Write-Host $marker
-      - name: Print ten synthetic client states, no real audio endpoint or raw PC telemetry
+          foreach($case in @('exact_private_route_and_old_close_bytes','ordinary_child_stays_close_only_and_explicit_route_is_lazy','navigation_coalesces_latest_and_keeps_old_terminal_byte')){
+            $output=cargo test --locked -p nexora-host --bin nexora-host $case -- --test-threads=1
+            if($LASTEXITCODE -or ($output -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw "Exact private route test $case failed"}
+            Write-Host "PRIVATE_WIDGET_ROUTE_TEST=PASS;case=$case"
+          }
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_widgets_owned_editor_route -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_WIDGET_EDITOR=PASS;owned_hwnd;typed_0x57;terminal_0x53;owner_slot_gate;collapsed_passthrough_hidden_expired_refused;catalog_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned widget editor route failed'}
+          Write-Host $marker
+      - name: Print twelve synthetic client states, no real audio, PC metrics or user widget layout
         working-directory: native
         shell: pwsh
         env:
@@ -59,11 +71,18 @@ jobs:
           $marker='NEXORA_ISLAND_PC_REFERENCE=PASS;frames=2;values=SYNTHETIC_AND_UNAVAILABLE;acquisitions=0;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Missing exact synthetic PC reference proof'}
           Write-Host $marker
+          $widgets=Join-Path $env:RUNNER_TEMP 'island-widget-catalog-bmp'
+          if(Test-Path -LiteralPath $widgets){throw 'Fresh synthetic widget catalog required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_widget_catalog_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic widget catalog proof failed'}
+          Write-Host $marker
           Add-Type -AssemblyName System.Drawing
           [void](New-Item -ItemType Directory -Path $out)
           $meta=@()
-          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable')){
-            $source=if($name.StartsWith('091-pc-')){$pc}else{$bin}
+          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable','093-widget-catalog','093-widget-catalog-narrow')){
+            $source=if($name.StartsWith('091-pc-')){$pc}elseif($name.StartsWith('093-widget-')){$widgets}else{$bin}
             $f=Get-Item -LiteralPath (Join-Path $source ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
             $im=[Drawing.Bitmap]::new($f.FullName)
@@ -73,8 +92,8 @@ jobs:
               $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
             }finally{$im.Dispose()}
           }
-          if(@($meta.sha256|Sort-Object -Unique).Count -ne 10){throw 'Duplicate native state'}
-          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+          if(@($meta.sha256|Sort-Object -Unique).Count -ne 12){throw 'Duplicate native state'}
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;widgets='read-only catalogue, fixed clock; all 15 supported types; active status not read';widgetsVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: liquid-native-island-owned
@@ -89,6 +108,8 @@ jobs:
             ${{ runner.temp }}/island-reference-png/135-power.png
             ${{ runner.temp }}/island-reference-png/091-pc-synthetic.png
             ${{ runner.temp }}/island-reference-png/091-pc-unavailable.png
+            ${{ runner.temp }}/island-reference-png/093-widget-catalog.png
+            ${{ runner.temp }}/island-reference-png/093-widget-catalog-narrow.png
             ${{ runner.temp }}/island-reference-png/manifest.json
           if-no-files-found: error
           retention-days: 1

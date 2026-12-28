@@ -422,7 +422,14 @@ public partial class MainWindow : Window
         (studioOptions.Oled && prefs.Theme == "Dark" ? OledTheme :
             prefs.Theme == "Light" ? LightTheme : prefs.Theme == "Dark" ? DarkTheme : SystemTheme).IsChecked = true;
         ReduceMotionCheck.IsChecked = prefs.ReduceMotion;
-        foreach(var swatch in ReferenceAccentSwatches.Children.OfType<Button>()){bool picked=Equals(swatch.Tag,StudioAccentChoice);swatch.SetResourceReference(BorderBrushProperty,picked?"Ink":"Divider");swatch.BorderThickness=new Thickness(picked?2:1);}
+        foreach(var swatch in ReferenceAccentSwatches.Children.OfType<Button>())
+        {
+            bool picked=Equals(swatch.Tag,StudioAccentChoice);
+            swatch.SetResourceReference(BorderBrushProperty,picked?"Ink":"Divider");swatch.BorderThickness=new Thickness(picked?2:1);
+            swatch.IsEnabled=!safeMode&&!readOnly;
+        }
+        StudioAccentInput.IsReadOnly=safeMode||readOnly;
+        StudioApplyAccent.IsEnabled=StudioUseSceneAccent.IsEnabled=!safeMode&&!readOnly;
         AccentName.Text = TranslateStudio("Текущий акцент: ") + StudioAccentChoice;
         if (!StudioAccentInput.IsKeyboardFocusWithin) StudioAccentInput.Text = StudioAccentChoice;
         syncing = false;

@@ -43,7 +43,10 @@ jobs:
               'reply_clear_clears_exact_plain_text','reply_collapse_clears_exact_plain_text','reply_route_clears_exact_plain_text','reply_hidden_clears_exact_plain_text',
               'reply_minimized_clears_exact_plain_text','reply_gaming_clears_exact_plain_text','reply_locked_clears_exact_plain_text','reply_suspended_clears_exact_plain_text','reply_cancel_before_grant_no_display',
               'safe_mode_disabled','readonly_disabled','owned_private_byte_pipe_reopens_same_studio_route_no_send',
-              'unknown_eof_stale_route_rejected_old_close_terminal','synthetic_code_text_absent_from_owned_fixture_files')
+              'unknown_eof_stale_route_rejected_old_close_terminal',
+              'owned_widget_editor_route_same_hwnd_no_layout_board_or_desktop_mutation','widget_editor_stale_unknown_eof_terminal_disabled_refused',
+              'widget_editor_preserves_active_reviews_private_drafts_and_actual_creator_edit','widget_editor_preserves_staged_theme_care_import_and_collection_edit',
+              'synthetic_code_text_absent_from_owned_fixture_files')
             if($r.physical -ne $false -or $r.buildCommit -ne $env:GITHUB_SHA -or $r.hosted -ne $true -or
               $r.syntheticOwnerPeer -ne $true -or $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or
               $r.codeAndTextLogged -ne $false -or $r.checkedScenarios -ne $expected.Count -or

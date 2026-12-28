@@ -7,7 +7,7 @@ mod pc;
 mod scene;
 use scene::{Page, Target};
 mod volume;
-use super::studio_route::{AuroraRoute, RouteResult};
+use super::studio_route::{RouteResult, StudioRoute};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
     GetMessageW, GetModuleHandleW, GetWindowLongPtrW, KillTimer, Msg, Point, PostMessageW,
@@ -328,9 +328,10 @@ struct Data {
     pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
     standalone: bool,
-    aurora_route: Option<Weak<dyn AuroraRoute>>,
+    studio_route: Option<Weak<dyn StudioRoute>>,
     aurora_presented: Cell<bool>,
     aurora_result: Cell<RouteResult>,
+    widgets_result: Cell<RouteResult>,
     #[cfg(feature = "gsmtc-media")]
     media_enabled: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
@@ -506,6 +507,9 @@ impl Data {
         #[cfg(feature = "gsmtc-media")]
         self.media_presented.set(0);
         self.page.set(p);
+        if p == Page::Widgets {
+            self.widgets_result.set(RouteResult::Ready);
+        }
         self.volume_read.set(None);
         self.paint_layout(true);
         if p == Page::Volume {
@@ -597,6 +601,19 @@ impl Data {
                     self.redraw()
                 }
             }
+            Target::WidgetEditor => {
+                // Same live owned, actually painted client and exact current target
+                // checks above. No launch on opening the catalog or hover.
+                if self.page.get() == Page::Widgets {
+                    let result = self
+                        .studio_route
+                        .as_ref()
+                        .and_then(Weak::upgrade)
+                        .map_or(RouteResult::Unavailable, |route| route.request_widgets());
+                    self.widgets_result.set(result);
+                    self.redraw();
+                }
+            }
             Target::Aurora => {
                 if self.aurora_presented.get() {
                     self.request_aurora()
@@ -630,7 +647,7 @@ impl Data {
     }
     fn request_aurora(&self) {
         let result = self
-            .aurora_route
+            .studio_route
             .as_ref()
             .and_then(Weak::upgrade)
             .map_or(RouteResult::Unavailable, |route| route.request_aurora());
@@ -1114,11 +1131,11 @@ pub(in crate::tray) struct Island {
 }
 impl Island {
     pub(in crate::tray) fn open(standalone: bool) -> Option<Self> {
-        Self::open_with_aurora(standalone, None)
+        Self::open_with_studio_route(standalone, None)
     }
-    pub(in crate::tray) fn open_with_aurora(
+    pub(in crate::tray) fn open_with_studio_route(
         standalone: bool,
-        aurora_route: Option<Weak<dyn AuroraRoute>>,
+        studio_route: Option<Weak<dyn StudioRoute>>,
     ) -> Option<Self> {
         static REG: OnceLock<bool> = OnceLock::new();
         let module = unsafe { GetModuleHandleW(null()) };
@@ -1213,9 +1230,10 @@ impl Island {
             pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),
             standalone,
-            aurora_route,
+            studio_route,
             aurora_presented: Cell::new(false),
             aurora_result: Cell::new(RouteResult::Ready),
+            widgets_result: Cell::new(RouteResult::Ready),
             #[cfg(feature = "gsmtc-media")]
             media_enabled: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
@@ -1874,6 +1892,124 @@ mod hosted_qualification {
         fn UpdateWindow(w: Raw) -> i32;
     }
     #[test]
+    #[ignore = "explicit hosted Windows own Island widget editor navigation only"]
+    fn native_widgets_owned_editor_route() {
+        use super::super::studio_route::{
+            StudioPipe,
+            tests::{private_pipe, verify_empty_and_occupied_slot},
+        };
+        use std::io::Read;
+        for (k, v) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+            ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+            ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+        ] {
+            assert_eq!(std::env::var(k).as_deref(), Ok(v));
+        }
+        verify_empty_and_occupied_slot();
+        struct Sink {
+            pipe: RefCell<Option<StudioPipe>>,
+            calls: Cell<u32>,
+        }
+        impl StudioRoute for Sink {
+            fn request_aurora(&self) -> RouteResult {
+                panic!("widget route must not call Aurora")
+            }
+            fn request_widgets(&self) -> RouteResult {
+                self.calls.set(self.calls.get() + 1);
+                if self.pipe.borrow().as_ref().is_some_and(StudioPipe::widgets) {
+                    RouteResult::Queued
+                } else {
+                    RouteResult::Unavailable
+                }
+            }
+        }
+        let (mut read, write) = private_pipe();
+        let sink = Rc::new(Sink {
+            pipe: RefCell::new(Some(StudioPipe::new(write).unwrap())),
+            calls: Cell::new(0),
+        });
+        let route: Rc<dyn StudioRoute> = sink.clone();
+        let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
+            .expect("owned widget panel");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        let base = pc::acquisition_count();
+        island.reduced();
+        island.toggle_pin();
+        let press = |target| unsafe {
+            UpdateWindow(w);
+            SendMessageW(w, 0x202, 0, d.test_point(target));
+        };
+        press(Target::Tab(Page::Widgets));
+        assert_eq!(d.page.get(), Page::Widgets);
+        assert_eq!(sink.calls.get(), 0, "catalog open never launches Studio");
+        assert_eq!(pc::acquisition_count(), base);
+        press(Target::WidgetEditor);
+        assert_eq!(sink.calls.get(), 1);
+        assert_eq!(d.widgets_result.get(), RouteResult::Queued);
+        let mut byte = [0];
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x57]);
+        // Reopening the exact same panel only dispatches at a second explicit click.
+        press(Target::WidgetEditor);
+        assert_eq!(sink.calls.get(), 2);
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x57]);
+        let point = d.test_point(Target::WidgetEditor);
+        let click = || unsafe { SendMessageW(w, 0x202, 0, point) };
+        island.pass_through();
+        click();
+        assert_eq!(sink.calls.get(), 2);
+        island.pass_through();
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.hide_for_game(true);
+        click();
+        assert_eq!(sink.calls.get(), 2);
+        island.hide_for_game(false);
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.toggle_pin();
+        unsafe {
+            UpdateWindow(w);
+        }
+        click();
+        assert_eq!(sink.calls.get(), 2);
+        island.toggle_pin();
+        unsafe {
+            UpdateWindow(w);
+        }
+        press(Target::Tab(Page::Widgets));
+        assert_eq!(sink.calls.get(), 2);
+        sink.pipe.borrow_mut().take().unwrap().close();
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x53]);
+        assert_eq!(read.read(&mut byte).unwrap(), 0);
+        drop(route);
+        drop(sink);
+        press(Target::WidgetEditor);
+        assert_eq!(d.widgets_result.get(), RouteResult::Unavailable);
+        assert_eq!(pc::acquisition_count(), base);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        println!(
+            "NEXORA_ISLAND_WIDGET_EDITOR=PASS;owned_hwnd;typed_0x57;terminal_0x53;owner_slot_gate;collapsed_passthrough_hidden_expired_refused;catalog_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN"
+        );
+    }
+
+    #[test]
     #[ignore = "explicit hosted Windows actual on-demand owned PC panel, no desktop image"]
     fn native_pc_owned_demand() {
         use std::time::Duration;
@@ -2371,7 +2507,10 @@ mod hosted_qualification {
             pipe: RefCell<Option<StudioPipe>>,
             calls: Cell<u32>,
         }
-        impl AuroraRoute for Sink {
+        impl StudioRoute for Sink {
+            fn request_widgets(&self) -> RouteResult {
+                RouteResult::Unavailable
+            }
             fn request_aurora(&self) -> RouteResult {
                 self.calls.set(self.calls.get() + 1);
                 if self.pipe.borrow().as_ref().is_some_and(StudioPipe::aurora) {
@@ -2386,9 +2525,9 @@ mod hosted_qualification {
             pipe: RefCell::new(Some(StudioPipe::new(write).unwrap())),
             calls: Cell::new(0),
         });
-        let route: Rc<dyn AuroraRoute> = sink.clone();
+        let route: Rc<dyn StudioRoute> = sink.clone();
         let foreground = unsafe { GetForegroundWindow() };
-        let island = Island::open_with_aurora(false, Some(Rc::downgrade(&route)))
+        let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
             .expect("owned route Island");
         let d = &island.data;
         let w = d.window.get();

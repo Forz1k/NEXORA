@@ -67,24 +67,31 @@ public partial class MainWindow
                         !launcherScanBusy && !gaming && Keyboard.FocusedElement is not TextBoxBase &&
                         Application.Current is App { Exiting: false } app && ReferenceEquals(app.MainWindow, this))
                         app.ExitStudioKeepingNativeRuntime();
+                },
+                () =>
+                {
+                    if (Application.Current is App { Exiting: false } app && ReferenceEquals(app.MainWindow, this))
+                        _ = OpenWidgetEditorFromOriginalTray();
                 });
         }
         catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex) || ex is IOException or ObjectDisposedException) { }
         finally { originalTrayCreator = null; }
     }
-    // Existing redirected stdin transport; 0x41 is navigation, 0x53 is the
-    // original terminal close. Unknown byte/EOF ends the stream fail-closed.
+    // Existing redirected stdin transport; 0x41 is fixed Aurora navigation,
+    // 0x57 is fixed Widgets editor navigation, 0x53 is the original terminal
+    // close. Unknown byte/EOF ends the stream fail-closed.
     // The explicit close already queued by the verified original Host remains
     // valid even if the Host has just exited; navigation needs a live fence.
     internal static async Task ConsumeOriginalStudioCommands(Stream input, Func<bool> ownerLive,
-        Action aurora, Action close)
+        Action aurora, Action close, Action? widgets = null)
     {
         while (true)
         {
             int command = await Task.Run(input.ReadByte);
             if (command == 0x53) { close(); return; }
-            if (command != 0x41) return;
-            if (ownerLive()) aurora();
+            Action? navigate = command switch { 0x41 => aurora, 0x57 => widgets, _ => null };
+            if (navigate is null) return;
+            if (ownerLive()) navigate();
         }
     }
 
@@ -99,6 +106,37 @@ public partial class MainWindow
         AuroraProposalPanel.BringIntoView();
         UpdateLayout();
         return SettingsPage.IsVisible && AuroraProposalPanel.IsExpanded && AuroraProposalPanel.IsEnabled;
+    }
+
+    // Explicit remote-to-this-window navigation must not discard an active
+    // Studio draft, review, decode or editing gesture. Only state/identity is
+    // inspected: never read note/task/photo/offer contents. Manual navigation
+    // retains its existing behavior and cancellation policy.
+    private bool WidgetEditorRouteHasDraft => workflowConfirming || workflowExecuting || workflowTicket is not null ||
+        auroraProposalActive is not null || auroraPreview is not null ||
+        auroraWorkflowActive is not null || auroraWorkflowBinding is not null || auroraWorkflowPending is not null ||
+        auroraAppearanceActive is not null || auroraAppearancePending is not null || auroraAppearanceReviewing ||
+        (!widgetNoteHidden && noteDraftDirty) || notePreview is not null || photoDraft is not null || photoDecode is not null ||
+        mapDrag is not null || (WidgetCreatorPage.IsVisible && creatorHasContext) ||
+        (BoardContent.IsVisible && (EditLayout.IsChecked == true || checklistRevealed)) ||
+        (stagedTheme is not null && AppearanceApplyScene.IsEnabled) || cachePlan is not null ||
+        pendingWallFiles.Length != 0 || stagedImportInFlight || CollectionEdit.IsVisible || CollectionRenameEditor.IsVisible;
+
+    private bool OpenWidgetEditorFromOriginalTray()
+    {
+        // Exact authenticated Host + inherited byte pipe were checked by the
+        // caller. This explicit action changes the open Studio page only;
+        // never enable, apply, start or publish any widget automatically.
+        if (!ready || safeMode || readOnly || !IsEnabled || !WidgetsNav.IsEnabled ||
+            !DesktopWidgetControls.IsEnabled || Dispatcher.HasShutdownStarted || desktopSessionLocked ||
+            noteConfirmationOpen || gaming || cacheCareBusy || diskScan is not null || batchBusy ||
+            importInProgress || videoOpening || launcherScanBusy ||
+            WidgetEditorRouteHasDraft || (IsVisible && Keyboard.FocusedElement is TextBoxBase)) return false;
+        Open();
+        SelectBaseStudioRoute(WidgetsNav);
+        SelectWidgetPane(EditorTab, new RoutedEventArgs());
+        UpdateLayout();
+        return WidgetsPage.IsVisible && WidgetMapEditor.IsVisible && WidgetCanvasFrame.IsVisible;
     }
 
 }

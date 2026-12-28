@@ -29,6 +29,7 @@ public partial class MainWindow
         if(HubLocalNameRows==null)return;
         HubLocalNameRows.ItemsSource=null;HubRevealedCommands.Visibility=Visibility.Collapsed;HubCommandEmpty.Visibility=Visibility.Collapsed;
         HubLocalNames.Content=TranslateStudio("Показать имена из открытого каталога");
+        HubNamesCaption.Text=TranslateStudio("По умолчанию имена скрыты.");
     }
     private void ClearReferenceHubPrivate(){if(HubPhrase==null)return;HubPhrase.Clear();HubMatchText.Text="";ClearHubNames();}
     private void RestoreReferenceHubForm()
@@ -84,6 +85,7 @@ public partial class MainWindow
                 TranslateStudio("Шагов")+": "+x.Steps.Count,TranslateStudio("Предпросмотр")+": "+x.Phrase,basis.Revision)).ToArray();
             HubLocalNameRows.ItemsSource=rows;HubCommandEmpty.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
             HubRevealedCommands.Visibility=Visibility.Visible;HubLocalNames.Content=TranslateStudio("Скрыть имена");
+            HubNamesCaption.Text=TranslateStudio(rows.Length==0?"Каталог открыт до скрытия, выхода или блокировки.":"Имена показаны до скрытия, выхода или блокировки.");
         }else if(sender==AutomationRevealNames && MayReadOpenWorkflowNames){
             AutomationLocalNameRows.ItemsSource=WorkflowEntries.Take(8).Select(x=>x.Phrase).Concat(sequenceCatalogSnapshot?.Entries.Take(8).Select(x=>x.Sequence.Name)??Enumerable.Empty<string>()).ToArray();
         }
@@ -125,6 +127,8 @@ public partial class MainWindow
         HubInspector.Visibility=standalone?Visibility.Collapsed:Visibility.Visible;
         HubInlineConnection.Visibility=standalone?Visibility.Visible:Visibility.Collapsed;
         bool inlineFind=StudioClientWidth>=650;
+        HubLocalNameRows.Tag=!inlineFind;
+        HubCommandHeader.Visibility=inlineFind?Visibility.Visible:Visibility.Collapsed;
         HubFindColumn.Width=inlineFind?GridLength.Auto:new GridLength(0);
         Grid.SetColumn(HubMatch,inlineFind?1:0);Grid.SetRow(HubMatch,inlineFind?0:1);
         Grid.SetColumnSpan(HubPhrase,inlineFind?1:2);

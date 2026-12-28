@@ -54,6 +54,36 @@ public partial class MainWindow
         void Test(bool ok,string id){if(!ok)throw new InvalidOperationException(id);checks.Add(id);}
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         async Task Idle(){await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);UpdateLayout();}
+        void CheckColorSamples(string label)
+        {
+            var swatches=ReferenceAccentSwatches.Children.OfType<Button>().ToArray();
+            Test(swatches.Select(x=>(string)x.Tag).SequenceEqual(new[]{"#9D87FF","#73E3C5","#81BBF9","#EC7CAB","#F7A986","#F3CF69","#537CE3"})&&
+                swatches.All(b=>b.ActualWidth==36&&b.ActualHeight==36&&b.Focusable&&b.IsTabStop&&b.FocusVisualStyle!=null&&
+                    !string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(b))&&
+                    b.Template.FindName("SwatchFill",b) is System.Windows.Shapes.Ellipse {Fill:SolidColorBrush fill}&&
+                    fill.Color==(Color)ColorConverter.ConvertFromString((string)b.Tag)),
+                "W26 real seven existing swatches, 36 DIP, raw selected color and accessible names "+label);
+            Test(AccentPrimarySample.IsHitTestVisible==false&&AccentSecondarySample.IsHitTestVisible==false&&
+                !AccentDisabledSample.IsEnabled&&!AccentDisabledSample.IsTabStop&&AccentContrastBar.ActualHeight>=42,
+                "W26 static sample states and genuinely disabled sample are not product actions "+label);
+            if(!SystemParameters.HighContrast)
+            {
+                Test(AccentPrimarySample.Background is SolidColorBrush pb&&AccentPrimarySampleText.Foreground is SolidColorBrush pf&&
+                    AccentSecondarySample.Background is SolidColorBrush sb&&AccentSecondarySampleText.Foreground is SolidColorBrush sf&&
+                    AccentContrastBar.Background is SolidColorBrush cb&&AccentContrastSampleText.Foreground is SolidColorBrush cf&&
+                    StudioContrast(pb.Color,pf.Color)>=4.5&&StudioContrast(sb.Color,sf.Color)>=4.5&&StudioContrast(cb.Color,cf.Color)>=4.5,
+                    "W26 actual primary/secondary/contrast-row text contrast >=4.5 "+label);
+            }
+            if(StudioClientWidth>=900)
+            {
+                double fieldRight=StudioAccentInput.TranslatePoint(new Point(StudioAccentInput.ActualWidth,0),AppearanceHexRow).X;
+                Test(Grid.GetColumn(StudioAccentInput)==1&&Grid.GetRow(StudioAccentInput)==0&&Math.Abs(StudioAccentInput.ActualWidth-227)<1&&
+                    Math.Abs(fieldRight-AppearanceHexRow.ActualWidth)<1&&Math.Abs(AccentPrimarySample.TranslatePoint(new Point(),AccentSampleRow).Y-AccentDisabledSample.TranslatePoint(new Point(),AccentSampleRow).Y)<1&&
+                    Math.Abs(AccentPrimarySample.TranslatePoint(new Point(),AccentSampleRow).Y-AccentSecondarySample.TranslatePoint(new Point(),AccentSampleRow).Y)<1,
+                    "W26 wide real HEX right-aligned 227 DIP and three samples same row "+label);
+            }else Test(Grid.GetRow(StudioAccentInput)==1&&StudioAccentInput.ActualWidth>=120,
+                "W26 compact HEX stacks without clipping "+label);
+        }
         void CheckArtLayout(string name,string kind)
         {
             string label=name+" "+kind;
@@ -76,6 +106,8 @@ public partial class MainWindow
             } else if(name=="022_monitor-network"){
                 Test(networkAdapter.IsVisible&&networkAdapter.TranslatePoint(new Point(),MonitorNetworkPane).Y<NetworkReferenceCharts.TranslatePoint(new Point(),MonitorNetworkPane).Y,
                     "W22 actual adapter above both graphs "+label);
+            } else if(name=="014_appearance-colors"||name=="014-colors-compact"){
+                CheckColorSamples(label);
             } else if(name=="061_tool-notes"){
                 Test(WidgetNote.MinHeight>=120&&PortableNoteActions.Children.Contains(WidgetSave)&&PortableNoteActions.Children.Contains(WidgetNotePrivacy)&&PortableNoteActions.Children.Contains(ToolNoteToPreview),
                     "W22 same editor with grouped explicit privacy and save controls "+label);
@@ -385,8 +417,33 @@ public partial class MainWindow
         Click(LooksScenes.Children.OfType<Button>().Single(b=>Equals(b.Tag,preScene)));Click(AppearanceApplyScene);
         await Viewport(1600,1000);Click(AppearanceColorsTab);await Idle();
         Test(AppearanceColorsPane.IsVisible&&!AppearanceThemesPane.IsVisible&&StudioAccentInput.IsVisible&&ReferenceAccentSwatches.Children.Count==7&&Grid.GetRow(AppearanceSampleBox)==1,"014 seven named choices, real hex, stacked sample");await Shot("014_appearance-colors");
-        string accentBefore=prefs.Accent;StudioAccentInput.Text="error";ApplyStudioAccent(this,new RoutedEventArgs());
+        string accentBefore=prefs.Accent;StudioAccentInput.Text="error";Click(StudioApplyAccent);
         Test(prefs.Accent==accentBefore&&StudioAccentStatus.Text.Length>0,"014 bad hex leaves preferences untouched");StudioAccentInput.Text=StudioAccentChoice;
+        var beforeColorsPrefs=prefs;var beforeColorsOptions=studioOptions;byte[] beforeColorBytes=File.ReadAllBytes(store.FilePath);
+        int colorsWidth=requestedWidth,colorsHeight=requestedHeight;
+        try{
+            var mint=ReferenceAccentSwatches.Children.OfType<Button>().Single(b=>Equals(b.Tag,"#73E3C5"));
+            Test(mint.IsEnabled&&new System.Windows.Automation.Peers.ButtonAutomationPeer(mint).GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!=null,
+                "W26 actual keyboard-accessible swatch retains invoke behavior");
+            Click(mint);await Idle();
+            Test(prefs.Accent=="#73E3C5"&&Equals(mint.BorderThickness,new Thickness(2)),"W26 actual selected swatch updates existing accent preference and selection ring");
+            StudioAccentInput.Text="#8066CC";Click(StudioApplyAccent);await Idle();
+            Test(prefs.Accent=="#8066CC","W26 actual HEX action uses original validated color path");CheckColorSamples("custom dark");
+            Change(prefs with{Theme="Light"});await Idle();CheckColorSamples("light");
+            UpdateStudioOptions(studioOptions with{Oled=true});Change(prefs with{Theme="Dark"});await Idle();CheckColorSamples("OLED");
+            Click(StudioUseSceneAccent);await Idle();
+            Test(prefs.Accent=="#9D87FF"&&!studioOptions.PinDefaultAccent,"W26 actual scene accent reset retains original behavior");
+            await Viewport(760,720);await Shot("014-colors-compact");
+            await Viewport(440,300);StudioAccentInput.BringIntoView();await Idle();CheckColorSamples("440 × 300");
+            var hexBounds=StudioAccentInput.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),StudioAccentInput.RenderSize));
+            Test(hexBounds.Left>=0&&hexBounds.Right<=StudioRoot.ActualWidth+1&&StudioAccentInput.IsVisible,"W26 extreme HEX entirely reachable");
+            StudioApplyAccent.BringIntoView();await Idle();Reach(StudioApplyAccent,"W26 extreme HEX action");
+        }finally{
+            Keyboard.ClearFocus();UpdateStudioOptions(beforeColorsOptions);Change(beforeColorsPrefs);SyncControls();ApplyTheme();
+            await Viewport(colorsWidth,colorsHeight);
+        }
+        Test(prefs==beforeColorsPrefs&&studioOptions==beforeColorsOptions&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeColorBytes),
+            "W26 exact original isolated appearance restored, reference viewport retained");
         var preLocalPane=prefs;Click(AppearanceWindowsTab);await Idle();
         var systemLinks=SystemReferenceButtons(WindowsReferenceRows).ToArray();
         Test(AppearanceWindowsPane.IsVisible&&systemLinks.Length==3&&systemLinks.All(x=>!x.IsEnabled&&WindowsAppearanceLinks.Find(x.Tag as string)!=null),"015 three allowlisted system routes, external handoff blocked in isolated QA");await Shot("015_appearance-windows");
@@ -789,20 +846,36 @@ public partial class MainWindow
             }
             Test(WorkflowSave.IsEnabled,"typed bounded fixture recipe");Click(WorkflowSave);
             await Viewport(1024,720);Click(AuroraLink);Click(HubTab(36));await Idle();
-            Test(HubLocalNameRows.Items.Count==0&&HubLocalNames.IsEnabled&&!HubRevealedCommands.IsVisible,"W24 catalog name reveal is explicit");
+            Test(HubLocalNameRows.Items.Count==0&&HubLocalNames.IsEnabled&&!HubRevealedCommands.IsVisible&&HubNamesCaption.Text==TranslateStudio("По умолчанию имена скрыты."),
+                "W24 catalog name reveal is explicit");
             Click(HubLocalNames);await Idle();
             Test(HubRevealedCommands.IsVisible&&HubLocalNameRows.Items.OfType<RevealedHubCommand>().Any(x=>x.Phrase=="Синтетическая пауза"),"W24 exact saved synthetic identity visible only after reveal");
             await Shot("036-commands-revealed");
             var reviewButton=VisualDescendants<Button>(HubLocalNameRows).Single(b=>b.Tag is RevealedHubCommand row&&row.Phrase=="Синтетическая пауза");
+            var phraseCell=VisualDescendants<TextBlock>(HubLocalNameRows).Single(x=>x.Name=="HubCommandPhraseValue");
+            var summaryCell=VisualDescendants<TextBlock>(HubLocalNameRows).Single(x=>x.Name=="HubCommandSummaryValue");
+            double headerX=HubCommandSummaryHeader.TranslatePoint(new Point(),HubRevealedCommands).X, valueX=summaryCell.TranslatePoint(new Point(),HubRevealedCommands).X;
+            Test(HubNamesCaption.Text==TranslateStudio("Имена показаны до скрытия, выхода или блокировки.")&&Math.Abs(headerX-valueX)<1,
+                "W26 revealed state caption truthful and actual scenario column aligned with row");
+            int revealedWidth=requestedWidth,revealedHeight=requestedHeight;
+            try{
+                await Viewport(440,300);reviewButton.BringIntoView();await Idle();
+                Test(!HubCommandHeader.IsVisible&&Grid.GetRow(phraseCell)==0&&Grid.GetRow(summaryCell)==1&&Grid.GetRow(reviewButton)==2,
+                    "W26 compact revealed row stacks actual cells without losing privacy or action");
+                Reach(reviewButton,"W26 actual revealed review at 440×300");
+            }finally{await Viewport(revealedWidth,revealedHeight);}
             Click(HubLocalNames);await Idle();Click(reviewButton);
-            Test(HubLocalNameRows.Items.Count==0&&workflowTicket==null&&!workflowExecuting,"W24 hidden rows cannot resurrect review");
+            Test(HubLocalNameRows.Items.Count==0&&workflowTicket==null&&!workflowExecuting&&HubNamesCaption.Text==TranslateStudio("По умолчанию имена скрыты."),
+                "W24 hidden rows cannot resurrect review");
             Click(HubLocalNames);await Idle();Click(reviewButton);await Idle();
             Test(HubRevealedCommands.IsVisible&&workflowTicket==null&&!workflowExecuting,"W24 detached row remains revoked even after explicit re-reveal of same revision");
             Hide();await Idle();Show();await Idle();
-            Test(HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible&&workflowTicket==null,"W24 hide revokes names before showing same route again");
+            Test(HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible&&workflowTicket==null&&HubNamesCaption.Text==TranslateStudio("По умолчанию имена скрыты."),
+                "W24 hide revokes names before showing same route again");
             Click(HubLocalNames);await Idle();
             SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);await Idle();
-            Test(HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible&&workflowTicket==null,"W24 lock clears visible local command names without review");
+            Test(HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible&&workflowTicket==null&&HubNamesCaption.Text==TranslateStudio("По умолчанию имена скрыты."),
+                "W24 lock clears visible local command names without review");
             Click(HubLocalNames);await Idle();
             reviewButton=VisualDescendants<Button>(HubLocalNameRows).Single(b=>b.Tag is RevealedHubCommand row&&row.Phrase=="Синтетическая пауза");
             Click(reviewButton);await Idle();

@@ -168,7 +168,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         d.drawn
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
         d.aurora_presented
-            .set(ok && d.page.get() == Page::Home && d.aurora_route.is_some());
+            .set(ok && d.page.get() == Page::Home && d.studio_route.is_some());
         #[cfg(feature = "gsmtc-media")]
         d.media_presented.set(
             if ok && d.page.get() == Page::Music && d.media_enabled.get() {
@@ -297,6 +297,49 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
             (12, 2),
         ]],
         Icon::Back => &[&[(15, 4), (7, 12), (15, 20)]],
+        Icon::Widgets => &[
+            &[(3, 3), (10, 3), (10, 10), (3, 10), (3, 3)],
+            &[(14, 3), (21, 3), (21, 10), (14, 10), (14, 3)],
+            &[(3, 14), (10, 14), (10, 21), (3, 21), (3, 14)],
+            &[(14, 14), (21, 14), (21, 21), (14, 21), (14, 14)],
+        ],
+        Icon::Calendar => &[
+            &[(3, 5), (21, 5), (21, 21), (3, 21), (3, 5)],
+            &[(3, 10), (21, 10)],
+            &[(7, 2), (7, 7)],
+            &[(17, 2), (17, 7)],
+        ],
+        Icon::Note => &[
+            &[(5, 3), (15, 3), (20, 8), (20, 21), (5, 21), (5, 3)],
+            &[(15, 3), (15, 8), (20, 8)],
+            &[(8, 12), (17, 12)],
+            &[(8, 16), (15, 16)],
+        ],
+        Icon::Check => &[&[(4, 12), (9, 17), (20, 6)]],
+        Icon::Network => &[
+            &[(2, 8), (6, 5), (12, 3), (18, 5), (22, 8)],
+            &[(5, 12), (12, 8), (19, 12)],
+            &[(9, 16), (12, 14), (15, 16)],
+            &[(12, 20), (13, 20)],
+        ],
+        Icon::Photo => &[
+            &[(3, 4), (21, 4), (21, 20), (3, 20), (3, 4)],
+            &[(4, 18), (10, 11), (14, 15), (18, 10), (21, 13)],
+            &[(7, 8), (8, 8)],
+        ],
+        Icon::Disk => &[
+            &[
+                (6, 4),
+                (18, 4),
+                (22, 16),
+                (22, 20),
+                (2, 20),
+                (2, 16),
+                (6, 4),
+            ],
+            &[(2, 16), (22, 16)],
+            &[(17, 18), (19, 18)],
+        ],
         #[cfg(feature = "gsmtc-media")]
         Icon::Music => &[
             &[(7, 17), (7, 6), (20, 3), (20, 15)],
@@ -433,6 +476,98 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         fill(dc, rect(18, 109, w - 18, 110), edge);
     }
     match page {
+        Page::Widgets => {
+            let small = scene::narrow(w);
+            txt(
+                "Библиотека · без применения",
+                18,
+                104,
+                w - 18,
+                129,
+                13,
+                500,
+                low,
+            );
+            let clock = format!("{:02}:{:02}", time[4], time[5]);
+            let date = format!("{:02}.{:02}", time[3], time[1]);
+            // Catalog labels are available feature types, not active desktop widgets.
+            // Only already displayed local date/time is dynamic; never read private
+            // note/photo/task data or sample system metrics on this page.
+            let entries = [
+                (Icon::Clock, clock.as_str(), "Часы"),
+                (Icon::Calendar, date.as_str(), "Календарь / месяц"),
+                (Icon::Pc, "Сводка", "Система"),
+                (Icon::Pc, "ЦП / RAM", "Два типа"),
+                (Icon::Note, "Текст скрыт", "Заметки"),
+                (Icon::Check, "Скрыто", "Задачи"),
+                (Icon::Network, "Сеть", "Источник"),
+                (Icon::Power, "Питание", "Источник"),
+                (Icon::Photo, "Не показано", "Фото"),
+                (Icon::Pc, "GPU / VRAM", "Два типа"),
+                (Icon::Disk, "Диск", "Накопитель"),
+                (Icon::Clock, "Аптайм", "Время работы"),
+            ];
+            for (r, (glyph, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
+                let size = if small { 17 } else { 22 };
+                box_(rect(r.l, r.t, r.r, r.b), 8, tile, edge);
+                box_(
+                    rect(r.l + 5, r.t + 5, r.r - 5, r.b - 22),
+                    6,
+                    theme(0x0b0d16, 5),
+                    ground,
+                );
+                icon(glyph, (r.l + r.r - size) / 2, r.t + 9, size, accent);
+                label_center(
+                    dc,
+                    value,
+                    rect(r.l + 7, r.t + size + 11, r.r - 7, r.b - 24),
+                    dp(if small { 12 } else { 17 }),
+                    600,
+                    ink,
+                );
+                let title = if small && title == "Календарь / месяц" {
+                    "День / месяц"
+                } else {
+                    title
+                };
+                txt(
+                    title,
+                    r.l + 7,
+                    r.b - 22,
+                    r.r - 7,
+                    r.b - 2,
+                    if small { 10 } else { 12 },
+                    400,
+                    low,
+                );
+            }
+            let status = if d.studio_route.is_none() {
+                "Редактор доступен из Studio"
+            } else {
+                match d.widgets_result.get() {
+                    super::RouteResult::Ready => "Только открытие редактора Studio",
+                    super::RouteResult::Queued => "Запрос передан в Studio",
+                    super::RouteResult::StudioExists => "Studio уже открыта · Виджеты",
+                    super::RouteResult::Unavailable => "Редактор недоступен",
+                    super::RouteResult::Wait => "Повтори чуть позже",
+                }
+            };
+            txt(status, 18, 452, w - 18, 476, 12, 500, low);
+            if !small {
+                txt(
+                    "Не список активных виджетов",
+                    18,
+                    482,
+                    w - 202,
+                    517,
+                    12,
+                    400,
+                    low,
+                );
+            } else {
+                txt("Типы, не статус", 18, 482, w - 198, 517, 12, 400, low);
+            }
+        }
         Page::Pc => {
             let view = d.pc_view.borrow();
             let reading = if let super::pc::View::Ready(r) = &*view {
@@ -911,7 +1046,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         if tab {
             let c = if b.primary { ink } else { low };
             if let Some(ic) = b.icon {
-                if w < 550 {
+                if w < 700 {
                     icon(ic, (r.l + r.r) / 2 - 7, r.t + 3, 14, c);
                     label_center(
                         dc,
@@ -978,6 +1113,21 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
 
 #[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
+    text_fits_in(d, &b.text, 13, 600, b.area.l + 8, b.area.r - 7)
+}
+#[cfg(all(test, feature = "gsmtc-media"))]
+pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool {
+    let r = b.area;
+    if w < 700 {
+        text_fits_in(d, &b.text, 10, 500, r.l + 1, r.r - 1)
+    } else {
+        let block = (b.text.chars().count() as i32 * 7 + 25).min(r.r - r.l - 4);
+        let l = (r.l + r.r - block) / 2 + 22;
+        text_fits_in(d, &b.text, 12, 500, l, r.r - 2)
+    }
+}
+#[cfg(all(test, feature = "gsmtc-media"))]
+fn text_fits_in(d: &Data, text: &str, points: i32, weight: i32, l: i32, r: i32) -> bool {
     #[repr(C)]
     struct Extent {
         x: i32,
@@ -991,20 +1141,20 @@ pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
     if dc.is_null() {
         return false;
     }
-    let font = make_font(d.dip(13), 600);
+    let font = make_font(d.dip(points), weight);
     if font.is_null() {
         unsafe { DeleteDC(dc) };
         return false;
     }
     let old = unsafe { SelectObject(dc, font) };
     let mut size = Extent { x: 0, y: 0 };
-    let words = wide(&b.text);
+    let words = wide(text);
     let ok = !old.is_null()
         && old as isize != -1
         && unsafe {
             GetTextExtentPoint32W(dc, words.as_ptr(), (words.len() - 1) as i32, &mut size)
         } != 0
-        && size.x <= d.dip(b.area.r - 7) - d.dip(b.area.l + 8);
+        && size.x <= d.dip(r) - d.dip(l);
     if !old.is_null() && old as isize != -1 {
         unsafe { SelectObject(dc, old) };
     }

@@ -305,8 +305,8 @@ impl Context {
             self.island.borrow_mut().take();
         } else {
             let opened = if self.studio.route_available() {
-                let route: Rc<dyn studio_route::AuroraRoute> = self.studio.clone();
-                island::Island::open_with_aurora(false, Some(Rc::downgrade(&route)))
+                let route: Rc<dyn studio_route::StudioRoute> = self.studio.clone();
+                island::Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
             } else {
                 island::Island::open(false)
             };

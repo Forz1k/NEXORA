@@ -1,3 +1,9 @@
+## Liquid Aurora W26 · real accent controls and sample states
+- Align the existing valid HEX editor on the right, preserve all seven real accent choices and actual apply/reset actions; wider filled-circle targets and selected/focused/disabled states.
+- Readable single-row display samples and actual contrast bar, compact stacked editor, no fake material or corner-radius settings.
+- Revealed local command table uses shared scenario/action columns, compact genuine stacked rows and explicit reveal/hide state copy. No authorization change.
+- Native Island 093 read-only widget type catalog and one exact private owning Studio editor navigation route; preserve protected reviews, creator/other drafts and old terminal close semantics.
+
 ## Liquid Aurora W25 · bounded widget creator
 - Add real single-card constructor using existing typed layout types, unique slots, current display, font/panel/scale and existing preview. Add only changes the editor draft; no new renderer, subscription, disk write or desktop apply.
 - Native Island PC 091 uses one bounded explicit broker demand, validated fresh CPU/RAM availability and separate synthetic visual fixtures. No invented GPU/VRAM/history, raw data logging or hidden polls.

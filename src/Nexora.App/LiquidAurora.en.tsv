@@ -1763,3 +1763,8 @@ CPU с запуска	CPU time since launch
 Проверь монитор, лимит и доступность черновика.	Check the display, card limit and draft availability.
 Раскладка изменилась или недоступна. Новый виджет не добавлен.	Layout changed or is unavailable. New widget was not added.
 Новый виджет добавлен в черновик. Рабочий стол не изменён.	New widget added to the draft. Desktop unchanged.
+Пользовательский цвет	Custom color
+Контраст корректируется темой автоматически.	Contrast is adjusted automatically by the theme.
+По умолчанию имена скрыты.	Names are hidden by default.
+Имена показаны до скрытия, выхода или блокировки.	Names remain visible until hidden, leaving or session lock.
+Каталог открыт до скрытия, выхода или блокировки.	Catalog remains open until hidden, leaving or session lock.

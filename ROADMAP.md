@@ -1,3 +1,6 @@
+## W26 visual candidate
+Polish real existing Appearance Colors 014 UI and state parity; remaining conceptual global material/radius controls are not implemented or simulated. Native Island 093 genuine read-only catalogue and guarded owning Studio editor navigation; actual installed/physical relationship separate.
+
 ## W25 visual candidate
 Add the actual one-instance built-in Widget Creator (011) with static same-source preview and validated draft insertion. Arbitrary multi-component custom renderer remains a separate future capability. PC Island 091 visual and actual bounded-demand hosted qualification is separate from physical performance. No new desktop permission.
 

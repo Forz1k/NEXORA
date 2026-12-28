@@ -9,6 +9,7 @@ pub(super) enum Page {
     #[cfg(feature = "gsmtc-media")]
     Music,
     Pc,
+    Widgets,
     Power,
     Timer,
     Volume,
@@ -19,6 +20,7 @@ impl Page {
             Self::Home => (850, 600),
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
+            Self::Widgets => (850, 530),
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
@@ -30,6 +32,7 @@ impl Page {
             Self::Home => ("Главная", Icon::Home),
             Self::Volume => ("Звук", Icon::Sound),
             Self::Pc => ("ПК", Icon::Pc),
+            Self::Widgets => ("Виджеты", Icon::Widgets),
             Self::Power => ("Питание", Icon::Power),
             Self::Timer => ("Таймер", Icon::Clock),
             #[cfg(feature = "gsmtc-media")]
@@ -41,6 +44,7 @@ impl Page {
         #[cfg(feature = "gsmtc-media")]
         Self::Music,
         Self::Pc,
+        Self::Widgets,
         Self::Power,
         Self::Timer,
         Self::Volume,
@@ -56,6 +60,13 @@ pub(super) enum Icon {
     Options,
     Aurora,
     Back,
+    Widgets,
+    Calendar,
+    Note,
+    Check,
+    Network,
+    Photo,
+    Disk,
     #[cfg(feature = "gsmtc-media")]
     Music,
 }
@@ -67,6 +78,7 @@ pub(super) enum Target {
     Presets,
     Volume,
     Aurora,
+    WidgetEditor,
     Refresh,
     #[cfg(feature = "gsmtc-media")]
     Players,
@@ -114,6 +126,20 @@ pub(super) fn cover_size(width: i32) -> i32 {
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_bottom(width: i32) -> i32 {
     if narrow(width) { 270 } else { 282 }
+}
+/// Twelve read-only catalogue cards: all fifteen existing WPF kinds, with
+/// calendar/month, CPU/RAM, GPU/VRAM grouped. No active-layout/profile reads.
+pub(super) fn widget_cards(w: i32) -> [Rect; 12] {
+    let small = narrow(w);
+    let cols = if small { 3 } else { 4 };
+    let gap = if small { 6 } else { 8 };
+    let span = (w - 32 - gap * (cols - 1)) / cols;
+    std::array::from_fn(|i| {
+        let i = i as i32;
+        let x = 16 + (i % cols) * (span + gap);
+        let y = 131 + (i / cols) * if small { 80 } else { 105 };
+        rect(x, y, x + span, y + if small { 74 } else { 98 })
+    })
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
     let narrow = narrow(w);
@@ -231,6 +257,16 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
     for (i, &p) in Page::TABS.iter().enumerate() {
         let l = 18 + i as i32 * tab_w;
         let (n, ic) = p.nav();
+        let n = if w < 400 {
+            match p {
+                Page::Home => "Главн.",
+                Page::Widgets => "Видж.",
+                Page::Power => "Питан.",
+                _ => n,
+            }
+        } else {
+            n
+        };
         add(
             rect(l, 65, l + tab_w - 4, 99),
             Target::Tab(p),
@@ -240,6 +276,17 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         );
     }
     match page {
+        Page::Widgets => {
+            if d.studio_route.is_some() {
+                add(
+                    rect(w - 188, 482, w - 18, 517),
+                    Target::WidgetEditor,
+                    "Полный редактор",
+                    None,
+                    true,
+                );
+            }
+        }
         Page::Pc => {
             let y = pc_groups_top(w);
             let mid = w / 2;
@@ -334,7 +381,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 Some(Icon::Sound),
                 false,
             );
-            let span = (w - 60) / if d.aurora_route.is_some() { 3 } else { 2 };
+            let span = (w - 60) / if d.studio_route.is_some() { 3 } else { 2 };
             add(
                 rect(28, 509, 28 + span, 577),
                 Target::Tab(Page::Timer),
@@ -349,7 +396,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 Some(Icon::Sound),
                 false,
             );
-            if d.aurora_route.is_some() {
+            if d.studio_route.is_some() {
                 add(
                     rect(40 + 2 * span, 509, w - 27, 577),
                     Target::Aurora,

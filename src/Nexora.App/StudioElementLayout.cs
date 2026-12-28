@@ -29,6 +29,13 @@ public partial class MainWindow
         EffectSceneGallery.Tag=effectsWidth>=900?3:effectsWidth>=530?2:1;
         AppearanceColorsColumn.Width=new GridLength(0);Grid.SetColumn(AppearanceSampleBox,0);Grid.SetRow(AppearanceSampleBox,1);
         AppearanceAccentBox.Margin=new Thickness(0,0,0,12);AppearanceSampleBox.Margin=new Thickness(0);
+        bool inlineHex=StudioClientWidth>=900;
+        AppearanceHexColumn.Width=inlineHex?new GridLength(227):new GridLength(0);
+        Grid.SetColumn(StudioAccentInput,inlineHex?1:0);Grid.SetRow(StudioAccentInput,inlineHex?0:1);
+        Grid.SetColumnSpan(AppearanceHexCaption,inlineHex?1:2);
+        StudioAccentInput.HorizontalAlignment=inlineHex?HorizontalAlignment.Stretch:HorizontalAlignment.Left;
+        StudioAccentInput.Width=inlineHex?double.NaN:Math.Min(227,Math.Max(120,StudioClientWidth-Sidebar.Width-100));
+        StudioAccentInput.Margin=inlineHex?new Thickness(0):new Thickness(0,8,0,0);
         Pair(AppearanceExportBox,AppearanceImportBox,AppearanceBrowserColumn);
         if(roomy)AppearanceBrowserColumn.Width=new GridLength(.5,GridUnitType.Star);
         Pair(SettingsColumnsLeft,SettingsColumnsRight,SettingsColumnsColumn);

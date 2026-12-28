@@ -61,3 +61,31 @@ if(!(Select-String -Quiet -LiteralPath (Receipt $dir 'nexora.log') -Pattern ' de
 $n=Get-Content -Raw -LiteralPath (Receipt $dir 'note-worker-result.json')|ConvertFrom-Json
 if($n.commit -cne $env:GITHUB_SHA -or $n.physical -ne $false -or !$n.expiry -or !$n.workerReadOnly -or !$n.disposed){throw 'Worker scope mismatch'}
 Write-Host 'NOTE_WPF_RECEIPT=PASS;explicitConsent=true;expiry=true;physical=false'
+
+$dir=Fresh 'NEXORA-aurora-proposal-widget-route-'
+Idle
+$p=Start-Process -FilePath $exe -ArgumentList @('--qa-aurora-proposal-studio-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+try{
+ if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Owned proposal and Widget editor route fixture failed'}
+ $log=Receipt $dir 'nexora.log'
+ if(!(Select-String -Quiet -LiteralPath $log -Pattern ' aurora_proposal_studio_hosted_verified$')){throw 'Missing owned proposal terminal marker'}
+ $r=Get-Content -Raw -LiteralPath (Receipt $dir 'aurora-proposal-studio-result.json')|ConvertFrom-Json
+ $expected=@('masked_input_preview_validation_no_connection','actual_ticket_owner_fixture_grant_encrypted_offer_receipt',
+   'revocation_no_offer','bad_grant_no_offer','lost_or_bad_receipt_not_success','explicit_cancels_clears_and_no_offer',
+   'profile_cancels_clears_and_no_offer','route_cancels_clears_and_no_offer','hidden_cancels_clears_and_no_offer',
+   'gaming_cancels_clears_and_no_offer','locked_cancels_clears_and_no_offer','suspended_cancels_clears_and_no_offer','notifications_cancels_clears_and_no_offer',
+   'reply_clear_clears_exact_plain_text','reply_collapse_clears_exact_plain_text','reply_route_clears_exact_plain_text','reply_hidden_clears_exact_plain_text',
+   'reply_minimized_clears_exact_plain_text','reply_gaming_clears_exact_plain_text','reply_locked_clears_exact_plain_text','reply_suspended_clears_exact_plain_text','reply_cancel_before_grant_no_display',
+   'safe_mode_disabled','readonly_disabled','owned_private_byte_pipe_reopens_same_studio_route_no_send','unknown_eof_stale_route_rejected_old_close_terminal',
+   'owned_widget_editor_route_same_hwnd_no_layout_board_or_desktop_mutation','widget_editor_stale_unknown_eof_terminal_disabled_refused',
+   'widget_editor_preserves_active_reviews_private_drafts_and_actual_creator_edit','widget_editor_preserves_staged_theme_care_import_and_collection_edit',
+   'synthetic_code_text_absent_from_owned_fixture_files')
+ if($r.physical -ne $false -or $r.buildCommit -cne $env:GITHUB_SHA -or $r.hosted -ne $true -or $r.syntheticOwnerPeer -ne $true -or
+   $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or $r.codeAndTextLogged -ne $false -or
+   $r.checkedScenarios -ne $expected.Count -or ($r.checks -join ',') -cne ($expected -join ',')){throw 'Actual WPF proposal/widget route evidence incomplete'}
+ $t=Get-Content -Raw -LiteralPath (Receipt $dir 'aurora-proposal-studio-teardown.json')|ConvertFrom-Json
+ if($t.buildCommit -cne $env:GITHUB_SHA -or $t.physical -ne $false -or $t.ownedWindows -ne 3 -or $t.closedEvents -ne 3 -or
+   $t.liveOwnedHwnds -ne 0 -or $t.exitCode -ne 0){throw 'Owned Studio fixture teardown did not complete'}
+ if(Test-Path (Join-Path (Split-Path $exe) 'Nexora.AuroraBridge.exe')){throw 'Studio bundled a console executable'}
+ Write-Host "W26_WIDGET_ROUTE_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);typed-private-editor;preserved-drafts;own-windows=3;remaining=0;physical=NOT_RUN"
+}finally{if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned proposal process did not stop'}};$p.Dispose();Idle}

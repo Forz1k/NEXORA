@@ -13,9 +13,11 @@ use std::sync::mpsc::{self, TrySendError};
 use std::time::{Duration, Instant};
 
 const AURORA: u8 = 0x41;
+const WIDGETS: u8 = 0x57;
 const CLOSE: u8 = 0x53; // existing explicit close byte, never EOF
 const OPEN_PENDING: u8 = 1;
 const CLOSE_PENDING: u8 = 2;
+const WIDGETS_PENDING: u8 = 4;
 const OPEN_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,8 +40,14 @@ impl RouteResult {
     }
 }
 
-pub(super) trait AuroraRoute {
+pub(super) trait StudioRoute {
     fn request_aurora(&self) -> RouteResult;
+    fn request_widgets(&self) -> RouteResult;
+}
+#[derive(Clone, Copy)]
+enum Destination {
+    Aurora,
+    Widgets,
 }
 
 // Same private inherited pipe, held only by its original child generation.
@@ -66,7 +74,14 @@ impl StudioPipe {
                         let _ = output.write_all(&[CLOSE]);
                         break;
                     }
-                    if action & OPEN_PENDING != 0 && output.write_all(&[AURORA]).is_err() {
+                    let byte = match action {
+                        OPEN_PENDING => Some(AURORA),
+                        WIDGETS_PENDING => Some(WIDGETS),
+                        _ => None,
+                    };
+                    if let Some(byte) = byte
+                        && output.write_all(&[byte]).is_err()
+                    {
                         break;
                     }
                 }
@@ -79,9 +94,33 @@ impl StudioPipe {
             done,
         })
     }
-    pub(super) fn aurora(&self) -> bool {
-        self.pending.fetch_or(OPEN_PENDING, Ordering::AcqRel);
+    fn navigate(&self, destination: Destination) -> bool {
+        let next = match destination {
+            Destination::Aurora => OPEN_PENDING,
+            Destination::Widgets => WIDGETS_PENDING,
+        };
+        // Latest explicit local navigation wins one coalescing slot; never
+        // replace a pending terminal close with another navigation.
+        let mut previous = self.pending.load(Ordering::Acquire);
+        loop {
+            if previous & CLOSE_PENDING != 0 {
+                return false;
+            }
+            match self
+                .pending
+                .compare_exchange(previous, next, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => break,
+                Err(actual) => previous = actual,
+            }
+        }
         !matches!(self.wake.try_send(()), Err(TrySendError::Disconnected(_)))
+    }
+    pub(super) fn aurora(&self) -> bool {
+        self.navigate(Destination::Aurora)
+    }
+    pub(super) fn widgets(&self) -> bool {
+        self.navigate(Destination::Widgets)
     }
     pub(super) fn close(self) {
         self.pending.fetch_or(CLOSE_PENDING, Ordering::AcqRel);
@@ -102,7 +141,7 @@ impl StudioChild {
             pipe: None,
         }
     }
-    fn queue_aurora(&mut self) -> bool {
+    fn queue_route(&mut self, destination: Destination) -> bool {
         if self.pipe.is_none() {
             self.pipe = self
                 .process
@@ -110,13 +149,16 @@ impl StudioChild {
                 .take()
                 .and_then(|input| StudioPipe::new(input).ok());
         }
-        self.pipe.as_ref().is_some_and(StudioPipe::aurora)
+        self.pipe.as_ref().is_some_and(|p| match destination {
+            Destination::Aurora => p.aurora(),
+            Destination::Widgets => p.widgets(),
+        })
     }
     fn close(&mut self) {
         if let Some(pipe) = self.pipe.take() {
             pipe.close();
         } else if let Some(mut input) = self.process.stdin.take() {
-            // Existing close-only behavior when no Aurora route was opted in.
+            // Existing close-only behavior when no navigation route was opted in.
             let _ = input.write_all(&[CLOSE]);
         }
     }
@@ -199,8 +241,8 @@ impl StudioLauncher {
         }
     }
 }
-impl AuroraRoute for StudioLauncher {
-    fn request_aurora(&self) -> RouteResult {
+impl StudioLauncher {
+    fn request_route(&self, destination: Destination) -> RouteResult {
         if !self.route_available() {
             return RouteResult::Unavailable;
         }
@@ -215,7 +257,8 @@ impl AuroraRoute for StudioLauncher {
         let mut slot = self.child.borrow_mut();
         Self::reap(&mut slot);
         if let Some(child) = slot.as_mut() {
-            return if matches!(child.process.try_wait(), Ok(None)) && child.queue_aurora() {
+            return if matches!(child.process.try_wait(), Ok(None)) && child.queue_route(destination)
+            {
                 RouteResult::Queued
             } else {
                 RouteResult::Unavailable
@@ -238,13 +281,21 @@ impl AuroraRoute for StudioLauncher {
             return RouteResult::Unavailable;
         };
         let mut owned = StudioChild::new(child);
-        let queued = owned.queue_aurora();
+        let queued = owned.queue_route(destination);
         *slot = Some(owned);
         if queued {
             RouteResult::Queued
         } else {
             RouteResult::Unavailable
         }
+    }
+}
+impl StudioRoute for StudioLauncher {
+    fn request_aurora(&self) -> RouteResult {
+        self.request_route(Destination::Aurora)
+    }
+    fn request_widgets(&self) -> RouteResult {
+        self.request_route(Destination::Widgets)
     }
 }
 
@@ -306,6 +357,12 @@ pub(super) mod tests {
         let mut byte = [0];
         read.read_exact(&mut byte).unwrap();
         assert_eq!(byte, [AURORA]);
+        assert!(writer.widgets());
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [WIDGETS]);
+        assert!(writer.aurora());
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [AURORA]);
         writer.close();
         read.read_exact(&mut byte).unwrap();
         assert_eq!(byte, [CLOSE]);
@@ -320,14 +377,58 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn navigation_coalesces_latest_and_keeps_old_terminal_byte() {
+        struct GateWriter {
+            bytes: mpsc::SyncSender<u8>,
+            resume: Option<mpsc::Receiver<()>>,
+        }
+        impl Write for GateWriter {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                assert_eq!(buf.len(), 1);
+                self.bytes.try_send(buf[0]).map_err(io::Error::other)?;
+                if let Some(resume) = self.resume.take() {
+                    resume
+                        .recv_timeout(Duration::from_secs(3))
+                        .map_err(io::Error::other)?;
+                }
+                Ok(1)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (bytes, read) = mpsc::sync_channel(4);
+        let (release, resume) = mpsc::sync_channel(1);
+        let writer = StudioPipe::new(GateWriter {
+            bytes,
+            resume: Some(resume),
+        })
+        .unwrap();
+        assert!(writer.aurora());
+        assert_eq!(read.recv_timeout(Duration::from_secs(3)).unwrap(), AURORA);
+        assert!(writer.aurora());
+        assert!(writer.widgets());
+        // Both explicit actions arrived while the first write was blocked; only
+        // the latest remains pending, not an unbounded navigation/replay queue.
+        release.try_send(()).unwrap();
+        assert_eq!(read.recv_timeout(Duration::from_secs(3)).unwrap(), WIDGETS);
+        writer.close();
+        assert_eq!(read.recv_timeout(Duration::from_secs(3)).unwrap(), CLOSE);
+        assert!(matches!(
+            read.recv_timeout(Duration::from_secs(3)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+    }
+
+    #[test]
     #[ignore = "only spawned as this exact owned test binary by the Studio pipe fixture"]
     fn owned_studio_pipe_receiver() {
         let mode = std::env::var("NEXORA_STUDIO_PIPE_TEST_CHILD").unwrap();
         let mut input = std::io::stdin().lock();
         let mut byte = [0];
         input.read_exact(&mut byte).unwrap();
-        if mode == "route" {
-            assert_eq!(byte, [AURORA]);
+        if mode == "route" || mode == "widgets" {
+            assert_eq!(byte, [if mode == "route" { AURORA } else { WIDGETS }]);
             println!("NEXORA_OWNED_ROUTE_BYTE_READ");
             std::io::stdout().flush().unwrap();
             input.read_exact(&mut byte).unwrap();
@@ -342,7 +443,7 @@ pub(super) mod tests {
     fn ordinary_child_stays_close_only_and_explicit_route_is_lazy() {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
-        for mode in ["direct", "route"] {
+        for mode in ["direct", "route", "widgets"] {
             // Fixed invocation of this test's exact own binary; no supplied path,
             // installed Studio, arbitrary process or desktop effects.
             let process = Command::new(std::env::current_exe().unwrap())
@@ -372,9 +473,12 @@ pub(super) mod tests {
                     }
                 }
             });
-            let receipt = if mode == "route" {
-                child.queue_aurora()
-                    && child.pipe.is_some()
+            let receipt = if mode != "direct" {
+                child.queue_route(if mode == "route" {
+                    Destination::Aurora
+                } else {
+                    Destination::Widgets
+                }) && child.pipe.is_some()
                     && child.process.stdin.is_none()
                     && got.recv_timeout(Duration::from_secs(5)).is_ok()
             } else {

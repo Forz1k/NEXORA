@@ -350,3 +350,116 @@ fn native_pc_owned_reference() {
         "NEXORA_ISLAND_PC_REFERENCE=PASS;frames=2;values=SYNTHETIC_AND_UNAVAILABLE;acquisitions=0;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
     );
 }
+
+#[test]
+#[ignore = "explicit hosted Windows synthetic widgets catalog own client only"]
+fn native_widget_catalog_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    struct NoLaunch;
+    impl StudioRoute for NoLaunch {
+        fn request_aurora(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_widgets(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+    }
+    let router: Rc<dyn StudioRoute> = Rc::new(NoLaunch);
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-widget-catalog-bmp");
+    std::fs::create_dir(&dir).expect("fresh catalogue output");
+    let island =
+        Island::open_with_studio_route(false, Some(Rc::downgrade(&router))).expect("owned Island");
+    let d = &island.data;
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.to_page(Page::Widgets);
+    capture(&island, &dir, "093-widget-catalog.bmp");
+    d.qa_width.set(Some(340));
+    d.paint_layout(true);
+    capture(&island, &dir, "093-widget-catalog-narrow.bmp");
+    d.qa_width.set(None);
+    d.paint_layout(true);
+    for width in [340, 550, 620, 850] {
+        let cards = scene::widget_cards(width);
+        let controls = scene::buttons(d, width);
+        let editor = controls
+            .iter()
+            .find(|b| b.target == Target::WidgetEditor)
+            .unwrap();
+        assert!(paint::button_text_fits(d, editor));
+        for (i, c) in cards.iter().enumerate() {
+            assert!(c.l >= 0 && c.r <= width && c.t >= 100 && c.b < editor.area.t);
+            for previous in &cards[..i] {
+                assert!(
+                    c.l >= previous.r
+                        || c.r <= previous.l
+                        || c.t >= previous.b
+                        || c.b <= previous.t
+                );
+            }
+        }
+        for (i, b) in controls.iter().enumerate() {
+            assert!(b.fits(width, Page::Widgets.size().1));
+            for other in &controls[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+            }
+        }
+    }
+    // Adding the seventh tab changes the common navigation, so prove actual
+    // GDI text extents and nonoverlapping painted control bounds for every
+    // tabbed scene without acquiring PC/media or invoking any hidden action.
+    for page in [Page::Home, Page::Pc, Page::Widgets, Page::Music] {
+        d.page.set(page);
+        for width in [340, 550, 850] {
+            let controls = scene::buttons(d, width);
+            let tabs: Vec<_> = controls.iter().filter(|b| b.area.t == 65).collect();
+            assert_eq!(tabs.len(), Page::TABS.len());
+            for (i, b) in controls.iter().enumerate() {
+                assert!(b.fits(width, page.size().1));
+                if b.area.t == 65 {
+                    assert!(
+                        paint::tab_text_fits(d, b, width),
+                        "tab {:?} width {} text {}",
+                        page,
+                        width,
+                        b.text
+                    );
+                }
+                for other in &controls[..i] {
+                    let a = b.area;
+                    let t = other.area;
+                    assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+                }
+            }
+        }
+    }
+    d.page.set(Page::Widgets);
+    assert_eq!(pc::acquisition_count(), before);
+    assert!(matches!(d.widgets_result.get(), RouteResult::Ready));
+    drop(island);
+    let without_route = Island::open(false).expect("owned catalog without verified route");
+    without_route.data.page.set(Page::Widgets);
+    assert!(
+        !scene::buttons(&without_route.data, 850)
+            .iter()
+            .any(|b| b.target == Target::WidgetEditor)
+    );
+    drop(without_route);
+    println!(
+        "NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}

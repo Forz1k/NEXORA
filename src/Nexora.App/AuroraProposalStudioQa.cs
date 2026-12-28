@@ -323,7 +323,7 @@ public partial class MainWindow
                 protectedWindow.UpdateLayout();
                 Require(!protectedWindow.AuroraProposalPanel.IsEnabled && !protectedWindow.AuroraProposalPanel.IsExpanded &&
                     !protectedWindow.AuroraProposalSend.IsEnabled && protectedWindow.auroraProposalActive is null &&
-                    !protectedWindow.OpenAuroraFromOriginalTray(),
+                    !protectedWindow.OpenAuroraFromOriginalTray() && !protectedWindow.OpenWidgetEditorFromOriginalTray(),
                     safe ? "safe mode gate" : "read-only gate");
             }
             finally { protectedWindow.Hide(); }
@@ -371,6 +371,157 @@ public partial class MainWindow
         }
         checks.Add("owned_private_byte_pipe_reopens_same_studio_route_no_send");
         checks.Add("unknown_eof_stale_route_rejected_old_close_terminal");
+
+        // Separate exact typed Widgets byte on the same protected pipe. The fixture
+        // is the synthetic Studio profile already used above; no user content or
+        // desktop surfaces are exported. No widget is selected or applied.
+        HomeNav.IsChecked = true;
+        Hide();
+        byte[]? widgetLayoutBefore = ReadDesktopWidgetFile();
+        string boardPath = Path.Combine(store.DirectoryPath, "widgets", "widget-board.json");
+        byte[]? boardBefore = File.Exists(boardPath) ? File.ReadAllBytes(boardPath) : null;
+        DesktopWidgetPlacement[] existingLayout = activeLayout.ToArray();
+        IDisposable? existingHost = desktopWidgets;
+        int widgetRoutes = 0;
+        using (var output = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None))
+        using (var input = new AnonymousPipeClientStream(PipeDirection.In, output.ClientSafePipeHandle))
+        {
+            int terminal = 0;
+            Task read = ConsumeOriginalStudioCommands(input, () => true,
+                () => throw new InvalidOperationException("Widget byte misrouted to Aurora"),
+                () => terminal++, () =>
+                {
+                    Require(OpenWidgetEditorFromOriginalTray() && new WindowInteropHelper(this).Handle == studioWindow &&
+                        WidgetsPage.IsVisible && WidgetMapEditor.IsVisible && WidgetCanvasFrame.IsVisible,
+                        "actual typed widget editor opens same HWND");
+                    widgetRoutes++;
+                });
+            output.WriteByte(0x57); await Wait(() => widgetRoutes == 1, "first typed widget route");
+            output.WriteByte(0x57); await Wait(() => widgetRoutes == 2, "repeat same widget editor");
+            output.WriteByte(0x53); await read.WaitAsync(TimeSpan.FromSeconds(4));
+            Require(terminal == 1, "widget route keeps terminal close");
+        }
+        static bool SameBytes(byte[]? a, byte[]? b) => a is null ? b is null : b is not null && a.SequenceEqual(b);
+        Require(SameBytes(widgetLayoutBefore, ReadDesktopWidgetFile()) &&
+            SameBytes(boardBefore, File.Exists(boardPath) ? File.ReadAllBytes(boardPath) : null) &&
+            activeLayout.SequenceEqual(existingLayout) && ReferenceEquals(existingHost, desktopWidgets),
+            "editor route must not save layout, board or mutate desktop widgets");
+        checks.Add("owned_widget_editor_route_same_hwnd_no_layout_board_or_desktop_mutation");
+        foreach (var bytes in new[] { new byte[] { 0x58, 0x57, 0x53 }, new byte[] { 0x57, 0x53 }, new byte[] { 0x53, 0x57 }, Array.Empty<byte>() })
+        {
+            using var input = new MemoryStream(bytes);
+            int terminal = 0;
+            int before = widgetRoutes;
+            await ConsumeOriginalStudioCommands(input, () => bytes.FirstOrDefault() != 0x57, () => throw new InvalidOperationException("unexpected Aurora"),
+                () => terminal++, () => widgetRoutes++);
+            Require(widgetRoutes == before && terminal == (bytes.Length == 2 ? 1 : 0), "unknown, EOF, stale host and terminal close fence widget route");
+        }
+        using (var legacy = new MemoryStream(new byte[] { 0x57, 0x53 }))
+        {
+            int terminal = 0;
+            await ConsumeOriginalStudioCommands(legacy, () => true,
+                () => throw new InvalidOperationException("unexpected legacy Aurora"), () => terminal++);
+            Require(terminal == 0, "without a bound widget handler, unknown navigation ends old reader");
+        }
+        IsEnabled = false;
+        try { Require(!OpenWidgetEditorFromOriginalTray(), "disabled Studio rejects widget navigation"); }
+        finally { IsEnabled = true; }
+        checks.Add("widget_editor_stale_unknown_eof_terminal_disabled_refused");
+
+        // Synthetic protected state only, no private text/image/recipe contents
+        // from the user's profile. Refused navigation must not cancel a review
+        // or dispose a prepared draft. No preview is published/executed.
+        Require(!WidgetEditorRouteHasDraft, "fixture starts without protected draft");
+        EditorTab.Focus();
+        var reviewRecipe = LocalWorkflow.Create("widget route fixture", WorkflowPower.Any, new[] { WorkflowStep.Overview })!;
+        var review = new WorkflowRun(reviewRecipe, Guid.NewGuid(), prefs, TimeProvider.System);
+        workflowTicket = review;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(workflowTicket, review) && review.State == WorkflowState.Review, "preserve genuine local review ticket"); }
+        finally { workflowTicket = null; }
+        workflowExecuting = true;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && workflowExecuting, "refuse active workflow execution"); }
+        finally { workflowExecuting = false; }
+        using (var proposal = new CancellationTokenSource())
+        {
+            auroraProposalActive = proposal;
+            try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(auroraProposalActive, proposal) && !proposal.IsCancellationRequested, "preserve active Aurora session"); }
+            finally { auroraProposalActive = null; }
+        }
+        auroraPreview = "synthetic route preview";
+        try { Require(!OpenWidgetEditorFromOriginalTray() && auroraPreview == "synthetic route preview", "preserve Aurora preview"); }
+        finally { auroraPreview = null; }
+        var note = new PreparedDesktopNote("fixture", "synthetic draft", Array.Empty<byte>());
+        notePreview = note; noteDraftDirty = true;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(notePreview, note) && noteDraftDirty, "preserve synthetic note draft"); }
+        finally { notePreview = null; noteDraftDirty = false; }
+        using (var decode = new CancellationTokenSource())
+        {
+            photoDecode = decode;
+            try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(photoDecode, decode) && !decode.IsCancellationRequested, "preserve photo decode"); }
+            finally { photoDecode = null; }
+        }
+        var icon = System.Windows.Media.Imaging.BitmapSource.Create(2, 2, 96, 96,
+            System.Windows.Media.PixelFormats.Bgra32, null, new byte[] { 40,60,80,255, 70,90,110,255, 15,25,35,255, 90,100,120,255 }, 8);
+        icon.Freeze();
+        var cleanPhoto = StillWallpaperImport.EncodeCleanBitmap(icon, DesktopPhotoStore.MaxPngBytes, CancellationToken.None);
+        var photo = new PreparedDesktopPhoto(WallpaperLibrary.ParsePhotoSnapshot(cleanPhoto.Bytes), icon);
+        photoDraft = photo;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(photoDraft, photo), "preserve real prepared synthetic photo draft without publication"); }
+        finally { photoDraft = null; }
+        // Real WPF creator UI: existing supported source + edited scale, no add
+        // or Apply action. The explicit remote route refuses while this draft
+        // is in context; normal manual Cancel must keep its original behavior.
+        WidgetCreatorTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        Require(WidgetCreatorPage.IsVisible && creatorHasContext, "existing widget creator context");
+        CreatorScale.SelectedIndex = 2;
+        object? creatorDraft = CreatorPreview.Content;
+        Require(creatorDraft is not null && !OpenWidgetEditorFromOriginalTray() && WidgetCreatorPage.IsVisible &&
+            creatorHasContext && CreatorScale.SelectedIndex == 2 && ReferenceEquals(CreatorPreview.Content, creatorDraft), "preserve actual edited creator draft");
+        CreatorCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        Require(!WidgetCreatorPage.IsVisible && !creatorHasContext && WidgetMapEditor.IsVisible,
+            "existing manual creator cancel preserved");
+        Require(!WidgetEditorRouteHasDraft && SameBytes(widgetLayoutBefore, ReadDesktopWidgetFile()) &&
+            SameBytes(boardBefore, File.Exists(boardPath) ? File.ReadAllBytes(boardPath) : null) &&
+            activeLayout.SequenceEqual(existingLayout) && ReferenceEquals(existingHost, desktopWidgets),
+            "protected refusal and manual cancel leave widget state unchanged");
+        checks.Add("widget_editor_preserves_active_reviews_private_drafts_and_actual_creator_edit");
+        // Existing navigation intentionally discards a staged theme, care plan,
+        // import selection and collection editor. Only external-to-this-window
+        // Widget editor request is fenced; manual navigation is unchanged.
+        LooksNav.IsChecked = true;
+        SelectAppearancePane(AppearanceThemesTab, new RoutedEventArgs());
+        var themePick = LooksScenes.Children.OfType<Button>().First(b => b.Tag is string id && id != CurrentScene.Id);
+        StageReferenceScene(themePick, new RoutedEventArgs());
+        var themeDraft = stagedTheme;
+        Require(themeDraft is not null && AppearanceApplyScene.IsEnabled && !OpenWidgetEditorFromOriginalTray() &&
+            stagedTheme == themeDraft && AppearanceApplyScene.IsEnabled && LooksPage.IsVisible, "preserve actual staged theme, never apply");
+        RevokeAppearanceDraft();
+        var emptyPlan = new CareRegistry.Batch(); // synthetic review object, no scan/delete
+        cachePlan = emptyPlan;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(cachePlan, emptyPlan), "preserve pending care review, no scan or delete"); }
+        finally { cachePlan = null; }
+        string[] selectedFiles = ["synthetic-only-not-a-path"];
+        pendingWallFiles = selectedFiles;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && ReferenceEquals(pendingWallFiles, selectedFiles), "preserve synthetic import selection without opening files"); }
+        finally { pendingWallFiles = []; }
+        stagedImportInFlight = true;
+        try { Require(!OpenWidgetEditorFromOriginalTray() && stagedImportInFlight, "preserve active staged import flag"); }
+        finally { stagedImportInFlight = false; }
+        WallpaperNav.IsChecked = true;
+        CollectionsTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        CollectionEdit.Visibility = Visibility.Visible;
+        UpdateLayout();
+        Require(CollectionEdit.IsVisible && !OpenWidgetEditorFromOriginalTray() && CollectionEdit.IsVisible, "preserve visible collection edit");
+        CloseCollectionEdit();
+        CollectionRenameEditor.Visibility = Visibility.Visible;
+        UpdateLayout();
+        Require(CollectionRenameEditor.IsVisible && !OpenWidgetEditorFromOriginalTray() && CollectionRenameEditor.IsVisible, "preserve visible collection rename");
+        ClearCollectionRename();
+        Require(!WidgetEditorRouteHasDraft, "manual cancellation did not leave active draft");
+        checks.Add("widget_editor_preserves_staged_theme_care_import_and_collection_edit");
         InvalidateAuroraProposal();
         // Only our newly-created fixture files. No raw text, code, ticket or profile
         // content is emitted; verify raw synthetic key/text do not appear in files/logs.
