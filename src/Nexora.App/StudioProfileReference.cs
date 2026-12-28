@@ -27,12 +27,27 @@ public partial class MainWindow
             RoundTile(art,e);
         }
     }
+    private static string? ProfileSelectorKey(object? item)=>(item as FrameworkElement)?.Tag as string;
+    private ListBoxItem? ProfileCardForKey(string? key)=>key==null?null:StudioModeCards.Items.OfType<ListBoxItem>()
+        .SingleOrDefault(card=>ProfileSelectorKey(card)==key);
+    private ComboBoxItem? ProfileChoiceForKey(string? key)=>key==null?null:ModePresetSelect.Items.OfType<ComboBoxItem>()
+        .SingleOrDefault(choice=>choice.Visibility==Visibility.Visible&&ProfileSelectorKey(choice)==key);
+    private void SyncActualProfileCard()
+    {
+        if(StudioModeCards==null||ModePresetSelect==null)return;
+        if(ProfileCardForKey(ProfileSelectorKey(ModePresetSelect.SelectedItem)) is {} actual&&StudioModeCards.SelectedItem!=actual)
+            StudioModeCards.SetCurrentValue(System.Windows.Controls.Primitives.Selector.SelectedItemProperty,actual);
+    }
+    private void RefreshProfileCreationAccess()
+    {
+        if(ProfileCreateDraft!=null)ProfileCreateDraft.IsEnabled=ProfileMayWrite&&profileReferenceRoute==43&&ModesPage.IsVisible&&automationRoute==0&&SelectedMode()!=null;
+    }
     private bool ChooseReferenceProfileCard(object sender)
     {
         if(!ProfileInteractive||!ModesPage.IsVisible||profileReferenceRoute!=43||sender is not Button button)return false;
-        int idx=StudioModeCards.Items.IndexOf(ItemsControl.ContainerFromElement(StudioModeCards,button));
-        if(idx<0||idx>=ModePresetSelect.Items.Count||ModePresetSelect.Items[idx] is not ComboBoxItem {Visibility:Visibility.Visible})return false;
-        StudioModeCards.SelectedIndex=idx;ModePresetSelect.SelectedIndex=idx;
+        if(ItemsControl.ContainerFromElement(StudioModeCards,button) is not ListBoxItem card||
+            ProfileChoiceForKey(ProfileSelectorKey(card)) is not {} choice)return false;
+        ModePresetSelect.SelectedItem=choice;SyncActualProfileCard();
         return SelectedMode()!=null;
     }
     private void OpenNewProfileCardDraft(object sender,RoutedEventArgs e)
@@ -142,7 +157,7 @@ public partial class MainWindow
     }
     private void RefreshProfileReferenceAccess()
     {
-        if(ProfileCreateDraft!=null)ProfileCreateDraft.IsEnabled=ProfileMayWrite&&profileReferenceRoute==43&&ModesPage.IsVisible&&automationRoute==0&&SelectedMode()!=null;
+        RefreshProfileCreationAccess();
         if(ProfileEditorRef==null||profileReferenceRoute is not (44 or 46))return;
         if(!ProfileInteractive){
             if(!profileSessionBlocked){profilePickerScope=new();ClearReferenceDraft();ProfileExportSource.ItemsSource=null;ProfileImportReceipt.Text=ProfileExportReceipt.Text="";ProfileSampleLegend.Text="";}

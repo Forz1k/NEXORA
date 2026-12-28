@@ -201,7 +201,10 @@ public partial class MainWindow
                    StudioContrast(fg.Color,bg.Color)<4.5) throw new InvalidOperationException($"Actual profile title contrast: {mode}/{name}.");
                 sampled.Add(name,StudioContrast(fg.Color,bg.Color));
             }
-            if(sampled.Count!=6||!sampled.ContainsKey("Новый профиль")) throw new InvalidOperationException("Five product preset labels and the independent create action must be measured.");
+            if(sampled.Count!=(ModeImportedOption.Visibility==Visibility.Visible?7:6)||!sampled.ContainsKey("Новый профиль")||
+               StudioModeCards.Items.OfType<ListBoxItem>().Where(c=>c.IsVisible&&c!=ProfileCreateItem&&c!=ProfileImportedItem)
+                   .Select(ProfileSelectorKey).SequenceEqual(new[]{"games","work","stream","night","music"})==false)
+                throw new InvalidOperationException("Five product preset labels, independent create action, and a real imported card only when present must be measured.");
             profileTitleContrast.Add(mode,sampled);
             LooksNav.IsChecked=true;
         }
@@ -246,7 +249,8 @@ public partial class MainWindow
             throw new InvalidOperationException("Compact gaming layout overlaps.");
         ModesNav.IsChecked=true; UpdateLayout();
         var compactItems=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
-        if(compactItems.Length!=6 || compactItems.Any(x=>x.ActualWidth<110)||!ProfileCreateDraft.IsVisible) throw new InvalidOperationException("Compact profiles and real create action.");
+        if(compactItems.Length!=(ModeImportedOption.Visibility==Visibility.Visible?7:6)||compactItems[5]!=ProfileCreateItem||
+            compactItems.Any(x=>x.ActualWidth<110)||!ProfileCreateDraft.IsVisible) throw new InvalidOperationException("Compact profiles and real create action.");
         SystemCareNav.IsChecked=true; UpdateLayout();
         if (careOptions.Parent != CarePlanOptionsHost || careAdvancedGroup.Parent != CarePlanOptionsHost ||
             CarePlanOptionsHost.Children.Contains(CacheAnalysis) || !CareExternalToolsHost.Children.Contains(nativeStorage) ||
@@ -453,7 +457,8 @@ public partial class MainWindow
 
             ModesNav.IsChecked=true; UpdateLayout();
             var cards=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
-            if(cards.Length!=6 || cards[^1]!=ProfileCreateItem || !ProfileCreateDraft.IsVisible || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
+            if(cards.Length!=(ModeImportedOption.Visibility==Visibility.Visible?7:6)||cards[5]!=ProfileCreateItem ||
+                (ModeImportedOption.Visibility==Visibility.Visible&&cards[6]!=ProfileImportedItem)|| !ProfileCreateDraft.IsVisible || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
                 Math.Abs(cards[0].TranslatePoint(new Point(),StudioModeCards).Y-cards[2].TranslatePoint(new Point(),StudioModeCards).Y)>1 ||
                 cards[3].TranslatePoint(new Point(),StudioModeCards).Y<cards[0].ActualHeight-1)
                 throw new InvalidOperationException("Expected 3 + 2 genuine preset cards and one independent new draft action.");

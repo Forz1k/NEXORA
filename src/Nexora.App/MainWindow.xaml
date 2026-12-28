@@ -2210,49 +2210,34 @@
                                         </Setter>
                                     </Style>
                                 </ListBox.ItemContainerStyle>
-                                <ListBoxItem AutomationProperties.Name="Игра">
+                                <ListBoxItem Tag="games" AutomationProperties.Name="Игра">
                                     <StackPanel>
                                         <TextBlock Text="Игра" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/obsidian.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Тёмная · голубой" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem AutomationProperties.Name="Работа">
+                                <ListBoxItem Tag="work" AutomationProperties.Name="Работа">
                                     <StackPanel>
                                         <TextBlock Text="Работа" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/ocean.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Светлая · синий" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem AutomationProperties.Name="Стрим">
+                                <ListBoxItem Tag="stream" AutomationProperties.Name="Стрим">
                                     <StackPanel>
                                         <TextBlock Text="Стрим" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/ember.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Тёмная · сиреневый" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem AutomationProperties.Name="Ночь">
+                                <ListBoxItem Tag="night" AutomationProperties.Name="Ночь">
                                     <StackPanel>
                                         <TextBlock Text="Ночь" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/pure.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Тёмная · меньше движения" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem AutomationProperties.Name="Музыка">
+                                <ListBoxItem Tag="music" AutomationProperties.Name="Музыка">
                                     <StackPanel>
                                         <TextBlock Text="Музыка" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/aurora.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Системная · мятный" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
-                                    <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
-                                </ListBoxItem>
-                                <ListBoxItem AutomationProperties.Name="Из файла" Visibility="{Binding Visibility, ElementName=ModeImportedOption}">
-                                    <StackPanel>
-                                        <Border Height="48" CornerRadius="7" Background="Transparent" Margin="0,0,0,6">
-                                            <Grid>
-                                                <Ellipse Width="93" Height="46" HorizontalAlignment="Center"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#56889B" Offset="0"/><GradientStop Color="#0056889B" Offset="1"/></RadialGradientBrush></Ellipse.Fill><Ellipse.Opacity>.45</Ellipse.Opacity></Ellipse>
-                                                <Viewbox Width="38" Height="30" HorizontalAlignment="Center" Margin="0">
-                                                    <Path Data="M 11,5 L 23,5 28,10 28,28 11,28 Z M 23,5 L 23,10 28,10 M 15,16 L 24,16 M 15,20 L 24,20" Stroke="{DynamicResource Ink}" StrokeThickness="1.45" StrokeLineJoin="Round"
-                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                                </Viewbox>
-                                            </Grid>
-                                        </Border>
-                                        <TextBlock Text="Из файла" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="Локальный профиль" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
                                 <ListBoxItem x:Name="ProfileCreateItem" Focusable="False" IsTabStop="False" AutomationProperties.Name="Новый профиль">
@@ -2269,6 +2254,21 @@
                                         </Border>
                                         <TextBlock Text="Новый локальный JSON" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     </StackPanel>
+                                </ListBoxItem>
+                                <ListBoxItem x:Name="ProfileImportedItem" Tag="imported" AutomationProperties.Name="Из файла" Visibility="{Binding Visibility, ElementName=ModeImportedOption}">
+                                    <StackPanel>
+                                        <Border Height="48" CornerRadius="7" Background="Transparent" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Ellipse Width="93" Height="46" HorizontalAlignment="Center"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#56889B" Offset="0"/><GradientStop Color="#0056889B" Offset="1"/></RadialGradientBrush></Ellipse.Fill><Ellipse.Opacity>.45</Ellipse.Opacity></Ellipse>
+                                                <Viewbox Width="38" Height="30" HorizontalAlignment="Center" Margin="0">
+                                                    <Path Data="M 11,5 L 23,5 28,10 28,28 11,28 Z M 23,5 L 23,10 28,10 M 15,16 L 24,16 M 15,20 L 24,20" Stroke="{DynamicResource Ink}" StrokeThickness="1.45" StrokeLineJoin="Round"
+                                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                </Viewbox>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Text="Из файла" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" Foreground="{DynamicResource Ink}"/>
+                                        <TextBlock Text="Локальный профиль" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                    <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
                             </ListBox>
                             <Border x:Name="StudioProfilePreview" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Предпросмотр изменений профиля" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}"

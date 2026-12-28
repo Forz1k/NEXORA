@@ -420,11 +420,25 @@ public partial class MainWindow
         Test(cachePlan==null&&!QuickClean.IsEnabled&&CachePlanItems.Items.Count==0&&fixtureLeaves.All(File.Exists),"031 lock discards real plan and preserves fixture files");
         Click(CareTab30);Click(CareTab29);Test(!CareFilesPane.IsVisible && PermitCache.IsChecked!=true,"029 leaving review clears any permission");
         ModesNav.IsChecked=true;await Idle();var originalPrefs=prefs;int beforeMode=StudioModeCards.SelectedIndex;
-        StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible&&x!=ProfileCreateItem)==5&&ProfileCreateDraft.IsVisible&&ProfileCreateDraft.IsEnabled,"043 visible real preset cards and preview selection");
+        var presetKeys=new[]{"games","work","stream","night","music"};
+        var builtIns=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible&&x!=ProfileCreateItem&&x!=ProfileImportedItem).ToArray();
+        Test(builtIns.Select(ProfileSelectorKey).SequenceEqual(presetKeys)&&builtIns.Select(c=>ProfileChoiceForKey(ProfileSelectorKey(c))?.Tag as string).SequenceEqual(presetKeys),
+            "043 five exact built-in visible and selectable preset keys");
+        Test(importedMode==exchange&&ModeImportedOption.Visibility==Visibility.Visible&&ProfileImportedItem.IsVisible&&
+            StudioModeCards.Items.IndexOf(ProfileImportedItem)==6&&ProfileChoiceForKey(ProfileSelectorKey(ProfileImportedItem))==ModeImportedOption,
+            "W24.1 real screen017 imported profile adds a distinct seventh card, after the new action");
+        Test(StudioModeCards.Items.IndexOf(ProfileCreateItem)==5&&ProfileCreateDraft.IsVisible&&ProfileCreateDraft.IsEnabled,
+            $"W24.1 new action is the sixth visible card, enabled={ProfileCreateDraft.IsEnabled} route={profileReferenceRoute}");
+        StudioModeCards.SelectedItem=ProfileImportedItem;await Idle();
+        Test(ModePresetSelect.SelectedItem==ModeImportedOption&&SelectedMode()==exchange&&prefs==originalPrefs,
+            "W24.1 imported card maps by actual key, not action-shifted index");
+        StudioModeCards.SelectedIndex=0;await Idle();
+        Test(ModePresetSelect.SelectedIndex==0&&ProfileSelectorKey(StudioModeCards.SelectedItem)=="games"&&SelectedMode()==ModePresetCatalog.Find("games"),
+            $"W24.1 selecting builtin remains exact: selector={ModePresetSelect.SelectedIndex} card={StudioModeCards.SelectedIndex}");
         await Shot("043_profiles");
         int actualPreset=ModePresetSelect.SelectedIndex;
         StudioModeCards.SelectedItem=ProfileCreateItem;await Idle();
-        Test(StudioModeCards.SelectedIndex==actualPreset&&ModePresetSelect.SelectedIndex==actualPreset&&profileReferenceRoute==43&&prefs==originalPrefs,
+        Test(ProfileSelectorKey(StudioModeCards.SelectedItem)==ProfileSelectorKey(ModePresetSelect.SelectedItem)&&ModePresetSelect.SelectedIndex==actualPreset&&profileReferenceRoute==43&&prefs==originalPrefs,
             "W24 create tile cannot replace actual preset selection");
         Test(ProfileCreateDraft.Focusable&&ProfileCreateDraft.IsTabStop&&new System.Windows.Automation.Peers.ButtonAutomationPeer(ProfileCreateDraft).GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!=null,
             "W24 actual keyboard-visible create action supports UIA Invoke");
@@ -467,7 +481,7 @@ public partial class MainWindow
         Click(ProfileTab46);await Idle();Test(ProfileFileRef.IsVisible&&ProfileExportSource.Items.Count>=5&&!SequenceCard.IsVisible,"046 typed exchange separate from application");await Shot("046_profile-import");
         var exchangeScope=profilePickerScope;var oldExport=(ModeProfile)ProfileExportSource.SelectedItem;var noExport=Path.Combine(dir,"stale-profile-export.json");
         Click(ProfileTab43);Click(ProfileTab46);FinishProfileExchangeExport(exchangeScope,oldExport,noExport);Test(!File.Exists(noExport),"046 tab re-entry cannot resurrect an open picker");FinishProfileExchangeImport(profilePickerScope,editedFile);
-        Test(SelectedMode()==edited&&ProfileFileRef.IsVisible&&prefs==originalPrefs&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeProfileEdit),"046 import only stages profile preview; no preference writes");
+        Test(SelectedMode()==edited&&StudioModeCards.SelectedItem==ProfileImportedItem&&ModePresetSelect.SelectedItem==ModeImportedOption&&ProfileFileRef.IsVisible&&prefs==originalPrefs&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeProfileEdit),"046 import only stages exact profile card preview; no preference writes");
         Click(ProfileTab44);await Idle();var lockScope=profilePickerScope;var deniedPath=Path.Combine(dir,"locked-profile-draft.json");SetWallpaperSessionLocked(true);
         Test(ProfileDraftName.Text==""&&!ProfileSaveDraft.IsEnabled,"044 lock clears private draft and disables export");SetWallpaperSessionLocked(false);
         FinishDraftFile(lockScope,edited,deniedPath);Test(!File.Exists(deniedPath),"044 unlock cannot revive stale export");

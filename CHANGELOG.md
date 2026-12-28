@@ -1,3 +1,7 @@
+## Liquid Aurora W24.1 · exact profile selector correction
+- Match actual preset cards to the existing typed selector by stable key. The creation action is the sixth visual tile; an imported file remains a separate seventh card when actually available.
+- Preserve W24 hosted failure: the 043 fixture had already legitimately imported a profile on screen 017. Check all five built-ins, actual imported identity, action visibility and non-selectability separately.
+
 ## Liquid Aurora W24 · real local ecosystem views
 - Mount original Aurora/Connect controls in their reference routes; restore on exit, revoke on same-route reselection.
 - Reveal real local command names only on explicit action; existing review path remains bounded and separately confirmed. Hide, lock, route changes and detached stale controls revoke the visible list.

@@ -19,8 +19,11 @@ public partial class MainWindow
     }
     private void ModesPreviewChanged(object sender, RoutedEventArgs e)
     {
-        if (ReferenceEquals(sender,ModePresetSelect)&&StudioModeCards!=null&&ModePresetSelect.SelectedIndex>=0&&StudioModeCards.SelectedIndex!=ModePresetSelect.SelectedIndex)
-            StudioModeCards.SetCurrentValue(System.Windows.Controls.Primitives.Selector.SelectedIndexProperty,ModePresetSelect.SelectedIndex);
+        if (ReferenceEquals(sender,ModePresetSelect)&&ModePresetSelect!=null)
+        {
+            SyncActualProfileCard();
+            if(ready)RefreshProfileCreationAccess();
+        }
         if (ready && ModesPage.IsVisible) RenderModesPreview();
     }
 
@@ -164,7 +167,7 @@ public partial class MainWindow
         if (ModeExampleResult.Text != "Работа" || prefs != before)
             throw new InvalidOperationException("The battery example did not have its local effect only.");
         LoadModePreview(new ModeProfile { Name = "Тест импорта", Theme = "Light", Accent = "#002288" });
-        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled || StudioModeCards.SelectedIndex!=ModePresetSelect.SelectedIndex || StudioModeCards.SelectedItem==ProfileCreateItem)
+        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled || StudioModeCards.SelectedItem!=ProfileImportedItem || ModePresetSelect.SelectedItem!=ModeImportedOption)
             throw new InvalidOperationException("The import preview changed preferences or bypassed protected mode.");
     }
 }
