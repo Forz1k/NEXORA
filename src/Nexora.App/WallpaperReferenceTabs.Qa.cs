@@ -540,6 +540,7 @@ public partial class MainWindow
                 Test(!workflowExecuting&&workflowTicket==null&&!LooksPage.IsVisible&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),"real cancellation prevented later appearance step "+width);
             }
         }finally{workflowHostedConsent=originalConfirm;}
+        await VerifyReferenceFramePumpAsync(owned,Test);
         await Viewport(950,720);await VerifyReferenceConsentWindowsAsync(dir,proof,owned,Test);
         Test(!desktopAllowed && desktopWidgets==null && playlistRuns.Count==0,"no desktop attachment or hidden playback");
         File.WriteAllText(Path.Combine(proof,"result.json"),JsonSerializer.Serialize(new{commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),

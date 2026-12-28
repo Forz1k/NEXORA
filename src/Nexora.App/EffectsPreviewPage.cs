@@ -16,7 +16,7 @@ public partial class MainWindow
 {
     private readonly Stopwatch effectsClock = new();
     private readonly EffectsFrameClock frameClock = new();
-    private DispatcherTimer? effectsTimer;
+    private EffectsFramePump? effectsTimer;
     private LinearGradientBrush? effectsGradient;
     private EffectAtmosphere? atmosphere;
     private bool hostedMotionProbe;
@@ -29,7 +29,7 @@ public partial class MainWindow
     private EffectsOffset pointerOffset;
     private readonly EffectsCursorTrail cursorTrail = new();
 
-    private bool CanAnimateEffects => !gaming && EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
+    private bool CanAnimateEffects => !gaming && !desktopSessionLocked && EffectsPreviewMotion.Allows(EffectsPage.IsVisible && IsVisible &&
         (effectsNonactivatingGuard is not null ? effectsNonactivatingGuard() : IsActive || hostedMotionProbe),
         WindowState == WindowState.Minimized, RenderedStudioAppearance.ReduceMotion, (SystemParameters.ClientAreaAnimation || hostedMotionProbe),
         SystemParameters.HighContrast, safeMode, readOnly);
@@ -46,7 +46,7 @@ public partial class MainWindow
         Closed += (_, _) =>
         {
             effectsScheduleTimer?.Stop();
-            StopEffects();
+            StopEffects();effectsTimer?.Dispose();effectsTimer=null;
         };
     }
 
@@ -127,25 +127,14 @@ public partial class MainWindow
         }
 
         if (!CanAnimateEffects) { RefreshEffects(); return; }
-        if (effectsTimer is null)
+        effectsTimer ??= new EffectsFramePump(Dispatcher,()=>
         {
-            // The foreground scene is render work, not idle housekeeping. Background-priority
-            // ticks can be starved while the WPF window remains active. Cadence stays bounded
-            // by the unchanged frame clock; one elapsed slot, no catch-up burst, no idle timer.
-            effectsTimer = new DispatcherTimer(DispatcherPriority.Render)
-                { Interval = SceneQuality.Interval };
-            effectsTimer.Tick += (_, _) =>
-            {
-                effectsTickObserved?.Invoke();
-                if (!CanAnimateEffects) { RefreshEffects(); return; }
-                if (frameClock.TryAdvance(effectsClock.Elapsed))
-                {
-                    PaintEffect(rebuild: false);
-                    effectsFrameMeasured?.Invoke();
-                }
-                effectsTimer!.Interval = frameClock.DelayFrom(effectsClock.Elapsed);
-            };
-        }
+            effectsTickObserved?.Invoke();
+            // Every dispatch re-checks real presentation eligibility. Session unlock or route return never starts the scene.
+            if (!CanAnimateEffects) { RefreshEffects(); return; }
+            if(frameClock.TryAdvance(effectsClock.Elapsed)){PaintEffect(rebuild:false);effectsFrameMeasured?.Invoke();}
+            effectsTimer!.Interval=frameClock.DelayFrom(effectsClock.Elapsed);
+        });
         effectsClock.Restart();pointerSampleMs=0;
         frameClock.Reset(TimeSpan.Zero, SceneQuality.Interval);
         effectsTimer.Interval = frameClock.DelayFrom(effectsClock.Elapsed);

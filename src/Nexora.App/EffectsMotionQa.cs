@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -27,14 +29,18 @@ public partial class MainWindow
         effectsFrameMeasured+=ObserveFrame;
         effectsTickObserved+=ObserveTick;
         int phaseFrames=0;
-        long phaseStart=0;
+        long phaseStart=0,phasePulses=0,phasePosts=0,phaseUi=0,uiOperations=0;
+        // Observe actual dispatcher completions, without adding a QA wake/tick or changing frame cadence.
+        void UiCompleted(object? sender,DispatcherHookEventArgs args)=>Interlocked.Increment(ref uiOperations);
+        Dispatcher.Hooks.OperationCompleted+=UiCompleted;
         void Probe(string stage)
         {
             // Fixed numeric diagnostics from the isolated synthetic scene only. No global
             // pointer coordinates, private state, paths, exception messages or other windows.
             static int Bound(long n)=>(int)Math.Clamp(n,0,9999);
             static int Axis(double n)=>double.IsFinite(n)?(int)Math.Round(Math.Clamp(n,-1,1)*1000):0;
-            log.Write(FormattableString.Invariant($"effects_pointer_{stage};x={Axis(pointerOffset.X)};y={Axis(pointerOffset.Y)};tx={Axis(pointerTarget.X)};ty={Axis(pointerTarget.Y)};elapsed={Bound(effectsClock.ElapsedMilliseconds-phaseStart)};frames={Bound(frames-phaseFrames)};moves={Bound(unsolicitedMoves)};leaves={Bound(unsolicitedLeaves)};glows={Bound(atmosphere?.VisibleCursorGlows??0)};ticks={Bound(ticks-phaseTicks)};timer={(EffectRunning?1:0)};eligible={(CanAnimateEffects?1:0)};visible={(EffectsPage.IsVisible&&IsVisible?1:0)};interval={Bound((long)(effectsTimer?.Interval.TotalMilliseconds??0))};due={Bound((long)frameClock.DelayFrom(effectsClock.Elapsed).TotalMilliseconds)}"));
+            var actual=effectsTimer?.Snapshot()??default;
+            log.Write(FormattableString.Invariant($"effects_pointer_{stage};x={Axis(pointerOffset.X)};y={Axis(pointerOffset.Y)};tx={Axis(pointerTarget.X)};ty={Axis(pointerTarget.Y)};elapsed={Bound(effectsClock.ElapsedMilliseconds-phaseStart)};frames={Bound(frames-phaseFrames)};moves={Bound(unsolicitedMoves)};leaves={Bound(unsolicitedLeaves)};glows={Bound(atmosphere?.VisibleCursorGlows??0)};ticks={Bound(ticks-phaseTicks)};timer={(EffectRunning?1:0)};eligible={(CanAnimateEffects?1:0)};visible={(EffectsPage.IsVisible&&IsVisible?1:0)};interval={Bound((long)(effectsTimer?.Interval.TotalMilliseconds??0))};due={Bound((long)frameClock.DelayFrom(effectsClock.Elapsed).TotalMilliseconds)};pulses={Bound(actual.Pulses-phasePulses)};posts={Bound(actual.Posts-phasePosts)};pending={(actual.Pending?1:0)};uiops={Bound(Interlocked.Read(ref uiOperations)-phaseUi)}"));
         }
         try
         {
@@ -75,7 +81,7 @@ public partial class MainWindow
             if (pointerOffset.X <= 0.25 || pointerOffset.Y <= 0.20)
                 throw new InvalidOperationException("Preview cursor input did not affect bounded scene parallax.");
             log.Write("effects_probe_phase_pointer_leave");
-            phaseFrames=frames;phaseTicks=ticks;phaseStart=effectsClock.ElapsedMilliseconds;
+            phaseFrames=frames;phaseTicks=ticks;phaseStart=effectsClock.ElapsedMilliseconds;var before=effectsTimer.Snapshot();phasePulses=before.Pulses;phasePosts=before.Posts;phaseUi=Interlocked.Read(ref uiOperations);
             EffectPointerLeft(EffectSurface, null!); // Simulated preview-only leave, no injected system input.
             await Task.Delay(850);
             if (Math.Abs(pointerOffset.X) >= 0.08 || Math.Abs(pointerOffset.Y) >= 0.08)
@@ -183,6 +189,7 @@ public partial class MainWindow
         {
             effectsFrameMeasured-=ObserveFrame;
             effectsTickObserved-=ObserveTick;
+            Dispatcher.Hooks.OperationCompleted-=UiCompleted;
             EffectSurface.MouseMove-=ObserveMove;EffectSurface.MouseLeave-=ObserveLeave;
             EffectSurface.MouseMove+=EffectPointerMoved;EffectSurface.MouseLeave+=EffectPointerLeft;
             StopEffects();
