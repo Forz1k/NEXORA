@@ -8,7 +8,8 @@ using Nexora.Core;
 namespace Nexora.App;
 
 // All methods run on the common Desktop Worker STA. One renderer, one scheduler and up to
-// ten click-through desktop children. This class constructs no Studio/Window and writes no files.
+// ten click-through desktop cards. Explicit clock position editing may add small
+// owned grips; only the position-only store may persist a successful drag.
 internal sealed class DesktopWorkerWidgets : IDisposable
 {
     private readonly string root;
@@ -23,7 +24,7 @@ internal sealed class DesktopWorkerWidgets : IDisposable
 
     internal DesktopWorkerWidgets(string profileRoot, bool onlySyntheticSecondary) : this(profileRoot,
         (layout, retired) => new DesktopWidgetHost(layout, retired, onlySyntheticSecondary,
-            onlySyntheticSecondary ? DesktopWorkerWidgetSettings.ReadPinnedQaTarget(profileRoot) : null, profileRoot))
+            onlySyntheticSecondary ? DesktopWorkerWidgetSettings.ReadPinnedQaTarget(profileRoot) : null, profileRoot, positionEditing: !onlySyntheticSecondary))
     {
         this.onlySyntheticSecondary = onlySyntheticSecondary;
         if (onlySyntheticSecondary) capture = DesktopWidgetSurfaceCapture.OptIn(profileRoot);
@@ -53,7 +54,11 @@ internal sealed class DesktopWorkerWidgets : IDisposable
         retry.Stop();
         attempts = 0;
         if(MayAttach && renderer is null){if(!TryAttach())Schedule();}
-        else if(MayAttach && renderer is not null)renderer.ReloadPhoto();
+        else if(MayAttach && renderer is not null)
+        {
+            renderer.ReloadPositions();
+            renderer?.ReloadPhoto();
+        }
         return Attached;
     }
 
@@ -71,6 +76,10 @@ internal sealed class DesktopWorkerWidgets : IDisposable
                 Schedule();
             });
             if (capture != null) current.OnIsolatedFrame = capture.Sample;
+            current.OnPositionBasisRebased = rows =>
+            {
+                if (ReferenceEquals(current, renderer)) desired = rows;
+            }; // only Host's exact same-board, position/lock-only committed base rebase
             renderer = current;
             return true;
         }

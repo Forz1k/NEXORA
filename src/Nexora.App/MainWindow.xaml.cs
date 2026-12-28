@@ -670,7 +670,7 @@ public partial class MainWindow : Window
         CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-video.png"));
         ProjectVideos.ItemsSource = null;
         ProjectReport.Text = "";
-        WidgetsNav.IsChecked = true;
+        WidgetsNav.IsChecked = true;SelectWidgetPane(BoardTab,new RoutedEventArgs());
         if (!widgetClockTimer.IsEnabled) throw new InvalidOperationException("Widget sampling did not start upon navigation.");
         if (WallpaperPage.IsVisible || WidgetsPage.Visibility != Visibility.Visible || string.IsNullOrWhiteSpace(WidgetClock.Text) ||
             WidgetNote.IsEnabled || WidgetSave.IsEnabled || WidgetNote.Text.Length != 0)

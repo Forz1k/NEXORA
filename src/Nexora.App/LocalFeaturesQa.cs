@@ -325,7 +325,7 @@ public partial class MainWindow
         var previousPage = studioCommands.Single(command => command.Route.IsChecked == true).Route;
         try
         {
-            WidgetsNav.IsChecked = true;
+            WidgetsNav.IsChecked = true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
             DesktopWidgetControls.IsEnabled = true;
             UpdateLayout();
             foreach (var axis in axes)
@@ -534,7 +534,7 @@ public partial class MainWindow
                     throw new InvalidOperationException("External widget data changed.");
             }
         }
-        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); }
+        finally { File.Delete(DesktopWidgetFile); File.Delete(legacyCopy); LoadDesktopWidgetLayout(); }
     }
 
     internal void VerifyLocalFeaturesQa(Func<bool> guard, Action<string> phase)

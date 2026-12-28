@@ -47,7 +47,7 @@ public partial class MainWindow
         WidgetSecondaryQaPhase = "initial-window-guard";
         if (!OnSecondaryWithoutFocus(handle)) throw new InvalidOperationException("The secondary window moved or focus changed.");
         WidgetSecondaryQaPhase = "navigation";
-        WidgetsNav.IsChecked = true;
+        WidgetsNav.IsChecked = true;SelectWidgetPane(BoardTab,new RoutedEventArgs());
         if (WidgetsPage.Visibility != Visibility.Visible || WidgetClock.Text.Length != 5 || !WidgetNote.IsEnabled)
             throw new InvalidOperationException("Widget page or clock did not open.");
         WidgetSecondaryQaPhase = "physical-memory-counter";

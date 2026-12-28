@@ -210,7 +210,7 @@ public partial class MainWindow
         }
         void CheckInspector(string mode)
         {
-            WidgetsNav.IsChecked=true; UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs()); UpdateLayout();
             if (!StudioWidgetInspectorTitle.IsVisible || StudioWidgetInspectorTitle.Foreground is not SolidColorBrush fg ||
                 ResourceBrush("Ink") is not SolidColorBrush intended || fg.Color != intended.Color ||
                 ResourceBrush("Panel") is not SolidColorBrush panel || StudioContrast(fg.Color,panel.Color)<4.5)
@@ -219,7 +219,7 @@ public partial class MainWindow
             CheckProfileTitles(mode);
             LooksNav.IsChecked=true;
         }
-        HomeNav.IsChecked=true; SettingsNav.IsChecked=true; WidgetsNav.IsChecked=true;
+        HomeNav.IsChecked=true; SettingsNav.IsChecked=true; WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
         HeaderBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!SettingsPage.IsVisible || !HeaderForward.IsEnabled) throw new InvalidOperationException("Back did not restore Settings.");
         HeaderForward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -405,7 +405,7 @@ public partial class MainWindow
                 throw new InvalidOperationException($"Reference gallery bounds: inspector {T(Inspector):F1}/{Inspector.ActualHeight:F1}, action {ApplyMedia.ActualWidth:F1}/{T(ApplyMedia):F1}, grid {T(MediaGrid):F1}.");
             File.WriteAllText(Path.Combine(proof,"reference-library-bounds.json"),JsonSerializer.Serialize(new{inspector=Rect(Inspector),
                 title=Rect(WallTitle),selectedTab=Rect(AllMedia),import=Rect(GalleryAdd),apply=Rect(ApplyMedia),grid=Rect(MediaGrid)}));
-            WidgetsNav.IsChecked=true;UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());UpdateLayout();
             // The product editor is used for two drafts only, not for launching any desktop widget.
             var clockRow=mapRows.Single(r=>r.Kind=="clock" && r.Slot==0);
             var summaryRow=mapRows.Single(r=>r.Kind=="summary" && r.Slot==0);
@@ -537,7 +537,7 @@ public partial class MainWindow
             Capture("reference-layout-search");CloseStudioSearch();
             foreach(var (route,file) in new[]{(CustomizerNav,"dock"),(WorkshopNav,"workshop"),(EffectsNav,"effects"),(RgbNav,"rgb")})
             {route.IsChecked=true;UpdateLayout();Capture("reference-layout-"+file);}
-            WidgetsNav.IsChecked=true;UpdateLayout();
+            WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());UpdateLayout();
             if(Grid.GetColumn(WidgetLibrary)!=0 || Grid.GetColumn(WidgetCanvasFrame)!=1 || Grid.GetColumn(StudioWidgetInspector)!=2 ||
                 WidgetStripItems.Children.Count!=15 || WidgetStripItems.Columns!=2 || WidgetCanvasFrame.ActualWidth<=260 || StudioWidgetInspector.ActualWidth<=180)
                 throw new InvalidOperationException("Three separate bands, eleven actual editor types and inspector required.");

@@ -247,7 +247,7 @@ public partial class MainWindow
         {
             if(id=="care-analysis"){SelectBaseStudioRoute(SystemCareNav);SelectCareRoute(30);return;}
             if(id=="local-timer"){SelectBaseStudioRoute(ToolsNav);SelectToolRoute(59);return;}
-            if(id=="widget-map"){SelectBaseStudioRoute(WidgetsNav);SelectWidgetPane(EditorTab,e);return;}
+            if(id=="widget-map"){SelectBaseStudioRoute(WidgetsNav);SelectWidgetPane(DesktopPositionTab,e);return;}
             var route = id switch { "gaming" => GamingNav,"system-care" => SystemCareNav,"modes" => ModesNav,"dock" => CustomizerNav,_ => null };
             if (route is not null) route.IsChecked = true;
         }

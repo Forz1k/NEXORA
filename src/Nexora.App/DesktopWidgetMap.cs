@@ -90,6 +90,7 @@ public partial class MainWindow
         InvalidateMapDrag();
         if (notePreview != null && sender != PrivacyTab) DropDesktopNotePreview();
         bool privacy = sender == PrivacyTab;
+        bool desktopPosition = sender == DesktopPositionTab;
         if(!privacy && PrivacyContent.IsVisible)DropPhotoDraft();
         if(sender!=BoardTab && BoardContent.IsVisible && checklistRevealed)HideChecklist();
         bool boardOnly = sender == BoardTab;
@@ -98,14 +99,16 @@ public partial class MainWindow
         if(creator&&WidgetCreatorPage.IsVisible)ClearWidgetCreatorDraft();
         if(sender==WidgetTemplateEdit)sender=EditorTab;
         expandedWidgetLibrary = sender == LibraryTab || sender == AllWidgets;
-        foreach (var b in new[] { EditorTab, LibraryTab, TemplatesTab, WidgetCreatorTab, PrivacyTab, BoardTab })
+        foreach (var b in new[] { DesktopPositionTab, EditorTab, LibraryTab, TemplatesTab, WidgetCreatorTab, PrivacyTab, BoardTab })
         {
             bool current = b == sender || (b == LibraryTab && expandedWidgetLibrary);
             if (current) b.SetResourceReference(BorderBrushProperty,"Accent"); else b.BorderBrush=Brushes.Transparent;
             b.SetResourceReference(ForegroundProperty,current ? "Ink" : "Muted");
             b.FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal;
         }
-        bool editor=!privacy&&!boardOnly&&!templates&&!creator&&!expandedWidgetLibrary;
+        bool editor=!desktopPosition&&!privacy&&!boardOnly&&!templates&&!creator&&!expandedWidgetLibrary;
+        DesktopPositionPage.Visibility=desktopPosition?Visibility.Visible:Visibility.Collapsed;
+        DesktopWidgetStatus.Visibility=desktopPosition?Visibility.Collapsed:Visibility.Visible;
         WidgetMapEditor.Visibility = editor ? Visibility.Visible : Visibility.Collapsed;
         WidgetIndependentControls.Visibility=WidgetRollbackExport.Visibility=editor?Visibility.Visible:Visibility.Collapsed;
         WidgetCatalogPage.Visibility=expandedWidgetLibrary?Visibility.Visible:Visibility.Collapsed;
@@ -114,7 +117,8 @@ public partial class MainWindow
         RefreshWidgetCreatorProtection();UpdateClockTimer();
         if(expandedWidgetLibrary) RenderWidgetReferenceCatalog();
         if(templates) RenderWidgetReferenceTemplates();
-        var heading=expandedWidgetLibrary?("Библиотека виджетов","Встроенные виджеты и доступные источники."):
+        var heading=desktopPosition?("Виджеты рабочего стола","Включай, настраивай и закрепляй виджеты без обязательного холста."):
+            expandedWidgetLibrary?("Библиотека виджетов","Встроенные виджеты и доступные источники."):
             templates?("Шаблоны размещения","Готовые композиции с предпросмотром."):
             creator?("Создание виджета","Встроенный источник, оформление и свойства одного нового элемента."):
             privacy?("Личные виджеты","Заметки, список задач и фото с явным согласием."):
@@ -131,6 +135,7 @@ public partial class MainWindow
         BoardContent.Visibility = boardOnly ? Visibility.Visible : Visibility.Collapsed;
         RefreshDesktopNoteProtection();RefreshPhotoProtection();
         LayoutWidgetLibrary(StudioClientWidth >= 1190);
+        RefreshDesktopPositionStudio();
         PageScroll.ScrollToTop();
 
     }
@@ -180,7 +185,7 @@ public partial class MainWindow
     {
         if (safeMode || readOnly || desktopWidgetsReady || desktopWidgets != null || File.Exists(DesktopWidgetFile))
             throw new InvalidOperationException("V9 Studio QA requires an isolated writable profile.");
-        WidgetsNav.IsChecked=true;
+        WidgetsNav.IsChecked=true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
         WidgetMapEditor.IsExpanded=true;
         WidgetMapEditor.BringIntoView();
         UpdateLayout();
@@ -471,6 +476,6 @@ public partial class MainWindow
                 if(restoreFocus&&thumb.IsEnabled)thumb.Focus();
             }
         }
-        finally { mapSync=false; }
+        finally { mapSync=false; RefreshDesktopPositionStudio(); }
     }
 }

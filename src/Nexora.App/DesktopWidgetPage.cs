@@ -193,7 +193,7 @@ public partial class MainWindow
         {
             var saved = LoadDesktopWidgetLayout();
             DesktopWidgetIndependent.IsEnabled = !isolatedQa && NamedRuntimePilot.HasV19WidgetPackage;
-            DesktopWidgetIndependent.IsChecked = DesktopWorkerWidgetSettings.Enabled(store.DirectoryPath);
+            DesktopWidgetIndependent.IsChecked = positionLoadedWorker;
             PopulateDesktopWidgetRow("clock", DesktopClockCheck, DesktopClockMonitor, DesktopClockX, DesktopClockY, saved);
             PopulateDesktopWidgetRow("calendar", DesktopCalendarCheck, DesktopCalendarMonitor, DesktopCalendarX, DesktopCalendarY, saved);
             PopulateDesktopWidgetRow("month", DesktopMonthCheck, DesktopMonthMonitor, DesktopMonthX, DesktopMonthY, saved);
@@ -252,7 +252,7 @@ public partial class MainWindow
                 ?? throw new InvalidDataException("Empty desktop layout.");
         if (!ValidDesktopWidgetLayout(saved)) throw new InvalidDataException("Invalid desktop layout.");
         desktopWidgetSnapshot = bytes;
-        return saved;
+        return LoadPositionBasis(bytes,saved);
     }
 
     private byte[]? ReadDesktopWidgetFile() => ReadWidgetLayoutBytes(DesktopWidgetFile);
@@ -283,7 +283,8 @@ public partial class MainWindow
     private void ApplyDesktopWidgetLayout(object sender, RoutedEventArgs e)
     {
         if(mapDrag is not null){InvalidateMapDrag();RenderWidgetMap();}
-        if (!desktopWidgetsReady) return;
+        if (!desktopWidgetsReady && !(positionHostedQa&&ReferenceEquals(sender,DesktopPositionApply)&&PositionDraftControls)) return;
+        if(safeMode||readOnly||preferencesLocked||!ready||!desktopNotificationsActive||!IsVisible||WindowState==WindowState.Minimized||!WidgetsPage.IsVisible)return;
         var next = DesktopWidgetDraft();
         if (!ValidDesktopWidgetLayout(next))
         {
@@ -303,11 +304,11 @@ public partial class MainWindow
                 DesktopWidgetStatus.Text = "Раскладка не применена: сеанс приостановлен.";
                 return;
             }
-            bool independent = DesktopWidgetIndependent.IsEnabled && DesktopWidgetIndependent.IsChecked == true;
+            bool independent = PositionWantsWorker;
             if (independent)
             {
-                SaveDesktopWidgetLayout(next);
-                DesktopWorkerWidgetSettings.Save(store.DirectoryPath, next.Length == 0 ? null : desktopWidgetSnapshot);
+                SavePositionLayout(next,true);
+                if(next.Length==0)DesktopWidgetIndependent.IsChecked=false;
                 // The worker is the sole owner in this mode. Studio cannot recreate a duplicate
                 // renderer during subsequent lock/unlock, gaming or display changes.
                 recoveryTimer.Stop();
@@ -320,10 +321,12 @@ public partial class MainWindow
             if (DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath) &&
                 DesktopWorkerWidgetSettings.Enabled(store.DirectoryPath))
             {
-                DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
+                DisablePositionWorker(requireCurrentDraft:true);
                 DesktopWidgetStatus.Text = "Фоновый режим выключен в настройках. В трее перечитай настройки, затем примени виджеты в Studio.";
                 return;
             }
+            if(positionHostedQa)return; // owned data fixture never attaches a renderer
+            if(!CurrentDesktopPositionDraft())throw PositionConflict();
             DesktopWidgetHost? candidate = next.Length == 0 ? null : CreateDesktopHost(next);
             CommitDesktopWidgetLayout(next, candidate);
             DesktopWidgetStatus.Text = next.Length == 0 ? "Виджеты убраны с рабочего стола."
@@ -332,8 +335,9 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
             or System.ComponentModel.Win32Exception or ArgumentException or InvalidDataException)
         {
-            DesktopWidgetStatus.Text = "Не удалось применить раскладку. Проверь подключение экранов и доступ к файлу настроек.";
+            DesktopWidgetStatus.Text = ex is PositionWriteException ? TranslateStudio(ex.Message) : "Не удалось применить раскладку. Проверь подключение экранов и доступ к файлу настроек.";
         }
+        finally { RefreshDesktopPositionStudio(); }
     }
 
     private void CommitDesktopWidgetLayout(DesktopWidgetPlacement[] next, IDisposable? candidate)
@@ -355,8 +359,11 @@ public partial class MainWindow
         previous?.Dispose();
     }
 
-    private void SaveDesktopWidgetLayout(DesktopWidgetPlacement[] next)
+    private void SaveDesktopWidgetLayout(DesktopWidgetPlacement[] next)=>SavePositionLayout(next,null);
+
+    private WindowsCatalogFile.Identity? SaveDesktopWidgetLayoutCore(DesktopWidgetPlacement[] next, Action? fence=null)
     {
+        fence?.Invoke();
         Directory.CreateDirectory(store.DirectoryPath);
         var current = ReadDesktopWidgetFile();
         if ((current is null) != (desktopWidgetSnapshot is null) ||
@@ -391,19 +398,25 @@ public partial class MainWindow
             (current is not null && !current.SequenceEqual(afterSnapshot!)))
             throw new IOException("Desktop layout changed while preserving its prior version.");
         var temporary = DesktopWidgetFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        WindowsCatalogFile.Identity? stageIdentity=null;bool created=false;
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
+                created=true;
+                if(fence is not null)stageIdentity=WindowsCatalogFile.ReadIdentity(stream,temporary,true)??throw new InvalidDataException("Layout stage identity required.");
                 stream.Write(data);
                 stream.Flush(flushToDisk: true);
             }
+            fence?.Invoke();
             File.Move(temporary, DesktopWidgetFile, overwrite: current is not null);
             desktopWidgetSnapshot = data;
+            return stageIdentity;
         }
         finally
         {
-            try { File.Delete(temporary); }
+            if(fence is not null)CleanupPositionStage(temporary,stageIdentity);
+            else try { if(created)File.Delete(temporary); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
@@ -429,9 +442,9 @@ public partial class MainWindow
                 try{new DesktopPhotoStore(store.DirectoryPath).Revoke();}
                 catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){revoked=false;}
             }
-            if (DesktopWorkerWidgetSettings.HasMarker(store.DirectoryPath))
+            if ((desktopWidgetsReady&&!safeMode&&!readOnly||positionHostedQa&&ReferenceEquals(sender,DesktopPositionHide)&&PositionDraftControls)&&
+                DisablePositionWorker(requireCurrentDraft:false))
             {
-                DesktopWorkerWidgetSettings.Save(store.DirectoryPath, null);
                 DesktopWidgetIndependent.IsChecked = false;
                 DesktopWidgetStatus.Text = revoked?"Фоновая раскладка отключена. Для уже работающего Desktop Runtime выбери в трее «Перечитать настройки рабочего стола».":
                     TranslateStudio("Не удалось отозвать снимок, фото или заметку. Фоновая раскладка отключена; перечитай настройки в трее.");
@@ -441,5 +454,6 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         { DesktopWidgetStatus.Text = "Не удалось отключить фоновую раскладку. Можно остановить рабочий стол через нативный трей."; }
+        finally { RefreshDesktopPositionStudio(); }
     }
 }

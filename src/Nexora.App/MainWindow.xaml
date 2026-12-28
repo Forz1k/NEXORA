@@ -1408,8 +1408,37 @@
                             <Setter Property="CornerRadius" Value="12"/>
                         </Style>
                     </StackPanel.Resources>
-<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,17"><WrapPanel><Button x:Name="EditorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Редактор" BorderBrush="{DynamicResource Accent}" FontWeight="SemiBold"/><Button x:Name="LibraryTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Библиотека" /><Button x:Name="TemplatesTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Шаблоны" /><Button x:Name="WidgetCreatorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Создать виджет"/><Button x:Name="PrivacyTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Личные данные" /><Button x:Name="BoardTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Доска Studio" /></WrapPanel></Border>
+<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,17"><WrapPanel><Button x:Name="DesktopPositionTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Рабочий стол"/><Button x:Name="EditorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Редактор" BorderBrush="{DynamicResource Accent}" FontWeight="SemiBold"/><Button x:Name="LibraryTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Библиотека" /><Button x:Name="TemplatesTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Шаблоны" /><Button x:Name="WidgetCreatorTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Создать виджет"/><Button x:Name="PrivacyTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Личные данные" /><Button x:Name="BoardTab" Click="SelectWidgetPane" Style="{StaticResource StudioTab}" Content="Доска Studio" /></WrapPanel></Border>
 <StackPanel x:Name="DesktopWidgetControls">
+<StackPanel x:Name="DesktopPositionPage" Visibility="Collapsed">
+<Border Style="{StaticResource WorkspaceCard}" Margin="0,0,0,14"><StackPanel>
+<TextBlock Text="Часы на рабочем столе" Style="{StaticResource WorkspaceHeading}"/>
+<TextBlock Text="Включи часы, выбери монитор и оформление. Холст необязателен: позицию можно изменить на самом рабочем столе после отдельного разрешения." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+<WrapPanel><ComboBox x:Name="DesktopPositionClockTarget" Width="166" MinHeight="36" SelectionChanged="DesktopPositionClockChanged" AutomationProperties.Name="Выбранные часы рабочего стола" Margin="0,0,10,8"/>
+<CheckBox x:Name="DesktopQuickClockEnabled" Style="{StaticResource StudioSwitch}" Content="Показывать часы" Checked="DesktopQuickClockChanged" Unchecked="DesktopQuickClockChanged" Margin="0,0,0,8"/></WrapPanel>
+<WrapPanel>
+<StackPanel Width="174" Margin="0,0,12,8"><TextBlock Text="Монитор" FontWeight="SemiBold" Margin="0,0,0,4"/><ComboBox x:Name="DesktopQuickClockMonitor" MinHeight="36" SelectionChanged="DesktopQuickClockChanged" AutomationProperties.Name="Монитор часов рабочего стола"/></StackPanel>
+<StackPanel Width="116" Margin="0,0,12,8"><TextBlock Text="Размер" FontWeight="SemiBold" Margin="0,0,0,4"/><ComboBox x:Name="DesktopQuickClockScale" MinHeight="36" SelectionChanged="DesktopQuickClockChanged" AutomationProperties.Name="Размер часов рабочего стола"><ComboBoxItem Content="80 %"/><ComboBoxItem Content="100 %"/><ComboBoxItem Content="125 %"/></ComboBox></StackPanel>
+<StackPanel Width="171" Margin="0,0,12,8"><TextBlock Text="Фон" FontWeight="SemiBold" Margin="0,0,0,4"/><ComboBox x:Name="DesktopQuickClockPanel" MinHeight="36" SelectionChanged="DesktopQuickClockChanged" AutomationProperties.Name="Фон часов рабочего стола"><ComboBoxItem Content="Обычный фон"/><ComboBoxItem Content="Полупрозрачный"/><ComboBoxItem Content="Тёмный фон"/></ComboBox></StackPanel>
+<StackPanel Width="151" Margin="0,0,0,8"><TextBlock Text="Шрифт" FontWeight="SemiBold" Margin="0,0,0,4"/><ComboBox x:Name="DesktopQuickClockFont" MinHeight="36" SelectionChanged="DesktopQuickClockChanged" AutomationProperties.Name="Шрифт часов рабочего стола"><ComboBoxItem Content="Обычный шрифт"/><ComboBoxItem Content="Мелкий шрифт"/><ComboBoxItem Content="Крупный шрифт"/></ComboBox></StackPanel>
+</WrapPanel>
+<Border Background="{DynamicResource Elevated}" CornerRadius="8" Padding="12" Margin="0,6,0,9"><StackPanel>
+<CheckBox x:Name="DesktopQuickIndependent" Content="Runtime: оставлять виджеты после закрытия Studio" Checked="DesktopQuickWorkerChanged" Unchecked="DesktopQuickWorkerChanged" Margin="0,0,0,5"/>
+<TextBlock Text="Работающий Desktop Runtime с той же раскладкой перечитает разрешение или фиксацию при очередной проверке (обычно раз в 5 секунд). Для первого запуска, выключенного Runtime или новой раскладки используй нативный трей." Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/></StackPanel></Border>
+<WrapPanel><Button x:Name="DesktopPositionApply" Content="Применить к рабочему столу" Style="{StaticResource StudioPrimary}" Click="ApplyDesktopWidgetLayout" IsEnabled="False" Margin="0,0,6,5"/>
+<Button x:Name="DesktopPositionHide" Content="Скрыть виджеты" Click="HideDesktopWidgets" IsEnabled="False" Margin="0,0,6,5"/>
+<Button Content="Дополнительный холст" Click="OpenOptionalWidgetCanvas" Margin="0,0,0,5"/></WrapPanel>
+</StackPanel></Border>
+<Border Style="{StaticResource WorkspaceCard}"><StackPanel>
+<TextBlock Text="Размещение и фиксация" Style="{StaticResource WorkspaceHeading}"/>
+<TextBlock x:Name="DesktopPositionCurrent" Text="Состояние ещё не прочитано." Foreground="{DynamicResource Ink}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+<WrapPanel><Button x:Name="DesktopPositionUnlock" Content="Разрешить перемещение" Style="{StaticResource StudioPrimary}" Click="UnlockDesktopPosition" IsEnabled="False" Margin="0,0,6,6"/>
+<Button x:Name="DesktopPositionLock" Content="Закрепить на текущем месте" Click="LockDesktopPosition" IsEnabled="False" Margin="0,0,6,6"/>
+<Button x:Name="DesktopPositionReload" Content="Обновить позиции" Click="ReloadDesktopPositions" IsEnabled="False" Margin="0,0,0,6"/></WrapPanel>
+<TextBlock Text="{Binding Text,ElementName=DesktopWidgetStatus}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8"/>
+<TextBlock Text="Разрешение действует только для выбранных часов в обычной раскладке без фото, заметок и задач. Изменения позиции сохраняются после отпускания мыши. Закрепление сохраняет текущие координаты." Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+</StackPanel></Border>
+</StackPanel>
 <StackPanel x:Name="WidgetCatalogPage" Visibility="Collapsed">
 <Grid Margin="0,0,0,15"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <Grid><TextBox x:Name="WidgetCatalogQuery" Padding="10,7" MaxLength="80" TextChanged="WidgetCatalogFilterChanged" AutomationProperties.Name="Поиск виджетов"/>

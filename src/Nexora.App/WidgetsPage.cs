@@ -13,7 +13,7 @@ public partial class MainWindow
     private static readonly Guid ClockTileId = new("830e7dc6-7ff8-4fc7-a2af-18696c446ad0");
     private static readonly Guid NoteTileId = new("35b843f6-f6e1-4120-ba1b-409700cb81f4");
     private readonly DispatcherTimer widgetClockTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
-    private bool widgetNoteOpened,widgetSurfaceOpened;
+    private bool widgetNoteOpened,widgetSurfaceOpened,desktopPositionFirstOpened;
     private WidgetBoardStore WidgetStore => new(Path.Combine(store.DirectoryPath, "widgets"));
 
     private void InitializeWidgets()
@@ -53,6 +53,8 @@ public partial class MainWindow
     private void OpenWidgets()
     {
         if(WidgetCreatorPage.IsVisible){RefreshWidgetCreatorProtection();UpdateClockTimer();return;}
+        if(!desktopPositionFirstOpened){desktopPositionFirstOpened=true;SelectWidgetPane(DesktopPositionTab,new RoutedEventArgs());}
+        RefreshDesktopPositionStudio();
         RenderClock();
         RenderSystemMemory(force: true);
         RenderSystemDisk(force: true);

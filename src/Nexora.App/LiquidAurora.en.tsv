@@ -1805,3 +1805,42 @@ CPU с запуска	CPU time since launch
 Сохранено. Текущая палитра использует непрозрачный материал для контраста.	Saved. The current palette uses opaque material for contrast.
 Оформление Studio сохранено.	Studio appearance saved.
 Последовательность	Sequence
+Часы на рабочем столе	Desktop clock
+Включи часы, выбери монитор и оформление. Холст необязателен: позицию можно изменить на самом рабочем столе после отдельного разрешения.	Enable the clock, choose a monitor and style. The canvas is optional: move the clock on the desktop after granting permission.
+Показывать часы	Show clock
+Монитор часов рабочего стола	Desktop clock monitor
+Выбранные часы рабочего стола	Selected desktop clock
+Размер часов рабочего стола	Desktop clock size
+Фон часов рабочего стола	Desktop clock background
+Шрифт часов рабочего стола	Desktop clock font
+Runtime: оставлять виджеты после закрытия Studio	Runtime: keep widgets after closing Studio
+Работающий Desktop Runtime с той же раскладкой перечитает разрешение или фиксацию при очередной проверке (обычно раз в 5 секунд). Для первого запуска, выключенного Runtime или новой раскладки используй нативный трей.	A running Desktop Runtime with the same layout reads permission or locking at its next check (normally every 5 seconds). Use the native tray for first launch, stopped Runtime or a new layout.
+Дополнительный холст	Optional canvas
+Размещение и фиксация	Placement and locking
+Состояние ещё не прочитано.	State has not been read.
+Разрешить перемещение	Allow moving
+Закрепить на текущем месте	Lock at current position
+Обновить позиции	Reload positions
+Разрешение действует только для выбранных часов в обычной раскладке без фото, заметок и задач. Изменения позиции сохраняются после отпускания мыши. Закрепление сохраняет текущие координаты.	Permission applies only to the selected clock in a board without photos, notes or tasks. Positions are saved on mouse release. Locking preserves the current coordinates.
+Виджеты рабочего стола	Desktop widgets
+Включай, настраивай и закрепляй виджеты без обязательного холста.	Enable, configure and lock widgets without requiring the canvas.
+Раскладка, экран или позиция изменились. Обнови позиции и проверь черновик.	Layout, display or position changed. Reload positions and check the draft.
+Позиции недоступны или заняты. Повтори обновление; исходные файлы не перезаписываются.	Positions are unavailable or busy. Reload again; original files are not overwritten.
+Перемещение недоступно в этой файловой системе. Обычный редактор сохранён.	Moving is unavailable on this filesystem. The ordinary editor is still available.
+Позиции недоступны. Обнови позиции; исходные файлы сохранены.	Positions unavailable. Reload positions; original files are preserved.
+Монитор сохранённой позиции изменился или недоступен. Подключи исходный монитор и обнови позиции; координаты не перезаписываются.	The saved display changed or is unavailable. Reconnect the original display and reload; coordinates are not overwritten.
+Не удалось проверить сохранённые позиции. Обнови позиции; исходные файлы сохранены.	Saved positions could not be verified. Reload; original files are preserved.
+Старая позиция не соответствует текущей раскладке. Проверь сохранённые настройки.	An old position does not match the current layout. Check saved settings.
+Сначала примени или обнови черновик; сохранённое расположение не перезаписывается автоматически.	Apply or reload the draft first. Saved positions are not overwritten automatically.
+Перемещение отключено для раскладки с личными виджетами.	Moving is disabled for boards with private widgets.
+Сначала включи и примени выбранные часы.	Enable and apply the selected clock first.
+Закреплено в настройках	Locked in settings
+Перемещение разрешено в настройках	Moving allowed in settings
+Перемещение не разрешено	Moving not allowed
+Есть несохранённые изменения раскладки. Заменить их сохранёнными позициями?	The layout has unsaved changes. Replace them with saved positions?
+Сохранённые позиции прочитаны. Проверь их перед применением.	Saved positions loaded. Check them before applying.
+Позиции недоступны. Исходные файлы сохранены.	Positions unavailable. Original files are preserved.
+Часы закреплены в настройках. Последние координаты сохранены. Работающий Runtime с той же раскладкой перечитает фиксацию при очередной проверке.	Clock locked in settings. Latest coordinates saved. A running Runtime with the same layout reads locking at its next check.
+Перемещение выбранных часов разрешено в настройках. Работающий Runtime с той же раскладкой перечитает разрешение при очередной проверке.	Moving is allowed in settings for the selected clock. A running Runtime with the same layout reads permission at its next check.
+Не удалось полностью сохранить фиксацию или разрешение. Обнови позиции; проверь Runtime.	Could not complete the lock or permission save. Reload positions and check Runtime.
+Последняя прочитанная позиция	Last read position

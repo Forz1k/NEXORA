@@ -152,6 +152,12 @@ public partial class App : Application
             StartLocalFeaturesQa(e.Args[2], hosted: false, audioOnly: true);
             return;
         }
+        if (e.Args.FirstOrDefault() == "--qa-desktop-clock-position-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartDesktopPositionHostedQa(fixture);
+            return;
+        }
         if (e.Args.FirstOrDefault() == "--qa-independent-pair-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }

@@ -39,6 +39,20 @@ internal static class WindowsCatalogFile
         catch{handle.Dispose();throw;}
     }
 
+    // Position writers identify the pinned profile directory itself, not a
+    // textual alias, for their cross-session per-user cooperative mutex.
+    internal static Identity ReadPinnedProfileDirectoryIdentity(SafeFileHandle handle,string path)
+    {
+        if (!OperatingSystem.IsWindows() || handle.IsInvalid) throw new InvalidDataException("Native profile identity required.");
+        WindowsLocalReadPath.Check(handle,path);
+        if(!GetFileInformationByHandle(handle,out var item) ||
+            (item.Attributes&FileAttributes.Directory)==0||UnsafeWorkflowAttributes(item.Attributes))
+            throw new InvalidDataException("Plain profile directory identity unavailable.");
+        ulong id=((ulong)item.IdHigh<<32)|item.IdLow;
+        if(id==0)throw new InvalidDataException("Profile directory file identity unavailable.");
+        return new(item.Volume,id);
+    }
+
     private static bool UnsafeWorkflowAttributes(FileAttributes attrs)=>
         (attrs&(FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.Device|(FileAttributes)0x40000|(FileAttributes)0x400000))!=0;
 
@@ -93,6 +107,18 @@ internal static class WindowsCatalogFile
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
             !string.Equals(fixedName, DesktopNoteStore.FileName, StringComparison.Ordinal))
             throw new InvalidDataException("Unsupported note stage target.");
+        return RenameFixedProfileStage(stream, fixedName, replace);
+    }
+
+    internal static (int Status,int IoStatus) RenameWidgetPositionStage(FileStream stream, bool replace)
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new InvalidDataException("Unsupported desktop position stage target.");
+        return RenameFixedProfileStage(stream, DesktopWidgetPositionStore.FileName, replace);
+    }
+
+    private static (int Status,int IoStatus) RenameFixedProfileStage(FileStream stream,string fixedName,bool replace)
+    {
         // FILE_RENAME_INFORMATION (x64), RootDirectory=NULL, one fixed bare
         // basename in the exact source handle's existing parent. No path fallback.
         byte[] name = System.Text.Encoding.Unicode.GetBytes(fixedName);

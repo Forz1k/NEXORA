@@ -48,7 +48,7 @@ public partial class MainWindow
     {
         var handle = new WindowInteropHelper(this).Handle;
         if (!OnSecondaryWithoutFocus(handle)) throw new InvalidOperationException("Restart window changed foreground or monitor.");
-        WidgetsNav.IsChecked = true;
+        WidgetsNav.IsChecked = true;SelectWidgetPane(BoardTab,new RoutedEventArgs());
         UpdateLayout();
 
         var expected = DefaultTiles().Select(tile =>

@@ -307,7 +307,7 @@ public partial class MainWindow
         Button Quick(string id)=>DashActions.Children.OfType<Button>().Single(x=>Equals(x.Tag,id));
         Click(Quick("care-analysis"));await Idle();Test(careRoute==30&&CacheAnalysis.IsVisible&&!cacheCareBusy&&diskScan==null&&!PermitCache.IsChecked.GetValueOrDefault(),"001 Analysis opens plan builder, not a scan or delete");
         HomeNav.IsChecked=true;await Idle();Click(Quick("local-timer"));await Idle();Test(toolRoute==59&&!countdown.IsRunning,"001 timer opens paused-ready without starting");HomeNav.IsChecked=true;await Idle();
-        Click(Quick("widget-map"));await Idle();Test(WidgetsPage.IsVisible&&EditorTab.IsVisible&&!desktopAllowed&&desktopWidgets==null,"001 Widgets opens the real editor, no desktop apply");HomeNav.IsChecked=true;await Idle();
+        Click(Quick("widget-map"));await Idle();Test(WidgetsPage.IsVisible&&DesktopPositionPage.IsVisible&&!WidgetMapEditor.IsVisible&&!desktopAllowed&&desktopWidgets==null,"001 Widgets opens direct controls, optional canvas, no desktop apply");HomeNav.IsChecked=true;await Idle();
         SetWallpaperSessionLocked(true);Test(dashTimer?.IsEnabled!=true&&TrendVram.Points.Count==0&&DashRam.Text=="—","001 lock stops dashboard polling and clears measurement history");SetWallpaperSessionLocked(false);
 
         await Viewport(1600,1000);WallpaperNav.IsChecked=true;Click(CollectionsTab);await Idle();
@@ -1341,6 +1341,7 @@ public partial class MainWindow
             StopDailyOccurrence();reminderClock=oldReminderClock;dailyClock=oldDailyClock;ClearSequenceOfferAndRefresh();
         }
         await VerifyReferenceFramePumpAsync(owned,Test);
+        await Viewport(1024,720);await VerifyDesktopPositionStudioAsync(dir,owned,Test,Shot);
         await Viewport(950,720);await VerifyReferenceConsentWindowsAsync(dir,proof,owned,Test);
         Test(!desktopAllowed && desktopWidgets==null && playlistRuns.Count==0,"no desktop attachment or hidden playback");
         File.WriteAllText(Path.Combine(proof,"result.json"),JsonSerializer.Serialize(new{commit=Environment.GetEnvironmentVariable("GITHUB_SHA"),

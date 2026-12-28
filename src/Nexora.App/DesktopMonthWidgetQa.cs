@@ -122,7 +122,7 @@ public partial class MainWindow
     {
         if (safeMode || readOnly || desktopWidgetsReady || desktopWidgets != null || File.Exists(DesktopWidgetFile))
             throw new InvalidOperationException("Month widget QA requires an isolated, inactive layout.");
-        WidgetsNav.IsChecked = true;
+        WidgetsNav.IsChecked = true;SelectWidgetPane(EditorTab,new RoutedEventArgs());
         WidgetMapEditor.IsExpanded = true;
         WidgetMapEditor.BringIntoView();
         UpdateLayout();
