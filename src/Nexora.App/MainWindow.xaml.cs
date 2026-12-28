@@ -47,7 +47,7 @@ public partial class MainWindow : Window
         ToolsNav.Click+=(_,_)=>{if(toolRoute==59||toolRoute==61)SelectToolRoute(53);};
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
-        AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceWallClock.Text=DateTime.Now.ToString("HH:mm");};
+        AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceGuides.Content=PreviewSnapshot();};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
         MinHeight = 300;

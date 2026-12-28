@@ -251,7 +251,7 @@ public partial class MainWindow
         PageTitle.Text = TranslateStudio("Предпросмотр обоев");
         PageSubtitle.Text = TranslateStudio("Проверка выбранного дисплея перед применением.");
         PageScroll.ScrollToTop();
-        StillSystemSnapshot.Text="CPU   "+RecentDraftReading("cpu")+"     GPU   "+RecentDraftReading("gpu")+"\nRAM   "+RecentDraftReading("ram");
+        StillGuides.Content=PreviewSnapshot();
 
         ChangeStillGuides(this,new RoutedEventArgs());StillMonitorHeading.Focus();PageScroll.ScrollToTop();
     }
@@ -259,7 +259,7 @@ public partial class MainWindow
     private void LayoutStillSurface(double width)
     {
         FullPreviewFrame.Height=Math.Clamp((width-38)/1.8,205,810);
-        StillSystemCard.Visibility=width>=610?Visibility.Visible:Visibility.Collapsed;
+
     }
 
     private void ChangeStillGuides(object sender,RoutedEventArgs e)

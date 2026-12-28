@@ -505,7 +505,7 @@ public partial class MainWindow
             LooksNav.IsChecked=true; UpdateLayout();
             if(Grid.GetColumn(AppearanceRight)!=1 || AppearancePreview.ActualWidth<300 || AppearancePreview.ActualHeight<180 || LooksScenes.Columns!=6 ||
                 AppearanceModeTiles.Columns!=4 || new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Any(t=>!t.IsVisible || t.ActualWidth<64) ||
-                !TimeOnly.TryParseExact(AppearanceWallClock.Text,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
+                AppearanceGuides.Content is not ReferencePreview guide || !TimeOnly.TryParseExact(guide.Clock,"HH:mm",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out _))
                 throw new InvalidOperationException("The selected palette must have a separate real wide preview.");
             var appearanceBounds=Rect(AppearancePreview);
             double minModeTileWidth=new[]{DarkTheme,LightTheme,SystemTheme,OledTheme}.Min(t=>t.ActualWidth);

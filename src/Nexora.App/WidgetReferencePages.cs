@@ -90,7 +90,7 @@ public partial class MainWindow
             foreach(var t in LayoutChoices)
             {
                 if(!widgetThumbs.TryGetValue(t.Id,out var art))widgetThumbs[t.Id]=art=LoadTemplateArt(t.Id,200);
-                var content=new StackPanel();content.Children.Add(new Image{Source=art,Height=66,Stretch=Stretch.UniformToFill});
+                var content=new StackPanel();content.Children.Add(new Image{Source=art,Height=84,Stretch=Stretch.UniformToFill});
                 content.Children.Add(new TextBlock{Text=t.Title,FontWeight=FontWeights.SemiBold,Margin=new Thickness(3,5,3,2),TextTrimming=TextTrimming.CharacterEllipsis});
                 var pick=new Button{Content=content,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(3),
                     Margin=new Thickness(0,0,8,5),Tag=t.Id};AutomationProperties.SetName(pick,t.Title);
@@ -109,6 +109,7 @@ public partial class MainWindow
             TranslateStudio("Экран")+" "+(displayIndex+1)+". "+TranslateStudio("Изменится только черновик этого экрана. Другие экраны, обои и рабочий стол не изменятся.");
         WidgetTemplateUse.IsEnabled=!safeMode&&!readOnly&&TargetTemplateDisplay!=null&&DesktopWidgetControls.IsEnabled;
         WidgetTemplateUndo.IsEnabled=MatchesAppliedTemplate;
+        WidgetTemplateGuides.Content=PreviewSnapshot(false);
         DrawTemplateStage();
     }
     private void ReferenceTemplateResized(object sender,SizeChangedEventArgs e){if(WidgetTemplatePage?.IsVisible==true)DrawTemplateStage();}
@@ -122,7 +123,7 @@ public partial class MainWindow
         {
             var row=mapRows.FirstOrDefault(x=>x.Kind==pos.Kind && x.Slot==0);
             if(row==null)continue;
-            var size=DesktopWidgetLayout.CardSize(row.Kind);double factor=Math.Clamp(width/1330,.47,1);
+            var size=DesktopWidgetLayout.CardSize(row.Kind);double factor=Math.Clamp(width/1000,.47,1.30);
             double w=Math.Min(width,size.Width*factor),h=Math.Min(height,size.Height*factor);
             var card=new Border{Width=w,Height=h,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Child=BuildWidgetDraft(row,TranslateStudio(CatalogLabel(row)),factor,w)};
             if(row.Kind=="clock" && !SystemParameters.HighContrast && card.Child is DraftWidgetView clock)
@@ -132,6 +133,11 @@ public partial class MainWindow
                 clock.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=4,ShadowDepth=1,Opacity=.85};
             }else{
                 card.SetResourceReference(Border.BackgroundProperty,"Panel");card.SetResourceReference(Border.BorderBrushProperty,"Divider");
+                if(row.Kind=="summary"){
+                    // Same stored placement; only the schematic's rendering weight changes.
+                    card.Child=new Viewbox { Stretch=Stretch.Uniform,Child=new ContentControl{Content=PreviewSnapshot(),
+                        ContentTemplate=(DataTemplate)FindResource("ReferencePreviewMetrics"),IsTabStop=false} };
+                }
             }
             Canvas.SetLeft(card,(width-w)*pos.X/100);Canvas.SetTop(card,(height-h)*pos.Y/100);layer.Children.Add(card);
         }

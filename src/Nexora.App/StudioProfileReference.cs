@@ -19,6 +19,30 @@ public partial class MainWindow
 
     private bool ProfileInteractive=>ready && IsVisible && !desktopSessionLocked && !gaming && WindowState!=WindowState.Minimized;
     private bool ProfileMayWrite=>ProfileInteractive && !safeMode && !readOnly && !preferencesLocked;
+    private void ReferenceProfileArtworkSize(object sender,SizeChangedEventArgs e)
+    {
+        if(sender is Border art&&e.NewSize.Width>0){
+            double target=Math.Clamp(e.NewSize.Width*.435,82,210);
+            if(Math.Abs(art.Height-target)>.5)art.Height=target;
+            RoundTile(art,e);
+        }
+    }
+    private bool ChooseReferenceProfileCard(object sender)
+    {
+        if(!ProfileInteractive||!ModesPage.IsVisible||profileReferenceRoute!=43||sender is not Button button)return false;
+        int idx=StudioModeCards.Items.IndexOf(ItemsControl.ContainerFromElement(StudioModeCards,button));
+        if(idx<0||idx>=ModePresetSelect.Items.Count||ModePresetSelect.Items[idx] is not ComboBoxItem {Visibility:Visibility.Visible})return false;
+        StudioModeCards.SelectedIndex=idx;ModePresetSelect.SelectedIndex=idx;
+        return SelectedMode()!=null;
+    }
+    private void OpenProfileCardDraft(object sender,RoutedEventArgs e)
+    {
+        if(ChooseReferenceProfileCard(sender)){SetProfileReference(44);ProfileDraftName.Focus();}
+    }
+    private void PreviewProfileCard(object sender,RoutedEventArgs e)
+    {
+        if(ChooseReferenceProfileCard(sender)){RenderModesPreview();StudioProfilePreview.BringIntoView();StudioProfilePreview.Focus();}
+    }
     private void LeaveProfileReference()
     {
         if(profileReferenceRoute==0)return;
@@ -55,6 +79,7 @@ public partial class MainWindow
             ProfileEditorRef.Visibility=Visibility.Visible;ReadSelectedProfileDraft();
             if(SystemParameters.HighContrast)ProfileReferenceScene.SetResourceReference(Border.BackgroundProperty,"Ground");
             else ProfileReferenceScene.Background=ReferenceSceneCover(CurrentScene.Id);
+            ProfileGuides.Content=PreviewSnapshot();
         }
         if(route==46){ProfileFileRef.Visibility=Visibility.Visible;RefreshProfileFileChoices();}
         PageTitle.Text=TranslateStudio(route switch{44=>"Редактирование профиля",45=>"Последовательности оформления",46=>"Импорт и экспорт",_=>"Профили"});
@@ -65,7 +90,7 @@ public partial class MainWindow
     {
         syncingReferenceDraft=true;
         try{draftOrigin=null;ProfileDraftName.Clear();ProfileDraftAccent.Clear();ProfileDraftTheme.SelectedIndex=-1;ProfileDraftMotion.IsChecked=false;
-            ProfileSampleName.Text=ProfileSampleLegend.Text="";ProfileSampleAccent.ClearValue(Border.BackgroundProperty);ProfileDraftReceipt.Text="";}
+            ProfileGuides.Content=null;ProfileSampleName.Text=ProfileSampleLegend.Text="";ProfileSampleAccent.ClearValue(Border.BackgroundProperty);ProfileDraftReceipt.Text="";}
         finally{syncingReferenceDraft=false;}
     }
     private void ReadSelectedProfileDraft()
@@ -98,6 +123,7 @@ public partial class MainWindow
         var p=ReadProfileDraft();ProfileSaveDraft.IsEnabled=ProfileMayWrite&&p!=null;
         if(p==null){ProfileSampleName.Text=TranslateStudio("Проверь название, тему и HEX.");ProfileSampleLegend.Text="";ProfileSampleAccent.ClearValue(Border.BackgroundProperty);return;}
         ModePreviewView.Render(p,p.PreviewOn(prefs)??prefs,ProfileSampleName,ProfileSampleLegend,ProfileSampleAccent);
+        ProfileGuides.Content=PreviewSnapshot();
         if(SystemParameters.HighContrast||p.Theme=="System"){
             ProfileDraftSurface.SetResourceReference(Border.BackgroundProperty,"Panel");
             ProfileSampleName.SetResourceReference(TextBlock.ForegroundProperty,"Ink");

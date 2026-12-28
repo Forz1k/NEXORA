@@ -1,3 +1,7 @@
+## Liquid Aurora W22 · targeted visual refinements
+- A single local schematic for wallpaper, appearance, template and profile previews; real read-only recent metrics, no desktop image or new subscription.
+- Proportional profile covers and explicit draft/preview actions, ordered list and monitor spacing, grouped note controls.
+
 # Changelog
 
 ## Liquid Aurora · W21 focused art corrections

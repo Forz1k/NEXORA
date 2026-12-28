@@ -27,7 +27,9 @@ public partial class MainWindow
         GameCardList.Tag=StudioClientWidth>=1190?3:StudioClientWidth>=850?2:1;
         WorkshopShortcuts.Columns=StudioClientWidth>=900?4:2;ReferenceMenuGrid.Columns=IslandReferenceGrid.Columns=StudioClientWidth>=890?2:1;
         Pair(GameRuleCard,GameRestoreCard,GameRestoreColumn,1);
-        Pair(ProfilePreviewCard,ProfileParamCard,ProfileParamColumn,1);Pair(ProfileImportCard,ProfileExportCard,ProfileExportColumn,1);
+        Pair(ProfilePreviewCard,ProfileParamCard,ProfileParamColumn,1);
+        ProfileReferenceScene.Height=Math.Clamp((StudioClientWidth-Sidebar.Width-96)*(beside?.6667:1)/1.8,170,515);
+        Pair(ProfileImportCard,ProfileExportCard,ProfileExportColumn,1);
         CareMetrics.Columns=StudioClientWidth<650?1:3;
         MonitoringCards.Columns=StudioClientWidth>=850 ? 2 : 1;
         MonitorTopTiles.Columns=StudioClientWidth>=1000?4:2;

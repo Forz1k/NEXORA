@@ -57,7 +57,28 @@ public partial class MainWindow
         void CheckArtLayout(string name,string kind)
         {
             string label=name+" "+kind;
-            if(name=="002_wallpapers") {
+            if(name is "007_wallpaper-preview" or "013_appearance" or "044_profile-edit") {
+                ContentControl panel=name=="007_wallpaper-preview"?StillGuides:name=="013_appearance"?AppearanceGuides:ProfileGuides;
+                Test(panel.Content is ReferencePreview scene&&scene.Metrics.Length==3&&scene.Metrics.All(m=>m.Width is >=0 and <=288)&&
+                    scene.Metrics.Where(m=>m.Text.EndsWith("—",StringComparison.Ordinal)).All(m=>m.Width==0)&&
+                    panel.ActualWidth>200&&panel.ActualHeight>=150&&VisualDescendants<TextBlock>(panel).Any(m=>m.Text==scene.Clock),
+                    "W22 genuine preview diagram and missing data policy "+label);
+            } else if(name=="043_profiles"){
+                foreach(var tile in StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).Take(5)){
+                    var art=VisualDescendants<Border>(tile).First(b=>b.Child is Image);
+                    Test(Math.Abs(art.ActualHeight-Math.Clamp(art.ActualWidth*.435,82,210))<=1&&
+                        VisualDescendants<Button>(tile).Count()==2,"W22 original profile cards with proportional cover and actual actions "+label);
+                }
+            } else if(name=="021_monitor-processes"){
+                Test(ProcessListFilter.ActualWidth>280&&ProcessListFilter.TranslatePoint(new Point(),MonitorProcessesPane).Y>ProcessListScope.TranslatePoint(new Point(),MonitorProcessesPane).Y,
+                    "W22 independent process search row "+label);
+            } else if(name=="022_monitor-network"){
+                Test(networkAdapter.IsVisible&&networkAdapter.TranslatePoint(new Point(),MonitorNetworkPane).Y<NetworkReferenceCharts.TranslatePoint(new Point(),MonitorNetworkPane).Y,
+                    "W22 actual adapter above both graphs "+label);
+            } else if(name=="061_tool-notes"){
+                Test(WidgetNote.MinHeight>=120&&PortableNoteActions.Children.Contains(WidgetSave)&&PortableNoteActions.Children.Contains(WidgetNotePrivacy),
+                    "W22 same editor with grouped explicit privacy and save controls "+label);
+            } else if(name=="002_wallpapers") {
                 Test(Inspector.IsVisible&&MediaFit.IsVisible&&GalleryScreen.IsVisible&&MediaFit.ActualWidth>=115&&GalleryScreen.ActualWidth>=145,
                     "W21 real picker widths "+label+" "+MediaFit.ActualWidth.ToString("F1")+"/"+GalleryScreen.ActualWidth.ToString("F1"));
             } else if(name=="008_widgets") {
@@ -193,7 +214,10 @@ public partial class MainWindow
         Click(AllMedia);GalleryCollection.SelectedIndex=0;await Idle();await Shot("002_wallpapers");
         await Viewport(1600,1150);Click(ReviewImage);await Idle();
         Test(StillReview.IsVisible && !GalleryWorkspace.IsVisible && StillMonitorHeading.Text.Contains("×",StringComparison.Ordinal) &&
-            StillGuideLayer.IsVisible && StillSystemSnapshot.Text.Contains("CPU",StringComparison.Ordinal),"007 selected still and true display resolution");
+            StillGuideLayer.IsVisible && StillGuides.Content is ReferencePreview stillGuide&&stillGuide.Metrics.Length==3&&stillGuide.Metrics[0].Text.StartsWith("CPU ",StringComparison.Ordinal),"007 selected still and true display resolution");
+        Test(ReferencePreviewBarWidth("45 %",System.Globalization.CultureInfo.InvariantCulture)==45*2.88&&
+            ReferencePreviewBarWidth("—",System.Globalization.CultureInfo.InvariantCulture)==0&&ReferencePreviewBarWidth("101 %",System.Globalization.CultureInfo.InvariantCulture)==0,
+            "W22 preview bars are only bounded actual percent readings");
         await Shot("007_wallpaper-preview");StillGuideToggle.IsChecked=false;
         Test(!StillGuideLayer.IsVisible && MediaStill.Source!=null,"007 optional overlay hides without touching actual image");
         StillGuideToggle.IsChecked=true;Click(StillToInspector);await Idle();Test(!StillReview.IsVisible&&Inspector.IsVisible&&wallpaperSessions.Snapshot().Length==0,"007 return to real monitor settings never applies");
@@ -386,7 +410,13 @@ public partial class MainWindow
         Click(CareTab30);Click(CareTab29);Test(!CareFilesPane.IsVisible && PermitCache.IsChecked!=true,"029 leaving review clears any permission");
         ModesNav.IsChecked=true;await Idle();var originalPrefs=prefs;int beforeMode=StudioModeCards.SelectedIndex;
         StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible)>=5,"043 visible real preset cards and preview selection");
-        await Shot("043_profiles");StudioModeCards.SelectedIndex=3;await Idle();
+        await Shot("043_profiles");
+        var actionTile=(ListBoxItem)StudioModeCards.Items[0];
+        var previewAction=VisualDescendants<Button>(actionTile).Last();Click(previewAction);await Idle();
+        Test(profileReferenceRoute==43&&prefs==originalPrefs&&ModePresetSelect.SelectedIndex==0,"W22 real card preview is selection only");
+        var editAction=VisualDescendants<Button>(actionTile).First();Click(editAction);await Idle();
+        Test(ProfileEditorRef.IsVisible&&draftOrigin==SelectedMode()&&prefs==originalPrefs,"W22 real card open routes to typed draft without applying");
+        Click(ProfileTab43);await Idle();StudioModeCards.SelectedIndex=3;await Idle();
         Test(ModePresetSelect.SelectedIndex==3&&prefs==originalPrefs&&!gaming,"043 choosing a preset does not apply or launch");StudioModeCards.SelectedIndex=beforeMode;
         var beforeProfileEdit=File.ReadAllBytes(store.FilePath);
         Click(ProfileTab44);await Idle();

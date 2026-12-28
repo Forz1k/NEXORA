@@ -17,6 +17,14 @@ public partial class MainWindow
     private readonly Queue<string> savedMonitorSnapshots=new();
     private CancellationTokenSource? activeProcessCapture;
     private bool MayReadProcessList=>ready&&MonitorProcessesPane.IsVisible&&!safeMode&&!readOnly&&!gaming&&!desktopSessionLocked&&WindowState!=WindowState.Minimized;
+    private void ReferenceProcessTableSize(object sender,SizeChangedEventArgs e)
+    {
+        if(sender is ListView table&&table.View is GridView columns&&columns.Columns.Count==4){
+            double width=Math.Max(390,e.NewSize.Width-28);
+            columns.Columns[0].Width=width*.38;columns.Columns[1].Width=width*.18;
+            columns.Columns[2].Width=width*.20;columns.Columns[3].Width=width*.24;
+        }
+    }
     private void LeaveMonitorProcesses()
     {
         activeProcessCapture?.Cancel();visibleProcessRows=[];
