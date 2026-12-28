@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io::{self, Write};
 use std::process::Child;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, TrySendError};
@@ -14,10 +14,12 @@ use std::time::{Duration, Instant};
 
 const AURORA: u8 = 0x41;
 const WIDGETS: u8 = 0x57;
+const NOTES: u8 = 0x4e;
 const CLOSE: u8 = 0x53; // existing explicit close byte, never EOF
 const OPEN_PENDING: u8 = 1;
 const CLOSE_PENDING: u8 = 2;
 const WIDGETS_PENDING: u8 = 4;
+const NOTES_PENDING: u8 = 8;
 const OPEN_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,14 +42,39 @@ impl RouteResult {
     }
 }
 
+/// Only a non-owning identity for a specific already-held Studio child. No
+/// process handle, caller inputs, commands, path or authority to launch.
+#[derive(Clone)]
+pub(super) struct NotesFence(Weak<()>);
+impl NotesFence {
+    pub(super) fn capture(identity: &Rc<()>) -> Self {
+        Self(Rc::downgrade(identity))
+    }
+    pub(super) fn alive(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+    pub(super) fn matches(&self, identity: &Rc<()>) -> bool {
+        self.alive() && self.0.ptr_eq(&Rc::downgrade(identity))
+    }
+}
+
 pub(super) trait StudioRoute {
     fn request_aurora(&self) -> RouteResult;
     fn request_widgets(&self) -> RouteResult;
+    // Existing fixture implementations and any future missing capability
+    // default to absent, never to the generic Studio-launch route.
+    fn notes_fence(&self) -> Option<NotesFence> {
+        None
+    }
+    fn request_notes(&self, _expected: &NotesFence) -> RouteResult {
+        RouteResult::Unavailable
+    }
 }
 #[derive(Clone, Copy)]
 enum Destination {
     Aurora,
     Widgets,
+    Notes,
 }
 
 // Same private inherited pipe, held only by its original child generation.
@@ -77,6 +104,7 @@ impl StudioPipe {
                     let byte = match action {
                         OPEN_PENDING => Some(AURORA),
                         WIDGETS_PENDING => Some(WIDGETS),
+                        NOTES_PENDING => Some(NOTES),
                         _ => None,
                     };
                     if let Some(byte) = byte
@@ -98,6 +126,7 @@ impl StudioPipe {
         let next = match destination {
             Destination::Aurora => OPEN_PENDING,
             Destination::Widgets => WIDGETS_PENDING,
+            Destination::Notes => NOTES_PENDING,
         };
         // Latest explicit local navigation wins one coalescing slot; never
         // replace a pending terminal close with another navigation.
@@ -122,6 +151,9 @@ impl StudioPipe {
     pub(super) fn widgets(&self) -> bool {
         self.navigate(Destination::Widgets)
     }
+    pub(super) fn notes(&self) -> bool {
+        self.navigate(Destination::Notes)
+    }
     pub(super) fn close(self) {
         self.pending.fetch_or(CLOSE_PENDING, Ordering::AcqRel);
         let _ = self.wake.try_send(());
@@ -132,6 +164,8 @@ impl StudioPipe {
 struct StudioChild {
     process: Child,
     pipe: Option<StudioPipe>,
+    // One identity per exact held child, never inferred from PID or titles.
+    identity: Rc<()>,
 }
 impl StudioChild {
     fn new(process: Child) -> Self {
@@ -139,6 +173,7 @@ impl StudioChild {
         Self {
             process,
             pipe: None,
+            identity: Rc::new(()),
         }
     }
     fn queue_route(&mut self, destination: Destination) -> bool {
@@ -152,6 +187,7 @@ impl StudioChild {
         self.pipe.as_ref().is_some_and(|p| match destination {
             Destination::Aurora => p.aurora(),
             Destination::Widgets => p.widgets(),
+            Destination::Notes => p.notes(),
         })
     }
     fn close(&mut self) {
@@ -162,6 +198,22 @@ impl StudioChild {
             let _ = input.write_all(&[CLOSE]);
         }
     }
+}
+
+// A missing/unheld or stale generation is a refusal, not a reason to run
+// Studio discovery, check a free mutex, or launch another child.
+fn held_notes_child<'a>(
+    slot: &'a mut Option<StudioChild>,
+    expected: Option<&NotesFence>,
+) -> Option<&'a mut StudioChild> {
+    let child = slot.as_mut()?;
+    if expected.is_some_and(|f| !f.matches(&child.identity))
+        || !matches!(child.process.try_wait(), Ok(None))
+        || (child.pipe.is_none() && child.process.stdin.is_none())
+    {
+        return None;
+    }
+    Some(child)
 }
 
 #[link(name = "kernel32")]
@@ -243,7 +295,8 @@ impl StudioLauncher {
 }
 impl StudioLauncher {
     fn request_route(&self, destination: Destination) -> RouteResult {
-        if !self.route_available() {
+        // The Notes route is held-only and has no access to this launch branch.
+        if matches!(destination, Destination::Notes) || !self.route_available() {
             return RouteResult::Unavailable;
         }
         if self
@@ -296,6 +349,37 @@ impl StudioRoute for StudioLauncher {
     }
     fn request_widgets(&self) -> RouteResult {
         self.request_route(Destination::Widgets)
+    }
+    fn notes_fence(&self) -> Option<NotesFence> {
+        if !self.route_available() {
+            return None;
+        }
+        let mut slot = self.child.borrow_mut();
+        Self::reap(&mut slot);
+        held_notes_child(&mut slot, None).map(|child| NotesFence::capture(&child.identity))
+    }
+    fn request_notes(&self, expected: &NotesFence) -> RouteResult {
+        if !self.route_available() {
+            return RouteResult::Unavailable;
+        }
+        let mut slot = self.child.borrow_mut();
+        Self::reap(&mut slot);
+        let Some(child) = held_notes_child(&mut slot, Some(expected)) else {
+            return RouteResult::Unavailable;
+        };
+        if self
+            .last_route
+            .get()
+            .is_some_and(|last| last.elapsed() < OPEN_INTERVAL)
+        {
+            return RouteResult::Wait;
+        }
+        self.last_route.set(Some(Instant::now()));
+        if child.queue_route(Destination::Notes) {
+            RouteResult::Queued
+        } else {
+            RouteResult::Unavailable
+        }
     }
 }
 
@@ -360,6 +444,9 @@ pub(super) mod tests {
         assert!(writer.widgets());
         read.read_exact(&mut byte).unwrap();
         assert_eq!(byte, [WIDGETS]);
+        assert!(writer.notes());
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [NOTES]);
         assert!(writer.aurora());
         read.read_exact(&mut byte).unwrap();
         assert_eq!(byte, [AURORA]);
@@ -427,8 +514,15 @@ pub(super) mod tests {
         let mut input = std::io::stdin().lock();
         let mut byte = [0];
         input.read_exact(&mut byte).unwrap();
-        if mode == "route" || mode == "widgets" {
-            assert_eq!(byte, [if mode == "route" { AURORA } else { WIDGETS }]);
+        if mode == "route" || mode == "widgets" || mode == "notes" {
+            assert_eq!(
+                byte,
+                [match mode.as_str() {
+                    "route" => AURORA,
+                    "widgets" => WIDGETS,
+                    _ => NOTES,
+                }]
+            );
             println!("NEXORA_OWNED_ROUTE_BYTE_READ");
             std::io::stdout().flush().unwrap();
             input.read_exact(&mut byte).unwrap();
@@ -443,7 +537,7 @@ pub(super) mod tests {
     fn ordinary_child_stays_close_only_and_explicit_route_is_lazy() {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
-        for mode in ["direct", "route", "widgets"] {
+        for mode in ["direct", "route", "widgets", "notes"] {
             // Fixed invocation of this test's exact own binary; no supplied path,
             // installed Studio, arbitrary process or desktop effects.
             let process = Command::new(std::env::current_exe().unwrap())
@@ -460,6 +554,18 @@ pub(super) mod tests {
                 .spawn()
                 .unwrap();
             let mut child = StudioChild::new(process);
+            if mode == "notes" {
+                // Actual owned child generation in this test, never a PID lookup.
+                let mut slot = Some(child);
+                assert!(held_notes_child(&mut None, None).is_none());
+                let wrong_identity = Rc::new(());
+                let wrong = NotesFence::capture(&wrong_identity);
+                assert!(held_notes_child(&mut slot, Some(&wrong)).is_none());
+                let good = NotesFence::capture(&slot.as_ref().unwrap().identity);
+                assert!(held_notes_child(&mut slot, Some(&good)).is_some());
+                child = slot.take().unwrap();
+                assert!(held_notes_child(&mut slot, Some(&good)).is_none());
+            }
             assert!(
                 child.pipe.is_none() && child.process.stdin.is_some(),
                 "ordinary reopen is lazy"
@@ -474,10 +580,10 @@ pub(super) mod tests {
                 }
             });
             let receipt = if mode != "direct" {
-                child.queue_route(if mode == "route" {
-                    Destination::Aurora
-                } else {
-                    Destination::Widgets
+                child.queue_route(match mode {
+                    "route" => Destination::Aurora,
+                    "widgets" => Destination::Widgets,
+                    _ => Destination::Notes,
                 }) && child.pipe.is_some()
                     && child.process.stdin.is_none()
                     && got.recv_timeout(Duration::from_secs(5)).is_ok()

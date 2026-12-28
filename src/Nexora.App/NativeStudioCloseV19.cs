@@ -72,24 +72,29 @@ public partial class MainWindow
                 {
                     if (Application.Current is App { Exiting: false } app && ReferenceEquals(app.MainWindow, this))
                         _ = OpenWidgetEditorFromOriginalTray();
+                },
+                () =>
+                {
+                    if (Application.Current is App { Exiting: false } app && ReferenceEquals(app.MainWindow, this))
+                        _ = OpenNotesLandingFromOriginalTray();
                 });
         }
         catch (Exception ex) when (NamedRuntimePilot.IsExpected(ex) || ex is IOException or ObjectDisposedException) { }
         finally { originalTrayCreator = null; }
     }
     // Existing redirected stdin transport; 0x41 is fixed Aurora navigation,
-    // 0x57 is fixed Widgets editor navigation, 0x53 is the original terminal
-    // close. Unknown byte/EOF ends the stream fail-closed.
+    // 0x57 is fixed Widgets editor navigation, 0x4e is fixed gated Notes
+    // landing, 0x53 is the original terminal close. Unknown byte/EOF fails closed.
     // The explicit close already queued by the verified original Host remains
     // valid even if the Host has just exited; navigation needs a live fence.
     internal static async Task ConsumeOriginalStudioCommands(Stream input, Func<bool> ownerLive,
-        Action aurora, Action close, Action? widgets = null)
+        Action aurora, Action close, Action? widgets = null, Action? notes = null)
     {
         while (true)
         {
             int command = await Task.Run(input.ReadByte);
             if (command == 0x53) { close(); return; }
-            Action? navigate = command switch { 0x41 => aurora, 0x57 => widgets, _ => null };
+            Action? navigate = command switch { 0x41 => aurora, 0x57 => widgets, 0x4e => notes, _ => null };
             if (navigate is null) return;
             if (ownerLive()) navigate();
         }
@@ -122,21 +127,45 @@ public partial class MainWindow
         (stagedTheme is not null && AppearanceApplyScene.IsEnabled) || cachePlan is not null ||
         pendingWallFiles.Length != 0 || stagedImportInFlight || CollectionEdit.IsVisible || CollectionRenameEditor.IsVisible;
 
+    // Keep every W26 editor refusal shared by both privileged local UI routes.
+    // The existing Aurora route and manual navigation retain their contracts.
+    private bool CanNavigateOwnedEditor => ready && !safeMode && !readOnly && IsEnabled &&
+        DesktopWidgetControls.IsEnabled && !Dispatcher.HasShutdownStarted && !desktopSessionLocked &&
+        !noteConfirmationOpen && !gaming && !cacheCareBusy && diskScan is null && !batchBusy &&
+        !importInProgress && !videoOpening && !launcherScanBusy && !WidgetEditorRouteHasDraft &&
+        !(IsVisible && Keyboard.FocusedElement is TextBoxBase);
+
     private bool OpenWidgetEditorFromOriginalTray()
     {
         // Exact authenticated Host + inherited byte pipe were checked by the
         // caller. This explicit action changes the open Studio page only;
         // never enable, apply, start or publish any widget automatically.
-        if (!ready || safeMode || readOnly || !IsEnabled || !WidgetsNav.IsEnabled ||
-            !DesktopWidgetControls.IsEnabled || Dispatcher.HasShutdownStarted || desktopSessionLocked ||
-            noteConfirmationOpen || gaming || cacheCareBusy || diskScan is not null || batchBusy ||
-            importInProgress || videoOpening || launcherScanBusy ||
-            WidgetEditorRouteHasDraft || (IsVisible && Keyboard.FocusedElement is TextBoxBase)) return false;
+        if (!CanNavigateOwnedEditor || !WidgetsNav.IsEnabled) return false;
         Open();
         SelectBaseStudioRoute(WidgetsNav);
         SelectWidgetPane(EditorTab, new RoutedEventArgs());
         UpdateLayout();
         return WidgetsPage.IsVisible && WidgetMapEditor.IsVisible && WidgetCanvasFrame.IsVisible;
+    }
+
+    private bool OpenNotesLandingFromOriginalTray()
+    {
+        if (!CanNavigateOwnedEditor || !ToolsNav.IsEnabled) return false;
+        // Stage the ordinary Notes gate while the verified child may still be
+        // hidden/minimized. Do not Show a previously selected private surface.
+        // W26 guard forbids active drafts above; only the existing empty/gated
+        // editor presentation is reset. No board load, reveal, save, preview,
+        // consent, or OpenToolNoteEditor call is made by this route.
+        ResetToolEditor();
+        SelectBaseStudioRoute(ToolsNav);
+        if (ToolsPage.Visibility != Visibility.Visible || WidgetsPage.Visibility == Visibility.Visible ||
+            ToolNoteSlot.Content is not null || PortableNoteEditor.IsVisible) return false;
+        Open();
+        if (!MayUseTool) return false;
+        SelectToolRoute(61);
+        UpdateLayout();
+        return ToolsPage.IsVisible && ToolNotePanel.IsVisible && ToolNoteOpen.IsVisible && ToolNoteOpen.IsEnabled &&
+            ToolNoteSlot.Content is null && !PortableNoteEditor.IsVisible && !WidgetNote.IsVisible && toolRoute == 61;
     }
 
 }

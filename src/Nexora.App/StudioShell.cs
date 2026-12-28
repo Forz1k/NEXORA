@@ -405,6 +405,10 @@ public partial class MainWindow
                     !System.Windows.Data.BindingOperations.IsDataBound(element, AutomationProperties.NameProperty))
                     Convert("automation", accessible, v => element.SetCurrentValue(AutomationProperties.NameProperty, v));
             }
+            // The revealed rows carry owner names, not translatable static
+            // copy. Translate the control's accessible label but never visit
+            // or cache its private row data.
+            if (ReferenceEquals(target,AutomationLocalNameRows)) return;
             foreach (var child in LogicalTreeHelper.GetChildren(target).OfType<DependencyObject>()) Visit(child);
 
             void Convert(string slot, string current, Action<string> write)

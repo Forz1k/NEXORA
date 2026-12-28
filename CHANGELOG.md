@@ -1,3 +1,9 @@
+## Liquid Aurora W27 · real automation layouts and held-only native tools
+- Present opened local catalog counts and explicitly revealed, bounded names as real table rows. Hide, leaving, reselection, lock, minimize and catalog snapshot replacement revoke the names; no new reads, review or execution.
+- Visual numbered steps and responsive genuine validation/save form for the existing typed workflow editor. Center the real current-session empty journal, with navigation to the catalog list; retain actual history only.
+- Keep creator sources beside the real preview at intermediate client widths; properties follow below, extreme width remains stacked.
+- Native Island 092 offers the existing Focus Timer and an exact held-only private Notes landing route; no capture, voice, clipboard, new launch or automatic note reading. Hosted actual and physical qualification remain separate.
+
 ## Liquid Aurora W26 · real accent controls and sample states
 - Align the existing valid HEX editor on the right, preserve all seven real accent choices and actual apply/reset actions; wider filled-circle targets and selected/focused/disabled states.
 - Readable single-row display samples and actual contrast bar, compact stacked editor, no fake material or corner-radius settings.

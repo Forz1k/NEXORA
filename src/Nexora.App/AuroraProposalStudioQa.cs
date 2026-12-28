@@ -323,7 +323,8 @@ public partial class MainWindow
                 protectedWindow.UpdateLayout();
                 Require(!protectedWindow.AuroraProposalPanel.IsEnabled && !protectedWindow.AuroraProposalPanel.IsExpanded &&
                     !protectedWindow.AuroraProposalSend.IsEnabled && protectedWindow.auroraProposalActive is null &&
-                    !protectedWindow.OpenAuroraFromOriginalTray() && !protectedWindow.OpenWidgetEditorFromOriginalTray(),
+                    !protectedWindow.OpenAuroraFromOriginalTray() && !protectedWindow.OpenWidgetEditorFromOriginalTray() &&
+                    !protectedWindow.OpenNotesLandingFromOriginalTray(),
                     safe ? "safe mode gate" : "read-only gate");
             }
             finally { protectedWindow.Hide(); }
@@ -371,6 +372,67 @@ public partial class MainWindow
         }
         checks.Add("owned_private_byte_pipe_reopens_same_studio_route_no_send");
         checks.Add("unknown_eof_stale_route_rejected_old_close_terminal");
+
+        // A held Notes message can reach only the existing gated landing. The
+        // original Studio has not opened its note board yet: verify it remains
+        // unloaded, without reading any note text or privacy preference.
+        HomeNav.IsChecked = true;
+        Hide();
+        var noteBoardBefore = board;
+        var noteLoadedBefore = loadedBoard;
+        bool noteOpenedBefore = widgetNoteOpened, noteHiddenBefore = widgetNoteHidden;
+        string gateBoardPath = Path.Combine(store.DirectoryPath, "widgets", "widget-board.json");
+        bool gateBoardExists = File.Exists(gateBoardPath);
+        Require(!noteOpenedBefore && !gateBoardExists, "fresh synthetic profile has not opened note board");
+        int noteRoutes = 0;
+        using (var output = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None))
+        using (var input = new AnonymousPipeClientStream(PipeDirection.In, output.ClientSafePipeHandle))
+        {
+            int terminal = 0;
+            Task read = ConsumeOriginalStudioCommands(input, () => true,
+                () => throw new InvalidOperationException("Notes byte misrouted to Aurora"),
+                () => terminal++, () => throw new InvalidOperationException("Notes byte misrouted to Widgets"),
+                () =>
+                {
+                    Require(OpenNotesLandingFromOriginalTray() && new WindowInteropHelper(this).Handle == studioWindow &&
+                        ToolsPage.IsVisible && ToolNotePanel.IsVisible && ToolNoteOpen.IsVisible && ToolNoteOpen.IsEnabled && ToolNoteOpen.Focusable &&
+                        ToolNoteSlot.Content is null && !PortableNoteEditor.IsVisible && !WidgetNote.IsVisible &&
+                        !widgetNoteOpened && widgetNoteHidden == noteHiddenBefore,
+                        "actual typed Notes landing opens same HWND and leaves editor gated");
+                    noteRoutes++;
+                });
+            output.WriteByte(0x4e); await Wait(() => noteRoutes == 1, "first typed Notes landing");
+            output.WriteByte(0x4e); await Wait(() => noteRoutes == 2, "repeat same gated panel");
+            output.WriteByte(0x53); await read.WaitAsync(TimeSpan.FromSeconds(4));
+            Require(terminal == 1, "Notes gate keeps terminal close");
+        }
+        Require(widgetNoteOpened == noteOpenedBefore && widgetNoteHidden == noteHiddenBefore &&
+            ReferenceEquals(noteBoardBefore, board) && ReferenceEquals(noteLoadedBefore, loadedBoard) &&
+            File.Exists(gateBoardPath) == gateBoardExists && ToolNoteSlot.Content is null,
+            "Notes gate did not load, reveal or persist the note board");
+        checks.Add("owned_notes_landing_same_hwnd_no_board_load_reveal_or_write");
+        foreach (var bytes in new[] { new byte[] { 0x4d, 0x4e, 0x53 }, new byte[] { 0x4e, 0x53 }, new byte[] { 0x53, 0x4e }, Array.Empty<byte>() })
+        {
+            using var input = new MemoryStream(bytes);
+            int terminal = 0, before = noteRoutes;
+            await ConsumeOriginalStudioCommands(input, () => bytes.FirstOrDefault() != 0x4e,
+                () => throw new InvalidOperationException("unexpected Aurora"), () => terminal++,
+                () => throw new InvalidOperationException("unexpected Widgets"), () => noteRoutes++);
+            Require(noteRoutes == before && terminal == (bytes.Length == 2 ? 1 : 0), "unknown, EOF, stale host and terminal close fence Notes route");
+        }
+        using (var legacy = new MemoryStream(new byte[] { 0x4e, 0x53 }))
+        {
+            int terminal = 0;
+            await ConsumeOriginalStudioCommands(legacy, () => true,
+                () => throw new InvalidOperationException("unexpected legacy Aurora"), () => terminal++,
+                () => throw new InvalidOperationException("unexpected legacy Widgets"));
+            Require(terminal == 0, "without a bound Notes handler, unknown navigation ends old reader");
+        }
+        auroraPreview = "synthetic gated Notes conflict";
+        try { Require(!OpenNotesLandingFromOriginalTray() && auroraPreview == "synthetic gated Notes conflict" && ToolNoteSlot.Content is null,
+            "gated Notes route shares protected-draft refusal"); }
+        finally { auroraPreview = null; }
+        checks.Add("notes_landing_stale_unknown_eof_terminal_legacy_and_active_draft_refused");
 
         // Separate exact typed Widgets byte on the same protected pipe. The fixture
         // is the synthetic Studio profile already used above; no user content or

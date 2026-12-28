@@ -1,3 +1,6 @@
+## W27 visual candidate
+Existing Automation 047/048/050 surfaces and intermediate Widget Creator 011 are polished without new execution or desktop permissions. Native Island Tools 092 retains the Focus Timer and offers Notes landing only for the same held owning Studio child. Unsupported capture, dictation and other tools remain absent. Exact hosted UI and independent artistic review required; no physical or release claim.
+
 ## W26 visual candidate
 Polish real existing Appearance Colors 014 UI and state parity; remaining conceptual global material/radius controls are not implemented or simulated. Native Island 093 genuine read-only catalogue and guarded owning Studio editor navigation; actual installed/physical relationship separate.
 

@@ -7,7 +7,7 @@ mod pc;
 mod scene;
 use scene::{Page, Target};
 mod volume;
-use super::studio_route::{RouteResult, StudioRoute};
+use super::studio_route::{NotesFence, RouteResult, StudioRoute};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
     GetMessageW, GetModuleHandleW, GetWindowLongPtrW, KillTimer, Msg, Point, PostMessageW,
@@ -332,6 +332,8 @@ struct Data {
     aurora_presented: Cell<bool>,
     aurora_result: Cell<RouteResult>,
     widgets_result: Cell<RouteResult>,
+    notes_fence: RefCell<Option<NotesFence>>,
+    notes_result: Cell<RouteResult>,
     #[cfg(feature = "gsmtc-media")]
     media_enabled: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
@@ -495,12 +497,38 @@ impl Data {
             self.request_pc();
         }
     }
+    fn clear_notes_fence(&self) {
+        if self.notes_fence.borrow_mut().take().is_some() {
+            self.drawn.set(None);
+            self.redraw();
+        }
+    }
+    fn explicit_tools_open(&self) {
+        if self.page.get() != Page::Tools {
+            return;
+        }
+        if !self.pinned.get() || !self.focus_pointer_available(self.window.get()) {
+            self.clear_notes_fence();
+            return;
+        }
+        // Explicit selection/pin only. Do not query child liveness from paints,
+        // hover, timers or any background sampler. Fence is weak and local.
+        *self.notes_fence.borrow_mut() = self
+            .studio_route
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .and_then(|route| route.notes_fence());
+        self.notes_result.set(RouteResult::Ready);
+        self.drawn.set(None);
+        self.redraw();
+    }
     fn to_page(&self, p: Page) {
         if p == Page::Pc && self.page.get() == Page::Pc {
             self.request_pc();
             return;
         }
         self.cancel_pc();
+        self.clear_notes_fence();
         self.next_volume_revision();
         self.drawn.set(None);
         self.aurora_presented.set(false);
@@ -516,6 +544,8 @@ impl Data {
             self.read_volume_page()
         } else if p == Page::Pc {
             self.request_pc()
+        } else if p == Page::Tools {
+            self.explicit_tools_open()
         }
         self.redraw()
     }
@@ -566,6 +596,7 @@ impl Data {
             self.pinned.set(!self.pinned.get());
             self.target();
             self.explicit_pc_open();
+            self.explicit_tools_open();
             return;
         }
         if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
@@ -599,6 +630,28 @@ impl Data {
                 } else {
                     *self.power.borrow_mut() = sample_power();
                     self.redraw()
+                }
+            }
+            Target::NotesLanding => {
+                // The exact painted scene/page + reachable client were checked
+                // above. Never mint a fresh fence at click: an expired or
+                // replaced Studio generation must reject this old gesture.
+                if self.page.get() == Page::Tools {
+                    let expected = self.notes_fence.borrow().clone();
+                    let result = expected
+                        .as_ref()
+                        .and_then(|fence| {
+                            self.studio_route
+                                .as_ref()
+                                .and_then(Weak::upgrade)
+                                .map(|route| route.request_notes(fence))
+                        })
+                        .unwrap_or(RouteResult::Unavailable);
+                    if result == RouteResult::Unavailable || result == RouteResult::StudioExists {
+                        self.clear_notes_fence();
+                    }
+                    self.notes_result.set(result);
+                    self.redraw();
                 }
             }
             Target::WidgetEditor => {
@@ -797,6 +850,7 @@ impl Data {
     }
     fn fail_geometry(&self, w: Raw) {
         self.cancel_pc();
+        self.clear_notes_fence();
         self.region_failed.set(true);
         self.drawn.set(None);
         self.aurora_presented.set(false);
@@ -913,6 +967,7 @@ impl Data {
         self.curve.set(c);
         if c.to != 1. {
             self.cancel_pc();
+            self.clear_notes_fence();
             self.drawn.set(None);
             self.aurora_presented.set(false);
         }
@@ -1041,6 +1096,7 @@ impl Data {
         }
         if hide {
             self.cancel_pc();
+            self.clear_notes_fence();
             self.volume_read.set(None);
             self.leave_pending.set(false);
             self.aurora_presented.set(false);
@@ -1234,6 +1290,8 @@ impl Island {
             aurora_presented: Cell::new(false),
             aurora_result: Cell::new(RouteResult::Ready),
             widgets_result: Cell::new(RouteResult::Ready),
+            notes_fence: RefCell::new(None),
+            notes_result: Cell::new(RouteResult::Ready),
             #[cfg(feature = "gsmtc-media")]
             media_enabled: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
@@ -1283,6 +1341,7 @@ impl Island {
             self.data.paint_layout(true)
         }
         self.data.explicit_pc_open();
+        self.data.explicit_tools_open();
     }
     fn focus(&self) -> Focus {
         self.data.focus.get().tick(Instant::now())
@@ -1329,6 +1388,7 @@ impl Island {
         self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
             self.data.cancel_pc();
+            self.data.clear_notes_fence();
             self.data.hover.set(false);
             self.data.target();
         } else {
@@ -1521,6 +1581,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x82 => {
                 d.cancel_pc();
+                d.clear_notes_fence();
                 unsafe {
                     KillTimer(w, CLOCK_TICK);
                     KillTimer(w, LEAVE_TICK);
@@ -1729,7 +1790,8 @@ fn popup(w: Raw, d: &Data) {
         1 => {
             d.pinned.set(!d.pinned.get());
             d.target();
-            d.explicit_pc_open()
+            d.explicit_pc_open();
+            d.explicit_tools_open()
         }
         3 => {
             d.position.set((d.position.get() + 1) % 3);
@@ -1891,6 +1953,202 @@ mod hosted_qualification {
         fn SendMessageW(w: Raw, message: u32, a: usize, b: isize) -> isize;
         fn UpdateWindow(w: Raw) -> i32;
     }
+    #[test]
+    #[ignore = "explicit hosted Windows owned Island Tools and exact Notes fence only"]
+    fn native_tools_owned_notes_fence() {
+        use super::super::studio_route::{
+            StudioPipe,
+            tests::{private_pipe, verify_empty_and_occupied_slot},
+        };
+        use std::io::Read;
+        for (k, v) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+            ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+            ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+        ] {
+            assert_eq!(std::env::var(k).as_deref(), Ok(v));
+        }
+        verify_empty_and_occupied_slot();
+        struct Sink {
+            held: RefCell<Option<Rc<()>>>,
+            pipe: RefCell<Option<StudioPipe>>,
+            queries: Cell<u32>,
+            requests: Cell<u32>,
+            queued: Cell<u32>,
+        }
+        impl StudioRoute for Sink {
+            fn request_aurora(&self) -> RouteResult {
+                panic!("Notes cannot route Aurora")
+            }
+            fn request_widgets(&self) -> RouteResult {
+                panic!("Notes cannot route Widgets")
+            }
+            fn notes_fence(&self) -> Option<NotesFence> {
+                self.queries.set(self.queries.get() + 1);
+                self.held.borrow().as_ref().map(NotesFence::capture)
+            }
+            fn request_notes(&self, expected: &NotesFence) -> RouteResult {
+                self.requests.set(self.requests.get() + 1);
+                if !self
+                    .held
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|id| expected.matches(id))
+                {
+                    return RouteResult::Unavailable;
+                }
+                if self.pipe.borrow().as_ref().is_some_and(StudioPipe::notes) {
+                    self.queued.set(self.queued.get() + 1);
+                    RouteResult::Queued
+                } else {
+                    RouteResult::Unavailable
+                }
+            }
+        }
+        let (mut read, write) = private_pipe();
+        let sink = Rc::new(Sink {
+            held: RefCell::new(None),
+            pipe: RefCell::new(Some(StudioPipe::new(write).unwrap())),
+            queries: Cell::new(0),
+            requests: Cell::new(0),
+            queued: Cell::new(0),
+        });
+        let route: Rc<dyn StudioRoute> = sink.clone();
+        let foreground = unsafe { GetForegroundWindow() };
+        let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
+            .expect("owned tools window");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        let base = pc::acquisition_count();
+        island.reduced();
+        island.toggle_pin();
+        let press = |target| unsafe {
+            UpdateWindow(w);
+            SendMessageW(w, 0x202, 0, d.test_point(target));
+        };
+        press(Target::Tab(Page::Tools));
+        assert_eq!(d.page.get(), Page::Tools);
+        assert_eq!(island.focus(), Focus::Idle);
+        assert!(d.notes_fence.borrow().is_none());
+        assert!(
+            !scene::buttons(d, 850)
+                .iter()
+                .any(|b| b.target == Target::NotesLanding)
+        );
+        assert_eq!(sink.queries.get(), 1);
+        assert_eq!(sink.requests.get(), 0);
+        for _ in 0..3 {
+            d.redraw();
+            unsafe {
+                UpdateWindow(w);
+            }
+        }
+        assert_eq!(
+            sink.queries.get(),
+            1,
+            "no paint-time child liveness polling"
+        );
+        // Existing timer page first, no start from catalog. Existing keyboard-
+        // accessible tray menu dispatch retains the exact timer session.
+        press(Target::Tab(Page::Timer));
+        assert_eq!(d.page.get(), Page::Timer);
+        assert_eq!(island.focus(), Focus::Idle);
+        island.focus_menu().dispatch(FocusCommand::Five);
+        let running = island.focus();
+        assert!(matches!(running, Focus::Running(_)));
+        press(Target::Tab(Page::Home));
+        let old = Rc::new(());
+        *sink.held.borrow_mut() = Some(old.clone());
+        press(Target::Tab(Page::Tools));
+        assert_eq!(island.focus(), running);
+        assert!(d.notes_fence.borrow().is_some());
+        assert_eq!(sink.queries.get(), 2);
+        press(Target::NotesLanding);
+        assert_eq!(d.notes_result.get(), RouteResult::Queued);
+        let mut byte = [0];
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x4e]);
+        assert_eq!(sink.queued.get(), 1);
+        assert_eq!(island.focus(), running);
+        // Simulate replacement while the prior identity is still kept alive by
+        // this fixture. A previously drawn button cannot silently recapture or
+        // retarget a newer child generation.
+        *sink.held.borrow_mut() = Some(Rc::new(()));
+        press(Target::NotesLanding);
+        assert_eq!(d.notes_result.get(), RouteResult::Unavailable);
+        assert!(d.notes_fence.borrow().is_none());
+        assert_eq!(sink.queued.get(), 1);
+        assert_eq!(sink.queries.get(), 2);
+        press(Target::Tab(Page::Tools));
+        assert_eq!(sink.queries.get(), 3);
+        press(Target::NotesLanding);
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x4e]);
+        assert_eq!(sink.queued.get(), 2);
+        assert_eq!(sink.requests.get(), 3);
+        let point = d.test_point(Target::NotesLanding);
+        let click = || unsafe { SendMessageW(w, 0x202, 0, point) };
+        island.pass_through();
+        click();
+        assert_eq!(sink.requests.get(), 3);
+        assert!(d.notes_fence.borrow().is_none());
+        island.pass_through();
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.hide_for_game(true);
+        click();
+        assert_eq!(sink.requests.get(), 3);
+        island.hide_for_game(false);
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.toggle_pin();
+        click();
+        assert!(d.notes_fence.borrow().is_none());
+        assert_eq!(sink.requests.get(), 3);
+        island.toggle_pin();
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.focus_menu().dispatch(FocusCommand::Pause);
+        let paused = island.focus();
+        assert!(matches!(paused, Focus::Paused(_)));
+        press(Target::Tab(Page::Timer));
+        assert_eq!(island.focus(), paused);
+        press(Target::Tab(Page::Home));
+        press(Target::Tab(Page::Tools));
+        assert_eq!(island.focus(), paused);
+        island.focus_menu().dispatch(FocusCommand::Cancel);
+        assert_eq!(island.focus(), Focus::Idle);
+        sink.pipe.borrow_mut().take().unwrap().close();
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x53]);
+        assert_eq!(read.read(&mut byte).unwrap(), 0);
+        *sink.held.borrow_mut() = None;
+        drop(old);
+        drop(route);
+        drop(sink);
+        press(Target::Tab(Page::Tools));
+        assert!(d.notes_fence.borrow().is_none());
+        assert_eq!(pc::acquisition_count(), base);
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        println!(
+            "NEXORA_ISLAND_TOOLS_NOTES=PASS;owned_hwnd;held_only_0x4e;terminal_0x53;unheld_stale_generation_hidden_collapsed_passthrough_refused;explicit_lookup_only;focus_session_preserved;no_focus_steal;pc_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN"
+        );
+    }
+
     #[test]
     #[ignore = "explicit hosted Windows own Island widget editor navigation only"]
     fn native_widgets_owned_editor_route() {

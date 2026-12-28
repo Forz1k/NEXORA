@@ -53,7 +53,12 @@ jobs:
           $marker='NEXORA_ISLAND_WIDGET_EDITOR=PASS;owned_hwnd;typed_0x57;terminal_0x53;owner_slot_gate;collapsed_passthrough_hidden_expired_refused;catalog_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned widget editor route failed'}
           Write-Host $marker
-      - name: Print twelve synthetic client states, no real audio, PC metrics or user widget layout
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_tools_owned_notes_fence -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_TOOLS_NOTES=PASS;owned_hwnd;held_only_0x4e;terminal_0x53;unheld_stale_generation_hidden_collapsed_passthrough_refused;explicit_lookup_only;focus_session_preserved;no_focus_steal;pc_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned Tools/Notes fence failed'}
+          Write-Host $marker
+      - name: Print fourteen synthetic client states, no real audio, PC metrics, widget layout or Notes
         working-directory: native
         shell: pwsh
         env:
@@ -78,11 +83,18 @@ jobs:
           $marker='NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic widget catalog proof failed'}
           Write-Host $marker
+          $tools=Join-Path $env:RUNNER_TEMP 'island-tools-reference-bmp'
+          if(Test-Path -LiteralPath $tools){throw 'Fresh synthetic Tools fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_tools_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic Tools reference failed'}
+          Write-Host $marker
           Add-Type -AssemblyName System.Drawing
           [void](New-Item -ItemType Directory -Path $out)
           $meta=@()
-          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable','093-widget-catalog','093-widget-catalog-narrow')){
-            $source=if($name.StartsWith('091-pc-')){$pc}elseif($name.StartsWith('093-widget-')){$widgets}else{$bin}
+          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable','093-widget-catalog','093-widget-catalog-narrow','092-tools-timer-only','092-tools-held-notes')){
+            $source=if($name.StartsWith('091-pc-')){$pc}elseif($name.StartsWith('093-widget-')){$widgets}elseif($name.StartsWith('092-tools-')){$tools}else{$bin}
             $f=Get-Item -LiteralPath (Join-Path $source ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
             $im=[Drawing.Bitmap]::new($f.FullName)
@@ -92,8 +104,8 @@ jobs:
               $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
             }finally{$im.Dispose()}
           }
-          if(@($meta.sha256|Sort-Object -Unique).Count -ne 12){throw 'Duplicate native state'}
-          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;widgets='read-only catalogue, fixed clock; all 15 supported types; active status not read';widgetsVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+          if(@($meta.sha256|Sort-Object -Unique).Count -ne 14){throw 'Duplicate native state'}
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;widgets='read-only catalogue, fixed clock; all 15 supported types; active status not read';widgetsVisualAcquisitions=0;tools='synthetic held-unheld, genuine Focus Timer and held-only Notes landing; no automatic start';toolsVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: liquid-native-island-owned
@@ -110,6 +122,8 @@ jobs:
             ${{ runner.temp }}/island-reference-png/091-pc-unavailable.png
             ${{ runner.temp }}/island-reference-png/093-widget-catalog.png
             ${{ runner.temp }}/island-reference-png/093-widget-catalog-narrow.png
+            ${{ runner.temp }}/island-reference-png/092-tools-timer-only.png
+            ${{ runner.temp }}/island-reference-png/092-tools-held-notes.png
             ${{ runner.temp }}/island-reference-png/manifest.json
           if-no-files-found: error
           retention-days: 1

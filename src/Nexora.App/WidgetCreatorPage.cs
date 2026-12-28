@@ -93,12 +93,15 @@ public partial class MainWindow
     private void LayoutWidgetCreator(bool roomy)
     {
         if(CreatorCanvasCard==null)return;
-        CreatorLeftColumn.Width=roomy?new GridLength(258):new GridLength(0);
+        bool beside=StudioClientWidth>=900;
+        CreatorLeftColumn.Width=beside?new GridLength(258):new GridLength(0);
         CreatorRightColumn.Width=roomy?new GridLength(317):new GridLength(0);
-        Grid.SetColumn(CreatorSourcesCard,roomy?0:1);Grid.SetRow(CreatorSourcesCard,0);
-        Grid.SetColumn(CreatorCanvasCard,1);Grid.SetRow(CreatorCanvasCard,roomy?0:1);
-        Grid.SetColumn(CreatorPropertiesCard,roomy?2:1);Grid.SetRow(CreatorPropertiesCard,roomy?0:2);
-        CreatorSourcesCard.Margin=CreatorCanvasCard.Margin=new Thickness(0,0,roomy?14:0,10);
+        Grid.SetColumn(CreatorSourcesCard,beside?0:1);Grid.SetRow(CreatorSourcesCard,0);
+        Grid.SetColumn(CreatorCanvasCard,1);Grid.SetRow(CreatorCanvasCard,beside?0:1);
+        Grid.SetColumn(CreatorPropertiesCard,roomy?2:beside?0:1);Grid.SetRow(CreatorPropertiesCard,roomy?0:beside?1:2);
+        Grid.SetColumnSpan(CreatorPropertiesCard,beside&&!roomy?2:1);
+        CreatorSourcesCard.Margin=new Thickness(0,0,beside?14:0,10);
+        CreatorCanvasCard.Margin=new Thickness(0,0,roomy?14:0,10);
     }
 
     private void WidgetCreatorChanged(object sender,RoutedEventArgs e)

@@ -149,7 +149,43 @@ public partial class MainWindow
                         Math.Abs(canvasStart-leftEnd-14)<2&&Math.Abs(rightStart-canvasEnd-14)<2,
                         "W25 exact three-column creator proportions and 14 DIP gaps "+label);
                 }
-                else Test(Grid.GetRow(CreatorCanvasCard)==1&&Grid.GetRow(CreatorPropertiesCard)==2,"W25 compact stacked creator "+label);
+                else if(StudioClientWidth>=900){
+                    double x=CreatorSourcesCard.TranslatePoint(new Point(CreatorSourcesCard.ActualWidth,0),WidgetCreatorPage).X;
+                    double canvas=CreatorCanvasCard.TranslatePoint(new Point(),WidgetCreatorPage).X;
+                    var preview=CreatorPreview.TranslatePoint(new Point(),StudioRoot);
+                    Test(Grid.GetRow(CreatorCanvasCard)==0&&Grid.GetRow(CreatorPropertiesCard)==1&&Grid.GetColumnSpan(CreatorPropertiesCard)==2&&
+                        Math.Abs(canvas-x-14)<2&&CreatorCanvasCard.ActualWidth>=290&&preview.Y+CreatorPreview.ActualHeight<=StudioRoot.ActualHeight+1,
+                        "W27 medium owned creator shows real preview beside accessible source rows "+label);
+                }else Test(Grid.GetRow(CreatorCanvasCard)==1&&Grid.GetRow(CreatorPropertiesCard)==2,"W25 extreme stacked creator "+label);
+            } else if(name is "047_automation" or "047-automation-revealed") {
+                var catalogs=AutomationSummaryRows.Items.OfType<AutomationCatalogRow>().ToArray();
+                Test(catalogs.Length==2&&catalogs[0].Detail==(workflowBook?.Entries.Count.ToString()??"—")&&
+                    catalogs[1].Detail==(sequenceCatalogSnapshot?.Entries.Count.ToString()??"—")&&!WorkflowPanel.IsVisible&&!workflowExecuting,
+                    "W27 actual loaded-count table, unknown remains unknown "+label);
+                Test(AutomationNamesTable.IsVisible==(name=="047-automation-revealed")&&
+                    AutomationLocalNameRows.Items.Count==(name=="047-automation-revealed"?1:0),
+                    "W27 explicit local data display only after action "+label);
+                if(StudioClientWidth>=650){
+                    var header=VisualDescendants<TextBlock>(AutomationCatalogHeader).ToArray();
+                    var columns=VisualDescendants<TextBlock>(AutomationSummaryRows).Where(t=>t.Name=="Detail").ToArray();
+                    Test(AutomationCatalogHeader.IsVisible&&header.Length==3&&columns.Length==2&&columns.All(t=>
+                        Math.Abs(t.TranslatePoint(new Point(),AutomationCatalogContents).X-header[1].TranslatePoint(new Point(),AutomationCatalogContents).X)<1),
+                        "W27 actual catalog table aligned with header "+label);
+                }
+            } else if(name=="048_automation-editor"){
+                var rows=WorkflowDraftSteps.Items.OfType<WorkflowStepPresentation>().ToArray();
+                Test(rows.Select(r=>r.Index).SequenceEqual([1,2,3])&&rows.Select(r=>r.Label).SequenceEqual(workflowDraft.Select(WorkflowLabel))&&
+                    WorkflowDraftSteps.MaxHeight==double.PositiveInfinity&&WorkflowCheckHeading.IsVisible&&WorkflowSave.IsEnabled&&
+                    rows.All(r=>r.Text.Length>2)&&workflowTicket==null&&!workflowExecuting,
+                    "W27 actual numbered typed steps and genuine validation "+label);
+                Test(Grid.GetRow(WorkflowCheckCard)==(StudioClientWidth>=1190?0:1)&&Grid.GetColumn(WorkflowCheckCard)==(StudioClientWidth>=1190?1:0),
+                    "W27 responsive original workflow verification card "+label);
+            } else if(name=="050_automation-log"){
+                var back=AutomationHistoryBack.TranslatePoint(new Point(AutomationHistoryBack.ActualWidth/2,0),AutomationEmptyState);
+                Test(AutomationEmptyState.ActualHeight>=212&&Math.Abs(back.X-AutomationEmptyState.ActualWidth/2)<1&&
+                    AutomationNoHistory.IsVisible&&AutomationHistoryBack.IsVisible&&AutomationHistoryBack.IsEnabled&&!AutomationRealHistory.IsVisible&&
+                    workflowHistory.Count==0&&sequenceHistory.Count==0,
+                    "W27 real current-session empty journal and centered list action "+label);
             } else if(name=="012_widget-privacy") {
                 var cards=PrivacyContent.Children.OfType<Border>().Where(c=>c.IsVisible).ToArray();
                 Test(cards.Length==3&&PrivacyContent.RowDefinitions.Cast<RowDefinition>().All(r=>r.Height.IsAuto),
@@ -681,10 +717,58 @@ public partial class MainWindow
         Test(hubRoute==0&&SettingsPage.IsVisible&&!ReferenceHub.IsVisible&&!AuroraProposalPanel.IsExpanded&&AuroraProposalInput.Text==""&&AuroraProposalPort.Text==""&&auroraProposalActive==null,"033 ordinary Settings link revokes private entry without transport");
         Click(CategoryBackStudio);await Idle();Click(AuroraLink);Click(HubTab(36));HubPhrase.Text="fixture";WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
         Test(HubPhrase.Text==""&&HubMatchText.Text==""&&auroraProposalActive==null,"036 minimize clears phrase and never resumes private transfer");
-        Click(WorkflowLink);await Idle();Test(automationRoute==47&&ModesNav.IsChecked==true&&!OwnerBeacon(ModesNav)&&AutomationSummaryRows.Items.Count==2&&!workflowExecuting&&!WorkflowPanel.IsVisible,"047 separated local catalogs");await Shot("047_automation");
-        Click(AutomationAction);await Idle();Test(automationRoute==48&&ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&WorkflowPanel.IsVisible&&!workflowExecuting,"048 original editor with explicit review and execution");await Shot("048_automation-editor");
+        Test(new[]{"КАТАЛОГ","СЦЕНАРИИ","СОСТОЯНИЕ","НАЗВАНИЕ","ШАГИ","Открытые локальные каталоги","Явно показанные имена сценариев",
+            "В открытых каталогах нет имён.","По умолчанию имена скрыты. Сведения только из открытых каталогов.",
+            "Каталог открыт","Не загружен или недоступен","Имена показаны до скрытия, выхода или блокировки. До 8 на каталог.",
+            "События отображаются только после реального действия.","Перейти к сценариям","ДЕЙСТВИЕ","Проверка"}.All(k=>
+            EnglishStudio.Value.TryGetValue(k,out string? en)&&en.Length>0&&en!=k),"W27 all new static automation labels have English resource entries");
+        Click(WorkflowLink);await Idle();
+        Test(automationRoute==47&&ModesNav.IsChecked==true&&!OwnerBeacon(ModesNav)&&AutomationSummaryRows.Items.Count==2&&!workflowExecuting&&!WorkflowPanel.IsVisible&&
+            !AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"047 separated local catalogs, names hidden");
+        await Shot("047_automation");
+        Click(AutomationRevealNames);await Idle();
+        Test(automationNamesRevealed&&AutomationNamesTable.IsVisible&&AutomationNamesEmpty.IsVisible&&AutomationLocalNameRows.Items.Count==0,
+            "W27 empty opened catalogs shown only on explicit reveal");
+        Click(AutomationTab(47));await Idle();
+        Test(!automationNamesRevealed&&!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 same-route selection revokes explicit reveal");
+        int catalogWidth=requestedWidth,catalogHeight=requestedHeight;
+        try{
+            await Viewport(440,300);AutomationRevealNames.BringIntoView();await Idle();
+            Test(!AutomationCatalogHeader.IsVisible&&AutomationSummaryRows.Tag is true&&AutomationLocalNameRows.Items.Count==0,
+                "W27 extreme catalog rows stack without automatic name disclosure");
+            Reach(AutomationRevealNames,"W27 real name consent at 440×300");
+            AutomationAction.BringIntoView();await Idle();Reach(AutomationAction,"W27 actual editor navigation at 440×300");
+        }finally{await Viewport(catalogWidth,catalogHeight);}
+        Click(AutomationAction);await Idle();
+        Test(automationRoute==48&&ModesPage.IsVisible&&WorkflowPanel.IsExpanded&&WorkflowPanel.IsVisible&&!workflowExecuting&&
+            workflowDraft.Count==0&&WorkflowPhrase.Text.Length==0,"048 original editor with explicit review and execution, empty owned draft");
+        string workflowFixtureFile=Path.Combine(dir,WorkflowCatalog.FileName);
+        Test(!File.Exists(workflowFixtureFile),"W27 isolated catalog absent before visual draft");
+        WorkflowPhrase.Text="Синтетический сценарий";
+        foreach(var step in new[]{WorkflowStep.Wait3,WorkflowStep.Overview,WorkflowStep.PreviewNight}){
+            WorkflowStepChoice.SelectedItem=WorkflowStepChoice.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,step.ToString()));Click(WorkflowAdd);
+        }
+        WorkflowDraftSteps.SelectedIndex=1;Click(WorkflowUp);await Idle();
+        Test(workflowDraft.SequenceEqual([WorkflowStep.Overview,WorkflowStep.Wait3,WorkflowStep.PreviewNight])&&WorkflowSave.IsEnabled&&
+            WorkflowDraftSteps.Items.OfType<WorkflowStepPresentation>().Select(r=>r.Index).SequenceEqual([1,2,3])&&
+            !File.Exists(workflowFixtureFile)&&prefs==ecoPrefs&&workflowTicket==null,"W27 actual edit and reorder without save or run");
+        await Shot("048_automation-editor");
+        int automationWidth=requestedWidth,automationHeight=requestedHeight;
+        try{
+            await Viewport(440,300);WorkflowSave.BringIntoView();await Idle();
+            Test(Grid.GetRow(WorkflowCheckCard)==1&&Grid.GetColumn(WorkflowCheckCard)==0&&WorkflowDraftSteps.Items.Count==3&&WorkflowSave.IsEnabled,
+                "W27 extreme owned verification stacks and preserves same typed draft");
+            Reach(WorkflowSave,"W27 real save control at 440×300 (not invoked)");
+        }finally{await Viewport(automationWidth,automationHeight);}
+        for(int i=0;i<LocalWorkflow.MaximumSteps&&workflowDraft.Count>0;i++){WorkflowDraftSteps.SelectedIndex=workflowDraft.Count-1;Click(WorkflowRemove);}
+        WorkflowPhrase.Clear();await Idle();
+        Test(workflowDraft.Count==0&&!WorkflowSave.IsEnabled&&!File.Exists(workflowFixtureFile)&&workflowTicket==null&&!workflowExecuting,
+            "W27 real draft removal restores empty editor with no writes");
         Click(AutomationTab(49));await Idle();Test(SequenceCatalogPanel.IsExpanded&&SequenceReminderDate.IsVisible&&SequenceDailyTime.IsVisible&&SequenceApply.IsVisible&&SequenceUndo.IsVisible&&!WorkflowPanel.IsVisible,"049 real scheduling controls with accessible review/apply/undo");await Shot("049_automation-reminder");
         Click(AutomationTab(50));await Idle();Test(AutomationHistoryContents.IsVisible&&AutomationNoHistory.IsVisible&&!workflowExecuting&&!WorkflowPanel.IsExpanded&&prefs==ecoPrefs,"050 reading empty current-session history cannot apply or execute");await Shot("050_automation-log");
+        Click(AutomationHistoryBack);await Idle();
+        Test(automationRoute==47&&!AutomationNamesTable.IsVisible&&!WorkflowPanel.IsExpanded&&!workflowExecuting&&workflowTicket==null&&prefs==ecoPrefs,
+            "W27 actual centered journal action reaches catalog list only");
         Click(AutomationTab(48));await Idle();
         ModesNav.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));await Idle();
         Test(automationRoute==0&&OwnerBeacon(ModesNav)&&!AutomationHub.IsVisible&&ModesPage.IsVisible&&!WorkflowPanel.IsExpanded&&workflowTicket==null,"048 ordinary Profiles navigation clears review");
@@ -845,7 +929,30 @@ public partial class MainWindow
                 WorkflowStepChoice.SelectedItem=WorkflowStepChoice.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,step.ToString()));Click(WorkflowAdd);
             }
             Test(WorkflowSave.IsEnabled,"typed bounded fixture recipe");Click(WorkflowSave);
-            await Viewport(1024,720);Click(AuroraLink);Click(HubTab(36));await Idle();
+            await Viewport(1024,720);Click(AutomationTab(47));await Idle();
+            var shownBasis=workflowBook;Test(shownBasis is {Entries.Count:1}&&!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,
+                "W27 genuinely saved fixture name hidden by default");
+            byte[] workflowFixtureBytes=File.ReadAllBytes(workflowFixtureFile);
+            Click(AutomationRevealNames);await Idle();
+            Test(ReferenceEquals(workflowBook,shownBasis)&&AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.OfType<AutomationCatalogRow>().Single() is
+                {Title:"Синтетическая пауза",State:"3"}&&workflowTicket==null&&!workflowExecuting&&File.ReadAllBytes(workflowFixtureFile).SequenceEqual(workflowFixtureBytes),
+                "W27 explicit real name reveal uses only already-open snapshot and no execution/write");
+            await Shot("047-automation-revealed");
+            Click(AutomationRevealNames);await Idle();Test(!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 manual hide clears names");
+            Click(AutomationRevealNames);await Idle();Hide();await Idle();Show();await Idle();
+            Test(!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 hide clears names");
+            Click(AutomationRevealNames);await Idle();SetWallpaperSessionLocked(true);Click(AutomationRevealNames);await Idle();
+            Test(!AutomationRevealNames.IsEnabled&&!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 locked direct action cannot reveal names");
+            SetWallpaperSessionLocked(false);await Idle();
+            Test(!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 lock clears names without revival on unlock");
+            Click(AutomationRevealNames);await Idle();LoadWorkflowCatalog();await Idle();
+            Test(!ReferenceEquals(workflowBook,shownBasis)&&!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0&&
+                File.ReadAllBytes(workflowFixtureFile).SequenceEqual(workflowFixtureBytes),"W27 existing catalog refresh revokes stale displayed snapshot");
+            Click(AutomationRevealNames);await Idle();WindowState=WindowState.Minimized;await Idle();WindowState=WindowState.Normal;await Idle();
+            Test(!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 minimize clears names");
+            Click(AutomationRevealNames);await Idle();Click(AuroraLink);Click(HubTab(36));await Idle();
+            Test(!AutomationNamesTable.IsVisible&&AutomationLocalNameRows.Items.Count==0,"W27 route exit clears names before Aurora");
+
             Test(HubLocalNameRows.Items.Count==0&&HubLocalNames.IsEnabled&&!HubRevealedCommands.IsVisible&&HubNamesCaption.Text==TranslateStudio("По умолчанию имена скрыты."),
                 "W24 catalog name reveal is explicit");
             Click(HubLocalNames);await Idle();
@@ -893,6 +1000,11 @@ public partial class MainWindow
                 for(int i=0;i<60&&workflowExecuting;i++)await Task.Delay(20);
                 Test(!workflowExecuting&&workflowTicket==null&&!LooksPage.IsVisible&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),"real cancellation prevented later appearance step "+width);
             }
+            int observedHistory=workflowHistory.Count;
+            Click(WorkflowLink);await Idle();Click(AutomationTab(50));await Idle();
+            Test(observedHistory>0&&workflowHistory.Count==observedHistory&&WorkflowHistory.Text.Length>0&&AutomationRealHistory.IsVisible&&!AutomationEmptyState.IsVisible&&
+                workflowTicket==null&&!workflowExecuting&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),
+                "W27 existing real history appears after execution/cancellation, viewing does not create events or apply");
         }finally{workflowHostedConsent=originalConfirm;}
         await VerifyReferenceFramePumpAsync(owned,Test);
         await Viewport(950,720);await VerifyReferenceConsentWindowsAsync(dir,proof,owned,Test);

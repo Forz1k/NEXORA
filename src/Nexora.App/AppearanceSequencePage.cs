@@ -305,5 +305,6 @@ public partial class MainWindow
         if (sequenceHistory.Count==8) sequenceHistory.Dequeue();
         sequenceHistory.Enqueue($"{DateTime.Now:HH:mm} · {text}");
         SequenceHistory.Text=string.Join("\n",sequenceHistory.Reverse());
+        RefreshAutomationHistoryPresentation();
     }
 }

@@ -2229,12 +2229,81 @@
 <Border x:Name="ProfileImportCard" Style="{StaticResource WorkspaceCard}" Padding="16"><StackPanel><TextBlock Text="Импорт" Style="{StaticResource WorkspaceHeading}"/><TextBlock Text="Выбери локальный файл профиля. Открытие меняет только предпросмотр." Foreground="{DynamicResource Muted}" Margin="0,8,0,12" TextWrapping="Wrap"/><Button x:Name="ProfileImportJson" Content="Выбрать файл…" Click="ProfileReferenceFileClick" HorizontalAlignment="Left"/><TextBlock x:Name="ProfileImportReceipt" TextWrapping="Wrap" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
 <Border x:Name="ProfileExportCard" Grid.Column="1" Style="{StaticResource WorkspaceCard}" Padding="16"><StackPanel><TextBlock Text="Экспорт" Style="{StaticResource WorkspaceHeading}"/><Label Target="{Binding ElementName=ProfileExportSource}" Content="Профиль" Padding="0,8,0,4"/><ComboBox x:Name="ProfileExportSource" DisplayMemberPath="Name" SelectionChanged="ProfileExportChoiceChanged"/><WrapPanel Margin="0,12,0,0"><Button x:Name="ProfileExportJson" Style="{StaticResource Primary}" Content="Сохранить в новый JSON" Click="ProfileReferenceFileClick" Margin="0,0,6,6"/><Button Content="Browser" Click="OpenOriginalBrowserExchange"/></WrapPanel><TextBlock x:Name="ProfileExportReceipt" TextWrapping="Wrap" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border></Grid>
 <StackPanel x:Name="AutomationHub" Visibility="Collapsed">
-<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,12"><WrapPanel x:Name="AutomationHubTabs"/></Border>
-<Border x:Name="AutomationSummary" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="0,0,0,12"><StackPanel><TextBlock x:Name="AutomationTitle" Style="{StaticResource WorkspaceHeading}"/><TextBlock x:Name="AutomationDetails" Margin="0,7,0,11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
-<ItemsControl x:Name="AutomationSummaryRows"><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource Ground}" CornerRadius="7" Padding="10,8" Margin="0,0,0,4"><TextBlock Text="{Binding}" TextWrapping="Wrap"/></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-<StackPanel x:Name="AutomationLocalNames" Visibility="Collapsed"><Button x:Name="AutomationRevealNames" Content="Показать имена из открытого каталога" Click="RevealLoadedLocalNames" Margin="0,5" HorizontalAlignment="Left"/><ItemsControl x:Name="AutomationLocalNameRows"/></StackPanel><StackPanel x:Name="AutomationHistoryContents" Visibility="Collapsed"><Border x:Name="AutomationEmptyState" Style="{StaticResource WorkspaceCard}" Background="{DynamicResource Ground}" Padding="18" Margin="0,4,0,9"><StackPanel HorizontalAlignment="Center"><Path Data="{StaticResource IconDiagnosticsNav}" Style="{StaticResource RailGlyph}" Width="30" Height="30" HorizontalAlignment="Center" Margin="0,7"/><TextBlock x:Name="AutomationNoHistory" Text="Нет выполненных сценариев за сеанс" HorizontalAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,14"/></StackPanel></Border><TextBlock Text="{Binding Text,ElementName=WorkflowHistory}" TextWrapping="Wrap"/><TextBlock Text="{Binding Text,ElementName=SequenceHistory}" TextWrapping="Wrap"/></StackPanel>
-<Button x:Name="AutomationAction" Click="OpenAutomationEditor" HorizontalAlignment="Left" Style="{StaticResource Primary}" Margin="0,7,0,0" Content="Открыть редактор"/>
-</StackPanel></Border></StackPanel>
+<StackPanel.Resources>
+    <DataTemplate x:Key="AutomationCatalogRow">
+        <Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="12,10" MinHeight="56">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="23*"/><ColumnDefinition Width="36*"/><ColumnDefinition Width="41*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <TextBlock x:Name="Title" Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock x:Name="Detail" Grid.Column="1" Text="{Binding Detail}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" Margin="0,0,8,0"/>
+                <Border x:Name="State" Grid.Column="2" HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource Divider}" Padding="7,4">
+                    <TextBlock Text="{Binding State}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                </Border>
+            </Grid>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                <Setter TargetName="Title" Property="Grid.ColumnSpan" Value="3"/>
+                <Setter TargetName="Detail" Property="Grid.ColumnSpan" Value="3"/><Setter TargetName="Detail" Property="Grid.Column" Value="0"/><Setter TargetName="Detail" Property="Grid.Row" Value="1"/><Setter TargetName="Detail" Property="Margin" Value="0,4,0,0"/>
+                <Setter TargetName="State" Property="Grid.ColumnSpan" Value="3"/><Setter TargetName="State" Property="Grid.Column" Value="0"/><Setter TargetName="State" Property="Grid.Row" Value="2"/><Setter TargetName="State" Property="Margin" Value="0,6,0,0"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</StackPanel.Resources>
+<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Margin="0,0,0,17"><WrapPanel x:Name="AutomationHubTabs"/></Border>
+<Border x:Name="AutomationSummary" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="0,0,0,12">
+    <StackPanel>
+        <TextBlock x:Name="AutomationTitle" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,15"/>
+        <TextBlock x:Name="AutomationDetails" Margin="0,0,0,11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+        <StackPanel x:Name="AutomationCatalogContents" Visibility="Collapsed">
+            <Border x:Name="AutomationCatalogHeader" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="12,10" MinHeight="36">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="23*"/><ColumnDefinition Width="36*"/><ColumnDefinition Width="41*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="КАТАЛОГ" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock Grid.Column="1" Text="СЦЕНАРИИ" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock Grid.Column="2" Text="СОСТОЯНИЕ" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+                </Grid>
+            </Border>
+            <ItemsControl x:Name="AutomationSummaryRows" ItemTemplate="{StaticResource AutomationCatalogRow}" AutomationProperties.Name="Открытые локальные каталоги"/>
+        </StackPanel>
+        <StackPanel x:Name="AutomationLocalNames" Visibility="Collapsed" Margin="0,9,0,0">
+            <TextBlock x:Name="AutomationNamesCaption" Text="По умолчанию имена скрыты." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,6"/>
+            <WrapPanel>
+                <Button x:Name="AutomationAction" Click="OpenAutomationEditor" Style="{StaticResource StudioPrimary}" Content="Открыть редактор" Margin="0,0,8,6"/>
+                <Button x:Name="AutomationRevealNames" Content="Показать имена из открытого каталога" Style="{StaticResource StudioSecondary}" Click="RevealLoadedLocalNames" Margin="0,0,0,6"/>
+            </WrapPanel>
+            <StackPanel x:Name="AutomationNamesTable" Visibility="Collapsed" Margin="0,5,0,0">
+                <Border x:Name="AutomationNamesHeader" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="12,10" MinHeight="36">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="23*"/><ColumnDefinition Width="36*"/><ColumnDefinition Width="41*"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="НАЗВАНИЕ" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="1" Text="КАТАЛОГ" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="2" Text="ШАГИ" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/>
+                    </Grid>
+                </Border>
+                <ItemsControl x:Name="AutomationLocalNameRows" ItemTemplate="{StaticResource AutomationCatalogRow}" AutomationProperties.Name="Явно показанные имена сценариев"/>
+                <TextBlock x:Name="AutomationNamesEmpty" Text="В открытых каталогах нет имён." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,7,0,0"/>
+            </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="AutomationHistoryContents" Visibility="Collapsed">
+            <Border x:Name="AutomationEmptyState" Background="{DynamicResource Ground}" CornerRadius="9" MinHeight="212" Margin="0,0,0,12">
+                <Grid>
+                    <Rectangle Stroke="{DynamicResource ControlBorder}" StrokeDashArray="2 2" StrokeThickness="1" RadiusX="9" RadiusY="9" IsHitTestVisible="False"/>
+                    <StackPanel VerticalAlignment="Center" Margin="18,20">
+                        <Path Data="M 12,2 A 10,10 0 1 1 12,22 A 10,10 0 1 1 12,2 M 12,6 L 12,12 L 16,15" Style="{StaticResource RailGlyph}" Width="36" Height="36" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                        <TextBlock x:Name="AutomationNoHistory" Text="Нет выполненных сценариев за сеанс" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,17"/>
+                        <TextBlock Text="События отображаются только после реального действия." Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,20"/>
+                        <Button x:Name="AutomationHistoryBack" Click="OpenAutomationList" Style="{StaticResource StudioSecondary}" HorizontalAlignment="Center" Content="Перейти к сценариям"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <StackPanel x:Name="AutomationRealHistory" Visibility="Collapsed">
+                <TextBlock Text="{Binding Text,ElementName=WorkflowHistory}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Text,ElementName=SequenceHistory}" TextWrapping="Wrap"/>
+                <Button Click="OpenAutomationList" Style="{StaticResource StudioSecondary}" HorizontalAlignment="Left" Content="Перейти к сценариям" Margin="0,12,0,0"/>
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</Border></StackPanel>
                     <Border Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,12">
                         <StackPanel>
                             <ComboBox x:Name="ModePresetSelect" SelectedIndex="0" Visibility="Collapsed" Focusable="False"
@@ -2613,6 +2682,10 @@
                             <Expander.Header><TextBlock Text="Локальные команды · сценарии" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold"/></Expander.Header>
                             <StackPanel Margin="0,10,0,0">
                                 <TextBlock Text="Собери команду из разрешённых шагов. До 8 сценариев сохраняются в локальном профиле. При открытии Studio они не запускаются. Каждый запуск требует отдельного подтверждения." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <Grid x:Name="WorkflowEditorGrid">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2.1*"/><ColumnDefinition x:Name="WorkflowCheckColumn" Width="0"/></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <StackPanel x:Name="WorkflowEditorPrimary">
                                 <TextBlock Text="Сохранённые локальные сценарии" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                 <ComboBox x:Name="WorkflowSaved" DisplayMemberPath="Phrase" AutomationProperties.Name="Сохранённый локальный сценарий" SelectionChanged="WorkflowSelectionChanged" Margin="0,4,0,6"/>
                                 <TextBlock x:Name="WorkflowCatalogState" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,5"/>
@@ -2641,13 +2714,42 @@
                                         <ComboBoxItem Tag="PreviewStream" Content="Предпросмотр: Стрим"/><ComboBoxItem Tag="PreviewNight" Content="Предпросмотр: Ночь"/><ComboBoxItem Tag="PreviewMusic" Content="Предпросмотр: Музыка"/>
                                     </ComboBox>
                                 </DockPanel>
-                                <ListBox x:Name="WorkflowDraftSteps" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" SelectionChanged="WorkflowSelectionChanged" AutomationProperties.Name="Порядок действий локального сценария" Margin="0,0,0,6">
-                                    <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/></DataTemplate></ListBox.ItemTemplate>
-                                    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="WorkflowRow" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="8,4"><ContentPresenter/></Border>
-                                        <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-                                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger></ControlTemplate.Triggers>
-                                    </ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
+                                <ListBox x:Name="WorkflowDraftSteps" MinHeight="64" MaxHeight="170" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Divider}" SelectionChanged="WorkflowSelectionChanged" AutomationProperties.Name="Порядок действий локального сценария" Margin="0,0,0,6" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate><DataTemplate>
+                                        <Grid>
+                                            <TextBlock x:Name="Plain" Text="{Binding Text}" Foreground="{DynamicResource Ink}" TextWrapping="Wrap"/>
+                                            <Grid x:Name="Chain" Visibility="Collapsed">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                <Border Background="{DynamicResource Ground}" CornerRadius="7" Width="29" Height="29" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                                    <TextBlock Text="{Binding Index}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Kind}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
+                                                    <TextBlock Text="{Binding Label}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Grid>
+                                        <DataTemplate.Triggers><DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                            <Setter TargetName="Plain" Property="Visibility" Value="Collapsed"/><Setter TargetName="Chain" Property="Visibility" Value="Visible"/>
+                                        </DataTrigger></DataTemplate.Triggers>
+                                    </DataTemplate></ListBox.ItemTemplate>
+                                    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Text}"/>
+                                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="WorkflowRow" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="8,4"><ContentPresenter/></Border>
+                                            <ControlTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                                    <Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="MinHeight" Value="58"/>
+                                                    <Setter TargetName="WorkflowRow" Property="CornerRadius" Value="8"/><Setter TargetName="WorkflowRow" Property="Padding" Value="12,9"/>
+                                                    <Setter TargetName="WorkflowRow" Property="Margin" Value="0,0,0,8"/>
+                                                </DataTrigger>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource ControlBorder}"/></Trigger>
+                                                <Trigger Property="IsSelected" Value="True"><Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate></Setter.Value></Setter>
+                                    </Style></ListBox.ItemContainerStyle>
                                 </ListBox>
                                 <WrapPanel>
                                     <Button x:Name="WorkflowUpdate" Content="Заменить шаг" Click="WorkflowEditStep" IsEnabled="False" Margin="0,0,6,5"/>
@@ -2655,12 +2757,19 @@
                                     <Button x:Name="WorkflowDown" Content="Ниже" Click="WorkflowMoveStep" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowRemove" Content="Убрать шаг" Click="WorkflowRemoveStep" IsEnabled="False" Margin="0,0,6,5"/>
                                 </WrapPanel>
+                                </StackPanel>
+                                <Border x:Name="WorkflowCheckCard" Grid.Row="1" Grid.Column="0" VerticalAlignment="Top">
+                                    <StackPanel>
+                                    <TextBlock x:Name="WorkflowCheckHeading" Text="Проверка" Style="{StaticResource WorkspaceHeading}" Visibility="Collapsed" Margin="0,0,0,10"/>
                                 <TextBlock Text="До 8 шагов и 15 секунд пауз суммарно. Блокнот можно запросить только один раз; предпросмотр профиля допустим последним шагом. Никаких путей, аргументов или системных настроек." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,5"/>
                                 <TextBlock x:Name="WorkflowDraftValidity" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,0,0,5"/>
                                 <WrapPanel Margin="0,0,0,9">
                                     <Button x:Name="WorkflowSave" Content="Сохранить сценарий" Style="{StaticResource Primary}" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowReplace" Content="Заменить выбранный сценарий" Click="WorkflowSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                 </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                                </Grid>
                                 <Expander Foreground="{DynamicResource Ink}" Header="Обмен данными вручную" Margin="0,0,0,10">
                                     <StackPanel Margin="0,6,0,0">
                                         <TextBlock Text="Скопируй или вставь текст JSON вручную. Импорт открывает только черновик; выполнение и сохранение требуют отдельных действий." Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>

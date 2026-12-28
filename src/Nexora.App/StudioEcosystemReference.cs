@@ -68,12 +68,11 @@ public partial class MainWindow
         if(referenceMenusOpen){if(!MayInspectMenuReference)MenuReferenceQuery.Clear();RefreshMenuReference();}
         if(HubMatch!=null)HubMatch.IsEnabled=HubPhrase.IsEnabled=MayInspectReferenceCommand;
         if(!MayInspectReferenceCommand)ClearReferenceHubPrivate();
-        if(AutomationLocalNameRows!=null && !MayReadOpenWorkflowNames)AutomationLocalNameRows.ItemsSource=null;
+        RefreshAutomationNamesAccess();
         if(HubLocalNames!=null){
             HubLocalNames.IsEnabled=MayInspectReferenceCommand && workflowBook!=null;
             if(HubRevealedCommands?.IsVisible==true&&(workflowBook is not {} current||HubLocalNameRows.Items.OfType<RevealedHubCommand>().Any(row=>row.Revision!=current.Revision)))ClearHubNames();
         }
-        if(AutomationRevealNames!=null)AutomationRevealNames.IsEnabled=MayReadOpenWorkflowNames && (workflowBook!=null||sequenceCatalogSnapshot!=null);
     }
     private bool MayReadOpenWorkflowNames=>automationRoute==47 && AutomationLocalNames.IsVisible&&!safeMode&&!readOnly&&!desktopSessionLocked&&!gaming&&IsVisible&&WindowState!=WindowState.Minimized;
     private void RevealLoadedLocalNames(object sender,RoutedEventArgs e)
@@ -87,7 +86,7 @@ public partial class MainWindow
             HubRevealedCommands.Visibility=Visibility.Visible;HubLocalNames.Content=TranslateStudio("Скрыть имена");
             HubNamesCaption.Text=TranslateStudio(rows.Length==0?"Каталог открыт до скрытия, выхода или блокировки.":"Имена показаны до скрытия, выхода или блокировки.");
         }else if(sender==AutomationRevealNames && MayReadOpenWorkflowNames){
-            AutomationLocalNameRows.ItemsSource=WorkflowEntries.Take(8).Select(x=>x.Phrase).Concat(sequenceCatalogSnapshot?.Entries.Take(8).Select(x=>x.Sequence.Name)??Enumerable.Empty<string>()).ToArray();
+            RevealAutomationNames();
         }
     }
     private void MatchReferenceHubCommand(object sender,RoutedEventArgs e)

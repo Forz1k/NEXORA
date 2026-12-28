@@ -1768,3 +1768,19 @@ CPU с запуска	CPU time since launch
 По умолчанию имена скрыты.	Names are hidden by default.
 Имена показаны до скрытия, выхода или блокировки.	Names remain visible until hidden, leaving or session lock.
 Каталог открыт до скрытия, выхода или блокировки.	Catalog remains open until hidden, leaving or session lock.
+КАТАЛОГ	CATALOG
+СЦЕНАРИИ	WORKFLOWS
+СОСТОЯНИЕ	STATUS
+НАЗВАНИЕ	NAME
+ШАГИ	STEPS
+Открытые локальные каталоги	Open local catalogs
+Явно показанные имена сценариев	Explicitly revealed workflow names
+В открытых каталогах нет имён.	No names in the open catalogs.
+По умолчанию имена скрыты. Сведения только из открытых каталогов.	Names are hidden by default. Only already-open catalogs are shown.
+Каталог открыт	Catalog is open
+Не загружен или недоступен	Not loaded or unavailable
+Имена показаны до скрытия, выхода или блокировки. До 8 на каталог.	Names remain visible until hidden, leaving or session lock. Up to 8 per catalog.
+События отображаются только после реального действия.	Events appear only after a real action.
+Перейти к сценариям	Go to workflows
+ДЕЙСТВИЕ	ACTION
+Проверка	Review

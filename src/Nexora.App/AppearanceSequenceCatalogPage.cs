@@ -81,6 +81,7 @@ public partial class MainWindow
     {
         sequenceCatalogRead = true;
         sequenceCatalogSnapshot = current;
+        RefreshAutomationCatalogPresentation();
         DailyCatalogObserved(current);
         LocalCommandCatalogUpdated(current);
         AuroraAppearanceCatalogUpdated(current);

@@ -121,6 +121,15 @@ try{
      'preserve visible collection edit'='PRESERVE_COLLECTION_EDIT'
      'preserve visible collection rename'='PRESERVE_COLLECTION_RENAME'
      'manual cancellation did not leave active draft'='DRAFT_CANCEL_CLEAR'
+     'fresh synthetic profile has not opened note board'='NOTES_BOARD_NOT_OPENED'
+     'actual typed Notes landing opens same HWND and leaves editor gated'='NOTES_SAME_HWND_GATE'
+     'first typed Notes landing'='NOTES_FIRST'
+     'repeat same gated panel'='NOTES_REPEAT'
+     'Notes gate keeps terminal close'='NOTES_TERMINAL_CLOSE'
+     'Notes gate did not load, reveal or persist the note board'='NOTES_NO_BOARD_MUTATION'
+     'unknown, EOF, stale host and terminal close fence Notes route'='NOTES_STALE_FENCE'
+     'without a bound Notes handler, unknown navigation ends old reader'='NOTES_LEGACY_FENCE'
+     'gated Notes route shares protected-draft refusal'='NOTES_DRAFT_FENCE'
      'bounded private fixture file'='BOUNDED_FIXTURE'
      'synthetic input not persisted or logged'='SYNTHETIC_TEXT_NOT_PERSISTED'
     }
@@ -131,7 +140,7 @@ try{
    }catch{$type='INVALID_ERROR_RECEIPT';$step='UNCLASSIFIED'}
   }
   Write-Host "OWNED_PROPOSAL_FAILURE=FAIL;completed=$completed;exit=$exit;fixtureCreated=$created;failureType=$type;failureStep=$step"
-  throw 'Owned proposal and Widget editor route fixture failed'
+  throw 'Owned proposal, Notes landing and Widget editor route fixture failed'
  }
  $log=Receipt $dir 'nexora.log'
  if(!(Select-String -Quiet -LiteralPath $log -Pattern ' aurora_proposal_studio_hosted_verified$')){throw 'Missing owned proposal terminal marker'}
@@ -143,15 +152,16 @@ try{
    'reply_clear_clears_exact_plain_text','reply_collapse_clears_exact_plain_text','reply_route_clears_exact_plain_text','reply_hidden_clears_exact_plain_text',
    'reply_minimized_clears_exact_plain_text','reply_gaming_clears_exact_plain_text','reply_locked_clears_exact_plain_text','reply_suspended_clears_exact_plain_text','reply_cancel_before_grant_no_display',
    'safe_mode_disabled','readonly_disabled','owned_private_byte_pipe_reopens_same_studio_route_no_send','unknown_eof_stale_route_rejected_old_close_terminal',
+   'owned_notes_landing_same_hwnd_no_board_load_reveal_or_write','notes_landing_stale_unknown_eof_terminal_legacy_and_active_draft_refused',
    'owned_widget_editor_route_same_hwnd_no_layout_board_or_desktop_mutation','widget_editor_stale_unknown_eof_terminal_disabled_refused',
    'widget_editor_preserves_active_reviews_private_drafts_and_actual_creator_edit','widget_editor_preserves_staged_theme_care_import_and_collection_edit',
    'synthetic_code_text_absent_from_owned_fixture_files')
  if($r.physical -ne $false -or $r.buildCommit -cne $env:GITHUB_SHA -or $r.hosted -ne $true -or $r.syntheticOwnerPeer -ne $true -or
    $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or $r.codeAndTextLogged -ne $false -or
-   $r.checkedScenarios -ne $expected.Count -or ($r.checks -join ',') -cne ($expected -join ',')){throw 'Actual WPF proposal/widget route evidence incomplete'}
+   $r.checkedScenarios -ne $expected.Count -or ($r.checks -join ',') -cne ($expected -join ',')){throw 'Actual WPF proposal/notes/widget route evidence incomplete'}
  $t=Get-Content -Raw -LiteralPath (Receipt $dir 'aurora-proposal-studio-teardown.json')|ConvertFrom-Json
  if($t.buildCommit -cne $env:GITHUB_SHA -or $t.physical -ne $false -or $t.ownedWindows -ne 3 -or $t.closedEvents -ne 3 -or
    $t.liveOwnedHwnds -ne 0 -or $t.exitCode -ne 0){throw 'Owned Studio fixture teardown did not complete'}
  if(Test-Path (Join-Path (Split-Path $exe) 'Nexora.AuroraBridge.exe')){throw 'Studio bundled a console executable'}
- Write-Host "W26_WIDGET_ROUTE_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);typed-private-editor;preserved-drafts;own-windows=3;remaining=0;physical=NOT_RUN"
+ Write-Host "W27_NOTES_WIDGET_ROUTE_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);held-private-notes-landing;typed-private-editor;preserved-drafts;own-windows=3;remaining=0;physical=NOT_RUN"
 }finally{if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned proposal process did not stop'}};$p.Dispose();Idle}

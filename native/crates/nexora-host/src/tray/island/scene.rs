@@ -9,6 +9,7 @@ pub(super) enum Page {
     #[cfg(feature = "gsmtc-media")]
     Music,
     Pc,
+    Tools,
     Widgets,
     Power,
     Timer,
@@ -20,6 +21,7 @@ impl Page {
             Self::Home => (850, 600),
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
+            Self::Tools => (850, 254),
             Self::Widgets => (850, 530),
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
@@ -32,6 +34,7 @@ impl Page {
             Self::Home => ("Главная", Icon::Home),
             Self::Volume => ("Звук", Icon::Sound),
             Self::Pc => ("ПК", Icon::Pc),
+            Self::Tools => ("Инструменты", Icon::Options),
             Self::Widgets => ("Виджеты", Icon::Widgets),
             Self::Power => ("Питание", Icon::Power),
             Self::Timer => ("Таймер", Icon::Clock),
@@ -44,9 +47,9 @@ impl Page {
         #[cfg(feature = "gsmtc-media")]
         Self::Music,
         Self::Pc,
+        Self::Tools,
         Self::Widgets,
         Self::Power,
-        Self::Timer,
         Self::Volume,
     ];
 }
@@ -79,6 +82,7 @@ pub(super) enum Target {
     Volume,
     Aurora,
     WidgetEditor,
+    NotesLanding,
     Refresh,
     #[cfg(feature = "gsmtc-media")]
     Players,
@@ -126,6 +130,16 @@ pub(super) fn cover_size(width: i32) -> i32 {
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_bottom(width: i32) -> i32 {
     if narrow(width) { 270 } else { 282 }
+}
+/// V1 092 uses a four-column grid on the wide panel. Missing capabilities
+/// leave empty space, not painted or clickable mock controls. Narrow supports
+/// exactly two columns while keeping both real buttons fully reachable.
+pub(super) fn tool_card(w: i32, index: i32) -> Rect {
+    let small = narrow(w);
+    let (cols, gap) = if small { (2, 6) } else { (4, 8) };
+    let width = (w - 36 - gap * (cols - 1)) / cols;
+    let x = 18 + index * (width + gap);
+    rect(x, 118, x + width, 190)
 }
 /// Twelve read-only catalogue cards: all fifteen existing WPF kinds, with
 /// calendar/month, CPU/RAM, GPU/VRAM grouped. No active-layout/profile reads.
@@ -260,10 +274,13 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         let n = if w < 400 {
             match p {
                 Page::Home => "Главн.",
+                Page::Tools => "Инстр.",
                 Page::Widgets => "Видж.",
                 Page::Power => "Питан.",
                 _ => n,
             }
+        } else if w < 620 && p == Page::Tools {
+            "Инстр."
         } else {
             n
         };
@@ -276,6 +293,28 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         );
     }
     match page {
+        Page::Tools => {
+            add(
+                tool_card(w, 0),
+                Target::Tab(Page::Timer),
+                "Таймер",
+                Some(Icon::Clock),
+                false,
+            );
+            if d.notes_fence
+                .borrow()
+                .as_ref()
+                .is_some_and(super::NotesFence::alive)
+            {
+                add(
+                    tool_card(w, 1),
+                    Target::NotesLanding,
+                    "Заметки",
+                    Some(Icon::Note),
+                    false,
+                );
+            }
+        }
         Page::Widgets => {
             if d.studio_route.is_some() {
                 add(

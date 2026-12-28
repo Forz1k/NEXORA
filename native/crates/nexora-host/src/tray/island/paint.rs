@@ -476,6 +476,47 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         fill(dc, rect(18, 109, w - 18, 110), edge);
     }
     match page {
+        Page::Tools => {
+            let active = d
+                .notes_fence
+                .borrow()
+                .as_ref()
+                .is_some_and(super::NotesFence::alive);
+            let timer = match f {
+                Focus::Idle => "Таймер не запущен".into(),
+                Focus::Paused(_) => "Таймер на паузе".into(),
+                Focus::Done => "Время вышло".into(),
+                Focus::Running(_) => {
+                    let secs = f.remaining(Instant::now()).unwrap_or_default();
+                    format!("Осталось {:02}:{:02}", secs / 60, secs % 60)
+                }
+            };
+            txt(&timer, 18, 199, w - 18, 222, 12, 500, low);
+            let status = match d.notes_result.get() {
+                super::RouteResult::Queued => "Запрос заметок в очереди · проверь Studio",
+                super::RouteResult::Wait => "Повтори чуть позже",
+                super::RouteResult::Unavailable | super::RouteResult::StudioExists => {
+                    "Заметки недоступны · выбери вкладку снова"
+                }
+                super::RouteResult::Ready if active && w < 550 => {
+                    "Заметки: открыть редактор отдельно"
+                }
+                super::RouteResult::Ready if active => {
+                    "Заметки: только вход в Studio. Редактор и показ текста — отдельно."
+                }
+                super::RouteResult::Ready => "Заметки: открой Studio через трей NEXORA",
+            };
+            txt(
+                status,
+                18,
+                223,
+                w - 18,
+                246,
+                if w < 550 { 11 } else { 12 },
+                400,
+                low,
+            );
+        }
         Page::Widgets => {
             let small = scene::narrow(w);
             txt(
@@ -1066,7 +1107,8 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             continue;
         }
 
-        let stack = page == Page::Home && ((r.t >= 211 && r.t <= 323) || r.t == 509);
+        let stack = (page == Page::Home && ((r.t >= 211 && r.t <= 323) || r.t == 509))
+            || (page == Page::Tools && r.t == 118);
         let text_top = r.t + if r.b - r.t < 60 { 25 } else { 36 };
         if let Some(ic) = b.icon {
             if stack {

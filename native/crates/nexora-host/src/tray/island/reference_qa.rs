@@ -422,7 +422,13 @@ fn native_widget_catalog_owned_reference() {
     // Adding the seventh tab changes the common navigation, so prove actual
     // GDI text extents and nonoverlapping painted control bounds for every
     // tabbed scene without acquiring PC/media or invoking any hidden action.
-    for page in [Page::Home, Page::Pc, Page::Widgets, Page::Music] {
+    for page in [
+        Page::Home,
+        Page::Pc,
+        Page::Tools,
+        Page::Widgets,
+        Page::Music,
+    ] {
         d.page.set(page);
         for width in [340, 550, 850] {
             let controls = scene::buttons(d, width);
@@ -461,5 +467,114 @@ fn native_widget_catalog_owned_reference() {
     drop(without_route);
     println!(
         "NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}
+
+#[test]
+#[ignore = "explicit hosted Windows synthetic Tools own client only"]
+fn native_tools_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    struct NoLaunch {
+        held: RefCell<Option<Rc<()>>>,
+    }
+    impl StudioRoute for NoLaunch {
+        fn request_aurora(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_widgets(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn notes_fence(&self) -> Option<NotesFence> {
+            self.held.borrow().as_ref().map(NotesFence::capture)
+        }
+        fn request_notes(&self, _: &NotesFence) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+    }
+    let router = Rc::new(NoLaunch {
+        held: RefCell::new(None),
+    });
+    let route: Rc<dyn StudioRoute> = router.clone();
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-tools-reference-bmp");
+    std::fs::create_dir(&dir).expect("fresh tools output");
+    let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
+        .expect("owned Tools window");
+    let d = &island.data;
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.to_page(Page::Tools);
+    d.qa_width.set(Some(340));
+    d.paint_layout(true);
+    capture(&island, &dir, "092-tools-timer-only.bmp");
+    assert!(
+        !scene::buttons(d, 340)
+            .iter()
+            .any(|b| b.target == Target::NotesLanding)
+    );
+    let only = scene::buttons(d, 340);
+    let only_tiles: Vec<_> = only.iter().filter(|b| b.area.t == 118).collect();
+    assert_eq!(only_tiles.len(), 1);
+    assert_eq!(only_tiles[0].target, Target::Tab(Page::Timer));
+    assert_eq!(only_tiles[0].area.r - only_tiles[0].area.l, 149);
+    assert_eq!(only_tiles[0].area.b - only_tiles[0].area.t, 72);
+    *router.held.borrow_mut() = Some(Rc::new(()));
+    d.qa_width.set(None);
+    d.to_page(Page::Tools);
+    d.paint_layout(true);
+    capture(&island, &dir, "092-tools-held-notes.bmp");
+    for width in [340, 550, 850] {
+        let controls = scene::buttons(d, width);
+        let tiles: Vec<_> = controls.iter().filter(|b| b.area.t == 118).collect();
+        assert_eq!(tiles.len(), 2);
+        let cols = if width < 620 { 2 } else { 4 };
+        let gap = if width < 620 { 6 } else { 8 };
+        let cell = (width - 36 - gap * (cols - 1)) / cols;
+        assert!(
+            tiles
+                .iter()
+                .enumerate()
+                .all(|(i, b)| b.area.r - b.area.l == cell
+                    && b.area.b - b.area.t == 72
+                    && b.area.l == 18 + i as i32 * (cell + gap))
+        );
+        assert!(
+            tiles.iter().any(|b| b.target == Target::Tab(Page::Timer))
+                && tiles.iter().any(|b| b.target == Target::NotesLanding)
+        );
+        assert!(tiles.iter().all(|b| paint::button_text_fits(d, b)));
+        for (i, b) in controls.iter().enumerate() {
+            assert!(b.fits(width, Page::Tools.size().1));
+            if b.area.t == 65 {
+                assert!(
+                    paint::tab_text_fits(d, b, width),
+                    "Tools nav text {} width {}",
+                    b.text,
+                    width
+                );
+            }
+            for other in &controls[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+            }
+        }
+    }
+    assert_eq!(island.focus(), Focus::Idle);
+    assert_eq!(pc::acquisition_count(), before);
+    drop(island);
+    println!(
+        "NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
     );
 }
