@@ -507,12 +507,20 @@ public partial class MainWindow
         Click(HubTab(36));await Idle();Test(HubPhrase.IsVisible&&!AuroraProposalPanel.IsVisible&&auroraProposalActive==null&&SettingsColumnsRight.Children.Contains(AuroraSettingsCard)&&HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible,"036 exact local comparison only, original form restored and names hidden");await Shot("036_aurora-commands");
         HubPhrase.Text="Нет такого тестового сценария";Click(HubMatch);Test(HubMatchText.Text.Length>0&&workflowTicket==null,"036 no-match did not create an execution ticket");
         SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(HubPhrase.Text==""&&HubMatchText.Text=="","036 lock discards phrase and result before unlock");
-        await Viewport(440,300);HubPhrase.BringIntoView();await Idle();
-        var phraseBounds=HubPhrase.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),HubPhrase.RenderSize));
-        Test(HubPhrase.ActualWidth>=160&&phraseBounds.Left>=0&&phraseBounds.Right<=StudioRoot.ActualWidth+1&&Grid.GetRow(HubMatch)==1,
-            "W24 extreme owned command viewport stacks actual input and action");
-        HubMatch.BringIntoView();await Idle();Reach(HubMatch,"exact local command at 440×300");
-        await Viewport(1024,720);
+        int hubPreviousWidth=requestedWidth,hubPreviousHeight=requestedHeight;
+        try{
+            await Viewport(440,300);HubPhrase.BringIntoView();await Idle();
+            var phraseBounds=HubPhrase.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),HubPhrase.RenderSize));
+            Test(HubPhrase.ActualWidth>=160&&phraseBounds.Left>=0&&phraseBounds.Right<=StudioRoot.ActualWidth+1&&Grid.GetRow(HubMatch)==1,
+                "W24 extreme owned command viewport stacks actual input and action");
+            HubMatch.BringIntoView();await Idle();Reach(HubMatch,"exact local command at 440×300");
+        }finally{
+            // The owned HWND can be monitor-limited, but the original requested
+            // reference size must survive an isolated min-size scenario.
+            await Viewport(hubPreviousWidth,hubPreviousHeight);
+        }
+        Test(requestedWidth==hubPreviousWidth&&requestedHeight==hubPreviousHeight,
+            "W24.2 extreme check restores exact prior reference request");
         Click(HubTab(37));await Idle();Test(!HubSearchPanel.IsVisible&&!AuroraProposalPanel.IsExpanded&&HubRows.Items.Count==3,"037 real scope, no invented permission toggles");await Shot("037_aurora-permissions");
         Click(HubAction);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"037 return cannot send or open private entry");
         Click(HubAction);await Idle();Test(AuroraProposalPanel.IsExpanded,"033 explicit private editor opens");

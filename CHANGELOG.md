@@ -1,3 +1,7 @@
+## Liquid Aurora W24.2 · restore exact hosted reference viewport
+- Preserve the prior requested reference viewport after the actual 036 extreme-size check. W24.1 owned WPF process exited normally, but the subsequent strict manifest gate failed; the earlier restore to 1024 px omitted subsequent full-layout frames.
+- Retain 143 unique declared frames and three separate synthetic modal images, validate the exact frame-name inventory and decoded dimensions, and report a safe diagnostic if the evidence gate fails.
+
 ## Liquid Aurora W24.1 · exact profile selector correction
 - Match actual preset cards to the existing typed selector by stable key. The creation action is the sixth visual tile; an imported file remains a separate seventh card when actually available.
 - Preserve W24 hosted failure: the 043 fixture had already legitimately imported a profile on screen 017. Check all five built-ins, actual imported identity, action visibility and non-selectability separately.
