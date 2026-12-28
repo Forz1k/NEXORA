@@ -53,6 +53,9 @@ jobs:
           $marker='NEXORA_ISLAND_WIDGET_EDITOR=PASS;owned_hwnd;typed_0x57;terminal_0x53;owner_slot_gate;collapsed_passthrough_hidden_expired_refused;catalog_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned widget editor route failed'}
           Write-Host $marker
+          $layoutMarker='NEXORA_ISLAND_WIDGET_LAYOUT_HIT=PASS;owned_hwnd;widths_340_550_620_850;height=360;left_cta_160x36;read_only_cards_and_right_status_inert;explicit_exact_0x57;catalog_acquisitions=0;physical=NOT_RUN'
+          if($log -notmatch ([regex]::Escape($layoutMarker))){throw 'Owned widget route layout hit proof missing'}
+          Write-Host $layoutMarker
           $result=cargo test --locked -p nexora-host --bin nexora-host native_tools_owned_notes_fence -- --ignored --test-threads=1 --nocapture
           $log=$result -join "`n"
           $marker='NEXORA_ISLAND_TOOLS_NOTES=PASS;owned_hwnd;held_only_0x4e;terminal_0x53;unheld_stale_generation_hidden_collapsed_passthrough_refused;explicit_lookup_only;focus_session_preserved;no_focus_steal;pc_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
@@ -88,6 +91,9 @@ jobs:
           $marker='NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic widget catalog proof failed'}
           Write-Host $marker
+          $layoutMarker='NEXORA_ISLAND_WIDGET_LAYOUT=PASS;owned_hwnd;client_layouts=12;widths_340_550_620_850;heights_360_420_566;left_cta_160x36;all_12_card_icon_value_caption_bands;actual_gdi_text_extents;frames=2;acquisitions=0;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($log -notmatch ([regex]::Escape($layoutMarker))){throw 'Synthetic widget catalogue actual layout proof missing'}
+          Write-Host $layoutMarker
           $tools=Join-Path $env:RUNNER_TEMP 'island-tools-reference-bmp'
           if(Test-Path -LiteralPath $tools){throw 'Fresh synthetic Tools fixture required'}
           $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_tools_owned_reference -- --ignored --test-threads=1 --nocapture

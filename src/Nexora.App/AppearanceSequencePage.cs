@@ -54,6 +54,7 @@ public partial class MainWindow
         SequenceApply.IsEnabled = can && sequenceSession is not null && sequenceOffer is not null;
         SequenceUndo.IsEnabled = can && sequenceUndo is not null;
         RenderSequenceCatalog();
+        UpdateReminderPreviewPresentation();
     }
 
     private void PopulateSequenceChoices()
@@ -109,6 +110,7 @@ public partial class MainWindow
         }
         sequenceSession=null; sequenceOffer=null;
         if (SequencePreviewText is not null) SequencePreviewText.Text=TranslateStudio("Добавь шаги и открой предпросмотр.");
+        UpdateReminderPreviewPresentation();
     }
     private void ClearSequenceOfferAndRefresh() { ClearSequenceOffer(); RenderAppearanceSequence(); }
     private void InvalidateAppearanceSequenceState()

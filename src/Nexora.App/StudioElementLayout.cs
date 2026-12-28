@@ -10,7 +10,6 @@ public partial class MainWindow
     private void LayoutStudioElements()
     {
         bool roomy=StudioClientWidth>=1190;
-        ReminderScheduleCards.Columns=roomy?2:1;
         void Pair(FrameworkElement left,FrameworkElement right,ColumnDefinition column)
         {
             column.Width=roomy?new GridLength(2,GridUnitType.Star):new GridLength(0);

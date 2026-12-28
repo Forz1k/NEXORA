@@ -104,7 +104,7 @@ public partial class MainWindow
     private void SequenceReminderReviewClicked(object sender,RoutedEventArgs e)
     {
         if(!ReminderWindowAvailable || appearanceReminder is not {State:ReminderState.Ready} r)return;
-        ModesNav.IsChecked=true; SequenceCatalogPanel.IsExpanded=true;
+        if(!OpenReminderReviewSurface())return;
         var catalog=new AppearanceSequenceCatalog(store);
         var target=r.ReadForReview(catalog,CanEditSequence);
         if(target is null){UpdateReminderStatus();RenderReminder();return;}

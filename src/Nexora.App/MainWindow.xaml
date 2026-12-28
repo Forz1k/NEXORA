@@ -2534,8 +2534,14 @@
                                 <StackPanel Margin="0,8,0,0">
                                     <TextBlock Text="До 32 локальных сценариев. Сохранение создаёт новую запись; открытие меняет только черновик."
                                                Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                    <ComboBox x:Name="SequenceCatalogList" DisplayMemberPath="Label" MaxDropDownHeight="240"
-                                              SelectionChanged="SequenceCatalogSelected" AutomationProperties.Name="Сохранённый сценарий" Margin="0,0,0,6"/>
+                                    <Grid x:Name="SequenceCatalogPickerRow" Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="ReminderPickerColumn" Width="0"/></Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <TextBlock x:Name="ReminderPickerLabel" Text="Последовательность" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed" TextWrapping="Wrap"/>
+                                        <ComboBox x:Name="SequenceCatalogList" DisplayMemberPath="Label" MaxDropDownHeight="240"
+                                                  SelectionChanged="SequenceCatalogSelected" AutomationProperties.Name="Сохранённый сценарий"/>
+                                    </Grid>
+                                    <TextBlock x:Name="ReminderRouteIntro" Text="Выбери последовательность и время. Открытие страницы не включает напоминания." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8"/>
                                     <WrapPanel Margin="0,0,0,4">
                                         <Button x:Name="SequenceCatalogSave" Content="Сохранить в каталог" Click="SequenceCatalogSaveClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                         <Button x:Name="SequenceCatalogOpen" Content="Открыть в черновике" Click="SequenceCatalogOpenClicked" IsEnabled="False" Margin="0,0,6,5"/>
@@ -2595,7 +2601,10 @@
                                         </StackPanel>
                                     </Expander>
                                     <Separator Margin="0,8"/>
-                                    <UniformGrid x:Name="ReminderScheduleCards" Columns="1" Margin="0,5,0,8"><Border Style="{StaticResource WorkspaceCard}" Margin="0,0,5,0" VerticalAlignment="Top"><StackPanel><TextBlock x:Name="SmartReminderHeading" Text="Одноразовый предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+                                    <Grid x:Name="ReminderScheduleCards" Margin="0,8,0,8">
+                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="ReminderDailyColumn" Width="0"/></Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                        <Border x:Name="ReminderOnceCard" Style="{StaticResource WorkspaceCard}" Margin="0" VerticalAlignment="Top"><StackPanel><TextBlock x:Name="SmartReminderHeading" Text="Одноразовый предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери запись и укажи местное время на ближайшие 24 часа. Предложение действует 2 минуты, пока Studio открыта и не свёрнута. Само ничего не применяется."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <WrapPanel>
@@ -2607,7 +2616,7 @@
                                     </WrapPanel>
                                     <TextBlock x:Name="SequenceReminderStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
 
-                                    </StackPanel></Border><Border Style="{StaticResource WorkspaceCard}" Margin="5,0,0,0" VerticalAlignment="Top"><StackPanel><TextBlock x:Name="SmartDailyHeading" Text="Ежедневный предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+                                    </StackPanel></Border><Border x:Name="ReminderDailyCard" Grid.Row="1" Style="{StaticResource WorkspaceCard}" Margin="0,14,0,0" VerticalAlignment="Top"><StackPanel><TextBlock x:Name="SmartDailyHeading" Text="Ежедневный предпросмотр" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                                     <TextBlock Text="Выбери один сценарий и местное время. Напоминание сохранится на 30 календарных дней и сработает только в открытой Studio. Пропущенные дни не восполняются; изменения каталога отключают правило."
                                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,5"/>
                                     <WrapPanel>
@@ -2616,7 +2625,7 @@
                                         <Button x:Name="SequenceDailyRevoke" Content="Отключить ежедневное" Click="SequenceDailyRevokeClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                         <Button x:Name="SequenceDailyReview" Content="Посмотреть сценарий" Click="SequenceDailyReviewClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     </WrapPanel>
-                                    <TextBlock x:Name="SequenceDailyStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border></UniformGrid>
+                                    <TextBlock x:Name="SequenceDailyStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border></Grid>
                                 </StackPanel>
                             </Expander>
                             <WrapPanel Margin="0,0,0,8">
@@ -2624,7 +2633,7 @@
                                 <Button x:Name="SequenceExport" Click="SequenceExportClicked" Content="Сохранить сценарий…" Margin="0,0,6,5" IsEnabled="False"/>
                                 <Button x:Name="SequencePreview" Click="SequencePreviewClicked" Content="Предпросмотр" Margin="0,0,6,5" IsEnabled="False"/>
                             </WrapPanel>
-                            <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,9">
+                            <Border x:Name="SequencePreviewCard" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,9">
                                 <StackPanel>
                                     <TextBlock Text="ПРЕДПРОСМОТР ИЗМЕНЕНИЙ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
                                     <TextBlock x:Name="SequencePreviewText" Text="Добавь шаги и открой предпросмотр." Foreground="{DynamicResource Ink}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -2721,7 +2730,9 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="2.1*"/><ColumnDefinition x:Name="WorkflowCheckColumn" Width="0"/></Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                     <StackPanel x:Name="WorkflowEditorPrimary">
-                                <TextBlock Text="Сохранённые локальные сценарии" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
+                                <Expander x:Name="WorkflowCatalogDisclosure" IsExpanded="True" Margin="0,0,0,10" AutomationProperties.Name="Сохранённые локальные сценарии">
+                                    <Expander.Header><TextBlock Text="Сохранённые локальные сценарии" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextWrapping="Wrap"/></Expander.Header>
+                                    <StackPanel Margin="0,4,0,0">
                                 <ComboBox x:Name="WorkflowSaved" DisplayMemberPath="Phrase" AutomationProperties.Name="Сохранённый локальный сценарий" SelectionChanged="WorkflowSelectionChanged" Margin="0,4,0,6"/>
                                 <TextBlock x:Name="WorkflowCatalogState" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,5"/>
                                 <WrapPanel Margin="0,0,0,10">
@@ -2730,12 +2741,22 @@
                                     <Button x:Name="WorkflowNew" Content="Новый черновик" Click="WorkflowNewClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                     <Button x:Name="WorkflowDelete" Content="Убрать сценарий" Click="WorkflowDeleteClicked" IsEnabled="False" Margin="0,0,6,5"/>
                                 </WrapPanel>
-                                <TextBlock Text="Фраза команды" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                <TextBox x:Name="WorkflowPhrase" MaxLength="48" IsUndoEnabled="False" TextChanged="WorkflowDraftEdited" AutomationProperties.Name="Фраза локального сценария" Margin="0,0,0,8"/>
-                                <TextBlock Text="Условие для всего сценария" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                <ComboBox x:Name="WorkflowPowerSelect" SelectedIndex="0" SelectionChanged="WorkflowDraftEdited" AutomationProperties.Name="Условие питания сценария" Margin="0,0,0,8">
-                                    <ComboBoxItem Content="Любое питание"/><ComboBoxItem Content="Только от сети (или без батареи)"/><ComboBoxItem Content="Только от батареи"/>
-                                </ComboBox>
+                                    </StackPanel>
+                                </Expander>
+                                <Grid x:Name="WorkflowDraftFields">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="WorkflowPowerColumn" Width="0"/></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <StackPanel x:Name="WorkflowPhraseField">
+                                        <TextBlock Text="Фраза команды" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                                        <TextBox x:Name="WorkflowPhrase" MaxLength="48" IsUndoEnabled="False" TextChanged="WorkflowDraftEdited" AutomationProperties.Name="Фраза локального сценария" Margin="0,0,0,8"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="WorkflowPowerField" Grid.Row="1">
+                                        <TextBlock Text="Условие для всего сценария" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                                        <ComboBox x:Name="WorkflowPowerSelect" SelectedIndex="0" SelectionChanged="WorkflowDraftEdited" AutomationProperties.Name="Условие питания сценария" Margin="0,0,0,8">
+                                            <ComboBoxItem Content="Любое питание"/><ComboBoxItem Content="Только от сети (или без батареи)"/><ComboBoxItem Content="Только от батареи"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
                                 <TextBlock Text="Порядок шагов" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,0,4"/>
                                 <DockPanel Margin="0,0,0,6">
                                     <Button x:Name="WorkflowAdd" DockPanel.Dock="Right" Content="Добавить шаг" IsEnabled="False" Click="WorkflowEditStep" Margin="6,0,0,0"/>
@@ -2775,9 +2796,9 @@
                                             <Border x:Name="WorkflowRow" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Padding="8,4"><ContentPresenter/></Border>
                                             <ControlTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
-                                                    <Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="MinHeight" Value="58"/>
+                                                    <Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="MinHeight" Value="{DynamicResource WorkflowChainRowHeight}"/>
                                                     <Setter TargetName="WorkflowRow" Property="CornerRadius" Value="8"/><Setter TargetName="WorkflowRow" Property="Padding" Value="12,9"/>
-                                                    <Setter TargetName="WorkflowRow" Property="Margin" Value="0,0,0,8"/>
+                                                    <Setter TargetName="WorkflowRow" Property="Margin" Value="{DynamicResource WorkflowChainRowMargin}"/>
                                                 </DataTrigger>
                                                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource ControlBorder}"/></Trigger>
                                                 <Trigger Property="IsSelected" Value="True"><Setter TargetName="WorkflowRow" Property="Background" Value="{DynamicResource Elevated}"/><Setter TargetName="WorkflowRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>

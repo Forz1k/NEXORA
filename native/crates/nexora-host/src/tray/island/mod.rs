@@ -306,8 +306,10 @@ struct Data {
     region_failed: Cell<bool>,
     #[cfg(all(test, feature = "gsmtc-media"))]
     force_bad_region: Cell<bool>,
-    #[cfg(all(test, feature = "gsmtc-media"))]
+    #[cfg(test)]
     qa_width: Cell<Option<i32>>,
+    #[cfg(test)]
+    qa_height: Cell<Option<i32>>,
     no_motion: Cell<bool>,
     system_reduced: Cell<bool>,
     suppressed: Cell<bool>,
@@ -558,6 +560,9 @@ impl Data {
         if y <= 104 || fit >= nominal {
             return y;
         }
+        if self.page.get() == Page::Widgets && fit >= 360 {
+            return scene::widget_fit_y(y, fit);
+        }
         104 + (y - 104) * (fit - 104).max(1) / (nominal - 104)
     }
     fn original_y(&self, y: i32) -> i32 {
@@ -565,6 +570,9 @@ impl Data {
         let fit = self.content_height.get();
         if y <= 104 || fit >= nominal {
             return y;
+        }
+        if self.page.get() == Page::Widgets && fit >= 360 {
+            return scene::widget_original_y(y, fit);
         }
         104 + (y - 104) * (nominal - 104) / (fit - 104).max(1)
     }
@@ -881,9 +889,11 @@ impl Data {
         };
         let area = info.work;
         let (ew, nominal) = self.page.get().size();
-        #[cfg(all(test, feature = "gsmtc-media"))]
+        #[cfg(test)]
         let ew = self.qa_width.get().map_or(ew, |limit| ew.min(limit));
         let eh = nominal.min(self.logical((area.b - area.t - self.dip(12)).max(1)));
+        #[cfg(test)]
+        let eh = self.qa_height.get().map_or(eh, |limit| eh.min(limit));
         self.content_height.set(eh);
         let cw = scene::COMPACT_W;
         let ch = scene::COMPACT_H;
@@ -1260,8 +1270,10 @@ impl Island {
             region_failed: Cell::new(false),
             #[cfg(all(test, feature = "gsmtc-media"))]
             force_bad_region: Cell::new(false),
-            #[cfg(all(test, feature = "gsmtc-media"))]
+            #[cfg(test)]
             qa_width: Cell::new(None),
+            #[cfg(test)]
+            qa_height: Cell::new(None),
             no_motion: Cell::new(false),
             system_reduced: Cell::new(os_reduced()),
             suppressed: Cell::new(true),
@@ -2251,6 +2263,43 @@ mod hosted_qualification {
         }
         press(Target::Tab(Page::Widgets));
         assert_eq!(sink.calls.get(), 2);
+        // Force smaller owned client bounds (test-only; never change the
+        // desktop/work area). The single existing CTA keeps 36 DIP of hit
+        // height. The plane of informational cards and the old right-side
+        // action/status are inert; only an explicit click on the real CTA
+        // may dispatch the same exact byte at every requested width.
+        for (i, width) in [340, 550, 620, 850].into_iter().enumerate() {
+            d.qa_width.set(Some(width));
+            d.qa_height.set(Some(360));
+            d.paint_layout(true);
+            unsafe { UpdateWindow(w) };
+            let mut r = Rect::default();
+            assert_ne!(unsafe { GetClientRect(w, &mut r) }, 0);
+            assert_eq!(d.logical(r.r), width);
+            assert_eq!(d.logical(r.b), 360);
+            assert!(d.can_paint_controls(w, r));
+            let target = scene::WIDGET_EDITOR;
+            assert_eq!(d.fit_y(target.b) - d.fit_y(target.t), 36);
+            let card = scene::widget_cards(width)[0];
+            let point = |x, y| ((d.dip(d.fit_y(y)) as isize) << 16) | d.dip(x) as isize;
+            unsafe {
+                SendMessageW(
+                    w,
+                    0x202,
+                    0,
+                    point((card.l + card.r) / 2, (card.t + card.b) / 2),
+                );
+                SendMessageW(w, 0x202, 0, point(width - 100, (target.t + target.b) / 2));
+            }
+            assert_eq!(sink.calls.get(), 2 + i as u32);
+            press(Target::WidgetEditor);
+            assert_eq!(sink.calls.get(), 3 + i as u32);
+            read.read_exact(&mut byte).unwrap();
+            assert_eq!(byte, [0x57]);
+        }
+        d.qa_width.set(None);
+        d.qa_height.set(None);
+        d.paint_layout(true);
         sink.pipe.borrow_mut().take().unwrap().close();
         read.read_exact(&mut byte).unwrap();
         assert_eq!(byte, [0x53]);
@@ -2264,6 +2313,9 @@ mod hosted_qualification {
         assert_eq!(unsafe { IsWindow(w) }, 0);
         println!(
             "NEXORA_ISLAND_WIDGET_EDITOR=PASS;owned_hwnd;typed_0x57;terminal_0x53;owner_slot_gate;collapsed_passthrough_hidden_expired_refused;catalog_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN"
+        );
+        println!(
+            "NEXORA_ISLAND_WIDGET_LAYOUT_HIT=PASS;owned_hwnd;widths_340_550_620_850;height=360;left_cta_160x36;read_only_cards_and_right_status_inert;explicit_exact_0x57;catalog_acquisitions=0;physical=NOT_RUN"
         );
     }
 

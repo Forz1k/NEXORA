@@ -37,6 +37,15 @@ public partial class MainWindow
         WorkflowCheckCard.CornerRadius=new CornerRadius(8);WorkflowCheckCard.SetResourceReference(Border.BorderBrushProperty,"Divider");
         if(visual)WorkflowCheckCard.SetResourceReference(Border.BackgroundProperty,"Panel");else WorkflowCheckCard.Background=null;
         WorkflowCheckHeading.Visibility=visual?Visibility.Visible:Visibility.Collapsed;
+        bool inline=visual&&StudioClientWidth>=900;
+        WorkflowPowerColumn.Width=inline?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        Grid.SetRow(WorkflowPowerField,inline?0:1);Grid.SetColumn(WorkflowPowerField,inline?1:0);
+        WorkflowPhraseField.Margin=new Thickness(0,0,inline?7:0,0);
+        WorkflowPowerField.Margin=new Thickness(inline?7:0,0,0,0);
+        var rowHeight=wide?74.0:58.0;var rowMargin=new Thickness(0,0,0,wide?18:8);
+        if(!Equals(WorkflowDraftSteps.Resources["WorkflowChainRowHeight"],rowHeight))WorkflowDraftSteps.Resources["WorkflowChainRowHeight"]=rowHeight;
+        if(!Equals(WorkflowDraftSteps.Resources["WorkflowChainRowMargin"],rowMargin))WorkflowDraftSteps.Resources["WorkflowChainRowMargin"]=rowMargin;
+        var cardStyle=(Style)FindResource(visual?"WorkspaceCard":"Card");if(WorkflowCard.Style!=cardStyle)WorkflowCard.Style=cardStyle;
         WorkflowDraftSteps.Tag=visual;
         WorkflowDraftSteps.MaxHeight=visual?double.PositiveInfinity:170;
         WorkflowDraftSteps.SetResourceReference(Control.BackgroundProperty,visual?"Panel":"Ground");

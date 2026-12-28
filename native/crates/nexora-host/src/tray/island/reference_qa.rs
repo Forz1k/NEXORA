@@ -401,6 +401,11 @@ fn native_widget_catalog_owned_reference() {
             .find(|b| b.target == Target::WidgetEditor)
             .unwrap();
         assert!(paint::button_text_fits(d, editor));
+        assert_eq!(
+            (editor.area.l, editor.area.t, editor.area.r, editor.area.b),
+            (18, 516, 178, 552)
+        );
+        assert_eq!((cards[0].l, cards[0].t), (18, 131));
         for (i, c) in cards.iter().enumerate() {
             assert!(c.l >= 0 && c.r <= width && c.t >= 100 && c.b < editor.area.t);
             for previous in &cards[..i] {
@@ -421,8 +426,40 @@ fn native_widget_catalog_owned_reference() {
             }
         }
     }
-    // Adding the seventh tab changes the common navigation, so prove actual
-    // GDI text extents and nonoverlapping painted control bounds for every
+    // Real bounded owned HWND layouts at all target widths and two compressed
+    // heights. No new screenshot or desktop capture: the existing 093 two
+    // frames are the only exported files. GDI measures the actual font widths;
+    // in the short scene all 12 captions and icon/value bands remain legible,
+    // separate from the one real uncompressed 36 DIP CTA.
+    let hwnd = d.window.get();
+    for height in [566, 420, 360] {
+        for width in [340, 550, 620, 850] {
+            d.qa_width.set(Some(width));
+            d.qa_height.set(Some(height));
+            d.paint_layout(true);
+            unsafe { UpdateWindow(hwnd) };
+            let mut client = Rect::default();
+            assert_ne!(unsafe { GetClientRect(hwnd, &mut client) }, 0);
+            assert_eq!(d.logical(client.r), width);
+            assert_eq!(d.logical(client.b), height);
+            assert!(d.can_paint_controls(hwnd, client));
+            assert_eq!(d.drawn.get(), Some((Page::Widgets, width, height)));
+            let editor = scene::WIDGET_EDITOR;
+            assert_eq!(d.fit_y(editor.b) - d.fit_y(editor.t), 36);
+            assert_eq!(d.original_y(d.fit_y(editor.t)), editor.t);
+            assert_eq!(d.original_y(d.fit_y(editor.b)), editor.b);
+            assert_eq!(d.original_y(height), Page::Widgets.size().1);
+            for card in scene::widget_cards(width) {
+                assert!(d.fit_y(card.t) < d.fit_y(card.b));
+                assert!(d.fit_y(card.b) < d.fit_y(editor.t));
+            }
+            paint::assert_widget_text_fit(d, width);
+        }
+    }
+    d.qa_width.set(None);
+    d.qa_height.set(None);
+    d.paint_layout(true);
+    // Existing common tab text-extents and nonoverlapping painted control bounds for every
     // tabbed scene without acquiring PC/media or invoking any hidden action.
     for page in [
         Page::Home,
@@ -470,6 +507,9 @@ fn native_widget_catalog_owned_reference() {
     drop(without_route);
     println!(
         "NEXORA_ISLAND_WIDGET_CATALOG=PASS;frames=2;fixed_clock=YES;catalog_types=15;no_route_action_absent;tabbed_widths_340_550_850;active_status=NOT_READ;profile=NOT_READ;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+    println!(
+        "NEXORA_ISLAND_WIDGET_LAYOUT=PASS;owned_hwnd;client_layouts=12;widths_340_550_620_850;heights_360_420_566;left_cta_160x36;all_12_card_icon_value_caption_bands;actual_gdi_text_extents;frames=2;acquisitions=0;desktop=NOT_CAPTURED;physical=NOT_RUN"
     );
 }
 

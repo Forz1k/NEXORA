@@ -187,8 +187,37 @@ public partial class MainWindow
                     WorkflowDraftSteps.MaxHeight==double.PositiveInfinity&&WorkflowCheckHeading.IsVisible&&WorkflowSave.IsEnabled&&
                     rows.All(r=>r.Text.Length>2)&&workflowTicket==null&&!workflowExecuting,
                     "W27 actual numbered typed steps and genuine validation "+label);
-                Test(Grid.GetRow(WorkflowCheckCard)==(StudioClientWidth>=1190?0:1)&&Grid.GetColumn(WorkflowCheckCard)==(StudioClientWidth>=1190?1:0),
+                bool wide=StudioClientWidth>=1190,inline=StudioClientWidth>=900;
+                Test(Grid.GetRow(WorkflowCheckCard)==(wide?0:1)&&Grid.GetColumn(WorkflowCheckCard)==(wide?1:0),
                     "W27 responsive original workflow verification card "+label);
+                var steps=VisualDescendants<Border>(WorkflowDraftSteps).Where(b=>b.Name=="WorkflowRow").ToArray();
+                Test(!WorkflowCatalogDisclosure.IsExpanded&&WorkflowCatalogDisclosure.IsVisible&&!WorkflowSaved.IsVisible&&
+                    WorkflowPhrase.IsVisible&&WorkflowPowerSelect.IsVisible&&Grid.GetRow(WorkflowPowerField)==(inline?0:1)&&
+                    Grid.GetColumn(WorkflowPowerField)==(inline?1:0)&&steps.Length==3&&steps.All(b=>Math.Abs(b.MinHeight-(wide?74:58))<1)&&
+                    steps[0].TranslatePoint(new Point(0,steps[0].ActualHeight),StudioRoot).Y<StudioRoot.ActualHeight,
+                    "W29 actual workflow fields and first typed row visible without catalogue clutter "+label);
+                if(inline)Test(Math.Abs(WorkflowPhrase.TranslatePoint(new Point(),WorkflowDraftFields).Y-WorkflowPowerSelect.TranslatePoint(new Point(),WorkflowDraftFields).Y)<1,
+                    "W29 phrase and power controls align in one row "+label);
+            } else if(name=="049_automation-reminder"){
+                bool wide=StudioClientWidth>=1190,inline=StudioClientWidth>=900;
+                Test(!AutomationSummary.IsVisible&&SequenceCatalogPanel.IsVisible&&SequenceCatalogPanel.IsExpanded&&ReminderRouteIntro.IsVisible&&
+                    ReminderPickerLabel.IsVisible&&SequenceCatalogList.IsVisible&&Grid.GetColumn(SequenceCatalogList)==(inline?1:0)&&Grid.GetRow(SequenceCatalogList)==(inline?0:1)&&
+                    Grid.GetColumn(ReminderDailyCard)==(wide?1:0)&&Grid.GetRow(ReminderDailyCard)==(wide?0:1)&&
+                    ReminderOnceCard.IsVisible&&ReminderDailyCard.IsVisible&&!SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&
+                    appearanceReminder==null&&!DailyHasRule&&sequenceOffer==null,
+                    "W29 one schedule surface, both real schedules visible without arming "+label);
+                double onceEnd=ReminderOnceCard.TranslatePoint(wide?new Point(ReminderOnceCard.ActualWidth,0):new Point(0,ReminderOnceCard.ActualHeight),ReminderScheduleCards).X;
+                double dailyStart=ReminderDailyCard.TranslatePoint(new Point(),ReminderScheduleCards).X;
+                if(wide)Test(Math.Abs(dailyStart-onceEnd-14)<1,"W29 natural schedule column gap "+label);
+                else Test(Math.Abs(ReminderDailyCard.TranslatePoint(new Point(),ReminderScheduleCards).Y-
+                    ReminderOnceCard.TranslatePoint(new Point(0,ReminderOnceCard.ActualHeight),ReminderScheduleCards).Y-14)<1,"W29 natural schedule stack gap "+label);
+            } else if(name is "049-reminder-preview" or "049-daily-preview"){
+                var before=SequencePreviewCard.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),SequencePreviewCard.RenderSize));
+                var apply=SequenceApply.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),SequenceApply.RenderSize));
+                Test(automationRoute==49&&SequencePreviewCard.IsVisible&&SequencePreviewText.IsVisible&&sequenceOffer!=null&&SequenceApply.IsEnabled&&
+                    before.Top>=0&&before.Bottom<=StudioRoot.ActualHeight+1&&apply.Top>=0&&apply.Bottom<=StudioRoot.ActualHeight+1&&
+                    (name=="049-reminder-preview"?reminderPreviewOrigin is {State:ReminderState.Reviewed}:dailyPreviewOrigin is {State:ReminderState.Reviewed}),
+                    "W29 complete genuine before/steps/after and separate Apply actually in owned client "+label);
             } else if(name=="050_automation-log"){
                 var back=AutomationHistoryBack.TranslatePoint(new Point(AutomationHistoryBack.ActualWidth/2,0),AutomationEmptyState);
                 Test(AutomationEmptyState.ActualHeight>=212&&Math.Abs(back.X-AutomationEmptyState.ActualWidth/2)<1&&
@@ -219,7 +248,11 @@ public partial class MainWindow
         {
             async Task Ready()
             {
-                Keyboard.ClearFocus();if(name is "002-minimum-focused-inspector" or "002-extreme-focused-inspector")MediaFit.BringIntoView();else PageScroll.ScrollToTop();if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
+                Keyboard.ClearFocus();
+                if(name is "002-minimum-focused-inspector" or "002-extreme-focused-inspector")MediaFit.BringIntoView();
+                else if(name is "049-reminder-preview" or "049-daily-preview"){SequencePreviewCard.BringIntoView();SequenceApply.BringIntoView();}
+                else PageScroll.ScrollToTop();
+                if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
                 await Idle();await Task.Delay(45);await Idle();
                 if(name.StartsWith("003_",StringComparison.Ordinal) || name.StartsWith("002_",StringComparison.Ordinal))
                 {
@@ -923,12 +956,23 @@ public partial class MainWindow
             WorkflowDraftSteps.Items.OfType<WorkflowStepPresentation>().Select(r=>r.Index).SequenceEqual([1,2,3])&&
             !File.Exists(workflowFixtureFile)&&prefs==ecoPrefs&&workflowTicket==null,"W27 actual edit and reorder without save or run");
         await Shot("048_automation-editor");
+        var cataloguePeer=new System.Windows.Automation.Peers.ExpanderAutomationPeer(WorkflowCatalogDisclosure);
+        var disclosureProvider=cataloguePeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.ExpandCollapse) as System.Windows.Automation.Provider.IExpandCollapseProvider;
+        Test(disclosureProvider!=null,"W29 actual catalogue disclosure supports UIA ExpandCollapse");
+        disclosureProvider!.Expand();await Idle();
+        Test(WorkflowSaved.IsVisible&&WorkflowReload.IsVisible&&WorkflowOpen.IsVisible&&WorkflowNew.IsVisible&&WorkflowDelete.IsVisible&&
+            WorkflowDraftSteps.Items.Count==3&&!File.Exists(workflowFixtureFile),"W29 explicit disclosure restores all real catalogue actions without changing draft or disk");
+        disclosureProvider.Collapse();await Idle();
+        Test(!WorkflowSaved.IsVisible&&WorkflowDraftSteps.Items.Count==3&&WorkflowSave.IsEnabled&&workflowTicket==null,"W29 catalogue collapse preserves actual chain");
         int automationWidth=requestedWidth,automationHeight=requestedHeight;
         try{
             await Viewport(440,300);WorkflowSave.BringIntoView();await Idle();
             Test(Grid.GetRow(WorkflowCheckCard)==1&&Grid.GetColumn(WorkflowCheckCard)==0&&WorkflowDraftSteps.Items.Count==3&&WorkflowSave.IsEnabled,
                 "W27 extreme owned verification stacks and preserves same typed draft");
             Reach(WorkflowSave,"W27 real save control at 440×300 (not invoked)");
+            Test(Grid.GetRow(WorkflowPowerField)==1&&Grid.GetColumn(WorkflowPowerField)==0,"W29 extreme phrase/power controls stack");
+            disclosureProvider.Expand();WorkflowReload.BringIntoView();await Idle();Reach(WorkflowReload,"W29 disclosed catalogue reload at 440×300 (not invoked)");
+            disclosureProvider.Collapse();await Idle();
         }finally{await Viewport(automationWidth,automationHeight);}
         for(int i=0;i<LocalWorkflow.MaximumSteps&&workflowDraft.Count>0;i++){WorkflowDraftSteps.SelectedIndex=workflowDraft.Count-1;Click(WorkflowRemove);}
         WorkflowPhrase.Clear();await Idle();
@@ -1176,6 +1220,115 @@ public partial class MainWindow
                 workflowTicket==null&&!workflowExecuting&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),
                 "W27 existing real history appears after execution/cancellation, viewing does not create events or apply");
         }finally{workflowHostedConsent=originalConfirm;}
+        await Viewport(1024,720);
+        // Independent, fresh synthetic recipe only; real Studio reminder handlers,
+        // the existing private fixture clocks and original consent path. Never arm
+        // on navigation, alter Windows, start a process or apply an appearance.
+        var oldReminderClock=reminderClock;var oldDailyClock=dailyClock;var oldSequenceConfirm=sequenceHostedConsent;
+        var reminderFixtureClock=new ReminderFixtureClock();var dailyFixtureClock=new DailyFixtureClock();
+        string reminderFixturePath=Path.Combine(dir,AppearanceSequenceCatalog.FileName);
+        var reminderPrefs=prefs;byte[] reminderProfile=File.ReadAllBytes(store.FilePath);
+        bool UntouchedReminderProfile()=>prefs==reminderPrefs&&File.ReadAllBytes(store.FilePath).SequenceEqual(reminderProfile);
+        try{
+            HomeNav.IsChecked=true;await Idle();ModesNav.IsChecked=true;await Idle();
+            SequenceCatalogPanel.IsExpanded=true;await Idle();
+            Test(appearanceReminder==null&&!DailyHasRule&&sequenceCatalogSnapshot is {Entries.Count:0}&&sequenceOffer==null&&
+                !reminderWake.IsEnabled&&!dailyWake.IsEnabled&&UntouchedReminderProfile(),"W29 isolated ordinary Profiles starts with no schedule or active preview");
+            reminderClock=reminderFixtureClock;dailyClock=dailyFixtureClock;
+            Click(SequenceNew);SequenceName.Text="Синтетическое напоминание";SequenceKind.SelectedIndex=2;
+            SequenceAccent.Text=prefs.Accent=="#667799"?"#778899":"#667799";Click(SequenceAdd);Click(SequenceCatalogSave);await Idle();
+            Test(SelectedCatalogChoice!=null&&File.Exists(reminderFixturePath)&&UntouchedReminderProfile(),"W29 genuine saved synthetic sequence only");
+            byte[] catalogBefore=File.ReadAllBytes(reminderFixturePath);
+            bool CatalogUntouched(byte[] b)=>File.ReadAllBytes(reminderFixturePath).SequenceEqual(b);
+            Click(WorkflowLink);await Idle();Click(AutomationTab(49));await Idle();
+            Test(automationRoute==49&&SequenceCatalogList.IsVisible&&SequenceReminderArm.IsEnabled&&SequenceDailyArm.IsEnabled&&
+                appearanceReminder==null&&!DailyHasRule&&!SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),
+                "W29 opening actual saved selector does not arm or write");
+            void ArmOnce(){
+                var next=reminderFixtureClock.GetUtcNow().AddMinutes(1);
+                SequenceReminderDate.Text=next.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+                SequenceReminderTime.Text=next.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture);
+                Click(SequenceReminderArm);
+                Test(appearanceReminder is {State:ReminderState.Waiting}&&reminderWake.IsEnabled&&!SequenceDailyArm.IsEnabled&&UntouchedReminderProfile(),
+                    "W29 explicit one-time arm only, mutually exclusive with daily");
+            }
+            void DueOnce(){
+                reminderFixtureClock.Advance(appearanceReminder!.Due-reminderFixtureClock.GetUtcNow());ReminderDeadline(this,EventArgs.Empty);
+                Test(appearanceReminder?.State==ReminderState.Ready&&ReminderHeaderButton.IsVisible&&sequenceOffer==null&&UntouchedReminderProfile(),
+                    "W29 genuine ready notification does not prepare or apply");
+            }
+            void AssertPrepared(string step,byte[] before){
+                Test(automationRoute==49&&SequenceCatalogPanel.IsExpanded&&SequencePreviewCard.IsVisible&&SequencePreviewText.IsVisible&&
+                    SequencePreviewText.Text.Contains(TranslateStudio("До:"),StringComparison.Ordinal)&&SequencePreviewText.Text.Contains(TranslateStudio("Итог:"),StringComparison.Ordinal)&&
+                    sequenceOffer is {Stages.Count:1} offer&&offer.Before==reminderPrefs&&offer.After.Accent==SequenceAccent.Text&&SequenceApply.IsEnabled&&
+                    CatalogUntouched(before)&&UntouchedReminderProfile(),"W29 actual one-step before/after visible; no review write "+step);
+            }
+            int declines=0;sequenceHostedConsent=_=>{declines++;return false;};
+            foreach(int route in new[]{47,48,50}){
+                ArmOnce();var waiting=appearanceReminder;Click(AutomationTab(route));await Idle();
+                Test(ReferenceEquals(appearanceReminder,waiting)&&waiting?.State==ReminderState.Waiting&&CatalogUntouched(catalogBefore)&&!SequenceCard.IsVisible,
+                    "W29 armed one-time schedule preserved while navigating "+route);
+                DueOnce();
+                if(route==48){
+                    // Current actual workflow modal ownership guard denies opening
+                    // another subroute; this synthetic flag does not create a modal.
+                    workflowConfirming=true;
+                    try{Click(ReminderHeaderButton);await Idle();Test(automationRoute==48&&appearanceReminder?.State==ReminderState.Ready&&
+                        sequenceOffer==null&&!SequenceCard.IsVisible&&CatalogUntouched(catalogBefore),"W29 guarded hidden landing cannot prepare a review");}
+                    finally{workflowConfirming=false;}
+                }
+                Click(ReminderHeaderButton);await Idle();AssertPrepared("header from "+route,catalogBefore);
+                Test(reminderPreviewOrigin==waiting&&appearanceReminder?.State==ReminderState.Reviewed,"W29 original one-time review identity preserved "+route);
+                if(route==47){
+                    await Shot("049-reminder-preview");
+                    int savedWidth=requestedWidth,savedHeight=requestedHeight;
+                    try{
+                        await Viewport(440,300);SequenceApply.BringIntoView();await Idle();
+                        Test(SequencePreviewCard.IsVisible&&Grid.GetRow(SequenceCatalogList)==1&&Grid.GetRow(ReminderDailyCard)==1,"W29 extreme real schedule and review stack without hidden controls");
+                        Reach(SequenceApply,"W29 real separate Apply at 440×300 (not invoked)");
+                    }finally{await Viewport(savedWidth,savedHeight);}
+                    int before=declines;Click(SequenceApply);await Idle();
+                    Test(declines==before+1&&appearanceReminder?.State==ReminderState.Cancelled&&!SequenceApply.IsEnabled&&!SequencePreviewCard.IsVisible&&
+                        CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 explicit Apply refusal leaves original bytes and removes review");
+                }else if(route==48){
+                    Click(SequenceReminderCancel);await Idle();
+                    Test(appearanceReminder?.State==ReminderState.Cancelled&&!SequencePreviewCard.IsVisible&&sequenceOffer==null&&
+                        !reminderWake.IsEnabled&&UntouchedReminderProfile()&&CatalogUntouched(catalogBefore),"W29 real cancel clears only prepared one-time review");
+                }else{
+                    Click(AutomationTab(47));await Idle();
+                    Test(appearanceReminder?.State==ReminderState.Cancelled&&sequenceOffer==null&&!SequenceApply.IsEnabled&&CatalogUntouched(catalogBefore)&&
+                        UntouchedReminderProfile(),"W29 leaving prepared review revokes it without modifying catalog");
+                    Click(AutomationTab(49));await Idle();
+                }
+            }
+            ArmOnce();DueOnce();Click(SequenceReminderReview);await Idle();AssertPrepared("same reminder route",catalogBefore);
+            reminderFixtureClock.Advance(TimeSpan.FromMinutes(3));ReminderDeadline(this,EventArgs.Empty);await Idle();
+            Test(appearanceReminder?.State==ReminderState.Expired&&!SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&
+                CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 monotonic expiry removes actual review; no catch-up");
+            ArmOnce();DueOnce();Click(SequenceReminderReview);await Idle();AssertPrepared("before hide",catalogBefore);
+            Hide();await Idle();Show();await Idle();
+            Test(!SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&sequenceOffer==null&&!reminderWake.IsEnabled&&
+                appearanceReminder?.State==ReminderState.Cancelled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 hide invalidates prepared one-time review");
+            // Daily activation uses the real explicit durable opt-in; its claim
+            // is expected catalog state. Capture bytes AFTER the actual claim.
+            sequenceHostedConsent=_=>true;SequenceDailyTime.Text="12:00";Click(SequenceDailyArm);await Idle();
+            Test(DailyHasRule&&dailyOccurrence?.State==ReminderState.Waiting&&!SequenceReminderArm.IsEnabled&&
+                !SequenceDailyArm.IsEnabled&&SequenceDailyRevoke.IsEnabled&&UntouchedReminderProfile(),"W29 actual daily opt-in blocks competing one-time schedule");
+            Click(AutomationTab(50));await Idle();
+            dailyFixtureClock.Step(dailyOccurrence!.Due-dailyFixtureClock.Wall);DailyDeadline(this,EventArgs.Empty);await Idle();
+            Test(dailyClaimed&&dailyOccurrence?.State==ReminderState.Ready&&DailyHeaderButton.IsVisible&&sequenceOffer==null&&UntouchedReminderProfile(),"W29 real daily claim from another tab, no hidden review");
+            byte[] claimedBytes=File.ReadAllBytes(reminderFixturePath);sequenceHostedConsent=_=>{declines++;return false;};
+            Click(DailyHeaderButton);await Idle();AssertPrepared("daily header",claimedBytes);
+            Test(dailyPreviewOrigin?.State==ReminderState.Reviewed,"W29 original daily review identity preserved");
+            await Shot("049-daily-preview");int dailyDeclines=declines;Click(SequenceApply);await Idle();
+            Test(declines==dailyDeclines+1&&dailyPreviewOrigin==null&&dailyOccurrence?.State==ReminderState.Waiting&&DailyHasRule&&
+                !SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&CatalogUntouched(claimedBytes)&&UntouchedReminderProfile(),"W29 refusing daily Apply keeps legitimate rule and no appearance change");
+            Click(SequenceDailyRevoke);await Idle();
+            Test(!DailyHasRule&&!dailyWake.IsEnabled&&!dailyTimeWatching&&sequenceCatalogSnapshot is {Entries.Count:1}&&UntouchedReminderProfile(),"W29 explicit revoke only removes synthetic reminder rule");
+        }finally{
+            sequenceHostedConsent=oldSequenceConfirm;reminderWake.Stop();appearanceReminder?.Cancel();reminderPreviewOrigin=null;appearanceReminder=null;
+            StopDailyOccurrence();reminderClock=oldReminderClock;dailyClock=oldDailyClock;ClearSequenceOfferAndRefresh();
+        }
         await VerifyReferenceFramePumpAsync(owned,Test);
         await Viewport(950,720);await VerifyReferenceConsentWindowsAsync(dir,proof,owned,Test);
         Test(!desktopAllowed && desktopWidgets==null && playlistRuns.Count==0,"no desktop attachment or hidden playback");

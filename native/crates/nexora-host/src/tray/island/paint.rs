@@ -608,7 +608,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             txt(
                 "Библиотека · без применения",
                 18,
-                104,
+                110,
                 w - 18,
                 129,
                 13,
@@ -620,80 +620,88 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             // Catalog labels are available feature types, not active desktop widgets.
             // Only already displayed local date/time is dynamic; never read private
             // note/photo/task data or sample system metrics on this page.
-            let entries = [
-                (Icon::Clock, clock.as_str(), "Часы"),
-                (Icon::Calendar, date.as_str(), "Календарь / месяц"),
-                (Icon::Pc, "Сводка", "Система"),
-                (Icon::Pc, "ЦП / RAM", "Два типа"),
-                (Icon::Note, "Текст скрыт", "Заметки"),
-                (Icon::Check, "Скрыто", "Задачи"),
-                (Icon::Network, "Сеть", "Источник"),
-                (Icon::Power, "Питание", "Источник"),
-                (Icon::Photo, "Не показано", "Фото"),
-                (Icon::Pc, "GPU / VRAM", "Два типа"),
-                (Icon::Disk, "Диск", "Накопитель"),
-                (Icon::Clock, "Аптайм", "Время работы"),
-            ];
+            let entries = scene::widget_catalog(&clock, &date);
             for (r, (glyph, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
-                let size = if small { 17 } else { 22 };
-                box_(rect(r.l, r.t, r.r, r.b), 8, tile, edge);
+                box_(rect(r.l, r.t, r.r, r.b), 10, tile, edge);
+                let preview = scene::widget_preview_bounds(r, small);
                 box_(
-                    rect(r.l + 5, r.t + 5, r.r - 5, r.b - 22),
+                    rect(preview.l, preview.t, preview.r, preview.b),
                     6,
                     theme(0x0b0d16, 5),
                     ground,
                 );
-                icon(glyph, (r.l + r.r - size) / 2, r.t + 9, size, accent);
-                label_center(
-                    dc,
-                    value,
-                    rect(r.l + 7, r.t + size + 11, r.r - 7, r.b - 24),
-                    dp(if small { 12 } else { 17 }),
-                    600,
-                    ink,
-                );
-                let title = if small && title == "Календарь / месяц" {
-                    "День / месяц"
-                } else {
-                    title
-                };
-                txt(
-                    title,
-                    r.l + 7,
-                    r.b - 22,
-                    r.r - 7,
-                    r.b - 2,
-                    if small { 10 } else { 12 },
-                    400,
-                    low,
-                );
-            }
-            let status = if d.studio_route.is_none() {
-                "Редактор доступен из Studio"
-            } else {
-                match d.widgets_result.get() {
-                    super::RouteResult::Ready => "Только открытие редактора Studio",
-                    super::RouteResult::Queued => "Запрос передан в Studio",
-                    super::RouteResult::StudioExists => "Studio уже открыта · Виджеты",
-                    super::RouteResult::Unavailable => "Редактор недоступен",
-                    super::RouteResult::Wait => "Повтори чуть позже",
+                // Center the icon/value group in the actual preview band. The
+                // informational cards may compress on a short work area; size
+                // the group to that mapped band before drawing. Never clip a
+                // fixed-size icon over the caption, or draw an invisible action.
+                if let Some(group) =
+                    scene::widget_preview(d.fit_y(preview.t), d.fit_y(preview.b), small)
+                {
+                    if group.icon_size > 0 {
+                        stroke_icon(
+                            dc,
+                            glyph,
+                            dp((r.l + r.r - group.icon_size) / 2),
+                            dp(group.icon_top),
+                            dp(group.icon_size),
+                            accent,
+                        );
+                    }
+                    label_center(
+                        dc,
+                        value,
+                        Rect {
+                            l: dp(preview.l + 2),
+                            t: dp(group.value_top),
+                            r: dp(preview.r - 2),
+                            b: dp(group.value_bottom),
+                        },
+                        dp(group.value_size),
+                        600,
+                        ink,
+                    );
                 }
-            };
-            txt(status, 18, 452, w - 18, 476, 12, 500, low);
-            if !small {
+                let label_height = d.fit_y(r.b - 1) - d.fit_y(preview.b);
                 txt(
-                    "Не список активных виджетов",
-                    18,
-                    482,
-                    w - 202,
-                    517,
-                    12,
+                    scene::widget_caption(title, small),
+                    preview.l + 2,
+                    preview.b,
+                    preview.r - 2,
+                    r.b - 1,
+                    i32::min(if small { 10 } else { 12 }, (label_height - 1).max(1)),
                     400,
                     low,
                 );
-            } else {
-                txt("Типы, не статус", 18, 482, w - 198, 517, 12, 400, low);
             }
+            let route = d.studio_route.is_some();
+            let status = scene::widget_status(route, d.widgets_result.get(), small);
+            // V1 aligns the only genuine editor button at the left. Keep
+            // local status separate from both that hit target and all cards.
+            let left = if route {
+                scene::WIDGET_EDITOR.r + 12
+            } else {
+                18
+            };
+            txt(
+                status,
+                left,
+                516,
+                w - 18,
+                534,
+                if small { 11 } else { 12 },
+                500,
+                low,
+            );
+            txt(
+                scene::widget_footer_caption(small),
+                left,
+                534,
+                w - 18,
+                552,
+                if small { 11 } else { 12 },
+                400,
+                low,
+            );
         }
         Page::Pc => {
             let view = d.pc_view.borrow();
@@ -1240,6 +1248,89 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
 }
 
 #[cfg(all(test, feature = "gsmtc-media"))]
+pub(super) fn assert_widget_text_fit(d: &Data, w: i32) {
+    let small = scene::narrow(w);
+    let entries = scene::widget_catalog("03:12", "27.12");
+    for (r, (_, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
+        let preview = scene::widget_preview_bounds(r, small);
+        let top = d.fit_y(preview.t);
+        let bottom = d.fit_y(preview.b);
+        let group = scene::widget_preview(top, bottom, small).expect("catalog preview fits");
+        assert!(
+            group.icon_size >= 8
+                && group.icon_top >= top
+                && group.icon_top + group.icon_size <= group.value_top
+                && group.value_size >= 11
+                && group.value_top < group.value_bottom
+                && group.value_bottom <= bottom
+        );
+        let label_height = d.fit_y(r.b - 1) - bottom;
+        let label_size = i32::min(if small { 10 } else { 12 }, (label_height - 1).max(1));
+        assert!(label_size >= 10);
+        assert!(
+            text_fits_in_band(
+                d,
+                value,
+                group.value_size,
+                600,
+                preview.l + 2,
+                preview.r - 2,
+                Some(group.value_bottom - group.value_top)
+            ),
+            "catalog value width {} text {}",
+            w,
+            value
+        );
+        let caption = scene::widget_caption(title, small);
+        assert!(
+            text_fits_in_band(
+                d,
+                caption,
+                label_size,
+                400,
+                preview.l + 2,
+                preview.r - 2,
+                Some(label_height)
+            ),
+            "catalog caption width {} text {}",
+            w,
+            caption
+        );
+    }
+    let left = scene::WIDGET_EDITOR.r + 12;
+    for state in [
+        super::RouteResult::Ready,
+        super::RouteResult::Queued,
+        super::RouteResult::StudioExists,
+        super::RouteResult::Unavailable,
+        super::RouteResult::Wait,
+    ] {
+        let status = scene::widget_status(true, state, small);
+        assert!(
+            text_fits_in(d, status, if small { 11 } else { 12 }, 500, left, w - 18),
+            "catalog route status width {} text {}",
+            w,
+            status
+        );
+    }
+    assert!(text_fits_in(
+        d,
+        scene::widget_status(false, super::RouteResult::Ready, small),
+        if small { 11 } else { 12 },
+        500,
+        18,
+        w - 18
+    ));
+    assert!(text_fits_in(
+        d,
+        scene::widget_footer_caption(small),
+        if small { 11 } else { 12 },
+        400,
+        left,
+        w - 18
+    ));
+}
+#[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
     text_fits_in(d, &b.text, 13, 600, b.area.l + 8, b.area.r - 7)
 }
@@ -1256,6 +1347,18 @@ pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool 
 }
 #[cfg(all(test, feature = "gsmtc-media"))]
 fn text_fits_in(d: &Data, text: &str, points: i32, weight: i32, l: i32, r: i32) -> bool {
+    text_fits_in_band(d, text, points, weight, l, r, None)
+}
+#[cfg(all(test, feature = "gsmtc-media"))]
+fn text_fits_in_band(
+    d: &Data,
+    text: &str,
+    points: i32,
+    weight: i32,
+    l: i32,
+    r: i32,
+    band: Option<i32>,
+) -> bool {
     #[repr(C)]
     struct Extent {
         x: i32,
@@ -1282,7 +1385,8 @@ fn text_fits_in(d: &Data, text: &str, points: i32, weight: i32, l: i32, r: i32) 
         && unsafe {
             GetTextExtentPoint32W(dc, words.as_ptr(), (words.len() - 1) as i32, &mut size)
         } != 0
-        && size.x <= d.dip(r) - d.dip(l);
+        && size.x <= d.dip(r) - d.dip(l)
+        && band.is_none_or(|height| size.y <= d.dip(height));
     if !old.is_null() && old as isize != -1 {
         unsafe { SelectObject(dc, old) };
     }

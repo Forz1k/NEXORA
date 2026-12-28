@@ -23,7 +23,7 @@ impl Page {
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
             Self::Tools => (850, 254),
-            Self::Widgets => (850, 530),
+            Self::Widgets => (850, 566),
             Self::Aurora => (850, 400),
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
@@ -151,16 +151,144 @@ pub(super) fn tool_card(w: i32, index: i32) -> Rect {
 }
 /// Twelve read-only catalogue cards: all fifteen existing WPF kinds, with
 /// calendar/month, CPU/RAM, GPU/VRAM grouped. No active-layout/profile reads.
+/// V1 093 wide: 195×120 cards at the 850 DIP client, 11 DIP gaps and a
+/// separate 36 DIP left editor action. Narrow keeps a three-column catalogue.
 pub(super) fn widget_cards(w: i32) -> [Rect; 12] {
     let small = narrow(w);
-    let cols = if small { 3 } else { 4 };
-    let gap = if small { 6 } else { 8 };
-    let span = (w - 32 - gap * (cols - 1)) / cols;
+    let (cols, gap, height) = if small { (3, 8, 88) } else { (4, 11, 120) };
+    let span = (w - 36 - gap * (cols - 1)) / cols;
     std::array::from_fn(|i| {
         let i = i as i32;
-        let x = 16 + (i % cols) * (span + gap);
-        let y = 131 + (i / cols) * if small { 80 } else { 105 };
-        rect(x, y, x + span, y + if small { 74 } else { 98 })
+        let x = 18 + (i % cols) * (span + gap);
+        let y = 131 + (i / cols) * (height + gap);
+        rect(x, y, x + span, y + height)
+    })
+}
+const WIDGET_GRID_Y: i32 = 130;
+pub(super) const WIDGET_FOOTER_Y: i32 = 513;
+pub(super) const WIDGET_EDITOR: Rect = rect(18, 516, 178, 552);
+/// Preserve the actual 36 DIP only-action hit height on short work areas.
+/// Compress the informational grid, not the footer action; other pages keep
+/// their existing mapping. The caller only uses this when the UI can fit.
+pub(super) fn widget_fit_y(y: i32, fit: i32) -> i32 {
+    let nominal = Page::Widgets.size().1;
+    let footer = fit - (nominal - WIDGET_FOOTER_Y);
+    if y <= WIDGET_GRID_Y {
+        y
+    } else if y >= WIDGET_FOOTER_Y {
+        footer + y - WIDGET_FOOTER_Y
+    } else {
+        WIDGET_GRID_Y
+            + (y - WIDGET_GRID_Y) * (footer - WIDGET_GRID_Y) / (WIDGET_FOOTER_Y - WIDGET_GRID_Y)
+    }
+}
+pub(super) fn widget_original_y(y: i32, fit: i32) -> i32 {
+    let nominal = Page::Widgets.size().1;
+    let footer = fit - (nominal - WIDGET_FOOTER_Y);
+    if y <= WIDGET_GRID_Y {
+        y
+    } else if y >= footer {
+        WIDGET_FOOTER_Y + y - footer
+    } else {
+        WIDGET_GRID_Y
+            + (y - WIDGET_GRID_Y) * (WIDGET_FOOTER_Y - WIDGET_GRID_Y) / (footer - WIDGET_GRID_Y)
+    }
+}
+/// Real preview group positioned in the actual vertical (already mapped)
+/// band; icon and value cannot overlap or leave it even in compact work areas.
+pub(super) fn widget_preview_bounds(r: Rect, small: bool) -> Rect {
+    let inset = if small { 5 } else { 7 };
+    rect(
+        r.l + inset,
+        r.t + inset,
+        r.r - inset,
+        r.b - if small { 30 } else { 37 },
+    )
+}
+pub(super) fn widget_catalog<'a>(
+    clock: &'a str,
+    date: &'a str,
+) -> [(Icon, &'a str, &'static str); 12] {
+    [
+        (Icon::Clock, clock, "Часы"),
+        (Icon::Calendar, date, "Календарь / месяц"),
+        (Icon::Pc, "Сводка", "Система"),
+        (Icon::Pc, "ЦП / RAM", "Два типа"),
+        (Icon::Note, "Текст скрыт", "Заметки"),
+        (Icon::Check, "Скрыто", "Задачи"),
+        (Icon::Network, "Сеть", "Источник"),
+        (Icon::Power, "Питание", "Источник"),
+        (Icon::Photo, "Не показано", "Фото"),
+        (Icon::Pc, "GPU / VRAM", "Два типа"),
+        (Icon::Disk, "Диск", "Накопитель"),
+        (Icon::Clock, "Аптайм", "Время работы"),
+    ]
+}
+pub(super) fn widget_caption(title: &'static str, small: bool) -> &'static str {
+    if small && title == "Календарь / месяц" {
+        "День / месяц"
+    } else {
+        title
+    }
+}
+pub(super) fn widget_status(route: bool, result: super::RouteResult, small: bool) -> &'static str {
+    use super::RouteResult;
+    if !route {
+        return "Редактор доступен из Studio";
+    }
+    match (result, small) {
+        (RouteResult::Ready, true) => "Вход в Studio",
+        (RouteResult::Queued, true) => "Запрос в Studio",
+        (RouteResult::StudioExists, true) => "Studio уже открыта",
+        (RouteResult::Unavailable, true) => "Редактор недоступен",
+        (RouteResult::Wait, true) => "Повтори позже",
+        (RouteResult::Ready, false) => "Только открытие редактора Studio",
+        (RouteResult::Queued, false) => "Запрос передан в Studio",
+        (RouteResult::StudioExists, false) => "Studio уже открыта · Виджеты",
+        (RouteResult::Unavailable, false) => "Редактор недоступен",
+        (RouteResult::Wait, false) => "Повтори чуть позже",
+    }
+}
+pub(super) fn widget_footer_caption(small: bool) -> &'static str {
+    if small {
+        "Типы, не статус"
+    } else {
+        "Не список активных виджетов"
+    }
+}
+pub(super) struct WidgetPreview {
+    pub(super) icon_top: i32,
+    pub(super) icon_size: i32,
+    pub(super) value_top: i32,
+    pub(super) value_bottom: i32,
+    pub(super) value_size: i32,
+}
+pub(super) fn widget_preview(top: i32, bottom: i32, small: bool) -> Option<WidgetPreview> {
+    let height = bottom - top;
+    if height < 12 {
+        return None;
+    }
+    let (value_size, value_band) = if small {
+        if height < 32 { (11, 15) } else { (12, 18) }
+    } else if height < 46 {
+        (16, 23)
+    } else {
+        (18, 26)
+    };
+    let value_band = value_band.min((height - 9).max(1));
+    let gap = if height >= 46 { 6 } else { 1 };
+    let desired_icon = if small { 17 } else { 21 };
+    let size = desired_icon.min((height - value_band - gap).max(0));
+    let icon_size = if size >= 8 { size } else { 0 };
+    let icon_space = if icon_size > 0 { icon_size + gap } else { 0 };
+    let icon_top = top + (height - icon_space - value_band).max(0) / 2;
+    let value_top = icon_top + icon_space;
+    Some(WidgetPreview {
+        icon_top,
+        icon_size,
+        value_top,
+        value_bottom: value_top + value_band,
+        value_size: value_size.min((value_band - 2).max(1)),
     })
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
@@ -342,7 +470,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         Page::Widgets => {
             if d.studio_route.is_some() {
                 add(
-                    rect(w - 188, 482, w - 18, 517),
+                    WIDGET_EDITOR,
                     Target::WidgetEditor,
                     "Полный редактор",
                     None,

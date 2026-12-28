@@ -308,7 +308,7 @@ public partial class MainWindow
     private void SequenceDailyReviewClicked(object sender,RoutedEventArgs e)
     {
         if(!ReminderWindowAvailable||!dailyClaimed||dailyOccurrence is not {State:ReminderState.Ready} occurrence)return;
-        ModesNav.IsChecked=true;SequenceCatalogPanel.IsExpanded=true;
+        if(!OpenReminderReviewSurface())return;
         if(!ValidateDailyReview(occurrence,false))return;
         var catalog=new AppearanceSequenceCatalog(store);
         var target=occurrence.ReadForReview(catalog,true);

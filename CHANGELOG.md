@@ -1,3 +1,8 @@
+## Liquid Aurora W29 · visible reminder review and compact automation editor
+- Keep the original before/steps/after card visible on the actual reminder route. Header navigation reaches the existing guarded visible route, and leaving a prepared review cancels it without arming, revoking or applying schedules.
+- Consolidate the actual schedule selector and both original mutually exclusive schedule forms, preserving warnings, status, explicit Review and confirmation. Stack naturally at narrow widths.
+- Actual workflow catalogue disclosure and responsive phrase/power fields bring the existing typed chain above the fold, without new triggers, execution behavior or persistence. Windows hosted qualification pending.
+
 ## Liquid Aurora W28 · real Studio workspace material and rounding
 - Add genuine static in-app translucent card material and bounded 4–20 DIP workspace corner setting with exact default opaque/12, sample-only draft, explicit Save and cancel. Standard workspace buttons adapt; shell caption, specialized controls, media and desktop stay unchanged.
 - Choose frozen partial-alpha gradient only when conservative composited text contrast for all actual palette inks is at least 4.5; otherwise use and report opaque fallback. System High Contrast keeps original opaque geometry.
