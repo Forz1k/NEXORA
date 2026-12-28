@@ -1,3 +1,7 @@
+## Liquid Aurora W29.1 · paired live schedule control state
+- W29 focused hosted check exposed an immediate stale enable state: one-time reminder arming did not refresh the mutually exclusive daily form. Render both existing schedule forms together on their actual state changes; retain all execution, consent, expiry and persistence guards.
+- Preserve the original W29 failure and require separate immediate Waiting/wake/control/file checks and terminal re-enable, including forged competing action denial. Windows hosted qualification pending.
+
 ## Liquid Aurora W29 · visible reminder review and compact automation editor
 - Keep the original before/steps/after card visible on the actual reminder route. Header navigation reaches the existing guarded visible route, and leaving a prepared review cancels it without arming, revoking or applying schedules.
 - Consolidate the actual schedule selector and both original mutually exclusive schedule forms, preserving warnings, status, explicit Review and confirmation. Stack naturally at narrow widths.

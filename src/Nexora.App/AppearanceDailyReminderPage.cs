@@ -80,7 +80,7 @@ public partial class MainWindow
             if(dailyWindowLoaded){dailyAvailabilityEpoch++;ObserveDailyWall();}
             dailyWindowLoaded=false;
             StopDailyOccurrence();
-            RenderDaily();return;
+            RenderReminderSchedules();return;
         }
         if(dailyWindowLoaded)return;
         dailyWindowLoaded=true;
@@ -118,7 +118,7 @@ public partial class MainWindow
             hadRule || current.Daily is not null?"Каталог изменился. Ежедневное напоминание остановлено.":null;
         // A catalog externally edited in this live Studio cannot confer fresh
         // scheduling consent. Successful ordinary catalog edits clear the rule.
-        RenderDaily();
+        RenderReminderSchedules();
     }
 
     private void StopDailyOccurrence()
@@ -136,7 +136,7 @@ public partial class MainWindow
         StopDailyOccurrence();
         if(!ReminderWindowAvailable||dailyClosed||dailySnapshot?.Daily is not {} rule||
             rule.Suspended||dailySuppressed==rule.RuleId||appearanceReminder?.Live==true)
-        {RenderDaily();return;}
+        {RenderReminderSchedules();return;}
         var zone=GetDailyZone();
         if(zone is null||!ObserveDailyWall()||!rule.ClockCompatible(zone,dailyClock.GetUtcNow()))
         {SuspendDaily("Часы или часовой пояс изменились. Включи ежедневное напоминание заново.");return;}
@@ -144,7 +144,7 @@ public partial class MainWindow
         if(dailyOccurrence is not null && !DailyWatchClock())
         {SuspendDaily("Изменения часов нельзя отслеживать. Включи ежедневное напоминание заново.");return;}
         dailyIssue=null;
-        QueueDailyWake();RenderDaily();
+        QueueDailyWake();RenderReminderSchedules();
     }
 
     private void QueueDailyWake()
@@ -172,7 +172,7 @@ public partial class MainWindow
     private void SuppressDaily(string issue)
     {
         dailyAvailabilityEpoch++;dailySuppressed=dailySnapshot?.Daily?.RuleId;StopDailyOccurrence();dailyIssue=issue;
-        RenderDaily();RenderAppearanceSequence();
+        RenderAppearanceSequence();
     }
 
     private void SuspendDaily(string issue)
@@ -186,7 +186,7 @@ public partial class MainWindow
         var result=new AppearanceSequenceCatalog(store).SuspendDaily(expected);
         if(result.Outcome==CatalogOutcome.Saved&&result.Snapshot is {} current)PublishDailySnapshot(current);
         else dailyIssue="Не удалось сохранить остановку. Проверь каталог перед следующим запуском.";
-        RenderDaily();
+        RenderReminderSchedules();
     }
 
     private void DailyDeadline(object? sender,EventArgs e)
@@ -223,7 +223,7 @@ public partial class MainWindow
         }
         if(catalog.Open(occurrence.Snapshot,occurrence.EntryId).Outcome!=CatalogOutcome.Opened)
         {SuppressDaily("Каталог изменился. Ежедневное напоминание остановлено.");return;}
-        RenderDaily();QueueDailyWake();
+        RenderReminderSchedules();QueueDailyWake();
     }
 
     private void RenderDaily()
@@ -257,7 +257,7 @@ public partial class MainWindow
             sequenceCatalogSnapshot is not {} snapshot)return;
         if(!TimeOnly.TryParseExact(SequenceDailyTime.Text.Trim(),"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var time)||
             GetDailyZone() is not {} zone||DailyAppearanceRule.Create(choice.Id,time,zone,dailyClock.GetUtcNow()) is null)
-        {dailyIssue="Укажи однозначную настройку ежедневного времени (ЧЧ:ММ).";RenderDaily();return;}
+        {dailyIssue="Укажи однозначную настройку ежедневного времени (ЧЧ:ММ).";RenderReminderSchedules();return;}
         long epoch=dailyAvailabilityEpoch,consentTicks=dailyClock.GetTimestamp();
         var consentWall=dailyClock.GetUtcNow();
         if(!ConfirmAppearanceSequence(TranslateStudio("Сохранить ежедневное напоминание на 30 календарных дней? Только открытая Studio; пропуски не восполняются, применение всегда отдельно.")+
@@ -267,7 +267,7 @@ public partial class MainWindow
             SelectedCatalogChoice?.Id!=choice.Id||GetDailyZone() is not {} freshZone||!freshZone.HasSameRules(zone)||freshZone.Id!=zone.Id)return;
         var result=new AppearanceSequenceCatalog(store).EnableDaily(snapshot,choice.Id,time,freshZone,dailyClock.GetUtcNow());
         if(result.Outcome!=CatalogOutcome.Saved||result.Snapshot is not {} current)
-        {SetSequenceCatalog(result.Snapshot,choice.Id);dailyIssue="Не удалось сохранить ежедневное напоминание. Проверь каталог.";RenderDaily();return;}
+        {SetSequenceCatalog(result.Snapshot,choice.Id);dailyIssue="Не удалось сохранить ежедневное напоминание. Проверь каталог.";RenderReminderSchedules();return;}
         dailySuppressed=null;dailyIssue=null;
         PublishDailySnapshot(current);ScheduleDailyNext();RenderAppearanceSequence();
     }
@@ -324,7 +324,7 @@ public partial class MainWindow
             else {ClearSequenceOffer();RenderAppearanceSequence();}
         }
         else ScheduleDailyNext();
-        RenderDaily();QueueDailyWake();
+        RenderReminderSchedules();QueueDailyWake();
     }
 
     private bool CheckDailyPreview()

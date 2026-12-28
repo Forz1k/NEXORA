@@ -1249,8 +1249,13 @@ public partial class MainWindow
                 SequenceReminderDate.Text=next.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
                 SequenceReminderTime.Text=next.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture);
                 Click(SequenceReminderArm);
-                Test(appearanceReminder is {State:ReminderState.Waiting}&&reminderWake.IsEnabled&&!SequenceDailyArm.IsEnabled&&UntouchedReminderProfile(),
-                    "W29 explicit one-time arm only, mutually exclusive with daily");
+                Test(appearanceReminder is {State:ReminderState.Waiting},"W29.1 genuine one-time arm entered Waiting");
+                Test(reminderWake.IsEnabled&&!SequenceReminderArm.IsEnabled&&!SequenceReminderDate.IsEnabled&&!SequenceReminderTime.IsEnabled,
+                    "W29.1 one-time wake and own immediate control state");
+                Test(!SequenceDailyArm.IsEnabled&&!SequenceDailyTime.IsEnabled,"W29.1 immediate daily arm and time disabled while one-time live");
+                var originalReminder=appearanceReminder;Click(SequenceDailyArm);
+                Test(ReferenceEquals(originalReminder,appearanceReminder)&&!DailyHasRule&&!dailyWake.IsEnabled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),
+                    "W29.1 forged competing daily action cannot arm or modify exact files");
             }
             void DueOnce(){
                 reminderFixtureClock.Advance(appearanceReminder!.Due-reminderFixtureClock.GetUtcNow());ReminderDeadline(this,EventArgs.Empty);
@@ -1289,11 +1294,11 @@ public partial class MainWindow
                     }finally{await Viewport(savedWidth,savedHeight);}
                     int before=declines;Click(SequenceApply);await Idle();
                     Test(declines==before+1&&appearanceReminder?.State==ReminderState.Cancelled&&!SequenceApply.IsEnabled&&!SequencePreviewCard.IsVisible&&
-                        CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 explicit Apply refusal leaves original bytes and removes review");
+                        SequenceDailyArm.IsEnabled&&SequenceDailyTime.IsEnabled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 explicit Apply refusal leaves original bytes and removes review");
                 }else if(route==48){
                     Click(SequenceReminderCancel);await Idle();
                     Test(appearanceReminder?.State==ReminderState.Cancelled&&!SequencePreviewCard.IsVisible&&sequenceOffer==null&&
-                        !reminderWake.IsEnabled&&UntouchedReminderProfile()&&CatalogUntouched(catalogBefore),"W29 real cancel clears only prepared one-time review");
+                        !reminderWake.IsEnabled&&SequenceDailyArm.IsEnabled&&SequenceDailyTime.IsEnabled&&UntouchedReminderProfile()&&CatalogUntouched(catalogBefore),"W29 real cancel clears only prepared one-time review");
                 }else{
                     Click(AutomationTab(47));await Idle();
                     Test(appearanceReminder?.State==ReminderState.Cancelled&&sequenceOffer==null&&!SequenceApply.IsEnabled&&CatalogUntouched(catalogBefore)&&
@@ -1301,19 +1306,23 @@ public partial class MainWindow
                     Click(AutomationTab(49));await Idle();
                 }
             }
+            Test(SequenceReminderArm.IsEnabled&&SequenceDailyArm.IsEnabled&&SequenceDailyTime.IsEnabled,"W29.1 navigation after cancelled review restores both valid choices");
             ArmOnce();DueOnce();Click(SequenceReminderReview);await Idle();AssertPrepared("same reminder route",catalogBefore);
             reminderFixtureClock.Advance(TimeSpan.FromMinutes(3));ReminderDeadline(this,EventArgs.Empty);await Idle();
             Test(appearanceReminder?.State==ReminderState.Expired&&!SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&
-                CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 monotonic expiry removes actual review; no catch-up");
+                SequenceDailyArm.IsEnabled&&SequenceDailyTime.IsEnabled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 monotonic expiry removes actual review; no catch-up");
             ArmOnce();DueOnce();Click(SequenceReminderReview);await Idle();AssertPrepared("before hide",catalogBefore);
             Hide();await Idle();Show();await Idle();
             Test(!SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&sequenceOffer==null&&!reminderWake.IsEnabled&&
-                appearanceReminder?.State==ReminderState.Cancelled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 hide invalidates prepared one-time review");
+                appearanceReminder?.State==ReminderState.Cancelled&&SequenceDailyArm.IsEnabled&&SequenceDailyTime.IsEnabled&&CatalogUntouched(catalogBefore)&&UntouchedReminderProfile(),"W29 hide invalidates prepared one-time review");
             // Daily activation uses the real explicit durable opt-in; its claim
             // is expected catalog state. Capture bytes AFTER the actual claim.
             sequenceHostedConsent=_=>true;SequenceDailyTime.Text="12:00";Click(SequenceDailyArm);await Idle();
             Test(DailyHasRule&&dailyOccurrence?.State==ReminderState.Waiting&&!SequenceReminderArm.IsEnabled&&
                 !SequenceDailyArm.IsEnabled&&SequenceDailyRevoke.IsEnabled&&UntouchedReminderProfile(),"W29 actual daily opt-in blocks competing one-time schedule");
+            byte[] dailyOptInBytes=File.ReadAllBytes(reminderFixturePath);var priorOneTime=appearanceReminder;Click(SequenceReminderArm);
+            Test(ReferenceEquals(appearanceReminder,priorOneTime)&&appearanceReminder?.Live!=true&&
+                !SequenceReminderDate.IsEnabled&&!SequenceReminderTime.IsEnabled&&CatalogUntouched(dailyOptInBytes)&&UntouchedReminderProfile(),"W29.1 forged competing one-time action cannot arm or modify exact files");
             Click(AutomationTab(50));await Idle();
             dailyFixtureClock.Step(dailyOccurrence!.Due-dailyFixtureClock.Wall);DailyDeadline(this,EventArgs.Empty);await Idle();
             Test(dailyClaimed&&dailyOccurrence?.State==ReminderState.Ready&&DailyHeaderButton.IsVisible&&sequenceOffer==null&&UntouchedReminderProfile(),"W29 real daily claim from another tab, no hidden review");
@@ -1324,7 +1333,9 @@ public partial class MainWindow
             Test(declines==dailyDeclines+1&&dailyPreviewOrigin==null&&dailyOccurrence?.State==ReminderState.Waiting&&DailyHasRule&&
                 !SequencePreviewCard.IsVisible&&!SequenceApply.IsEnabled&&CatalogUntouched(claimedBytes)&&UntouchedReminderProfile(),"W29 refusing daily Apply keeps legitimate rule and no appearance change");
             Click(SequenceDailyRevoke);await Idle();
-            Test(!DailyHasRule&&!dailyWake.IsEnabled&&!dailyTimeWatching&&sequenceCatalogSnapshot is {Entries.Count:1}&&UntouchedReminderProfile(),"W29 explicit revoke only removes synthetic reminder rule");
+            Test(!DailyHasRule&&!dailyWake.IsEnabled&&!dailyTimeWatching&&sequenceCatalogSnapshot is {Entries.Count:1}&&
+                SequenceReminderArm.IsEnabled&&SequenceDailyArm.IsEnabled&&SequenceReminderDate.IsEnabled&&SequenceReminderTime.IsEnabled&&
+                UntouchedReminderProfile(),"W29 explicit revoke only removes synthetic reminder rule");
         }finally{
             sequenceHostedConsent=oldSequenceConfirm;reminderWake.Stop();appearanceReminder?.Cancel();reminderPreviewOrigin=null;appearanceReminder=null;
             StopDailyOccurrence();reminderClock=oldReminderClock;dailyClock=oldDailyClock;ClearSequenceOfferAndRefresh();

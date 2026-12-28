@@ -26,6 +26,15 @@ public partial class MainWindow
         };
     }
 
+    private void RenderReminderSchedules()
+    {
+        // Both actual schedule forms share one documented exclusion rule.
+        // Render the corresponding enabled/status state together whenever
+        // either changes; keep the hard execution guards in the handlers.
+        RenderReminder();
+        RenderDaily();
+    }
+
     private void RenderReminder()
     {
         if(SequenceReminderArm is null)return;
@@ -77,7 +86,7 @@ public partial class MainWindow
         if(ReminderWindowAvailable || appearanceReminder is not {Live:true} r)return;
         r.Cancel();reminderWake.Stop();
         if(ReferenceEquals(reminderPreviewOrigin,r))ClearSequenceOffer();
-        UpdateReminderStatus();RenderReminder();
+        UpdateReminderStatus();RenderReminderSchedules();
     }
 
     private void SequenceReminderArmClicked(object sender,RoutedEventArgs e)
@@ -91,7 +100,7 @@ public partial class MainWindow
         {SequenceReminderStatus.Text=TranslateStudio("Выбери однозначное местное время в следующие 24 часа (ЧЧ:ММ).");return;}
         if(new AppearanceSequenceCatalog(store).Open(snapshot,choice.Id).Outcome!=CatalogOutcome.Opened)
         {SequenceReminderStatus.Text=TranslateStudio("Каталог изменился или недоступен. Запланируй заново.");return;}
-        appearanceReminder=next;UpdateReminderStatus();RenderReminder();QueueReminderWake();
+        appearanceReminder=next;UpdateReminderStatus();RenderReminderSchedules();QueueReminderWake();
     }
 
     private void SequenceReminderCancelClicked(object sender,RoutedEventArgs e)
@@ -107,14 +116,14 @@ public partial class MainWindow
         if(!OpenReminderReviewSurface())return;
         var catalog=new AppearanceSequenceCatalog(store);
         var target=r.ReadForReview(catalog,CanEditSequence);
-        if(target is null){UpdateReminderStatus();RenderReminder();return;}
+        if(target is null){UpdateReminderStatus();RenderReminderSchedules();return;}
         if(ReplacesSavedDraft(target.Sequence)&&!ConfirmAppearanceSequence(TranslateStudio("Заменить текущий черновик выбранным сохранённым сценарием?")))return;
         if(!ReferenceEquals(r,appearanceReminder)||r.ReadForReview(catalog,CanEditSequence) is not {} fresh||!r.MarkReviewed(CanEditSequence))
-        {UpdateReminderStatus();RenderReminder();return;}
+        {UpdateReminderStatus();RenderReminderSchedules();return;}
         LoadSavedDraft(fresh.Sequence);SequencePreviewClicked(sender,e);
         if(sequenceOffer is not null){reminderPreviewOrigin=r;SequencePreviewText.BringIntoView();}
         else r.Cancel();
-        UpdateReminderStatus();RenderReminder();QueueReminderWake();
+        UpdateReminderStatus();RenderReminderSchedules();QueueReminderWake();
     }
 
     private bool CheckReminderPreview()

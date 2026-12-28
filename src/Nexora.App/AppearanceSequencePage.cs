@@ -106,7 +106,7 @@ public partial class MainWindow
         if(reminderPreviewOrigin is {} reminder)
         {
             if(reminder.State==ReminderState.Reviewed)reminder.Cancel();
-            reminderPreviewOrigin=null;reminderWake.Stop();UpdateReminderStatus();RenderReminder();
+            reminderPreviewOrigin=null;reminderWake.Stop();UpdateReminderStatus();RenderReminderSchedules();
         }
         sequenceSession=null; sequenceOffer=null;
         if (SequencePreviewText is not null) SequencePreviewText.Text=TranslateStudio("Добавь шаги и открой предпросмотр.");
