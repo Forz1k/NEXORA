@@ -266,6 +266,10 @@ public partial class MainWindow
                      translation.Entries.Values.All(entry=>!entry.Original.Contains(sentinel,StringComparison.Ordinal) &&
                          !entry.Translated.Contains(sentinel,StringComparison.Ordinal)))),
                 "reply text excluded from translation cache");
+            if (kind == "clear")
+                Require(!OpenAuroraFromOriginalTray() && AuroraReplyPanel.IsVisible &&
+                    NormalizeAuroraProposal(AuroraReplyText.Text) == text + " /shutdown",
+                    "Aurora route preserves already displayed inert synthetic reply without re-opening");
             switch(kind)
             {
                 case "clear": AuroraProposalCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); break;
@@ -358,6 +362,9 @@ public partial class MainWindow
                     ClearExpected(); routes++;
                 }, () => closes++);
             output.WriteByte(0x41); await Wait(() => routes == 1, "first typed route");
+            SettingsNav.Focus(); // an actual non-editing navigation focus before the second explicit action
+            Require(System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase,
+                "repeat route is not issued during text editing");
             output.WriteByte(0x41); await Wait(() => routes == 2, "repeat on same Studio");
             output.WriteByte(0x53); await read.WaitAsync(TimeSpan.FromSeconds(4));
             Require(routes == 2 && closes == 1, "old close byte terminal after repeated navigation");
@@ -372,6 +379,46 @@ public partial class MainWindow
         }
         checks.Add("owned_private_byte_pipe_reopens_same_studio_route_no_send");
         checks.Add("unknown_eof_stale_route_rejected_old_close_terminal");
+
+        // Reuse the same 0x41 protected navigation, now with the shared W26/W27
+        // state-only draft guard. An unrelated disabled WidgetControls must not
+        // prevent the real Aurora dialog from opening. No settings/offer send.
+        SettingsNav.Focus();
+        bool widgetControlsBefore = DesktopWidgetControls.IsEnabled;
+        DesktopWidgetControls.IsEnabled = false;
+        try
+        {
+            Require(OpenAuroraFromOriginalTray() && new WindowInteropHelper(this).Handle == studioWindow &&
+                SettingsPage.IsVisible && AuroraProposalPanel.IsVisible && !AuroraProposalSend.IsEnabled,
+                "unrelated disabled widget controls do not block Aurora route");
+            ClearExpected();
+        }
+        finally { DesktopWidgetControls.IsEnabled = widgetControlsBefore; }
+        var auroraRouteRecipe = LocalWorkflow.Create("aurora route fixture", WorkflowPower.Any, new[] { WorkflowStep.Overview })!;
+        var auroraRouteReview = new WorkflowRun(auroraRouteRecipe, Guid.NewGuid(), prefs, TimeProvider.System);
+        workflowTicket = auroraRouteReview;
+        try { Require(!OpenAuroraFromOriginalTray() && ReferenceEquals(workflowTicket, auroraRouteReview) &&
+            auroraRouteReview.State == WorkflowState.Review, "Aurora route preserves unrelated local workflow review"); }
+        finally { workflowTicket = null; }
+        auroraPreview = "synthetic aurora route draft";
+        try { Require(!OpenAuroraFromOriginalTray() && auroraPreview == "synthetic aurora route draft",
+            "Aurora route preserves prepared proposal"); }
+        finally { auroraPreview = null; }
+        using (var pending = new CancellationTokenSource())
+        {
+            auroraProposalActive = pending;
+            try { Require(!OpenAuroraFromOriginalTray() && ReferenceEquals(auroraProposalActive, pending) && !pending.IsCancellationRequested,
+                "Aurora route preserves active synthetic session"); }
+            finally { auroraProposalActive = null; }
+        }
+        var protectedNote = new PreparedDesktopNote("fixture", "synthetic route draft", Array.Empty<byte>());
+        notePreview = protectedNote;
+        try { Require(!OpenAuroraFromOriginalTray() && ReferenceEquals(notePreview, protectedNote),
+            "Aurora route preserves unrelated prepared note draft"); }
+        finally { notePreview = null; }
+        Require(!WidgetEditorRouteHasDraft && auroraProposalActive is null && !AuroraProposalSend.IsEnabled,
+            "Aurora draft refusals did not initiate send or leave a pending offer");
+        checks.Add("aurora_route_preserves_drafts_reply_and_widget_independence");
 
         // A held Notes message can reach only the existing gated landing. The
         // original Studio has not opened its note board yet: verify it remains
@@ -538,7 +585,7 @@ public partial class MainWindow
         Require(WidgetCreatorPage.IsVisible && creatorHasContext, "existing widget creator context");
         CreatorScale.SelectedIndex = 2;
         object? creatorDraft = CreatorPreview.Content;
-        Require(creatorDraft is not null && !OpenWidgetEditorFromOriginalTray() && WidgetCreatorPage.IsVisible &&
+        Require(creatorDraft is not null && !OpenWidgetEditorFromOriginalTray() && !OpenAuroraFromOriginalTray() && WidgetCreatorPage.IsVisible &&
             creatorHasContext && CreatorScale.SelectedIndex == 2 && ReferenceEquals(CreatorPreview.Content, creatorDraft), "preserve actual edited creator draft");
         CreatorCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         UpdateLayout();
@@ -584,6 +631,31 @@ public partial class MainWindow
         ClearCollectionRename();
         Require(!WidgetEditorRouteHasDraft, "manual cancellation did not leave active draft");
         checks.Add("widget_editor_preserves_staged_theme_care_import_and_collection_edit");
+
+        // W28 material/radius draft is local UI preview only. Use its actual
+        // existing Slider handler, no save, then check all three fixed private
+        // routes preserve the same genuine dirty state by the shared fence.
+        LooksNav.IsChecked = true;
+        SelectAppearancePane(AppearanceColorsTab, new RoutedEventArgs());
+        UpdateLayout();
+        AppearanceColorsTab.Focus();
+        Require(CanNavigateOwnedPage && CanNavigateOwnedEditor && !StudioMaterialDraftActive,
+            "clean material page has normal private route availability");
+        var materialSaved = studioOptions;
+        var radiusDraft = materialSaved.WorkspaceRadius == 20 ? 4 : materialSaved.WorkspaceRadius + 1;
+        StudioMaterialRadius.Value = radiusDraft;
+        UpdateLayout();
+        Require(StudioMaterialDraftActive && StudioCancelMaterial.IsEnabled && StudioMaterialRadius.Value == radiusDraft &&
+            !CanNavigateOwnedPage && !CanNavigateOwnedEditor, "actual dirty material disables shared private navigation");
+        Require(!OpenAuroraFromOriginalTray() && !OpenWidgetEditorFromOriginalTray() && !OpenNotesLandingFromOriginalTray() &&
+            StudioMaterialDraftActive && StudioMaterialRadius.Value == radiusDraft && StudioCancelMaterial.IsEnabled &&
+            LooksPage.IsVisible && AppearanceColorsPane.IsVisible && studioOptions == materialSaved,
+            "all typed routes preserve actual material draft and saved options");
+        StudioCancelMaterial.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        UpdateLayout();
+        Require(!StudioMaterialDraftActive && studioOptions == materialSaved && StudioMaterialRadius.Value == materialSaved.WorkspaceRadius &&
+            CanNavigateOwnedPage && CanNavigateOwnedEditor, "manual material Cancel retains existing behavior and restores navigation");
+        checks.Add("owned_navigation_preserves_actual_material_draft_all_three_routes");
         InvalidateAuroraProposal();
         // Only our newly-created fixture files. No raw text, code, ticket or profile
         // content is emitted; verify raw synthetic key/text do not appear in files/logs.

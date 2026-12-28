@@ -94,6 +94,18 @@ try{
      'first typed route'='AURORA_FIRST'
      'repeat on same Studio'='AURORA_REPEAT'
      'old close byte terminal after repeated navigation'='AURORA_TERMINAL_CLOSE'
+     'Aurora route preserves already displayed inert synthetic reply without re-opening'='AURORA_VISIBLE_REPLY_PRESERVE'
+     'repeat route is not issued during text editing'='AURORA_NOT_TEXT_EDITING'
+     'unrelated disabled widget controls do not block Aurora route'='AURORA_WIDGET_INDEPENDENT'
+     'Aurora route preserves unrelated local workflow review'='AURORA_PRESERVE_WORKFLOW_REVIEW'
+     'Aurora route preserves prepared proposal'='AURORA_PRESERVE_PREVIEW'
+     'Aurora route preserves active synthetic session'='AURORA_PRESERVE_SESSION'
+     'Aurora route preserves unrelated prepared note draft'='AURORA_PRESERVE_NOTE_DRAFT'
+     'Aurora draft refusals did not initiate send or leave a pending offer'='AURORA_REFUSAL_NO_SEND'
+     'clean material page has normal private route availability'='MATERIAL_CLEAN_ROUTE_AVAILABLE'
+     'actual dirty material disables shared private navigation'='MATERIAL_DIRTY_FENCE'
+     'all typed routes preserve actual material draft and saved options'='MATERIAL_ALL_ROUTES_PRESERVED'
+     'manual material Cancel retains existing behavior and restores navigation'='MATERIAL_CANCEL_CLEAR'
      'actual typed widget editor opens same HWND'='WIDGET_SAME_HWND'
      'first typed widget route'='WIDGET_FIRST'
      'repeat same widget editor'='WIDGET_REPEAT'
@@ -152,16 +164,17 @@ try{
    'reply_clear_clears_exact_plain_text','reply_collapse_clears_exact_plain_text','reply_route_clears_exact_plain_text','reply_hidden_clears_exact_plain_text',
    'reply_minimized_clears_exact_plain_text','reply_gaming_clears_exact_plain_text','reply_locked_clears_exact_plain_text','reply_suspended_clears_exact_plain_text','reply_cancel_before_grant_no_display',
    'safe_mode_disabled','readonly_disabled','owned_private_byte_pipe_reopens_same_studio_route_no_send','unknown_eof_stale_route_rejected_old_close_terminal',
+   'aurora_route_preserves_drafts_reply_and_widget_independence',
    'owned_notes_landing_same_hwnd_no_board_load_reveal_or_write','notes_landing_stale_unknown_eof_terminal_legacy_and_active_draft_refused',
    'owned_widget_editor_route_same_hwnd_no_layout_board_or_desktop_mutation','widget_editor_stale_unknown_eof_terminal_disabled_refused',
    'widget_editor_preserves_active_reviews_private_drafts_and_actual_creator_edit','widget_editor_preserves_staged_theme_care_import_and_collection_edit',
-   'synthetic_code_text_absent_from_owned_fixture_files')
+   'owned_navigation_preserves_actual_material_draft_all_three_routes','synthetic_code_text_absent_from_owned_fixture_files')
  if($r.physical -ne $false -or $r.buildCommit -cne $env:GITHUB_SHA -or $r.hosted -ne $true -or $r.syntheticOwnerPeer -ne $true -or
    $r.actualStudioControls -ne $true -or $r.actualAuroraDesktop -ne $false -or $r.codeAndTextLogged -ne $false -or
-   $r.checkedScenarios -ne $expected.Count -or ($r.checks -join ',') -cne ($expected -join ',')){throw 'Actual WPF proposal/notes/widget route evidence incomplete'}
+   $expected.Count -ne 35 -or $r.checkedScenarios -ne $expected.Count -or ($r.checks -join ',') -cne ($expected -join ',')){throw 'Actual WPF proposal/notes/widget route evidence incomplete'}
  $t=Get-Content -Raw -LiteralPath (Receipt $dir 'aurora-proposal-studio-teardown.json')|ConvertFrom-Json
  if($t.buildCommit -cne $env:GITHUB_SHA -or $t.physical -ne $false -or $t.ownedWindows -ne 3 -or $t.closedEvents -ne 3 -or
    $t.liveOwnedHwnds -ne 0 -or $t.exitCode -ne 0){throw 'Owned Studio fixture teardown did not complete'}
  if(Test-Path (Join-Path (Split-Path $exe) 'Nexora.AuroraBridge.exe')){throw 'Studio bundled a console executable'}
- Write-Host "W27_NOTES_WIDGET_ROUTE_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);held-private-notes-landing;typed-private-editor;preserved-drafts;own-windows=3;remaining=0;physical=NOT_RUN"
+ Write-Host "W28_OWNED_NAVIGATION_WPF_RECEIPT=PASS;checks=$($r.checkedScenarios);typed-private-aurora;held-private-notes-landing;typed-private-editor;preserved-drafts-and-visible-reply;actual-material-guard;own-windows=3;remaining=0;physical=NOT_RUN"
 }finally{if(!$p.HasExited){$p.Kill();if(!$p.WaitForExit(5000)){throw 'Owned proposal process did not stop'}};$p.Dispose();Idle}

@@ -16,6 +16,7 @@ public partial class MainWindow
     {
         if(WindowsReferenceRows==null||SoundReferenceRows==null)return;
         foreach(var b in SystemReferenceButtons(WindowsReferenceRows).Concat(SystemReferenceButtons(SoundReferenceRows)))b.IsEnabled=MayUseExternalStudioReference;
+        RefreshStudioMaterialAccess();
     }
     private static IEnumerable<Button> SystemReferenceButtons(Panel rows)=>rows.Children.OfType<Border>().Select(x=>x.Child).OfType<DockPanel>().SelectMany(x=>x.Children.OfType<Button>());
     private static System.Media.SystemSound? ReferenceSignal(string key)=>key switch{
@@ -45,6 +46,7 @@ public partial class MainWindow
         appearancePickerScope=new();
         bool themes=sender==AppearanceThemesTab, colors=sender==AppearanceColorsTab, browser=sender==AppearanceBrowserTab, windows=sender==AppearanceWindowsTab, sounds=sender==AppearanceSoundsTab;
         if(!themes&&!colors&&!browser&&!windows&&!sounds)return;
+        if(StudioMaterialDraftActive)ResetStudioMaterialDraft();
         AppearanceWindowsPane.Visibility=windows?Visibility.Visible:Visibility.Collapsed;AppearanceSoundsPane.Visibility=sounds?Visibility.Visible:Visibility.Collapsed;
         StudioWindowsResult.Text=StudioSoundsResult.Text="";RefreshSystemReferenceAccess();
         AppearanceThemesPane.Visibility=themes?Visibility.Visible:Visibility.Collapsed;
@@ -56,7 +58,7 @@ public partial class MainWindow
             tab.SetResourceReference(ForegroundProperty,tab==sender?"Ink":"Muted");tab.FontWeight=tab==sender?FontWeights.SemiBold:FontWeights.Normal;
         }
         PageTitle.Text=TranslateStudio(themes?"Оформление":colors?"Цвета и материалы":windows?"Оформление Windows":sounds?"Звуки интерфейса":"Связь с NEXORA Browser");
-        PageSubtitle.Text=TranslateStudio(themes?"Темы и палитра Studio.":colors?"Акцент и образцы элементов Studio.":windows?"Поддерживаемые страницы настроек Windows.":sounds?"Предпрослушивание отдельных сигналов.":"Локальный обмен профилем без передачи истории и аккаунтов.");
+        PageSubtitle.Text=TranslateStudio(themes?"Темы и палитра Studio.":colors?"Акцент, материал и скругление Studio.":windows?"Поддерживаемые страницы настроек Windows.":sounds?"Предпрослушивание отдельных сигналов.":"Локальный обмен профилем без передачи истории и аккаунтов.");
         AppearanceColorsPane.IsEnabled=!safeMode&&!readOnly;
         AppearanceModeTiles.IsEnabled=!safeMode&&!readOnly;
         if(themes)RefreshAppearanceSample();

@@ -67,6 +67,7 @@ public partial class MainWindow
         }
 
         PaintSignature(s,bg,panel,accent,light,oled,hc);
+        PaintWorkspaceMaterial(hc);
 
         ImageBrush Art(string resource)
         {

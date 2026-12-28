@@ -203,6 +203,8 @@ fn native_reference_owned_frames() {
         ..Snapshot::default()
     };
     capture(&island, &dir, "089-unavailable.bmp");
+    // Power remains separate actual Home/PC functionality, not a direct top tab.
+    press(Target::Tab(Page::Home));
     press(Target::Tab(Page::Power));
     assert_eq!(d.page.get(), Page::Power);
     capture(&island, &dir, "135-power.bmp");
@@ -427,6 +429,7 @@ fn native_widget_catalog_owned_reference() {
         Page::Pc,
         Page::Tools,
         Page::Widgets,
+        Page::Aurora,
         Page::Music,
     ] {
         d.page.set(page);
@@ -576,5 +579,92 @@ fn native_tools_owned_reference() {
     drop(island);
     println!(
         "NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+    );
+}
+
+#[test]
+#[ignore = "explicit hosted Windows synthetic Aurora page own client only"]
+fn native_aurora_page_owned_reference() {
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    struct NoLaunch;
+    impl StudioRoute for NoLaunch {
+        fn request_aurora(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_widgets(&self) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+        fn request_notes(&self, _: &NotesFence) -> RouteResult {
+            panic!("visual fixture must not navigate")
+        }
+    }
+    let router: Rc<dyn StudioRoute> = Rc::new(NoLaunch);
+    let dir = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+        .join("island-aurora-page-bmp");
+    std::fs::create_dir(&dir).expect("fresh Aurora output");
+    let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&router)))
+        .expect("owned Aurora window");
+    let d = &island.data;
+    let before = pc::acquisition_count();
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    island.toggle_pin();
+    d.to_page(Page::Aurora);
+    capture(&island, &dir, "094-aurora-route.bmp");
+    for width in [340, 550, 850] {
+        let controls = scene::buttons(d, width);
+        let actions: Vec<_> = controls.iter().filter(|b| b.area.t != 65).collect();
+        assert_eq!(actions.len(), 1, "no fake input/mic/model actions");
+        let opener = actions[0];
+        assert_eq!(opener.target, Target::Aurora);
+        assert_eq!(opener.area.r - opener.area.l, 160);
+        assert_eq!(opener.area.b - opener.area.t, 36);
+        assert!(paint::button_text_fits(d, opener));
+        for (i, b) in controls.iter().enumerate() {
+            assert!(b.fits(width, Page::Aurora.size().1));
+            if b.area.t == 65 {
+                assert!(
+                    paint::tab_text_fits(d, b, width),
+                    "Aurora nav width {} label {}",
+                    width,
+                    b.text
+                );
+            }
+            for other in &controls[..i] {
+                let a = b.area;
+                let t = other.area;
+                assert!(a.l >= t.r || a.r <= t.l || a.t >= t.b || a.b <= t.t);
+            }
+        }
+    }
+    assert_eq!(pc::acquisition_count(), before);
+    drop(island);
+    drop(router);
+    let without = Island::open(false).expect("owned Aurora no route");
+    let d = &without.data;
+    d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
+    d.no_motion.set(true);
+    without.toggle_pin();
+    d.qa_width.set(Some(340));
+    d.to_page(Page::Aurora);
+    capture(&without, &dir, "094-aurora-no-route-narrow.bmp");
+    assert!(scene::buttons(d, 340).iter().all(|b| b.area.t == 65));
+    unsafe {
+        UpdateWindow(d.window.get());
+    }
+    assert!(!d.aurora_presented.get());
+    assert_eq!(pc::acquisition_count(), before);
+    drop(without);
+    println!(
+        "NEXORA_ISLAND_AURORA_REFERENCE=PASS;frames=2;fixed_clock=YES;route_available_or_absent_SYNTHETIC;static_orb;one_real_open_or_no_action;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;no_input_mic_model_reply;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
     );
 }

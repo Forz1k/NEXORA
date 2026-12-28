@@ -2741,6 +2741,173 @@ mod hosted_qualification {
     }
 
     #[test]
+    #[ignore = "explicit hosted Windows owned Aurora navigation page only"]
+    fn native_aurora_page_owned_route() {
+        use super::super::studio_route::{
+            StudioPipe,
+            tests::{private_pipe, verify_empty_and_occupied_slot},
+        };
+        use std::io::Read;
+        for (k, v) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("GITHUB_EVENT_NAME", "push"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
+            ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+            ("NEXORA_ISLAND_HOSTED_HWND", "1"),
+        ] {
+            assert_eq!(std::env::var(k).as_deref(), Ok(v));
+        }
+        verify_empty_and_occupied_slot();
+        struct Sink {
+            pipe: RefCell<Option<StudioPipe>>,
+            calls: Rc<Cell<u32>>,
+        }
+        impl StudioRoute for Sink {
+            fn request_aurora(&self) -> RouteResult {
+                self.calls.set(self.calls.get() + 1);
+                if self.pipe.borrow().as_ref().is_some_and(StudioPipe::aurora) {
+                    RouteResult::Queued
+                } else {
+                    RouteResult::Unavailable
+                }
+            }
+            fn request_widgets(&self) -> RouteResult {
+                panic!("Aurora only")
+            }
+            fn notes_fence(&self) -> Option<NotesFence> {
+                None
+            }
+            fn request_notes(&self, _: &NotesFence) -> RouteResult {
+                panic!("Aurora only")
+            }
+        }
+        let (mut read, write) = private_pipe();
+        let calls = Rc::new(Cell::new(0));
+        let sink = Rc::new(Sink {
+            pipe: RefCell::new(Some(StudioPipe::new(write).unwrap())),
+            calls: calls.clone(),
+        });
+        let route: Rc<dyn StudioRoute> = sink.clone();
+        let foreground = unsafe { GetForegroundWindow() };
+        let island = Island::open_with_studio_route(false, Some(Rc::downgrade(&route)))
+            .expect("owned Aurora page");
+        let d = &island.data;
+        let w = d.window.get();
+        let mut pid = 0;
+        assert_ne!(
+            unsafe { super::super::GetWindowThreadProcessId(w, &mut pid) },
+            0
+        );
+        assert_eq!(pid, std::process::id());
+        let base = pc::acquisition_count();
+        island.reduced();
+        island.toggle_pin();
+        let press = |target| unsafe {
+            UpdateWindow(w);
+            SendMessageW(w, 0x202, 0, d.test_point(target));
+        };
+        press(Target::Tab(Page::Aurora));
+        assert_eq!(d.page.get(), Page::Aurora);
+        assert_eq!(calls.get(), 0);
+        assert_eq!(island.focus(), Focus::Idle);
+        unsafe {
+            UpdateWindow(w);
+        }
+        assert!(d.aurora_presented.get());
+        let point = d.test_point(Target::Aurora);
+        press(Target::Aurora);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(d.aurora_result.get(), RouteResult::Queued);
+        let mut byte = [0];
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x41]);
+        press(Target::Tab(Page::Home));
+        press(Target::Aurora);
+        assert_eq!(calls.get(), 2);
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x41]);
+        // 135 Power remains a real separate Home path, not a removed function.
+        press(Target::Tab(Page::Power));
+        assert_eq!(d.page.get(), Page::Power);
+        press(Target::Tab(Page::Home));
+        press(Target::Tab(Page::Tools));
+        let click = || unsafe { SendMessageW(w, 0x202, 0, point) };
+        unsafe {
+            UpdateWindow(w);
+        }
+        click();
+        assert_eq!(
+            calls.get(),
+            2,
+            "old Aurora point outside Tools page must do nothing"
+        );
+        assert!(!d.aurora_presented.get());
+        press(Target::Tab(Page::Aurora));
+        unsafe {
+            UpdateWindow(w);
+        }
+        assert!(d.aurora_presented.get());
+        assert_eq!(calls.get(), 2);
+        island.pass_through();
+        click();
+        assert_eq!(calls.get(), 2);
+        island.pass_through();
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.hide_for_game(true);
+        click();
+        assert_eq!(calls.get(), 2);
+        island.hide_for_game(false);
+        unsafe {
+            UpdateWindow(w);
+        }
+        // Same suspension gate as actual lifecycle; do not touch OS lock/sleep.
+        d.suspended.set(true);
+        d.visibility();
+        click();
+        assert_eq!(calls.get(), 2);
+        d.suspended.set(false);
+        d.visibility();
+        unsafe {
+            UpdateWindow(w);
+        }
+        island.toggle_pin();
+        click();
+        assert_eq!(calls.get(), 2);
+        island.toggle_pin();
+        unsafe {
+            UpdateWindow(w);
+        }
+        sink.pipe.borrow_mut().take().unwrap().close();
+        read.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [0x53]);
+        assert_eq!(read.read(&mut byte).unwrap(), 0);
+        drop(route);
+        drop(sink);
+        d.redraw();
+        unsafe {
+            UpdateWindow(w);
+        }
+        assert!(
+            !scene::buttons(d, 850)
+                .iter()
+                .any(|b| b.target == Target::Aurora)
+        );
+        assert!(!d.aurora_presented.get());
+        click();
+        assert_eq!(calls.get(), 2);
+        assert_eq!(pc::acquisition_count(), base);
+        assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+        drop(island);
+        assert_eq!(unsafe { IsWindow(w) }, 0);
+        println!(
+            "NEXORA_ISLAND_AURORA_PAGE=PASS;owned_hwnd;existing_0x41_home_and_page;terminal_0x53;tab_no_auto_route;old_page_hidden_collapsed_passthrough_suspended_expired_refused;power_home_preserved;no_focus_steal;pc_acquisitions=0;no_mic_model_text;installed_peer=NOT_RUN;physical=NOT_RUN"
+        );
+    }
+
+    #[test]
     #[ignore = "explicit hosted owned native HWND and private byte pipe only"]
     fn native_aurora_owned_click_private_pipe() {
         use super::super::studio_route::{

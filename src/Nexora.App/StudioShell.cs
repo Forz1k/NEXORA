@@ -20,7 +20,8 @@ public partial class MainWindow
 {
     private sealed record StudioOptions(bool Compact = false, int Motion = 2,
         bool Oled = false, bool English = false, bool SkipIntro = false,
-        string? GameExecutable = null, bool GameAuto = false, string Scene = "aurora", bool PinDefaultAccent = false);
+        string? GameExecutable = null, bool GameAuto = false, string Scene = "aurora", bool PinDefaultAccent = false,
+        bool GlassCards = false, int WorkspaceRadius = 12);
     private sealed record StudioCommand(string Label, string Keywords, RadioButton Route);
     private sealed record TranslationEntry(string Original, string Translated);
     private sealed class StudioTranslations
@@ -29,6 +30,7 @@ public partial class MainWindow
     }
 
     private StudioOptions studioOptions = new();
+    private bool lastStudioOptionsWriteSucceeded;
     private StudioCommand[] studioCommands = [];
     private readonly ConditionalWeakTable<DependencyObject, StudioTranslations> studioTranslationStates = new();
     private static readonly Lazy<Dictionary<string, string>> EnglishStudio = new(ReadEnglishStudio);
@@ -45,8 +47,37 @@ public partial class MainWindow
             var file = new FileInfo(path);
             if (!file.Exists || file.Length is < 2 or > 4096 || (file.Attributes & FileAttributes.ReparsePoint) != 0)
                 return new();
-            var value = JsonSerializer.Deserialize<StudioOptions>(File.ReadAllBytes(path));
-            return value?.Motion is >= 0 and <= 3 ? value : new();
+            using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+            if(stream.Length is <2 or >4096)return new();
+            byte[] data=new byte[(int)stream.Length];stream.ReadExactly(data);
+            if(stream.ReadByte()!=-1)return new();
+            // The new optional fields cannot invalidate otherwise readable
+            // older options. Preserve every other property and its order/type;
+            // replace only a malformed exact new property with its default.
+            using var json=JsonDocument.Parse(data);
+            if(json.RootElement.ValueKind!=JsonValueKind.Object)return new();
+            static bool BadNewOption(JsonProperty p)=>p.NameEquals("GlassCards")
+                ?p.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                :p.NameEquals("WorkspaceRadius")&&(p.Value.ValueKind!=JsonValueKind.Number||
+                    !p.Value.TryGetInt32(out int radius)||radius is <4 or >20);
+            if(json.RootElement.EnumerateObject().Any(BadNewOption))
+            {
+                using var buffer=new MemoryStream();
+                using(var writer=new Utf8JsonWriter(buffer))
+                {
+                    writer.WriteStartObject();
+                    foreach(var property in json.RootElement.EnumerateObject())
+                    {
+                        if(!BadNewOption(property))property.WriteTo(writer);
+                        else if(property.NameEquals("GlassCards"))writer.WriteBoolean(property.Name,false);
+                        else writer.WriteNumber(property.Name,12);
+                    }
+                    writer.WriteEndObject();
+                }
+                data=buffer.ToArray();
+            }
+            var value=JsonSerializer.Deserialize<StudioOptions>(data);
+            return value?.Motion is >=0 and <=3?value:new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return new(); }
@@ -60,6 +91,7 @@ public partial class MainWindow
         if (value == studioOptions) return;
         InvalidateAuroraProposal();
         studioOptions = value;
+        lastStudioOptionsWriteSucceeded=false;
         string folder = store.DirectoryPath;
         string pending = Path.Combine(folder, $".studio-{Guid.NewGuid():N}.tmp");
         try
@@ -71,6 +103,7 @@ public partial class MainWindow
                 stream.Flush(flushToDisk: true);
             }
             File.Move(pending, Path.Combine(folder, "studio-ui.json"), overwrite: true);
+            lastStudioOptionsWriteSucceeded=true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

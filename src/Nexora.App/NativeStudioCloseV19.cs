@@ -104,9 +104,19 @@ public partial class MainWindow
     {
         // The caller already authenticated the exact Host and its original
         // inherited pipe. This operation is only local UI navigation.
-        if (!AuroraProposalAvailable || !IsEnabled || Dispatcher.HasShutdownStarted) return false;
-        Open(); // existing explicit tray activation: restore/show the same WPF Window
+        // A visible completed reply is private UI state too. Inspect only the
+        // presentation flag, not its contents, and protect the common W26/27
+        // active draft state before any navigation/Show. Widget controls are
+        // unrelated to this route and must not be required.
+        if (!CanNavigateOwnedPage || !AuroraProposalAvailable || !SettingsNav.IsEnabled ||
+            AuroraReplyPanel.Visibility == Visibility.Visible) return false;
         SelectBaseStudioRoute(SettingsNav);
+        // Stage the actual Settings page while this exact child can be hidden;
+        // never expose a previously selected private widget view during Show.
+        if (SettingsPage.Visibility != Visibility.Visible || WidgetsPage.Visibility == Visibility.Visible ||
+            PortableNoteEditor.IsVisible) return false;
+        Open(); // existing explicit tray activation: restore/show the same WPF Window
+        if (!AuroraProposalAvailable || !IsEnabled) return false;
         AuroraProposalPanel.IsExpanded = true;
         AuroraProposalPanel.BringIntoView();
         UpdateLayout();
@@ -125,15 +135,17 @@ public partial class MainWindow
         mapDrag is not null || (WidgetCreatorPage.IsVisible && creatorHasContext) ||
         (BoardContent.IsVisible && (EditLayout.IsChecked == true || checklistRevealed)) ||
         (stagedTheme is not null && AppearanceApplyScene.IsEnabled) || cachePlan is not null ||
-        pendingWallFiles.Length != 0 || stagedImportInFlight || CollectionEdit.IsVisible || CollectionRenameEditor.IsVisible;
+        pendingWallFiles.Length != 0 || stagedImportInFlight || CollectionEdit.IsVisible || CollectionRenameEditor.IsVisible ||
+        StudioMaterialDraftActive;
 
-    // Keep every W26 editor refusal shared by both privileged local UI routes.
-    // The existing Aurora route and manual navigation retain their contracts.
-    private bool CanNavigateOwnedEditor => ready && !safeMode && !readOnly && IsEnabled &&
-        DesktopWidgetControls.IsEnabled && !Dispatcher.HasShutdownStarted && !desktopSessionLocked &&
-        !noteConfirmationOpen && !gaming && !cacheCareBusy && diskScan is null && !batchBusy &&
-        !importInProgress && !videoOpening && !launcherScanBusy && !WidgetEditorRouteHasDraft &&
-        !(IsVisible && Keyboard.FocusedElement is TextBoxBase);
+    // Common state-only W26/W27 refusal for all explicit private tray navigation.
+    // Widget/Notes retain their exact additional controls-availability gate.
+    // Manual navigation retains its existing cancellation and consent behavior.
+    private bool CanNavigateOwnedPage => ready && !safeMode && !readOnly && IsEnabled &&
+        !Dispatcher.HasShutdownStarted && !desktopSessionLocked && !noteConfirmationOpen && !gaming &&
+        !cacheCareBusy && diskScan is null && !batchBusy && !importInProgress && !videoOpening &&
+        !launcherScanBusy && !WidgetEditorRouteHasDraft && !(IsVisible && Keyboard.FocusedElement is TextBoxBase);
+    private bool CanNavigateOwnedEditor => CanNavigateOwnedPage && DesktopWidgetControls.IsEnabled;
 
     private bool OpenWidgetEditorFromOriginalTray()
     {

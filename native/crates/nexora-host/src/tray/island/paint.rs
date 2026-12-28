@@ -1,6 +1,6 @@
 //! Double-buffered GDI render; no desktop capture, transparency or render loop.
 //! WM_PRINTCLIENT paints only our own scene, also used by synthetic hosted QA.
-use super::scene::{self, Icon, Page};
+use super::scene::{self, Icon, Page, Target};
 use super::{
     CreateRoundRectRgn, Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect,
     high_contrast, wide,
@@ -167,8 +167,14 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         let ok = unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
         d.drawn
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
-        d.aurora_presented
-            .set(ok && d.page.get() == Page::Home && d.studio_route.is_some());
+        // A route must actually be painted in this exact owned client's scene;
+        // never dispatch an Aurora button after a hidden/clipped/page change.
+        let aurora_painted = ok
+            && matches!(d.page.get(), Page::Home | Page::Aurora)
+            && scene::buttons(d, d.logical(r.r)).iter().any(|b| {
+                b.target == Target::Aurora && b.fits(d.logical(r.r), d.original_y(d.logical(r.b)))
+            });
+        d.aurora_presented.set(aurora_painted);
         #[cfg(feature = "gsmtc-media")]
         d.media_presented.set(
             if ok && d.page.get() == Page::Music && d.media_enabled.get() {
@@ -476,6 +482,86 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         fill(dc, rect(18, 109, w - 18, 110), edge);
     }
     match page {
+        Page::Aurora => {
+            let mid = w / 2;
+            // Static, bounded GDI art: nested circles approximate the V1
+            // violet orb. No activity animation or connection indicator.
+            if hc {
+                box_(rect(mid - 36, 151, mid + 36, 223), 36, panel, ink);
+                icon(Icon::Aurora, mid - 15, 171, 30, ink);
+            } else {
+                box_(
+                    rect(mid - 36, 151, mid + 36, 223),
+                    36,
+                    rgb(0x392952),
+                    rgb(0x756293),
+                );
+                // Interpolate a fixed palette in 30 small concentric regions;
+                // shifted centers create the approved upper-left highlight.
+                // All resources are released in this paint, no idle animation.
+                let stops = [0x49366e_u32, 0x7754b3, 0xb099ef, 0xe9ddff];
+                for i in 0..30_i32 {
+                    let t = i * 3 * 256 / 29;
+                    let k = (t / 256).min(2) as usize;
+                    let part = (t - k as i32 * 256).min(256) as u32;
+                    let c = [16, 8, 0].into_iter().fold(0, |acc, shift| {
+                        let a = (stops[k] >> shift) & 255;
+                        let b = (stops[k + 1] >> shift) & 255;
+                        acc | (((a * (256 - part) + b * part) / 256) << shift)
+                    });
+                    let radius = 34 - i;
+                    let cx = mid - i * 9 / 29;
+                    let cy = 187 - i * 12 / 29;
+                    rounded(
+                        dc,
+                        rect(cx - radius, cy - radius, cx + radius, cy + radius),
+                        dp(radius * 2),
+                        rgb(c),
+                    );
+                }
+            }
+            label_center(dc, "Аврора", rect(18, 229, w - 18, 255), dp(19), 650, ink);
+            label_center(
+                dc,
+                "Локальный диалог через Studio",
+                rect(18, 255, w - 18, 277),
+                dp(if w < 550 { 12 } else { 14 }),
+                400,
+                low,
+            );
+            let active = d
+                .studio_route
+                .as_ref()
+                .is_some_and(|route| route.strong_count() != 0);
+            let status = if !active {
+                "Локальный переход недоступен"
+            } else {
+                match d.aurora_result.get() {
+                    super::RouteResult::Ready => "Текст и голос здесь не отправляются",
+                    super::RouteResult::Queued => "Запрос открытия в очереди · проверь Studio",
+                    super::RouteResult::StudioExists => "Studio уже открыта · Настройки",
+                    super::RouteResult::Unavailable => "Локальный переход недоступен",
+                    super::RouteResult::Wait => "Повтори чуть позже",
+                }
+            };
+            let span = (w - 36).min(460);
+            // A non-editable information strip rather than the prototype's
+            // unsupported request input; no keyboard editing or fake send.
+            box_(
+                rect(mid - span / 2, 288, mid + span / 2, 324),
+                8,
+                card,
+                edge,
+            );
+            label_center(
+                dc,
+                status,
+                rect(mid - span / 2 + 8, 289, mid + span / 2 - 8, 323),
+                dp(if w < 550 { 11 } else { 13 }),
+                400,
+                low,
+            );
+        }
         Page::Tools => {
             let active = d
                 .notes_fence

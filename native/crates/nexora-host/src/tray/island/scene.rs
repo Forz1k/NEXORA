@@ -11,6 +11,7 @@ pub(super) enum Page {
     Pc,
     Tools,
     Widgets,
+    Aurora,
     Power,
     Timer,
     Volume,
@@ -23,6 +24,7 @@ impl Page {
             Self::Pc => (850, 540),
             Self::Tools => (850, 254),
             Self::Widgets => (850, 530),
+            Self::Aurora => (850, 400),
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
@@ -36,6 +38,7 @@ impl Page {
             Self::Pc => ("ПК", Icon::Pc),
             Self::Tools => ("Инструменты", Icon::Options),
             Self::Widgets => ("Виджеты", Icon::Widgets),
+            Self::Aurora => ("Аврора", Icon::Aurora),
             Self::Power => ("Питание", Icon::Power),
             Self::Timer => ("Таймер", Icon::Clock),
             #[cfg(feature = "gsmtc-media")]
@@ -49,7 +52,7 @@ impl Page {
         Self::Pc,
         Self::Tools,
         Self::Widgets,
-        Self::Power,
+        Self::Aurora,
         Self::Volume,
     ];
 }
@@ -130,6 +133,11 @@ pub(super) fn cover_size(width: i32) -> i32 {
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_bottom(width: i32) -> i32 {
     if narrow(width) { 270 } else { 282 }
+}
+/// V1 094: only the real Studio route remains, centered when the prototype's
+/// microphone/input controls are not implemented.
+pub(super) fn aurora_action(w: i32) -> Rect {
+    rect(w / 2 - 80, 337, w / 2 + 80, 373)
 }
 /// V1 092 uses a four-column grid on the wide panel. Missing capabilities
 /// leave empty space, not painted or clickable mock controls. Narrow supports
@@ -293,6 +301,22 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         );
     }
     match page {
+        Page::Aurora => {
+            // A live weak reference means the verified local route is offered,
+            // not a connected Aurora session. No query or launch from scene.
+            if d.studio_route
+                .as_ref()
+                .is_some_and(|route| route.strong_count() != 0)
+            {
+                add(
+                    aurora_action(w),
+                    Target::Aurora,
+                    "Открыть в Studio",
+                    None,
+                    true,
+                );
+            }
+        }
         Page::Tools => {
             add(
                 tool_card(w, 0),

@@ -1784,3 +1784,23 @@ CPU с запуска	CPU time since launch
 Перейти к сценариям	Go to workflows
 ДЕЙСТВИЕ	ACTION
 Проверка	Review
+Акцент, материал и скругление Studio.	Studio accent, material and rounding.
+Материал Studio	Studio material
+Только карточки рабочей области, без размытия рабочего стола.	Workspace cards only, no desktop blur.
+Непрозрачный	Opaque
+Стекло Studio	Studio glass
+Скругление	Rounding
+Карточки и обычные кнопки Studio.	Studio cards and standard buttons.
+Скругление карточек Studio, DIP	Studio card rounding, DIP
+Сохранить оформление	Save appearance
+Высокая контрастность: непрозрачный материал и стандартное скругление.	High contrast: opaque material and standard rounding.
+Материал Studio недоступен в текущем состоянии.	Studio material is unavailable in the current state.
+Текущая палитра использует непрозрачный материал для контраста.	The current palette uses opaque material for contrast.
+Сохранённое оформление Studio.	Saved Studio appearance.
+Проверь значение скругления.	Check the rounding value.
+Предпросмотр материала и скругления. Остальная Studio не изменена.	Material and rounding preview. The rest of Studio is unchanged.
+Предпросмотр использует непрозрачный материал для контраста.	The preview uses opaque material for contrast.
+Предпросмотр только в образце. Сохранение применит оформление Studio.	Sample-only preview. Save applies Studio appearance.
+Оформление действует до закрытия Studio. Файл не сохранён.	Appearance applies until Studio closes. File was not saved.
+Сохранено. Текущая палитра использует непрозрачный материал для контраста.	Saved. The current palette uses opaque material for contrast.
+Оформление Studio сохранено.	Studio appearance saved.

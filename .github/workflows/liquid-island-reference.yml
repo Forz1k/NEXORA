@@ -58,7 +58,12 @@ jobs:
           $marker='NEXORA_ISLAND_TOOLS_NOTES=PASS;owned_hwnd;held_only_0x4e;terminal_0x53;unheld_stale_generation_hidden_collapsed_passthrough_refused;explicit_lookup_only;focus_session_preserved;no_focus_steal;pc_acquisitions=0;profile=NOT_READ;installed_peer=NOT_RUN;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned Tools/Notes fence failed'}
           Write-Host $marker
-      - name: Print fourteen synthetic client states, no real audio, PC metrics, widget layout or Notes
+          $result=cargo test --locked -p nexora-host --bin nexora-host native_aurora_page_owned_route -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_AURORA_PAGE=PASS;owned_hwnd;existing_0x41_home_and_page;terminal_0x53;tab_no_auto_route;old_page_hidden_collapsed_passthrough_suspended_expired_refused;power_home_preserved;no_focus_steal;pc_acquisitions=0;no_mic_model_text;installed_peer=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Owned Aurora page route failed'}
+          Write-Host $marker
+      - name: Print sixteen synthetic client states, no real audio, PC metrics, widget layout, Notes or Aurora text
         working-directory: native
         shell: pwsh
         env:
@@ -90,11 +95,18 @@ jobs:
           $marker='NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
           if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic Tools reference failed'}
           Write-Host $marker
+          $aurora=Join-Path $env:RUNNER_TEMP 'island-aurora-page-bmp'
+          if(Test-Path -LiteralPath $aurora){throw 'Fresh synthetic Aurora fixture required'}
+          $result=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_aurora_page_owned_reference -- --ignored --test-threads=1 --nocapture
+          $log=$result -join "`n"
+          $marker='NEXORA_ISLAND_AURORA_REFERENCE=PASS;frames=2;fixed_clock=YES;route_available_or_absent_SYNTHETIC;static_orb;one_real_open_or_no_action;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;no_input_mic_model_reply;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN'
+          if($LASTEXITCODE -or $log -notmatch 'test result: ok\. 1 passed; 0 failed' -or $log -notmatch ([regex]::Escape($marker))){throw 'Synthetic Aurora page proof failed'}
+          Write-Host $marker
           Add-Type -AssemblyName System.Drawing
           [void](New-Item -ItemType Directory -Path $out)
           $meta=@()
-          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable','093-widget-catalog','093-widget-catalog-narrow','092-tools-timer-only','092-tools-held-notes')){
-            $source=if($name.StartsWith('091-pc-')){$pc}elseif($name.StartsWith('093-widget-')){$widgets}elseif($name.StartsWith('092-tools-')){$tools}else{$bin}
+          foreach($name in @('086-compact','088-expanded','097-timer','097-paused','089-media','089-unavailable','134-volume','135-power','091-pc-synthetic','091-pc-unavailable','093-widget-catalog','093-widget-catalog-narrow','092-tools-timer-only','092-tools-held-notes','094-aurora-route','094-aurora-no-route-narrow')){
+            $source=if($name.StartsWith('091-pc-')){$pc}elseif($name.StartsWith('093-widget-')){$widgets}elseif($name.StartsWith('092-tools-')){$tools}elseif($name.StartsWith('094-aurora-')){$aurora}else{$bin}
             $f=Get-Item -LiteralPath (Join-Path $source ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
             $im=[Drawing.Bitmap]::new($f.FullName)
@@ -104,8 +116,8 @@ jobs:
               $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
             }finally{$im.Dispose()}
           }
-          if(@($meta.sha256|Sort-Object -Unique).Count -ne 14){throw 'Duplicate native state'}
-          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;widgets='read-only catalogue, fixed clock; all 15 supported types; active status not read';widgetsVisualAcquisitions=0;tools='synthetic held-unheld, genuine Focus Timer and held-only Notes landing; no automatic start';toolsVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+          if($meta.Count -ne 16 -or @($meta.sha256|Sort-Object -Unique).Count -ne 16){throw 'Wrong or duplicate native state'}
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned WM_PRINTCLIENT';physical=$false;fixedMedia=$true;fixedPower=$true;fixedClock=$true;volume='synthetic display only';pc='synthetic-or-unavailable';pcVisualAcquisitions=0;widgets='read-only catalogue, fixed clock; all 15 supported types; active status not read';widgetsVisualAcquisitions=0;tools='synthetic held-unheld, genuine Focus Timer and held-only Notes landing; no automatic start';toolsVisualAcquisitions=0;aurora='synthetic local route available-or-absent; no input, mic, model or reply';auroraVisualAcquisitions=0;desktop=$false;audio='not opened';frames=$meta}|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: liquid-native-island-owned
@@ -124,6 +136,8 @@ jobs:
             ${{ runner.temp }}/island-reference-png/093-widget-catalog-narrow.png
             ${{ runner.temp }}/island-reference-png/092-tools-timer-only.png
             ${{ runner.temp }}/island-reference-png/092-tools-held-notes.png
+            ${{ runner.temp }}/island-reference-png/094-aurora-route.png
+            ${{ runner.temp }}/island-reference-png/094-aurora-no-route-narrow.png
             ${{ runner.temp }}/island-reference-png/manifest.json
           if-no-files-found: error
           retention-days: 1

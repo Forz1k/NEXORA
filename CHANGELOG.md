@@ -1,3 +1,8 @@
+## Liquid Aurora W28 · real Studio workspace material and rounding
+- Add genuine static in-app translucent card material and bounded 4–20 DIP workspace corner setting with exact default opaque/12, sample-only draft, explicit Save and cancel. Standard workspace buttons adapt; shell caption, specialized controls, media and desktop stay unchanged.
+- Choose frozen partial-alpha gradient only when conservative composited text contrast for all actual palette inks is at least 4.5; otherwise use and report opaque fallback. System High Contrast keeps original opaque geometry.
+- Extend the existing bounded local Studio options only, normalize an invalid new radius, preserve old defaults and all unrelated core/profile/Browser settings. Report write failure as session-only; no writes on slider changes.
+
 ## Liquid Aurora W27 · real automation layouts and held-only native tools
 - Present opened local catalog counts and explicitly revealed, bounded names as real table rows. Hide, leaving, reselection, lock, minimize and catalog snapshot replacement revoke the names; no new reads, review or execution.
 - Visual numbered steps and responsive genuine validation/save form for the existing typed workflow editor. Center the real current-session empty journal, with navigation to the catalog list; retain actual history only.

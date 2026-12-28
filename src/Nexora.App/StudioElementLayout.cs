@@ -36,6 +36,7 @@ public partial class MainWindow
         StudioAccentInput.HorizontalAlignment=inlineHex?HorizontalAlignment.Stretch:HorizontalAlignment.Left;
         StudioAccentInput.Width=inlineHex?double.NaN:Math.Min(227,Math.Max(120,StudioClientWidth-Sidebar.Width-100));
         StudioAccentInput.Margin=inlineHex?new Thickness(0):new Thickness(0,8,0,0);
+        LayoutStudioMaterialEditor(inlineHex);
         Pair(AppearanceExportBox,AppearanceImportBox,AppearanceBrowserColumn);
         if(roomy)AppearanceBrowserColumn.Width=new GridLength(.5,GridUnitType.Star);
         Pair(SettingsColumnsLeft,SettingsColumnsRight,SettingsColumnsColumn);

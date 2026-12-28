@@ -504,14 +504,49 @@
 <WrapPanel><Button x:Name="StudioApplyAccent" Content="Применить цвет" Click="ApplyStudioAccent" Style="{StaticResource StudioPrimary}" Margin="0,0,6,6"/>
 <Button x:Name="StudioUseSceneAccent" Content="Акцент темы" Click="UseStudioPalette" ToolTip="Использовать цвет выбранной коллекции" Style="{StaticResource StudioSecondary}" Margin="0,0,0,6"/></WrapPanel>
 <TextBlock x:Name="StudioAccentStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+<StackPanel x:Name="StudioMaterialEditor" Margin="0,10,0,0">
+<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,1" Padding="0,10">
+<Grid x:Name="StudioMaterialChoiceRow">
+<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="StudioMaterialChoiceColumn" Width="227"/></Grid.ColumnDefinitions>
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<StackPanel x:Name="StudioMaterialChoiceCaption" VerticalAlignment="Center" Margin="0,0,12,0">
+<TextBlock Text="Материал Studio" FontWeight="SemiBold"/>
+<TextBlock Text="Только карточки рабочей области, без размытия рабочего стола." FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+</StackPanel>
+<WrapPanel x:Name="StudioMaterialChoices" Grid.Column="1" HorizontalAlignment="Left">
+<RadioButton x:Name="StudioMaterialOpaque" GroupName="StudioWorkspaceMaterial" Content="Непрозрачный" Style="{StaticResource ReferenceModeSegment}" Checked="StudioMaterialDraftChanged" Unchecked="StudioMaterialDraftChanged" Margin="0,0,4,0" IsChecked="True"/>
+<RadioButton x:Name="StudioMaterialGlass" GroupName="StudioWorkspaceMaterial" Content="Стекло Studio" Style="{StaticResource ReferenceModeSegment}" Checked="StudioMaterialDraftChanged" Unchecked="StudioMaterialDraftChanged"/>
+</WrapPanel>
+</Grid>
+</Border>
+<Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,10">
+<Grid x:Name="StudioMaterialRadiusRow">
+<Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="StudioMaterialRadiusColumn" Width="227"/></Grid.ColumnDefinitions>
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+<StackPanel x:Name="StudioMaterialRadiusCaption" VerticalAlignment="Center" Margin="0,0,12,0">
+<TextBlock Text="Скругление" FontWeight="SemiBold"/>
+<TextBlock Text="Карточки и обычные кнопки Studio." FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+</StackPanel>
+<DockPanel x:Name="StudioMaterialRadiusControls" Grid.Column="1">
+<TextBlock x:Name="StudioMaterialRadiusValue" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="48" Text="12 DIP"/>
+<Slider x:Name="StudioMaterialRadius" Style="{StaticResource StudioSlider}" Minimum="4" Maximum="20" TickFrequency="1" Value="12" SmallChange="1" LargeChange="4" IsSnapToTickEnabled="True" ValueChanged="StudioMaterialDraftChanged" AutomationProperties.Name="Скругление карточек Studio, DIP"/>
+</DockPanel>
+</Grid>
+</Border>
+<WrapPanel Margin="0,10,0,0">
+<Button x:Name="StudioSaveMaterial" Content="Сохранить оформление" Style="{StaticResource StudioPrimary}" Click="SaveStudioMaterial" IsEnabled="False" Margin="0,0,6,6"/>
+<Button x:Name="StudioCancelMaterial" Content="Отмена" Style="{StaticResource StudioSecondary}" Click="CancelStudioMaterial" IsEnabled="False" Margin="0,0,0,6"/>
+</WrapPanel>
+</StackPanel>
+<TextBlock x:Name="StudioMaterialStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" FontSize="12" Margin="0,0,0,0"/>
 </StackPanel></Border>
 <Border x:Name="AppearanceSampleBox" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top">
 <StackPanel><TextBlock Text="Пример элементов" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,12"/>
 <WrapPanel x:Name="AccentSampleRow">
-<Border x:Name="AccentPrimarySample" Background="{DynamicResource Accent}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="9" Padding="13,5" MinHeight="36" MinWidth="156" VerticalAlignment="Top" IsHitTestVisible="False" Margin="0,0,6,6">
+<Border x:Name="AccentPrimarySample" Background="{DynamicResource Accent}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="{DynamicResource StudioSampleRadius}" Padding="13,5" MinHeight="36" MinWidth="156" VerticalAlignment="Top" IsHitTestVisible="False" Margin="0,0,6,6">
 <TextBlock x:Name="AccentPrimarySampleText" Text="Основное действие" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 </Border>
-<Border x:Name="AccentSecondarySample" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="9" Padding="13,5" MinHeight="36" MinWidth="98" VerticalAlignment="Top" IsHitTestVisible="False" Margin="0,0,6,6">
+<Border x:Name="AccentSecondarySample" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource ControlBorder}" BorderThickness="1" CornerRadius="{DynamicResource StudioSampleRadius}" Padding="13,5" MinHeight="36" MinWidth="98" VerticalAlignment="Top" IsHitTestVisible="False" Margin="0,0,6,6">
 <TextBlock x:Name="AccentSecondarySampleText" Text="Вторичное" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 </Border>
 <Button x:Name="AccentDisabledSample" Content="Недоступно" Style="{StaticResource StudioSecondary}" IsEnabled="False" Focusable="False" IsTabStop="False" MinWidth="105" VerticalAlignment="Top" Margin="0,0,0,6"/>
@@ -520,7 +555,7 @@
 <DockPanel><Path DockPanel.Dock="Left" Data="M 8,0 L 10,6 16,8 10,10 8,16 6,10 0,8 6,6 Z" Stroke="{DynamicResource Accent}" StrokeThickness="1.3" Stretch="Uniform" Width="16" Height="16" VerticalAlignment="Center" IsHitTestVisible="False" Margin="0,0,9,0"/>
 <TextBlock x:Name="AccentContrastSampleText" Text="Пример контрастного текста" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12"/></DockPanel>
 </Border>
-<TextBlock Text="Образец использует текущие цвета Studio." Margin="0,7,0,0" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+<TextBlock x:Name="StudioMaterialSampleCaption" Text="Образец использует текущие цвета Studio." Margin="0,7,0,0" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
 </StackPanel></Border></Grid><Border x:Name="AppearanceWindowsPane" Style="{StaticResource WorkspaceCard}" Visibility="Collapsed"><StackPanel><TextBlock Text="Рабочий стол" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,7"/><StackPanel x:Name="WindowsReferenceRows"><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><TextBlock DockPanel.Dock="Right" Text="Не поддерживается" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/><TextBlock Text="Скрыть ярлыки" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="colors" Content="Открыть в Windows" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Цвета Windows" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="background" Content="Открыть в Windows" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Фон рабочего стола" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="taskbar" Content="Открыть в Windows" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Панель задач" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border></StackPanel><TextBlock Text="Studio только открывает выбранную страницу «Параметров». Значения Windows и файлы рабочего стола не изменяются." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0"/><TextBlock x:Name="StudioWindowsResult" TextWrapping="Wrap" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
 <Border x:Name="AppearanceSoundsPane" Style="{StaticResource WorkspaceCard}" Visibility="Collapsed"><StackPanel><TextBlock Text="Звуковой профиль" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,7"/><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><TextBlock DockPanel.Dock="Right" Text="Только по запросу" Foreground="{DynamicResource Muted}"/><TextBlock Text="Звук интерфейса" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><TextBlock DockPanel.Dock="Right" Text="Из звуковой схемы Windows" Foreground="{DynamicResource Muted}"/><TextBlock Text="Громкость" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><StackPanel x:Name="SoundReferenceRows"><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="open" Content="▷  Прослушать" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Раскрытие Island" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="confirm" Content="▷  Прослушать" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Подтверждение" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="timer" Content="▷  Прослушать" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Таймер" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,9"><DockPanel LastChildFill="True"><Button DockPanel.Dock="Right" Tag="error" Content="▷  Прослушать" Click="StudioSystemReferenceAction" MinHeight="34" HorizontalAlignment="Right"/><TextBlock Text="Ошибка" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/></DockPanel></Border></StackPanel><TextBlock Text="Это только образцы системных сигналов. Они не назначаются событиям Island или Studio. Общая громкость Windows не меняется." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0"/><TextBlock x:Name="StudioSoundsResult" TextWrapping="Wrap" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel></Border>
 <Grid x:Name="AppearanceBrowserPane" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="AppearanceBrowserColumn" Width="1*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

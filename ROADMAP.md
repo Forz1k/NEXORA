@@ -1,3 +1,6 @@
+## W28 visual candidate
+Actual Studio-only material and corner radius on workspace cards and standard buttons, preview and explicit local save. Opaque defaults unchanged; no Windows compositor, desktop sampling or global settings changes. Hosted UI, palette and migration QA plus independent review required; no physical/release claim.
+
 ## W27 visual candidate
 Existing Automation 047/048/050 surfaces and intermediate Widget Creator 011 are polished without new execution or desktop permissions. Native Island Tools 092 retains the Focus Timer and offers Notes landing only for the same held owning Studio child. Unsupported capture, dictation and other tools remain absent. Exact hosted UI and independent artistic review required; no physical or release claim.
 

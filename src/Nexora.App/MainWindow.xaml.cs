@@ -40,9 +40,10 @@ public partial class MainWindow : Window
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         systemReferencesIsolated=isolatedQa;
         InitializeComponent();
-        IsVisibleChanged+=(_,_)=>RefreshReferenceHubPrivacy();
+        IsVisibleChanged+=(_,_)=>{RefreshReferenceHubPrivacy();RefreshStudioMaterialAccess();};
         StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
+        InitializeStudioMaterial();
         SettingsNav.Click+=(_,_)=>EnterSettingsCategory(65);
         ToolsNav.Click+=(_,_)=>{if(toolRoute==59||toolRoute==61)SelectToolRoute(53);};
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};

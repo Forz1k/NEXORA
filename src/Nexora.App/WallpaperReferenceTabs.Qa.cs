@@ -106,8 +106,17 @@ public partial class MainWindow
             } else if(name=="022_monitor-network"){
                 Test(networkAdapter.IsVisible&&networkAdapter.TranslatePoint(new Point(),MonitorNetworkPane).Y<NetworkReferenceCharts.TranslatePoint(new Point(),MonitorNetworkPane).Y,
                     "W22 actual adapter above both graphs "+label);
-            } else if(name=="014_appearance-colors"||name=="014-colors-compact"){
+            } else if(name is "014_appearance-colors" or "014-colors-compact" or "014-material-glass"){
                 CheckColorSamples(label);
+                Test(StudioClientWidth>=900?Grid.GetColumn(StudioMaterialChoices)==1&&Grid.GetRow(StudioMaterialChoices)==0&&
+                    Grid.GetColumn(StudioMaterialRadiusControls)==1&&Grid.GetRow(StudioMaterialRadiusControls)==0:
+                    Grid.GetColumn(StudioMaterialChoices)==0&&Grid.GetRow(StudioMaterialChoices)==1&&
+                    Grid.GetColumn(StudioMaterialRadiusControls)==0&&Grid.GetRow(StudioMaterialRadiusControls)==1,
+                    "W28 material radios and radius actual responsive row "+label);
+                if(name=="014-material-glass")Test(studioOptions.GlassCards&&studioOptions.WorkspaceRadius==18&&materialSavedGlass&&
+                    !StudioMaterialDraftActive&&AppearanceAccentBox.Background is LinearGradientBrush real&&real.GradientStops.All(x=>x.Color.A is >0 and <255)&&
+                    AppearanceAccentBox.CornerRadius==new CornerRadius(18)&&AppearanceSampleBox.CornerRadius==new CornerRadius(18),
+                    "W28 exact saved real translucent own-Studio cards and resolved radius "+label);
             } else if(name=="061_tool-notes"){
                 Test(WidgetNote.MinHeight>=120&&PortableNoteActions.Children.Contains(WidgetSave)&&PortableNoteActions.Children.Contains(WidgetNotePrivacy)&&PortableNoteActions.Children.Contains(ToolNoteToPreview),
                     "W22 same editor with grouped explicit privacy and save controls "+label);
@@ -480,6 +489,167 @@ public partial class MainWindow
         }
         Test(prefs==beforeColorsPrefs&&studioOptions==beforeColorsOptions&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeColorBytes),
             "W26 exact original isolated appearance restored, reference viewport retained");
+        // W28 uses a distinct already-owned Studio UI options document, never
+        // the desktop/core profile. Test migration in a fresh synthetic child.
+        string migration=Path.Combine(dir,"material-options-"+Guid.NewGuid().ToString("N"));
+        Test(!Directory.Exists(migration),"W28 fresh synthetic options migration directory");
+        Directory.CreateDirectory(migration);
+        string migrationFile=Path.Combine(migration,"studio-ui.json");
+        try{
+            StudioOptions ReadSyntheticOptions(string text,string label)
+            {
+                File.WriteAllText(migrationFile,text);
+                byte[] original=File.ReadAllBytes(migrationFile);
+                var value=ReadStudioOptions(migration,false);
+                Test(File.ReadAllBytes(migrationFile).SequenceEqual(original),"W28 migration read never writes "+label);
+                return value;
+            }
+            var old=ReadSyntheticOptions("{\"Compact\":true,\"Motion\":1,\"English\":true,\"Scene\":\"ember\"}","legacy");
+            Test(old.Compact&&old.Motion==1&&old.English&&old.Scene=="ember"&&!old.GlassCards&&old.WorkspaceRadius==12,
+                "W28 old options retain values and exact opaque 12 DIP defaults");
+            var invalid=ReadSyntheticOptions("{\"Compact\":true,\"Motion\":1,\"Scene\":\"ember\",\"GlassCards\":true,\"WorkspaceRadius\":99}","range");
+            Test(invalid.Compact&&invalid.Scene=="ember"&&invalid.GlassCards&&invalid.WorkspaceRadius==12&&ReadStudioOptions(migration,true)==new StudioOptions(),
+                "W28 invalid new radius normalizes without losing earlier valid preferences; protected read defaults");
+            const string earlier="\"Compact\":true,\"Motion\":1,\"English\":true,\"Scene\":\"ember\"";
+            bool OlderPreserved(StudioOptions value)=>value.Compact&&value.Motion==1&&value.English&&value.Scene=="ember";
+            foreach(string badGlass in new[]{"\"yes\"","null","3","{}"})
+            {
+                var repaired=ReadSyntheticOptions("{"+earlier+",\"GlassCards\":"+badGlass+",\"WorkspaceRadius\":18}","invalid material type");
+                Test(OlderPreserved(repaired)&&!repaired.GlassCards&&repaired.WorkspaceRadius==18,
+                    "W28 invalid material type defaults only that option, valid radius and legacy values retained");
+            }
+            foreach(string badRadius in new[]{"\"18\"","null","12.5","{}"})
+            {
+                var repaired=ReadSyntheticOptions("{"+earlier+",\"GlassCards\":true,\"WorkspaceRadius\":"+badRadius+"}","invalid radius type");
+                Test(OlderPreserved(repaired)&&repaired.GlassCards&&repaired.WorkspaceRadius==12,
+                    "W28 invalid radius type defaults only that option, valid glass and legacy values retained");
+            }
+            var both=ReadSyntheticOptions("{"+earlier+",\"GlassCards\":null,\"WorkspaceRadius\":null}","both null");
+            Test(OlderPreserved(both)&&!both.GlassCards&&both.WorkspaceRadius==12,"W28 both malformed optional fields preserve earlier options");
+            Test(ReadSyntheticOptions("{"+earlier+",\"Motion\":\"bad\"}","malformed old option")==new StudioOptions(),
+                "W28 malformed earlier option keeps established whole-profile fallback");
+            Test(ReadSyntheticOptions("{broken","invalid JSON")==new StudioOptions(),"W28 malformed options use established safe defaults");
+        }finally{if(File.Exists(migrationFile))File.Delete(migrationFile);Directory.Delete(migration);}
+        string studioMaterialFile=Path.Combine(dir,"studio-ui.json");
+        byte[] materialBefore=File.ReadAllBytes(studioMaterialFile);var optionsBefore=studioOptions;var materialPrefsBefore=prefs;
+        int materialWidth=requestedWidth,materialHeight=requestedHeight;
+        bool MaterialFilesUntouched()=>File.ReadAllBytes(studioMaterialFile).SequenceEqual(materialBefore)&&
+            File.ReadAllBytes(store.FilePath).SequenceEqual(beforeColorBytes)&&prefs==materialPrefsBefore&&!desktopAllowed&&desktopWidgets==null;
+        static bool ActualButtonRadius(Button button,int radius)
+        {
+            button.ApplyTemplate();
+            return button.Template.FindName("Chrome",button) is Border chrome&&chrome.CornerRadius==new CornerRadius(radius);
+        }
+        bool ValidActualGlass(Brush value)
+        {
+            if(value is not LinearGradientBrush {IsFrozen:true} brush||brush.GradientStops.Count!=2||
+                brush.GradientStops.Any(x=>x.Color.A is 0 or 255)||brush.GradientStops[0].Color.A!=brush.GradientStops[1].Color.A)return false;
+            var bounds=GlassPaintBounds(brush.GradientStops[0].Color,brush.GradientStops[1].Color,brush.GradientStops[0].Color.A);
+            var inks=workspaceInkKeys.Select(ResourceBrush).OfType<SolidColorBrush>().Select(b=>b.Color).ToArray();
+            return inks.Length==workspaceInkKeys.Length&&MaterialTextContrast(bounds.Low,bounds.High,inks);
+        }
+        try{
+            Test(MayEditStudioMaterial&&!StudioMaterialDraftActive&&!studioOptions.GlassCards&&studioOptions.WorkspaceRadius==12&&
+                AppearanceAccentBox.CornerRadius==new CornerRadius(12)&&AppearanceAccentBox.Background is SolidColorBrush baseCard&&
+                ResourceBrush("Panel") is SolidColorBrush basePanel&&baseCard.Color==basePanel.Color&&
+                ((CornerRadius)MainContent.Resources["StudioActionRadius"])==new CornerRadius(11)&&
+                ActualButtonRadius(StudioApplyAccent,11)&&ActualButtonRadius(AccentDisabledSample,11)&&ActualButtonRadius(CaptionMinimize,11)&&
+                StudioMaterialOpaque.IsChecked==true&&!StudioSaveMaterial.IsEnabled&&MaterialFilesUntouched(),
+                "W28 original default material, radius and persisted profile exactly unchanged");
+            var select=new System.Windows.Automation.Peers.RadioButtonAutomationPeer(StudioMaterialGlass)
+                .GetPattern(System.Windows.Automation.Peers.PatternInterface.SelectionItem) as System.Windows.Automation.Provider.ISelectionItemProvider
+                ??throw new InvalidOperationException("W28 radio selection provider absent");
+            var range=new System.Windows.Automation.Peers.SliderAutomationPeer(StudioMaterialRadius)
+                .GetPattern(System.Windows.Automation.Peers.PatternInterface.RangeValue) as System.Windows.Automation.Provider.IRangeValueProvider
+                ??throw new InvalidOperationException("W28 slider range provider absent");
+            Test(StudioMaterialGlass.Focusable&&StudioMaterialRadius.Focusable&&StudioSaveMaterial.Focusable&&StudioSaveMaterial.IsTabStop&&
+                range.Minimum==4&&range.Maximum==20,
+                "W28 actual mutually exclusive material selection and keyboard/UIA bounded radius slider");
+            select.Select();range.SetValue(18);await Idle();
+            Test(StudioMaterialDraftActive&&StudioSaveMaterial.IsEnabled&&ValidActualGlass(AppearanceSampleBox.Background)&&
+                AppearanceSampleBox.CornerRadius==new CornerRadius(18)&&AccentPrimarySample.CornerRadius==new CornerRadius(15)&&
+                AppearanceAccentBox.Background is SolidColorBrush&&AppearanceAccentBox.CornerRadius==new CornerRadius(12)&&
+                ActualButtonRadius(StudioApplyAccent,11)&&ActualButtonRadius(AccentDisabledSample,17)&&ActualButtonRadius(CaptionMinimize,11)&&MaterialFilesUntouched(),
+                "W28 real translucent frozen sample-only draft; no Studio or profile write");
+            Click(StudioCancelMaterial);await Idle();
+            Test(!StudioMaterialDraftActive&&AppearanceSampleBox.Background is SolidColorBrush&&AppearanceSampleBox.CornerRadius==new CornerRadius(12)&&MaterialFilesUntouched(),
+                "W28 actual cancel restores sample only with exact original bytes");
+            StudioMaterialGlass.IsChecked=true;StudioMaterialRadius.Value=17;await Idle();
+            Test(StudioMaterialDraftActive,"W28 genuine dirty owner draft before lock");
+            SetWallpaperSessionLocked(true);Click(StudioSaveMaterial);await Idle();
+            Test(!StudioMaterialDraftActive&&!StudioSaveMaterial.IsEnabled&&MaterialFilesUntouched(),"W28 lock cancels draft and direct Save is refused");
+            SetWallpaperSessionLocked(false);await Idle();
+            StudioMaterialGlass.IsChecked=true;StudioMaterialRadius.Value=17;await Idle();Hide();await Idle();Show();await Idle();
+            Test(!StudioMaterialDraftActive&&!StudioSaveMaterial.IsEnabled&&MaterialFilesUntouched(),"W28 hide clears draft and no apply on return");
+            StudioMaterialGlass.IsChecked=true;StudioMaterialRadius.Value=18;await Idle();
+            Click(AppearanceColorsTab);await Idle();
+            Test(!StudioMaterialDraftActive&&StudioMaterialRadius.Value==12&&MaterialFilesUntouched(),"W28 same-route reselection revokes unsaved material");
+            StudioMaterialGlass.IsChecked=true;StudioMaterialRadius.Value=18;await Idle();
+            await Viewport(440,300);StudioSaveMaterial.BringIntoView();await Idle();
+            Test(Grid.GetRow(StudioMaterialChoices)==1&&Grid.GetRow(StudioMaterialRadiusControls)==1&&StudioMaterialDraftActive,
+                "W28 extreme layout stacks actual material controls, retains only pending sample");
+            Reach(StudioSaveMaterial,"W28 actual Save at 440×300");
+            await Viewport(1600,1000);Click(StudioSaveMaterial);await Idle();
+            var committed=studioOptions;
+            byte[] saved=File.ReadAllBytes(studioMaterialFile);
+            Test(lastStudioOptionsWriteSucceeded&&committed.GlassCards&&committed.WorkspaceRadius==18&&ReadStudioOptions(dir,false)==committed&&
+                !saved.SequenceEqual(materialBefore)&&!StudioMaterialDraftActive&&ValidActualGlass(AppearanceAccentBox.Background)&&
+                AppearanceAccentBox.CornerRadius==new CornerRadius(18)&&AppearanceSampleBox.CornerRadius==new CornerRadius(18)&&
+                ((CornerRadius)MainContent.Resources["StudioActionRadius"])==new CornerRadius(17)&&
+                ActualButtonRadius(StudioApplyAccent,17)&&ActualButtonRadius(AccentDisabledSample,17)&&ActualButtonRadius(CaptionMinimize,11)&&
+                File.ReadAllBytes(store.FilePath).SequenceEqual(beforeColorBytes)&&prefs==materialPrefsBefore&&!desktopAllowed&&desktopWidgets==null,
+                "W28 one actual explicit save persists only Studio options and applies real workspace appearance");
+            await Shot("014-material-glass");
+            HomeNav.IsChecked=true;await Idle();
+            var liveCards=VisualDescendants<Border>(OverviewPage).Where(b=>b.Style==FindResource("WorkspaceCard")&&
+                b.ReadLocalValue(Border.BackgroundProperty)==DependencyProperty.UnsetValue).ToArray();
+            Test(liveCards.Length>0&&liveCards.Any(b=>ValidActualGlass(b.Background)&&b.CornerRadius==new CornerRadius(18))&&
+                ResourceBrush("Panel") is SolidColorBrush&&ResourceBrush("StudioWorkspaceCardPaint") is SolidColorBrush&&
+                ((CornerRadius)FindResource("StudioActionRadius"))==new CornerRadius(11),
+                "W28 genuine Overview cards change, global outside workspace material and radius remain original");
+            LooksNav.IsChecked=true;Click(AppearanceColorsTab);await Idle();
+            int actualGlassCases=0;
+            foreach(var scene in Scenes)foreach(string theme in new[]{"Dark","Light","OLED"})
+            {
+                studioOptions=committed with{Scene=scene.Id,Oled=theme=="OLED"};
+                prefs=materialPrefsBefore with{Theme=theme=="OLED"?"Dark":theme,Accent="#9D87FF"};
+                ApplyTheme();await Idle();
+                Test(AppearanceAccentBox.CornerRadius==new CornerRadius(18)&&
+                    (materialSavedGlass?ValidActualGlass(AppearanceAccentBox.Background):AppearanceAccentBox.Background is SolidColorBrush&&
+                        StudioMaterialStatus.Text.Contains("непрозрачный",StringComparison.Ordinal))&&
+                    File.ReadAllBytes(studioMaterialFile).SequenceEqual(saved)&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeColorBytes),
+                    "W28 actual resolved scene/theme contrast or opaque fallback without extra writes "+scene.Id+" "+theme);
+                if(materialSavedGlass)actualGlassCases++;
+            }
+            Test(actualGlassCases>0,"W28 actual material capability not a permanent opaque substitute");
+            studioOptions=committed;prefs=materialPrefsBefore with{Theme="Dark",Accent="#777777"};ApplyTheme();await Idle();
+            Test(materialSavedGlass?ValidActualGlass(AppearanceAccentBox.Background):AppearanceAccentBox.Background is SolidColorBrush,
+                "W28 actual custom accent has conservative contrast or honest fallback");
+            var hc=BuildStudioMaterial(ResourceBrush("Panel"),Colors.Black,Colors.Black,Colors.White,[Colors.White],true,18,true);
+            var fallback=BuildStudioMaterial(ResourceBrush("Panel"),Colors.Black,Colors.Black,Colors.White,[Color.FromRgb(25,25,25)],true,18,false);
+            Test(!hc.Glass&&hc.Radius==12&&!fallback.Glass&&fallback.Radius==18&&hc.Surface is SolidColorBrush&&fallback.Surface is SolidColorBrush,
+                "W28 deterministic HC and insufficient-contrast opaque fallback (no OS high-contrast change)");
+            studioOptions=committed;prefs=materialPrefsBefore;ApplyTheme();await Idle();
+            Test(ReadStudioOptions(dir,false)==committed&&File.ReadAllBytes(studioMaterialFile).SequenceEqual(saved),"W28 theme transitions preserve explicitly saved local record");
+            // The held file is exclusively this owned fixture's existing
+            // studio-ui.json. Windows cannot replace it without share-delete.
+            using(var held=new FileStream(studioMaterialFile,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                StudioMaterialRadius.Value=17;await Idle();Click(StudioSaveMaterial);await Idle();
+                Test(!lastStudioOptionsWriteSucceeded&&studioOptions.WorkspaceRadius==17&&ReadStudioOptions(dir,false)==committed&&
+                    File.ReadAllBytes(studioMaterialFile).SequenceEqual(saved)&&File.ReadAllBytes(store.FilePath).SequenceEqual(beforeColorBytes)&&
+                    StudioMaterialStatus.Text.Contains("Файл не сохранён",StringComparison.Ordinal)&&!Directory.EnumerateFiles(dir,".studio-*.tmp").Any(),
+                    "W28 held synthetic options file rejects replacement, session-only status and exact disk bytes");
+            }
+        }finally{
+            // The original record has been explicitly committed in this
+            // isolated profile before W28; restore it through the same writer.
+            studioOptions=ReadStudioOptions(dir,false);UpdateStudioOptions(optionsBefore);prefs=materialPrefsBefore;
+            SyncControls();ApplyTheme();await Viewport(materialWidth,materialHeight);
+        }
+        Test(studioOptions==optionsBefore&&ReadStudioOptions(dir,false)==optionsBefore&&MaterialFilesUntouched()&&
+            !StudioMaterialDraftActive&&AppearanceAccentBox.Background is SolidColorBrush&&AppearanceAccentBox.CornerRadius==new CornerRadius(12)&&
+            ActualButtonRadius(StudioApplyAccent,11)&&ActualButtonRadius(AccentDisabledSample,11)&&ActualButtonRadius(CaptionMinimize,11),
+            "W28 exact original isolated Studio/core bytes and real button geometry restored, reference viewport retained");
         var preLocalPane=prefs;Click(AppearanceWindowsTab);await Idle();
         var systemLinks=SystemReferenceButtons(WindowsReferenceRows).ToArray();
         Test(AppearanceWindowsPane.IsVisible&&systemLinks.Length==3&&systemLinks.All(x=>!x.IsEnabled&&WindowsAppearanceLinks.Find(x.Tag as string)!=null),"015 three allowlisted system routes, external handoff blocked in isolated QA");await Shot("015_appearance-windows");

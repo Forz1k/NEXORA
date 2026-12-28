@@ -10,6 +10,11 @@
         <SolidColorBrush x:Key="Accent" Color="#9D87FF"/>
         <SolidColorBrush x:Key="OnAccent" Color="#120D26"/>
         <SolidColorBrush x:Key="Positive" Color="#65DFD2"/>
+        <SolidColorBrush x:Key="StudioWorkspaceCardPaint" Color="#141824"/>
+        <CornerRadius x:Key="StudioWorkspaceCardRadius">12</CornerRadius>
+        <CornerRadius x:Key="StudioActionRadius">11</CornerRadius>
+        <CornerRadius x:Key="StudioActionFocusRadius">10</CornerRadius>
+        <CornerRadius x:Key="StudioSampleRadius">9</CornerRadius>
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
@@ -26,7 +31,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Chrome" CornerRadius="11" Padding="{TemplateBinding Padding}"
+                        <Border x:Name="Chrome" CornerRadius="{DynamicResource StudioActionRadius}" Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -465,9 +470,9 @@
             <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
         </Style>
         <Style x:Key="WorkspaceCard" TargetType="Border" BasedOn="{StaticResource Card}">
-            <Setter Property="Background" Value="{DynamicResource Panel}"/>
+            <Setter Property="Background" Value="{DynamicResource StudioWorkspaceCardPaint}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
-            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource StudioWorkspaceCardRadius}"/>
             <Setter Property="Padding" Value="18"/>
             <Setter Property="Margin" Value="0,0,0,14"/>
         </Style>
@@ -477,12 +482,17 @@
             <Setter Property="Padding" Value="12,8"/>
             <Setter Property="Margin" Value="4"/>
         </Style>
+        <Style x:Key="StudioActionKeyboardRing" TargetType="Control">
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+            <Border BorderBrush="{DynamicResource Accent}" CornerRadius="{DynamicResource StudioActionFocusRadius}" BorderThickness="2" Margin="1" SnapsToDevicePixels="True"/>
+          </ControlTemplate></Setter.Value></Setter>
+        </Style>
         <Style x:Key="StudioSecondary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="MinHeight" Value="36"/>
             <Setter Property="Padding" Value="13,5"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource StudioActionKeyboardRing}"/>
         </Style>
         <Style x:Key="StudioPrimary" TargetType="Button" BasedOn="{StaticResource StudioSecondary}">
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
