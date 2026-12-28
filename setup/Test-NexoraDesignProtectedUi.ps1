@@ -62,11 +62,77 @@ $n=Get-Content -Raw -LiteralPath (Receipt $dir 'note-worker-result.json')|Conver
 if($n.commit -cne $env:GITHUB_SHA -or $n.physical -ne $false -or !$n.expiry -or !$n.workerReadOnly -or !$n.disposed){throw 'Worker scope mismatch'}
 Write-Host 'NOTE_WPF_RECEIPT=PASS;explicitConsent=true;expiry=true;physical=false'
 
-$dir=Fresh 'NEXORA-aurora-proposal-widget-route-'
+$dir=Fresh 'NEXORA-aurora-proposal-'
 Idle
 $p=Start-Process -FilePath $exe -ArgumentList @('--qa-aurora-proposal-studio-hosted','--data-dir',('"'+$dir+'"')) -PassThru
 try{
- if(!$p.WaitForExit(120000) -or $p.ExitCode -ne 0){throw 'Owned proposal and Widget editor route fixture failed'}
+ $completed=$p.WaitForExit(120000)
+ if(!$completed -or $p.ExitCode -ne 0){
+  # Do not output exception messages, fixture paths, code or proposal text.
+  # The exact QA process can fail before creating its isolated directory.
+  $exit=if($completed){$p.ExitCode}else{-1}
+  $created=Test-Path -LiteralPath $dir -PathType Container
+  $type='NO_ERROR_RECEIPT';$step='UNCLASSIFIED'
+  if($created -and (Test-Path -LiteralPath (Join-Path $dir 'aurora-proposal-error.txt') -PathType Leaf)){
+   try{
+    $first=Get-Content -LiteralPath (Receipt $dir 'aurora-proposal-error.txt') -TotalCount 1
+    $type='UNCLASSIFIED'
+    foreach($known in @('System.InvalidOperationException','System.IO.IOException','System.IO.FileNotFoundException',
+      'System.ArgumentException','System.TimeoutException','System.UnauthorizedAccessException','System.Windows.Markup.XamlParseException',
+      'System.NullReferenceException','System.Security.Cryptography.CryptographicException','System.Net.Sockets.SocketException')){
+     if($first -cmatch ('^'+[regex]::Escape($known)+':')){$type=$known;break}
+    }
+    # Match the entire first line against fixed existing test assertions.
+    # Never echo exception text, paths, codes, or unmatched content.
+    $steps=[ordered]@{
+     'visible masked input and read-only no-undo preview'='VISIBLE_MASKED_CONTROLS'
+     'exact preview, no connection before Send'='PREVIEW_BEFORE_SEND'
+     'authenticated comparison ticket'='AUTH_TICKET'
+     'primary dispatcher stays alive while protected fixtures are hidden'='PRIMARY_DISPATCHER'
+     'existing owned Studio HWND'='OWNED_HWND'
+     'fixed Aurora route opens the same actual Studio with no send'='AURORA_SAME_HWND'
+     'first typed route'='AURORA_FIRST'
+     'repeat on same Studio'='AURORA_REPEAT'
+     'old close byte terminal after repeated navigation'='AURORA_TERMINAL_CLOSE'
+     'actual typed widget editor opens same HWND'='WIDGET_SAME_HWND'
+     'first typed widget route'='WIDGET_FIRST'
+     'repeat same widget editor'='WIDGET_REPEAT'
+     'widget route keeps terminal close'='WIDGET_TERMINAL_CLOSE'
+     'editor route must not save layout, board or mutate desktop widgets'='WIDGET_NO_MUTATION'
+     'unknown, EOF, stale host and terminal close fence widget route'='WIDGET_STALE_FENCE'
+     'without a bound widget handler, unknown navigation ends old reader'='WIDGET_LEGACY_FENCE'
+     'disabled Studio rejects widget navigation'='WIDGET_DISABLED_FENCE'
+     'fixture starts without protected draft'='DRAFT_BOUNDARY_EMPTY'
+     'preserve genuine local review ticket'='PRESERVE_WORKFLOW_REVIEW'
+     'refuse active workflow execution'='PRESERVE_WORKFLOW_RUN'
+     'preserve active Aurora session'='PRESERVE_AURORA_ACTIVE'
+     'preserve Aurora preview'='PRESERVE_AURORA_PREVIEW'
+     'preserve synthetic note draft'='PRESERVE_NOTE_DRAFT'
+     'preserve photo decode'='PRESERVE_PHOTO_DECODE'
+     'preserve real prepared synthetic photo draft without publication'='PRESERVE_PHOTO_DRAFT'
+     'existing widget creator context'='CREATOR_CONTEXT'
+     'preserve actual edited creator draft'='PRESERVE_CREATOR_DRAFT'
+     'existing manual creator cancel preserved'='CREATOR_CANCEL'
+     'protected refusal and manual cancel leave widget state unchanged'='DRAFT_NO_MUTATION'
+     'preserve actual staged theme, never apply'='PRESERVE_THEME_DRAFT'
+     'preserve pending care review, no scan or delete'='PRESERVE_CARE_PLAN'
+     'preserve synthetic import selection without opening files'='PRESERVE_IMPORT_SELECTION'
+     'preserve active staged import flag'='PRESERVE_IMPORT_ACTIVE'
+     'preserve visible collection edit'='PRESERVE_COLLECTION_EDIT'
+     'preserve visible collection rename'='PRESERVE_COLLECTION_RENAME'
+     'manual cancellation did not leave active draft'='DRAFT_CANCEL_CLEAR'
+     'bounded private fixture file'='BOUNDED_FIXTURE'
+     'synthetic input not persisted or logged'='SYNTHETIC_TEXT_NOT_PERSISTED'
+    }
+    if($first -ceq 'System.InvalidOperationException: Proposal QA requires its own normal inactive WPF fixture.'){$step='OWNED_PROPOSAL_PRECONDITION'}
+    foreach($entry in $steps.GetEnumerator()){
+     if($first -ceq ('System.InvalidOperationException: Studio proposal QA: '+$entry.Key)){$step=$entry.Value;break}
+    }
+   }catch{$type='INVALID_ERROR_RECEIPT';$step='UNCLASSIFIED'}
+  }
+  Write-Host "OWNED_PROPOSAL_FAILURE=FAIL;completed=$completed;exit=$exit;fixtureCreated=$created;failureType=$type;failureStep=$step"
+  throw 'Owned proposal and Widget editor route fixture failed'
+ }
  $log=Receipt $dir 'nexora.log'
  if(!(Select-String -Quiet -LiteralPath $log -Pattern ' aurora_proposal_studio_hosted_verified$')){throw 'Missing owned proposal terminal marker'}
  $r=Get-Content -Raw -LiteralPath (Receipt $dir 'aurora-proposal-studio-result.json')|ConvertFrom-Json
