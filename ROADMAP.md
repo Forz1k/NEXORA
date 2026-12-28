@@ -1,5 +1,8 @@
 # NEXORA roadmap
 
+## Liquid Aurora · W21 focused art corrections
+Recheck 002, 008, 012, 020, 031 and 079 against the owner references in both a hosted native window and a separately labelled full-size WPF layout. Owner hardware, final artistic approval and release remain separate gates.
+
 ## Studio V2 · Liquid Aurora (private draft)
 B0/B1 candidate on the V57 draft stack. Keep C (gallery and widget redesign) gated by Windows, accessibility and independent review. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
 

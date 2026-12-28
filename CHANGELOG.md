@@ -1,5 +1,8 @@
 # Changelog
 
+## Liquid Aurora · W21 focused art corrections
+Six focused visual repairs after independent W20.1 review: readable wallpaper monitor/fit fields, whole widget palette rows and distinct placement controls, natural-height privacy cards, untruncated settings labels, quieter real-sample charts and themed cleanup exclusions. Commands, permissions, imported data and native chrome are unchanged.
+
 ## Studio V2 · Liquid Aurora (private draft)
 Fit the overview around a bounded preview and anonymous geometry, keep both cancellation controls above search, restore temporary theme branding, and anchor local Aurora settings. [Qualification](specs/057-liquid-aurora-v2/acceptance.md).
 

@@ -54,21 +54,54 @@ public partial class MainWindow
         ActivityPanel.MaxHeight=Math.Max(150,StudioClientHeight-92);
         LayoutWidgetLibrary(roomy);
     }
+    private void LayoutPrivacyCards()
+    {
+        int columns=!noteReferenceOpen && StudioClientWidth-Sidebar.Width-56>=850?3:1;
+        if(PrivacyContent.ColumnDefinitions.Count!=columns)
+        {
+            PrivacyContent.ColumnDefinitions.Clear();
+            for(int i=0;i<columns;i++) PrivacyContent.ColumnDefinitions.Add(new ColumnDefinition());
+        }
+        int index=0;
+        foreach(UIElement card in PrivacyContent.Children)
+        {
+            if(card.Visibility==Visibility.Collapsed) continue;
+            Grid.SetRow(card,index/columns);Grid.SetColumn(card,index%columns);index++;
+        }
+        int rows=(index+columns-1)/columns;
+        while(PrivacyContent.RowDefinitions.Count<rows) PrivacyContent.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        while(PrivacyContent.RowDefinitions.Count>rows) PrivacyContent.RowDefinitions.RemoveAt(PrivacyContent.RowDefinitions.Count-1);
+    }
+    private bool paletteExpanded;
+    private void ToggleWidgetPalette(object sender,RoutedEventArgs e)
+    {
+        if(!WidgetPaletteDisclosure.IsVisible)return;
+        paletteExpanded=!paletteExpanded;
+        LayoutWidgetLibrary(StudioClientWidth>=1190);
+    }
     private void LayoutWidgetLibrary(bool roomy)
     {
         double width=Math.Max(0,StudioClientWidth-Sidebar.Width-56);
         WidgetCatalogTiles.Columns=width>=950?4:width>=710?3:width>=420?2:1;
         WidgetTemplateChoices.Columns=width>=840?6:width>=460?3:2;
         WidgetTemplateCanvas.Height=Math.Clamp((width-48)/1.8,170,810);
-        PrivacyContent.Columns=noteReferenceOpen?1:width>=850?3:1;LayoutNoteReference();
+        LayoutPrivacyCards();LayoutNoteReference();
         if(StillReview.IsVisible)LayoutStillSurface(width);
         bool library = expandedWidgetLibrary;
         bool beside = StudioClientWidth >= 990;
         bool triple = roomy && !library;
         WidgetLibraryColumn.Width = triple ? new GridLength(1.03, GridUnitType.Star) : new GridLength(0);
-        StudioWidgetInspectorColumn.Width = beside && !library ? new GridLength(1.34, GridUnitType.Star) : new GridLength(0);
+        StudioWidgetInspectorColumn.Width = !beside || library ? new GridLength(0) : triple ?
+            new GridLength(1.34, GridUnitType.Star) : new GridLength(Math.Clamp(width*.32,292,345));
         WidgetStripItems.Columns = triple ? 1 : StudioClientWidth >= 1300 ? 4 : StudioClientWidth >= 850 ? 2 : 1;
-        WidgetStrip.MaxHeight = library ? 750 : triple ? 342 : 135;
+        bool compactPalette=!triple&&!library;
+        WidgetPaletteDisclosure.Visibility=compactPalette?Visibility.Visible:Visibility.Collapsed;
+        WidgetPaletteDisclosure.Content=TranslateStudio(paletteExpanded?"Свернуть элементы":"Все элементы");
+        WidgetStrip.VerticalScrollBarVisibility=compactPalette?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto;
+        WidgetStrip.MaxHeight=compactPalette?double.PositiveInfinity:library?750:342;
+        int choice=0;
+        foreach(UIElement button in WidgetStripItems.Children)
+            button.Visibility=!compactPalette||paletteExpanded||choice++<WidgetStripItems.Columns*2?Visibility.Visible:Visibility.Collapsed;
         Grid.SetColumn(WidgetLibrary,triple ? 0 : 1);
         Grid.SetColumnSpan(WidgetLibrary,triple ? 1 : 2);
         Grid.SetRow(WidgetCanvasFrame,triple ? 0 : 1);

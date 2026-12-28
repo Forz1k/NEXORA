@@ -33,12 +33,12 @@ public partial class MainWindow
         DesktopNotePreviewFrame.HorizontalAlignment=HorizontalAlignment.Left;DesktopNotePreviewFrame.MaxWidth=400;DesktopNotePreviewFrame.MinHeight=0;
         DesktopNotePreview.HorizontalAlignment=HorizontalAlignment.Stretch;
         NoteReferenceTitle.Text=TranslateStudio("Заметка");NoteReferenceMain.Margin=new Thickness(0);NoteReferenceSideWidth.Width=new GridLength(0);
-        PrivacyContent.Columns=StudioClientWidth-Sidebar.Width-56>=850?3:1;
+        LayoutPrivacyCards();
     }
     private void LayoutNoteReference()
     {
         if(!noteReferenceOpen)return;
-        PrivacyContent.Columns=1;bool wide=StudioClientWidth-Sidebar.Width-56>=650;
+        LayoutPrivacyCards();bool wide=StudioClientWidth-Sidebar.Width-56>=650;
         NoteReferenceSideWidth.Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
         Grid.SetRow(NoteReferenceInspector,wide?0:1);Grid.SetColumn(NoteReferenceInspector,wide?1:0);
         NoteReferenceInspector.Margin=wide?new Thickness(14,0,0,0):new Thickness(0,12,0,0);

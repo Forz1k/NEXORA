@@ -73,10 +73,13 @@ public partial class MainWindow
         GalleryPreviewFrame.Height=StudioClientHeight<785 || width<930 ? 102 : 179;
         GalleryLeft.Visibility = narrow && !hide ? Visibility.Collapsed : Visibility.Visible;
         var col = GalleryBody.ColumnDefinitions[2];
-        col.MinWidth = hide || narrow ? 0 : 225;
+        // Keep the full monitor identifier and fit value readable next to their labels.
+        // Narrow single-pane mode still uses the entire viewport.
+        const double inspectorMinimum = 310;
+        col.MinWidth = hide || narrow ? 0 : inspectorMinimum;
         col.MaxWidth = hide ? 0 : narrow ? double.PositiveInfinity : Math.Min(440, width - 305);
         col.Width = hide ? new GridLength(0) : narrow ? new GridLength(1, GridUnitType.Star) :
-            new GridLength(Math.Clamp(wideInspectorWidth ?? (width-14)/3.1, 225, col.MaxWidth));
+            new GridLength(Math.Clamp(wideInspectorWidth ?? (width-14)/3.1, inspectorMinimum, col.MaxWidth));
         GalleryBody.ColumnDefinitions[0].Width = new GridLength(narrow && !hide ? 0 : 1, GridUnitType.Star);
         GalleryBody.ColumnDefinitions[1].Width = new GridLength(hide || narrow ? 0 : 14);
         InspectorSplitter.Visibility = hide || narrow ? Visibility.Collapsed : Visibility.Visible;

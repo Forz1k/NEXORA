@@ -54,6 +54,43 @@ public partial class MainWindow
         void Test(bool ok,string id){if(!ok)throw new InvalidOperationException(id);checks.Add(id);}
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         async Task Idle(){await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);UpdateLayout();}
+        void CheckArtLayout(string name,string kind)
+        {
+            string label=name+" "+kind;
+            if(name=="002_wallpapers") {
+                Test(Inspector.IsVisible&&MediaFit.IsVisible&&GalleryScreen.IsVisible&&MediaFit.ActualWidth>=115&&GalleryScreen.ActualWidth>=145,
+                    "W21 real picker widths "+label+" "+MediaFit.ActualWidth.ToString("F1")+"/"+GalleryScreen.ActualWidth.ToString("F1"));
+            } else if(name=="008_widgets") {
+                var parent=(DockPanel)WidgetMapTarget.Parent;
+                var heading=(TextBlock)parent.Children[0];
+                Test(WidgetMapTarget.IsVisible&&WidgetMapTarget.ActualWidth>=150&&
+                    heading.TranslatePoint(new Point(heading.ActualWidth,0),parent).X+4<=WidgetMapTarget.TranslatePoint(new Point(),parent).X,
+                    "W21 editor label and value separated "+label);
+                Test(MapX.Style==FindResource("StudioSlider")&&MapY.Style==FindResource("StudioSlider")&&MapX.Focusable&&MapY.Focusable,
+                    "W21 themed keyboard sliders "+label);
+                if(WidgetPaletteDisclosure.IsVisible)
+                    Test(WidgetStrip.ScrollableHeight<1&&WidgetStripItems.Children.Cast<UIElement>().Count(c=>c.Visibility==Visibility.Visible)==WidgetStripItems.Columns*2,
+                        "W21 two complete element rows without inner scrolling "+label);
+            } else if(name=="012_widget-privacy") {
+                var cards=PrivacyContent.Children.OfType<Border>().Where(c=>c.IsVisible).ToArray();
+                Test(cards.Length==3&&PrivacyContent.RowDefinitions.Cast<RowDefinition>().All(r=>r.Height.IsAuto),
+                    "W21 natural privacy rows "+label);
+                if(PrivacyContent.ColumnDefinitions.Count==1) {
+                    var top=cards[0].TranslatePoint(new Point(0,cards[0].ActualHeight),PrivacyContent).Y;
+                    var next=cards[1].TranslatePoint(new Point(),PrivacyContent).Y;
+                    Test(next>=top&&next-top<=15,"W21 adjacent privacy cards "+label+" gap="+(next-top).ToString("F1"));
+                }
+            } else if(name=="079_settings-privacy"&&SettingsCategoryRail.IsVisible) {
+                Test(CategoryRailList.Children.OfType<Button>().All(b=>b.Content is DockPanel row &&
+                    row.Children.OfType<TextBlock>().Single() is {TextWrapping:TextWrapping.Wrap,TextTrimming:TextTrimming.None} &&
+                    !string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(b))),
+                    "W21 rail full labels "+label);
+            } else if(name=="031_cleanup-files") {
+                Test(CachePlanItems.SelectionMode==SelectionMode.Multiple&&CachePlanItems.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem item &&
+                    item.Style==FindResource("ReferenceListRow")&&VisualDescendants<Border>(item).Any(b=>b.Name=="ExclusionMark"&&b.ActualWidth>=20),
+                    "W21 accessible exclusion rows "+label);
+            }
+        }
         async Task Shot(string name)
         {
             async Task Ready()
@@ -69,7 +106,7 @@ public partial class MainWindow
                     Test(ImagesReady(),"selected actual images ready "+name+(exactLayout?" layout":" window"));
                 }
             }
-            await Ready();
+            await Ready();CheckArtLayout(name,"actual client");
             Test(owned() && PresentationSource.FromVisual(StudioRoot)==PresentationSource.FromVisual(this) && StudioRoot.IsVisible,"owned frame "+name);
             CaptureStudioClient(Path.Combine(proof,name+".png"));
             var dpi=VisualTreeHelper.GetDpi(StudioRoot);
@@ -82,7 +119,7 @@ public partial class MainWindow
                 exactLayout=true;
                 try{
                     StudioRoot.Width=requestedWidth;StudioRoot.Height=requestedHeight;
-                    await Idle();ResizeLayout();await Ready();
+                    await Idle();ResizeLayout();await Ready();CheckArtLayout(name,"full layout");
                     var unit=StudioRoot.TransformToAncestor(clipHost);
                     var p0=unit.Transform(new Point(0,0));var p1=unit.Transform(new Point(1,1));
                     Test(Math.Abs(StudioRoot.ActualWidth-requestedWidth)<.01 && Math.Abs(StudioRoot.ActualHeight-requestedHeight)<.01 &&
@@ -182,6 +219,12 @@ public partial class MainWindow
         for(int i=0;i<220&&stagedImportInFlight;i++)await Task.Delay(30);
         var nowChoices=Catalog.ReadChoices();Test(savedChoices.Count==nowChoices.Count&&savedChoices.All(e=>nowChoices.TryGetValue(e.Key,out var next)&&e.Value==next),"005 duplicate cannot assign an existing wallpaper");
         WidgetsNav.IsChecked=true;Click(EditorTab);await Idle();Test(WidgetMapEditor.IsVisible&&StudioWidgetInspector.IsVisible,"008 real editor and properties");await Shot("008_widgets");
+        if(WidgetPaletteDisclosure.IsVisible)
+        {
+            Click(WidgetPaletteDisclosure);await Idle();
+            Test(WidgetStripItems.Children.Cast<UIElement>().Count(e=>e.IsVisible)==mapRows.Length&&WidgetStrip.ScrollableHeight<1,"W21 keyboard-operable disclosure exposes every genuine element");
+            Click(WidgetPaletteDisclosure);await Idle();
+        }
         Click(LibraryTab);await Idle();
         Test(WidgetCatalogPage.IsVisible && !BoardContent.IsVisible && WidgetCatalogTiles.Children.Count==mapRows.Count(r=>r.Slot==0),"009 catalog lists real available base widget rows");
         await Shot("009_widget-library");
@@ -491,6 +534,9 @@ public partial class MainWindow
         WallpaperNav.IsChecked=true;await Viewport(720,720);Click(PlaylistTab);await Idle();
         Test(Grid.GetRow(PlaylistPlaybackCard)==1 && PlaylistStop.IsVisible,"004 narrow playback controls reflow instead of clipping");
         await Shot("004_compact");
+        Click(AllMedia);await Idle();if(!Inspector.IsVisible){Click(InspectorToggle);await Idle();}
+        CheckArtLayout("002_wallpapers","720 DIP compact inspector");
+        Click(PlaylistTab);await Idle();
         foreach(var cap in new[]{CaptionMinimize,CaptionMaximize,CaptionClose})
         {
             var bounds=cap.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),cap.RenderSize));
