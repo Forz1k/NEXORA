@@ -25,7 +25,7 @@ public partial class MainWindow
     {
         internal readonly TextBlock Title=new(), Value=new(), Source=new();
     }
-    private FrameworkElement BuildWidgetDraft(MapRow row,string title,double factor)
+    private FrameworkElement BuildWidgetDraft(MapRow row,string title,double factor,double width=double.PositiveInfinity)
     {
         var clock=DateTime.Now;
         if(row.Kind=="note")
@@ -83,7 +83,10 @@ public partial class MainWindow
         {
             draft.Children.Clear();
             draft.Value.FontSize=39*chosenFont*factor;
-            draft.Source.Text=clock.ToString("dddd, d MMMM",culture);
+            // Only the edit preview adapts its calendar caption; saved widget geometry/font and the worker are unchanged.
+            string fullDate=clock.ToString(studioOptions.English?"dddd, MMMM d":"dddd, d MMMM",culture);
+            draft.Source.Text=width<190*factor?clock.ToString(studioOptions.English?"MMM d":"d MMMM",culture):fullDate;
+            System.Windows.Automation.AutomationProperties.SetName(draft.Source,fullDate);
             draft.Value.FontWeight=FontWeights.Light;
             draft.Source.FontSize=12*factor;
         }

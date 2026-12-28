@@ -436,9 +436,15 @@ public partial class MainWindow
                     "network" => TranslateStudio("Сеть"),
                     _ => fullName
                 };
-                var draft=BuildWidgetDraft(r,shortName,factor);
+                var draft=BuildWidgetDraft(r,shortName,factor,w);
                 var tile = new Border { Child=draft, Width=w, Height=h, BorderThickness=new Thickness(r==active ? 1.5 : 1),
                     CornerRadius=new CornerRadius(10), ToolTip=fullName };
+                if(r.Kind=="clock"&&draft is DraftWidgetView clockView)
+                {
+                    var full=System.Windows.Automation.AutomationProperties.GetName(clockView.Source);
+                    tile.ToolTip=fullName+" · "+full;
+                    System.Windows.Automation.AutomationProperties.SetName(tile,fullName+" · "+full);
+                }
                 if (WidgetPanelStyle(r.Key) == 0) tile.SetResourceReference(Border.BackgroundProperty,"Panel");
                 else tile.Background = DesktopWidgetPalette.Panel(WidgetPanelStyle(r.Key));
                 tile.SetResourceReference(Border.BorderBrushProperty,r==active ? "Accent" : "Divider");

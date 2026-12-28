@@ -24,7 +24,7 @@
 <TextBlock FontSize="12" FontWeight="SemiBold"><TextBlock.Style><Style TargetType="TextBlock">
 <Setter Property="Text" Value="＋ Добавить"/><Style.Triggers><DataTrigger Binding="{Binding Enabled.IsChecked}" Value="True"><Setter Property="Text" Value="Выбрать"/></DataTrigger></Style.Triggers>
 </Style></TextBlock.Style></TextBlock></Border>
-<TextBlock Text="{Binding Enabled.Content}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,0,5,0"/></DockPanel>
+<TextBlock Text="{Binding Enabled.Content}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,5,0"/></DockPanel>
 </DataTemplate>
         <BitmapImage x:Key="StudioGameKeyArt" UriSource="/Nexora;component/Assets/StudioScenes/gaming-glass-hero.jpg" DecodePixelWidth="1100" CacheOption="OnLoad"/>
         <BitmapImage x:Key="ReferenceHeroBitmap" UriSource="/Nexora;component/Assets/StudioScenes/aurora-reference-hero.jpg" DecodePixelWidth="1500" CacheOption="OnLoad"/>

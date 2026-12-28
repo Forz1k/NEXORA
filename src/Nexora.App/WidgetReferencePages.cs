@@ -124,7 +124,7 @@ public partial class MainWindow
             if(row==null)continue;
             var size=DesktopWidgetLayout.CardSize(row.Kind);double factor=Math.Clamp(width/1330,.47,1);
             double w=Math.Min(width,size.Width*factor),h=Math.Min(height,size.Height*factor);
-            var card=new Border{Width=w,Height=h,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Child=BuildWidgetDraft(row,TranslateStudio(CatalogLabel(row)),factor)};
+            var card=new Border{Width=w,Height=h,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Child=BuildWidgetDraft(row,TranslateStudio(CatalogLabel(row)),factor,w)};
             if(row.Kind=="clock" && !SystemParameters.HighContrast && card.Child is DraftWidgetView clock)
             {
                 card.BorderThickness=new Thickness(0);card.Background=Brushes.Transparent;

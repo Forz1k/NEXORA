@@ -68,6 +68,15 @@ public partial class MainWindow
                     "W21 editor label and value separated "+label);
                 Test(MapX.Style==FindResource("StudioSlider")&&MapY.Style==FindResource("StudioSlider")&&MapX.Focusable&&MapY.Focusable,
                     "W21 themed keyboard sliders "+label);
+                foreach(var tile in WidgetStripItems.Children.OfType<Button>().Where(b=>b.IsVisible&&b.Content is MapRow {Kind:"disk" or "month"})) {
+                    Test(VisualDescendants<TextBlock>(tile).Any(t=>t.TextWrapping==TextWrapping.Wrap&&t.TextTrimming==TextTrimming.None&&t.ActualWidth>0)&&
+                        !string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(tile)),"W21 complete widget element name "+((MapRow)tile.Content).Kind+" "+label);
+                }
+                if(WidgetMap.Children.OfType<Border>().FirstOrDefault(t=>t.Child is DraftWidgetView d && d.Value.Text.Contains(':')) is {Child:DraftWidgetView clockCard} clockTile) {
+                    var complete=System.Windows.Automation.AutomationProperties.GetName(clockCard.Source);
+                    Test(complete.Length>0&&clockTile.ToolTip is string hint&&hint.Contains(complete,StringComparison.Ordinal)&&
+                        System.Windows.Automation.AutomationProperties.GetName(clockTile).Contains(complete,StringComparison.Ordinal),"W21 full date available on clock draft "+label);
+                }
                 if(WidgetPaletteDisclosure.IsVisible)
                     Test(WidgetStrip.ScrollableHeight<1&&WidgetStripItems.Children.Cast<UIElement>().Count(c=>c.Visibility==Visibility.Visible)==WidgetStripItems.Columns*2,
                         "W21 two complete element rows without inner scrolling "+label);
@@ -95,7 +104,7 @@ public partial class MainWindow
         {
             async Task Ready()
             {
-                Keyboard.ClearFocus();PageScroll.ScrollToTop();if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
+                Keyboard.ClearFocus();if(name=="002-minimum-focused-inspector")MediaFit.BringIntoView();else PageScroll.ScrollToTop();if(PlaylistPanel.IsVisible)PlaylistPanel.ScrollToTop();if(CollectionTools.IsVisible)CollectionTools.ScrollToTop();
                 await Idle();await Task.Delay(45);await Idle();
                 if(name.StartsWith("003_",StringComparison.Ordinal) || name.StartsWith("002_",StringComparison.Ordinal))
                 {
@@ -536,6 +545,13 @@ public partial class MainWindow
         await Shot("004_compact");
         Click(AllMedia);await Idle();if(!Inspector.IsVisible){Click(InspectorToggle);await Idle();}
         CheckArtLayout("002_wallpapers","720 DIP compact inspector");
+        await Shot("002-compact-inspector");
+        await Viewport(650,460);await Idle();
+        if(!Inspector.IsVisible){Click(InspectorToggle);await Idle();}
+        CheckArtLayout("002_wallpapers","minimum compact inspector");
+        MediaFit.BringIntoView();await Idle();
+        await Shot("002-minimum-focused-inspector");
+        await Viewport(720,720);await Idle();
         Click(PlaylistTab);await Idle();
         foreach(var cap in new[]{CaptionMinimize,CaptionMaximize,CaptionClose})
         {

@@ -101,7 +101,11 @@ public partial class MainWindow
         WidgetStrip.MaxHeight=compactPalette?double.PositiveInfinity:library?750:342;
         int choice=0;
         foreach(UIElement button in WidgetStripItems.Children)
-            button.Visibility=!compactPalette||paletteExpanded||choice++<WidgetStripItems.Columns*2?Visibility.Visible:Visibility.Collapsed;
+        {
+            bool shown=!compactPalette||paletteExpanded||choice++<WidgetStripItems.Columns*2;
+            if(!shown&&button.IsKeyboardFocusWithin) WidgetPaletteDisclosure.Focus();
+            button.Visibility=shown?Visibility.Visible:Visibility.Collapsed;
+        }
         Grid.SetColumn(WidgetLibrary,triple ? 0 : 1);
         Grid.SetColumnSpan(WidgetLibrary,triple ? 1 : 2);
         Grid.SetRow(WidgetCanvasFrame,triple ? 0 : 1);
