@@ -1,3 +1,9 @@
+## Liquid Aurora W24 · real local ecosystem views
+- Mount original Aurora/Connect controls in their reference routes; restore on exit, revoke on same-route reselection.
+- Reveal real local command names only on explicit action; existing review path remains bounded and separately confirmed. Hide, lock, route changes and detached stale controls revoke the visible list.
+- System Care capacity is content-sized; real diagnostic buttons share a row on wide windows. New profile tile opens the existing validated JSON draft editor; no apply, selected preset or file changes on opening.
+- No fabricated conversation history, QR, connected phone or permission toggle.
+
 ## Liquid Aurora W23 · controls and compact content
 - Native checkbox and expander theme templates with system High Contrast fallback; preserve real consent and UI Automation.
 - Compact System Care and named, ordered draft-row visual refinements; test extreme 440×300 owned HWND.

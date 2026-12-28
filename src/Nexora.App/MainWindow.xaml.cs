@@ -40,7 +40,7 @@ public partial class MainWindow : Window
         studioOptions = ReadStudioOptions(store.DirectoryPath, safeMode || readOnly);
         systemReferencesIsolated=isolatedQa;
         InitializeComponent();
-        IsVisibleChanged+=(_,_)=>RefreshToolReferenceAccess();
+        IsVisibleChanged+=(_,_)=>RefreshReferenceHubPrivacy();
         StateChanged+=(_,_)=>{RefreshCaptionAction();RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();};
         InitializeStudioUi();
         SettingsNav.Click+=(_,_)=>EnterSettingsCategory(65);

@@ -79,6 +79,8 @@ nav button { display: grid; gap: 4px; justify-items: center; align-content: cent
 nav button svg { width: 22px; height: 22px }
 nav button[aria-current=page] { color: #b7a5ff }
 nav button:disabled { color: #8e95aa }
+nav .nav-short { display: none }
+@media (max-width: 360px) { nav .nav-full { display: none } nav .nav-short { display: inline } }
 /* Local CSS illustration only. It never contains desktop pixels, a remote wallpaper, or a reference screenshot. */
 figure.landscape { position: relative; isolation: isolate; overflow: hidden; height: 100px; margin: 12px 0 3px;
   border: 1px solid var(--edge); border-radius: 8px; background: linear-gradient(160deg,#101627,#1a2340 65%,#282949) }
@@ -116,6 +118,8 @@ figure.landscape figcaption { position: absolute; z-index: 4; bottom: 6px; left:
   dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; margin-top: 3px } dl div { padding: 4px 0 }
   nav { padding-block-start: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)) }
   nav button { min-height: 44px } footer { margin-top: 8px } figure.landscape { height: 50px } .sample-file { min-height: 88px }
+  .waiting { min-height: 108px; padding: 10px; gap: 6px } .waiting > svg { width: 32px; height: 32px }
+  #pairform label { margin: 6px 0 3px } #pairform .muted { margin-top: 4px } #pairform .primary, #wait .secondary { margin-top: 8px }
 }
 @media (forced-colors: active) {
   button,input,.card,.inset,nav,header,#monitorlab,#previewlab,.notice,.sample-file,.quick,.cap-list dd { border: 1px solid CanvasText }

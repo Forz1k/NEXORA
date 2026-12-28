@@ -35,6 +35,14 @@ public partial class MainWindow
         StudioModeCards.SelectedIndex=idx;ModePresetSelect.SelectedIndex=idx;
         return SelectedMode()!=null;
     }
+    private void OpenNewProfileCardDraft(object sender,RoutedEventArgs e)
+    {
+        if(sender!=ProfileCreateDraft||!ProfileCreateDraft.IsEnabled||!ProfileMayWrite||profileReferenceRoute!=43||!ModesPage.IsVisible||automationRoute!=0)return;
+        // Reuse the current typed appearance as a basis of a *new* file. No change until explicit Save/Apply.
+        SetProfileReference(44);
+        if(profileReferenceRoute!=44||!ProfileEditorRef.IsVisible||draftOrigin==null)return;
+        ProfileDraftName.Text=TranslateStudio("Новый профиль");ProfileDraftName.Focus();ProfileDraftName.SelectAll();
+    }
     private void OpenProfileCardDraft(object sender,RoutedEventArgs e)
     {
         if(ChooseReferenceProfileCard(sender)){SetProfileReference(44);ProfileDraftName.Focus();}
@@ -134,6 +142,7 @@ public partial class MainWindow
     }
     private void RefreshProfileReferenceAccess()
     {
+        if(ProfileCreateDraft!=null)ProfileCreateDraft.IsEnabled=ProfileMayWrite&&profileReferenceRoute==43&&ModesPage.IsVisible&&automationRoute==0&&SelectedMode()!=null;
         if(ProfileEditorRef==null||profileReferenceRoute is not (44 or 46))return;
         if(!ProfileInteractive){
             if(!profileSessionBlocked){profilePickerScope=new();ClearReferenceDraft();ProfileExportSource.ItemsSource=null;ProfileImportReceipt.Text=ProfileExportReceipt.Text="";ProfileSampleLegend.Text="";}

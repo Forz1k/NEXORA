@@ -16,8 +16,8 @@ impl Page {
     pub(super) const fn size(self) -> (i32, i32) {
         match self {
             Self::Home => (850, 600),
-            Self::Volume => (550, 150),
-            Self::Power => (635, 256),
+            Self::Volume => (550, 230),
+            Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
             Self::Music => (850, 352),
@@ -99,6 +99,17 @@ pub(super) fn pill(width: i32) -> Rect {
 pub(super) fn split(width: i32) -> i32 {
     width * 57 / 100
 }
+pub(super) fn timer_cut(width: i32) -> i32 {
+    (width - 244).max(104)
+}
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn cover_size(width: i32) -> i32 {
+    if narrow(width) { 92 } else { 155 }
+}
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn media_bottom(width: i32) -> i32 {
+    if narrow(width) { 270 } else { 282 }
+}
 pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
     let mut v = Vec::with_capacity(16);
     let mut add = |area: Rect, target: Target, text: &str, icon: Option<Icon>, primary: bool| {
@@ -120,21 +131,21 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
     };
     if page == Page::Volume {
         add(
-            rect(w - 209, 89, w - 97, 126),
+            rect(18, 183, 130, 219),
             Target::Volume,
             "Управление",
             None,
             true,
         );
         add(
-            rect(w - 91, 89, w - 53, 126),
+            rect(138, 183, 248, 219),
             Target::Refresh,
-            "↻",
+            "Обновить",
             None,
             false,
         );
         add(
-            rect(w - 47, 89, w - 12, 126),
+            rect(w - 46, 183, w - 12, 219),
             Target::Tab(Page::Home),
             "",
             Some(Icon::Back),
@@ -142,10 +153,27 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         );
         return v;
     }
-    if page == Page::Timer {
-        let cut = (w - 225).max(104);
+    if page == Page::Power {
         add(
-            rect(cut, 76, cut + 96, 111),
+            rect(18, 205, 136, 239),
+            Target::Refresh,
+            "Обновить",
+            Some(Icon::Options),
+            false,
+        );
+        add(
+            rect(w - 124, 205, w - 12, 239),
+            Target::Tab(Page::Home),
+            "Главная",
+            Some(Icon::Home),
+            false,
+        );
+        return v;
+    }
+    if page == Page::Timer {
+        let cut = timer_cut(w);
+        add(
+            rect(cut, 76, cut + 114, 111),
             Target::Focus,
             name,
             None,
@@ -153,7 +181,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         );
         if f.allows(FocusCommand::Cancel) {
             add(
-                rect(cut + 102, 76, w - 52, 111),
+                rect(cut + 120, 76, w - 52, 111),
                 Target::Cancel,
                 "Отмена",
                 None,
@@ -161,7 +189,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             )
         } else {
             add(
-                rect(cut + 102, 76, w - 52, 111),
+                rect(cut + 120, 76, w - 52, 111),
                 Target::Presets,
                 "Минуты",
                 None,
@@ -283,27 +311,15 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 );
             }
         }
-        Page::Power => {
-            add(
-                rect(30, 203, 160, 237),
-                Target::Refresh,
-                "Обновить",
-                Some(Icon::Power),
-                false,
-            );
-            add(
-                rect(168, 203, (w - 28).min(356), 237),
-                Target::Tab(Page::Home),
-                "Главная",
-                Some(Icon::Home),
-                false,
-            );
-        }
         #[cfg(feature = "gsmtc-media")]
         Page::Music => {
             if !d.media_enabled.get() {
                 add(
-                    rect(28, 229, 262, 267),
+                    if narrow(w) {
+                        rect(28, 229, 262, 267)
+                    } else {
+                        rect(190, 219, 430, 256)
+                    },
                     Target::EnableMedia,
                     "Показывать медиа Windows",
                     Some(Icon::Music),
@@ -311,8 +327,14 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 );
             } else {
                 let view = d.media_view.borrow();
-                let a = w.min(500);
-                let l = (w - a) / 2;
+                let start = if narrow(w) {
+                    18
+                } else {
+                    17 + cover_size(w) + 18
+                };
+                let available = w - start - 18;
+                let a = available.min(500);
+                let l = start + (available - a) / 2;
                 for act in view.actions() {
                     let dx = match act {
                         Action::Previous => 0,
@@ -330,7 +352,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 }
                 if view.generation != 0 {
                     add(
-                        rect(w - 187, 284, w - 26, 320),
+                        rect(w - 187, media_bottom(w) + 5, w - 26, media_bottom(w) + 41),
                         Target::Players,
                         "Выбрать плеер",
                         Some(Icon::Options),
@@ -339,7 +361,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 }
             }
         }
-        Page::Timer | Page::Volume => unreachable!(),
+        Page::Timer | Page::Volume | Page::Power => unreachable!(),
     }
     v
 }

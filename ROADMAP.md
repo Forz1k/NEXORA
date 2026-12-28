@@ -1,3 +1,6 @@
+## W24 visual candidate
+Hosted WPF parity for real existing Aurora 033/036/037 and Connect 038/039/042 capabilities; private rows are explicit local reveal and guarded review only. Actual new-profile draft action and compact System Care refinements. No live pairing/voice/provider, remote execution or apply-on-open claim.
+
 ## W23 visual candidate
 Hosted-only theme/consent regressions and extreme viewport. No file removal or profile execution in this visual slice.
 

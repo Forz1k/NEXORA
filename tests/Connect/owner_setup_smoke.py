@@ -44,6 +44,10 @@ def main():
                   ("menuOwner",P),("moveSize",P),("caret",P),("caretRect",W.RECT)]
     guiinfo=fn(user,"GetGUIThreadInfo",I,U,C.POINTER(GuiInfo))
     rect=fn(user,"GetClientRect",I,P,C.POINTER(W.RECT))
+    window_rect=fn(user,"GetWindowRect",I,P,C.POINTER(W.RECT))
+    to_client=fn(user,"ScreenToClient",I,P,C.POINTER(W.POINT))
+    class MonitorInfo(C.Structure):_fields_=[("size",U),("monitor",W.RECT),("work",W.RECT),("flags",U)]
+    get_monitor=fn(user,"MonitorFromWindow",P,P,U);monitor_info=fn(user,"GetMonitorInfoW",I,P,C.POINTER(MonitorInfo))
     callback=C.WINFUNCTYPE(I,P,LP);enum=fn(user,"EnumWindows",I,callback,LP)
     def run_case(case,action,bind=False):
         with subprocess.Popen([a.dotnet,dll,"--owner-bind-ui-fixture" if bind else "--owner-setup-ui-fixture",case],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
@@ -76,6 +80,26 @@ def main():
                 assert len(windows())==1
                 def child(id):
                     c=getchild(w,id);assert own(c),f"missing owned control {id}";return c
+                def verify_layout():
+                    whole=W.RECT();info=MonitorInfo(C.sizeof(MonitorInfo));m=get_monitor(w,2)
+                    assert m and monitor_info(m,C.byref(info)) and window_rect(w,C.byref(whole))
+                    assert info.work.left<=whole.left<whole.right<=info.work.right and info.work.top<=whole.top<whole.bottom<=info.work.bottom
+                    viewport=W.RECT();assert rect(w,C.byref(viewport))
+                    ids=[107,108,109,200,201,202,203,207]
+                    ids+=([110,208] if bind else [101,102,103,104,105,106,204,205,206])
+                    boxes={}
+                    for id in ids:
+                        q=W.RECT();assert window_rect(child(id),C.byref(q))
+                        p=W.POINT(q.left,q.top);end=W.POINT(q.right,q.bottom)
+                        assert to_client(w,C.byref(p)) and to_client(w,C.byref(end))
+                        assert 0<=p.x<end.x<=viewport.right and 0<=p.y<end.y<=viewport.bottom
+                        boxes[id]=(p.x,p.y,end.x,end.y)
+                    for i,(l,t,r,b) in boxes.items():
+                        for j,(ll,tt,rr,bb) in boxes.items():
+                            if i<j:assert l>=rr or ll>=r or t>=bb or tt>=b,f"owned setup controls overlap: {i}/{j}"
+                    check("owned setup geometry and neutral actions"+(" (bind)" if bind else ""),
+                        boxes[108][0]<boxes[107][0] and boxes[108][3]-boxes[108][1]>=30 and boxes[107][3]-boxes[107][1]>=30)
+                verify_layout()
                 def text(id):
                     buf=C.create_unicode_buffer(512);n=send(child(id),0xd,len(buf),C.addressof(buf))
                     assert 0<=n<len(buf);return buf.value

@@ -37,4 +37,40 @@ jobs:
       - name: Existing ordinary app-local Connect launch, stop, parent ownership and hosted refusal
         shell: pwsh
         run: ./setup/Test-NexoraConnectPackageHosted.ps1
-      # No artifact publication. Coded positive/negative receipts only in job output.
+      - name: Actual isolated Connect owner panel with inert synthetic pairing states
+        shell: pwsh
+        env:
+          NEXORA_CONNECT_SETUP_HOSTED: '1'
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'nexora-connect-owned-visual'
+          if(Test-Path -LiteralPath $out){throw 'Fresh hosted owner visual evidence required'}
+          $result=python tests/Connect/owner_panel_visual_owned.py --checks tests/Connect/ProtocolChecks/bin/Release/net10.0/Nexora.Connect.ProtocolChecks.dll --evidence $out
+          $marker='NEXORA_OWNER_PANEL_OWNED_VISUAL=PASS;frames=2;QR=EXACT_SYNTHETIC_MATRIX;approval=EXACT;revoke=EXACT;default_enter=INERT;repeat_enter=INERT;work_area=CONTAINED;listener=NOT_RUN;physical=NOT_RUN'
+          if($LASTEXITCODE -ne 0 -or $result -cnotcontains $marker){throw 'Missing exact hosted owner visual receipt'}
+          $names=@('owner-panel-pending.png','owner-panel-approved.png')
+          $expected=@($names+'manifest.json'|Sort-Object -CaseSensitive)
+          $items=@(Get-ChildItem -LiteralPath $out -Force)
+          if(@($items|Where-Object {$_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Length -le 0 -or $_.Length -gt 6MB}).Count -ne 0 -or
+            ($expected -join '|') -cne ((@($items.Name|Sort-Object -CaseSensitive)) -join '|')){throw 'Wrong owner visual output allowlist'}
+          $m=Get-Content -Raw -LiteralPath (Join-Path $out 'manifest.json')|ConvertFrom-Json
+          if($m.head -cne $env:GITHUB_SHA -or $m.tree -cne (git rev-parse 'HEAD^{tree}').Trim() -or $m.physical -ne $false -or $m.listener -ne $false -or
+             $m.source -cne 'actual owned PrintWindow client, exact QR at inert fixture origin, no invite' -or @($m.frames).Count -ne 2 -or
+             (@($m.frames.name|Sort-Object -CaseSensitive) -join '|') -cne (@($names|Sort-Object -CaseSensitive) -join '|') -or
+             @($m.frames.sha256|Sort-Object -Unique).Count -ne 2){throw 'Wrong owner visual scope or exact source identity'}
+          foreach($frame in $m.frames){
+            $file=Join-Path $out $frame.name
+            if($frame.sha256 -cnotmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() -cne $frame.sha256 -or
+               @($frame.size).Count -ne 2 -or $frame.size[0] -notin (640..3500) -or $frame.size[1] -notin (450..3000)){throw 'Invalid owner visual frame manifest'}
+          }
+          Write-Host $marker
+      # Two exact synthetic client PNGs + manifest only. Actual device credentials, installer and binary files are excluded.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liquid-connect-owner-owned
+          path: |
+            ${{ runner.temp }}/nexora-connect-owned-visual/owner-panel-pending.png
+            ${{ runner.temp }}/nexora-connect-owned-visual/owner-panel-approved.png
+            ${{ runner.temp }}/nexora-connect-owned-visual/manifest.json
+          retention-days: 1
+          if-no-files-found: error

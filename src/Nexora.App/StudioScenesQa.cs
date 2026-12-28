@@ -201,7 +201,7 @@ public partial class MainWindow
                    StudioContrast(fg.Color,bg.Color)<4.5) throw new InvalidOperationException($"Actual profile title contrast: {mode}/{name}.");
                 sampled.Add(name,StudioContrast(fg.Color,bg.Color));
             }
-            if(sampled.Count!=5) throw new InvalidOperationException("Five product preset labels must be measured.");
+            if(sampled.Count!=6||!sampled.ContainsKey("Новый профиль")) throw new InvalidOperationException("Five product preset labels and the independent create action must be measured.");
             profileTitleContrast.Add(mode,sampled);
             LooksNav.IsChecked=true;
         }
@@ -246,7 +246,7 @@ public partial class MainWindow
             throw new InvalidOperationException("Compact gaming layout overlaps.");
         ModesNav.IsChecked=true; UpdateLayout();
         var compactItems=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
-        if(compactItems.Length!=5 || compactItems.Any(x=>x.ActualWidth<110)) throw new InvalidOperationException("Compact profiles.");
+        if(compactItems.Length!=6 || compactItems.Any(x=>x.ActualWidth<110)||!ProfileCreateDraft.IsVisible) throw new InvalidOperationException("Compact profiles and real create action.");
         SystemCareNav.IsChecked=true; UpdateLayout();
         if (careOptions.Parent != CarePlanOptionsHost || careAdvancedGroup.Parent != CarePlanOptionsHost ||
             CarePlanOptionsHost.Children.Contains(CacheAnalysis) || !CareExternalToolsHost.Children.Contains(nativeStorage) ||
@@ -453,10 +453,10 @@ public partial class MainWindow
 
             ModesNav.IsChecked=true; UpdateLayout();
             var cards=StudioModeCards.Items.OfType<ListBoxItem>().Where(x=>x.IsVisible).ToArray();
-            if(cards.Length!=5 || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
+            if(cards.Length!=6 || cards[^1]!=ProfileCreateItem || !ProfileCreateDraft.IsVisible || cards.Any(x=>x.ActualWidth<230 || x.ActualHeight<100) ||
                 Math.Abs(cards[0].TranslatePoint(new Point(),StudioModeCards).Y-cards[2].TranslatePoint(new Point(),StudioModeCards).Y)>1 ||
                 cards[3].TranslatePoint(new Point(),StudioModeCards).Y<cards[0].ActualHeight-1)
-                throw new InvalidOperationException("Expected 3 + 2 genuine preset cards.");
+                throw new InvalidOperationException("Expected 3 + 2 genuine preset cards and one independent new draft action.");
             var saved=prefs;
             StudioModeCards.SelectedIndex=3; UpdateLayout();
             if(ModePresetSelect.SelectedIndex!=3 || ModePreviewName.Text!="Ночь" || prefs!=saved)
@@ -470,6 +470,8 @@ public partial class MainWindow
             SystemCareNav.IsChecked=true; UpdateLayout();
             if(Grid.GetRow(CareShortcuts)!=0 || Grid.GetColumn(CareShortcuts)!=1 || !DeepAudit.IsVisible ||
                 !GameAudit.IsVisible || !CareReviewCategories.IsVisible || !CareTab30.IsVisible ||
+                Math.Abs(DeepAudit.TranslatePoint(new Point(),CareShortcuts).Y-GameAudit.TranslatePoint(new Point(),CareShortcuts).Y)>1 ||
+                CareVolumeCard.VerticalAlignment!=VerticalAlignment.Top ||
                 (CareCapacityPercent.Text=="—" && CareVolumeBar.IsVisible))
                 throw new InvalidOperationException("Capacity or safe actions inconsistent.");
             Capture("reference-layout-system-care");

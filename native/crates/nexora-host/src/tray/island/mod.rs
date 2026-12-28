@@ -139,7 +139,13 @@ fn os_reduced() -> bool {
     }
     enabled == 0 || high_contrast()
 }
-fn sample_power() -> String {
+struct PowerView {
+    source: &'static str,
+    battery: &'static str,
+    percent: Option<u8>,
+    summary: String,
+}
+fn sample_power() -> PowerView {
     let mut v = Power {
         ac: 255,
         flag: 255,
@@ -149,9 +155,35 @@ fn sample_power() -> String {
         full: 0,
     };
     if unsafe { GetSystemPowerStatus(&mut v) } == 0 {
-        "Питание недоступно".to_string()
+        return PowerView {
+            source: "Питание недоступно",
+            battery: "Нет данных",
+            percent: None,
+            summary: "Питание недоступно".into(),
+        };
+    }
+    let source = match v.ac {
+        0 => "От батареи",
+        1 => "Электросеть",
+        _ => "Источник не определён",
+    };
+    let percent = if v.flag == 128 || v.flag == 255 || v.percent > 100 {
+        None
     } else {
-        power_label(v.ac, v.flag, v.percent)
+        Some(v.percent)
+    };
+    let battery = if v.flag == 128 {
+        "Батарея не обнаружена"
+    } else if percent.is_some() {
+        "Заряд батареи"
+    } else {
+        "Нет данных"
+    };
+    PowerView {
+        source,
+        battery,
+        percent,
+        summary: power_label(v.ac, v.flag, v.percent),
     }
 }
 // SYSTEMTIME is eight WORDs: year, month, day-of-week, day, hour, minute, seconds, millis.
@@ -289,7 +321,7 @@ struct Data {
     volume_read: Cell<Option<crate::island_model::volume::State>>,
     volume_revision: Cell<u64>,
     volume_outcome: Cell<Option<VolumeOutcome>>,
-    power: RefCell<String>,
+    power: RefCell<PowerView>,
     size: Cell<(i32, i32)>,
     standalone: bool,
     aurora_route: Option<Weak<dyn AuroraRoute>>,

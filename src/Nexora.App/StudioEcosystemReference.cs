@@ -15,7 +15,49 @@ public partial class MainWindow
     private static readonly (int Id,string Name)[] AuroraAreas=[(33,"Обзор"),(36,"Команды"),(37,"Разрешения")],
         DeviceAreas=[(38,"Устройства"),(39,"Сопряжение"),(42,"Запросы")];
     private bool MayInspectReferenceCommand=>hubRoute==36&&HubSearchPanel.IsVisible&&!safeMode&&!readOnly&&!gaming&&!desktopSessionLocked&&WindowState!=WindowState.Minimized&&IsVisible;
-    private void ClearReferenceHubPrivate(){if(HubPhrase==null)return;HubPhrase.Clear();HubMatchText.Text="";if(HubLocalNameRows!=null)HubLocalNameRows.ItemsSource=null;}
+    private sealed record RevealedHubCommand(string Phrase,string Summary,string ReviewLabel,Guid Revision);
+    private sealed record HubFact(string Title,string Detail,string State)
+    {
+        public Visibility BadgeVisibility=>State.Length==0?Visibility.Collapsed:Visibility.Visible;
+        public Visibility DetailVisibility=>Detail.Length==0?Visibility.Collapsed:Visibility.Visible;
+    }
+    private Panel? hubFormParent;
+    private FrameworkElement? hubFormControl;
+    private int hubFormIndex=-1;
+    private void ClearHubNames()
+    {
+        if(HubLocalNameRows==null)return;
+        HubLocalNameRows.ItemsSource=null;HubRevealedCommands.Visibility=Visibility.Collapsed;HubCommandEmpty.Visibility=Visibility.Collapsed;
+        HubLocalNames.Content=TranslateStudio("Показать имена из открытого каталога");
+    }
+    private void ClearReferenceHubPrivate(){if(HubPhrase==null)return;HubPhrase.Clear();HubMatchText.Text="";ClearHubNames();}
+    private void RestoreReferenceHubForm()
+    {
+        if(hubFormControl==null)return;
+        HubFormSlot.Content=null;HubFormSlot.Visibility=Visibility.Collapsed;
+        hubFormParent!.Children.Insert(Math.Clamp(hubFormIndex,0,hubFormParent.Children.Count),hubFormControl);
+        hubFormControl=null;hubFormParent=null;hubFormIndex=-1;
+    }
+    private void PlaceReferenceHubForm(FrameworkElement control,Panel parent)
+    {
+        if(control.Parent!=parent||hubFormControl!=null)return;
+        hubFormIndex=parent.Children.IndexOf(control);if(hubFormIndex<0)return;
+        hubFormParent=parent;hubFormControl=control;parent.Children.Remove(control);
+        HubFormSlot.Content=control;HubFormSlot.Visibility=Visibility.Visible;
+    }
+    private void PreviewRevealedHubCommand(object sender,RoutedEventArgs e)
+    {
+        // This is the existing local review route, not execution or a remote call.
+        if(!MayInspectReferenceCommand||!HubRevealedCommands.IsVisible||
+            sender is not Button {Tag:RevealedHubCommand row}||!HubLocalNameRows.Items.OfType<RevealedHubCommand>().Any(candidate=>ReferenceEquals(candidate,row))||workflowBook is not {} basis||basis.Revision!=row.Revision||
+            basis.Match(row.Phrase) is not {} selected)return;
+        if(!WorkflowCatalogCurrent()){ClearHubNames();return;}
+        string phrase=selected.Phrase;Guid revision=basis.Revision;
+        ModesNav.IsChecked=true;WorkflowPanel.IsExpanded=true;UpdateLayout();
+        if(!CanEditWorkflow||workflowBook is not {} current||current.Revision!=revision||current.Match(phrase)==null)return;
+        WorkflowCommandInput.Text=phrase;WorkflowReviewClicked(WorkflowReview,e);
+        WorkflowReview.BringIntoView();
+    }
     private void ClearHubMatch(object sender,TextChangedEventArgs e){if(HubMatchText!=null)HubMatchText.Text="";}
     private void RefreshReferenceHubPrivacy()
     {
@@ -26,14 +68,22 @@ public partial class MainWindow
         if(HubMatch!=null)HubMatch.IsEnabled=HubPhrase.IsEnabled=MayInspectReferenceCommand;
         if(!MayInspectReferenceCommand)ClearReferenceHubPrivate();
         if(AutomationLocalNameRows!=null && !MayReadOpenWorkflowNames)AutomationLocalNameRows.ItemsSource=null;
-        if(HubLocalNames!=null)HubLocalNames.IsEnabled=MayInspectReferenceCommand && workflowBook!=null;
+        if(HubLocalNames!=null){
+            HubLocalNames.IsEnabled=MayInspectReferenceCommand && workflowBook!=null;
+            if(HubRevealedCommands?.IsVisible==true&&(workflowBook is not {} current||HubLocalNameRows.Items.OfType<RevealedHubCommand>().Any(row=>row.Revision!=current.Revision)))ClearHubNames();
+        }
         if(AutomationRevealNames!=null)AutomationRevealNames.IsEnabled=MayReadOpenWorkflowNames && (workflowBook!=null||sequenceCatalogSnapshot!=null);
     }
     private bool MayReadOpenWorkflowNames=>automationRoute==47 && AutomationLocalNames.IsVisible&&!safeMode&&!readOnly&&!desktopSessionLocked&&!gaming&&IsVisible&&WindowState!=WindowState.Minimized;
     private void RevealLoadedLocalNames(object sender,RoutedEventArgs e)
     {
-        if(sender==HubLocalNames && MayInspectReferenceCommand && workflowBook!=null){
-            HubLocalNameRows.ItemsSource=WorkflowEntries.Take(8).Select(x=>x.Phrase).ToArray();
+        if(sender==HubLocalNames && MayInspectReferenceCommand && workflowBook is {} basis){
+            if(HubRevealedCommands.IsVisible){ClearHubNames();return;}
+            if(!WorkflowCatalogCurrent()||workflowBook?.Revision!=basis.Revision){ClearHubNames();return;}
+            var rows=basis.Entries.Take(8).Select(x=>new RevealedHubCommand(x.Phrase,
+                TranslateStudio("Шагов")+": "+x.Steps.Count,TranslateStudio("Предпросмотр")+": "+x.Phrase,basis.Revision)).ToArray();
+            HubLocalNameRows.ItemsSource=rows;HubCommandEmpty.Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
+            HubRevealedCommands.Visibility=Visibility.Visible;HubLocalNames.Content=TranslateStudio("Скрыть имена");
         }else if(sender==AutomationRevealNames && MayReadOpenWorkflowNames){
             AutomationLocalNameRows.ItemsSource=WorkflowEntries.Take(8).Select(x=>x.Phrase).Concat(sequenceCatalogSnapshot?.Entries.Take(8).Select(x=>x.Sequence.Name)??Enumerable.Empty<string>()).ToArray();
         }
@@ -57,6 +107,7 @@ public partial class MainWindow
         // Leaving a subroute for the same Settings page can keep the WPF visual visible.
         // Explicitly dismiss private entry before restoring any layout; do not stop an owned Connect child.
         InvalidateAuroraProposal();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;
+        RestoreReferenceHubForm();
         hubRoute=0;StudioNavSelection.SetOwnsSubroute(SettingsNav,false);ClearReferenceHubPrivate();
         PageTitle.Text=TranslateStudio("Настройки");PageSubtitle.Text=TranslateStudio("Язык, плавность интерфейса и запуск приложения.");RestoreHubChildren();ReferenceHub.Visibility=Visibility.Collapsed;HubRows.ItemsSource=null;
         BindingOperations.ClearBinding(HubState,TextBlock.TextProperty);HubState.Text="";HubTabs.Children.Clear();
@@ -66,10 +117,18 @@ public partial class MainWindow
     private void LayoutReferenceHub()
     {
         if(hubRoute==0)return;
-        bool wide=StudioClientWidth>=1020;
+        bool standalone=hubRoute is 36 or 37 or 42;
+        bool wide=StudioClientWidth>=1020&&!standalone;
         HubSideColumn.Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
         Grid.SetRow(HubInspector,wide?0:1);Grid.SetColumn(HubInspector,wide?1:0);
         HubPrimary.Margin=new(0,0,wide?7:0,10);HubInspector.Margin=new(wide?7:0,0,0,10);
+        HubInspector.Visibility=standalone?Visibility.Collapsed:Visibility.Visible;
+        HubInlineConnection.Visibility=standalone?Visibility.Visible:Visibility.Collapsed;
+        bool inlineFind=StudioClientWidth>=650;
+        HubFindColumn.Width=inlineFind?GridLength.Auto:new GridLength(0);
+        Grid.SetColumn(HubMatch,inlineFind?1:0);Grid.SetRow(HubMatch,inlineFind?0:1);
+        Grid.SetColumnSpan(HubPhrase,inlineFind?1:2);
+        HubMatch.Margin=inlineFind?new Thickness(7,0,0,0):new Thickness(0,6,0,0);
         SettingsColumnsColumn.Width=new GridLength(0);
         Grid.SetColumn(SettingsColumnsRight,0);Grid.SetRow(SettingsColumnsRight,0);
         SettingsColumnsLeft.Margin=SettingsColumnsRight.Margin=new Thickness(0);
@@ -78,18 +137,19 @@ public partial class MainWindow
     {
         if(!SettingsPage.IsVisible||!AuroraAreas.Concat(DeviceAreas).Any(x=>x.Id==id))return;
         LeaveReferenceMenus();
-        if(hubRoute!=id){ClearReferenceHubPrivate();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;}
-        RestoreHubChildren();
+        // Reselecting a route is also a revocation boundary, even when the Settings page stays visible.
+        ClearReferenceHubPrivate();InvalidateAuroraProposal();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;
+        RestoreReferenceHubForm();RestoreHubChildren();
         bool aurora=id<38;hubRoute=id;StudioNavSelection.SetOwnsSubroute(SettingsNav,true);ReferenceHub.Visibility=Visibility.Visible;HubHide(SettingsHubBanner);
         var active=aurora?AuroraLink:DeviceLink;var other=aurora?DeviceLink:AuroraLink;
         active.SetResourceReference(BackgroundProperty,"ShellNavSelected");other.ClearValue(BackgroundProperty);
         bool showForm=id is 33 or 38 or 39;
+        HubHide(SettingsColumnsGrid);
         if(showForm){
             var matching=aurora?SettingsColumnsRight:SettingsColumnsLeft;var keep=aurora?AuroraSettingsCard:ConnectSettingsCard;
-            HubHide(aurora?SettingsColumnsLeft:SettingsColumnsRight);
-            foreach(var element in matching.Children.OfType<FrameworkElement>())if(element!=keep)HubHide(element);
+            PlaceReferenceHubForm(keep,matching);
             if(!aurora){HubHide(IslandGuide);ConnectPanel.IsExpanded=true;}
-        }else HubHide(SettingsColumnsGrid);
+        }
         HubTabs.Children.Clear();
         foreach(var tab in aurora?AuroraAreas:DeviceAreas){
             var b=new Button{Content=TranslateStudio(tab.Name),Style=(Style)FindResource("StudioTab"),Tag=tab.Id};
@@ -97,7 +157,7 @@ public partial class MainWindow
             b.Click+=(_,_)=>SetHubRoute((int)b.Tag);HubTabs.Children.Add(b);
         }
         var copy=id switch{
-            33=>("Аврора","Локальный обмен с Aurora Desktop.","Диалоги","NEXORA не сохраняет историю чатов. Здесь можно подготовить один текст и проверить его перед передачей.","Подготовить предложение",
+            33=>("Аврора","Локальный обмен с Aurora Desktop.","Локальный диалог","Подготовь одно предложение для Aurora. История чатов в NEXORA не сохраняется.","Подготовить предложение",
                 new[]{"Предпросмотр не создаёт соединение.","Для передачи нужен одноразовый код из Aurora."}),
             36=>("Команды Авроры","Локальные сценарии, без голосового запуска.","Мои команды","Проверь точное совпадение с сохранённой фразой. Для выполнения всегда нужен отдельный просмотр и подтверждение.","Открыть редактор команд",Array.Empty<string>()),
             37=>("Разрешения Авроры","Условия обмена с Aurora Desktop.","Локальные возможности","Постоянного разрешения на передачу текста нет.","К локальному обмену",new[]{"Предложение текста — только после подтверждения.","Передача готового ответа — отдельное разрешение в Aurora.","Микрофон и управление системой в этом разделе не подключены."}),
@@ -107,7 +167,12 @@ public partial class MainWindow
         };
         PageTitle.Text=TranslateStudio(copy.Item1);PageSubtitle.Text=TranslateStudio(copy.Item2);
         HubHeading.Text=TranslateStudio(copy.Item3);HubDescription.Text=TranslateStudio(copy.Item4);HubAction.Content=TranslateStudio(copy.Item5);
-        HubRows.ItemsSource=copy.Item6.Select(TranslateStudio).ToArray();
+        HubFact Fact(string title,string detail="",string state="")=>new(TranslateStudio(title),detail.Length==0?"":TranslateStudio(detail),state.Length==0?"":TranslateStudio(state));
+        HubRows.ItemsSource=id==37?new[]{
+            Fact("Передача предложения","Предложение текста — только после подтверждения.","По подтверждению"),
+            Fact("Готовый ответ Aurora","Передача готового ответа — отдельное разрешение в Aurora.","Отдельное разрешение"),
+            Fact("Микрофон и управление системой","Микрофон и управление системой в этом разделе не подключены.","Недоступно")
+        }:copy.Item6.Select(line=>Fact(line)).ToArray();
         BindingOperations.ClearBinding(HubAction,IsEnabledProperty);HubAction.IsEnabled=true;
         if(id==33)HubAction.SetBinding(IsEnabledProperty,new Binding("IsEnabled"){Source=AuroraProposalPanel});
         HubSearchPanel.Visibility=id==36?Visibility.Visible:Visibility.Collapsed;

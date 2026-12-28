@@ -19,6 +19,8 @@ public partial class MainWindow
     }
     private void ModesPreviewChanged(object sender, RoutedEventArgs e)
     {
+        if (ReferenceEquals(sender,ModePresetSelect)&&StudioModeCards!=null&&ModePresetSelect.SelectedIndex>=0&&StudioModeCards.SelectedIndex!=ModePresetSelect.SelectedIndex)
+            StudioModeCards.SetCurrentValue(System.Windows.Controls.Primitives.Selector.SelectedIndexProperty,ModePresetSelect.SelectedIndex);
         if (ready && ModesPage.IsVisible) RenderModesPreview();
     }
 
@@ -145,7 +147,7 @@ public partial class MainWindow
     private void VerifyModesPreviewSmoke()
     {
         var before = prefs;
-        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled || SequenceCatalogPanel.IsEnabled || SequenceCatalogSave.IsEnabled || SequenceCatalogRemove.IsEnabled)
+        if (ModeApply.IsEnabled || ModeUndo.IsEnabled || ModeImport.IsEnabled || ModeExport.IsEnabled || ProfileCreateDraft.IsEnabled || SequenceCard.IsEnabled || SequenceApply.IsEnabled || SequenceUndo.IsEnabled || SequenceCatalogPanel.IsEnabled || SequenceCatalogSave.IsEnabled || SequenceCatalogRemove.IsEnabled)
             throw new InvalidOperationException("Protected mode enabled profile writes.");
         ModePresetSelect.SelectedIndex = 3;
         ModeExampleFullscreen.IsChecked = false;
@@ -162,7 +164,7 @@ public partial class MainWindow
         if (ModeExampleResult.Text != "Работа" || prefs != before)
             throw new InvalidOperationException("The battery example did not have its local effect only.");
         LoadModePreview(new ModeProfile { Name = "Тест импорта", Theme = "Light", Accent = "#002288" });
-        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled)
+        if (ModePreviewName.Text != "Тест импорта" || prefs != before || ModeApply.IsEnabled || StudioModeCards.SelectedIndex!=ModePresetSelect.SelectedIndex || StudioModeCards.SelectedItem==ProfileCreateItem)
             throw new InvalidOperationException("The import preview changed preferences or bypassed protected mode.");
     }
 }

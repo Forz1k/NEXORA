@@ -10,6 +10,11 @@ def run(argv, timeout=55):
     return subprocess.run(argv,capture_output=True,check=True,timeout=timeout).stdout
 
 
+def failed_receipt(dom, name):
+    info=re.search(r'data-qa-failure="([a-z0-9-]{1,140})"',dom)
+    return f"Unreachable or clipped local control: {name}; gate={info.group(1) if info else 'no-receipt'}"
+
+
 def main():
     env=os.environ
     if not (os.name=="nt" and env.get("GITHUB_ACTIONS")=="true" and env.get("RUNNER_OS")=="Windows"
@@ -54,14 +59,17 @@ def main():
             (root/"stage.css").write_text('html,body{margin:0;background:#ff9800;overflow:hidden}html.ready,html.ready body{background:#ff00ff}iframe{display:block;width:402px;height:874px;border:0}',encoding="utf-8")
             # Install the listener before any client navigation. Fuchsia is a receipt from
             # this very browser execution, including the independent screenshot command.
-            (root/"stage.js").write_text('''window.addEventListener("message",e=>{const client=document.querySelector("iframe");if(!client||e.source!==client.contentWindow||e.data!=="layout:"+client.dataset.case+":402x874")return;
+            (root/"stage.js").write_text('''window.addEventListener("message",e=>{const client=document.querySelector("iframe");if(!client||e.source!==client.contentWindow||typeof e.data!=="string")return;
+                const key=client.dataset.case+":402x874",failure="layout-failure:"+key+":";
+                if(e.data.startsWith(failure)&&/^[a-z0-9-]{1,140}$/.test(e.data.slice(failure.length))){document.documentElement.dataset.qaFailure=e.data.slice(failure.length);return;}
+                if(e.data!=="layout:"+key)return;
                 const r=client.getBoundingClientRect();if(r.x===0&&r.y===0&&r.width===402&&r.height===874&&devicePixelRatio===1){
-                document.documentElement.dataset.qaResult="pass-"+client.dataset.case+"-402x874";document.documentElement.classList.add("ready");}});''',encoding="utf-8")
+                document.documentElement.dataset.qaResult="pass-"+client.dataset.case+"-402x874";document.documentElement.classList.add("ready");}else document.documentElement.dataset.qaFailure="outer-stage-geometry";});''',encoding="utf-8")
             output=evidence/(stem+".png");stage_raw=root/(stem+"-stage.png");profile=root/("profile-"+case)
             argv=[str(browser),"--headless","--disable-background-networking","--disable-component-update","--disable-extensions","--disable-sync","--disable-domain-reliability","--disable-quic","--disable-default-apps","--no-pings","--no-first-run","--no-default-browser-check",
                 "--proxy-server=http://127.0.0.1:9","--proxy-bypass-list=<-loopback>","--host-resolver-rules=MAP * ~NOTFOUND","--force-device-scale-factor=1","--window-size=760,1080","--virtual-time-budget=1100","--user-data-dir="+str(profile)]
             dom=run(argv+["--dump-dom",shell.as_uri()]).decode("utf-8","replace")
-            if 'data-qa-result="pass-'+case+'-402x874"' not in dom:raise ValueError("Local Edge did not independently verify expected layout: "+stem)
+            if 'data-qa-result="pass-'+case+'-402x874"' not in dom:raise ValueError(failed_receipt(dom,stem))
             run(argv+["--screenshot="+str(stage_raw),shell.as_uri()])
             # Crop pixels, never rescale. The fluorescent outside marker and opaque client
             # corners certify the crop boundary. No desktop or foreign browser windows.
@@ -91,14 +99,17 @@ $tile=$r.Clone([Drawing.Rectangle]::new(0,0,402,874),[Drawing.Imaging.PixelForma
             shell.write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+shell_csp+'">'
                 +'<link rel="stylesheet" href="stage.css"><script src="stage.js"></script><iframe id="client" title="Isolated NEXORA client" data-case="'+case+'" src="'+page.name+'"></iframe>',encoding="utf-8")
             (root/"stage.css").write_text(f'html,body{{margin:0;overflow:hidden}}iframe{{display:block;width:{width}px;height:{height}px;border:0}}',encoding="utf-8")
-            (root/"stage.js").write_text(f'''window.addEventListener("message",e=>{{const c=document.querySelector("iframe");if(e.source!==c.contentWindow||e.data!=="layout:{case}:{width}x{height}")return;
-            const r=c.getBoundingClientRect();if(r.x===0&&r.y===0&&r.width==={width}&&r.height==={height}&&devicePixelRatio===1)document.documentElement.dataset.qaResult="pass-{case}-{width}x{height}";}});''',encoding="utf-8")
+            (root/"stage.js").write_text(f'''window.addEventListener("message",e=>{{const c=document.querySelector("iframe");if(e.source!==c.contentWindow||typeof e.data!=="string")return;
+            const failure="layout-failure:{case}:{width}x{height}:";
+            if(e.data.startsWith(failure)&&/^[a-z0-9-]{{1,140}}$/.test(e.data.slice(failure.length))){{document.documentElement.dataset.qaFailure=e.data.slice(failure.length);return;}}
+            if(e.data!=="layout:{case}:{width}x{height}")return;
+            const r=c.getBoundingClientRect();if(r.x===0&&r.y===0&&r.width==={width}&&r.height==={height}&&devicePixelRatio===1)document.documentElement.dataset.qaResult="pass-{case}-{width}x{height}";else document.documentElement.dataset.qaFailure="outer-stage-geometry";}});''',encoding="utf-8")
             profile=root/("profile-"+name)
             # Keep all security/network switches from the actual capture command; only profile and outer stage size differ.
             args=[v for v in argv if not v.startswith(("--user-data-dir=","--window-size="))]
             args.extend(["--window-size=980,1080","--user-data-dir="+str(profile)])
             dom=run(args+["--dump-dom",shell.as_uri()]).decode("utf-8","replace")
-            if f'data-qa-result="pass-{case}-{width}x{height}"' not in dom:raise ValueError("Unreachable or clipped local control: "+name)
+            if f'data-qa-result="pass-{case}-{width}x{height}"' not in dom:raise ValueError(failed_receipt(dom,name))
             print("OFFLINE_CONNECT_RESPONSIVE=PASS;case="+case+";viewport="+str(width)+"x"+str(height))
     if len(set(r["sha256"] for r in rows))!=len(CASES):raise ValueError("Duplicate surfaces")
     (evidence/"manifest.json").write_text(json.dumps({"commit":commit,"tree":tree,"engine":"installed Edge headless, desktop CSS viewport","render":"actual local client template/CSS/JS with offline synthetic responses","physical":False,"listener":False,"phone":False,"remoteDebugging":False,"scopesReal":False,"pidOrHostReported":False,"frames":rows},indent=2),encoding="utf-8")

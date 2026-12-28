@@ -135,7 +135,12 @@ fn native_reference_owned_frames() {
     let d = &island.data;
     let w = d.window.get();
     d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
-    *d.power.borrow_mut() = "От сети · тестовый источник".into();
+    *d.power.borrow_mut() = PowerView {
+        source: "От сети · тестовый источник",
+        battery: "Нет данных",
+        percent: None,
+        summary: "От сети · тестовый источник".into(),
+    };
     d.no_motion.set(true);
     capture(&island, &dir, "086-compact.bmp");
     island.toggle_pin();
@@ -153,6 +158,27 @@ fn native_reference_owned_frames() {
     press(Target::Focus);
     assert!(matches!(island.focus(), Focus::Paused(_)));
     capture(&island, &dir, "097-paused.bmp");
+    for width in [340, 408] {
+        let controls = scene::buttons(d, width);
+        let resume = controls.iter().find(|b| b.target == Target::Focus).unwrap();
+        assert_eq!(resume.text, "Продолжить");
+        assert!(
+            resume.area.r - resume.area.l >= 114 && resume.fits(width, scene::Page::Timer.size().1)
+        );
+        assert!(
+            paint::button_text_fits(d, resume),
+            "actual Segoe UI resume label does not fit"
+        );
+    }
+    d.qa_width.set(Some(340));
+    d.paint_layout(true);
+    unsafe { UpdateWindow(w) };
+    press(Target::Focus);
+    assert!(matches!(island.focus(), Focus::Running(_)));
+    press(Target::Focus);
+    assert!(matches!(island.focus(), Focus::Paused(_)));
+    d.qa_width.set(None);
+    d.paint_layout(true);
     press(Target::Cancel);
     assert_eq!(island.focus(), Focus::Idle);
     // Synchronous paint of a seeded view. No worker creation, session acquisition, or action:

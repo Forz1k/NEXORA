@@ -420,8 +420,21 @@ public partial class MainWindow
         Test(cachePlan==null&&!QuickClean.IsEnabled&&CachePlanItems.Items.Count==0&&fixtureLeaves.All(File.Exists),"031 lock discards real plan and preserves fixture files");
         Click(CareTab30);Click(CareTab29);Test(!CareFilesPane.IsVisible && PermitCache.IsChecked!=true,"029 leaving review clears any permission");
         ModesNav.IsChecked=true;await Idle();var originalPrefs=prefs;int beforeMode=StudioModeCards.SelectedIndex;
-        StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible)>=5,"043 visible real preset cards and preview selection");
+        StudioModeCards.SelectedIndex=0;await Idle();Test(ModePresetSelect.SelectedIndex==0&&StudioModeCards.Items.OfType<ListBoxItem>().Count(x=>x.IsVisible&&x!=ProfileCreateItem)==5&&ProfileCreateDraft.IsVisible&&ProfileCreateDraft.IsEnabled,"043 visible real preset cards and preview selection");
         await Shot("043_profiles");
+        int actualPreset=ModePresetSelect.SelectedIndex;
+        StudioModeCards.SelectedItem=ProfileCreateItem;await Idle();
+        Test(StudioModeCards.SelectedIndex==actualPreset&&ModePresetSelect.SelectedIndex==actualPreset&&profileReferenceRoute==43&&prefs==originalPrefs,
+            "W24 create tile cannot replace actual preset selection");
+        Test(ProfileCreateDraft.Focusable&&ProfileCreateDraft.IsTabStop&&new System.Windows.Automation.Peers.ButtonAutomationPeer(ProfileCreateDraft).GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!=null,
+            "W24 actual keyboard-visible create action supports UIA Invoke");
+        Click(ProfileCreateDraft);await Idle();
+        Test(ProfileEditorRef.IsVisible&&ProfileDraftName.Text==TranslateStudio("Новый профиль")&&draftOrigin==SelectedMode()&&ProfileSaveDraft.IsEnabled&&prefs==originalPrefs&&ModePresetSelect.SelectedIndex==actualPreset,
+            "W24 creates new typed file draft without applying or changing selected preset");
+        Click(ProfileTab43);await Idle();SetWallpaperSessionLocked(true);
+        Test(!ProfileCreateDraft.IsEnabled&&profileReferenceRoute==43,"W24 creation action disabled while session locked");
+        Click(ProfileCreateDraft);Test(profileReferenceRoute==43&&draftOrigin==null&&prefs==originalPrefs,"W24 direct disabled action cannot create draft");
+        SetWallpaperSessionLocked(false);await Idle();
         var actionTile=(ListBoxItem)StudioModeCards.Items[0];
         var previewAction=VisualDescendants<Button>(actionTile).Last();Click(previewAction);await Idle();
         Test(profileReferenceRoute==43&&prefs==originalPrefs&&ModePresetSelect.SelectedIndex==0,"W22 real card preview is selection only");
@@ -473,17 +486,26 @@ public partial class MainWindow
         Button AutomationTab(int id)=>AutomationHubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
         static bool OwnerBeacon(RadioButton b){b.ApplyTemplate();return b.Template.FindName("ShellNavBeacon",b) is Border {Opacity:>0.5};}
         var ecoPrefs=prefs;
-        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&hubRoute==38&&ConnectPanel.IsExpanded&&ConnectPanel.IsVisible&&connectWindow==null&&!connectOpening,"038 real settings and idle Connect, no paired phone asserted");await Shot("038_connect");
+        Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&hubRoute==38&&ConnectPanel.IsExpanded&&ConnectPanel.IsVisible&&connectWindow==null&&!connectOpening&&HubFormSlot.Content==ConnectSettingsCard&&!SettingsColumnsLeft.Children.Contains(ConnectSettingsCard),"038 original Connect controls mounted; no paired phone asserted");await Shot("038_connect");
         Click(HubTab(39));await Idle();Test(ConnectPanel.IsVisible&&!ConnectStart.IsEnabled&&connectWindow==null&&!connectOpening,"039 isolated source cannot start Connect or generate pairing");await Shot("039_connect-pair");
-        Click(HubTab(42));await Idle();Test(!ConnectPanel.IsVisible&&!ConnectPanel.IsExpanded&&connectWindow==null&&HubDescription.Text.Contains("недоступно",StringComparison.Ordinal),"042 unknown pending count, no auto approval");await Shot("042_connect-requests");
-        Click(AuroraLink);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded&&auroraProposalActive==null,"033 actual guarded proposal, no automatic transfer");await Shot("033_aurora");
-        Click(HubTab(36));await Idle();Test(HubPhrase.IsVisible&&!AuroraProposalPanel.IsVisible&&auroraProposalActive==null,"036 exact local comparison only");await Shot("036_aurora-commands");
+        Click(HubTab(42));await Idle();Test(!ConnectPanel.IsVisible&&!ConnectPanel.IsExpanded&&connectWindow==null&&HubDescription.Text.Contains("недоступно",StringComparison.Ordinal)&&HubFormSlot.Content==null&&SettingsColumnsLeft.Children.Contains(ConnectSettingsCard),"042 unknown pending count, original Connect restored, no auto approval");await Shot("042_connect-requests");
+        Click(AuroraLink);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded&&auroraProposalActive==null&&HubFormSlot.Content==AuroraSettingsCard&&!SettingsColumnsRight.Children.Contains(AuroraSettingsCard),"033 actual guarded proposal mounted in reference surface, no automatic transfer");await Shot("033_aurora");
+        Click(HubTab(36));await Idle();Test(HubPhrase.IsVisible&&!AuroraProposalPanel.IsVisible&&auroraProposalActive==null&&SettingsColumnsRight.Children.Contains(AuroraSettingsCard)&&HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible,"036 exact local comparison only, original form restored and names hidden");await Shot("036_aurora-commands");
         HubPhrase.Text="Нет такого тестового сценария";Click(HubMatch);Test(HubMatchText.Text.Length>0&&workflowTicket==null,"036 no-match did not create an execution ticket");
         SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);Test(HubPhrase.Text==""&&HubMatchText.Text=="","036 lock discards phrase and result before unlock");
+        await Viewport(440,300);HubPhrase.BringIntoView();await Idle();
+        var phraseBounds=HubPhrase.TransformToAncestor(StudioRoot).TransformBounds(new Rect(new Point(),HubPhrase.RenderSize));
+        Test(HubPhrase.ActualWidth>=160&&phraseBounds.Left>=0&&phraseBounds.Right<=StudioRoot.ActualWidth+1&&Grid.GetRow(HubMatch)==1,
+            "W24 extreme owned command viewport stacks actual input and action");
+        HubMatch.BringIntoView();await Idle();Reach(HubMatch,"exact local command at 440×300");
+        await Viewport(1024,720);
         Click(HubTab(37));await Idle();Test(!HubSearchPanel.IsVisible&&!AuroraProposalPanel.IsExpanded&&HubRows.Items.Count==3,"037 real scope, no invented permission toggles");await Shot("037_aurora-permissions");
         Click(HubAction);await Idle();Test(hubRoute==33&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&AuroraSettingsHeading.IsVisible&&!AuroraProposalPanel.IsExpanded,"037 return cannot send or open private entry");
         Click(HubAction);await Idle();Test(AuroraProposalPanel.IsExpanded,"033 explicit private editor opens");
-        AuroraProposalPort.Text="1";AuroraProposalInput.Text="island-fixture";await Idle();
+        AuroraProposalPort.Text="1";AuroraProposalInput.Text="same-route-fixture";Click(HubTab(33));await Idle();
+        Test(HubFormSlot.Content==AuroraSettingsCard&&!AuroraProposalPanel.IsExpanded&&AuroraProposalPort.Text==""&&AuroraProposalInput.Text==""&&auroraPreview==null,
+            "W24 same-route reselection revokes staged proposal and mounts same original control");
+        Click(HubAction);await Idle();AuroraProposalPort.Text="1";AuroraProposalInput.Text="island-fixture";await Idle();
         Test(AuroraProposalPreviewButton.IsEnabled,"085 synthetic proposal can be previewed only after explicit entry");Click(AuroraProposalPreviewButton);await Idle();
         Test(auroraPreview!=null&&AuroraProposalPreviewPanel.IsVisible&&auroraProposalActive==null&&!AuroraProposalSend.IsEnabled,"085 staged real preview is not permission to transmit");
         Click(IslandLink);await Idle();
@@ -658,6 +680,27 @@ public partial class MainWindow
                 WorkflowStepChoice.SelectedItem=WorkflowStepChoice.Items.OfType<ComboBoxItem>().Single(x=>Equals(x.Tag,step.ToString()));Click(WorkflowAdd);
             }
             Test(WorkflowSave.IsEnabled,"typed bounded fixture recipe");Click(WorkflowSave);
+            await Viewport(1024,720);Click(AuroraLink);Click(HubTab(36));await Idle();
+            Test(HubLocalNameRows.Items.Count==0&&HubLocalNames.IsEnabled&&!HubRevealedCommands.IsVisible,"W24 catalog name reveal is explicit");
+            Click(HubLocalNames);await Idle();
+            Test(HubRevealedCommands.IsVisible&&HubLocalNameRows.Items.OfType<RevealedHubCommand>().Any(x=>x.Phrase=="Синтетическая пауза"),"W24 exact saved synthetic identity visible only after reveal");
+            await Shot("036-commands-revealed");
+            var reviewButton=VisualDescendants<Button>(HubLocalNameRows).Single(b=>b.Tag is RevealedHubCommand row&&row.Phrase=="Синтетическая пауза");
+            Click(HubLocalNames);await Idle();Click(reviewButton);
+            Test(HubLocalNameRows.Items.Count==0&&workflowTicket==null&&!workflowExecuting,"W24 hidden rows cannot resurrect review");
+            Click(HubLocalNames);await Idle();Click(reviewButton);await Idle();
+            Test(HubRevealedCommands.IsVisible&&workflowTicket==null&&!workflowExecuting,"W24 detached row remains revoked even after explicit re-reveal of same revision");
+            Hide();await Idle();Show();await Idle();
+            Test(HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible&&workflowTicket==null,"W24 hide revokes names before showing same route again");
+            Click(HubLocalNames);await Idle();
+            SetWallpaperSessionLocked(true);SetWallpaperSessionLocked(false);await Idle();
+            Test(HubLocalNameRows.Items.Count==0&&!HubRevealedCommands.IsVisible&&workflowTicket==null,"W24 lock clears visible local command names without review");
+            Click(HubLocalNames);await Idle();
+            reviewButton=VisualDescendants<Button>(HubLocalNameRows).Single(b=>b.Tag is RevealedHubCommand row&&row.Phrase=="Синтетическая пауза");
+            Click(reviewButton);await Idle();
+            Test(workflowTicket is {} staged&&staged.State==WorkflowState.Review&&staged.Recipe.Phrase=="Синтетическая пауза"&&!workflowExecuting&&HubLocalNameRows.Items.Count==0&&File.ReadAllBytes(store.FilePath).SequenceEqual(baseProfile),
+                "W24 explicit revealed command opens original bounded review only; clears names and does not apply or launch");
+            HomeNav.IsChecked=true;await Idle();Test(workflowTicket==null&&!workflowExecuting,"W24 leaving review cancels original ticket");
             foreach(int width in new[]{900,700})
             {
                 await Viewport(width,720);Test(Math.Abs(StudioRoot.ActualWidth-width)<1,"actual responsive safety width "+width);

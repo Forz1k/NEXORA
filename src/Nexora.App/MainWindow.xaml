@@ -506,7 +506,7 @@
 <Grid x:Name="CareOverviewGrid">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="CareSideColumn" Width="2*"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                        <Border x:Name="CareVolumeCard" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="0,0,6,10"><StackPanel>
+                        <Border x:Name="CareVolumeCard" VerticalAlignment="Top" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="0,0,6,10"><StackPanel>
 <TextBlock Text="Диски" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/>
 <Grid x:Name="CareVolumeRow" Margin="0,0,0,8"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
 <StackPanel Margin="0,0,10,0"><TextBlock x:Name="CareVolumeLabel" Text="Том профиля" FontSize="15" FontWeight="SemiBold"/><TextBlock x:Name="CareCapacity" Text="Нет данных" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextWrapping="Wrap"/></StackPanel>
@@ -515,13 +515,13 @@
 <Border Background="{DynamicResource Elevated}" CornerRadius="8" Padding="10,7" Margin="0,4,0,8"><TextBlock Text="Ёмкость тома профиля. Это не прогноз очистки." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"/></Border>
 <Button x:Name="CareReviewCategories" Content="Выбрать категории" Click="ReviewCareCategories" Style="{StaticResource StudioPrimary}" Margin="0,3,0,0" HorizontalAlignment="Left"/>
 </StackPanel></Border>
-<Border x:Name="CareShortcuts" Grid.Column="1" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="6,0,0,10">
+<Border x:Name="CareShortcuts" VerticalAlignment="Top" Grid.Column="1" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="6,0,0,10">
                         <StackPanel>
                             <TextBlock Text="Последняя очистка" Style="{StaticResource WorkspaceHeading}"/><Border Background="{DynamicResource Ground}" CornerRadius="8" Padding="12" Margin="0,9,0,8"><StackPanel><TextBlock x:Name="CareLatestResult" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/><Button x:Name="CareHistoryLink" Content="История" HorizontalAlignment="Left" Click="OpenCleanupHistoryView" Margin="0,9,0,0"/></StackPanel></Border>
 <TextBlock Text="Диагностика без удаления" FontWeight="SemiBold" Margin="0,3,0,6"/>
                             <WrapPanel>
-                                <Button x:Name="DeepAudit" Background="{DynamicResource RoleGpuSurface}" Content="Проверить временную папку" Click="AnalyzeCleanupCategory" Margin="0,0,6,6"/>
-                                <Button x:Name="GameAudit" Background="{DynamicResource RoleRamSurface}" Content="Проверить кэши шейдеров" Click="AnalyzeCleanupCategory" Margin="0,0,6,6"/>
+                                <Button x:Name="DeepAudit" Background="{DynamicResource RoleGpuSurface}" Content="Временная папка" AutomationProperties.Name="Проверить временную папку" ToolTip="Проверить временную папку" Click="AnalyzeCleanupCategory" Margin="0,0,6,6"/>
+                                <Button x:Name="GameAudit" Background="{DynamicResource RoleRamSurface}" Content="Кэши шейдеров" AutomationProperties.Name="Проверить кэши шейдеров" ToolTip="Проверить кэши шейдеров" Click="AnalyzeCleanupCategory" Margin="0,0,6,6"/>
                             </WrapPanel>
                             <TextBlock x:Name="CleanupAuditStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                         </StackPanel>
@@ -595,11 +595,28 @@
 <Grid x:Name="HubGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition x:Name="HubSideColumn" Width="1*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 <Border x:Name="HubPrimary" Style="{StaticResource WorkspaceCard}" Padding="18" Margin="0,0,7,10"><StackPanel>
 <TextBlock x:Name="HubHeading" Style="{StaticResource WorkspaceHeading}"/><TextBlock x:Name="HubDescription" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,8"/>
-<StackPanel x:Name="HubSearchPanel" Visibility="Collapsed"><DockPanel><Button x:Name="HubMatch" DockPanel.Dock="Right" Content="Найти последовательность" Click="MatchReferenceHubCommand" Margin="7,0,0,0"/><TextBox x:Name="HubPhrase" AutomationProperties.Name="Фраза локального сценария" MaxLength="48" IsUndoEnabled="False" SpellCheck.IsEnabled="False" TextChanged="ClearHubMatch"/></DockPanel><TextBlock x:Name="HubMatchText" TextWrapping="Wrap" Margin="0,8,0,5" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/><Button x:Name="HubLocalNames" HorizontalAlignment="Left" Content="Показать имена из открытого каталога" Click="RevealLoadedLocalNames" Margin="0,6"/><ItemsControl x:Name="HubLocalNameRows"/></StackPanel>
-<ItemsControl x:Name="HubRows" Margin="0,4,0,9"><ItemsControl.ItemTemplate><DataTemplate><Border Background="{DynamicResource Ground}" CornerRadius="7" Padding="10,8" Margin="0,0,0,4"><TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-<Button x:Name="HubAction" Click="OpenReferenceHubAction" Style="{StaticResource Primary}" HorizontalAlignment="Left"/>
+<StackPanel x:Name="HubSearchPanel" Visibility="Collapsed">
+    <WrapPanel Margin="0,4,0,6"><TextBlock Text="Названия скрыты до твоего действия." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,12,4"/><Button x:Name="HubLocalNames" Content="Показать имена из открытого каталога" Click="RevealLoadedLocalNames" HorizontalAlignment="Left" Margin="0,0,0,4"/></WrapPanel>
+    <StackPanel x:Name="HubRevealedCommands" Visibility="Collapsed" Margin="0,0,0,14">
+        <Border Background="{DynamicResource Elevated}" CornerRadius="7" Padding="10,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Фраза" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/><TextBlock Grid.Column="1" Text="Сценарий" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/><TextBlock Grid.Column="2" Text="Действие" Foreground="{DynamicResource Muted}" FontSize="12" FontWeight="SemiBold"/></Grid></Border>
+        <ItemsControl x:Name="HubLocalNameRows" AutomationProperties.Name="Имена явно открытого локального каталога"><ItemsControl.ItemTemplate><DataTemplate><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="10,9"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Phrase}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Summary}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Button Grid.Column="2" Tag="{Binding}" Content="Предпросмотр" Style="{StaticResource StudioSecondary}" Click="PreviewRevealedHubCommand" AutomationProperties.Name="{Binding ReviewLabel}" Margin="6,0,0,0"/></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <TextBlock x:Name="HubCommandEmpty" Text="В открытом каталоге нет сохранённых сценариев." Visibility="Collapsed" Foreground="{DynamicResource Muted}" Margin="0,9,0,0"/>
+    </StackPanel>
+    <TextBlock Text="Текстовая команда" FontWeight="SemiBold" Margin="0,0,0,5"/>
+    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="HubFindColumn" Width="Auto"/></Grid.ColumnDefinitions><TextBox x:Name="HubPhrase" AutomationProperties.Name="Фраза локального сценария" MaxLength="48" MinHeight="36" IsUndoEnabled="False" SpellCheck.IsEnabled="False" TextChanged="ClearHubMatch"/><Button x:Name="HubMatch" Grid.Column="1" Content="Найти последовательность" Click="MatchReferenceHubCommand" HorizontalAlignment="Left" Margin="7,0,0,0"/></Grid>
+    <TextBlock x:Name="HubMatchText" TextWrapping="Wrap" Margin="0,8,0,9" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+</StackPanel>
+<ItemsControl x:Name="HubRows" Margin="0,4,0,9"><ItemsControl.ItemTemplate><DataTemplate><Border BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="0,11"><DockPanel>
+    <Border DockPanel.Dock="Right" Background="{DynamicResource Elevated}" CornerRadius="6" Padding="8,3" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding BadgeVisibility}"><TextBlock Text="{Binding State}" Foreground="{DynamicResource Ink}" FontSize="12"/></Border>
+    <StackPanel><TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"/><TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding DetailVisibility}"/></StackPanel>
+</DockPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+<Border x:Name="HubInlineConnection" Style="{StaticResource WorkspaceCard}" Padding="12" Margin="0,0,0,10" Visibility="Collapsed"><StackPanel><TextBlock Text="{Binding Text,ElementName=HubSideHeading}" FontWeight="SemiBold"/><TextBlock Text="{Binding Text,ElementName=HubState}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,3"/><TextBlock Text="{Binding Text,ElementName=HubBoundary}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
+<WrapPanel><Button x:Name="HubAction" Click="OpenReferenceHubAction" Style="{StaticResource Primary}" HorizontalAlignment="Left"/><Button x:Name="HubConnectStop" Content="Остановить Connect" Click="StopConnectClicked" IsEnabled="{Binding IsEnabled,ElementName=ConnectStop}" HorizontalAlignment="Left" Margin="0,8,0,0"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><Trigger Property="IsEnabled" Value="True"><Setter Property="Visibility" Value="Visible"/></Trigger></Style.Triggers></Style></Button.Style></Button></WrapPanel><ContentControl x:Name="HubFormSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" Margin="0,12,0,0"/>
 </StackPanel></Border>
-<Border x:Name="HubInspector" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top" Padding="17" Margin="7,0,0,10"><StackPanel><TextBlock x:Name="HubSideHeading" Style="{StaticResource WorkspaceHeading}"/><TextBlock x:Name="HubState" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,10,0,8"/><TextBlock x:Name="HubBoundary" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/><Button x:Name="HubConnectStop" Content="Остановить Connect" Click="StopConnectClicked" IsEnabled="{Binding IsEnabled,ElementName=ConnectStop}" HorizontalAlignment="Left" Margin="0,8,0,0"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><Trigger Property="IsEnabled" Value="True"><Setter Property="Visibility" Value="Visible"/></Trigger></Style.Triggers></Style></Button.Style></Button></StackPanel></Border>
+<Border x:Name="HubInspector" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top" Padding="17" Margin="7,0,0,10"><StackPanel><TextBlock x:Name="HubSideHeading" Style="{StaticResource WorkspaceHeading}"/><TextBlock x:Name="HubState" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,10,0,8"/><TextBlock x:Name="HubBoundary" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
 </Grid></StackPanel><Border x:Name="SettingsHubBanner" Style="{StaticResource Card}" Background="{DynamicResource StudioFeatureSurface}" Padding="0" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
 <DockPanel Margin="17"><Border DockPanel.Dock="Left" VerticalAlignment="Center" Width="49" Height="49" CornerRadius="14" Background="{DynamicResource RoleCpuBadge}" Margin="0,0,13,0"><Image Source="{Binding Source,ElementName=ShellWordmarkIcon}" Width="32" Height="32" AutomationProperties.Name="NEXORA"/></Border><StackPanel>
 <TextBlock Text="ПРОФИЛЬ NEXORA" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="Bold"/><TextBlock Text="Локальный профиль Studio" FontSize="23" FontWeight="SemiBold" Margin="0,4"/><WrapPanel><Button Content="Настроить оформление" Click="OpenLooks" HorizontalAlignment="Left" MinHeight="30" Padding="9,4" Margin="0,0,6,4"/><Button x:Name="MenuReferenceLink" Content="Меню и панели" Click="OpenReferenceMenus" Padding="9,4" Margin="0,0,0,4"/></WrapPanel></StackPanel></DockPanel>
@@ -2152,7 +2169,7 @@
                                 <ComboBoxItem x:Name="ModeImportedOption" Tag="imported" Content="Из файла" Visibility="Collapsed"/>
                             </ComboBox>
                             <ListBox x:Name="StudioModeCards" Tag="3" Background="Transparent" BorderThickness="0" Padding="0"
-                                     SelectedIndex="{Binding SelectedIndex, ElementName=ModePresetSelect, Mode=TwoWay}"
+                                     SelectedIndex="0"
                                      SelectionChanged="StudioModeCardChanged" KeyboardNavigation.DirectionalNavigation="Contained"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                      AutomationProperties.Name="Карточки профилей оформления">
@@ -2237,6 +2254,21 @@
                                         <TextBlock Text="Из файла" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" Foreground="{DynamicResource Ink}"/>
                                         <TextBlock Text="Локальный профиль" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
+                                </ListBoxItem>
+                                <ListBoxItem x:Name="ProfileCreateItem" Focusable="False" IsTabStop="False" AutomationProperties.Name="Новый профиль">
+                                    <StackPanel>
+                                        <TextBlock Text="Новый профиль" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/>
+                                        <Border Height="172" CornerRadius="8" Background="{DynamicResource Ground}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Rectangle Stroke="{DynamicResource Divider}" StrokeThickness="1" StrokeDashArray="3 3" RadiusX="8" RadiusY="8" IsHitTestVisible="False"/>
+                                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <Path Width="25" Height="25" Data="M 0,12.5 L 25,12.5 M 12.5,0 L 12.5,25" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" Margin="0,0,0,12" IsHitTestVisible="False"/>
+                                                    <Button x:Name="ProfileCreateDraft" Content="Создать" AutomationProperties.Name="Создать новый профиль" Style="{StaticResource StudioPrimary}" Click="OpenNewProfileCardDraft" IsEnabled="False"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Text="Новый локальный JSON" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                    </StackPanel>
                                 </ListBoxItem>
                             </ListBox>
                             <Border x:Name="StudioProfilePreview" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.Name="Предпросмотр изменений профиля" Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource Divider}"

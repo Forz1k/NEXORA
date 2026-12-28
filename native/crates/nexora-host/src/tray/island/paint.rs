@@ -111,8 +111,8 @@ fn label(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
 fn label_center(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
     draw_label(dc, s, r, size, weight, color, true)
 }
-fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, center: bool) {
-    let font = unsafe {
+fn make_font(size: i32, weight: i32) -> Raw {
+    unsafe {
         CreateFontW(
             -size,
             0,
@@ -129,7 +129,10 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
             0,
             wide("Segoe UI").as_ptr(),
         )
-    };
+    }
+}
+fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, center: bool) {
+    let font = make_font(size, weight);
     let old = if font.is_null() {
         null_mut()
     } else {
@@ -401,7 +404,16 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             Focus::Idle => unreachable!(),
         };
     }
-    txt(&header, pill.l + 38, 0, pill.r - 24, 40, 13, 600, ink);
+    txt(
+        &header,
+        pill.l + 38,
+        0,
+        pill.r - 24,
+        40,
+        13,
+        if f == Focus::Idle { 400 } else { 550 },
+        ink,
+    );
     txt("›", pill.r - 20, 0, pill.r - 7, 40, 17, 500, low);
     if h <= scene::PANEL_Y + 3 || w < 340 {
         return;
@@ -412,7 +424,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         return;
     }
     let s = scene::split(w);
-    if !matches!(page, Page::Timer | Page::Volume) {
+    if !matches!(page, Page::Timer | Page::Volume | Page::Power) {
         fill(dc, rect(18, 109, w - 18, 110), edge);
     }
     match page {
@@ -489,50 +501,64 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 box_(rect(s + 9, 341, w - 16, 453), 12, card, edge);
                 txt("Питание", s + 23, 350, w - 26, 379, 15, 600, ink);
                 icon(Icon::Power, s + 24, 393, 25, accent);
-                txt(&d.power.borrow(), s + 59, 385, w - 27, 431, 17, 600, ink);
+                txt(
+                    &d.power.borrow().summary,
+                    s + 59,
+                    385,
+                    w - 27,
+                    431,
+                    17,
+                    600,
+                    ink,
+                );
             }
             box_(rect(16, 462, w - 16, 590), 12, card, edge);
             txt("Инструменты", 28, 471, w - 28, 499, 15, 600, ink);
         }
         Page::Volume => {
-            icon(Icon::Sound, 18, 92, 24, ink);
+            icon(Icon::Sound, 18, 68, 24, ink);
+            txt("Громкость", w - 145, 61, w - 18, 96, 19, 600, ink);
             let read = d.volume_read.get();
+            txt("Выход", 18, 107, w - 212, 128, 14, 600, ink);
             txt(
                 if w < 430 {
-                    "ЗВУК"
+                    "По умолчанию"
                 } else {
-                    "ГРОМКОСТЬ · СНИМОК"
+                    "Устройство по умолчанию"
                 },
-                54,
-                65,
-                w - 218,
-                87,
-                10,
-                600,
+                18,
+                130,
+                w - 212,
+                150,
+                12,
+                400,
                 low,
             );
-            txt(
-                &read
-                    .map(|s| s.label().replace("Громкость Windows: ", ""))
-                    .unwrap_or("Недоступно".into()),
-                54,
-                86,
-                w - 219,
-                109,
-                16,
-                600,
-                ink,
-            );
+            txt("Снимок", 18, 150, w - 212, 166, 10, 400, low);
             if let Some(state) = read {
-                let len = (w - 278).clamp(10, 129);
-                let right = 54 + len;
-                rounded(dc, rect(54, 116, right, 122), dp(6), edge);
-                let x = 54 + (state.display_percent() as i32 * len) / 100;
-                if x > 54 {
-                    rounded(dc, rect(54, 116, x, 122), dp(6), accent)
+                let start = w - 200;
+                let len = 129;
+                let right = start + len;
+                rounded(dc, rect(start, 132, right, 138), dp(6), edge);
+                let x = start + (state.display_percent() as i32 * len) / 100;
+                if x > start {
+                    rounded(dc, rect(start, 132, x, 138), dp(6), accent)
                 }
-                rounded(dc, rect(x - 5, 113, x + 6, 125), dp(12), accent);
+                rounded(dc, rect(x - 5, 129, x + 6, 141), dp(12), accent);
+                txt(
+                    &state.label().replace("Громкость Windows: ", ""),
+                    start,
+                    147,
+                    w - 18,
+                    169,
+                    12,
+                    500,
+                    ink,
+                );
+            } else {
+                txt("Недоступно", w - 170, 124, w - 18, 167, 14, 500, low);
             }
+            fill(dc, rect(18, 174, w - 18, 175), edge);
         }
         Page::Timer => {
             icon(Icon::Clock, 16, 78, 28, ink);
@@ -541,11 +567,14 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 .unwrap_or(if matches!(f, Focus::Idle) { 300 } else { 0 });
             let cap = match f {
                 Focus::Idle => "ТАЙМЕР",
+                Focus::Running(_) if w < 374 => "ИДЁТ",
+                Focus::Paused(_) if w < 374 => "ПАУЗА",
+                Focus::Done if w < 374 => "ГОТОВО",
                 Focus::Running(_) => "ДО КОНЦА",
                 Focus::Paused(_) => "НА ПАУЗЕ",
                 Focus::Done => "ЗАВЕРШЁН",
             };
-            let end = (w - 225).max(104) - 3;
+            let end = scene::timer_cut(w) - 3;
             txt(cap, 53, 64, end, 87, 10, 600, low);
             txt(
                 &format!("{:02}:{:02}", sec / 60, sec % 60),
@@ -559,28 +588,48 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             );
         }
         Page::Power => {
-            box_(rect(16, 121, w - 16, 245), 12, card, edge);
-            txt("Питание компьютера", 30, 131, w - 22, 159, 16, 600, ink);
-            icon(Icon::Power, 30, 169, 22, accent);
-            txt(&d.power.borrow(), 63, 160, w - 30, 195, 18, 600, ink);
+            icon(Icon::Power, 18, 68, 24, ink);
+            txt("Питание", w - 145, 61, w - 18, 96, 19, 600, ink);
+            let power = d.power.borrow();
+            txt("Источник питания", 18, 103, w - 18, 124, 14, 600, ink);
+            txt(power.source, 18, 125, w - 18, 149, 14, 400, low);
+            fill(dc, rect(18, 154, w - 18, 155), edge);
+            txt("Батарея", 18, 159, w - 128, 181, 14, 600, ink);
+            txt(power.battery, 18, 180, w - 128, 202, 12, 400, low);
+            let charge = power.percent.map(|p| format!("{p}%")).unwrap_or("—".into());
+            txt(&charge, w - 106, 162, w - 18, 197, 18, 600, ink);
         }
         #[cfg(feature = "gsmtc-media")]
         Page::Music => {
             let v = d.media_view.borrow();
-            box_(rect(17, 119, 122, 211), 10, theme(0x433752, 5), outer);
-            icon(Icon::Music, 47, 145, 43, ink);
+            let cover = scene::cover_size(w);
+            let start = 17 + cover + 16;
+            let music_icon = if cover >= 155 { 58 } else { 38 };
+            box_(
+                rect(17, 119, 17 + cover, 119 + cover),
+                10,
+                theme(0x433752, 5),
+                outer,
+            );
+            icon(
+                Icon::Music,
+                17 + (cover - music_icon) / 2,
+                119 + (cover - music_icon) / 2,
+                music_icon,
+                ink,
+            );
             txt(
                 if d.media_enabled.get() {
                     v.state
                 } else {
                     "МЕДИА WINDOWS"
                 },
-                138,
+                start,
                 119,
                 w - 20,
                 144,
                 12,
-                600,
+                500,
                 low,
             );
             let title = if !d.media_enabled.get() {
@@ -590,10 +639,20 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             } else {
                 "Нет доступного трека"
             };
-            txt(title, 138, 143, w - 20, 181, 24, 650, ink);
-            txt(&v.artist, 138, 182, w - 20, 209, 14, 400, low);
+            txt(
+                title,
+                start,
+                143,
+                w - 20,
+                181,
+                if scene::narrow(w) { 18 } else { 24 },
+                650,
+                ink,
+            );
+            txt(&v.artist, start, 182, w - 20, 209, 14, 400, low);
             if d.media_enabled.get() {
-                box_(rect(16, 270, w - 16, 337), 12, card, edge);
+                let top = scene::media_bottom(w);
+                box_(rect(16, top, w - 16, 337), 12, card, edge);
                 txt(
                     if v.source.is_empty() {
                         "Источник Windows"
@@ -601,9 +660,9 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         &v.source
                     },
                     28,
-                    273,
+                    top + 2,
                     w - 195,
-                    300,
+                    top + 26,
                     13,
                     600,
                     ink,
@@ -617,7 +676,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         Mode::FollowWindows => "Текущая сессия Windows",
                     }
                 };
-                txt(detail, 28, 300, w - 190, 325, 12, 400, low);
+                txt(detail, 28, top + 26, w - 190, top + 49, 12, 400, low);
             }
         }
     }
@@ -683,18 +742,31 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
 
         let stack = page == Page::Home && ((r.t >= 211 && r.t <= 323) || r.t == 509);
-        let iy = if stack {
-            r.t + if r.b - r.t < 60 { 5 } else { 13 }
-        } else {
-            (r.t + r.b) / 2 - 8
-        };
-        let ix = if stack || b.text.is_empty() {
-            (r.l + r.r) / 2 - 8
-        } else {
-            r.l + 10
-        };
+        let text_top = r.t + if r.b - r.t < 60 { 25 } else { 36 };
         if let Some(ic) = b.icon {
-            icon(ic, ix, iy, 16, fore);
+            if stack {
+                // The logical content can compress vertically on shorter work areas.
+                // Reserve the actual painted caption band before sizing the graphic.
+                let top = d.fit_y(r.t);
+                let bottom = d.fit_y(text_top);
+                let desired = if r.b - r.t < 60 { 20 } else { 24 };
+                let sz = desired.min((bottom - top - 2).max(1));
+                stroke_icon(
+                    dc,
+                    ic,
+                    dp((r.l + r.r - sz) / 2),
+                    dp((top + bottom - sz) / 2),
+                    dp(sz),
+                    fore,
+                );
+            } else {
+                let x = if b.text.is_empty() {
+                    (r.l + r.r) / 2 - 8
+                } else {
+                    r.l + 10
+                };
+                icon(ic, x, (r.t + r.b) / 2 - 8, 16, fore);
+            }
         }
         let l = if (b.icon.is_some() && !stack) || b.text.is_empty() {
             r.l + 33
@@ -702,12 +774,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             r.l + 8
         };
         if stack {
-            let data = rect(
-                r.l + 3,
-                r.t + if r.b - r.t < 60 { 22 } else { 32 },
-                r.r - 3,
-                r.b - 3,
-            );
+            let data = rect(r.l + 3, text_top, r.r - 3, r.b - 3);
             label_center(dc, &b.text, data, dp(12), 500, fore);
         } else if wide > 24 && !b.text.is_empty() {
             if b.icon.is_none() {
@@ -717,4 +784,43 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             }
         }
     }
+}
+
+#[cfg(all(test, feature = "gsmtc-media"))]
+pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
+    #[repr(C)]
+    struct Extent {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn GetTextExtentPoint32W(dc: Raw, text: *const u16, n: i32, size: *mut Extent) -> i32;
+    }
+    let dc = unsafe { CreateCompatibleDC(null_mut()) };
+    if dc.is_null() {
+        return false;
+    }
+    let font = make_font(d.dip(13), 600);
+    if font.is_null() {
+        unsafe { DeleteDC(dc) };
+        return false;
+    }
+    let old = unsafe { SelectObject(dc, font) };
+    let mut size = Extent { x: 0, y: 0 };
+    let words = wide(&b.text);
+    let ok = !old.is_null()
+        && old as isize != -1
+        && unsafe {
+            GetTextExtentPoint32W(dc, words.as_ptr(), (words.len() - 1) as i32, &mut size)
+        } != 0
+        && size.x <= d.dip(b.area.r - 7) - d.dip(b.area.l + 8);
+    if !old.is_null() && old as isize != -1 {
+        unsafe { SelectObject(dc, old) };
+    }
+    unsafe {
+        DeleteObject(font);
+        DeleteDC(dc)
+    };
+    ok
 }
