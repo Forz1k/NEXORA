@@ -124,9 +124,9 @@
                         </Popup>
                     </Grid>
                 </Border>
-                <Grid><ScrollViewer x:Name="StudioNavScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <Grid><ScrollViewer x:Name="StudioNavScroll" Margin="0,0,-13,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                     <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources>
-                    <StackPanel>
+                    <StackPanel x:Name="NavList" HorizontalAlignment="Left">
                         <RadioButton x:Name="HomeNav" local:StudioNavSelection.SolidGlyph="True" TabIndex="0" Content="Главная" Tag="{StaticResource IconHomeNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="LooksNav" TabIndex="1" Content="Оформление" Tag="{StaticResource IconLooksNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <Button x:Name="IslandLink" TabIndex="2" Content="Остров" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M7.8 6h8.4a6 6 0 0 1 0 12h-8.4a6 6 0 0 1 0 -12z M8.2 12h5</Geometry></Button.Tag></Button>
@@ -137,7 +137,7 @@
                         <Button x:Name="DeviceLink" TabIndex="7" Content="Устройства" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M5 4h14a2 2 0 0 1 2 2v8.5a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-8.5a2 2 0 0 1 2 -2z M12 16.5v3.5 M8 20.2h8</Geometry></Button.Tag></Button>
                         <Button x:Name="BrowserLink" TabIndex="8" Content="Браузер" Click="OpenBrowserSection" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12 M3 12H21 M12 3C15 6 15.8 9 15.8 12S15 18 12 21 M12 3C9 6 8.2 9 8.2 12S9 18 12 21</Geometry></Button.Tag></Button>
                         <RadioButton x:Name="DiagnosticsNav" TabIndex="8" Content="Система" Tag="{StaticResource IconDiagnosticsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <Button x:Name="NavMoreToggle" TabIndex="9" Content="Ещё" Click="ToggleMoreNavigation" Style="{StaticResource SidebarMore}" Height="26" Margin="0,2,0,2" AutomationProperties.Name="Показать остальные разделы"><Button.Tag><Geometry>M6,9 L12,15 L18,9</Geometry></Button.Tag></Button>
+                        <Button x:Name="NavMoreToggle" TabIndex="9" Content="Ещё" Click="ToggleMoreNavigation" Style="{StaticResource SidebarMore}" Height="30" Margin="0,2,0,2" RenderTransformOrigin=".5,.5" AutomationProperties.Name="Показать остальные разделы"><Button.Tag><Geometry>M6,9 L12,15 L18,9</Geometry></Button.Tag></Button>
                         <StackPanel x:Name="NavMore" Visibility="Collapsed">
                         <RadioButton x:Name="WallpaperNav" TabIndex="9" Content="Обои" Tag="{StaticResource IconWallpaperNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                         <RadioButton x:Name="EffectsNav" TabIndex="10" Content="Эффекты" Tag="{StaticResource IconEffectsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
@@ -213,7 +213,7 @@
             <ScrollViewer Grid.Row="2" Grid.Column="1" x:Name="PageScroll" ScrollChanged="AlignStudioViewport" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources>
             <StackPanel x:Name="MainContent" Margin="28,25,28,12">
-<TextBlock x:Name="PageKicker" Margin="0,-1,0,0" Text="{Binding Text,ElementName=PageTitle,StringFormat='Studio    /    {0}'}" Foreground="{DynamicResource Muted}" FontSize="11" FontWeight="SemiBold" MinHeight="14"/>
+<TextBlock x:Name="PageKicker" Visibility="Collapsed" Margin="0,-1,0,0" Text="{Binding Text,ElementName=PageTitle,StringFormat='Studio    /    {0}'}" Foreground="{DynamicResource Muted}" FontSize="11" FontWeight="SemiBold" MinHeight="14"/>
                 <TextBlock x:Name="PageTitle" TextWrapping="Wrap" Text="Рабочий стол" FontSize="32" MinHeight="42" FontWeight="SemiBold" Margin="0,0,0,6"/>
                 <TextBlock x:Name="PageSubtitle" Foreground="{DynamicResource HomeBannerInk}" MinHeight="20" TextWrapping="Wrap" Margin="0,0,0,22"/>
                 <TextBlock x:Name="Notice" Foreground="{DynamicResource Positive}" AutomationProperties.LiveSetting="Polite"
@@ -242,7 +242,7 @@
                         <UniformGrid x:Name="HomeTiles" Grid.Row="2" Columns="5" Margin="-6,0,-6,14">
                         <Button Tag="island" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Остров">
                             <StackPanel VerticalAlignment="Center">
-                                <Path Data="M7 6H17Q21 6 21 10V14Q21 18 17 18H7Q3 18 3 14V10Q3 6 7 6Z M8 12H11" Style="{StaticResource HomeTileGlyph}"/>
+                                <Path Data="M7.8 6h8.4a6 6 0 0 1 0 12h-8.4a6 6 0 0 1 0 -12z M8.2 12h5" Style="{StaticResource HomeTileGlyph}"/>
                                 <TextBlock Text="Остров" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
                                 <TextBlock Text="Быстрое управление" FontSize="12" Foreground="{DynamicResource HomeBannerInk}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -256,7 +256,7 @@
                         </Button>
                         <Button Tag="widgets" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Виджеты">
                             <StackPanel VerticalAlignment="Center">
-                                <Path Data="M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z" Style="{StaticResource HomeTileGlyph}"/>
+                                <Path Data="{StaticResource IconWidgetsNav}" Style="{StaticResource HomeTileGlyph}"/>
                                 <TextBlock Text="Виджеты" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
                                 <TextBlock Text="Информативные" FontSize="12" Foreground="{DynamicResource HomeBannerInk}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -270,7 +270,7 @@
                         </Button>
                         <Button Tag="modes" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Профили">
                             <StackPanel VerticalAlignment="Center">
-                                <Path Data="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8 M4 21C4 16.5 7.5 14 12 14S20 16.5 20 21" Style="{StaticResource HomeTileGlyph}"/>
+                                <Path Data="{StaticResource IconModesNav}" Style="{StaticResource HomeTileGlyph}"/>
                                 <TextBlock Text="Профили" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
                                 <TextBlock Text="Сценарии и режимы" FontSize="12" Foreground="{DynamicResource HomeBannerInk}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -878,10 +878,10 @@
 <Border x:Name="HubInspector" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top" Padding="17" Margin="7,0,0,10"><StackPanel><TextBlock x:Name="HubSideHeading" Style="{StaticResource WorkspaceHeading}"/><TextBlock x:Name="HubState" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,10,0,8"/><TextBlock x:Name="HubBoundary" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/></StackPanel></Border>
 </Grid></StackPanel><Border x:Name="SettingsHubBanner" Style="{StaticResource Card}" Background="{DynamicResource StudioFeatureSurface}" Padding="0" Margin="0,0,0,12"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
 <DockPanel Margin="17"><Border DockPanel.Dock="Left" VerticalAlignment="Center" Width="49" Height="49" CornerRadius="14" Background="{DynamicResource RoleCpuBadge}" Margin="0,0,13,0"><Image Source="{Binding Source,ElementName=ShellWordmarkIcon}" Width="32" Height="32" AutomationProperties.Name="NEXORA"/></Border><StackPanel>
-<TextBlock Text="ПРОФИЛЬ NEXORA" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="Bold"/><TextBlock Text="Локальный профиль Studio" FontSize="23" FontWeight="SemiBold" Margin="0,4"/><WrapPanel><Button Content="Настроить оформление" Click="OpenLooks" HorizontalAlignment="Left" MinHeight="30" Padding="9,4" Margin="0,0,6,4"/><Button x:Name="MenuReferenceLink" Content="Меню и панели" Click="OpenReferenceMenus" Padding="9,4" Margin="0,0,0,4"/></WrapPanel></StackPanel></DockPanel>
+<TextBlock Text="Локальный профиль Studio" FontSize="23" FontWeight="SemiBold" Margin="0,4"/><WrapPanel><Button Content="Настроить оформление" Click="OpenLooks" HorizontalAlignment="Left" MinHeight="30" Padding="9,4" Margin="0,0,6,4"/><Button x:Name="MenuReferenceLink" Content="Меню и панели" Click="OpenReferenceMenus" Padding="9,4" Margin="0,0,0,4"/></WrapPanel></StackPanel></DockPanel>
 <Border Grid.Column="1" CornerRadius="0,14,14,0" Background="{DynamicResource SceneHeroCover}"><Border Background="{DynamicResource SceneSignature}" VerticalAlignment="Bottom" Height="54"/></Border></Grid></Border><Grid x:Name="SettingsColumnsGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition x:Name="SettingsColumnsColumn" Width="2*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel x:Name="SettingsColumnsLeft">                    <Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="ПАРАМЕТРЫ STUDIO" FontSize="11" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,5"/><TextBlock Text="Движение и язык" FontSize="18" FontWeight="SemiBold"/>
+<TextBlock Text="Движение и язык" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock Text="Анимации не блокируют управление. Системные ограничения имеют приоритет."
                                        Foreground="{DynamicResource Muted}" Margin="0,5,0,10"/>
                             <WrapPanel Margin="0,0,0,8">
@@ -901,7 +901,7 @@
                     </Border>
                     <Border Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="WINDOWS" FontSize="11" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,5"/><TextBlock Text="Поведение" FontSize="18" FontWeight="SemiBold"/>
+<TextBlock Text="Поведение" FontSize="18" FontWeight="SemiBold"/>
                             <CheckBox Style="{StaticResource StudioSwitch}" x:Name="StartupCheck" Content="Запускать NEXORA в трее при входе в Windows" IsEnabled="False"
                                       Checked="StartupChanged" Unchecked="StartupChanged" Margin="0,14,0,5"/>
                             <TextBlock x:Name="StartupHelp" Foreground="{DynamicResource Muted}"/>
@@ -912,7 +912,6 @@
                             <Expander x:Name="IslandGuide" Header="Island · управление в трее" Margin="0,0,0,18"><StackPanel Margin="0,5">
 <TextBlock Text="Если Native Host уже запущен, открой его меню в области уведомлений Windows и выбери Island. В меню доступны фокус-таймер и управление громкостью. Открытие этой справки не запускает Host." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
 <Button Content="Посмотреть расположение на схеме" Click="OpenIslandPreview" HorizontalAlignment="Left" Margin="0,8,0,0"/></StackPanel></Expander>
-<TextBlock Text="NEXORA CONNECT" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5"/>
                             <TextBlock Text="Пульт с телефона" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="ConnectAvailability" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,6"/>
                             <Expander x:Name="ConnectPanel" IsExpanded="False" Header="Локальное сопряжение Connect">
@@ -932,8 +931,7 @@
                 </StackPanel><StackPanel x:Name="SettingsColumnsRight" Grid.Column="1">
                     <Border x:Name="AuroraSettingsCard" Style="{StaticResource Card}" Padding="18" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock x:Name="AuroraSettingsHeading" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.HeadingLevel="Level2" Text="AURORA AI · LOCAL" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5"/>
-                            <TextBlock Text="Локальное предложение" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="AuroraSettingsHeading" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.HeadingLevel="Level2" Text="Локальное предложение" FontSize="18" FontWeight="SemiBold"/>
                             <TextBlock x:Name="AuroraProposalAvailability" Foreground="{DynamicResource Muted}" Margin="0,5,0,6" AutomationProperties.LiveSetting="Polite"/>
                             <Expander x:Name="AuroraProposalPanel" IsExpanded="False" IsEnabled="False">
                                 <Expander.Header><TextBlock Text="Локальный обмен текстом с Aurora" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/></Expander.Header>
@@ -1357,7 +1355,6 @@
                     </Border>
                     <Border Style="{StaticResource Card}" Padding="18" CornerRadius="16">
                         <StackPanel>
-                            <TextBlock Text="01  /  БИБЛИОТЕКА" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
                             <TextBlock Text="Мои изображения" FontSize="22" FontWeight="SemiBold" Margin="0,5,0,3"/>
                             <TextBlock x:Name="WallpaperStatus" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Muted}" Margin="0,0,0,10"/>
                             <Label Content="Поиск по названию" Target="{Binding ElementName=WallpaperSearch}" Padding="0,0,0,4"/>
@@ -1470,7 +1467,6 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="02  /  КОМПОЗИЦИЯ" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
                             <TextBlock Text="Примерка на экране" FontSize="22" FontWeight="SemiBold" Margin="0,5,0,0"/>
                             <TextBlock x:Name="WallpaperDimensions" Foreground="{DynamicResource Muted}" Margin="0,5,0,8"/>
                             <TextBlock Text="Экран для предпросмотра" Margin="0,6,0,3"/>
@@ -1517,7 +1513,6 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="03  /  ДВИЖЕНИЕ" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
                             <TextBlock Text="Условия предпросмотра" FontSize="22" FontWeight="SemiBold" Margin="0,5,0,0"/>
                             <CheckBox x:Name="MotionUseWindow" Content="Ограничить время предпросмотра" Margin="0,8,0,8"/>
                             <WrapPanel Margin="0,0,0,8">
@@ -2340,7 +2335,6 @@
                         </StackPanel>
                     </Border><Border x:Name="ReferenceEffectsInspector" Grid.Column="1" Style="{StaticResource WorkspaceCard}" VerticalAlignment="Top">
                         <StackPanel>
-                            <TextBlock Text="ПРЕДПРОСМОТР В STUDIO" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
                             <TextBlock Text="Параметры эффекта" FontSize="23" FontWeight="SemiBold" Margin="0,4,0,5"/>
                             <TextBlock Text="Эффекты видны только в этом окне и не меняют рабочий стол Windows."
                                        Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
@@ -2407,7 +2401,6 @@
                               <Path Data="{StaticResource IconGamingNav}" Width="101" Height="70" Stretch="Uniform" Stroke="{DynamicResource Accent}" StrokeThickness="1.1" Opacity=".6"/>
                              </Grid>
                              <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="21,16" MaxWidth="310">
-                              <TextBlock Text="ПРОФИЛЬ ПРОИЗВОДИТЕЛЬНОСТИ" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource RoleCpuInk}"/>
                               <TextBlock Text="Игровой режим" FontSize="32" FontWeight="SemiBold" Margin="0,8,0,0" Foreground="{DynamicResource GameTitleInk}"/>
                               <TextBlock x:Name="GamingStatus" Text="Обычный режим" Margin="0,4,0,12" MaxWidth="250" HorizontalAlignment="Left" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource GameTitleInk}"/>
                               <Button x:Name="GamingButton" Style="{StaticResource Primary}" Background="{DynamicResource SceneAction}" Foreground="{DynamicResource SceneActionText}" IsEnabled="False" Content="Включить игровой режим" Click="ToggleGaming" HorizontalAlignment="Left"/>
@@ -2700,7 +2693,6 @@
                     </Border>
                     <Border x:Name="SequenceCard" Style="{StaticResource Card}" Margin="0,0,0,12" IsEnabled="False">
                         <StackPanel>
-                            <TextBlock Text="СЦЕНАРИИ ОФОРМЛЕНИЯ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
                             <TextBlock Text="Собери свой профиль" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,4"/>
                             <TextBlock Text="До восьми шагов: только тема, акцент и движение в NEXORA. Применяется итог, а не промежуточные шаги."
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
@@ -2867,7 +2859,6 @@
                     </Border>
                     <Border x:Name="SmartModesEditorCard" Style="{StaticResource Card}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="SMART MODES · ТЕКУЩАЯ STUDIO" Foreground="{DynamicResource Accent}" FontSize="10" FontWeight="SemiBold"/>
                             <TextBlock x:Name="SmartModesEditorHeading" Text="Автоматическое оформление" Foreground="{DynamicResource Ink}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
                             <TextBlock Text="Правила временно меняют только тему и акцент этого окна. Уменьшение движения можно только усилить. Настройки не записываются; после отключения вернётся сохранённый вид. Правила не сохраняются после закрытия Studio."
                                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,10"/>
@@ -3110,7 +3101,6 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="СИМУЛЯЦИЯ УСЛОВИЙ" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
                             <TextBlock Text="Какое правило сработает?" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
                             <TextBlock Text="Модель условий для примера. Она не читает состояние твоего ПК и не включает профиль."
                                        Foreground="{DynamicResource Muted}" Margin="0,4,0,12"/>

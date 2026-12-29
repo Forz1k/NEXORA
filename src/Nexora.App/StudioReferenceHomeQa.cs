@@ -118,6 +118,8 @@ public partial class MainWindow
         bool paused = homeTrack is { Present: true, Playing: false };
         await Idle(); double loadPaused = await Load(); Save("home-paused", 1);
         ShowMoreNavigation(true); await Idle(); Save("home-more", 1); ShowMoreNavigation(false);
+        StudioNavCompact.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Idle(); await Idle(); Save("home-rail", 1);
+        StudioNavCompact.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Idle(); await Idle();
         PageScroll.ScrollToVerticalOffset(700); await Idle(); await Idle(); Save("home-details", 1); PageScroll.ScrollToTop();
         foreach (var (route, name) in new[] { (LooksNav, "appearance"), (WallpaperNav, "wallpapers"), (WidgetsNav, "widgets"), (ModesNav, "profiles"),
             (DiagnosticsNav, "system"), (SystemCareNav, "cleanup"), (GamingNav, "games"), (SettingsNav, "settings"), (ToolsNav, "tools") })

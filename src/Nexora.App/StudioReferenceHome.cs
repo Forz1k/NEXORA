@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -63,7 +64,7 @@ public partial class MainWindow
     private void SyncHomeHeading(bool home)
     {
         var state = home ? Visibility.Collapsed : Visibility.Visible;
-        PageKicker.Visibility = PageTitle.Visibility = PageSubtitle.Visibility = state;
+        PageTitle.Visibility = PageSubtitle.Visibility = state; // no caption above the title: the lit menu entry already names the place
         if (home) RefreshHomeGreeting();
     }
 
@@ -143,7 +144,7 @@ public partial class MainWindow
     {
         bool roomy = Sidebar.Width >= 250;
         double rail = Sidebar.Width;
-        double free = StudioClientHeight - 62 - 26 - 100 - 34 - (NavMore.Visibility == Visibility.Visible ? 9 * 36 : 0);
+        double free = StudioClientHeight - 62 - 26 - 100 - 34;
         double height = StudioIconsOnly ? 36 : Math.Clamp(free / 10 - 4, 34, 54);
         double glyph = StudioIconsOnly ? 20 : rail >= 270 ? 23 : roomy ? 21 : 19;
         double gap = rail >= 270 ? 20 : roomy ? 17 : 12;
@@ -157,6 +158,18 @@ public partial class MainWindow
             StudioNavSelection.SetGlyphSize(item, glyph);
             StudioNavSelection.SetGlyphGap(item, new Thickness(0, 0, gap, 0));
         }
+        // The extra sections share the two columns of the list above them, one step quieter.
+        double inset = StudioIconsOnly ? 2 : rail >= 270 ? 18 : roomy ? 15 : 10;
+        foreach (var item in NavMore.Children.OfType<Control>())
+        {
+            item.Height = StudioIconsOnly ? 36 : 40;
+            item.Margin = new Thickness(0, 1, 0, 1);
+            item.FontSize = rail >= 270 ? 15 : roomy ? 14.5 : 13;
+            item.Padding = new Thickness(StudioIconsOnly ? 2 : inset + 1.5, 5, StudioIconsOnly ? 2 : 6, 5);
+            StudioNavSelection.SetGlyphSize(item, glyph - 3);
+            StudioNavSelection.SetGlyphGap(item, new Thickness(0, 0, gap + 1.5, 0));
+        }
+        NavList.Width = Math.Max(1, rail - Sidebar.Padding.Left - Sidebar.Padding.Right - 1); // the scroll bar lives in the margin
         // The mark and the name stand exactly over the symbols and the labels of the list.
         double left = SceneHeader.Padding.Left, lead = 14 + 1 + (rail >= 270 ? 18 : roomy ? 15 : 10);
         ShellBrand.Margin = StudioIconsOnly ? new Thickness(13 - left, 0, 0, 0) : new Thickness(lead + glyph / 2 - 18 - left, 0, 0, 0);

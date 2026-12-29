@@ -366,10 +366,29 @@ public partial class MainWindow
     private void ShowMoreNavigation(bool open)
     {
         moreOpenedByRoute = false;
+        bool changed = open != (NavMore.Visibility == Visibility.Visible);
+        // Closing must not drop keyboard focus into nowhere.
+        if (!open && NavMore.IsKeyboardFocusWithin) NavMoreToggle.Focus();
         NavMore.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        NavMoreToggle.Tag = Geometry.Parse(open ? "M6,15 L12,9 L18,15" : "M6,9 L12,15 L18,9");
+        var turn = new RotateTransform(open ? 180 : 0);
+        NavMoreToggle.RenderTransform = turn;
         AutomationProperties.SetName(NavMoreToggle, TranslateStudio(open ? "Свернуть остальные разделы" : "Показать остальные разделы"));
         LayoutPrimaryNavigation();
+        if (!changed) return;
+        if (open) Dispatcher.BeginInvoke(() => { if (NavMore.IsVisible) StudioNavScroll.ScrollToEnd(); }, DispatcherPriority.Loaded);
+        if (!StudioMotionAvailable) return;
+        turn.BeginAnimation(RotateTransform.AngleProperty, StudioEase(open ? 0 : 180, open ? 180 : 0, 180));
+        if (!open) return;
+        // The main list stays anchored; the extra entries settle in with a short stagger.
+        int order = 0;
+        foreach (var item in NavMore.Children.OfType<FrameworkElement>())
+        {
+            var shift = new TranslateTransform();
+            item.RenderTransform = shift;
+            int time = 140 + 18 * order++;
+            shift.BeginAnimation(TranslateTransform.YProperty, StudioEase(-6, 0, time));
+            item.BeginAnimation(OpacityProperty, StudioEase(0, 1, time));
+        }
     }
 
     private void OpenBrowserSection(object sender, RoutedEventArgs e)

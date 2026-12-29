@@ -880,7 +880,7 @@ public partial class MainWindow
         }
         Button HubTab(int id)=>HubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
         Button AutomationTab(int id)=>AutomationHubTabs.Children.OfType<Button>().Single(b=>Equals(b.Tag,id));
-        static bool OwnerBeacon(RadioButton b){b.ApplyTemplate();return b.Template.FindName("ShellNavBeacon",b) is Border {Opacity:>0.5};}
+        static bool OwnerBeacon(RadioButton b){b.ApplyTemplate();return b.Template.FindName("ShellNavChrome",b) is Border chrome&&chrome.Background!=System.Windows.Media.Brushes.Transparent;}
         var ecoPrefs=prefs;
         Click(DeviceLink);await Idle();Test(SettingsPage.IsVisible&&SettingsNav.IsChecked==true&&!OwnerBeacon(SettingsNav)&&hubRoute==38&&ConnectPanel.IsExpanded&&ConnectPanel.IsVisible&&connectWindow==null&&!connectOpening&&HubFormSlot.Content==ConnectSettingsCard&&!SettingsColumnsLeft.Children.Contains(ConnectSettingsCard),"038 original Connect controls mounted; no paired phone asserted");await Shot("038_connect");
         Click(HubTab(39));await Idle();Test(ConnectPanel.IsVisible&&!ConnectStart.IsEnabled&&connectWindow==null&&!connectOpening,"039 isolated source cannot start Connect or generate pairing");await Shot("039_connect-pair");
