@@ -65,22 +65,44 @@ impl Shape {
     }
 }
 /// Straight BGR from GDI becomes premultiplied BGRA inside the shapes and nothing outside them.
+/// Only the corners need arithmetic; everything between them is a plain fill.
 pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
+    let soft = |p: &mut u32, a: u32| {
+        *p = match a {
+            0 => 0,
+            255 => *p | 0xff00_0000,
+            _ => {
+                let part = |shift: u32| (((*p >> shift) & 255) * a / 255) << shift;
+                (a << 24) | part(16) | part(8) | part(0)
+            }
+        };
+    };
     for (y, row) in pixels.chunks_exact_mut(width as usize).enumerate() {
+        let y = y as i32;
+        let mut here = shapes.iter().filter(|s| y >= s.area.t && y < s.area.b);
+        let (Some(shape), None) = (here.next(), here.next()) else {
+            for (x, p) in row.iter_mut().enumerate() {
+                let covers = shapes.iter().map(|s| s.cover(x as i32, y));
+                soft(p, covers.max().unwrap_or(0));
+            }
+            continue;
+        };
+        let (l, r) = (shape.area.l.clamp(0, width), shape.area.r.clamp(0, width));
+        let corner = shape.radius.ceil() as i32;
+        let flat = y >= shape.area.t + corner && y < shape.area.b - corner;
+        let inner = if flat {
+            l..r
+        } else {
+            let from = (shape.area.l + corner).clamp(l, r);
+            from..(shape.area.r - corner).clamp(from, r)
+        };
         for (x, p) in row.iter_mut().enumerate() {
-            let a = shapes
-                .iter()
-                .map(|s| s.cover(x as i32, y as i32))
-                .max()
-                .unwrap_or(0);
-            *p = match a {
-                0 => 0,
-                255 => *p | 0xff00_0000,
-                _ => {
-                    let part = |shift: u32| (((*p >> shift) & 255) * a / 255) << shift;
-                    (a << 24) | part(16) | part(8) | part(0)
-                }
-            };
+            let x = x as i32;
+            if inner.contains(&x) {
+                *p |= 0xff00_0000;
+            } else {
+                soft(p, shape.cover(x, y));
+            }
         }
     }
 }
@@ -191,6 +213,28 @@ impl Data {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_fast_fill_matches_the_coverage_of_every_pixel() {
+        for (radius, pill) in [(10., 20), (12.5, 25), (7.3, 31)] {
+            let shapes = [
+                Shape {
+                    area: scene::rect(21, 0, 82, pill),
+                    radius,
+                },
+                Shape {
+                    area: scene::rect(-1, 35, 101, 79),
+                    radius: radius + 3.,
+                },
+            ];
+            let mut pixels = vec![0x00ff_ffff_u32; 100 * 80];
+            cut(&mut pixels, 100, &shapes);
+            for (i, p) in pixels.iter().enumerate() {
+                let (x, y) = ((i % 100) as i32, (i / 100) as i32);
+                let a = shapes.iter().map(|s| s.cover(x, y)).max().unwrap_or(0);
+                assert_eq!(p >> 24, a, "{x},{y} radius {radius}");
+            }
+        }
+    }
     #[test]
     fn edges_are_smooth_and_the_gap_is_empty() {
         let shapes = [
