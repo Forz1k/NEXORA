@@ -105,6 +105,9 @@ fn veil(pixels: &mut [u32], width: i32, panel: Rect, inset: i32, body: u32, show
     }
 }
 
+/// Part of the opening movement after which the page contents start to arrive.
+pub(super) const REVEAL: f64 = 0.72;
+
 impl Data {
     pub(super) fn shapes(&self, width: i32, height: i32) -> Vec<Shape> {
         let pill = scene::pill(self.logical(width), self.pill_width());
@@ -123,10 +126,16 @@ impl Data {
         }
         shapes
     }
-    /// True when Windows accepted the frame.
-    pub(super) fn present(&self, w: Raw) -> bool {
+    /// True when Windows accepted the frame. With `place` the position, the size and the picture
+    /// change in one step, so a moving window never shows an old frame cut to a new outline.
+    pub(super) fn present(&self, w: Raw, place: Option<(super::Point, i32, i32)>) -> bool {
         let mut r = Rect::default();
-        if unsafe { GetClientRect(w, &mut r) } == 0 || r.r <= 0 || r.b <= 0 {
+        if let Some((_, width, height)) = place {
+            (r.r, r.b) = (width, height);
+        } else if unsafe { GetClientRect(w, &mut r) } == 0 {
+            return false;
+        }
+        if r.r <= 0 || r.b <= 0 {
             return false;
         }
         let dc = unsafe { CreateCompatibleDC(null_mut()) };
@@ -152,16 +161,19 @@ impl Data {
                 let curve = self.curve.get();
                 let now = Instant::now();
                 if let (true, Some(panel)) = (curve.animating(now), shapes.get(1)) {
-                    let shown = ((curve.value(now) - 0.72) / 0.28) as f32;
+                    let shown = ((curve.value(now) - REVEAL) / (1. - REVEAL)) as f32;
                     let body = paint::panel_color(self);
                     veil(pixels, r.r, panel.area, self.dip(9), body, shown);
                 }
                 cut(pixels, r.r, &shapes);
                 let size = Size { x: r.r, y: r.b };
                 let origin = super::Point::default();
+                let at = place
+                    .as_ref()
+                    .map_or(null(), |(at, _, _)| at as *const super::Point);
                 let blend = [0, 0, self.look.get().alpha(), 1];
                 ok = unsafe {
-                    UpdateLayeredWindow(w, null_mut(), null(), &size, dc, &origin, 0, &blend, 2)
+                    UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)
                 } != 0;
                 unsafe { SelectObject(dc, old) };
             }

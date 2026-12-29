@@ -65,6 +65,7 @@ unsafe extern "system" {
     ) -> Raw;
     fn SetTextColor(dc: Raw, c: u32) -> u32;
     fn SetBkMode(dc: Raw, mode: i32) -> i32;
+    fn IntersectClipRect(dc: Raw, l: i32, t: i32, r: i32, b: i32) -> i32;
 }
 fn rgb(h: u32) -> u32 {
     ((h >> 16) & 255) | (h & 0xff00) | ((h & 255) << 16)
@@ -171,7 +172,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     if !dc.is_null() {
         if d.flat.get() {
             render(dc, w, d);
-        } else if !d.present(w) {
+        } else if !d.present(w, None) {
             // An older or restricted compositor: whole-window opacity and the flat region.
             d.flat.set(true);
             unsafe { super::SetLayeredWindowAttributes(w, 0, d.look.get().alpha(), 2) };
@@ -673,6 +674,15 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     }
     box_(rect(0, scene::PANEL_Y, w, h), 20, panel, outer);
     let page = d.page.get();
+    let (curve, now) = (d.curve.get(), Instant::now());
+    if curve.animating(now) {
+        // A growing panel is plain glass first; then its contents fade in, clear of the lit rim.
+        if curve.value(now) < super::layer::REVEAL {
+            return;
+        }
+        let (rim, top) = (dp(9), dp(scene::PANEL_Y));
+        unsafe { IntersectClipRect(dc, rim, top + rim, area.r - rim, area.b - rim) };
+    }
     if h < 98 {
         return;
     }

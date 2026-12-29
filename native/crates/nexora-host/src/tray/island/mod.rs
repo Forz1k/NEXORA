@@ -382,6 +382,8 @@ struct Data {
     pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
     pill_seen: Cell<i32>,
+    /// The outline region is off while the window moves; alpha alone shapes it then.
+    loose: Cell<bool>,
     standalone: bool,
     studio_route: Option<Weak<dyn StudioRoute>>,
     aurora_presented: Cell<bool>,
@@ -1061,10 +1063,26 @@ impl Data {
         let y = (area.t + top).min(area.b - height);
         let size = (width, height);
         let pill_changed = self.pill_seen.replace(cw) != cw;
-        if force || pill_changed || self.size.get() != size {
+        let moving = self.curve.get().animating(Instant::now())
+            && !self.flat.get()
+            && !self.region_failed.get();
+        if force || pill_changed || self.size.get() != size || (self.loose.get() && !moving) {
             self.drawn.set(None);
             self.aurora_presented.set(false);
             self.size.set(size);
+            let place = Some((Point { x, y }, width, height));
+            if moving {
+                if !self.loose.replace(true) {
+                    unsafe { SetWindowRgn(w, null_mut(), 0) };
+                }
+                if self.present(w, place) {
+                    return;
+                }
+            } else if self.loose.get() {
+                // The last step of the movement; the exact outline returns right after it.
+                self.present(w, place);
+            }
+            self.loose.set(false);
             if unsafe { SetWindowPos(w, -1isize as Raw, x, y, width, height, REPOSITION & !0x0040) }
                 == 0
             {
@@ -1455,6 +1473,7 @@ impl Island {
             pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),
             pill_seen: Cell::new(0),
+            loose: Cell::new(false),
             standalone,
             studio_route,
             aurora_presented: Cell::new(false),

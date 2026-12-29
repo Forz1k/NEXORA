@@ -13,6 +13,7 @@ public static class Live {
  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w,uint m,IntPtr a,IntPtr b);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string n);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p,int f);
  [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] public static extern bool Param(uint a,uint b,IntPtr c,uint d);
  [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")] public static extern bool Read(uint a,uint b,out int c,uint d);
@@ -22,6 +23,7 @@ public static class Live {
 # The disposable server image has window animation off; the owner's Windows normally has it on.
 $was=0;[void][Live]::Read(0x1042,0,[ref]$was,0);[void][Live]::Param(0x1043,0,[IntPtr]1,2)
 $now=0;[void][Live]::Read(0x1042,0,[ref]$now,0);Write-Host "Client animation: $was -> $now"
+[void][Live]::SetCursorPos(6,700) # a pointer over the panel would keep it open by hover
 $form=New-Object Windows.Forms.Form
 $form.FormBorderStyle='None';$form.StartPosition='Manual';$form.Location='0,0';$form.Size='1010,640'
 $form.BackgroundImage=[Drawing.Image]::FromFile((Resolve-Path $Picture).Path);$form.BackgroundImageLayout='Stretch'
@@ -46,7 +48,7 @@ try{
   Pause-Live 700;Shot 'live-1-compact'
   $a=Bounds;$compactLoad=Load $p
   Click 60 20;$steps=@();$t=[Diagnostics.Stopwatch]::StartNew()
-  while($t.ElapsedMilliseconds -lt 420){[Windows.Forms.Application]::DoEvents();$r=Bounds;$k="$($r.Rt-$r.L)";if($steps -notcontains $k){$steps+=$k;if($steps.Count -eq 4){Shot 'live-2-motion'}};Start-Sleep -Milliseconds 5}
+  while($t.ElapsedMilliseconds -lt 420){[Windows.Forms.Application]::DoEvents();$r=Bounds;$k="$($r.Rt-$r.L)";if($steps -notcontains $k){$steps+=$k;if($steps.Count -eq 3){Shot 'live-2-motion'}elseif($steps.Count -eq 6){Shot 'live-2-reveal'}};Start-Sleep -Milliseconds 5}
   Write-Host "Opening widths: $($steps -join ' ')";if($now -and $steps.Count -lt 4){throw 'No visible opening motion.'}
   Pause-Live 1800;Shot 'live-3-open'
   $b=Bounds;if($b.Rt-$b.L -le $a.Rt-$a.L){throw 'Island did not open.'}
