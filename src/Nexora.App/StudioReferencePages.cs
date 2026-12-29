@@ -263,7 +263,9 @@ public partial class MainWindow
             copy.Children.Add(state);
             deviceList.Children.Add(Glass(copy, new Thickness(6, 0, 6, 0), "HomeTilePaint"));
         }
-        deviceList.Children.Add(GlassTile("Добавить", "Сопрячь телефон", G("M12,5 V19 M5,12 H19"), (_, _) => SetHubRoute(39), true));
+        var add = GlassTile("Добавить", "Сопрячь телефон", G("M12,5 V19 M5,12 H19"), (_, _) => SetHubRoute(39), true);
+        add.Height = double.NaN;
+        deviceList.Children.Add(add);
     }
 
     // ---- Automations

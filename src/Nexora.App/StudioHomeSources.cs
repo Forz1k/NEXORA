@@ -357,6 +357,8 @@ public partial class MainWindow
     private bool moreOpenedByRoute;
     private void FollowMoreNavigation(RadioButton next)
     {
+        // The Browser entry lives on the Appearance route; it must not stay lit on any other page.
+        MarkBrowserSection(next == LooksNav && AppearanceBrowserPane.Visibility == Visibility.Visible);
         if (next.Parent == NavMore) { if (NavMore.Visibility != Visibility.Visible) { ShowMoreNavigation(true); moreOpenedByRoute = true; } }
         else if (moreOpenedByRoute) ShowMoreNavigation(false);
     }

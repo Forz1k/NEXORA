@@ -267,9 +267,11 @@ public partial class MainWindow
     private void OpenModuleShortcut(object sender,RoutedEventArgs e)
     {
         LeaveSettingsCategory();LeaveIslandReference();LeaveReferenceMenus();if(hubRoute!=0)LeaveReferenceHub();
-        if(sender==AuroraLink||sender==DeviceLink){SettingsNav.IsChecked=true;SetHubRoute(sender==AuroraLink?33:38);return;}
-        if(sender==WorkflowLink){ModesNav.IsChecked=true;SetAutomationRoute(47);return;}
-        if(sender==IslandLink){SelectBaseStudioRoute(SettingsNav);OpenIslandReference();}
+        if(sender==AuroraLink||sender==DeviceLink){SettingsNav.IsChecked=true;SetHubRoute(sender==AuroraLink?33:38);}
+        else if(sender==WorkflowLink){ModesNav.IsChecked=true;SetAutomationRoute(47);}
+        else if(sender==IslandLink){SelectBaseStudioRoute(SettingsNav);OpenIslandReference();}
+        // These entries are visible themselves; their host route must not unfold the remaining sections.
+        if(moreOpenedByRoute)ShowMoreNavigation(false);
     }
 
     private void OpenIslandPreview(object sender,RoutedEventArgs e)

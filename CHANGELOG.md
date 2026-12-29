@@ -7,6 +7,8 @@
 ## Liquid Aurora: reference home (draft)
 - Home follows Reference 02: greeting, studio banner, five tiles, measured CPU/GPU/RAM rings, separate character layer and measured violet palette. Previous dashboard functions stay below the first screen.
 - Layered glass, approved Aurora portrait on Home and Aurora pages, photographic theme previews, violet surfaces on every page, antialiased Island glass with the approved mark.
+- Home shows the current Windows media session and Open-Meteo weather, each only after an explicit click. Profiles, System, Devices, Automations, Aurora and Widgets follow the reference layouts with real readings.
+- Native Island home follows Reference 03: weather saved by Studio, visible-only CPU/RAM counters, six quick tiles that open Windows Settings pages. New Studio page sets Island theme, size, opacity, placement and opening through one bounded local file; the defaults keep the previous behaviour.
 - Built and rendered on hosted Windows Server only; no Windows 10 client or hardware acceptance. See `docs/design/REFERENCE_LOCK.md`.
 
 ## Liquid Aurora W29.1 · paired live schedule control state
