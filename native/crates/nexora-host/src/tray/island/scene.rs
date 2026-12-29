@@ -53,7 +53,6 @@ impl Page {
         Self::Tools,
         Self::Widgets,
         Self::Aurora,
-        Self::Volume,
     ];
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,6 +75,7 @@ pub(super) enum Icon {
     Moon,
     Photo,
     Disk,
+    Refresh,
     #[cfg(feature = "gsmtc-media")]
     Music,
 }
@@ -142,15 +142,22 @@ impl Button {
 pub(super) const fn narrow(width: i32) -> bool {
     width < 620
 }
-pub(super) const COMPACT_W: i32 = 196;
+pub(super) const COMPACT_W: i32 = 232;
+/// The resting pill while a named track is shown, Reference 03.
+pub(super) const TRACK_W: i32 = 372;
 pub(super) const COMPACT_H: i32 = 40;
 pub(super) const PANEL_Y: i32 = 50;
 pub(super) const fn rect(l: i32, t: i32, r: i32, b: i32) -> Rect {
     Rect { l, t, r, b }
 }
-pub(super) fn pill(width: i32) -> Rect {
-    let l = (width - COMPACT_W).max(0) / 2;
-    rect(l, 0, (l + COMPACT_W).min(width), COMPACT_H)
+pub(super) fn pill(width: i32, own: i32) -> Rect {
+    let l = (width - own).max(0) / 2;
+    rect(l, 0, (l + own).min(width), COMPACT_H)
+}
+/// Play or pause at the right end of the track pill.
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn pill_action(pill: Rect) -> Rect {
+    rect(pill.r - 40, 5, pill.r - 10, 35)
 }
 pub(super) fn timer_cut(width: i32) -> i32 {
     (width - 244).max(104)
@@ -159,21 +166,35 @@ pub(super) fn timer_cut(width: i32) -> i32 {
 pub(super) fn cover_size(width: i32) -> i32 {
     if narrow(width) { 92 } else { 155 }
 }
+/// Reference 01: previous, a larger ringed play or pause, next.
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn transport(w: i32, act: Action) -> Rect {
+    let (middle, y) = if narrow(w) {
+        (w / 2, 240)
+    } else {
+        (w - 142, 196)
+    };
+    let (x, half) = match act {
+        Action::Previous => (middle - 66, 21),
+        Action::Play | Action::Pause => (middle, if narrow(w) { 25 } else { 32 }),
+        Action::Next => (middle + 66, 21),
+    };
+    rect(x - half, y - half, x + half, y + half)
+}
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_bottom(width: i32) -> i32 {
-    if narrow(width) { 270 } else { 282 }
+    if narrow(width) { 272 } else { 286 }
 }
 /// V1 094: only the real Studio route remains, centered when the prototype's
 /// microphone/input controls are not implemented.
 pub(super) fn aurora_action(w: i32) -> Rect {
     rect(w / 2 - 80, 337, w / 2 + 80, 373)
 }
-/// V1 092 uses a four-column grid on the wide panel. Missing capabilities
-/// leave empty space, not painted or clickable mock controls. Narrow supports
-/// exactly two columns while keeping both real buttons fully reachable.
+/// The two real tools share the row. A missing capability leaves empty space,
+/// not a painted or clickable mock control.
 pub(super) fn tool_card(w: i32, index: i32) -> Rect {
     let small = narrow(w);
-    let (cols, gap) = if small { (2, 6) } else { (4, 8) };
+    let (cols, gap) = if small { (2, 6) } else { (2, 12) };
     let width = (w - 36 - gap * (cols - 1)) / cols;
     let x = 18 + index * (width + gap);
     rect(x, 118, x + width, 190)
@@ -240,25 +261,18 @@ pub(super) fn widget_catalog<'a>(
 ) -> [(Icon, &'a str, &'static str); 12] {
     [
         (Icon::Clock, clock, "Часы"),
-        (Icon::Calendar, date, "Календарь / месяц"),
-        (Icon::Pc, "Сводка", "Система"),
-        (Icon::Pc, "ЦП / RAM", "Два типа"),
-        (Icon::Note, "Текст скрыт", "Заметки"),
-        (Icon::Check, "Скрыто", "Задачи"),
-        (Icon::Network, "Сеть", "Источник"),
+        (Icon::Calendar, date, "Календарь"),
+        (Icon::Pc, "Система", "Сводка"),
+        (Icon::Pc, "ЦП и RAM", "Два вида"),
+        (Icon::Note, "Заметки", "Текст скрыт"),
+        (Icon::Check, "Задачи", "Список скрыт"),
+        (Icon::Network, "Сеть", "Скорость"),
         (Icon::Power, "Питание", "Источник"),
-        (Icon::Photo, "Не показано", "Фото"),
-        (Icon::Pc, "GPU / VRAM", "Два типа"),
+        (Icon::Photo, "Фото", "Рамка"),
+        (Icon::Pc, "GPU / VRAM", "Два вида"),
         (Icon::Disk, "Диск", "Накопитель"),
         (Icon::Clock, "Аптайм", "Время работы"),
     ]
-}
-pub(super) fn widget_caption(title: &'static str, small: bool) -> &'static str {
-    if small && title == "Календарь / месяц" {
-        "День / месяц"
-    } else {
-        title
-    }
 }
 pub(super) fn widget_status(route: bool, result: super::RouteResult, small: bool) -> &'static str {
     use super::RouteResult;
@@ -271,7 +285,7 @@ pub(super) fn widget_status(route: bool, result: super::RouteResult, small: bool
         (RouteResult::StudioExists, true) => "Studio уже открыта",
         (RouteResult::Unavailable, true) => "Редактор недоступен",
         (RouteResult::Wait, true) => "Повтори позже",
-        (RouteResult::Ready, false) => "Только открытие редактора Studio",
+        (RouteResult::Ready, false) => "Размещение и настройка в редакторе Studio",
         (RouteResult::Queued, false) => "Запрос передан в Studio",
         (RouteResult::StudioExists, false) => "Studio уже открыта · Виджеты",
         (RouteResult::Unavailable, false) => "Редактор недоступен",
@@ -282,7 +296,7 @@ pub(super) fn widget_footer_caption(small: bool) -> &'static str {
     if small {
         "Типы, не статус"
     } else {
-        "Не список активных виджетов"
+        "Здесь виды виджетов, а не список активных"
     }
 }
 pub(super) struct WidgetPreview {
@@ -390,14 +404,14 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             true,
         );
         add(
-            rect(138, 183, 248, 219),
+            rect(142, 183, 264, 219),
             Target::Refresh,
             "Обновить",
-            None,
+            Some(Icon::Refresh),
             false,
         );
         add(
-            rect(w - 46, 183, w - 12, 219),
+            rect(w - 50, 63, w - 16, 97),
             Target::Tab(Page::Home),
             "",
             Some(Icon::Back),
@@ -407,17 +421,17 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
     }
     if page == Page::Power {
         add(
-            rect(18, 205, 136, 239),
+            rect(18, 202, 140, 238),
             Target::Refresh,
             "Обновить",
-            Some(Icon::Options),
+            Some(Icon::Refresh),
             false,
         );
         add(
-            rect(w - 124, 205, w - 12, 239),
+            rect(w - 50, 63, w - 16, 97),
             Target::Tab(Page::Home),
-            "Главная",
-            Some(Icon::Home),
+            "",
+            Some(Icon::Back),
             false,
         );
         return v;
@@ -535,7 +549,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         Page::Pc => {
             let y = pc_groups_top(w);
             let mid = w / 2;
-            let by = y + if narrow(w) { 47 } else { 63 };
+            let by = y + if narrow(w) { 47 } else { 95 };
             add(
                 rect(28, by, mid - 10, by + 36),
                 Target::Tab(Page::Power),
@@ -557,7 +571,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                     rect(w - 146, 497, w - 18, 532),
                     Target::Refresh,
                     "Обновить",
-                    Some(Icon::Options),
+                    Some(Icon::Refresh),
                     true,
                 );
             }
@@ -620,23 +634,9 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 );
             } else {
                 let view = d.media_view.borrow();
-                let start = if narrow(w) {
-                    18
-                } else {
-                    17 + cover_size(w) + 18
-                };
-                let available = w - start - 18;
-                let a = available.min(500);
-                let l = start + (available - a) / 2;
                 for act in view.actions() {
-                    let dx = match act {
-                        Action::Previous => 0,
-                        Action::Play | Action::Pause => 1,
-                        Action::Next => 2,
-                    };
-                    let x = l + dx * (a / 3) + 6;
                     add(
-                        rect(x, 219, x + a / 3 - 12, 256),
+                        transport(w, act),
                         Target::Transport(act),
                         act.label(),
                         None,

@@ -81,6 +81,51 @@ struct VolumeVtbl {
     set_mute: unsafe extern "system" fn(Raw, i32, *const Guid) -> Hr,
     get_mute: unsafe extern "system" fn(Raw, *mut i32) -> Hr,
 }
+#[cfg(feature = "gsmtc-media")]
+#[repr(C)]
+struct MeterVtbl {
+    base: Unknown,
+    peak: unsafe extern "system" fn(Raw, *mut f32) -> Hr,
+}
+#[cfg(feature = "gsmtc-media")]
+const IID_METER: Guid = Guid(
+    0xc022_16f6,
+    0x8c67,
+    0x4b5b,
+    [0x9d, 0x00, 0xd0, 0x08, 0xe7, 0x3e, 0x00, 0x64],
+);
+/// Read-only peak meter of the output that was the default one when it was opened.
+#[cfg(feature = "gsmtc-media")]
+pub(super) struct Meter {
+    meter: Com<MeterVtbl>,
+    _apartment: Apartment,
+}
+#[cfg(feature = "gsmtc-media")]
+impl Meter {
+    pub(super) fn open() -> Option<Self> {
+        let apartment = Apartment::open()?;
+        let device = Com::<EnumeratorVtbl>::new()?.default_render()?;
+        let mut p = null_mut();
+        let hr = unsafe {
+            (device.table().activate)(
+                device.raw(),
+                &IID_METER,
+                CLSCTX_INPROC_SERVER,
+                null(),
+                &mut p,
+            )
+        };
+        Some(Self {
+            meter: Com::exact(hr, p)?,
+            _apartment: apartment,
+        })
+    }
+    pub(super) fn peak(&self) -> Option<f32> {
+        let mut value = f32::NAN;
+        let hr = unsafe { (self.meter.table().peak)(self.meter.raw(), &mut value) };
+        (hr >= 0 && value.is_finite()).then(|| value.clamp(0., 1.))
+    }
+}
 struct Apartment;
 impl Apartment {
     fn open() -> Option<Self> {

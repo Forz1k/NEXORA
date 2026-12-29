@@ -141,7 +141,7 @@ mod pc_tests {
     }
 }
 
-pub(crate) const MOTION: Duration = Duration::from_millis(180);
+pub(crate) const MOTION: Duration = Duration::from_millis(240);
 // These are local menu IDs, not an IPC protocol or a public extension point.
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
 #[repr(u32)]
@@ -250,7 +250,7 @@ impl Transition {
     pub(crate) fn value(self, now: Instant) -> f64 {
         let t = (now.saturating_duration_since(self.start).as_secs_f64() / MOTION.as_secs_f64())
             .min(1.0);
-        self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(3))
+        self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(4))
     }
     pub(crate) fn retarget(self, now: Instant, expanded: bool, reduced: bool) -> Self {
         let to = f64::from(expanded);

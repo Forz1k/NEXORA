@@ -1,0 +1,211 @@
+//! Presents the finished scene with per-pixel alpha, so the pill and the panel have smooth edges
+//! over any wallpaper. The scene itself is the same bounded GDI drawing; nothing is read back from
+//! the desktop. When Windows refuses the layered update, the window falls back to its flat region.
+use super::{Data, GetClientRect, Raw, Rect, paint, scene};
+use std::ptr::{null, null_mut};
+use std::time::Instant;
+
+#[repr(C)]
+struct Size {
+    x: i32,
+    y: i32,
+}
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn UpdateLayeredWindow(
+        window: Raw,
+        screen: Raw,
+        position: *const super::Point,
+        size: *const Size,
+        source: Raw,
+        origin: *const super::Point,
+        key: u32,
+        blend: *const [u8; 4],
+        flags: u32,
+    ) -> i32;
+}
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateCompatibleDC(dc: Raw) -> Raw;
+    fn DeleteDC(dc: Raw) -> i32;
+    fn SelectObject(dc: Raw, object: Raw) -> Raw;
+    fn DeleteObject(object: Raw) -> i32;
+    fn CreateDIBSection(
+        dc: Raw,
+        info: *const [i32; 11],
+        usage: u32,
+        bits: *mut *mut u32,
+        section: Raw,
+        offset: u32,
+    ) -> Raw;
+    fn GdiFlush() -> i32;
+}
+
+/// One rounded shape in pixels.
+#[derive(Clone, Copy)]
+pub(super) struct Shape {
+    pub(super) area: Rect,
+    pub(super) radius: f32,
+}
+impl Shape {
+    /// 0..=255 coverage of the pixel centre column/row; only the corner boxes need arithmetic.
+    fn cover(self, x: i32, y: i32) -> u32 {
+        let r = self.area;
+        if x < r.l || y < r.t || x >= r.r || y >= r.b {
+            return 0;
+        }
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let dx = (r.l as f32 + self.radius - px).max(px - (r.r as f32 - self.radius));
+        let dy = (r.t as f32 + self.radius - py).max(py - (r.b as f32 - self.radius));
+        if dx <= 0. || dy <= 0. {
+            return 255;
+        }
+        let edge = self.radius - (dx * dx + dy * dy).sqrt() + 0.5;
+        (edge.clamp(0., 1.) * 255.).round() as u32
+    }
+}
+/// Straight BGR from GDI becomes premultiplied BGRA inside the shapes and nothing outside them.
+pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
+    for (y, row) in pixels.chunks_exact_mut(width as usize).enumerate() {
+        for (x, p) in row.iter_mut().enumerate() {
+            let a = shapes
+                .iter()
+                .map(|s| s.cover(x as i32, y as i32))
+                .max()
+                .unwrap_or(0);
+            *p = match a {
+                0 => 0,
+                255 => *p | 0xff00_0000,
+                _ => {
+                    let part = |shift: u32| (((*p >> shift) & 255) * a / 255) << shift;
+                    (a << 24) | part(16) | part(8) | part(0)
+                }
+            };
+        }
+    }
+}
+/// While the panel is still growing its contents reflow. Keep them hidden in the glass body and
+/// let them arrive during the last part of the movement.
+fn veil(pixels: &mut [u32], width: i32, panel: Rect, inset: i32, body: u32, shown: f32) {
+    let part = (shown.clamp(0., 1.) * 256.) as u32;
+    if part >= 256 {
+        return;
+    }
+    for y in (panel.t + inset).max(0)..(panel.b - inset) {
+        let row = (y * width) as usize;
+        for x in (panel.l + inset)..(panel.r - inset) {
+            let Some(p) = pixels.get_mut(row + x as usize) else {
+                return;
+            };
+            *p = [16, 8, 0].into_iter().fold(0, |acc, shift| {
+                let (a, b) = ((*p >> shift) & 255, (body >> shift) & 255);
+                acc | (((a * part + b * (256 - part)) / 256) << shift)
+            });
+        }
+    }
+}
+
+impl Data {
+    pub(super) fn shapes(&self, width: i32, height: i32) -> Vec<Shape> {
+        let pill = scene::pill(self.logical(width), self.pill_width());
+        let (l, r) = (self.dip(pill.l), self.dip(pill.r).min(width));
+        let foot = self.dip(scene::COMPACT_H).min(height);
+        let mut shapes = vec![Shape {
+            area: scene::rect(l, 0, r, foot),
+            radius: foot as f32 / 2.,
+        }];
+        let top = self.dip(scene::PANEL_Y);
+        if height > top {
+            shapes.push(Shape {
+                area: scene::rect(0, top, width, height),
+                radius: (self.dip(20) as f32).min((height - top) as f32 / 2.),
+            });
+        }
+        shapes
+    }
+    /// True when Windows accepted the frame.
+    pub(super) fn present(&self, w: Raw) -> bool {
+        let mut r = Rect::default();
+        if unsafe { GetClientRect(w, &mut r) } == 0 || r.r <= 0 || r.b <= 0 {
+            return false;
+        }
+        let dc = unsafe { CreateCompatibleDC(null_mut()) };
+        if dc.is_null() {
+            return false;
+        }
+        // BITMAPINFOHEADER: 40 bytes, top-down, one plane, 32 bits, uncompressed.
+        let info = [40, r.r, -r.b, 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
+        let mut bits: *mut u32 = null_mut();
+        let bitmap = unsafe { CreateDIBSection(dc, &info, 0, &mut bits, null_mut(), 0) };
+        let mut ok = false;
+        if !bitmap.is_null() && !bits.is_null() {
+            let old = unsafe { SelectObject(dc, bitmap) };
+            if !old.is_null() && old as isize != -1 {
+                paint::draw_scene(dc, r, self);
+                unsafe { GdiFlush() };
+                // SAFETY: the section owns width*height 32-bit pixels until DeleteObject below.
+                let pixels =
+                    unsafe { std::slice::from_raw_parts_mut(bits, r.r as usize * r.b as usize) };
+                let shapes = self.shapes(r.r, r.b);
+                let curve = self.curve.get();
+                let now = Instant::now();
+                if let (true, Some(panel)) = (curve.animating(now), shapes.get(1)) {
+                    let shown = ((curve.value(now) - 0.72) / 0.28) as f32;
+                    let body = paint::panel_color(self);
+                    veil(pixels, r.r, panel.area, self.dip(9), body, shown);
+                }
+                cut(pixels, r.r, &shapes);
+                let size = Size { x: r.r, y: r.b };
+                let origin = super::Point::default();
+                let blend = [0, 0, self.look.get().alpha(), 1];
+                ok = unsafe {
+                    UpdateLayeredWindow(w, null_mut(), null(), &size, dc, &origin, 0, &blend, 2)
+                } != 0;
+                unsafe { SelectObject(dc, old) };
+            }
+        }
+        unsafe {
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+            DeleteDC(dc);
+        }
+        ok
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edges_are_smooth_and_the_gap_is_empty() {
+        let shapes = [
+            Shape {
+                area: scene::rect(20, 0, 80, 20),
+                radius: 10.,
+            },
+            Shape {
+                area: scene::rect(0, 30, 100, 80),
+                radius: 12.,
+            },
+        ];
+        let mut pixels = vec![0x00c0_8040_u32; 100 * 80];
+        cut(&mut pixels, 100, &shapes);
+        let at = |x: usize, y: usize| pixels[y * 100 + x];
+        assert_eq!(at(50, 10), 0xffc0_8040);
+        assert_eq!(at(50, 25), 0, "the gap belongs to the desktop");
+        assert_eq!(at(0, 30), 0, "corner");
+        assert_eq!(at(0, 55), 0xffc0_8040);
+        let partial = pixels
+            .iter()
+            .filter(|p| !matches!(**p >> 24, 0 | 255))
+            .count();
+        assert!(partial > 16, "corners carry partial coverage");
+        assert!(
+            pixels
+                .iter()
+                .all(|p| [16, 8, 0].iter().all(|s| (p >> s) & 255 <= p >> 24)),
+            "premultiplied"
+        );
+    }
+}

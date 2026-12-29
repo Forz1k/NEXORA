@@ -2,7 +2,7 @@
 //! blur or render loop: every call fills one bounded shape inside an existing paint.
 //! A `false` result leaves the caller's flat GDI fallback in charge.
 use super::{Raw, Rect};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::OnceLock;
 
 #[repr(C)]
@@ -55,6 +55,13 @@ unsafe extern "system" {
     fn GdipDeletePen(pen: Raw) -> i32;
     fn GdipDrawPath(graphics: Raw, pen: Raw, path: Raw) -> i32;
     fn GdipDrawLines(graphics: Raw, pen: Raw, points: *const PointF, count: i32) -> i32;
+    fn GdipFillPolygon(
+        graphics: Raw,
+        brush: Raw,
+        points: *const PointF,
+        count: i32,
+        mode: i32,
+    ) -> i32;
     fn GdipCreateBitmapFromScan0(
         width: i32,
         height: i32,
@@ -214,12 +221,15 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     }
     let glow = edge & 0x00ff_ffff;
     // The outer body of Reference 03 is lit harder than the cards inside it.
-    let halo: &[(f32, u32, f32)] = if tall && !light && radius >= 18. * px {
-        &[(9., 0x1a, 4.6), (5., 0x34, 2.6), (2.6, 0x70, 1.4)]
+    let lit_rim = tall && !light && radius >= 18. * px;
+    let halo: Vec<(f32, u32, f32)> = if lit_rim {
+        (0..9)
+            .map(|i| (1.6, (0x5c as f32 * 0.68_f32.powi(i)) as u32, 1.6 + i as f32))
+            .collect()
     } else {
-        &[(5., 0x16, 2.6), (2.6, 0x26, 1.4)]
+        vec![(5., 0x12, 2.6), (2.6, 0x20, 1.4)]
     };
-    for &(width, alpha, inset) in halo {
+    for (width, alpha, inset) in halo {
         let mut pen = null_mut();
         if let Some(path) = round_path(r, inset * px, radius)
             && unsafe { GdipCreatePen1((alpha << 24) | glow, width * px, 2, &mut pen) } == 0
@@ -231,15 +241,7 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
         }
     }
     let mut pen = null_mut();
-    if unsafe {
-        GdipCreatePen2(
-            lit.0,
-            if halo.len() > 2 { 2. * px } else { px },
-            2,
-            &mut pen,
-        )
-    } == 0
-    {
+    if unsafe { GdipCreatePen2(lit.0, if lit_rim { 2. * px } else { px }, 2, &mut pen) } == 0 {
         unsafe {
             GdipDrawPath(g.0, pen, rim.0);
             GdipDeletePen(pen);
@@ -288,28 +290,64 @@ pub(super) fn lines(dc: Raw, paths: &[Vec<PointF>], width: f32, color: u32) -> b
     ok
 }
 
-/// The approved ribbon mark, exported from Signature_Premium.png as 64x64 straight BGRA.
-pub(super) fn mark(dc: Raw, x: i32, y: i32, size: i32) -> bool {
-    static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();
-    let pixels = PIXELS.get_or_init(|| {
-        include_bytes!("../../../assets/nexora-mark-64.bgra")
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| u32::from_le_bytes(*p))
-            .collect()
-    });
+/// A filled antialiased polygon: transport symbols and the solid Home sign.
+pub(super) fn polygon(dc: Raw, points: &[PointF], color: u32) -> bool {
+    let c = argb(color);
+    let span = Rect {
+        l: 0,
+        t: 0,
+        r: 1,
+        b: 4096,
+    };
+    let (Some(g), Some(brush)) = (Graphics::new(dc), gradient(span, c, c)) else {
+        return false;
+    };
+    unsafe { GdipFillPolygon(g.0, brush.0, points.as_ptr(), points.len() as i32, 0) == 0 }
+}
+/// A circle outline with a soft inner and outer falloff.
+pub(super) fn ring(dc: Raw, r: Rect, width: f32, color: u32) -> bool {
+    let Some(g) = Graphics::new(dc) else {
+        return false;
+    };
+    let radius = (r.r - r.l) as f32 / 2.;
+    let glow = argb(color) & 0x00ff_ffff;
+    let mut ok = true;
+    for (scale, alpha) in [(3.4, 0x1c_u32), (2.2, 0x38), (1., 0xff)] {
+        let mut pen = null_mut();
+        ok &= round_path(r, width * 1.7, radius).is_some_and(|path| unsafe {
+            GdipCreatePen1((alpha << 24) | glow, width * scale, 2, &mut pen) == 0 && {
+                let drawn = GdipDrawPath(g.0, pen, path.0) == 0;
+                GdipDeletePen(pen);
+                drawn
+            }
+        });
+    }
+    ok
+}
+fn words(bytes: &[u8]) -> Vec<u32> {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| u32::from_le_bytes(*p))
+        .collect()
+}
+fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: i32) -> bool {
     let Some(g) = Graphics::new(dc) else {
         return false;
     };
     let mut bitmap = null_mut();
-    let data = if pixels.len() == 64 * 64 {
-        pixels.as_ptr().cast::<u8>()
-    } else {
-        null()
-    };
-    if data.is_null()
-        || unsafe { GdipCreateBitmapFromScan0(64, 64, 256, 0x0026_200a, data, &mut bitmap) } != 0
+    if pixels.len() != (side * side) as usize
+        || unsafe {
+            GdipCreateBitmapFromScan0(
+                side,
+                side,
+                side * 4,
+                0x0026_200a,
+                pixels.as_ptr().cast(),
+                &mut bitmap,
+            )
+        } != 0
     {
         return false;
     }
@@ -319,4 +357,18 @@ pub(super) fn mark(dc: Raw, x: i32, y: i32, size: i32) -> bool {
         GdipDisposeImage(bitmap);
         ok
     }
+}
+/// The approved ribbon mark, exported from Signature_Premium.png as 64x64 straight BGRA.
+pub(super) fn mark(dc: Raw, x: i32, y: i32, size: i32) -> bool {
+    static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();
+    let pixels =
+        PIXELS.get_or_init(|| words(include_bytes!("../../../assets/nexora-mark-64.bgra")));
+    picture(dc, pixels, 64, x, y, size)
+}
+/// The approved Aurora portrait in its ring, 176x176 straight BGRA with a baked soft glow.
+pub(super) fn avatar(dc: Raw, x: i32, y: i32, size: i32) -> bool {
+    static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();
+    let pixels =
+        PIXELS.get_or_init(|| words(include_bytes!("../../../assets/aurora-avatar-176.bgra")));
+    picture(dc, pixels, 176, x, y, size)
 }

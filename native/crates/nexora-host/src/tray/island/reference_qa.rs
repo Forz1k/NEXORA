@@ -55,7 +55,7 @@ fn capture(island: &Island, dir: &Path, name: &str) {
         assert!(r.r >= island.data.dip(340));
         assert_eq!(island.data.logical(r.b), island.data.content_height.get());
     } else {
-        assert_eq!(island.data.logical(r.r), scene::COMPACT_W);
+        assert_eq!(island.data.logical(r.r), island.data.pill_width());
         assert_eq!(island.data.logical(r.b), scene::COMPACT_H);
     }
     let region = unsafe { CreateRoundRectRgn(0, 0, 4, 4, 1, 1) };
@@ -200,7 +200,7 @@ fn native_reference_owned_frames() {
         title: "Тестовый трек".into(),
         artist: "NEXORA Fixture".into(),
         source: "Тестовый плеер".into(),
-        state: "Пауза",
+        state: "На паузе",
         actions: Action::Play.bit() | Action::Next.bit(),
         ..Snapshot::default()
     };
@@ -231,7 +231,8 @@ fn native_reference_owned_frames() {
         generation: 1,
         title: "Тестовый трек".into(),
         artist: "NEXORA Fixture".into(),
-        state: "Воспроизведение",
+        state: "Воспроизводится",
+        actions: Action::Pause.bit() | Action::Previous.bit() | Action::Next.bit(),
         ..Snapshot::default()
     };
     d.seed_weather(Some(weather::Reading {
@@ -251,6 +252,24 @@ fn native_reference_owned_frames() {
         });
         capture(&island, &dir, &format!("look-{name}.bmp"));
     }
+    // The resting pill and the Music page with a playing track and a seeded loudness history.
+    let peaks: Vec<f32> = (0..wave::BARS)
+        .map(|i| {
+            let x = i as f32;
+            ((x * 0.55).sin() * 0.5 + 0.5) * ((x * 0.17).cos() * 0.35 + 0.45)
+        })
+        .collect();
+    d.set_look(look::Look::default());
+    d.seed_wave(&peaks);
+    d.to_page(Page::Music);
+    capture(&island, &dir, "089-playing.bmp");
+    d.to_page(Page::Home);
+    d.hot.set(Some(Target::Tab(Page::Volume)));
+    capture(&island, &dir, "088-hover.bmp");
+    d.hot.set(None);
+    island.toggle_pin();
+    capture(&island, &dir, "086-track.bmp");
+    island.toggle_pin();
     d.set_look(look::Look {
         scale: 120,
         opacity: 80,
@@ -628,8 +647,8 @@ fn native_tools_owned_reference() {
         let controls = scene::buttons(d, width);
         let tiles: Vec<_> = controls.iter().filter(|b| b.area.t == 118).collect();
         assert_eq!(tiles.len(), 2);
-        let cols = if width < 620 { 2 } else { 4 };
-        let gap = if width < 620 { 6 } else { 8 };
+        let cols = 2;
+        let gap = if width < 620 { 6 } else { 12 };
         let cell = (width - 36 - gap * (cols - 1)) / cols;
         assert!(
             tiles

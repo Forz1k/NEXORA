@@ -7,7 +7,7 @@ use super::{
     high_contrast, wide,
 };
 #[cfg(feature = "gsmtc-media")]
-use crate::island_model::media::Mode;
+use crate::island_model::media::{Action, Mode};
 use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::time::Instant;
@@ -169,7 +169,14 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
-        render(dc, w, d);
+        if d.flat.get() {
+            render(dc, w, d);
+        } else if !d.present(w) {
+            // An older or restricted compositor: whole-window opacity and the flat region.
+            d.flat.set(true);
+            unsafe { super::SetLayeredWindowAttributes(w, 0, d.look.get().alpha(), 2) };
+            render(dc, w, d);
+        }
         let mut r = Rect::default();
         let ok = unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
         d.drawn
@@ -184,7 +191,10 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         d.aurora_presented.set(aurora_painted);
         #[cfg(feature = "gsmtc-media")]
         d.media_presented.set(
-            if ok && d.page.get() == Page::Music && d.media_enabled.get() {
+            if d.media_enabled.get()
+                && (ok && d.page.get() == Page::Music
+                    || d.track_pill() && d.focus_pointer_available(w))
+            {
                 d.media_view.borrow().generation
             } else {
                 0
@@ -310,6 +320,22 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
             (12, 2),
         ]],
         Icon::Back => &[&[(15, 4), (7, 12), (15, 20)]],
+        Icon::Refresh => &[
+            &[
+                (19, 8),
+                (16, 5),
+                (12, 4),
+                (8, 5),
+                (5, 8),
+                (4, 12),
+                (5, 16),
+                (8, 19),
+                (12, 20),
+                (16, 19),
+                (19, 16),
+            ],
+            &[(19, 3), (19, 8), (14, 8)],
+        ],
         Icon::Widgets => &[
             &[(3, 3), (10, 3), (10, 10), (3, 10), (3, 3)],
             &[(14, 3), (21, 3), (21, 10), (14, 10), (14, 3)],
@@ -421,7 +447,7 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
                 .collect()
         })
         .collect();
-    if glass::lines(dc, &smooth, (size as f32 / 13.).max(1.2), color) {
+    if glass::lines(dc, &smooth, (size as f32 / 11.6).max(1.3), color) {
         return;
     }
     let pen = unsafe { CreatePen(0, (size / 11).max(1), color) };
@@ -442,7 +468,18 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
     }
     unsafe { DeleteObject(pen) };
 }
-fn draw_scene(dc: Raw, area: Rect, d: &Data) {
+/// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
+pub(super) fn panel_color(d: &Data) -> u32 {
+    d.look.get().tint(0x100e21)
+}
+/// Colours are COLORREF; `part` is a percentage of `b`.
+fn blend(a: u32, b: u32, part: u32) -> u32 {
+    [0, 8, 16].into_iter().fold(0, |acc, shift| {
+        let (x, y) = ((a >> shift) & 255, (b >> shift) & 255);
+        acc | (((x * (100 - part) + y * part) / 100) << shift)
+    })
+}
+pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     let dpi = d.dpi() as i32;
     let dp = |v: i32| (v * dpi + 48) / 96;
     let w = d.logical(area.r);
@@ -486,8 +523,9 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
     };
     let icon = |i, x, y, s, c| stroke_icon(dc, i, dp(x), dp(d.fit_y(y)), dp(s), c);
-    fill(dc, area, ground);
-    let pill = scene::pill(w);
+    // Outside the shapes only the smooth edge survives, so it starts from the rim colour.
+    fill(dc, area, if hc || d.flat.get() { ground } else { outer });
+    let pill = scene::pill(w, d.pill_width());
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
@@ -496,10 +534,12 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     );
     let time = d.clock();
     let f = d.focus.get();
-    // The approved mark identifies the resting Island; a running session keeps its clock.
-    if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 12), dp(d.fit_y(10)), dp(20)) {
-        icon(Icon::Clock, pill.l + 13, 12, 16, theme(0xc7b7ff, 8));
-    }
+    let at = |x: i32, y: i32| glass::PointF {
+        x: dp(x) as f32,
+        y: dp(d.fit_y(y)) as f32,
+    };
+    let open = h > scene::PANEL_Y + 3;
+    let lift = |c: u32, on: bool| if on && !hc { blend(c, ink, 12) } else { c };
     let mut header = super::clock_caption(time);
     if f != Focus::Idle {
         header = match f {
@@ -520,26 +560,113 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             Focus::Idle => unreachable!(),
         };
     }
-    txt(
-        &header,
-        pill.l + 38,
-        0,
-        pill.r - 24,
-        40,
-        13,
-        if f == Focus::Idle { 400 } else { 550 },
-        ink,
-    );
-    let open = h > scene::PANEL_Y + 3;
-    let (cx, cy) = (pill.r - 19, if open { 22 } else { 18 });
-    let bend = if open { -4 } else { 4 };
-    let at = |x: i32, y: i32| glass::PointF {
-        x: dp(x) as f32,
-        y: dp(d.fit_y(y)) as f32,
+    #[cfg(feature = "gsmtc-media")]
+    let symbol = |act: Action, cx: i32, cy: i32, half: i32, color: u32| {
+        // Coordinates in tenths of the half size, so every symbol keeps its proportion.
+        let p = |x: i32, y: i32| glass::PointF {
+            x: dp(cx) as f32 + (dp(half) * x) as f32 / 10.,
+            y: dp(d.fit_y(cy)) as f32 + (dp(half) * y) as f32 / 10.,
+        };
+        let bar = |x: i32, wide: i32| vec![p(x, -9), p(x + wide, -9), p(x + wide, 9), p(x, 9)];
+        let shapes = match act {
+            Action::Play => vec![vec![p(-6, -10), p(10, 0), p(-6, 10)]],
+            Action::Pause => vec![bar(-8, 5), bar(3, 5)],
+            Action::Previous => vec![bar(-10, 3), vec![p(9, -9), p(-6, 0), p(9, 9)]],
+            Action::Next => vec![bar(7, 3), vec![p(-9, -9), p(6, 0), p(-9, 9)]],
+        };
+        for shape in shapes {
+            glass::polygon(dc, &shape, color);
+        }
     };
-    let chevron = [vec![at(cx - 4, cy), at(cx, cy + bend), at(cx + 4, cy)]];
-    if hc || !glass::lines(dc, &chevron, dp(2) as f32 * 0.8, low) {
-        txt("›", pill.r - 20, 0, pill.r - 7, 40, 17, 500, low);
+    #[cfg(feature = "gsmtc-media")]
+    let wave = |l: i32, r: i32, middle: i32, tall: i32| {
+        let values = d.wave_values();
+        let count = ((r - l) / 5).max(0) as usize;
+        for i in 0..count {
+            let value = values.get(i).copied().unwrap_or(0.).sqrt();
+            let half = ((tall as f32 * value) as i32 / 2).max(1);
+            let x = r - (i as i32 + 1) * 5;
+            // The oldest third fades out, as in the reference.
+            let fade = (i * 130 / count.max(1)).saturating_sub(55) as u32;
+            let color = blend(theme(0xb98aff, 8), theme(0x100e21, 5), fade.min(75));
+            rounded(
+                dc,
+                Rect {
+                    l: dp(x),
+                    t: dp(d.fit_y(middle)) - dp(half),
+                    r: dp(x) + dp(3),
+                    b: dp(d.fit_y(middle)) + dp(half),
+                },
+                dp(3),
+                color,
+            );
+        }
+        if d.playing() {
+            d.arm_wave();
+        }
+    };
+    if d.track_pill() {
+        #[cfg(feature = "gsmtc-media")]
+        {
+            let v = d.media_view.borrow();
+            rounded(
+                dc,
+                rect(pill.l + 9, 7, pill.l + 35, 33),
+                dp(16),
+                theme(0x4f3a86, 5),
+            );
+            icon(Icon::Music, pill.l + 14, 12, 16, ink);
+            let act = v
+                .actions()
+                .find(|a| matches!(a, Action::Play | Action::Pause));
+            let line = if v.artist.is_empty() {
+                v.title.clone()
+            } else {
+                format!("{} — {}", v.title, v.artist)
+            };
+            let end = pill.r - if d.playing() { 142 } else { 50 };
+            txt(&line, pill.l + 46, 0, end, 40, 13, 600, ink);
+            if d.playing() {
+                wave(pill.r - 132, pill.r - 52, 20, 22);
+            }
+            let play = scene::pill_action(pill);
+            rounded(
+                dc,
+                rect(play.l, play.t, play.r, play.b),
+                dp(30),
+                theme(0x33285a, 5),
+            );
+            symbol(
+                act.unwrap_or(if d.playing() {
+                    Action::Pause
+                } else {
+                    Action::Play
+                }),
+                (play.l + play.r) / 2,
+                20,
+                6,
+                if act.is_some() { ink } else { edge },
+            );
+        }
+    } else {
+        // The approved mark identifies the resting Island; a running session keeps its clock.
+        if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 13), dp(d.fit_y(8)), dp(24)) {
+            icon(Icon::Clock, pill.l + 16, 11, 18, theme(0xd6c6ff, 8));
+        }
+        label_center(
+            dc,
+            &header,
+            rect(pill.l + 40, 0, pill.r - 34, 40),
+            dp(14),
+            600,
+            ink,
+        );
+        let (cx, cy) = (pill.r - 21, if open { 22 } else { 18 });
+        let bend = if open { -4 } else { 4 };
+        let chevron = [vec![at(cx - 5, cy), at(cx, cy + bend), at(cx + 5, cy)]];
+        if hc || !glass::lines(dc, &chevron, dp(2) as f32 * 0.9, low) {
+            txt("›", pill.r - 24, 0, pill.r - 9, 40, 17, 500, low);
+        }
     }
     if h <= scene::PANEL_Y + 3 || w < 340 {
         return;
@@ -549,54 +676,20 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     if h < 98 {
         return;
     }
-    if !matches!(page, Page::Timer | Page::Volume | Page::Power) {
-        fill(dc, rect(18, 109, w - 18, 110), edge);
-    }
     match page {
         Page::Aurora => {
             let mid = w / 2;
-            // Static, bounded GDI art: nested circles approximate the V1
-            // violet orb. No activity animation or connection indicator.
-            if hc {
-                box_(rect(mid - 36, 151, mid + 36, 223), 36, panel, ink);
-                icon(Icon::Aurora, mid - 15, 171, 30, ink);
-            } else {
-                box_(
-                    rect(mid - 36, 151, mid + 36, 223),
-                    36,
-                    rgb(0x392952),
-                    rgb(0x756293),
-                );
-                // Interpolate a fixed palette in 30 small concentric regions;
-                // shifted centers create the approved upper-left highlight.
-                // All resources are released in this paint, no idle animation.
-                let stops = [0x49366e_u32, 0x7754b3, 0xb099ef, 0xe9ddff];
-                for i in 0..30_i32 {
-                    let t = i * 3 * 256 / 29;
-                    let k = (t / 256).min(2) as usize;
-                    let part = (t - k as i32 * 256).min(256) as u32;
-                    let c = [16, 8, 0].into_iter().fold(0, |acc, shift| {
-                        let a = (stops[k] >> shift) & 255;
-                        let b = (stops[k + 1] >> shift) & 255;
-                        acc | (((a * (256 - part) + b * part) / 256) << shift)
-                    });
-                    let radius = 34 - i;
-                    let cx = mid - i * 9 / 29;
-                    let cy = 187 - i * 12 / 29;
-                    rounded(
-                        dc,
-                        rect(cx - radius, cy - radius, cx + radius, cy + radius),
-                        dp(radius * 2),
-                        rgb(c),
-                    );
-                }
+            // The approved character, never a substitute. A still picture: no activity is implied.
+            if hc || !glass::avatar(dc, dp(mid - 62), dp(d.fit_y(108)), dp(124)) {
+                box_(rect(mid - 36, 134, mid + 36, 206), 36, panel, ink);
+                icon(Icon::Aurora, mid - 15, 155, 30, ink);
             }
-            label_center(dc, "Аврора", rect(18, 229, w - 18, 255), dp(19), 650, ink);
+            label_center(dc, "Аврора", rect(18, 232, w - 18, 262), dp(23), 650, ink);
             label_center(
                 dc,
                 "Локальный диалог через Studio",
-                rect(18, 255, w - 18, 277),
-                dp(if w < 550 { 12 } else { 14 }),
+                rect(18, 263, w - 18, 285),
+                dp(if w < 550 { 13 } else { 15 }),
                 400,
                 low,
             );
@@ -615,19 +708,10 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     super::RouteResult::Wait => "Повтори чуть позже",
                 }
             };
-            let span = (w - 36).min(460);
-            // A non-editable information strip rather than the prototype's
-            // unsupported request input; no keyboard editing or fake send.
-            box_(
-                rect(mid - span / 2, 288, mid + span / 2, 324),
-                8,
-                card,
-                edge,
-            );
             label_center(
                 dc,
                 status,
-                rect(mid - span / 2 + 8, 289, mid + span / 2 - 8, 323),
+                rect(18, 291, w - 18, 313),
                 dp(if w < 550 { 11 } else { 13 }),
                 400,
                 low,
@@ -648,7 +732,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     format!("Осталось {:02}:{:02}", secs / 60, secs % 60)
                 }
             };
-            txt(&timer, 18, 199, w - 18, 222, 12, 500, low);
+            txt(&timer, 20, 200, w - 18, 221, 13, 600, ink);
             let status = match d.notes_result.get() {
                 super::RouteResult::Queued => "Запрос заметок в очереди · проверь Studio",
                 super::RouteResult::Wait => "Повтори чуть позже",
@@ -665,27 +749,18 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             };
             txt(
                 status,
-                18,
-                223,
+                20,
+                220,
                 w - 18,
-                246,
-                if w < 550 { 11 } else { 12 },
+                241,
+                if w < 550 { 11 } else { 13 },
                 400,
                 low,
             );
         }
         Page::Widgets => {
             let small = scene::narrow(w);
-            txt(
-                "Библиотека · без применения",
-                18,
-                110,
-                w - 18,
-                129,
-                13,
-                500,
-                low,
-            );
+            txt("Виджеты рабочего стола", 20, 106, w - 18, 128, 14, 600, ink);
             let clock = format!("{:02}:{:02}", time[4], time[5]);
             let date = format!("{:02}.{:02}", time[3], time[1]);
             // Catalog labels are available feature types, not active desktop widgets.
@@ -693,14 +768,9 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             // note/photo/task data or sample system metrics on this page.
             let entries = scene::widget_catalog(&clock, &date);
             for (r, (glyph, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
-                box_(rect(r.l, r.t, r.r, r.b), 10, tile, edge);
+                // One surface per card. The value or the name leads, its kind follows quietly.
+                box_(rect(r.l, r.t, r.r, r.b), 14, tile, edge);
                 let preview = scene::widget_preview_bounds(r, small);
-                box_(
-                    rect(preview.l, preview.t, preview.r, preview.b),
-                    6,
-                    theme(0x151129, 5),
-                    ground,
-                );
                 // Center the icon/value group in the actual preview band. The
                 // informational cards may compress on a short work area; size
                 // the group to that mapped band before drawing. Never clip a
@@ -733,13 +803,14 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     );
                 }
                 let label_height = d.fit_y(r.b - 1) - d.fit_y(preview.b);
-                txt(
-                    scene::widget_caption(title, small),
-                    preview.l + 2,
-                    preview.b,
-                    preview.r - 2,
-                    r.b - 1,
-                    i32::min(if small { 10 } else { 12 }, (label_height - 1).max(1)),
+                label_center(
+                    dc,
+                    title,
+                    rect(preview.l + 2, preview.b - 2, preview.r - 2, r.b - 5),
+                    dp(i32::min(
+                        if small { 10 } else { 12 },
+                        (label_height - 1).max(1),
+                    )),
                     400,
                     low,
                 );
@@ -785,7 +856,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let cpu = n
                 .cpu
                 .map(|v| format!("{:.1}%", v as f64 / 100.))
-                .unwrap_or_else(|| "Недоступно".into());
+                .unwrap_or_else(|| "—".into());
             let gib =
                 |bytes: u64| format!("{:.1}", bytes as f64 / 1_073_741_824.).replace('.', ",");
             let ram = n
@@ -797,48 +868,54 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         gib(m.physical_total_bytes)
                     )
                 })
-                .unwrap_or_else(|| "Недоступно".into());
+                .unwrap_or_else(|| "—".into());
             let used = n.memory.map(|m| {
                 (((m.physical_total_bytes - m.physical_available_bytes) as u128 * 10_000)
                     / m.physical_total_bytes as u128) as u32
             });
             let cards = scene::pc_cards(w);
             let values = [
-                ("CPU · группа Windows", cpu, n.cpu, 0x82aaff),
-                ("GPU · загрузка", "Недоступно".into(), None, 0x65dfd2),
+                ("CPU", cpu, n.cpu, 0x82aaff),
+                ("GPU", "—".into(), None, 0x65dfd2),
                 ("RAM", ram, used, 0x9d87ff),
-                ("VRAM", "Недоступно".into(), None, 0xffd287),
+                ("VRAM", "—".into(), None, 0xffd287),
             ];
             for (r, (title, value, fraction, color)) in cards.into_iter().zip(values) {
-                box_(rect(r.l, r.t, r.r, r.b), 8, tile, edge);
-                txt(title, r.l + 10, r.t + 7, r.r - 10, r.t + 25, 11, 400, low);
+                box_(rect(r.l, r.t, r.r, r.b), 14, tile, edge);
+                let measured = fraction.is_some();
+                txt(title, r.l + 14, r.t + 9, r.r - 10, r.t + 29, 13, 500, low);
                 txt(
                     &value,
-                    r.l + 10,
-                    r.t + 26,
+                    r.l + 14,
+                    r.t + 30,
                     r.r - 9,
-                    r.t + 51,
-                    if scene::narrow(w) { 14 } else { 19 },
+                    r.t + 56,
+                    if scene::narrow(w) { 14 } else { 20 },
                     650,
-                    ink,
+                    if measured { ink } else { low },
                 );
                 if let Some(bp) = fraction.filter(|v| *v <= 10_000) {
-                    let l = r.l + 10;
-                    let right = r.r - 10;
-                    let y = r.b - 15;
-                    rounded(dc, rect(l, y, right, y + 5), dp(6), edge);
+                    let l = r.l + 14;
+                    let right = r.r - 14;
+                    let y = r.b - 18;
+                    rounded(dc, rect(l, y, right, y + 6), dp(6), edge);
                     let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
                     if pos > l {
-                        rounded(dc, rect(l, y, pos, y + 5), dp(6), theme(color, 8));
+                        rounded(
+                            dc,
+                            rect(l, y, pos.max(l + 6), y + 6),
+                            dp(6),
+                            theme(color, 8),
+                        );
                     }
                 } else {
                     txt(
                         "Нет измерения",
-                        r.l + 10,
-                        r.b - 25,
+                        r.l + 14,
+                        r.b - 26,
                         r.r - 9,
-                        r.b - 7,
-                        10,
+                        r.b - 8,
+                        11,
                         400,
                         low,
                     );
@@ -848,83 +925,40 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let sy = scene::pc_system_top(w);
             let gy = scene::pc_groups_top(w);
             let mid = w / 2;
-            box_(rect(16, sy, w - 16, gy - 8), 12, card, edge);
-            txt("Система", 28, sy + 6, w - 28, sy + 30, 15, 600, ink);
-            let logical = n
-                .logical
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "Недоступно".into());
-            let uptime = n
-                .uptime_ms
-                .map(|v| format!("{} ч {} мин", v / 3_600_000, (v / 60_000) % 60))
-                .unwrap_or_else(|| "Недоступно".into());
-            txt(
-                if narrow {
-                    "CPU · группа"
-                } else {
-                    "Логические CPU (группа)"
-                },
-                28,
-                sy + 29,
-                mid - 8,
-                sy + 47,
-                12,
-                400,
-                low,
+            let quiet = |value: &str| if value == "—" { low } else { ink };
+            box_(rect(16, sy, w - 16, gy - 8), 14, card, edge);
+            txt("Система", 30, sy + 8, w - 28, sy + 32, 15, 600, ink);
+            let logical = n.logical.map_or_else(|| "—".to_owned(), |v| v.to_string());
+            let uptime = n.uptime_ms.map_or_else(
+                || "—".to_owned(),
+                |v| format!("{} ч {} мин", v / 3_600_000, (v / 60_000) % 60),
             );
-            txt(&logical, 28, sy + 48, mid - 8, sy + 68, 15, 600, ink);
-            txt(
-                if narrow {
-                    "Время работы"
-                } else {
-                    "Время работы Windows"
-                },
-                mid + 8,
-                sy + 29,
-                w - 28,
-                sy + 47,
-                12,
-                400,
-                low,
-            );
-            txt(&uptime, mid + 8, sy + 48, w - 28, sy + 68, 15, 600, ink);
-            txt(
-                "Диск · нет достоверного источника",
-                28,
-                sy + 73,
-                w - 28,
-                sy + 91,
-                11,
-                400,
-                low,
-            );
-            box_(rect(16, gy, mid - 4, 491), 12, card, edge);
-            box_(rect(mid + 4, gy, w - 16, 491), 12, card, edge);
-            txt("Питание", 28, gy + 4, mid - 12, gy + 25, 15, 600, ink);
-            let power = reading
-                .map(|r| r.power.summary.as_str())
-                .unwrap_or("Нет снимка");
-            txt(
-                power,
-                28,
-                gy + 26,
-                mid - 12,
-                gy + if narrow { 46 } else { 54 },
-                12,
-                400,
-                low,
-            );
-            txt("Звук", mid + 16, gy + 4, w - 28, gy + 25, 15, 600, ink);
-            txt(
-                "По запросу",
-                mid + 16,
-                gy + 26,
-                w - 28,
-                gy + if narrow { 46 } else { 54 },
-                12,
-                400,
-                low,
-            );
+            for (l, r, name, value) in [
+                (30, mid - 8, "Потоков CPU", &logical),
+                (mid + 16, w - 28, "Время работы", &uptime),
+            ] {
+                txt(name, l, sy + 37, r, sy + 56, 13, 400, low);
+                txt(value, l, sy + 57, r, sy + 83, 18, 600, quiet(value));
+            }
+            let power = reading.map_or("Нет снимка", |r| r.power.summary.as_str());
+            for (l, r, name, value) in [
+                (16, mid - 4, "Питание", power),
+                (mid + 4, w - 16, "Звук", "Громкость вывода"),
+            ] {
+                box_(rect(l, gy, r, 491), 14, card, edge);
+                let (top, step) = if narrow { (4, 22) } else { (14, 26) };
+                txt(name, l + 14, gy + top, r - 12, gy + top + 22, 15, 600, ink);
+                txt(
+                    value,
+                    l + 14,
+                    gy + top + step,
+                    r - 12,
+                    gy + top + step + 20,
+                    if narrow { 11 } else { 13 },
+                    400,
+                    low,
+                );
+            }
             let status = match &*view {
                 super::pc::View::Idle => "Снимок по запросу",
                 super::pc::View::Reading => "Чтение · окно CPU около 1 с",
@@ -940,7 +974,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     if narrow {
                         "Разовый снимок"
                     } else {
-                        "Снимок · обнови для новых данных"
+                        "Разовый снимок. Обнови, чтобы увидеть новые данные"
                     }
                 }
             };
@@ -1130,153 +1164,194 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             }
         }
         Page::Volume => {
-            icon(Icon::Sound, 18, 68, 24, ink);
-            txt("Громкость", w - 145, 61, w - 18, 96, 19, 600, ink);
-            let read = d.volume_read.get();
-            txt("Выход", 18, 107, w - 212, 128, 14, 600, ink);
-            txt(
-                if w < 430 {
-                    "По умолчанию"
-                } else {
-                    "Устройство по умолчанию"
-                },
-                18,
-                130,
-                w - 212,
-                150,
-                12,
-                400,
-                low,
-            );
-            txt("Снимок", 18, 150, w - 212, 166, 10, 400, low);
-            if let Some(state) = read {
-                let start = w - 200;
-                let len = 129;
-                let right = start + len;
-                rounded(dc, rect(start, 132, right, 138), dp(6), edge);
-                let x = start + (state.display_percent() as i32 * len) / 100;
-                if x > start {
-                    rounded(dc, rect(start, 132, x, 138), dp(6), accent)
-                }
-                rounded(dc, rect(x - 5, 129, x + 6, 141), dp(12), accent);
-                txt(
+            icon(Icon::Sound, 20, 68, 24, accent);
+            txt("Громкость", 56, 62, w - 190, 98, 19, 600, ink);
+            let (l, right) = (22, w - 22);
+            rounded(dc, rect(l, 122, right, 130), dp(8), edge);
+            if let Some(state) = d.volume_read.get() {
+                let x = l + (state.display_percent() as i32 * (right - l)) / 100;
+                rounded(
+                    dc,
+                    rect(l, 122, x.max(l + 8), 130),
+                    dp(8),
+                    theme(0xa67bff, 13),
+                );
+                rounded(
+                    dc,
+                    rect(x - 9, 117, x + 9, 135),
+                    dp(18),
+                    theme(0xffffff, 14),
+                );
+                label_right(
+                    dc,
                     &state.label().replace("Громкость Windows: ", ""),
-                    start,
-                    147,
-                    w - 18,
-                    169,
-                    12,
-                    500,
+                    rect(w - 210, 62, w - 62, 98),
+                    dp(19),
+                    600,
                     ink,
                 );
+                txt(
+                    "Устройство вывода по умолчанию",
+                    l,
+                    144,
+                    right,
+                    166,
+                    13,
+                    400,
+                    low,
+                );
             } else {
-                txt("Недоступно", w - 170, 124, w - 18, 167, 14, 500, low);
+                txt(
+                    "Устройство вывода недоступно",
+                    l,
+                    144,
+                    right,
+                    166,
+                    13,
+                    500,
+                    low,
+                );
             }
-            fill(dc, rect(18, 174, w - 18, 175), edge);
         }
         Page::Timer => {
-            icon(Icon::Clock, 16, 78, 28, ink);
+            icon(Icon::Clock, 18, 79, 28, accent);
             let sec = f
                 .remaining(Instant::now())
                 .unwrap_or(if matches!(f, Focus::Idle) { 300 } else { 0 });
             let cap = match f {
-                Focus::Idle => "ТАЙМЕР",
-                Focus::Running(_) if w < 374 => "ИДЁТ",
-                Focus::Paused(_) if w < 374 => "ПАУЗА",
-                Focus::Done if w < 374 => "ГОТОВО",
-                Focus::Running(_) => "ДО КОНЦА",
-                Focus::Paused(_) => "НА ПАУЗЕ",
-                Focus::Done => "ЗАВЕРШЁН",
+                Focus::Idle => "Таймер",
+                Focus::Running(_) if w < 374 => "Идёт",
+                Focus::Paused(_) => "Пауза",
+                Focus::Done => "Готово",
+                Focus::Running(_) => "До конца",
             };
             let end = scene::timer_cut(w) - 3;
-            txt(cap, 53, 64, end, 87, 10, 600, low);
+            txt(cap, 57, 67, end, 87, 12, 500, low);
             txt(
                 &format!("{:02}:{:02}", sec / 60, sec % 60),
-                53,
-                84,
+                57,
+                85,
                 end,
-                118,
-                22,
+                117,
+                24,
                 650,
                 ink,
             );
         }
         Page::Power => {
-            icon(Icon::Power, 18, 68, 24, ink);
-            txt("Питание", w - 145, 61, w - 18, 96, 19, 600, ink);
+            icon(Icon::Power, 20, 68, 24, accent);
+            txt("Питание", 56, 62, w - 60, 98, 19, 600, ink);
             let power = d.power.borrow();
-            txt("Источник питания", 18, 103, w - 18, 124, 14, 600, ink);
-            txt(power.source, 18, 125, w - 18, 149, 14, 400, low);
-            fill(dc, rect(18, 154, w - 18, 155), edge);
-            txt("Батарея", 18, 159, w - 128, 181, 14, 600, ink);
-            txt(power.battery, 18, 180, w - 128, 202, 12, 400, low);
-            let charge = power.percent.map(|p| format!("{p}%")).unwrap_or("—".into());
-            txt(&charge, w - 106, 162, w - 18, 197, 18, 600, ink);
+            let mid = w / 2;
+            let charge = power.percent.map(|p| format!("{p}%"));
+            for (l, r, name, value, detail) in [
+                (16, mid - 5, "Источник", power.source, ""),
+                (
+                    mid + 5,
+                    w - 16,
+                    "Батарея",
+                    charge.as_deref().unwrap_or("—"),
+                    power.battery,
+                ),
+            ] {
+                box_(rect(l, 106, r, 192), 14, card, edge);
+                txt(name, l + 14, 114, r - 10, 133, 13, 400, low);
+                let long = value.chars().count() > 8;
+                txt(
+                    value,
+                    l + 14,
+                    134,
+                    r - 10,
+                    162,
+                    if long { 15 } else { 21 },
+                    600,
+                    ink,
+                );
+                txt(detail, l + 14, 163, r - 10, 183, 12, 400, low);
+            }
         }
         #[cfg(feature = "gsmtc-media")]
         Page::Music => {
             let v = d.media_view.borrow();
+            let small = scene::narrow(w);
             let cover = scene::cover_size(w);
-            let start = 17 + cover + 16;
-            let music_icon = if cover >= 155 { 58 } else { 38 };
+            let start = 17 + cover + 20;
+            let note = if cover >= 155 { 60 } else { 38 };
+            // Island does not fetch artwork; the tile is a sign, not a missing cover.
             box_(
                 rect(17, 119, 17 + cover, 119 + cover),
-                10,
-                theme(0x4a3a72, 5),
-                outer,
+                16,
+                theme(0x4f3a86, 5),
+                theme(0x9d7fe0, 8),
             );
             icon(
                 Icon::Music,
-                17 + (cover - music_icon) / 2,
-                119 + (cover - music_icon) / 2,
-                music_icon,
+                17 + (cover - note) / 2,
+                119 + (cover - note) / 2,
+                note,
                 ink,
             );
-            txt(
-                if d.media_enabled.get() {
-                    v.state
-                } else {
-                    "МЕДИА WINDOWS"
-                },
-                start,
-                119,
-                w - 20,
-                144,
-                12,
-                500,
-                low,
-            );
+            let end = if small { w - 20 } else { w - 250 };
             let title = if !d.media_enabled.get() {
-                "Медиа не подключены"
+                "Музыка не подключена"
             } else if !v.title.is_empty() {
                 &v.title
             } else {
-                "Нет доступного трека"
+                "Сейчас ничего не играет"
             };
-            txt(
-                title,
-                start,
-                143,
-                w - 20,
-                181,
-                if scene::narrow(w) { 18 } else { 24 },
-                650,
-                ink,
-            );
-            txt(&v.artist, start, 182, w - 20, 209, 14, 400, low);
+            let state = if d.media_enabled.get() {
+                v.state
+            } else {
+                "Название и кнопки плеера Windows"
+            };
+            txt(state, start, 122, end, 142, 13, 500, low);
+            let size = if small { 18 } else { 25 };
+            txt(title, start, 143, end, 180, size, 650, ink);
+            txt(&v.artist, start, 180, end, 204, 15, 400, low);
+            if d.media_enabled.get() && !v.title.is_empty() {
+                if !small {
+                    wave(start, end - 10, 244, 40);
+                }
+                // An action the player does not offer stays visible but dim.
+                for act in [
+                    Action::Previous,
+                    if d.playing() {
+                        Action::Pause
+                    } else {
+                        Action::Play
+                    },
+                    Action::Next,
+                ] {
+                    let r = scene::transport(w, act);
+                    let live = v.actions & act.bit() != 0;
+                    let hot = d.hot.get() == Some(Target::Transport(act));
+                    let (cx, cy) = ((r.l + r.r) / 2, (r.t + r.b) / 2);
+                    let main = matches!(act, Action::Play | Action::Pause);
+                    let round = rect(r.l, r.t, r.r, r.b);
+                    if main || hot {
+                        let face = theme(if main { 0x2c2350 } else { 0x231f40 }, 5);
+                        rounded(dc, round, dp(r.r - r.l), lift(face, hot));
+                    }
+                    if main {
+                        glass::ring(dc, round, dp(2) as f32 * 1.2, theme(0xc08bff, 8));
+                    }
+                    let half = if main { 11 } else { 9 };
+                    symbol(act, cx, cy, half, if live { ink } else { edge });
+                }
+            }
             if d.media_enabled.get() {
                 let top = scene::media_bottom(w);
-                box_(rect(16, top, w - 16, 337), 12, card, edge);
+                box_(rect(16, top, w - 16, 338), 14, card, edge);
                 txt(
                     if v.source.is_empty() {
                         "Источник Windows"
                     } else {
                         &v.source
                     },
-                    28,
-                    top + 2,
+                    30,
+                    top + 5,
                     w - 195,
-                    top + 26,
+                    top + 27,
                     13,
                     600,
                     ink,
@@ -1290,7 +1365,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         Mode::FollowWindows => "Текущая сессия Windows",
                     }
                 };
-                txt(detail, 28, top + 26, w - 190, top + 49, 12, 400, low);
+                txt(detail, 30, top + 26, w - 190, top + 46, 12, 400, low);
             }
         }
     }
@@ -1299,7 +1374,12 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         if !b.fits(w, h) {
             continue;
         }
+        #[cfg(feature = "gsmtc-media")]
+        if matches!(b.target, Target::Transport(_)) {
+            continue; // drawn with the page as round symbols
+        }
         let tab = r.t == 65;
+        let hot = d.hot.get() == Some(b.target);
         let strong = b.primary && !tab;
         let face = if strong {
             theme(0x7a52d4, 13)
@@ -1317,19 +1397,24 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         } else {
             ink
         };
-        if !tab || b.primary {
+        let face = lift(face, hot);
+        if !tab || b.primary || hot {
             box_(
                 rect(r.l, r.t, r.r, r.b),
                 if tab {
-                    10
+                    12
                 } else if page == Page::Home && r.t == scene::HOME_TILES_Y {
                     15
                 } else {
-                    10
+                    12
                 },
                 face,
                 if tab && b.primary {
-                    theme(0x8a72c8, 8)
+                    theme(0x9d85dd, 8)
+                } else if tab {
+                    face
+                } else if hot {
+                    lift(blend(edge, accent, 45), true)
                 } else if b.primary {
                     accent
                 } else {
@@ -1339,7 +1424,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
         let wide = r.r - r.l;
         if tab {
-            let c = if b.primary { ink } else { low };
+            let c = if b.primary || hot { ink } else { low };
             if let Some(ic) = b.icon {
                 if w < 700 {
                     icon(ic, (r.l + r.r) / 2 - 7, r.t + 3, 14, c);
@@ -1352,10 +1437,33 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         c,
                     );
                 } else {
-                    let block = (b.text.chars().count() as i32 * 7 + 25).min(wide - 4);
+                    let block = tab_block(&b.text).min(wide - 4);
                     let x = (r.l + r.r - block) / 2;
-                    icon(ic, x, (r.t + r.b) / 2 - 8, 16, c);
-                    txt(&b.text, x + 22, r.t, r.r - 2, r.b, 12, 500, c);
+                    let y = (r.t + r.b) / 2 - 9;
+                    if ic == Icon::Home && b.primary && !hc {
+                        let house = [
+                            (2, 11),
+                            (12, 3),
+                            (22, 11),
+                            (20, 12),
+                            (20, 21),
+                            (15, 21),
+                            (15, 15),
+                            (9, 15),
+                            (9, 21),
+                            (4, 21),
+                            (4, 12),
+                        ]
+                        .map(|(px, py)| glass::PointF {
+                            x: dp(x) as f32 + (dp(18) * px) as f32 / 24.,
+                            y: dp(d.fit_y(y)) as f32 + (dp(18) * py) as f32 / 24.,
+                        });
+                        glass::polygon(dc, &house, c);
+                    } else {
+                        icon(ic, x, y, 18, c);
+                    }
+                    let weight = if b.primary { 600 } else { 500 };
+                    txt(&b.text, x + 26, r.t, r.r - 2, r.b, 14, weight, c);
                 }
             }
             continue;
@@ -1423,6 +1531,11 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     }
 }
 
+/// Icon, gap and an estimate of the label at 14 DIP, enough to centre a tab.
+fn tab_block(text: &str) -> i32 {
+    text.chars().count() as i32 * 8 + 27
+}
+
 #[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn assert_widget_text_fit(d: &Data, w: i32) {
     let small = scene::narrow(w);
@@ -1457,7 +1570,7 @@ pub(super) fn assert_widget_text_fit(d: &Data, w: i32) {
             w,
             value
         );
-        let caption = scene::widget_caption(title, small);
+        let caption = title;
         assert!(
             text_fits_in_band(
                 d,
@@ -1516,9 +1629,9 @@ pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool 
     if w < 700 {
         text_fits_in(d, &b.text, 10, 500, r.l + 1, r.r - 1)
     } else {
-        let block = (b.text.chars().count() as i32 * 7 + 25).min(r.r - r.l - 4);
-        let l = (r.l + r.r - block) / 2 + 22;
-        text_fits_in(d, &b.text, 12, 500, l, r.r - 2)
+        let block = tab_block(&b.text).min(r.r - r.l - 4);
+        let l = (r.l + r.r - block) / 2 + 26;
+        text_fits_in(d, &b.text, 14, 600, l, r.r - 2)
     }
 }
 #[cfg(all(test, feature = "gsmtc-media"))]

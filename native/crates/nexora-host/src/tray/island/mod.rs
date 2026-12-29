@@ -1,6 +1,7 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 mod glass;
+mod layer;
 mod load;
 mod look;
 #[cfg(feature = "gsmtc-media")]
@@ -8,6 +9,8 @@ mod media;
 mod paint;
 mod pc;
 mod scene;
+#[cfg(feature = "gsmtc-media")]
+mod wave;
 mod weather;
 use scene::{Page, Target};
 mod volume;
@@ -368,10 +371,17 @@ struct Data {
     power: RefCell<PowerView>,
     home_load: Cell<load::HomeLoad>,
     look: Cell<look::Look>,
+    /// Control under the pointer; only a painted, reachable one is ever lit.
+    hot: Cell<Option<Target>>,
+    /// Set once Windows refused per-pixel alpha; the window then keeps its flat region.
+    flat: Cell<bool>,
+    #[cfg(feature = "gsmtc-media")]
+    wave: RefCell<wave::Wave>,
     weather: RefCell<weather::Cache>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
+    pill_seen: Cell<i32>,
     standalone: bool,
     studio_route: Option<Weak<dyn StudioRoute>>,
     aurora_presented: Cell<bool>,
@@ -427,6 +437,59 @@ unsafe extern "system" {
     fn SetLayeredWindowAttributes(w: Raw, color: u32, alpha: u8, flags: u32) -> i32;
 }
 impl Data {
+    /// Hosted reference frames use fixed synthetic readings and no timers.
+    fn reference_scene(&self) -> bool {
+        #[cfg(test)]
+        return self.reference_clock.get().is_some();
+        #[cfg(not(test))]
+        false
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn playing(&self) -> bool {
+        self.media_enabled.get() && self.media_view.borrow().state == "Воспроизводится"
+    }
+    /// A named track takes the resting pill; a running timer keeps priority over it.
+    #[cfg(feature = "gsmtc-media")]
+    fn track_pill(&self) -> bool {
+        self.media_enabled.get()
+            && self.focus.get() == Focus::Idle
+            && !self.media_view.borrow().title.is_empty()
+    }
+    #[cfg(not(feature = "gsmtc-media"))]
+    fn track_pill(&self) -> bool {
+        false
+    }
+    fn pill_width(&self) -> i32 {
+        if self.track_pill() {
+            scene::TRACK_W
+        } else {
+            scene::COMPACT_W
+        }
+    }
+    /// Lights the control under the pointer. Returns nothing outside a painted, settled page.
+    fn point_at(&self, w: Raw, x: i32, y: i32) {
+        let mut r = Rect::default();
+        let hot = (unsafe { GetClientRect(w, &mut r) } != 0
+            && self.can_paint_controls(w, r)
+            && self.drawn.get() == Some((self.page.get(), self.logical(r.r), self.logical(r.b))))
+        .then(|| {
+            let (lw, h) = (self.logical(r.r), self.original_y(self.logical(r.b)));
+            scene::buttons(self, lw)
+                .into_iter()
+                .find(|b| {
+                    b.fits(lw, h)
+                        && x >= self.dip(b.area.l)
+                        && x < self.dip(b.area.r)
+                        && y >= self.dip(self.fit_y(b.area.t))
+                        && y < self.dip(self.fit_y(b.area.b))
+                })
+                .map(|b| b.target)
+        })
+        .flatten();
+        if self.hot.replace(hot) != hot {
+            self.redraw();
+        }
+    }
     fn clock(&self) -> [u16; 8] {
         #[cfg(test)]
         if let Some(sample) = self.reference_clock.get() {
@@ -643,7 +706,27 @@ impl Data {
                 && y >= self.dip(self.fit_y(r.t))
                 && y < self.dip(self.fit_y(r.b))
         };
-        if hit(scene::pill(lw)) {
+        let pill = scene::pill(lw, self.pill_width());
+        #[cfg(feature = "gsmtc-media")]
+        if self.track_pill() && hit(scene::pill_action(pill)) {
+            let generation = self.media_presented.get();
+            let action = self
+                .media_view
+                .borrow()
+                .actions()
+                .find(|a| matches!(a, Action::Play | Action::Pause));
+            if let Some(action) = action
+                && generation != 0
+                && self
+                    .media_view
+                    .borrow()
+                    .accepts(Request { generation, action })
+            {
+                self.media_command(generation, action);
+            }
+            return;
+        }
+        if hit(pill) {
             self.pinned.set(!self.pinned.get());
             self.target();
             self.explicit_pc_open();
@@ -897,9 +980,9 @@ impl Data {
         if self.look.replace(look) == look {
             return;
         }
-        let w = self.window.get();
-        // A failed call keeps the previous opacity; the window stays usable either way.
-        unsafe { SetLayeredWindowAttributes(w, 0, look.alpha(), 2) };
+        if self.flat.get() {
+            unsafe { SetLayeredWindowAttributes(self.window.get(), 0, look.alpha(), 2) };
+        }
         if look.click && !self.pinned.get() {
             self.hover.set(false);
         }
@@ -957,7 +1040,7 @@ impl Data {
         #[cfg(test)]
         let eh = self.qa_height.get().map_or(eh, |limit| eh.min(limit));
         self.content_height.set(eh);
-        let cw = scene::COMPACT_W;
+        let cw = self.pill_width();
         let ch = scene::COMPACT_H;
         let width = self
             .dip((f64::from(cw) + f64::from(ew - cw) * t).round() as i32)
@@ -976,7 +1059,8 @@ impl Data {
         let top = if self.look.get().edge { 0 } else { pad };
         let y = (area.t + top).min(area.b - height);
         let size = (width, height);
-        if force || self.size.get() != size {
+        let pill_changed = self.pill_seen.replace(cw) != cw;
+        if force || pill_changed || self.size.get() != size {
             self.drawn.set(None);
             self.aurora_presented.set(false);
             self.size.set(size);
@@ -992,14 +1076,18 @@ impl Data {
             let l = (width - pw) / 2;
             let ph = self.dip(ch).min(height);
             let y = self.dip(scene::PANEL_Y);
-            let region = unsafe { CreateRoundRectRgn(l, 0, l + pw + 1, ph + 1, ph, ph) };
+            // One pixel wider than the drawn shapes: their smooth edge must not be clipped.
+            let region =
+                unsafe { CreateRoundRectRgn(l - 1, -1, l + pw + 2, ph + 2, ph + 2, ph + 2) };
             if region.is_null() {
                 self.fail_geometry(w);
                 return;
             }
             let ok = if height > y {
                 let rad = self.dip(40);
-                let panel = unsafe { CreateRoundRectRgn(0, y, width + 1, height + 1, rad, rad) };
+                let panel = unsafe {
+                    CreateRoundRectRgn(-1, y - 1, width + 2, height + 2, rad + 2, rad + 2)
+                };
                 if panel.is_null() {
                     false
                 } else {
@@ -1104,6 +1192,7 @@ impl Data {
         self.focus.set(after);
         self.arm_timer();
         self.announce_timer();
+        self.paint_layout(false); // the timer may take the pill over from a track, or give it back
         self.redraw();
     }
     fn volume_permitted(&self, w: Raw) -> bool {
@@ -1316,10 +1405,6 @@ impl Island {
             return None;
         }
         let look = look::Look::load();
-        if unsafe { SetLayeredWindowAttributes(w, 0, look.alpha(), 2) } == 0 {
-            unsafe { DestroyWindow(w) };
-            return None;
-        }
         let data = Rc::new(Data {
             singleton: RefCell::new(Some(singleton)),
             location_hook: Cell::new(null_mut()),
@@ -1360,10 +1445,15 @@ impl Island {
             power: RefCell::new(sample_power()),
             home_load: Cell::new(load::HomeLoad::default()),
             look: Cell::new(look),
+            hot: Cell::new(None),
+            flat: Cell::new(false),
+            #[cfg(feature = "gsmtc-media")]
+            wave: RefCell::new(wave::Wave::default()),
             weather: RefCell::new(weather::Cache::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),
+            pill_seen: Cell::new(0),
             standalone,
             studio_route,
             aurora_presented: Cell::new(false),
@@ -1541,22 +1631,27 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 d.leave_pending.set(false);
                 unsafe { KillTimer(w, LEAVE_TICK) };
-                if !d.passthrough.get() && !d.look.get().click {
+                if !d.passthrough.get() {
                     let mut t = Track {
                         size: size_of::<Track>() as _,
                         flags: 2,
                         window: w,
                         delay: 0,
                     };
-                    if unsafe { TrackMouseEvent(&mut t) } != 0 && !d.hover.replace(true) {
+                    let tracked = unsafe { TrackMouseEvent(&mut t) } != 0;
+                    if tracked && !d.look.get().click && !d.hover.replace(true) {
                         d.target();
                     }
+                    d.point_at(w, b as i16 as i32, (b >> 16) as i16 as i32);
                 }
                 Some(0)
             }
             0x2a3 => {
                 if d.suppressed.get() || d.region_failed.get() {
                     return Some(0);
+                }
+                if d.hot.replace(None).is_some() {
+                    d.redraw();
                 }
                 d.leave_pending.set(true);
                 if d.pinned.get() || unsafe { SetTimer(w, LEAVE_TICK, 190, null_mut()) } == 0 {
@@ -1610,6 +1705,11 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.home_load_tick(w);
                 Some(0)
             }
+            #[cfg(feature = "gsmtc-media")]
+            0x113 if a == wave::WAVE_TICK => {
+                d.wave_tick(w);
+                Some(0)
+            }
             0x113 if a == PC_RESULT_TICK => {
                 d.poll_pc();
                 Some(0)
@@ -1635,6 +1735,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if let Some(c) = d.media_client.borrow().as_ref().filter(|c| c.cookie == a) {
                     *d.media_view.borrow_mut() = c.read();
                     d.media_presented.set(0);
+                    d.paint_layout(false);
                     d.redraw();
                 }
                 Some(0)
