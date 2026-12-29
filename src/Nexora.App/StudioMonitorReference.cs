@@ -41,7 +41,7 @@ public partial class MainWindow
         for(int n=0;n<tabs.Length;n++){pages[n].Visibility=n==i?Visibility.Visible:Visibility.Collapsed;tabs[n].SetResourceReference(BorderBrushProperty,n==i?"Accent":"Ground");tabs[n].FontWeight=n==i?FontWeights.SemiBold:FontWeights.Normal;}
         if(i!=2){MonitorActiveProbe.IsExpanded=false;MonitorNetworkDetails.IsExpanded=false;}
         if(i!=1)LeaveMonitorProcesses();else ProcessListCapture.IsEnabled=MayReadProcessList&&activeProcessCapture==null;
-        PageTitle.Text=TranslateStudio(i switch{1=>"Процессы",2=>"Сеть",3=>"Ресурсы NEXORA",4=>"История измерений",_=>"Мониторинг"});
+        PageTitle.Text=TranslateStudio(i switch{1=>"Процессы",2=>"Сеть",3=>"Ресурсы NEXORA",4=>"История измерений",_=>"Система"});
         PageSubtitle.Text=TranslateStudio(i switch{1=>"Локальный снимок по запросу, без управления процессами.",2=>"Пассивные счётчики адаптера и отдельная диагностика по кнопке.",3=>"Показатели только процесса Studio.",4=>"Снимки этой сессии. Закрытие Studio очищает список.",_=>"Текущая нагрузка и история наблюдений в открытом окне."});
         UpdatePerformanceSampling();UpdateNetworkControls();RenderSavedMonitorSnapshots();PageScroll.ScrollToTop();
     }

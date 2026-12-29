@@ -53,7 +53,7 @@ public partial class MainWindow
     private void OpenWidgets()
     {
         if(WidgetCreatorPage.IsVisible){RefreshWidgetCreatorProtection();UpdateClockTimer();return;}
-        if(!desktopPositionFirstOpened){desktopPositionFirstOpened=true;SelectWidgetPane(DesktopPositionTab,new RoutedEventArgs());}
+        if(!desktopPositionFirstOpened){desktopPositionFirstOpened=true;SelectWidgetPane(LibraryTab,new RoutedEventArgs());}
         RefreshDesktopPositionStudio();
         RenderClock();
         RenderSystemMemory(force: true);

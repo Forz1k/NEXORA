@@ -30,6 +30,16 @@ public partial class MainWindow
         string views = Directory.CreateDirectory(Path.Combine(directory, "views")).FullName;
         var frames = new List<object>();
         var problems = new List<string>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // Share of one logical processor used by this process, software rendering included.
+        async Task<double> Load()
+        {
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            var before = self.TotalProcessorTime; var watch = System.Diagnostics.Stopwatch.StartNew();
+            await Task.Delay(5000);
+            self.Refresh();
+            return Math.Round(100 * (self.TotalProcessorTime - before).TotalMilliseconds / watch.Elapsed.TotalMilliseconds, 1);
+        }
         var host = new Canvas { ClipToBounds = true };
         Content = null;
         host.Children.Add(StudioRoot);
@@ -51,7 +61,7 @@ public partial class MainWindow
             encoder.Frames.Add(BitmapFrame.Create(image));
             using var output = new FileStream(Path.Combine(views, name + ".png"), FileMode.CreateNew);
             encoder.Save(output);
-            frames.Add(new { name, width = StudioRoot.ActualWidth, height = StudioRoot.ActualHeight, scale });
+            frames.Add(new { name, atSeconds = Math.Round(clock.Elapsed.TotalSeconds, 1), width = StudioRoot.ActualWidth, height = StudioRoot.ActualHeight, scale });
         }
 
         Change(prefs with { Theme = "Dark", Accent = "#9D87FF", ReduceMotion = true });
@@ -101,10 +111,12 @@ public partial class MainWindow
         }
 
         await Size(1500, 800);
+        await Idle();
+        double loadPlaying = await Load();
         homeMedia?.Send(WindowsMediaReader.Command.Toggle);
         for (int i = 0; i < 25 && homeTrack is { Playing: true }; i++) await Task.Delay(200);
         bool paused = homeTrack is { Present: true, Playing: false };
-        await Idle(); Save("home-paused", 1);
+        await Idle(); double loadPaused = await Load(); Save("home-paused", 1);
         ShowMoreNavigation(true); await Idle(); Save("home-more", 1); ShowMoreNavigation(false);
         PageScroll.ScrollToVerticalOffset(700); await Idle(); await Idle(); Save("home-details", 1); PageScroll.ScrollToTop();
         foreach (var (route, name) in new[] { (LooksNav, "appearance"), (WallpaperNav, "wallpapers"), (WidgetsNav, "widgets"), (ModesNav, "profiles"),
@@ -119,10 +131,14 @@ public partial class MainWindow
             if (link == BrowserLink) OpenBrowserSection(link, new RoutedEventArgs()); else OpenModuleShortcut(link, new RoutedEventArgs());
             await Idle(); await Task.Delay(250); await Idle();
             Save("page-" + name, 1);
+            if (link == AuroraLink && auroraInput is not null)
+            {
+                auroraInput.Text = "расскажи анекдот"; AskAurora(); await Idle(); Save("page-aurora-reply", 1);
+            }
         }
         HomeNav.IsChecked = true;
         Change(prefs with { Theme = "Light" }); await Idle(); await Idle(); Save("home-light", 1);
-        File.WriteAllText(Path.Combine(views, "result.json"), JsonSerializer.Serialize(new { commit = Environment.GetEnvironmentVariable("GITHUB_SHA"), weather, media, paused, frames, problems },
+        File.WriteAllText(Path.Combine(views, "result.json"), JsonSerializer.Serialize(new { commit = Environment.GetEnvironmentVariable("GITHUB_SHA"), weather, media, paused, loadPlaying, loadPaused, tier = RenderCapability.Tier >> 16, frames, problems },
             new JsonSerializerOptions { WriteIndented = true }));
     }
 }

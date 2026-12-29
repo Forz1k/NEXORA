@@ -66,14 +66,15 @@ public partial class MainWindow
             string label=TranslateStudio(CatalogLabel(row));
             if(!label.Contains(query,StringComparison.CurrentCultureIgnoreCase) && !row.Kind.Contains(query,StringComparison.OrdinalIgnoreCase))continue;
             var content=new StackPanel();
-            var preview=new Border{Child=WidgetLibraryFace(row),Height=78,CornerRadius=new CornerRadius(8),ClipToBounds=true};
-            preview.SetResourceReference(Border.BackgroundProperty,"Ground");
+            string sample=WidgetLibraryFace(row) is StackPanel legacy&&legacy.Children.OfType<TextBlock>().LastOrDefault() is {} reading?reading.Text:"—";
+            var preview=new Border{Child=ReferenceWidgetFace(row.Kind,sample),Height=134,Padding=new Thickness(16,12,16,12),CornerRadius=new CornerRadius(10)};
+            preview.SetResourceReference(Border.BackgroundProperty,"HomeTilePaint");
             var footer=new DockPanel{Margin=new Thickness(9,8,7,5)};
             var add=new TextBlock{Text="＋",HorizontalAlignment=HorizontalAlignment.Right};DockPanel.SetDock(add,Dock.Right);
             footer.Children.Add(add);footer.Children.Add(new TextBlock{Text=label,TextTrimming=TextTrimming.CharacterEllipsis,FontWeight=FontWeights.SemiBold});
             content.Children.Add(preview);content.Children.Add(footer);
-            var button=new Button{Content=content,Tag=row.Key,Margin=new Thickness(0,0,9,10),Padding=new Thickness(5),HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip=TranslateStudio("Выбрать в редакторе без применения к рабочему столу")};
-            button.SetResourceReference(BackgroundProperty,"Elevated");AutomationProperties.SetName(button,label+" · "+TranslateStudio("Открыть редактор"));
+            var button=new Button{Content=content,Tag=row.Key,Margin=new Thickness(0,0,12,12),Padding=new Thickness(6),Style=(Style)FindResource("HomeTile"),HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip=TranslateStudio("Выбрать в редакторе без применения к рабочему столу")};
+            button.SetResourceReference(BackgroundProperty,"HomeCardPaint");AutomationProperties.SetName(button,label+" · "+TranslateStudio("Открыть редактор"));
             button.Click+=(_,_)=>SelectDraftItem(row);WidgetCatalogTiles.Children.Add(button);
         }
         WidgetCatalogEmpty.Visibility=WidgetCatalogTiles.Children.Count==0?Visibility.Visible:Visibility.Collapsed;

@@ -1902,3 +1902,42 @@ Runtime: оставлять виджеты после закрытия Studio	Ru
 Гроза	Thunderstorm
 Показать остальные разделы	Show other sections
 Свернуть остальные разделы	Hide other sections
+Жду измерение	Waiting for a reading
+Спокойно	Calm
+Под нагрузкой	Busy
+Высокая нагрузка	High load
+Видеокарта	Graphics card
+Память	Memory
+Место на диске профиля	Profile disk space
+Включён	On
+Выключен	Off
+Проверить, что можно очистить	Check what can be cleaned
+Анализ и удаление	Analyse and remove
+Снимок по запросу	On request
+Профили игр	Game profiles
+Телефон	Phone
+QR и код	QR and code
+Входящие	Incoming
+Мониторы этого компьютера	Displays of this computer
+Основной	Primary
+Подключён	Connected
+Добавить	Add
+Сопрячь телефон	Pair a phone
++  Новый сценарий	+  New scenario
+Когда → Если → Выполнить	When → If → Do
+Снижает нагрузку NEXORA, пока открыта выбранная игра	Lowers NEXORA load while a chosen game is open
+Меняет профиль Studio по времени и питанию	Switches the Studio profile by time and power
+Разовый и ежедневный предпросмотр сценария	One-time and daily scenario preview
+Шаги NEXORA по сохранённой фразе	NEXORA steps for a saved phrase
+Ждёт игру	Waiting for a game
+Чем могу помочь?	How can I help?
+Открыть библиотеку игр	Open the game library
+Показать системную информацию	Show system information
+Разместить виджеты	Place widgets
+Напиши команду, например «обои»	Type a command, for example “wallpaper”
+Команда для Studio	Studio command
+Выполнить команду	Run command
+Открываю	Opening
+Сценариев	Scenarios
+Это сохранённый сценарий. Открой «Команды», чтобы проверить шаги перед запуском.	This is a saved scenario. Open “Commands” to review its steps before running.
+Такой команды в Studio нет. Свободный диалог идёт через Aurora Desktop, ниже на этой странице.	Studio has no such command. Free conversation goes through Aurora Desktop, further down this page.

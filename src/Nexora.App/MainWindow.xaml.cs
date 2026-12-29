@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         InitializeDashboard();
         InitializeReferenceHome();
         InitializeHomeSources();
+        InitializeReferencePages();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceGuides.Content=PreviewSnapshot(compactArtwork:true);};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;

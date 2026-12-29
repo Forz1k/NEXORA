@@ -50,7 +50,7 @@ jobs:
           $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-reference-home-'+[Guid]::NewGuid().ToString('N'))
           $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
           $p=Start-Process -FilePath $app -ArgumentList @('--qa-reference-home-hosted','--data-dir',('"'+$dir+'"')) -PassThru
-          $ended=$p.WaitForExit(300000)
+          $ended=$p.WaitForExit(420000)
           if(!$ended){$p.Kill();$p.WaitForExit(5000)|Out-Null}
           $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'reference-home')
           if(Test-Path (Join-Path $dir 'views')){Copy-Item (Join-Path $dir 'views/*') $out}

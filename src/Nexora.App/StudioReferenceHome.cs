@@ -90,7 +90,7 @@ public partial class MainWindow
         PlaceHomeCharacter();
     }
 
-    private const double PortraitOverhang = .13; // the far shoulder leaves the frame, as in the reference
+    private const double PortraitOverhang = .16; // the far shoulder leaves the frame, as in the reference
     private double homeScale = 1;
 
     private void SizeHomeCharacter()
@@ -150,6 +150,7 @@ public partial class MainWindow
             item.FontSize = roomy ? 15 : 13.5;
         }
         ArrangeHomeHeader(); // the shared header pass above restored its page defaults
+        LayoutReferencePages();
     }
 
     // The search and the two header actions end where her hair begins; the caption buttons stay in the corner.
@@ -171,7 +172,7 @@ public partial class MainWindow
     private double HomePortraitWidth()
     {
         const double ratio = 450d / 590;
-        return Math.Min(StudioClientHeight * .96 * ratio, StudioClientWidth * .40);
+        return Math.Min(StudioClientHeight * .96 * ratio, StudioClientWidth * .37);
     }
 
     private void RefreshHomeGreeting()
@@ -271,7 +272,7 @@ public partial class MainWindow
         double module = Math.Clamp(view * .30, 164, 320);
         HomeBanner.Height = banner;
         double tileWidth = tileArea / HomeTiles.Columns;
-        double hairLeft = StudioClientWidth - HomePortraitWidth() * (.91 - PortraitOverhang);
+        double hairLeft = StudioClientWidth - HomePortraitWidth() * (.97 - PortraitOverhang);
         double hairOverlap = character ? Math.Max(0, (Sidebar.Width + 28) / homeScale + tileArea - hairLeft / homeScale) + 6 : 0;
         HomeBannerCopy.Margin = new Thickness(0, 0, 20 + hairOverlap * .7, 0);
         double tilePadding = tileWidth < 145 ? 9 : tileWidth < 165 ? 11 : 16;

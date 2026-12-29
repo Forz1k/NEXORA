@@ -135,7 +135,7 @@ public partial class MainWindow
         SettingsColumnsColumn.Width=new GridLength(0);
         Grid.SetColumn(SettingsColumnsRight,0);Grid.SetRow(SettingsColumnsRight,0);
         SettingsColumnsLeft.Margin=SettingsColumnsRight.Margin=new Thickness(0);
-        SyncAuroraWorkspace();
+        SyncAuroraWorkspace();RefreshHubOverview();
     }
     private void SetHubRoute(int id)
     {

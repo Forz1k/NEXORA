@@ -41,7 +41,7 @@ public partial class MainWindow
     private void InitializeHomeSources()
     {
         homeSources = safeMode ? new() : ReadHomeSources();
-        homeWave = new DispatcherTimer(DispatcherPriority.Render, Dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
+        homeWave = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
         homeWave.Tick += (_, _) => HomeWave.Push(homePeaks?.Peak ?? 0);
         OverviewPage.IsVisibleChanged += (_, _) => SyncHomeSources();
         StateChanged += (_, _) => SyncHomeSources();
@@ -328,8 +328,16 @@ public partial class MainWindow
 
     private void ToggleMoreNavigation(object sender, RoutedEventArgs e) => ShowMoreNavigation(NavMore.Visibility != Visibility.Visible);
 
+    private bool moreOpenedByRoute;
+    private void FollowMoreNavigation(RadioButton next)
+    {
+        if (next.Parent == NavMore) { if (NavMore.Visibility != Visibility.Visible) { ShowMoreNavigation(true); moreOpenedByRoute = true; } }
+        else if (moreOpenedByRoute) ShowMoreNavigation(false);
+    }
+
     private void ShowMoreNavigation(bool open)
     {
+        moreOpenedByRoute = false;
         NavMore.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         NavMoreToggle.Tag = Geometry.Parse(open ? "M6,15 L12,9 L18,15" : "M6,9 L12,15 L18,9");
         AutomationProperties.SetName(NavMoreToggle, TranslateStudio(open ? "Свернуть остальные разделы" : "Показать остальные разделы"));

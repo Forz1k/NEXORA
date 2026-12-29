@@ -167,6 +167,7 @@ public partial class MainWindow
             b.SetResourceReference(BorderBrushProperty,tab.Id==id?"Accent":"Ground");if(tab.Id==id)b.FontWeight=FontWeights.SemiBold;
             b.Click+=(_,_)=>SetAutomationRoute((int)b.Tag);AutomationHubTabs.Children.Add(b);
         }
+        RefreshAutomationOverview();
         PageTitle.Text=TranslateStudio(id switch{47=>"Автоматизации",48=>"Конструктор сценария",49=>"Напоминания оформления",_=>"Журнал сценариев"});
         PageSubtitle.Text=TranslateStudio(id switch{47=>"Сохранённые последовательности и локальные команды.",48=>"Только допустимые действия. Сохранение не запускает сценарий.",49=>"Предпросмотр по локальному времени в открытой Studio.",_=>"Только результаты этой сессии."});
         AutomationTitle.Text=TranslateStudio(id switch{47=>"Мои сценарии",48=>"Локальный редактор",49=>"Расписание",_=>"История"});
