@@ -36,7 +36,7 @@ $info=New-Object Diagnostics.ProcessStartInfo $Exe,'--island-session';$info.Crea
 $p=[Diagnostics.Process]::Start($info)
 try{
   $script:w=[IntPtr]::Zero
-  for($i=0;$i -lt 200 -and $script:w -eq [IntPtr]::Zero;$i++){Pause-Live 50;$script:w=[Live]::FindWindowW('NEXORA.IntelligentDesktop.Island.1',$null)}
+  for($i=0;$i -lt 200 -and $script:w -eq [IntPtr]::Zero;$i++){Pause-Live 50;$script:w=[Live]::FindWindowW('NEXORA.IntelligentDesktop.Island.1',[NullString]::Value)}
   if($script:w -eq [IntPtr]::Zero){throw 'Island window did not appear.'}
   Pause-Live 700;Shot 'live-1-compact'
   $a=Bounds;$compactLoad=Load $p

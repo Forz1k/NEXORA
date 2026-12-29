@@ -1533,7 +1533,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
 
 /// Icon, gap and an estimate of the label at 14 DIP, enough to centre a tab.
 fn tab_block(text: &str) -> i32 {
-    text.chars().count() as i32 * 8 + 27
+    text.chars().count() as i32 * 9 + 27
 }
 
 #[cfg(all(test, feature = "gsmtc-media"))]
