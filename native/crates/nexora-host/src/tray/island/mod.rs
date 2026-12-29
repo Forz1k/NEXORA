@@ -1,8 +1,9 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
+mod glass;
+mod load;
 #[cfg(feature = "gsmtc-media")]
 mod media;
-mod glass;
 mod paint;
 mod pc;
 mod scene;
@@ -217,6 +218,42 @@ fn clock_caption(v: [u16; 8]) -> String {
     .unwrap_or(&"");
     format!("{day}, {} {month} · {:02}:{:02}", v[3], v[4], v[5])
 }
+fn long_date(v: [u16; 8], short: bool) -> String {
+    let caption = clock_caption(v);
+    if short {
+        return caption
+            .split_once(" · ")
+            .map_or_else(String::new, |(date, _)| date.to_owned());
+    }
+    let day = [
+        "Воскресенье",
+        "Понедельник",
+        "Вторник",
+        "Среда",
+        "Четверг",
+        "Пятница",
+        "Суббота",
+    ]
+    .get(v[2] as usize)
+    .unwrap_or(&"");
+    let month = [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря",
+    ]
+    .get(v[1].saturating_sub(1) as usize)
+    .unwrap_or(&"");
+    format!("{day}, {} {month}", v[3])
+}
 fn monitor_info(m: Raw) -> Option<Monitor> {
     let mut i = Monitor {
         size: size_of::<Monitor>() as _,
@@ -327,6 +364,7 @@ struct Data {
     volume_revision: Cell<u64>,
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<PowerView>,
+    home_load: Cell<load::HomeLoad>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
@@ -622,6 +660,7 @@ impl Data {
                 self.pinned.set(true);
                 self.to_page(p);
             }
+            Target::Settings(link) => load::open_settings(link),
             Target::Focus => self.set_focus(self.focus.get().primary()),
             Target::Cancel => self.set_focus(FocusCommand::Cancel),
             Target::Presets => focus_popup(w, self),
@@ -868,6 +907,7 @@ impl Data {
         self.next_volume_revision();
         unsafe {
             ShowWindow(w, 0);
+            KillTimer(w, load::LOAD_TICK);
             KillTimer(w, CLOCK_TICK);
             KillTimer(w, FOCUS_TICK);
             KillTimer(w, LEAVE_TICK);
@@ -1295,6 +1335,7 @@ impl Island {
             volume_revision: Cell::new(0),
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
+            home_load: Cell::new(load::HomeLoad::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),
@@ -1536,6 +1577,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.paint_layout(false);
                 Some(0)
             }
+            0x113 if a == load::LOAD_TICK => {
+                d.home_load_tick(w);
+                Some(0)
+            }
             0x113 if a == PC_RESULT_TICK => {
                 d.poll_pc();
                 Some(0)
@@ -1598,6 +1643,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 unsafe {
                     KillTimer(w, CLOCK_TICK);
                     KillTimer(w, LEAVE_TICK);
+                    KillTimer(w, load::LOAD_TICK);
                 }
                 #[cfg(feature = "gsmtc-media")]
                 d.close_media();

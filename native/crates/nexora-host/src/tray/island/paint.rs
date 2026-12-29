@@ -110,10 +110,13 @@ fn inset(r: Rect, size: i32) -> Rect {
     }
 }
 fn label(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
-    draw_label(dc, s, r, size, weight, color, false)
+    draw_label(dc, s, r, size, weight, color, 0)
 }
 fn label_center(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
-    draw_label(dc, s, r, size, weight, color, true)
+    draw_label(dc, s, r, size, weight, color, 1)
+}
+fn label_right(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
+    draw_label(dc, s, r, size, weight, color, 2)
 }
 fn make_font(size: i32, weight: i32) -> Raw {
     unsafe {
@@ -135,7 +138,7 @@ fn make_font(size: i32, weight: i32) -> Raw {
         )
     }
 }
-fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, center: bool) {
+fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {
     let font = make_font(size, weight);
     let old = if font.is_null() {
         null_mut()
@@ -150,7 +153,7 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
             wide(s).as_ptr(),
             -1,
             &mut r,
-            0x24 | 0x8000 | 0x800 | u32::from(center),
+            0x24 | 0x8000 | 0x800 | align,
         )
     }; // vertically centered single line, end ellipsis, literal ampersands
     if !font.is_null() {
@@ -332,6 +335,39 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
             &[(9, 16), (12, 14), (15, 16)],
             &[(12, 20), (13, 20)],
         ],
+        Icon::Bluetooth => &[&[(6, 7), (18, 17), (12, 22), (12, 2), (18, 7), (6, 17)]],
+        Icon::Shield => &[
+            &[
+                (12, 2),
+                (20, 5),
+                (20, 11),
+                (18, 16),
+                (15, 20),
+                (12, 22),
+                (9, 20),
+                (6, 16),
+                (4, 11),
+                (4, 5),
+                (12, 2),
+            ],
+            &[(8, 12), (11, 15), (16, 9)],
+        ],
+        Icon::Moon => &[&[
+            (20, 14),
+            (16, 15),
+            (12, 13),
+            (9, 9),
+            (9, 6),
+            (10, 3),
+            (6, 5),
+            (3, 9),
+            (3, 13),
+            (5, 18),
+            (9, 21),
+            (13, 21),
+            (17, 19),
+            (20, 14),
+        ]],
         Icon::Photo => &[
             &[(3, 4), (21, 4), (21, 20), (3, 20), (3, 4)],
             &[(4, 18), (10, 11), (14, 15), (18, 10), (21, 13)],
@@ -924,91 +960,108 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             );
         }
         Page::Home => {
-            txt(
-                match time[4] {
-                    0..=4 => "Доброй ночи",
-                    5..=11 => "Доброе утро",
-                    12..=17 => "Добрый день",
-                    _ => "Добрый вечер",
-                },
-                18,
-                117,
-                w - 166,
-                154,
-                23,
-                650,
+            let [clock, cpu, ram, strip] = scene::home_cards(w);
+            let small = scene::narrow(w);
+            let radius = 14;
+            for r in [clock, cpu, ram, strip] {
+                box_(rect(r.l, r.t, r.r, r.b), radius, card, edge);
+            }
+            label_center(
+                dc,
+                &format!("{:02}:{:02}", time[4], time[5]),
+                rect(clock.l + 4, clock.t + 18, clock.r - 4, clock.t + 82),
+                dp(if small { 28 } else { 50 }),
+                400,
                 ink,
             );
-            txt(
-                "Локальные инструменты",
-                w - 161,
-                122,
-                w - 16,
-                150,
-                12,
-                400,
+            label_center(
+                dc,
+                &super::long_date(time, small),
+                rect(clock.l + 6, clock.t + 88, clock.r - 6, clock.t + 112),
+                dp(if small { 11 } else { 14 }),
+                500,
                 low,
             );
-            if scene::narrow(w) {
-                box_(rect(16, 163, w - 16, 445), 12, card, edge);
-                txt("Быстрое управление", 28, 174, w - 30, 203, 15, 600, ink);
-            } else {
-                box_(rect(16, 163, s, 432), 12, card, edge);
-                txt("Быстрое управление", 28, 174, s - 10, 203, 15, 600, ink);
-                box_(rect(s + 9, 163, w - 16, 333), 12, card, edge);
-                #[cfg(feature = "gsmtc-media")]
-                {
-                    let v = d.media_view.borrow();
-                    txt("Сейчас играет", s + 23, 174, w - 25, 202, 15, 600, ink);
-                    box_(rect(s + 24, 214, s + 78, 268), 8, theme(0x4a3a72, 5), outer);
-                    icon(Icon::Music, s + 35, 225, 31, ink);
-                    let cap = if !d.media_enabled.get() {
-                        "Медиа не подключены"
-                    } else if !v.title.is_empty() {
-                        &v.title
-                    } else if !v.state.is_empty() {
-                        v.state
-                    } else {
-                        "Нет активной сессии"
-                    };
-                    txt(cap, s + 91, 211, w - 25, 243, 15, 600, ink);
-                    txt(&v.artist, s + 91, 244, w - 25, 271, 12, 400, low);
-                }
-                #[cfg(not(feature = "gsmtc-media"))]
-                {
-                    txt("Фокус", s + 23, 174, w - 25, 202, 15, 600, ink);
-                    icon(Icon::Clock, s + 24, 216, 25, accent);
-                    txt(
-                        if f == Focus::Idle {
-                            "Таймер не запущен"
-                        } else {
-                            &header
-                        },
-                        s + 58,
-                        212,
-                        w - 25,
-                        248,
-                        14,
-                        450,
-                        low,
-                    );
-                }
-                box_(rect(s + 9, 341, w - 16, 453), 12, card, edge);
-                txt("Питание", s + 23, 350, w - 26, 379, 15, 600, ink);
-                icon(Icon::Power, s + 24, 393, 25, accent);
-                txt(
-                    &d.power.borrow().summary,
-                    s + 59,
-                    385,
-                    w - 27,
-                    431,
-                    17,
+            let load = d.home_load();
+            let meter = |r: Rect, name: &str, value: &str, part: Option<u32>, color: u32| {
+                let pad = if small { 10 } else { 18 };
+                txt(name, r.l + pad, r.t + 14, r.r - pad, r.t + 42, 14, 600, ink);
+                label_right(
+                    dc,
+                    value,
+                    rect(r.l + pad + 32, r.t + 14, r.r - pad, r.t + 42),
+                    dp(if small { 11 } else { 15 }),
                     600,
                     ink,
                 );
+                let (l, right, y) = (r.l + pad, r.r - pad, r.t + 57);
+                rounded(dc, rect(l, y, right, y + 10), dp(10), edge);
+                if let Some(part) = part.filter(|v| *v <= 1000) {
+                    let end = l + ((right - l) * part as i32 / 1000).max(10);
+                    rounded(dc, rect(l, y, end, y + 10), dp(10), theme(color, 13));
+                }
+            };
+            let percent = load
+                .cpu
+                .map_or_else(|| "—".to_owned(), |v| format!("{}%", (v + 5) / 10));
+            meter(cpu, "CPU", &percent, load.cpu, 0x4fd18b);
+            let gib = |v: u64| format!("{:.1}", v as f64 / 1_073_741_824.).replace('.', ",");
+            let memory = load.memory.map_or_else(
+                || "—".to_owned(),
+                |(used, total)| format!("{} / {} ГБ", gib(used), gib(total)),
+            );
+            let used = load
+                .memory
+                .map(|(used, total)| (used as u128 * 1000 / total.max(1) as u128) as u32);
+            meter(ram, "RAM", &memory, used, 0xa67bff);
+            #[cfg(feature = "gsmtc-media")]
+            let (glyph, line) = {
+                let v = d.media_view.borrow();
+                let text = if !d.media_enabled.get() {
+                    "Медиа не подключены".to_owned()
+                } else if !v.title.is_empty() {
+                    if v.artist.is_empty() {
+                        v.title.clone()
+                    } else {
+                        format!("{} — {}", v.title, v.artist)
+                    }
+                } else if !v.state.is_empty() {
+                    v.state.to_owned()
+                } else {
+                    "Нет активной сессии".to_owned()
+                };
+                (Icon::Music, text)
+            };
+            #[cfg(not(feature = "gsmtc-media"))]
+            let (glyph, line) = (
+                Icon::Clock,
+                if f == Focus::Idle {
+                    "Таймер не запущен".to_owned()
+                } else {
+                    header.clone()
+                },
+            );
+            icon(glyph, strip.l + 16, strip.t + 14, 18, accent);
+            let power = d.power.borrow();
+            let cut = if small {
+                strip.r - 10
+            } else {
+                strip.l + (strip.r - strip.l) * 56 / 100
+            };
+            txt(&line, strip.l + 44, strip.t, cut, strip.b, 13, 600, ink);
+            if !small {
+                icon(Icon::Power, cut + 12, strip.t + 14, 18, accent);
+                txt(
+                    &power.summary,
+                    cut + 38,
+                    strip.t,
+                    strip.r - 12,
+                    strip.b,
+                    13,
+                    500,
+                    low,
+                );
             }
-            box_(rect(16, 462, w - 16, 590), 12, card, edge);
-            txt("Инструменты", 28, 471, w - 28, 499, 15, 600, ink);
         }
         Page::Volume => {
             icon(Icon::Sound, 18, 68, 24, ink);
@@ -1201,7 +1254,13 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         if !tab || b.primary {
             box_(
                 rect(r.l, r.t, r.r, r.b),
-                if tab { 7 } else { 8 },
+                if tab {
+                    10
+                } else if page == Page::Home && r.t == scene::HOME_TILES_Y {
+                    15
+                } else {
+                    10
+                },
                 face,
                 if tab && b.primary {
                     theme(0x8a72c8, 8)
@@ -1236,9 +1295,18 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             continue;
         }
 
-        let stack = (page == Page::Home && ((r.t >= 211 && r.t <= 323) || r.t == 509))
-            || (page == Page::Tools && r.t == 118);
-        let text_top = r.t + if r.b - r.t < 60 { 25 } else { 36 };
+        let quick = page == Page::Home && r.t == scene::HOME_TILES_Y;
+        let stack = quick || (page == Page::Tools && r.t == 118);
+        let text_top = if quick && b.text.is_empty() {
+            r.b
+        } else {
+            r.t + if r.b - r.t < 60 { 25 } else { 38 }
+        };
+        let fore = match b.icon {
+            Some(Icon::Network | Icon::Bluetooth) if quick => theme(0x62b0ff, 8),
+            Some(Icon::Moon) if quick => theme(0xc99bff, 8),
+            _ => fore,
+        };
         if let Some(ic) = b.icon {
             if stack {
                 // The logical content can compress vertically on shorter work areas.
@@ -1271,7 +1339,14 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         };
         if stack {
             let data = rect(r.l + 3, text_top, r.r - 3, r.b - 3);
-            label_center(dc, &b.text, data, dp(12), 500, fore);
+            label_center(
+                dc,
+                &b.text,
+                data,
+                dp(12),
+                500,
+                if quick { low } else { fore },
+            );
         } else if wide > 24 && !b.text.is_empty() {
             if b.icon.is_none() {
                 label_center(dc, &b.text, rect(l, r.t, r.r - 7, r.b), dp(13), 600, fore);

@@ -19,7 +19,7 @@ pub(super) enum Page {
 impl Page {
     pub(super) const fn size(self) -> (i32, i32) {
         match self {
-            Self::Home => (850, 600),
+            Self::Home => (850, 408),
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
             Self::Tools => (850, 254),
@@ -71,13 +71,45 @@ pub(super) enum Icon {
     Note,
     Check,
     Network,
+    Bluetooth,
+    Shield,
+    Moon,
     Photo,
     Disk,
     #[cfg(feature = "gsmtc-media")]
     Music,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SettingsLink {
+    Wifi,
+    Bluetooth,
+    Security,
+    Quiet,
+    Display,
+}
+impl SettingsLink {
+    /// Documented ms-settings pages. Opening one changes nothing by itself.
+    pub(super) const fn uri(self) -> &'static str {
+        match self {
+            Self::Wifi => "ms-settings:network-wifi",
+            Self::Bluetooth => "ms-settings:bluetooth",
+            Self::Security => "ms-settings:windowsdefender",
+            Self::Quiet => "ms-settings:quiethours",
+            Self::Display => "ms-settings:display",
+        }
+    }
+    pub(super) const ROW: [(Option<Self>, &'static str, Icon); 6] = [
+        (Some(Self::Wifi), "Wi-Fi", Icon::Network),
+        (Some(Self::Bluetooth), "Bluetooth", Icon::Bluetooth),
+        (Some(Self::Security), "Безопасность", Icon::Shield),
+        (Some(Self::Quiet), "Тихий режим", Icon::Moon),
+        (Some(Self::Display), "Дисплей", Icon::Pc),
+        (None, "Звук", Icon::Sound),
+    ];
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Target {
+    Settings(SettingsLink),
     Tab(Page),
     Focus,
     Cancel,
@@ -290,6 +322,31 @@ pub(super) fn widget_preview(top: i32, bottom: i32, small: bool) -> Option<Widge
         value_bottom: value_top + value_band,
         value_size: value_size.min((value_band - 2).max(1)),
     })
+}
+/// Home, Reference 03: clock on the left, CPU and RAM beside it, a status strip below them.
+pub(super) fn home_cards(w: i32) -> [Rect; 4] {
+    let span = w - 32;
+    let a = 16 + span * 30 / 100;
+    let b = a + 10 + span * 27 / 100;
+    [
+        rect(16, 120, a, 262),
+        rect(a + 10, 120, b, 206),
+        rect(b + 10, 120, w - 16, 206),
+        rect(a + 10, 216, w - 16, 262),
+    ]
+}
+pub(super) const HOME_TILES_Y: i32 = 274;
+fn home_tile(w: i32, i: i32) -> Rect {
+    let gap = if narrow(w) { 6 } else { 12 };
+    let width = (w - 32 - gap * 5) / 6;
+    let x = 16 + i * (width + gap);
+    rect(x, HOME_TILES_Y, x + width, HOME_TILES_Y + 68)
+}
+fn home_action(w: i32, i: i32, count: i32) -> Rect {
+    let gap = if narrow(w) { 5 } else { 10 };
+    let width = (w - 32 - gap * (count - 1)) / count;
+    let x = 16 + i * (width + gap);
+    rect(x, 354, x + width, 392)
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
     let narrow = narrow(w);
@@ -509,94 +566,43 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             }
         }
         Page::Home => {
-            let s = split(w);
-            let cell = |col: i32, row: i32| {
-                if narrow(w) {
-                    let i = 3 * row + col;
-                    let c = (w - 62) / 2;
-                    let x = 28 + (i % 2) * (c + 6);
-                    let y = 211 + (i / 2) * 56;
-                    rect(x, y, x + c, y + 50)
-                } else {
-                    let c = (s - 48) / 3;
-                    let x = 28 + col * (c + 6);
-                    let y = 211 + row * 80;
-                    rect(x, y, x + c, y + 72)
-                }
-            };
-            add(cell(0, 0), Target::Focus, name, Some(Icon::Clock), false);
-            add(
-                cell(1, 0),
-                Target::Presets,
-                "Интервал",
-                Some(Icon::Options),
-                false,
-            );
-            add(
-                cell(2, 0),
-                Target::Tab(Page::Volume),
-                "Громкость",
-                Some(Icon::Sound),
-                false,
-            );
-            add(
-                cell(0, 1),
-                Target::Tab(Page::Power),
-                "Питание",
-                Some(Icon::Power),
-                false,
-            );
-            add(
-                cell(1, 1),
-                Target::Tab(Page::Timer),
-                "Таймер",
-                Some(Icon::Clock),
-                false,
-            );
-            #[cfg(feature = "gsmtc-media")]
-            add(
-                cell(2, 1),
-                Target::Tab(Page::Music),
-                "Музыка",
-                Some(Icon::Music),
-                false,
-            );
-            add(
-                if narrow(w) {
-                    rect(28, 388, w - 28, 425)
-                } else {
-                    rect(30, 383, s - 13, 420)
-                },
-                Target::Tab(Page::Volume),
-                "Громкость Windows",
-                Some(Icon::Sound),
-                false,
-            );
-            let span = (w - 60) / if d.studio_route.is_some() { 3 } else { 2 };
-            add(
-                rect(28, 509, 28 + span, 577),
-                Target::Tab(Page::Timer),
-                "Таймер",
-                Some(Icon::Clock),
-                false,
-            );
-            add(
-                rect(34 + span, 509, 34 + 2 * span, 577),
-                Target::Tab(Page::Volume),
-                "Звук Windows",
-                Some(Icon::Sound),
-                false,
-            );
-            if d.studio_route.is_some() {
+            // Reference 03: one row of six quick tiles. Five open the matching Windows page,
+            // their live state is not read, so no "on" dots are drawn. Sound stays in Island.
+            let captions = !narrow(w);
+            for (i, (link, text, icon)) in SettingsLink::ROW.into_iter().enumerate() {
                 add(
-                    rect(40 + 2 * span, 509, w - 27, 577),
+                    home_tile(w, i as i32),
+                    link.map_or(Target::Tab(Page::Volume), Target::Settings),
+                    if captions { text } else { "" },
+                    Some(icon),
+                    false,
+                );
+            }
+            let route = d.studio_route.is_some();
+            let count = if route { 5 } else { 4 };
+            let mut actions = vec![
+                (Target::Focus, name, Icon::Clock),
+                (Target::Presets, "Интервал", Icon::Options),
+                (Target::Tab(Page::Timer), "Таймер", Icon::Clock),
+                (Target::Tab(Page::Power), "Питание", Icon::Power),
+            ];
+            if route {
+                actions.push((
                     Target::Aurora,
-                    if narrow(w) {
+                    if w < 700 {
                         "Аврора"
                     } else {
                         d.aurora_result.get().label()
                     },
-                    Some(Icon::Aurora),
+                    Icon::Aurora,
+                ));
+            }
+            for (i, (target, text, icon)) in actions.into_iter().enumerate() {
+                add(
+                    home_action(w, i as i32, count),
+                    target,
+                    text,
+                    captions.then_some(icon),
                     false,
                 );
             }
