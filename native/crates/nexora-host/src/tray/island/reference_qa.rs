@@ -225,6 +225,28 @@ fn native_reference_owned_frames() {
     d.paint_layout(true);
     capture(&island, &dir, "134-volume.bmp");
     assert!(d.volume_outcome.get().is_none());
+    // Every owner-selectable look on the same page: accent themes, then size and placement.
+    d.to_page(Page::Home);
+    for (theme, name) in ["aurora", "obsidian", "ocean", "sakura", "pure"]
+        .into_iter()
+        .enumerate()
+    {
+        d.set_look(look::Look {
+            theme: theme as u8,
+            ..Default::default()
+        });
+        capture(&island, &dir, &format!("look-{name}.bmp"));
+    }
+    d.set_look(look::Look {
+        scale: 120,
+        opacity: 80,
+        edge: true,
+        click: true,
+        ..Default::default()
+    });
+    unsafe { SendMessageW(w, 0x200, 0, 0) };
+    assert!(!d.hover.get(), "click-only Island must ignore hover");
+    d.set_look(look::Look::default());
     d.media_enabled.set(false);
     assert!(d.media_client.borrow().is_none());
     // Real HWND at the small-page boundaries. Do not query an endpoint, start a media

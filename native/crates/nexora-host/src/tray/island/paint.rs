@@ -454,11 +454,12 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         b: dp(d.fit_y(b)),
     };
     let hc = high_contrast();
+    let look = d.look.get();
     let theme = |v, system| {
         if hc {
             unsafe { GetSysColor(system) }
         } else {
-            rgb(v)
+            rgb(look.tint(v))
         }
     };
     let ground = theme(0x0b0a16, 5);

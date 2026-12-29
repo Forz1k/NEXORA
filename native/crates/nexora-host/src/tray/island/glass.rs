@@ -191,12 +191,19 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     let (body, edge) = (argb(color), argb(line));
     let tall = (r.b - r.t) as f32 > 150. * px;
     let (top, foot) = if tall { (6, 26) } else { (12, 18) };
+    // Light glass (Pure) needs a pale foot; dark glass keeps the deep one of the reference.
+    let sum = (body >> 16 & 255) + (body >> 8 & 255) + (body & 255);
+    let (shine, shade) = if sum > 420 {
+        (0xffff_ffff, 0xffb7_b3cf)
+    } else {
+        (mix(edge, 0xffff_ffff, 55), 0xff08_0614)
+    };
     let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),
         round_path(r, px / 2., radius),
-        gradient(r, mix(body, 0xffcf_c0ff, top), mix(body, 0xff08_0614, foot)),
-        gradient(r, mix(edge, 0xffe6_ddff, 38), mix(edge, 0xff1a_1433, 14)),
+        gradient(r, mix(body, shine, top), mix(body, shade, foot)),
+        gradient(r, mix(edge, 0xffff_ffff, 34), mix(edge, shade, 14)),
     ) else {
         return false;
     };

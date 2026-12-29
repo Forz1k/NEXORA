@@ -152,9 +152,6 @@ pub(super) fn pill(width: i32) -> Rect {
     let l = (width - COMPACT_W).max(0) / 2;
     rect(l, 0, (l + COMPACT_W).min(width), COMPACT_H)
 }
-pub(super) fn split(width: i32) -> i32 {
-    width * 57 / 100
-}
 pub(super) fn timer_cut(width: i32) -> i32 {
     (width - 244).max(104)
 }

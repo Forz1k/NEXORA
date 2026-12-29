@@ -2,6 +2,7 @@
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 mod glass;
 mod load;
+mod look;
 #[cfg(feature = "gsmtc-media")]
 mod media;
 mod paint;
@@ -365,6 +366,7 @@ struct Data {
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<PowerView>,
     home_load: Cell<load::HomeLoad>,
+    look: Cell<look::Look>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
@@ -885,7 +887,24 @@ impl Data {
     }
     fn dpi(&self) -> u32 {
         let d = unsafe { GetDpiForWindow(self.window.get()) };
-        if d == 0 { 96 } else { d.clamp(48, 768) }
+        let d = if d == 0 { 96 } else { d.clamp(48, 768) };
+        // The owner's size preference scales geometry, text and hit areas together.
+        d * self.look.get().scale / 100
+    }
+    fn set_look(&self, look: look::Look) {
+        if self.look.replace(look) == look {
+            return;
+        }
+        let w = self.window.get();
+        // A failed call keeps the previous opacity; the window stays usable either way.
+        unsafe { SetLayeredWindowAttributes(w, 0, look.alpha(), 2) };
+        if look.click && !self.pinned.get() {
+            self.hover.set(false);
+        }
+        self.drawn.set(None);
+        self.target();
+        self.paint_layout(true);
+        self.redraw();
     }
     fn dip(&self, v: i32) -> i32 {
         (v * (self.dpi() as i32) + 48) / 96
@@ -952,7 +971,8 @@ impl Data {
             _ => mid,
         }
         .clamp(area.l, (area.r - width).max(area.l));
-        let y = (area.t + pad).min(area.b - height);
+        let top = if self.look.get().edge { 0 } else { pad };
+        let y = (area.t + top).min(area.b - height);
         let size = (width, height);
         if force || self.size.get() != size {
             self.drawn.set(None);
@@ -1293,7 +1313,8 @@ impl Island {
         if w.is_null() {
             return None;
         }
-        if unsafe { SetLayeredWindowAttributes(w, 0, 255, 2) } == 0 {
+        let look = look::Look::load();
+        if unsafe { SetLayeredWindowAttributes(w, 0, look.alpha(), 2) } == 0 {
             unsafe { DestroyWindow(w) };
             return None;
         }
@@ -1336,6 +1357,7 @@ impl Island {
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
             home_load: Cell::new(load::HomeLoad::default()),
+            look: Cell::new(look),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),
@@ -1488,6 +1510,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
         let held = unsafe { Rc::from_raw(ptr) };
         let d = &*held;
         match m {
+            m if m != 0 && m == look::message() => {
+                d.set_look(look::Look::load());
+                Some(0)
+            }
             0x21 => Some(3), // WM_MOUSEACTIVATE: do not activate or discard the click
             0x14 => Some(1),
             0x0f => {
@@ -1512,7 +1538,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 d.leave_pending.set(false);
                 unsafe { KillTimer(w, LEAVE_TICK) };
-                if !d.passthrough.get() {
+                if !d.passthrough.get() && !d.look.get().click {
                     let mut t = Track {
                         size: size_of::<Track>() as _,
                         flags: 2,
