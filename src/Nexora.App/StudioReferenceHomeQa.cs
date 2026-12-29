@@ -15,6 +15,16 @@ namespace Nexora.App;
 // Hosted renders of the real Studio tree in an empty profile. No desktop capture, no invented readings.
 public partial class MainWindow
 {
+    private static IEnumerable<TextBlock> HomeTexts(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBlock text) yield return text;
+            foreach (var nested in HomeTexts(child)) yield return nested;
+        }
+    }
+
     internal async Task VerifyReferenceHomeAsync(string directory)
     {
         string views = Directory.CreateDirectory(Path.Combine(directory, "views")).FullName;
@@ -65,7 +75,7 @@ public partial class MainWindow
                 if (Bounds(HomeTiles).Right > Bounds(HomeWeather).Right) problems.Add(name + ": tiles");
             }
             if (PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1) problems.Add(name + ": horizontal overflow");
-            foreach (var text in VisualDescendants<TextBlock>(ReferenceHome).Where(t => t.IsVisible && t.TextWrapping == TextWrapping.NoWrap && t.Text.Length > 0))
+            foreach (var text in HomeTexts(ReferenceHome).Where(t => t.IsVisible && t.TextWrapping == TextWrapping.NoWrap && t.Text.Length > 0))
             {
                 var need = new FormattedText(text.Text, System.Globalization.CultureInfo.CurrentUICulture, text.FlowDirection,
                     new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), text.FontSize, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
