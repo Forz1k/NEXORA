@@ -425,12 +425,12 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             rgb(v)
         }
     };
-    let ground = theme(0x0e0c1b, 5);
-    let panel = theme(0x1b1734, 5);
-    let card = theme(0x262144, 5);
-    let tile = theme(0x302a54, 5);
+    let ground = theme(0x0b0a16, 5);
+    let panel = theme(0x15132b, 5);
+    let card = theme(0x201d3b, 5);
+    let tile = theme(0x2a2649, 5);
     let edge = theme(0x4f4878, 8);
-    let outer = theme(0x8f79d6, 8);
+    let outer = theme(0xa88cf2, 8);
     let ink = theme(0xf3f5ff, 8);
     let low = theme(0xb5afd0, 8);
     let accent = theme(0xc5b4ff, 8);
@@ -454,8 +454,8 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
-        theme(0x15112a, 5),
-        theme(0x8a72d8, 8),
+        theme(0x110f22, 5),
+        theme(0xa88cf2, 8),
     );
     let time = d.clock();
     let f = d.focus.get();

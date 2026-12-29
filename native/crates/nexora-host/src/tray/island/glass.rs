@@ -190,7 +190,7 @@ pub(super) fn solid(dc: Raw, r: Rect, radius: f32, color: u32) -> bool {
 pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
     let (body, edge) = (argb(color), argb(line));
     let tall = (r.b - r.t) as f32 > 150. * px;
-    let (top, foot) = if tall { (10, 22) } else { (15, 16) };
+    let (top, foot) = if tall { (6, 26) } else { (12, 18) };
     let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),
