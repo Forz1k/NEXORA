@@ -531,9 +531,11 @@
  <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
   <!-- The page code marks the active tab through BorderBrush; the pill tints itself with the same brush. -->
-  <Grid><Border Background="{TemplateBinding Background}" CornerRadius="11"/><Border Background="{TemplateBinding BorderBrush}" CornerRadius="11" Opacity=".5"/><Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Opacity=".85"/>
+  <Grid><Border Background="{TemplateBinding Background}" CornerRadius="11"/><Border x:Name="Tint" Background="{TemplateBinding BorderBrush}" CornerRadius="11" Opacity=".5"/><Border x:Name="Rim" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Opacity=".85"/>
    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid>
   <ControlTemplate.Triggers>
+  <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding FontWeight,RelativeSource={RelativeSource Self}}" Value="SemiBold"/><Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False"/></MultiDataTrigger.Conditions><Setter TargetName="Tint" Property="Background" Value="{DynamicResource SceneAction}"/><Setter TargetName="Tint" Property="Opacity" Value="1"/><Setter TargetName="Rim" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></MultiDataTrigger>
+  <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding (local:StudioNavSelection.IsCurrent),RelativeSource={RelativeSource Self}}" Value="True"/><Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False"/></MultiDataTrigger.Conditions><Setter TargetName="Tint" Property="Background" Value="{DynamicResource SceneAction}"/><Setter TargetName="Tint" Property="Opacity" Value="1"/><Setter TargetName="Rim" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></MultiDataTrigger>
   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Elevated}"/></Trigger>
   <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.62"/></Trigger>
   </ControlTemplate.Triggers>

@@ -98,6 +98,7 @@ public partial class MainWindow
         if (target)
         {
             // Shared roles of the same scene, so ordinary controls carry the reference violet too.
+            set("Ground", new SolidColorBrush(C("#151130")), SystemColors.WindowBrush);
             set("Accent", new SolidColorBrush(C("#AE78FF")), SystemColors.HighlightBrush);
             set("Elevated", new SolidColorBrush(C("#2A2352")), SystemColors.ControlBrush);
             set("Divider", new SolidColorBrush(C("#403570")), SystemColors.WindowTextBrush);
@@ -128,7 +129,7 @@ public partial class MainWindow
         Color Veil(byte a) => Color.FromArgb(a, shade.R, shade.G, shade.B);
         set("HomeBannerVeil", art ? new LinearGradientBrush(new GradientStopCollection
         {
-            new(Veil(0), .46), new(Veil(168), .70), new(Veil(206), .86), new(Veil(214), 1)
+            new(Veil(0), target ? .46 : .40), new(Veil(target ? (byte)168 : (byte)214), target ? .70 : .60), new(Veil(target ? (byte)206 : (byte)244), .86), new(Veil(target ? (byte)214 : (byte)248), 1)
         }, new Point(0, .5), new Point(1, .5)) : Brushes.Transparent, Brushes.Transparent);
         set("HomeBannerInk", new SolidColorBrush(!light && !hc ? C("#D3CDE8") : ((SolidColorBrush)ResourceBrush("Muted")).Color), SystemColors.WindowTextBrush);
 

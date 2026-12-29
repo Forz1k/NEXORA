@@ -10,6 +10,7 @@
 - Home shows the current Windows media session and Open-Meteo weather, each only after an explicit click. Profiles, System, Devices, Automations, Aurora and Widgets follow the reference layouts with real readings.
 - Native Island home follows Reference 03: weather saved by Studio, visible-only CPU/RAM counters, six quick tiles that open Windows Settings pages. New Studio page sets Island theme, size, opacity, placement and opening through one bounded local file; the defaults keep the previous behaviour.
 - Island: per-pixel smooth edges, a track pill with measured loudness and play/pause, hover feedback, round transport controls, flat catalogue cards, the approved Aurora portrait. The design portable now bundles the Island; Studio starts only the file with the digest compiled into it. Opening moves picture, size and position in one step; repeated silence is not repainted.
+- Vivid palette measured against the references: deep surfaces, pure violet and magenta accents, coloured navigation icons, room light on every page, matching Island colours.
 - Built and rendered on hosted Windows Server only; no Windows 10 client or hardware acceptance. See `docs/design/REFERENCE_LOCK.md`.
 
 ## Liquid Aurora W29.1 · paired live schedule control state

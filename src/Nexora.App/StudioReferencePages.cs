@@ -459,7 +459,12 @@ public partial class MainWindow
     private void MarkWidgetPills()
     {
         if (widgetPills is null) return;
-        foreach (Button pill in widgetPills.Children) pill.SetResourceReference(BorderBrushProperty, ReferenceEquals(pill.Tag, WidgetCatalogFilter.SelectedItem) ? "Accent" : "Ground");
+        foreach (Button pill in widgetPills.Children)
+        {
+            bool on = ReferenceEquals(pill.Tag, WidgetCatalogFilter.SelectedItem);
+            StudioNavSelection.SetIsCurrent(pill, on);
+            pill.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground");
+        }
     }
 
     // Faces close to the desktop card itself. Values come from the same draft readings; private kinds stay redacted.

@@ -262,7 +262,7 @@ public partial class MainWindow
         islandScale.Value = islandLook.Scale; islandOpacity.Value = islandLook.Opacity;
         islandLookFilling = false;
         islandScaleText.Text = islandLook.Scale + "%"; islandOpacityText.Text = islandLook.Opacity + "%";
-        void Mark(Button item, bool on) { item.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
+        void Mark(Button item, bool on) { StudioNavSelection.SetIsCurrent(item, on); item.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
         void Edge(Button item, bool on) { ((Border)item.Tag).SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "HomeCardEdge"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
         foreach (var pill in islandFramePills) Mark(pill, Equals(pill.Tag, islandFrame));
         for (int i = 0; i < islandThemeTiles.Count; i++) Edge(islandThemeTiles[i], i == islandLook.Theme);
