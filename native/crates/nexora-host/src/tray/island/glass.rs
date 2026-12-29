@@ -190,7 +190,7 @@ pub(super) fn solid(dc: Raw, r: Rect, radius: f32, color: u32) -> bool {
 pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
     let (body, edge) = (argb(color), argb(line));
     let tall = (r.b - r.t) as f32 > 150. * px;
-    let (top, foot) = if tall { (6, 26) } else { (12, 18) };
+    let (top, foot) = if tall { (4, 40) } else { (9, 34) };
     // Light glass (Pure) needs a pale foot; dark glass keeps the deep one of the reference.
     let sum = (body >> 16 & 255) + (body >> 8 & 255) + (body & 255);
     let (shine, shade) = if sum > 420 {
@@ -213,7 +213,7 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     let glow = edge & 0x00ff_ffff;
     // The outer body of Reference 03 is lit harder than the cards inside it.
     let halo: &[(f32, u32, f32)] = if tall && radius >= 18. * px {
-        &[(9., 0x12, 4.6), (5., 0x24, 2.6), (2.6, 0x48, 1.4)]
+        &[(9., 0x1a, 4.6), (5., 0x34, 2.6), (2.6, 0x70, 1.4)]
     } else {
         &[(5., 0x16, 2.6), (2.6, 0x26, 1.4)]
     };
@@ -232,7 +232,7 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     if unsafe {
         GdipCreatePen2(
             lit.0,
-            if halo.len() > 2 { 1.5 * px } else { px },
+            if halo.len() > 2 { 2. * px } else { px },
             2,
             &mut pen,
         )

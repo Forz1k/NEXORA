@@ -65,7 +65,7 @@ public partial class MainWindow
         var icon = Glyph(glyph, 26);
         var head = Say(title, 15, true);
         head.Margin = new Thickness(0, 10, 0, 2);
-        var sub = Say(detail, 12, false, "Muted");
+        var sub = Say(detail, 12, false, "HomeBannerInk");
         if (centred) icon.HorizontalAlignment = head.HorizontalAlignment = sub.HorizontalAlignment = HorizontalAlignment.Center;
         copy.Children.Add(icon); copy.Children.Add(head); copy.Children.Add(sub);
         var tile = new Button { Content = copy, Style = (Style)FindResource("HomeTile"), Height = 118 };
@@ -139,7 +139,7 @@ public partial class MainWindow
         var list = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         foreach (var (id, name) in new[] { ("gpu", "Видеокарта"), ("ram", "Память"), ("vram", "Видеопамять"), ("disk", "Место на диске профиля"), ("game", "Игровой режим") })
         {
-            var mark = Glyph(DashGlyph, 15, "Muted");
+            var mark = Glyph(DashGlyph, 15, "HomeBannerInk");
             var value = Say("—", 14, true); value.HorizontalAlignment = HorizontalAlignment.Right;
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 0), MinHeight = 38 };
             DockPanel.SetDock(mark, Dock.Left); DockPanel.SetDock(value, Dock.Right);
@@ -187,13 +187,13 @@ public partial class MainWindow
         systemGauge.Reading = cpu ?? double.NaN;
         systemGaugeText.Text = cpu is double load ? $"{load:F0}%" : "—";
         systemGaugeState.Text = TranslateStudio(cpu switch { null => "Жду измерение", < 60 => "Спокойно", < 85 => "Под нагрузкой", _ => "Высокая нагрузка" });
-        systemGaugeState.SetResourceReference(TextBlock.ForegroundProperty, cpu is null ? "Muted" : cpu < 60 ? "Positive" : "RoleWarmInk");
+        systemGaugeState.SetResourceReference(TextBlock.ForegroundProperty, cpu is null ? "HomeBannerInk" : cpu < 60 ? "Positive" : "RoleWarmInk");
         void Row(string id, string value, bool known)
         {
             var (mark, text) = systemRows[id];
             text.Text = known ? value : "—";
             mark.Data = G(known ? CheckGlyph : DashGlyph);
-            mark.SetResourceReference(Shape.StrokeProperty, known ? "Positive" : "Muted");
+            mark.SetResourceReference(Shape.StrokeProperty, known ? "Positive" : "HomeBannerInk");
         }
         Row("gpu", MonitorGpuValue.Text, MonitorGpuValue.Text != "—");
         Row("ram", MonitorRamValue.Text, MonitorRamValue.Text != "—");
@@ -220,7 +220,7 @@ public partial class MainWindow
         phone.Children.Add(shell);
         phone.Children.Add(new Border { Width = 30, Height = 7, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0), Background = Brushes.Black });
 
-        deviceState = Say("", 13, false, "Muted", true); deviceState.Margin = new Thickness(0, 4, 0, 14);
+        deviceState = Say("", 13, false, "HomeBannerInk", true); deviceState.Margin = new Thickness(0, 4, 0, 14);
         deviceTiles = new UniformGrid { Columns = 3, Margin = new Thickness(-6, 0, -6, 0) };
         deviceTiles.Children.Add(GlassTile("Сопряжение", "QR и код", G("M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H17 V17 M20,14 V20 H14"), (_, _) => SetHubRoute(39), true));
         deviceTiles.Children.Add(GlassTile("Запросы", "Входящие", G("M4,6 H20 V18 H4 Z M4,7 L12,13 L20,7"), (_, _) => SetHubRoute(42), true));
@@ -258,7 +258,7 @@ public partial class MainWindow
             copy.Children.Add(Glyph("M3,4 H21 V16 H3 Z M12,16 V20 M8,20 H16", 30));
             var name = Say(TranslateStudio("Монитор") + " " + index, 14.5, true); name.Margin = new Thickness(0, 11, 0, 2);
             copy.Children.Add(name);
-            copy.Children.Add(Say($"{display.Bounds.Width} × {display.Bounds.Height}", 12, false, "Muted"));
+            copy.Children.Add(Say($"{display.Bounds.Width} × {display.Bounds.Height}", 12, false, "HomeBannerInk"));
             var state = Say(TranslateStudio(display.Primary ? "Основной" : "Подключён"), 12, false, "Positive"); state.Margin = new Thickness(0, 5, 0, 0);
             copy.Children.Add(state);
             deviceList.Children.Add(Glass(copy, new Thickness(6, 0, 6, 0), "HomeTilePaint"));
@@ -277,7 +277,7 @@ public partial class MainWindow
         var create = new Button { Content = "+  Новый сценарий", Style = (Style)FindResource("StudioPrimary") };
         create.Click += (_, _) => SetAutomationRoute(48);
         DockPanel.SetDock(create, Dock.Right);
-        head.Children.Add(create); head.Children.Add(Say("Когда → Если → Выполнить", 14, false, "Muted"));
+        head.Children.Add(create); head.Children.Add(Say("Когда → Если → Выполнить", 14, false, "HomeBannerInk"));
         ((TextBlock)head.Children[1]).VerticalAlignment = VerticalAlignment.Center;
         automationOverview.Children.Add(head);
 
@@ -287,7 +287,7 @@ public partial class MainWindow
             badge.SetResourceReference(Border.BackgroundProperty, "ShellNavSelected");
             var icon = Glyph(glyph, 23, "Ink"); icon.HorizontalAlignment = HorizontalAlignment.Center; badge.Child = icon;
             var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            copy.Children.Add(Say(title, 16, true)); copy.Children.Add(Say(detail, 12.5, false, "Muted"));
+            copy.Children.Add(Say(title, 16, true)); copy.Children.Add(Say(detail, 12.5, false, "HomeBannerInk"));
             var line = new DockPanel();
             DockPanel.SetDock(badge, Dock.Left); line.Children.Add(badge);
             if (id == "smart")
@@ -372,7 +372,7 @@ public partial class MainWindow
         auroraInput.SetResourceReference(TextBoxBase.CaretBrushProperty, "Ink");
         AutomationProperties.SetName(auroraInput, "Команда для Studio");
         auroraInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AskAurora(); e.Handled = true; } };
-        var hint = Say("Напиши команду, например «обои»", 14.5, false, "Muted");
+        var hint = Say("Напиши команду, например «обои»", 14.5, false, "HomeBannerInk");
         hint.IsHitTestVisible = false; hint.VerticalAlignment = VerticalAlignment.Center; hint.Margin = new Thickness(4, 0, 0, 0);
         auroraInput.TextChanged += (_, _) => hint.Visibility = auroraInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var send = new Button { Style = (Style)FindResource("HomeRound"), Width = 40, Height = 40, Content = Glyph("M5,12 H19 M13,6 L19,12 L13,18", 17, "Ink") };
@@ -493,7 +493,7 @@ public partial class MainWindow
                 var ring = new StudioArcGauge { Width = 92, Height = 92, Thickness = 6, Reading = part ?? double.NaN };
                 ring.SetResourceReference(StudioArcGauge.TrackProperty, "HomeGaugeTrack"); ring.SetResourceReference(StudioArcGauge.FillProperty, "HomeGaugeFill");
                 var text = Say(part is double v ? $"{v:F0}%" : "—", 18, true); text.HorizontalAlignment = HorizontalAlignment.Center;
-                var name = Say(kind.ToUpperInvariant(), 10.5, false, "Muted"); name.HorizontalAlignment = HorizontalAlignment.Center;
+                var name = Say(kind.ToUpperInvariant(), 10.5, false, "HomeBannerInk"); name.HorizontalAlignment = HorizontalAlignment.Center;
                 var face = new Grid { IsHitTestVisible = false }; face.Children.Add(ring); face.Children.Add(Stack(text, name));
                 return face;
             }
@@ -514,7 +514,7 @@ public partial class MainWindow
                     if (kind == "tasks") { var mark = Glyph(CheckGlyph, 12, "Positive"); mark.Margin = new Thickness(0, 0, 10, 0); row.Children.Add(mark); }
                     row.Children.Add(bar); lines.Children.Add(row);
                 }
-                lines.Children.Add(Say(sample, 11, false, "Muted"));
+                lines.Children.Add(Say(sample, 11, false, "HomeBannerInk"));
                 return lines;
             }
             default: return Stack(Say(sample, 22, true));

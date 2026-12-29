@@ -462,16 +462,16 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             rgb(look.tint(v))
         }
     };
-    let ground = theme(0x0b0a16, 5);
-    let panel = theme(0x15132b, 5);
-    let card = theme(0x201d3b, 5);
-    let tile = theme(0x2a2649, 5);
-    let edge = theme(0x4f4878, 8);
-    let outer = theme(0xa88cf2, 8);
-    let ink = theme(0xf3f5ff, 8);
-    let low = theme(0xb5afd0, 8);
-    let accent = theme(0xc5b4ff, 8);
-    let active = theme(0x533b86, 5);
+    let ground = theme(0x080712, 5);
+    let panel = theme(0x100e21, 5);
+    let card = theme(0x1c1935, 5);
+    let tile = theme(0x231f40, 5);
+    let edge = theme(0x5a5290, 8);
+    let outer = theme(0xbf9cff, 8);
+    let ink = theme(0xfcfbff, 8);
+    let low = theme(0xcdc7e6, 8);
+    let accent = theme(0xd6c6ff, 8);
+    let active = theme(0x5d409c, 5);
     let box_ = |r: Rect, radius: i32, color, line| {
         let px = dp(1).max(1) as f32;
         if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
@@ -491,8 +491,8 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
-        theme(0x110f22, 5),
-        theme(0xa88cf2, 8),
+        theme(0x0c0a18, 5),
+        theme(0xbf9cff, 8),
     );
     let time = d.clock();
     let f = d.focus.get();
@@ -1070,7 +1070,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let percent = load
                 .cpu
                 .map_or_else(|| "—".to_owned(), |v| format!("{}%", (v + 5) / 10));
-            meter(cpu, "CPU", &percent, load.cpu, 0x4fd18b);
+            meter(cpu, "CPU", &percent, load.cpu, 0x4be08d);
             let gib = |v: u64| format!("{:.1}", v as f64 / 1_073_741_824.).replace('.', ",");
             let memory = load.memory.map_or_else(
                 || "—".to_owned(),

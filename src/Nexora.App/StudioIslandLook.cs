@@ -122,7 +122,7 @@ public partial class MainWindow
             islandFramePills.Add(pill);
             frames.Children.Add(pill);
         }
-        var note = Say("Снимки самого острова на тестовых данных. На рабочем столе он показывает твои.", 12, false, "Muted", true);
+        var note = Say("Снимки самого острова на тестовых данных. На рабочем столе он показывает твои.", 12, false, "HomeBannerInk", true);
         note.HorizontalAlignment = HorizontalAlignment.Center; note.TextAlignment = TextAlignment.Center; note.Margin = new Thickness(0, 9, 0, 0);
         var left = new StackPanel();
         left.Children.Add(scene); left.Children.Add(frames); left.Children.Add(note);
@@ -173,7 +173,7 @@ public partial class MainWindow
             screen.Child = new Border { Width = 42, Height = 10, CornerRadius = edge ? new CornerRadius(0, 0, 5, 5) : new CornerRadius(5), Background = new SolidColorBrush(Color.FromRgb(8, 7, 16)), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, edge ? 0 : 6, 0, 0) };
             var stack = new StackPanel();
             var head = Say(title, 13, true); head.Margin = new Thickness(0, 7, 0, 1);
-            stack.Children.Add(screen); stack.Children.Add(head); stack.Children.Add(Say(detail, 11.5, false, "Muted"));
+            stack.Children.Add(screen); stack.Children.Add(head); stack.Children.Add(Say(detail, 11.5, false, "HomeBannerInk"));
             var frame = new Border { CornerRadius = new CornerRadius(11), BorderThickness = new Thickness(2), Padding = new Thickness(8), Child = stack };
             frame.SetResourceReference(Border.BackgroundProperty, "HomeTilePaint");
             var tile = PlainChoice(frame, title, () => ChangeIslandLook(islandLook with { Edge = edge }));
@@ -193,7 +193,7 @@ public partial class MainWindow
             openings.Children.Add(pill);
         }
         right.Children.Add(openings);
-        islandLookState = Say("", 12, false, "Muted", true); islandLookState.Margin = new Thickness(0, 10, 0, 0);
+        islandLookState = Say("", 12, false, "HomeBannerInk", true); islandLookState.Margin = new Thickness(0, 10, 0, 0);
         AutomationProperties.SetLiveSetting(islandLookState, AutomationLiveSetting.Polite);
         right.Children.Add(islandLookState);
 

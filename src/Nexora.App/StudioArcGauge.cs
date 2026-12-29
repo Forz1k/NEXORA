@@ -16,7 +16,7 @@ public sealed class StudioArcGauge : FrameworkElement
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(nameof(Fill), typeof(Brush),
         typeof(StudioArcGauge), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty ThicknessProperty = DependencyProperty.Register(nameof(Thickness), typeof(double),
-        typeof(StudioArcGauge), new FrameworkPropertyMetadata(5d, FrameworkPropertyMetadataOptions.AffectsRender));
+        typeof(StudioArcGauge), new FrameworkPropertyMetadata(6d, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public double Reading { get => (double)GetValue(ReadingProperty); set => SetValue(ReadingProperty, value); }
     public Brush? Track { get => (Brush?)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
@@ -33,8 +33,8 @@ public sealed class StudioArcGauge : FrameworkElement
         double part = Math.Clamp(Reading, 0, 100) / 100;
         if (part <= 0) return;
         // Two wide translucent strokes read as a soft halo without a bitmap effect.
-        drawingContext.PushOpacity(.10); DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill, 2.4); drawingContext.Pop();
-        drawingContext.PushOpacity(.18); DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill, 1.7); drawingContext.Pop();
+        drawingContext.PushOpacity(.14); DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill, 2.4); drawingContext.Pop();
+        drawingContext.PushOpacity(.24); DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill, 1.7); drawingContext.Pop();
         DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill);
     }
 
