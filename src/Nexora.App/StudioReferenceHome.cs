@@ -275,14 +275,17 @@ public partial class MainWindow
         double hairLeft = StudioClientWidth - HomePortraitWidth() * (.97 - PortraitOverhang);
         double hairOverlap = character ? Math.Max(0, (Sidebar.Width + 28) / homeScale + tileArea - hairLeft / homeScale) + 6 : 0;
         HomeBannerCopy.Margin = new Thickness(0, 0, 20 + hairOverlap * .7, 0);
-        double tilePadding = tileWidth < 145 ? 9 : tileWidth < 165 ? 11 : 16;
+        double tilePadding = tileWidth < 145 ? 9 : tileWidth < 182 ? 11 : 16;
         foreach (Button child in HomeTiles.Children)
         {
             bool covered = character && oneRow && ReferenceEquals(child, HomeTiles.Children[^1]);
             child.Padding = new Thickness(tilePadding, 8, covered ? Math.Max(tilePadding, hairOverlap) : tilePadding, 8);
             if (child.Content is StackPanel { Children.Count: 3 } copy && copy.Children[2] is TextBlock detail) 
             {
-                detail.FontSize = tileWidth < 145 ? 11 : 12;
+                detail.FontSize = tileWidth < 145 ? 11 : tileWidth < 158 ? 12 : 13;
+                // The reference gives the symbol and the name most of the tile's light.
+                if (copy.Children[0] is System.Windows.Shapes.Path symbol) symbol.Width = symbol.Height = oneRow ? Math.Clamp(tile * .21, 25, 38) : 25;
+                if (copy.Children[1] is TextBlock name) name.FontSize = tileWidth < 145 ? 15 : 17;
                 detail.TextWrapping = covered || tileWidth < 145 ? TextWrapping.Wrap : TextWrapping.NoWrap; // two lines beside her hair, as in the reference
             }
             child.Height = oneRow ? tile : 104;
@@ -298,12 +301,12 @@ public partial class MainWindow
         foreach (var ring in new[] { HomeCpuGauge, HomeGpuGauge, HomeRamGauge })
         {
             ring.Width = ring.Height = gauge;
-            ring.Thickness = gauge >= 100 ? 6 : 5;
+            ring.Thickness = gauge >= 100 ? 7 : 6;
         }
-        foreach (var text in new[] { HomeCpuText, HomeGpuText, HomeRamText }) text.FontSize = Math.Clamp(gauge * .21, 14, 27);
-        HomeWeatherValue.FontSize = Math.Clamp(module * .23, 30, 60);
+        foreach (var text in new[] { HomeCpuText, HomeGpuText, HomeRamText }) text.FontSize = Math.Clamp(gauge * .235, 15, 32);
+        HomeWeatherValue.FontSize = Math.Clamp(module * .255, 32, 66);
         HomeCoverFrame.Width = HomeCoverFrame.Height = Math.Clamp(module - 96, 72, 170);
-        HomeWeatherCloud.Width = Math.Clamp(module * .34, 44, 84);
+        HomeWeatherCloud.Width = Math.Clamp(module * .42, 48, 104);
         HomeWeatherCloud.Height = HomeWeatherCloud.Width * .76;
         HomeRamDetail.Visibility = gauge >= 104 ? Visibility.Visible : Visibility.Collapsed;
 

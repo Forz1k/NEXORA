@@ -1366,7 +1366,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         let text_top = if quick && b.text.is_empty() {
             r.b
         } else {
-            r.t + if r.b - r.t < 60 { 25 } else { 38 }
+            r.t + if r.b - r.t < 60 { 25 } else { 41 }
         };
         let fore = match b.icon {
             Some(Icon::Network | Icon::Bluetooth) if quick => theme(0x62b0ff, 8),
@@ -1379,7 +1379,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 // Reserve the actual painted caption band before sizing the graphic.
                 let top = d.fit_y(r.t);
                 let bottom = d.fit_y(text_top);
-                let desired = if r.b - r.t < 60 { 20 } else { 24 };
+                let desired = if r.b - r.t < 60 { 20 } else { 28 };
                 let sz = desired.min((bottom - top - 2).max(1));
                 stroke_icon(
                     dc,
