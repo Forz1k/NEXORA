@@ -502,10 +502,11 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
     };
     let ground = theme(0x080712, 5);
-    let panel = theme(0x140e36, 5);
-    let card = theme(0x261b5a, 5);
-    let tile = theme(0x30216e, 5);
-    let edge = theme(0x8052e0, 8);
+    let panel = theme(0x110e28, 5);
+    let card = theme(0x1f1a40, 5);
+    let rail = theme(0x3a2f6c, 5);
+    let tile = theme(0x271f4e, 5);
+    let edge = theme(0x7049c8, 8);
     let outer = theme(0xc886ff, 8);
     let ink = theme(0xfcfbff, 8);
     let low = theme(0xd3c8f5, 8);
@@ -531,7 +532,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
-        theme(0x100a2a, 5),
+        theme(0x0d0a20, 5),
         theme(0xc886ff, 8),
     );
     let time = d.clock();
@@ -590,7 +591,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let x = r - (i as i32 + 1) * 5;
             // The oldest third fades out, as in the reference.
             let fade = (i * 130 / count.max(1)).saturating_sub(55) as u32;
-            let color = blend(theme(0xd07cff, 8), theme(0x140e36, 5), fade.min(70));
+            let color = blend(theme(0xd07cff, 8), theme(0x110e28, 5), fade.min(70));
             rounded(
                 dc,
                 Rect {
@@ -636,7 +637,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 dc,
                 rect(play.l, play.t, play.r, play.b),
                 dp(30),
-                theme(0x5a2fb4, 5),
+                theme(0x4c2d94, 5),
             );
             symbol(
                 act.unwrap_or(if d.playing() {
@@ -907,7 +908,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     let l = r.l + 14;
                     let right = r.r - 14;
                     let y = r.b - 18;
-                    rounded(dc, rect(l, y, right, y + 6), dp(6), edge);
+                    rounded(dc, rect(l, y, right, y + 6), dp(6), rail);
                     let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
                     if pos > l {
                         rounded(
@@ -1104,7 +1105,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     ink,
                 );
                 let (l, right, y) = (r.l + pad, r.r - pad, r.t + 57);
-                rounded(dc, rect(l, y, right, y + 10), dp(10), edge);
+                rounded(dc, rect(l, y, right, y + 10), dp(10), rail);
                 if let Some(part) = part.filter(|v| *v <= 1000) {
                     let end = l + ((right - l) * part as i32 / 1000).max(10);
                     rounded(dc, rect(l, y, end, y + 10), dp(10), theme(color, 13));
@@ -1176,7 +1177,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             icon(Icon::Sound, 20, 68, 24, accent);
             txt("Громкость", 56, 62, w - 190, 98, 19, 600, ink);
             let (l, right) = (22, w - 22);
-            rounded(dc, rect(l, 122, right, 130), dp(8), edge);
+            rounded(dc, rect(l, 122, right, 130), dp(8), rail);
             if let Some(state) = d.volume_read.get() {
                 let x = l + (state.display_percent() as i32 * (right - l)) / 100;
                 rounded(

@@ -98,16 +98,16 @@ public partial class MainWindow
         // Do not impose reference colours on a user accent, light / OLED, or system High Contrast.
         bool target=!hc && !light && !oled && s.Id=="aurora" && RenderedStudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
         Set("RecommendedSelectionEdge",new SolidColorBrush(target?C("#B66BF5"):accent),SystemColors.HighlightBrush);
-        Set("SecondaryCtaFill",new SolidColorBrush(target?C("#241B58"):panel),SystemColors.ControlBrush);
+        Set("SecondaryCtaFill",new SolidColorBrush(target?C("#201A42"):panel),SystemColors.ControlBrush);
         Set("SecondaryCtaEdge",new SolidColorBrush(target?C("#8A66DC"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
-        Slant("QuickTileSurface",target?C("#3A2880"):Mix(panel,core,.08),target?C("#251B58"):panel,target?C("#2C1E68"):Mix(panel,bg,.1));
+        Slant("QuickTileSurface",target?C("#2E2458"):Mix(panel,core,.08),target?C("#1F1A3E"):panel,target?C("#241C48"):Mix(panel,bg,.1));
         Slant("PersonalizationCard",target?C("#4A2590"):Mix(panel,core,.29),target?C("#291C5C"):panel,target?C("#6A2EB8"):Mix(panel,core,.35));
         if(target)
         {
-            Slant("SceneRailSurface",C("#241A58"),C("#1A1444"),C("#20164E"));
-            Slant("ShellEdge",C("#9A66F2"),C("#5F3FB4"),C("#7A4CD8"));
+            Slant("SceneRailSurface",C("#1F1940"),C("#171432"),C("#1B1638"));
+            Slant("ShellEdge",C("#9A66F2"),C("#5338A0"),C("#6C46C0"));
             foreach(string role in new[]{"RoleCpu","RoleGpu","RoleRam","RoleDisk","RoleWarm"})
-                Slant(role+"Surface",C("#392880"),C("#261C5C"),C("#1B1544"));
+                Slant(role+"Surface",C("#2E2458"),C("#201A40"),C("#171431"));
             // Bright outer stop remains visible next to the icon. Lower luminance at the label
             // provides readable white type without turning the entire button into muted grey.
             var action=new LinearGradientBrush(new GradientStopCollection {new(C("#7C35DE"),0),
