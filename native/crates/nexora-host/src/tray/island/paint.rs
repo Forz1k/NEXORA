@@ -1408,8 +1408,14 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         };
         let face = lift(face, hot);
         if !tab || b.primary || hot {
+            // The longest label needs a little more room around it than its even share.
+            let out = if tab && w >= 700 {
+                (tab_block(&b.text) + 16 - (r.r - r.l)).clamp(0, 10) / 2
+            } else {
+                0
+            };
             box_(
-                rect(r.l, r.t, r.r, r.b),
+                rect(r.l - out, r.t, r.r + out, r.b),
                 if tab {
                     12
                 } else if page == Page::Home && r.t == scene::HOME_TILES_Y {
