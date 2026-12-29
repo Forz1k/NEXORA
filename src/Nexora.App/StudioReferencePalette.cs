@@ -23,11 +23,21 @@ public partial class MainWindow
         {
             new(C("#17112E"), 0), new(C("#1F1839"), .25), new(C("#261D47"), .46), new(C("#130F24"), .74), new(C("#0A0914"), 1)
         }, new Point(.42, 0), new Point(.58, 1)), SystemColors.WindowBrush);
-        set("ShellSide", new LinearGradientBrush(C("#181630"), C("#0C0C18"), 90), SystemColors.WindowBrush);
+        set("ShellSide", new LinearGradientBrush(new GradientStopCollection
+        {
+            new(C("#1A1733"), 0), new(C("#18172D"), .3), new(C("#151426"), .65), new(C("#131423"), 1)
+        }, new Point(.5, 0), new Point(.5, 1)), SystemColors.WindowBrush);
+        // The rail ends in a faint lit edge that dissolves towards the top and the bottom.
+        set("ShellSideEdge", new LinearGradientBrush(new GradientStopCollection
+        {
+            new(C("#00453D70"), .02), new(C("#90453D70"), .22), new(C("#90453D70"), .75), new(C("#00453D70"), 1)
+        }, new Point(.5, 0), new Point(.5, 1)), SystemColors.WindowTextBrush);
+        set("ShellProfilePaint", new LinearGradientBrush(C("#401F1B38"), C("#6019172B"), 90), SystemColors.ControlBrush);
+        set("ShellProfileEdge", new LinearGradientBrush(C("#4A4274"), C("#2C2848"), 90), SystemColors.WindowTextBrush);
         set("ShellHeader", new SolidColorBrush(C("#0F0E1E")), SystemColors.WindowBrush);
-        set("ShellNavSelected", new LinearGradientBrush(C("#6A4AAB"), C("#432A7C"), 90), SystemColors.HighlightBrush);
-        set("ShellSelectedEdge", new LinearGradientBrush(C("#C0A4FF"), C("#7355BB"), 90), SystemColors.HighlightBrush);
-        set("ShellIdleNavInk", new SolidColorBrush(C("#E6E2F4")), SystemColors.WindowTextBrush);
+        set("ShellNavSelected", new LinearGradientBrush(C("#573D90"), C("#452F79"), 90), SystemColors.HighlightBrush);
+        set("ShellSelectedEdge", new LinearGradientBrush(C("#A98FE4"), C("#8468C8"), 90), SystemColors.HighlightBrush);
+        set("ShellIdleNavInk", new SolidColorBrush(C("#EFECFA")), SystemColors.WindowTextBrush);
         set("HeaderSearchFill", new LinearGradientBrush(C("#1E1A34"), C("#2A2445"), 90), SystemColors.ControlBrush);
         set("ShellSearchEdge", new SolidColorBrush(C("#7A70A8")), SystemColors.WindowTextBrush);
     }
@@ -112,7 +122,7 @@ public partial class MainWindow
         Color cap = target ? C("#0F0E1E") : Blend(bg, panel, .5);
         set("HomeHeader", new LinearGradientBrush(new GradientStopCollection
         {
-            new(Color.FromArgb(150, cap.R, cap.G, cap.B), 0), new(Color.FromArgb(40, cap.R, cap.G, cap.B), .7),
+            new(Color.FromArgb(0, cap.R, cap.G, cap.B), .2), new(Color.FromArgb(40, cap.R, cap.G, cap.B), .6),
             new(Color.FromArgb(24, cap.R, cap.G, cap.B), 1)
         }, new Point(0, .5), new Point(1, .5)), SystemColors.WindowBrush);
     }

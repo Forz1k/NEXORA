@@ -12,7 +12,7 @@ public partial class MainWindow
         // A guide to the existing native surface, not a second renderer or a permission to start Host.
         InvalidateAuroraProposal();AuroraProposalPanel.IsExpanded=false;ConnectPanel.IsExpanded=false;
         islandReferenceOpen=true;StudioNavSelection.SetOwnsSubroute(SettingsNav,true);
-        IslandLink.SetResourceReference(BackgroundProperty,"ShellNavSelected");
+        StudioNavSelection.SetIsCurrent(IslandLink,true);
         IslandReferencePage.Visibility=Visibility.Visible;SettingsHubBanner.Visibility=SettingsColumnsGrid.Visibility=Visibility.Collapsed;
         PageTitle.Text=TranslateStudio("NEXORA Island");
         PageSubtitle.Text=TranslateStudio("Внешний вид и поведение NEXORA Island.");
@@ -21,7 +21,7 @@ public partial class MainWindow
     private void LeaveIslandReference()
     {
         if(!islandReferenceOpen)return;
-        islandReferenceOpen=false;StudioNavSelection.SetOwnsSubroute(SettingsNav,false);IslandLink.ClearValue(BackgroundProperty);
+        islandReferenceOpen=false;StudioNavSelection.SetOwnsSubroute(SettingsNav,false);StudioNavSelection.SetIsCurrent(IslandLink,false);
         IslandReferencePage.Visibility=Visibility.Collapsed;SettingsHubBanner.Visibility=SettingsColumnsGrid.Visibility=Visibility.Visible;
         IslandReferenceDetail.Text="";
         PageTitle.Text=TranslateStudio("Настройки");PageSubtitle.Text=TranslateStudio("Язык, плавность интерфейса и запуск приложения.");

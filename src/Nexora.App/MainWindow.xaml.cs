@@ -137,9 +137,11 @@ public partial class MainWindow : Window
         SetValue(StudioIconsOnlyProperty, narrow || studioOptions.Compact);
         StudioNavCompact.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         StudioWordmark.Visibility = StudioIconsOnly ? Visibility.Collapsed : Visibility.Visible;
-        ShellWordmarkIcon.Visibility = StudioIconsOnly && !SystemParameters.HighContrast ? Visibility.Visible : Visibility.Collapsed;
-        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 1240 ? 252 : StudioClientWidth >= 900 ? 224 : 192;
-        Sidebar.Padding = StudioIconsOnly ? new Thickness(5, 0, 3, 8) : new Thickness(11, 23, 11, 12);
+        ShellWordmarkIcon.Visibility = SystemParameters.HighContrast ? Visibility.Collapsed : Visibility.Visible;
+        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 1400 ? 276 : StudioClientWidth >= 1240 ? 252 : StudioClientWidth >= 900 ? 224 : 192;
+        // One dark surface from the top edge down: the mark sits on it, no strip or rule above the list.
+        double top = Math.Max(62, SceneHeader.ActualHeight);
+        Sidebar.Padding = StudioIconsOnly ? new Thickness(5, top, 3, 8) : new Thickness(14, top + 12, 14, 14);
         LayoutSettingsCategory();
         ArrangeStudioBento();
         LayoutSceneDashboard();
@@ -494,9 +496,10 @@ public partial class MainWindow : Window
         // Removing a temporary window dictionary also restores the wordmark.
         StudioThemeResources["ActiveStudioBrand"] = FindResource(light ? "StudioBrandLight" : "StudioBrandDark");
         RenderedThemeLabel.Text = StudioThemeLabel();
-        ShellBrandName.Visibility = high ? Visibility.Collapsed : Visibility.Visible;
-        BrandAccessible.Visibility = high ? Visibility.Visible : Visibility.Collapsed;
-        ShellWordmarkIcon.Visibility = StudioIconsOnly && !high ? Visibility.Visible : Visibility.Collapsed;
+        // Reference 02: the approved ribbon mark and the name beside it, set apart.
+        ShellBrandName.Visibility = Visibility.Collapsed;
+        BrandAccessible.Visibility = Visibility.Visible;
+        ShellWordmarkIcon.Visibility = high ? Visibility.Collapsed : Visibility.Visible;
         PaintStudioMaterials(scene);
         UpdateStudioLayout();
         if (!StudioMotionAvailable) StopStudioMotion();

@@ -128,7 +128,7 @@ public partial class MainWindow
         if(!workflowExecuting&&!workflowOwnRoute&&!workflowConfirming)WorkflowPanel.IsExpanded=false;SequenceCatalogPanel.IsExpanded=false;
         WorkflowCatalogDisclosure.IsExpanded=true;
         ClearAutomationNames();automationRoute=0;StudioNavSelection.SetOwnsSubroute(ModesNav,false);RestoreAutomation();AutomationHub.Visibility=Visibility.Collapsed;AutomationSummaryRows.ItemsSource=null;
-        AutomationHubTabs.Children.Clear();WorkflowLink.ClearValue(BackgroundProperty);LayoutAutomationReference();
+        AutomationHubTabs.Children.Clear();StudioNavSelection.SetIsCurrent(WorkflowLink,false);LayoutAutomationReference();
     }
     private void OpenAutomationEditor(object sender,RoutedEventArgs e)
     {
@@ -144,7 +144,7 @@ public partial class MainWindow
             if(id!=49)SequenceCatalogPanel.IsExpanded=false;
             if(id==48)WorkflowCatalogDisclosure.IsExpanded=false;
         }
-        LeaveProfileReference();RestoreAutomation();automationRoute=id;StudioNavSelection.SetOwnsSubroute(ModesNav,true);AutomationHub.Visibility=Visibility.Visible;WorkflowLink.SetResourceReference(BackgroundProperty,"ShellNavSelected");
+        LeaveProfileReference();RestoreAutomation();automationRoute=id;StudioNavSelection.SetOwnsSubroute(ModesNav,true);AutomationHub.Visibility=Visibility.Visible;StudioNavSelection.SetIsCurrent(WorkflowLink,true);
         foreach(var element in ModesPage.Children.OfType<FrameworkElement>()){
             if(element==AutomationHub||id==48&&element==WorkflowCard||id==49&&element==SequenceCard)continue;
             HideAutomation(element);

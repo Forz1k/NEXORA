@@ -106,7 +106,7 @@ public partial class MainWindow
             var row=new DockPanel();var icon=new System.Windows.Shapes.Path{Data=(Geometry)FindResource("Icon"+next.Glyph+"Nav"),Stretch=Stretch.Uniform,StrokeThickness=1.6,Width=16,Height=16,Margin=new(0,0,10,0)};icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"Muted");DockPanel.SetDock(icon,Dock.Left);row.Children.Add(icon);
             row.Children.Add(new TextBlock{Text=TranslateStudio(next.Name),TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center});
             var link=new Button{Content=row,Tag=next.Id,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new(5,6,4,6),Margin=new(0,1,0,1),BorderThickness=new(0),ToolTip=TranslateStudio(next.Name)};
-            AutomationProperties.SetName(link,TranslateStudio(next.Name));link.SetResourceReference(BackgroundProperty,next.Id==area.Id?"ShellNavSelected":"ShellSide");
+            AutomationProperties.SetName(link,TranslateStudio(next.Name));if(next.Id==area.Id)link.SetResourceReference(BackgroundProperty,"ShellNavSelected");else link.Background=System.Windows.Media.Brushes.Transparent;
             link.Click+=(_,_)=>{if(link.IsVisible&&settingsCategory!=0)EnterSettingsCategory(next.Id);};
             CategoryRailList.Children.Add(link);if(next.Id==area.Id){CategoryPicker.SelectedItem=item;link.FontWeight=FontWeights.SemiBold;}
         }

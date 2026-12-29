@@ -381,8 +381,8 @@ public partial class MainWindow
     private void MarkBrowserSection(bool active)
     {
         StudioNavSelection.SetOwnsSubroute(LooksNav, active);
-        if (active) BrowserLink.SetResourceReference(BackgroundProperty, "ShellNavSelected");
-        else BrowserLink.ClearValue(BackgroundProperty);
+        if (active) StudioNavSelection.SetIsCurrent(BrowserLink,true);
+        else StudioNavSelection.SetIsCurrent(BrowserLink,false);
     }
 
     private void OpenProfileMenu(object sender, RoutedEventArgs e) => ProfileMenu.IsOpen = !ProfileMenu.IsOpen;

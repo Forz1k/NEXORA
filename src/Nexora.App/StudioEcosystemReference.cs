@@ -112,7 +112,7 @@ public partial class MainWindow
         hubRoute=0;StudioNavSelection.SetOwnsSubroute(SettingsNav,false);ClearReferenceHubPrivate();
         PageTitle.Text=TranslateStudio("Настройки");PageSubtitle.Text=TranslateStudio("Язык, плавность интерфейса и запуск приложения.");RestoreHubChildren();ReferenceHub.Visibility=Visibility.Collapsed;HubRows.ItemsSource=null;
         BindingOperations.ClearBinding(HubState,TextBlock.TextProperty);HubState.Text="";HubTabs.Children.Clear();
-        AuroraLink.ClearValue(BackgroundProperty);DeviceLink.ClearValue(BackgroundProperty);
+        StudioNavSelection.SetIsCurrent(AuroraLink,false);StudioNavSelection.SetIsCurrent(DeviceLink,false);
         LayoutStudioElements();SyncAuroraWorkspace();
     }
     private void LayoutReferenceHub()
@@ -146,7 +146,7 @@ public partial class MainWindow
         RestoreReferenceHubForm();RestoreHubChildren();
         bool aurora=id<38;hubRoute=id;StudioNavSelection.SetOwnsSubroute(SettingsNav,true);ReferenceHub.Visibility=Visibility.Visible;HubHide(SettingsHubBanner);
         var active=aurora?AuroraLink:DeviceLink;var other=aurora?DeviceLink:AuroraLink;
-        active.SetResourceReference(BackgroundProperty,"ShellNavSelected");other.ClearValue(BackgroundProperty);
+        StudioNavSelection.SetIsCurrent(active,true);StudioNavSelection.SetIsCurrent(other,false);
         bool showForm=id is 33 or 38 or 39;
         HubHide(SettingsColumnsGrid);
         if(showForm){

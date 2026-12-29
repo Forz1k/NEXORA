@@ -71,8 +71,10 @@ public partial class MainWindow
     {
         bool home = (OverviewPage.IsVisible || AuroraRoute) && !SystemParameters.HighContrast;
         HomeAtmosphere.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
-        SceneHeader.SetResourceReference(Border.BackgroundProperty, home ? "HomeHeader" : "ShellHeader");
-        SceneHeader.BorderThickness = new Thickness(0, 0, 0, home ? 0 : 1);
+        bool contrast = SystemParameters.HighContrast;
+        if (home || contrast) SceneHeader.SetResourceReference(Border.BackgroundProperty, home ? "HomeHeader" : "ShellHeader");
+        else SceneHeader.Background = Brushes.Transparent; // still a hit target for dragging the window
+        SceneHeader.BorderThickness = new Thickness(0, 0, 0, contrast ? 1 : 0);
         HomeCharacterLayer.Visibility = HomeCharacterShown ? Visibility.Visible : Visibility.Collapsed;
         ArrangeHomeHeader();
         FadeHomeAtmosphere();
@@ -140,15 +142,26 @@ public partial class MainWindow
     private void LayoutPrimaryNavigation()
     {
         bool roomy = Sidebar.Width >= 250;
-        double free = StudioClientHeight - 62 - 35 - 78 - (NavMore.Visibility == Visibility.Visible ? 9 * 36 : 0);
-        double height = StudioIconsOnly ? 36 : Math.Clamp(free / 11 - 4, 34, 50);
+        double rail = Sidebar.Width;
+        double free = StudioClientHeight - 62 - 26 - 100 - 34 - (NavMore.Visibility == Visibility.Visible ? 9 * 36 : 0);
+        double height = StudioIconsOnly ? 36 : Math.Clamp(free / 10 - 4, 34, 54);
+        double glyph = StudioIconsOnly ? 20 : rail >= 270 ? 23 : roomy ? 21 : 19;
+        double gap = rail >= 270 ? 20 : roomy ? 17 : 12;
         foreach (Control item in new Control[] { HomeNav, LooksNav, IslandLink, WidgetsNav, ModesNav,
-            AuroraLink, WorkflowLink, DeviceLink, BrowserLink, DiagnosticsNav, NavMoreToggle })
+            AuroraLink, WorkflowLink, DeviceLink, BrowserLink, DiagnosticsNav })
         {
             item.Height = height;
             item.Margin = new Thickness(0, 2, 0, 2);
-            item.FontSize = roomy ? 15 : 13.5;
+            item.FontSize = rail >= 270 ? 16.5 : roomy ? 15.5 : 13.5;
+            item.Padding = StudioIconsOnly ? new Thickness(2, 6, 2, 6) : new Thickness(rail >= 270 ? 18 : roomy ? 15 : 10, 5, 6, 5);
+            StudioNavSelection.SetGlyphSize(item, glyph);
+            StudioNavSelection.SetGlyphGap(item, new Thickness(0, 0, gap, 0));
         }
+        // The mark and the name stand exactly over the symbols and the labels of the list.
+        double left = SceneHeader.Padding.Left, lead = 14 + 1 + (rail >= 270 ? 18 : roomy ? 15 : 10);
+        ShellBrand.Margin = StudioIconsOnly ? new Thickness(13 - left, 0, 0, 0) : new Thickness(lead + glyph / 2 - 18 - left, 0, 0, 0);
+        StudioWordmark.Margin = new Thickness(Math.Max(6, gap + glyph / 2 - 18), 0, 0, 0);
+        ProfileAvatarFrame.Width = ProfileAvatarFrame.Height = roomy ? 46 : 38;
         ArrangeHomeHeader(); // the shared header pass above restored its page defaults
         LayoutReferencePages();
     }
