@@ -17,6 +17,32 @@ jobs:
           persist-credentials: false
       - name: Build Studio
         run: dotnet build -c Release -warnaserror src/Nexora.App/Nexora.App.csproj
+      - name: Play a labelled synthetic track in a browser media session
+        shell: pwsh
+        run: |
+          $web=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'media-fixture')
+          Copy-Item src/Nexora.App/Assets/Aurora/sakura.png (Join-Path $web 'cover.png')
+          @'
+          import math, struct, sys, wave
+          rate = 22050
+          with wave.open(sys.argv[1], 'wb') as f:
+              f.setnchannels(1); f.setsampwidth(2); f.setframerate(rate)
+              f.writeframes(b''.join(struct.pack('<h', int(9000 * abs(math.sin(i / rate * 5.1)) * math.sin(i / rate * 2 * math.pi * 330))) for i in range(rate * 60)))
+          '@ | Set-Content (Join-Path $env:RUNNER_TEMP 'tone.py')
+          python (Join-Path $env:RUNNER_TEMP 'tone.py') (Join-Path $web 'tone.wav')
+          @'
+          <!doctype html><meta charset="utf-8"><title>NEXORA fixture</title><audio id="a" src="tone.wav" autoplay loop></audio>
+          <script>
+          navigator.mediaSession.metadata = new MediaMetadata({ title: 'Тестовый трек', artist: 'NEXORA QA', artwork: [{ src: 'cover.png', sizes: '1000x563', type: 'image/png' }] });
+          for (const x of ['nexttrack', 'previoustrack']) navigator.mediaSession.setActionHandler(x, () => {});
+          const a = document.getElementById('a'); a.play();
+          </script>
+          '@ | Set-Content -Encoding utf8 (Join-Path $web 'index.html')
+          Start-Process python -ArgumentList '-m','http.server','8123','--bind','127.0.0.1','--directory',"$web" -WindowStyle Hidden
+          Start-Sleep 2
+          $edge=@("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe","$env:ProgramFiles\Google\Chrome\Application\chrome.exe")|Where-Object {Test-Path $_}|Select-Object -First 1
+          Start-Process $edge -ArgumentList '--no-first-run','--autoplay-policy=no-user-gesture-required',"--user-data-dir=$env:RUNNER_TEMP\media-browser",'--app=http://127.0.0.1:8123/index.html'
+          Start-Sleep 8
       - name: Render the real Studio window in an empty profile
         shell: pwsh
         run: |
@@ -24,7 +50,7 @@ jobs:
           $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-reference-home-'+[Guid]::NewGuid().ToString('N'))
           $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
           $p=Start-Process -FilePath $app -ArgumentList @('--qa-reference-home-hosted','--data-dir',('"'+$dir+'"')) -PassThru
-          $ended=$p.WaitForExit(240000)
+          $ended=$p.WaitForExit(300000)
           if(!$ended){$p.Kill();$p.WaitForExit(5000)|Out-Null}
           $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'reference-home')
           if(Test-Path (Join-Path $dir 'views')){Copy-Item (Join-Path $dir 'views/*') $out}

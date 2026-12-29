@@ -371,8 +371,7 @@ public partial class MainWindow
                 !Matches(T(firstCover)-T(DashCoversHeading)-DashCoversHeading.ActualHeight,15,1) ||
                 !Matches(T(SceneRail),T(StudioHero),1) || !Matches(T(RailFeatureButton)-T(SceneRail),53,3) ||
                 T(DashScenes)<T(SceneRail)+SceneRail.ActualHeight || X(DashActions)<X(SceneRail) ||
-                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3) ||
-                NavPerformanceSection.Text!=TranslateStudio("СИСТЕМА"))
+                DashScenes.Children.OfType<Button>().All(b=>b.BorderThickness.Left!=3))
                 throw new InvalidOperationException("Workspace preview, metric, action or collection alignment changed.");
             // Sample the capture itself, not resource declarations; colour coordinates follow real control
             // layout and avoid text, focus rings and antialiased corners. The original reference RGB is read

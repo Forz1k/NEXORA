@@ -1866,3 +1866,39 @@ Runtime: оставлять виджеты после закрытия Studio	Ru
 Погода	Weather
 Источник не подключён	No source connected
 Рабочий стол и мониторинг	Desktop and monitoring
+Ещё	More
+Браузер	Browser
+Локальный	Local
+Свернуть меню	Collapse menu
+Без названия	Untitled
+Ничего не играет	Nothing is playing
+Музыка не подключена	Music is not connected
+Включи трек в любом плеере Windows	Start a track in any Windows player
+Показывать текущий трек Windows	Show the current Windows track
+Подключить музыку	Connect music
+Предыдущий трек	Previous track
+Следующий трек	Next track
+Уровень звука Windows	Windows sound level
+Выбрать город	Choose a city
+Город для погоды	Weather city
+Название города и его координаты уйдут сервису Open-Meteo.com. Без выбора города запросов нет.	The city name and its coordinates are sent to Open-Meteo.com. Nothing is requested until you choose a city.
+Найти	Find
+Ищу город…	Searching…
+Город не найден	City not found
+Сервис погоды не ответил	The weather service did not respond
+Нет связи с сервисом погоды	No connection to the weather service
+Убрать погоду	Remove weather
+Температура	Temperature
+Ясно	Clear
+Малооблачно	Mostly clear
+Переменная облачность	Partly cloudy
+Пасмурно	Overcast
+Туман	Fog
+Морось	Drizzle
+Дождь	Rain
+Снег	Snow
+Ливень	Showers
+Снегопад	Snow showers
+Гроза	Thunderstorm
+Показать остальные разделы	Show other sections
+Свернуть остальные разделы	Hide other sections

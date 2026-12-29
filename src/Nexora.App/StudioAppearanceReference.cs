@@ -51,7 +51,7 @@ public partial class MainWindow
         StudioWindowsResult.Text=StudioSoundsResult.Text="";RefreshSystemReferenceAccess();
         AppearanceThemesPane.Visibility=themes?Visibility.Visible:Visibility.Collapsed;
         AppearanceColorsPane.Visibility=colors?Visibility.Visible:Visibility.Collapsed;
-        AppearanceBrowserPane.Visibility=browser?Visibility.Visible:Visibility.Collapsed;
+        AppearanceBrowserPane.Visibility=browser?Visibility.Visible:Visibility.Collapsed;MarkBrowserSection(browser);
         if(!themes)stagedTheme=null;
         foreach(var tab in new[]{AppearanceThemesTab,AppearanceColorsTab,AppearanceWindowsTab,AppearanceSoundsTab,AppearanceBrowserTab}){
             tab.SetResourceReference(BorderBrushProperty,tab==sender?"Accent":"Ground");

@@ -88,6 +88,7 @@ public partial class MainWindow
         {
             if(auroraHistoryIndex > shellCursor) auroraHistoryIndex = -1;
             if(shellCursor+1<shellTrail.Count) shellTrail.RemoveRange(shellCursor+1,shellTrail.Count-shellCursor-1);
+            if(next.Parent==NavMore)ShowMoreNavigation(true);
             shellTrail.Add(next); if(shellTrail.Count>24)
             {
                 shellTrail.RemoveAt(0);
@@ -112,7 +113,7 @@ public partial class MainWindow
         foreach (var command in studioCommands)
         {
             command.Route.MinHeight = 36;
-            command.Route.FontSize = 13;
+            command.Route.FontSize = Sidebar.Width >= 250 ? 14 : 13;
             command.Route.Padding = StudioIconsOnly ? new Thickness(2, 6, 2, 6) : new Thickness(10, 6, 6, 6);
         }
         ShellStatusDetail.Visibility = StudioIconsOnly || StudioClientHeight < 540 ? Visibility.Collapsed : Visibility.Visible;

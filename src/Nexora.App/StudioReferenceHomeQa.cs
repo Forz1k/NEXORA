@@ -56,11 +56,24 @@ public partial class MainWindow
 
         Change(prefs with { Theme = "Dark", Accent = "#9D87FF", ReduceMotion = true });
         HomeNav.IsChecked = true;
-        await Size(1400, 870);
+        await Size(1500, 800);
+        // The hosted job plays its own labelled test track in a browser; the city is a public place name, not a user's.
+        SaveHomeSources(homeSources with { Media = true });
+        SyncHomeSources();
+        string weather = "not requested";
+        try
+        {
+            var cities = await SearchCities("Челябинск", "ru");
+            if (cities.Length > 0) { UseWeatherCity(cities[0]); await Task.Delay(2500); weather = HomeWeatherCity.Text + " " + HomeWeatherValue.Text + " " + HomeWeatherDetail.Text; }
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or JsonException) { weather = ex.GetType().Name; }
+        double loudest = 0;
+        for (int i = 0; i < 60 && (homeTrack is not { Present: true, Playing: true, Cover: not null } || i < 40); i++) { await Task.Delay(150); loudest = Math.Max(loudest, homePeaks?.Peak ?? 0); }
+        var media = new { homeTrack?.Present, homeTrack?.Title, homeTrack?.Artist, homeTrack?.Playing, cover = homeTrack?.Cover?.Length, loudest };
         // Let the ordinary five-second sampler supply its own values.
         for (int i = 0; i < 40 && double.IsNaN(HomeCpuGauge.Reading); i++) await Task.Delay(300);
 
-        foreach (var (width, height, scale) in new[] { (1400, 870, 1d), (1280, 720, 1d), (1920, 1080, 1d), (2560, 1440, 1d),
+        foreach (var (width, height, scale) in new[] { (1500, 800, 1d), (1400, 870, 1d), (1280, 720, 1d), (1920, 1080, 1d), (2560, 1440, 1d),
             (1024, 720, 1d), (760, 620, 1d), (1920, 1080, 1.25), (1280, 720, 1.5) })
         {
             await Size(width, height);
@@ -87,7 +100,12 @@ public partial class MainWindow
                 search = Bounds(StudioSearchButton).ToString() });
         }
 
-        await Size(1400, 870);
+        await Size(1500, 800);
+        homeMedia?.Send(WindowsMediaReader.Command.Toggle);
+        for (int i = 0; i < 25 && homeTrack is { Playing: true }; i++) await Task.Delay(200);
+        bool paused = homeTrack is { Present: true, Playing: false };
+        await Idle(); Save("home-paused", 1);
+        ShowMoreNavigation(true); await Idle(); Save("home-more", 1); ShowMoreNavigation(false);
         PageScroll.ScrollToVerticalOffset(700); await Idle(); await Idle(); Save("home-details", 1); PageScroll.ScrollToTop();
         foreach (var (route, name) in new[] { (LooksNav, "appearance"), (WallpaperNav, "wallpapers"), (WidgetsNav, "widgets"), (ModesNav, "profiles"),
             (DiagnosticsNav, "system"), (SystemCareNav, "cleanup"), (GamingNav, "games"), (SettingsNav, "settings"), (ToolsNav, "tools") })
@@ -96,15 +114,15 @@ public partial class MainWindow
             await Idle(); await Task.Delay(250); await Idle();
             Save("page-" + name, 1);
         }
-        foreach (var (link, name) in new[] { (AuroraLink, "aurora"), (DeviceLink, "devices"), (WorkflowLink, "automations"), (IslandLink, "island") })
+        foreach (var (link, name) in new[] { (AuroraLink, "aurora"), (DeviceLink, "devices"), (WorkflowLink, "automations"), (IslandLink, "island"), (BrowserLink, "browser") })
         {
-            OpenModuleShortcut(link, new RoutedEventArgs());
+            if (link == BrowserLink) OpenBrowserSection(link, new RoutedEventArgs()); else OpenModuleShortcut(link, new RoutedEventArgs());
             await Idle(); await Task.Delay(250); await Idle();
             Save("page-" + name, 1);
         }
         HomeNav.IsChecked = true;
         Change(prefs with { Theme = "Light" }); await Idle(); await Idle(); Save("home-light", 1);
-        File.WriteAllText(Path.Combine(views, "result.json"), JsonSerializer.Serialize(new { commit = Environment.GetEnvironmentVariable("GITHUB_SHA"), frames, problems },
+        File.WriteAllText(Path.Combine(views, "result.json"), JsonSerializer.Serialize(new { commit = Environment.GetEnvironmentVariable("GITHUB_SHA"), weather, media, paused, frames, problems },
             new JsonSerializerOptions { WriteIndented = true }));
     }
 }

@@ -67,3 +67,7 @@ SOFTWARE.
 ## Connect offline QR generator (optional Connect executable only)
 
 Net.Codecrete.QrCodeGenerator 3.2.1, MIT, exact NuGet locked dependency with no transitive dependencies. See [module provenance](src/Nexora.Connect/QR_DEPENDENCY.md) and [full upstream MIT notice](src/Nexora.Connect/QR_LICENSE.txt), distributed as a sidecar with Connect. Not a dependency of Studio or the default native Host.
+
+## Open-Meteo (optional weather card)
+
+Weather and city search by [Open-Meteo.com](https://open-meteo.com/), data under CC BY 4.0. Called only after the owner chooses a city. The free endpoint is for non-commercial use; a commercial release needs its own plan. No Open-Meteo code is bundled.

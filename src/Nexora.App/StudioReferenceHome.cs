@@ -53,6 +53,7 @@ public partial class MainWindow
         {
             HomeCharacter.Source = ReadPortrait("aurora-portrait.png");
             auroraPortraitSoft = ReadPortrait("aurora-portrait-soft.png");
+            ShellAvatar.Fill = new ImageBrush(ReadPortrait("aurora-avatar.png")) { Stretch = Stretch.UniformToFill };
             return true;
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException)
@@ -89,7 +90,7 @@ public partial class MainWindow
         PlaceHomeCharacter();
     }
 
-    private const double PortraitOverhang = .16; // the far shoulder leaves the frame, as in the reference
+    private const double PortraitOverhang = .13; // the far shoulder leaves the frame, as in the reference
     private double homeScale = 1;
 
     private void SizeHomeCharacter()
@@ -138,10 +139,16 @@ public partial class MainWindow
     // Reference 02 gives the main destinations most of the rail height. Extra modules stay compact below.
     private void LayoutPrimaryNavigation()
     {
-        double free = StudioClientHeight - 62 - 35 - 64 - 9 * 36 - 36;
-        double height = StudioIconsOnly ? 36 : Math.Clamp(free / 9, 36, 48);
-        foreach (FrameworkElement item in new FrameworkElement[] { HomeNav, LooksNav, IslandLink, WidgetsNav, ModesNav,
-            AuroraLink, WorkflowLink, DeviceLink, DiagnosticsNav }) item.MinHeight = height;
+        bool roomy = Sidebar.Width >= 250;
+        double free = StudioClientHeight - 62 - 35 - 78 - (NavMore.Visibility == Visibility.Visible ? 9 * 36 : 0);
+        double height = StudioIconsOnly ? 36 : Math.Clamp(free / 11 - 4, 34, 50);
+        foreach (Control item in new Control[] { HomeNav, LooksNav, IslandLink, WidgetsNav, ModesNav,
+            AuroraLink, WorkflowLink, DeviceLink, BrowserLink, DiagnosticsNav, NavMoreToggle })
+        {
+            item.Height = height;
+            item.Margin = new Thickness(0, 2, 0, 2);
+            item.FontSize = roomy ? 15 : 13.5;
+        }
         ArrangeHomeHeader(); // the shared header pass above restored its page defaults
     }
 
@@ -150,19 +157,21 @@ public partial class MainWindow
     {
         bool shown = HomeCharacterShown;
         double width = HomePortraitWidth();
-        double hair = StudioClientWidth - width * (.67 - PortraitOverhang);
+        double hair = StudioClientWidth - width * (.71 - PortraitOverhang);
         double gap = shown ? Math.Clamp(StudioClientWidth - hair - 118, 5, 420) : 5;
         HeaderRule.Margin = new Thickness(gap, 0, 5, 0);
         HeaderRule.Opacity = shown ? 0 : 1;
         if (!shown && !OverviewPage.IsVisible) return;
         HeaderCrumb.Visibility = BrandStudio.Visibility = Visibility.Collapsed;
+        // The reference header holds search, notifications and settings only. History and the rail switch return on other pages.
+        if (OverviewPage.IsVisible) HeaderBack.Visibility = HeaderForward.Visibility = StudioNavCompact.Visibility = Visibility.Collapsed;
         if (shown) StudioSearchButton.Width = Math.Clamp(StudioClientWidth * .282, 220, 480);
     }
 
     private double HomePortraitWidth()
     {
-        const double ratio = 486d / 700;
-        return Math.Min(StudioClientHeight * .84 * ratio, StudioClientWidth * .42);
+        const double ratio = 450d / 590;
+        return Math.Min(StudioClientHeight * .96 * ratio, StudioClientWidth * .40);
     }
 
     private void RefreshHomeGreeting()
@@ -233,7 +242,7 @@ public partial class MainWindow
         bool character = HomeCharacterShown;
 
         // Weather and the character share the right column. With her the main column ends near 73%, as in the reference.
-        double side = !wide ? 0 : character ? client * .262 : Math.Clamp(client * .205, 190, 420);
+        double side = !wide ? 0 : character ? client * .25 : Math.Clamp(client * .205, 190, 420);
         HomeSideColumn.Width = new GridLength(side);
         int span = wide && character ? 1 : 2;
         Grid.SetColumnSpan(HomeGreetingBlock, span);
@@ -262,11 +271,19 @@ public partial class MainWindow
         double module = Math.Clamp(view * .30, 164, 320);
         HomeBanner.Height = banner;
         double tileWidth = tileArea / HomeTiles.Columns;
+        double hairLeft = StudioClientWidth - HomePortraitWidth() * (.91 - PortraitOverhang);
+        double hairOverlap = character ? Math.Max(0, (Sidebar.Width + 28) / homeScale + tileArea - hairLeft / homeScale) + 6 : 0;
+        HomeBannerCopy.Margin = new Thickness(0, 0, 20 + hairOverlap * .7, 0);
         double tilePadding = tileWidth < 145 ? 9 : tileWidth < 165 ? 11 : 16;
         foreach (Button child in HomeTiles.Children)
         {
-            child.Padding = new Thickness(tilePadding, 8, tilePadding, 8);
-            if (child.Content is StackPanel { Children.Count: 3 } copy && copy.Children[2] is TextBlock detail) detail.FontSize = tileWidth < 145 ? 11 : 12;
+            bool covered = character && oneRow && ReferenceEquals(child, HomeTiles.Children[^1]);
+            child.Padding = new Thickness(tilePadding, 8, covered ? Math.Max(tilePadding, hairOverlap) : tilePadding, 8);
+            if (child.Content is StackPanel { Children.Count: 3 } copy && copy.Children[2] is TextBlock detail) 
+            {
+                detail.FontSize = tileWidth < 145 ? 11 : 12;
+                detail.TextWrapping = covered ? TextWrapping.Wrap : TextWrapping.NoWrap; // two lines beside her hair, as in the reference
+            }
             child.Height = oneRow ? tile : 104;
             child.Margin = oneRow ? new Thickness(6, 0, 6, 0) : new Thickness(6, 0, 6, 12);
         }
@@ -283,7 +300,8 @@ public partial class MainWindow
             ring.Thickness = gauge >= 100 ? 6 : 5;
         }
         foreach (var text in new[] { HomeCpuText, HomeGpuText, HomeRamText }) text.FontSize = Math.Clamp(gauge * .21, 14, 27);
-        HomeWeatherValue.FontSize = Math.Clamp(module * .19, 28, 46);
+        HomeWeatherValue.FontSize = Math.Clamp(module * .23, 30, 60);
+        HomeCoverFrame.Width = HomeCoverFrame.Height = Math.Clamp(module - 96, 72, 170);
         HomeWeatherCloud.Width = Math.Clamp(module * .34, 44, 84);
         HomeWeatherCloud.Height = HomeWeatherCloud.Width * .76;
         HomeRamDetail.Visibility = gauge >= 104 ? Visibility.Visible : Visibility.Collapsed;

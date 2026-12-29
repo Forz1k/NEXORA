@@ -124,7 +124,7 @@ public partial class MainWindow
         Set("ShellNavSelected",new SolidColorBrush(Mix(side,accent,light ? .13 : .18)),SystemColors.HighlightBrush);
         Set("ShellSelectedEdge",new SolidColorBrush(Mix(side,accent,.54)),SystemColors.HighlightBrush);
         if(target) PaintReferenceShell(Set);
-        Set("ShellIdleNavInk",new SolidColorBrush(((SolidColorBrush)r["Muted"]).Color),SystemColors.WindowTextBrush);
+        if(!target) Set("ShellIdleNavInk",new SolidColorBrush(((SolidColorBrush)r["Muted"]).Color),SystemColors.WindowTextBrush);
         if(!target) Set("HeaderSearchFill",new SolidColorBrush(panel),SystemColors.ControlBrush);
         Set("ControlBorder",new SolidColorBrush(C(light ? "#6A7892" : "#7D89A6")),SystemColors.WindowTextBrush);
         r["HeaderSearchEdge"]=target&&!hc?r["ShellSearchEdge"]:r["ControlBorder"];

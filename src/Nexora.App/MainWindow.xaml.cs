@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
         InitializeReferenceHome();
+        InitializeHomeSources();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceGuides.Content=PreviewSnapshot(compactArtwork:true);};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
@@ -136,7 +137,7 @@ public partial class MainWindow : Window
         StudioNavCompact.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         StudioWordmark.Visibility = StudioIconsOnly ? Visibility.Collapsed : Visibility.Visible;
         ShellWordmarkIcon.Visibility = StudioIconsOnly && !SystemParameters.HighContrast ? Visibility.Visible : Visibility.Collapsed;
-        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 900 ? 224 : 192;
+        Sidebar.Width = StudioIconsOnly ? 62 : StudioClientWidth >= 1240 ? 252 : StudioClientWidth >= 900 ? 224 : 192;
         Sidebar.Padding = StudioIconsOnly ? new Thickness(5, 0, 3, 8) : new Thickness(11, 23, 11, 12);
         LayoutSettingsCategory();
         ArrangeStudioBento();
