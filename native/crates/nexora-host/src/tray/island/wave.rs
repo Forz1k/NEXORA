@@ -12,6 +12,10 @@ pub(super) struct Wave {
     rest: u32,
     values: std::collections::VecDeque<f32>,
 }
+/// Silence after silence draws the same dots, so that frame is not worth painting.
+fn unchanged(values: &std::collections::VecDeque<f32>, next: f32) -> bool {
+    next == 0. && values.iter().all(|v| *v == 0.)
+}
 impl Data {
     /// Newest first. An empty history draws quiet dots, never an invented wave.
     pub(super) fn wave_values(&self) -> Vec<f32> {
@@ -19,6 +23,7 @@ impl Data {
     }
     /// Called from a paint that shows a playing track; one more reading follows.
     pub(super) fn arm_wave(&self) {
+        self.wave_shown.set(true);
         if !self.reference_scene() && !self.no_motion.get() && !self.system_reduced.get() {
             unsafe { SetTimer(self.window.get(), WAVE_TICK, 90, null_mut()) };
         }
@@ -45,13 +50,35 @@ impl Data {
         if peak == Some(None) {
             wave.meter = None;
         }
-        wave.values.push_front(peak.flatten().unwrap_or(0.));
+        let next = peak.flatten().unwrap_or(0.);
+        let same = unchanged(&wave.values, next);
+        wave.values.push_front(next);
         wave.values.truncate(BARS);
         drop(wave);
+        if same && self.wave_shown.get() {
+            self.arm_wave();
+            return;
+        }
         self.redraw();
     }
     #[cfg(test)]
     pub(super) fn seed_wave(&self, values: &[f32]) {
         self.wave.borrow_mut().values = values.iter().copied().collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_repeated_silence_is_skipped() {
+        let quiet = [0., 0.].into();
+        assert!(unchanged(&quiet, 0.));
+        assert!(!unchanged(&quiet, 0.2));
+        assert!(
+            !unchanged(&[0., 0.4].into(), 0.),
+            "the wave still has to leave"
+        );
+        assert!(!unchanged(&[0.3, 0.3].into(), 0.3));
     }
 }

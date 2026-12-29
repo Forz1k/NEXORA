@@ -377,6 +377,8 @@ struct Data {
     flat: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
     wave: RefCell<wave::Wave>,
+    /// The last painted frame contained the wave.
+    wave_shown: Cell<bool>,
     weather: RefCell<weather::Cache>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
@@ -1468,6 +1470,7 @@ impl Island {
             flat: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             wave: RefCell::new(wave::Wave::default()),
+            wave_shown: Cell::new(false),
             weather: RefCell::new(weather::Cache::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),

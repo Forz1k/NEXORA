@@ -481,6 +481,7 @@ fn blend(a: u32, b: u32, part: u32) -> u32 {
     })
 }
 pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
+    d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
     let dp = |v: i32| (v * dpi + 48) / 96;
     let w = d.logical(area.r);
