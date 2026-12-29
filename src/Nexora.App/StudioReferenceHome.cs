@@ -68,7 +68,7 @@ public partial class MainWindow
 
     private void SyncHomeAtmosphere()
     {
-        bool home = OverviewPage.IsVisible && !SystemParameters.HighContrast;
+        bool home = (OverviewPage.IsVisible || AuroraRoute) && !SystemParameters.HighContrast;
         HomeAtmosphere.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         SceneHeader.SetResourceReference(Border.BackgroundProperty, home ? "HomeHeader" : "ShellHeader");
         SceneHeader.BorderThickness = new Thickness(0, 0, 0, home ? 0 : 1);
@@ -77,23 +77,49 @@ public partial class MainWindow
         FadeHomeAtmosphere();
     }
 
-    private void FadeHomeAtmosphere() =>
-        HomeAtmosphere.Opacity = HomeCharacterLayer.Opacity = Math.Clamp(1 - PageScroll.VerticalOffset / 260, 0, 1);
+    // Her own workspace keeps the same large portrait. Text and forms stay in the free left part.
+    private void SyncAuroraWorkspace()
+    {
+        bool shown = AuroraRoute && HomeCharacterShown;
+        PageScroll.Padding = new Thickness(0, 0, shown ? HomePortraitWidth() * (1 - PortraitOverhang) - 10 : 0, 0);
+        SizeHomeCharacter();
+        SyncHomeAtmosphere();
+        LayoutStudioFidelity();
+        LayoutPrimaryNavigation();
+        PlaceHomeCharacter();
+    }
 
-    private bool HomeCharacterShown => auroraPortraitReady && OverviewPage.IsVisible && !SystemParameters.HighContrast &&
+    private const double PortraitOverhang = .16; // the far shoulder leaves the frame, as in the reference
+    private double homeScale = 1;
+
+    private void SizeHomeCharacter()
+    {
+        double portrait = HomePortraitWidth();
+        HomeCharacter.Width = portrait;
+        HomeCharacter.Margin = new Thickness(0, 0, -portrait * PortraitOverhang, 0);
+        HomeGlow.Width = StudioClientWidth * .62;
+        HomeGlow.Height = StudioClientHeight * 1.1;
+    }
+
+    private void FadeHomeAtmosphere() =>
+        HomeAtmosphere.Opacity = HomeCharacterLayer.Opacity = AuroraRoute ? 1 : Math.Clamp(1 - PageScroll.VerticalOffset / 260, 0, 1);
+
+    private bool AuroraRoute => hubRoute is 33 or 36 or 37 && ReferenceHub.IsVisible;
+    private bool HomeCharacterShown => auroraPortraitReady && (OverviewPage.IsVisible || AuroraRoute) && !SystemParameters.HighContrast &&
         StudioClientWidth >= 1080 && StudioClientHeight >= 600;
 
     // Follows the page, stays behind the lower cards and feeds the matching soft copy to the weather glass.
     private void PlaceHomeCharacter()
     {
+        if (AuroraRoute) { HomeCharacter.RenderTransform = Transform.Identity; HomeCharacterLayer.Clip = null; return; }
         if (!HomeCharacterShown || HomeCharacter.ActualWidth < 1 || !HomeWeather.IsVisible) return;
         double offset = PageScroll.VerticalOffset;
         HomeCharacter.RenderTransform = new TranslateTransform(0, -offset);
-        Rect Card(FrameworkElement card) => new(card.TranslatePoint(new Point(), StudioRoot), card.RenderSize);
+        Rect Card(FrameworkElement card) => card.TransformToAncestor(StudioRoot).TransformBounds(new Rect(card.RenderSize));
         Rect weather = Card(HomeWeather), system = Card(HomeSystem);
         var cards = new GeometryGroup { FillRule = FillRule.Nonzero };
-        cards.Children.Add(new RectangleGeometry(weather, 14, 14));
-        cards.Children.Add(new RectangleGeometry(system, 14, 14));
+        cards.Children.Add(new RectangleGeometry(weather, 14 * homeScale, 14 * homeScale));
+        cards.Children.Add(new RectangleGeometry(system, 14 * homeScale, 14 * homeScale));
         var clip = new CombinedGeometry(GeometryCombineMode.Exclude,
             new RectangleGeometry(new Rect(0, 0, StudioRoot.ActualWidth, StudioRoot.ActualHeight)), cards);
         clip.Freeze();
@@ -103,7 +129,7 @@ public partial class MainWindow
         var frost = new ImageBrush(auroraPortraitSoft)
         {
             Stretch = Stretch.Fill, ViewportUnits = BrushMappingMode.Absolute, Opacity = .85,
-            Viewport = new Rect(left - weather.X, -offset - weather.Y, HomeCharacter.ActualWidth, HomeCharacter.ActualHeight)
+            Viewport = new Rect((left - weather.X) / homeScale, (-offset - weather.Y) / homeScale, HomeCharacter.ActualWidth / homeScale, HomeCharacter.ActualHeight / homeScale)
         };
         frost.Freeze();
         HomeWeatherFrost.Background = frost;
@@ -124,11 +150,11 @@ public partial class MainWindow
     {
         bool shown = HomeCharacterShown;
         double width = HomePortraitWidth();
-        double hair = StudioClientWidth + width * .13 - width * .67;
+        double hair = StudioClientWidth - width * (.67 - PortraitOverhang);
         double gap = shown ? Math.Clamp(StudioClientWidth - hair - 118, 5, 420) : 5;
         HeaderRule.Margin = new Thickness(gap, 0, 5, 0);
         HeaderRule.Opacity = shown ? 0 : 1;
-        if (!OverviewPage.IsVisible) return;
+        if (!shown && !OverviewPage.IsVisible) return;
         HeaderCrumb.Visibility = BrandStudio.Visibility = Visibility.Collapsed;
         if (shown) StudioSearchButton.Width = Math.Clamp(StudioClientWidth * .282, 220, 480);
     }
@@ -195,14 +221,19 @@ public partial class MainWindow
 
     private void LayoutReferenceHome()
     {
-        double client = StudioClientWidth;
-        double available = Math.Max(1, client - Sidebar.Width - (client >= 900 ? 56 : 38));
         double view = PageScroll.ActualHeight > 0 ? PageScroll.ActualHeight : StudioClientHeight - 62;
+        // Large windows enlarge the vector composition itself instead of stretching empty glass.
+        homeScale = Math.Clamp(Math.Min(StudioClientWidth / 1400, view / 808), 1, 1.75);
+        ReferenceHome.LayoutTransform = homeScale > 1.01 ? new ScaleTransform(homeScale, homeScale) : Transform.Identity;
+        if (homeScale <= 1.01) homeScale = 1;
+        double available = Math.Max(1, StudioClientWidth - Sidebar.Width - (StudioClientWidth >= 900 ? 56 : 38)) / homeScale;
+        double client = StudioClientWidth / homeScale;
+        view /= homeScale;
         bool wide = available >= 780;
         bool character = HomeCharacterShown;
 
         // Weather and the character share the right column. With her the main column ends near 73%, as in the reference.
-        double side = !wide ? 0 : character ? client * .25 : Math.Clamp(client * .205, 190, 420);
+        double side = !wide ? 0 : character ? client * .262 : Math.Clamp(client * .205, 190, 420);
         HomeSideColumn.Width = new GridLength(side);
         int span = wide && character ? 1 : 2;
         Grid.SetColumnSpan(HomeGreetingBlock, span);
@@ -228,12 +259,14 @@ public partial class MainWindow
         // because the desktop window is 1.6:1 rather than the 2:1 concept crop.
         double banner = Math.Clamp(view * .27, 126, 320);
         double tile = Math.Clamp(view * .205, 98, 220);
-        double module = Math.Clamp(view * .285, 164, 320);
+        double module = Math.Clamp(view * .30, 164, 320);
         HomeBanner.Height = banner;
-        double tilePadding = tileArea / HomeTiles.Columns < 165 ? 11 : 16;
+        double tileWidth = tileArea / HomeTiles.Columns;
+        double tilePadding = tileWidth < 145 ? 9 : tileWidth < 165 ? 11 : 16;
         foreach (Button child in HomeTiles.Children)
         {
             child.Padding = new Thickness(tilePadding, 8, tilePadding, 8);
+            if (child.Content is StackPanel { Children.Count: 3 } copy && copy.Children[2] is TextBlock detail) detail.FontSize = tileWidth < 145 ? 11 : 12;
             child.Height = oneRow ? tile : 104;
             child.Margin = oneRow ? new Thickness(6, 0, 6, 0) : new Thickness(6, 0, 6, 12);
         }
@@ -242,7 +275,7 @@ public partial class MainWindow
         HomeWeather.VerticalAlignment = wide ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
         HomeBannerCopy.Width = Math.Clamp((wide && character ? available - side : available) * .32, 170, 330);
 
-        HomeGreeting.FontSize = client >= 1700 ? 40 : client >= 1200 ? 34 : client >= 700 ? 28 : 23;
+        HomeGreeting.FontSize = client >= 1200 ? 34 : client >= 700 ? 28 : 23;
         double gauge = Math.Clamp(Math.Min(module - 66, (HomeSystemWidth(available, side, pair) - 76) / 3), 58, 150);
         foreach (var ring in new[] { HomeCpuGauge, HomeGpuGauge, HomeRamGauge })
         {
@@ -250,7 +283,7 @@ public partial class MainWindow
             ring.Thickness = gauge >= 100 ? 6 : 5;
         }
         foreach (var text in new[] { HomeCpuText, HomeGpuText, HomeRamText }) text.FontSize = Math.Clamp(gauge * .21, 14, 27);
-        HomeWeatherValue.FontSize = Math.Clamp(module * .21, 28, 50);
+        HomeWeatherValue.FontSize = Math.Clamp(module * .19, 28, 46);
         HomeWeatherCloud.Width = Math.Clamp(module * .34, 44, 84);
         HomeWeatherCloud.Height = HomeWeatherCloud.Width * .76;
         HomeRamDetail.Visibility = gauge >= 104 ? Visibility.Visible : Visibility.Collapsed;
@@ -259,13 +292,9 @@ public partial class MainWindow
         ReferenceHome.MinHeight = wide ? Math.Max(0, view - 42) : 0;
 
         HomeCharacterLayer.Visibility = character ? Visibility.Visible : Visibility.Collapsed;
-        double portrait = HomePortraitWidth();
-        HomeCharacter.Width = portrait;
-        HomeCharacter.Margin = new Thickness(0, 0, -portrait * .13, 0); // the far shoulder leaves the frame, as in the reference
+        SizeHomeCharacter();
         if (!character) HomeWeatherFrost.Background = null;
         ArrangeHomeHeader();
-        HomeGlow.Width = client * .62;
-        HomeGlow.Height = StudioClientHeight * 1.1;
     }
 
     private static double HomeSystemWidth(double available, double side, bool pair) =>

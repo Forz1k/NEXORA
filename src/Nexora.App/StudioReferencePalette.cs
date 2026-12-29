@@ -70,7 +70,7 @@ public partial class MainWindow
         set("HomeGaugeFill", target ? new LinearGradientBrush(C("#8B6CFF"), C("#C28BFF"), 0) : new SolidColorBrush(accent),
             SystemColors.HighlightBrush);
 
-        bool art = !light && !hc;
+        bool art = !hc;
         set("HomeBannerBase", target ? Diagonal("#2B2447", "#1F1B35") : Derived(.18, .06), SystemColors.WindowBrush);
         if (art)
         {
@@ -85,13 +85,13 @@ public partial class MainWindow
         }
         else set("HomeBannerArt", Brushes.Transparent, Brushes.Transparent);
         // The dark right third carries the copy; the picture stays untouched on the left.
-        Color shade = target ? C("#1F1B35") : Blend(panel, bg, .3);
+        Color shade = target ? C("#1F1B35") : light ? Blend(panel, accent, .08) : Blend(panel, bg, .3);
         Color Veil(byte a) => Color.FromArgb(a, shade.R, shade.G, shade.B);
         set("HomeBannerVeil", art ? new LinearGradientBrush(new GradientStopCollection
         {
             new(Veil(0), .38), new(Veil(200), .66), new(Veil(242), .82), new(Veil(248), 1)
         }, new Point(0, .5), new Point(1, .5)) : Brushes.Transparent, Brushes.Transparent);
-        set("HomeBannerInk", new SolidColorBrush(art ? C("#C9C4DC") : ((SolidColorBrush)ResourceBrush("Muted")).Color), SystemColors.WindowTextBrush);
+        set("HomeBannerInk", new SolidColorBrush(!light && !hc ? C("#C9C4DC") : ((SolidColorBrush)ResourceBrush("Muted")).Color), SystemColors.WindowTextBrush);
 
         Color glow = target ? C("#7A45D0") : accent;
         byte strength = light ? (byte)26 : oled ? (byte)40 : (byte)132;

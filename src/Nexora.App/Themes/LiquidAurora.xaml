@@ -495,15 +495,9 @@
             <Setter Property="FocusVisualStyle" Value="{StaticResource StudioActionKeyboardRing}"/>
         </Style>
         <Style x:Key="StudioPrimary" TargetType="Button" BasedOn="{StaticResource StudioSecondary}">
-            <Setter Property="Background" Value="{DynamicResource Accent}"/>
-            <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-            <Style.Triggers>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource OnAccent}"/>
-                    <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
-                </Trigger>
-            </Style.Triggers>
+            <Setter Property="Background" Value="{DynamicResource SceneAction}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SceneActionText}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/>
         </Style>
         <Style x:Key="WorkspaceAction" TargetType="Button" BasedOn="{StaticResource StudioSecondary}">
             <Setter Property="Margin" Value="4"/>
@@ -535,7 +529,9 @@
  <Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="37"/><Setter Property="Padding" Value="12,7"/>
  <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-  <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0,0,0,2" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+  <!-- The page code marks the active tab through BorderBrush; the pill tints itself with the same brush. -->
+  <Grid><Border Background="{TemplateBinding Background}" CornerRadius="11"/><Border Background="{TemplateBinding BorderBrush}" CornerRadius="11" Opacity=".42"/><Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Opacity=".85"/>
+   <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid>
   <ControlTemplate.Triggers>
   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Elevated}"/></Trigger>
   <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.62"/></Trigger>

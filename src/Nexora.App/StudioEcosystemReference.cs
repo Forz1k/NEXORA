@@ -113,13 +113,13 @@ public partial class MainWindow
         PageTitle.Text=TranslateStudio("Настройки");PageSubtitle.Text=TranslateStudio("Язык, плавность интерфейса и запуск приложения.");RestoreHubChildren();ReferenceHub.Visibility=Visibility.Collapsed;HubRows.ItemsSource=null;
         BindingOperations.ClearBinding(HubState,TextBlock.TextProperty);HubState.Text="";HubTabs.Children.Clear();
         AuroraLink.ClearValue(BackgroundProperty);DeviceLink.ClearValue(BackgroundProperty);
-        LayoutStudioElements();
+        LayoutStudioElements();SyncAuroraWorkspace();
     }
     private void LayoutReferenceHub()
     {
         if(hubRoute==0)return;
         bool standalone=hubRoute is 36 or 37 or 42;
-        bool wide=StudioClientWidth>=1020&&!standalone;
+        bool wide=StudioClientWidth>=1020&&!standalone&&!(AuroraRoute&&HomeCharacterShown);
         HubSideColumn.Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
         Grid.SetRow(HubInspector,wide?0:1);Grid.SetColumn(HubInspector,wide?1:0);
         HubPrimary.Margin=new(0,0,wide?7:0,10);HubInspector.Margin=new(wide?7:0,0,0,10);
@@ -135,6 +135,7 @@ public partial class MainWindow
         SettingsColumnsColumn.Width=new GridLength(0);
         Grid.SetColumn(SettingsColumnsRight,0);Grid.SetRow(SettingsColumnsRight,0);
         SettingsColumnsLeft.Margin=SettingsColumnsRight.Margin=new Thickness(0);
+        SyncAuroraWorkspace();
     }
     private void SetHubRoute(int id)
     {

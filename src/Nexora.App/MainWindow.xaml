@@ -9,7 +9,7 @@
     <Window.Resources>
         <Style x:Key="SidebarShortcut" TargetType="Button"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource ShellIdleNavInk}"/><Setter Property="MinHeight" Value="36"/><Setter Property="ToolTip" Value="{Binding Content,RelativeSource={RelativeSource Self}}"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="Hit" Background="{TemplateBinding Background}" CornerRadius="8" BorderBrush="Transparent" BorderThickness="1" Padding="9,5"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Viewbox x:Name="Icon" Width="18" Height="18" Margin="0,0,10,0"><Canvas Width="24" Height="24"><Path Data="{TemplateBinding Tag}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox><TextBlock x:Name="Label" Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}"/></Grid></Border>
+        <Border x:Name="Hit" Background="{TemplateBinding Background}" CornerRadius="8" BorderBrush="Transparent" BorderThickness="1" Padding="9,5"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions><Viewbox x:Name="Icon" Width="18" Height="18" Margin="0,0,10,0"><Canvas Width="24" Height="24"><Path Data="{TemplateBinding Tag}" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox><TextBlock x:Name="Label" Grid.Column="1" VerticalAlignment="Center" FontSize="13" Foreground="{TemplateBinding Foreground}" Text="{Binding Content,RelativeSource={RelativeSource TemplatedParent}}"/></Grid></Border>
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hit" Property="Background" Value="{DynamicResource Elevated}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hit" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger><DataTrigger Binding="{Binding StudioIconsOnly,RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True"><Setter TargetName="Label" Property="Visibility" Value="Collapsed"/><Setter TargetName="Icon" Property="Grid.ColumnSpan" Value="2"/><Setter TargetName="Icon" Property="Margin" Value="0"/><Setter TargetName="Icon" Property="HorizontalAlignment" Value="Center"/><Setter TargetName="Hit" Property="Padding" Value="2,6"/></DataTrigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
 
         <Style x:Key="FrameAction" TargetType="Button" BasedOn="{StaticResource ShellIconButton}">
@@ -143,7 +143,7 @@
                     </Image>
                     <Grid x:Name="StudioWordmark" VerticalAlignment="Center" Margin="0">
                         <Image x:Name="ShellBrandName" Source="{DynamicResource ActiveStudioBrand}" HorizontalAlignment="Left"
-                               Width="104" Stretch="Uniform" AutomationProperties.Name="NEXORA"/>
+                               Width="128" Stretch="Uniform" AutomationProperties.Name="NEXORA"/>
                         <TextBlock x:Name="BrandAccessible" Text="NEXORA" FontWeight="Bold" FontSize="21" Visibility="Collapsed"/>
                     </Grid>
                 </Grid>
@@ -158,9 +158,9 @@
                   </Grid>
                 </Button>
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
-                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="HeaderBack" Style="{StaticResource ShellIconButton}" Background="{DynamicResource ShellGlass}" BorderBrush="{DynamicResource HeaderSearchEdge}" Click="FollowShellHistory" ToolTip="Назад" AutomationProperties.Name="Назад" IsEnabled="False"><Path Data="M15 5l-7 7 7 7" Style="{StaticResource HeaderGlyph}"/></Button>
-                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="HeaderForward" Style="{StaticResource ShellIconButton}" Background="{DynamicResource ShellGlass}" BorderBrush="{DynamicResource HeaderSearchEdge}" Click="FollowShellHistory" ToolTip="Вперёд" AutomationProperties.Name="Вперёд" IsEnabled="False"><Path Data="M9 5l7 7-7 7" Style="{StaticResource HeaderGlyph}"/></Button>
-                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="StudioNavCompact" Content="☰" Click="ToggleStudioNavigation" Style="{StaticResource ShellIconButton}" AutomationProperties.Name="Свернуть навигацию" ToolTip="{Binding (AutomationProperties.Name),RelativeSource={RelativeSource Self}}" Width="38" FontSize="23"/>
+                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="HeaderBack" Style="{StaticResource ShellIconButton}" Click="FollowShellHistory" ToolTip="Назад" AutomationProperties.Name="Назад" IsEnabled="False"><Path Data="M15 5l-7 7 7 7" Style="{StaticResource HeaderGlyph}"/></Button>
+                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="HeaderForward" Style="{StaticResource ShellIconButton}" Click="FollowShellHistory" ToolTip="Вперёд" AutomationProperties.Name="Вперёд" IsEnabled="False"><Path Data="M9 5l7 7-7 7" Style="{StaticResource HeaderGlyph}"/></Button>
+                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="StudioNavCompact" Content="☰" Click="ToggleStudioNavigation" Style="{StaticResource ShellIconButton}" AutomationProperties.Name="Свернуть навигацию" ToolTip="{Binding (AutomationProperties.Name),RelativeSource={RelativeSource Self}}" Width="38" FontSize="23" Padding="6,0,6,9"/>
                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="ActivityButton" Click="ToggleActivityPanel" Style="{StaticResource ShellIconButton}" ToolTip="Уведомления этой сессии" AutomationProperties.Name="Уведомления этой сессии"><Path Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20a2 2 0 0 0 4 0" Style="{StaticResource HeaderGlyph}"/></Button>
                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="HeaderSettings" Click="OpenShellSettings" Style="{StaticResource ShellIconButton}" ToolTip="Настройки" AutomationProperties.Name="Настройки"><Path Data="{StaticResource IconSettingsNav}" Style="{StaticResource HeaderGlyph}"/></Button>
                   <Border x:Name="HeaderRule" Width="1" Height="18" Background="{DynamicResource Divider}" Margin="5,0"/>
@@ -303,7 +303,7 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal">
                                         <Path x:Name="HomeWeatherCloud" Data="M7 18H17.5A4.2 4.2 0 0 0 18 9.6A6.2 6.2 0 0 0 6.2 9.2A4.5 4.5 0 0 0 7 18Z" Fill="{DynamicResource HomeCloudPaint}" Stretch="Uniform" Width="66" Height="50" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="HomeWeatherValue" Text="—°" FontSize="40" FontWeight="SemiBold" Margin="18,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap" AutomationProperties.Name="Температура недоступна"/>
+                                        <TextBlock x:Name="HomeWeatherValue" Text="–°" FontSize="40" FontWeight="SemiBold" Margin="18,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap" AutomationProperties.Name="Температура недоступна"/>
                                     </StackPanel>
                                     <TextBlock Text="Погода" FontSize="16" FontWeight="SemiBold" Margin="2,8,0,1"/>
                                     <TextBlock Text="Источник не подключён" FontSize="12" Foreground="{DynamicResource Muted}" Margin="2,0,0,0"/>

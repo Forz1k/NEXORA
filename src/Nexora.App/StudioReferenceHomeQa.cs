@@ -61,7 +61,7 @@ public partial class MainWindow
         for (int i = 0; i < 40 && double.IsNaN(HomeCpuGauge.Reading); i++) await Task.Delay(300);
 
         foreach (var (width, height, scale) in new[] { (1400, 870, 1d), (1280, 720, 1d), (1920, 1080, 1d), (2560, 1440, 1d),
-            (1024, 720, 1d), (760, 620, 1d), (1280, 720, 1.25), (1280, 720, 1.5) })
+            (1024, 720, 1d), (760, 620, 1d), (1920, 1080, 1.25), (1280, 720, 1.5) })
         {
             await Size(width, height);
             PageScroll.ScrollToTop();

@@ -17,7 +17,7 @@ public partial class MainWindow
     private sealed record StudioScene(string Id, string Name, string Ground, string Panel,
         string Elevated, string Divider, string Accent, string LightSurface);
     private static readonly StudioScene[] Scenes = [
-        new("aurora", "Liquid Aurora", "#090B12", "#141824", "#1D2233", "#2C3447", "#9D87FF", "#F0F3F9"),
+        new("aurora", "Liquid Aurora", "#0E0C1B", "#191730", "#262345", "#3B3659", "#9D87FF", "#F0F3F9"),
         new("obsidian","Obsidian","#101119","#181923","#23242F","#373946","#B1A5DC","#F5F4F7"),
         new("pure","Pure","#11141A","#1A1D23","#242831","#3B404A","#B5C9DF","#F3F5F7"),
         new("sakura", "Сакура", "#1A111B", "#251B26", "#372837", "#493849", "#E89DC1", "#FCF2F6"),

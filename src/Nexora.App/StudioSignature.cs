@@ -104,10 +104,10 @@ public partial class MainWindow
         Slant("PersonalizationCard",target?C("#362147"):Mix(panel,core,.29),target?C("#251C33"):panel,target?C("#4D2B77"):Mix(panel,core,.35));
         if(target)
         {
-            Slant("SceneRailSurface",C("#12121C"),C("#11111B"),C("#13121D"));
-            Slant("ShellEdge",C("#3C384B"),C("#322F3D"),C("#282632"));
+            Slant("SceneRailSurface",C("#1D1A33"),C("#19172C"),C("#1C1930"));
+            Slant("ShellEdge",C("#6A6390"),C("#454067"),C("#544E78"));
             foreach(string role in new[]{"RoleCpu","RoleGpu","RoleRam","RoleDisk","RoleWarm"})
-                Slant(role+"Surface",C("#1B1A26"),C("#181822"),C("#181923"));
+                Slant(role+"Surface",C("#2B2743"),C("#221F39"),C("#1C1A30"));
             // Bright outer stop remains visible next to the icon. Lower luminance at the label
             // provides readable white type without turning the entire button into muted grey.
             var action=new LinearGradientBrush(new GradientStopCollection {new(C("#AA70F9"),0),new(C("#A569F4"),.055),
