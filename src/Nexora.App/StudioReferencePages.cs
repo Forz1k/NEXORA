@@ -373,6 +373,22 @@ public partial class MainWindow
         auroraTalk.Children.Add(bubble);
     }
 
+    private bool AnswersCommand(StudioCommand command, string query)
+    {
+        string[] keys = (command.Label + " " + TranslateStudio(command.Label) + " " + command.Keywords).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string word in query.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (word.Length < 3) continue;
+            foreach (string key in keys)
+            {
+                // A short stem covers Russian endings: «виджеты», «виджет», «виджетов».
+                string stem = key.Length > 4 ? key[..^1] : key;
+                if (key.StartsWith(word, StringComparison.CurrentCultureIgnoreCase) || stem.Length > 2 && word.StartsWith(stem, StringComparison.CurrentCultureIgnoreCase)) return true;
+            }
+        }
+        return false;
+    }
+
     // Local command lookup only. Nothing is sent, and a saved recipe still needs its own review.
     private void AskAurora()
     {
@@ -386,9 +402,7 @@ public partial class MainWindow
             AddAuroraLine(TranslateStudio("Это сохранённый сценарий. Открой «Команды», чтобы проверить шаги перед запуском."), false);
             return;
         }
-        var command = studioCommands.Where(c => c.Route.IsEnabled).FirstOrDefault(c => query.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => word.Length > 2)
-            .Any(word => (c.Label + " " + TranslateStudio(c.Label) + " " + c.Keywords).Split(' ').Any(key => key.StartsWith(word, StringComparison.CurrentCultureIgnoreCase) ||
-                key.Length > 3 && word.StartsWith(key[..^1], StringComparison.CurrentCultureIgnoreCase)))));
+        var command = studioCommands.FirstOrDefault(c => c.Route.IsEnabled && AnswersCommand(c, query));
         if (command is null)
         {
             AddAuroraLine(TranslateStudio("Такой команды в Studio нет. Свободный диалог идёт через Aurora Desktop, ниже на этой странице."), false);
