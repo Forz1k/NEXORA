@@ -8,6 +8,7 @@ mod media;
 mod paint;
 mod pc;
 mod scene;
+mod weather;
 use scene::{Page, Target};
 mod volume;
 use super::studio_route::{NotesFence, RouteResult, StudioRoute};
@@ -367,6 +368,7 @@ struct Data {
     power: RefCell<PowerView>,
     home_load: Cell<load::HomeLoad>,
     look: Cell<look::Look>,
+    weather: RefCell<weather::Cache>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
     size: Cell<(i32, i32)>,
@@ -1358,6 +1360,7 @@ impl Island {
             power: RefCell::new(sample_power()),
             home_load: Cell::new(load::HomeLoad::default()),
             look: Cell::new(look),
+            weather: RefCell::new(weather::Cache::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
             size: Cell::new((0, 0)),

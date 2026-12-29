@@ -118,9 +118,9 @@ public partial class MainWindow
         }
         ShellStatusDetail.Visibility = StudioIconsOnly || StudioClientHeight < 540 ? Visibility.Collapsed : Visibility.Visible;
         HeaderBack.Visibility = HeaderForward.Visibility = StudioClientWidth >= 800 ? Visibility.Visible : Visibility.Collapsed;
-        HeaderCrumb.Visibility = StudioClientWidth >= 1060 ? Visibility.Visible : Visibility.Collapsed;
+        HeaderCrumb.Visibility = Visibility.Collapsed; // The reference header carries the wordmark alone.
         HeaderShortcut.Visibility = StudioClientWidth >= 850 ? Visibility.Visible : Visibility.Collapsed;
-        BrandStudio.Visibility = StudioClientWidth >= 800 ? Visibility.Visible : Visibility.Collapsed;
+        BrandStudio.Visibility = Visibility.Collapsed;
         StudioSearchButton.Width = Math.Clamp(StudioClientWidth - (StudioClientWidth >= 800 ? 570 : 350), 70, 400);
         if(StudioClientWidth<600){HeaderShortcut.Visibility=Visibility.Collapsed;StudioSearchButton.Width=75;}
         SceneHeader.Padding = new Thickness(StudioClientWidth >= 900 ? 24 : 8, 5, StudioClientWidth >= 900 ? 13 : 8, 5);

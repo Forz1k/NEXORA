@@ -2571,23 +2571,24 @@
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="HorizontalAlignment" Value="Stretch"/>
                                         <Setter Property="MinHeight" Value="125"/>
-                                        <Setter Property="Margin" Value="0,0,7,7"/>
+                                        <Setter Property="Background" Value="{DynamicResource HomeCardPaint}"/>
+                                        <Setter Property="Margin" Value="0,0,10,10"/>
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                         <Setter Property="VerticalContentAlignment" Value="Top"/>
                                         <Setter Property="Template">
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="ListBoxItem">
-                                                    <Border x:Name="ProfileChrome" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Divider}"
+                                                    <Border x:Name="ProfileChrome" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource HomeCardEdge}"
                                                             CornerRadius="12" BorderThickness="1" Padding="13">
                                                         <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                                     </Border>
                                                     <ControlTemplate.Triggers>
                                                         <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="ProfileChrome" Property="Background" Value="{DynamicResource Elevated}"/>
+                                                            <Setter TargetName="ProfileChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                                         </Trigger>
                                                         <Trigger Property="IsSelected" Value="True">
-                                                            <Setter TargetName="ProfileChrome" Property="Background" Value="{DynamicResource Elevated}"/>
+                                                            <Setter TargetName="ProfileChrome" Property="BorderThickness" Value="2"/><Setter TargetName="ProfileChrome" Property="Padding" Value="12"/>
                                                             <Setter TargetName="ProfileChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                                         </Trigger>
                                                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -2603,7 +2604,7 @@
                                 </ListBox.ItemContainerStyle>
                                 <ListBoxItem Tag="games" AutomationProperties.Name="Игра">
                                     <StackPanel>
-                                        <TextBlock Text="Игра" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/obsidian.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
+                                        <TextBlock Text="Игра" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/aurora.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Тёмная · голубой" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
@@ -2621,13 +2622,13 @@
                                 </ListBoxItem>
                                 <ListBoxItem Tag="night" AutomationProperties.Name="Ночь">
                                     <StackPanel>
-                                        <TextBlock Text="Ночь" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/pure.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
+                                        <TextBlock Text="Ночь" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/obsidian.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Тёмная · меньше движения" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>
                                 <ListBoxItem Tag="music" AutomationProperties.Name="Музыка">
                                     <StackPanel>
-                                        <TextBlock Text="Музыка" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/aurora.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
+                                        <TextBlock Text="Музыка" FontSize="17" FontWeight="SemiBold" TextAlignment="Left" Margin="0,0,0,8" Foreground="{DynamicResource Ink}"/><Border Height="172" CornerRadius="8" Background="{DynamicResource Elevated}" SizeChanged="ReferenceProfileArtworkSize" Margin="0,0,0,8"><Image Visibility="{DynamicResource ReferenceArtVisibility}" Source="/Nexora;component/Assets/Aurora/sakura.png" Stretch="UniformToFill" IsHitTestVisible="False"/></Border>
                                         <TextBlock Text="Системная · мятный" FontSize="12" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                     <WrapPanel Margin="0,9,0,0"><Button Content="Открыть" Click="OpenProfileCardDraft" Margin="0,0,5,4" Style="{StaticResource StudioSecondary}"/><Button Content="Предпросмотр" Click="PreviewProfileCard" Style="{StaticResource StudioPrimary}" Margin="0,0,0,4"/></WrapPanel></StackPanel>
                                 </ListBoxItem>

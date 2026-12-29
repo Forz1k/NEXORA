@@ -9,11 +9,13 @@ namespace Nexora.App;
 // other scenes derive the same roles from their palette, and High Contrast always uses system brushes.
 public partial class MainWindow
 {
-    private static LinearGradientBrush Diagonal(string from, string to) => new(C(from), C(to), 52);
+    private static LinearGradientBrush Diagonal(string from, string to) => new(C(from), C(to), 90);
+    // Body gradients run straight down: a slanted relative gradient turns into stripes on a wide row.
+    // The slanted reflection comes from GlassSheen, measured in pixels from the lit corner.
     private static LinearGradientBrush Glass(string top, string body, string foot) => new(new GradientStopCollection
     {
         new(C(top), 0), new(C(body), .42), new(C(foot), 1)
-    }, new Point(.38, 0), new Point(.6, 1));
+    }, new Point(.5, 0), new Point(.5, 1));
 
     private static void PaintReferenceShell(Action<string, Brush, Brush> set)
     {
@@ -48,18 +50,22 @@ public partial class MainWindow
         set("HomeCardEdge", target ? new LinearGradientBrush(new GradientStopCollection
         {
             new(C("#8F87BA"), 0), new(C("#5C5584"), .30), new(C("#4A4470"), .70), new(C("#6E6699"), 1)
-        }, new Point(.2, 0), new Point(.5, 1)) : new SolidColorBrush(Blend(panel, accent, light ? .30 : .26)), SystemColors.WindowTextBrush);
+        }, new Point(.5, 0), new Point(.5, 1)) : new SolidColorBrush(Blend(panel, accent, light ? .30 : .26)), SystemColors.WindowTextBrush);
         set("HomeBannerEdge", target ? new LinearGradientBrush(C("#7F86BE"), C("#6A5F96"), 90) : new SolidColorBrush(Blend(panel, accent, .3)), SystemColors.WindowTextBrush);
         bool lit = !light && !hc;
         set("GlassDepth", lit ? new SolidColorBrush(C("#B00B0820")) : Brushes.Transparent, Brushes.Transparent);
         set("GlassSheen", lit ? new LinearGradientBrush(new GradientStopCollection
         {
-            new(C("#16E2DAFF"), 0), new(C("#08E2DAFF"), .20), new(C("#00E2DAFF"), .42), new(C("#00B79CFF"), .80), new(C("#10B79CFF"), 1)
-        }, new Point(.1, 0), new Point(.38, 1)) : Brushes.Transparent, Brushes.Transparent);
+            new(C("#26E2DAFF"), 0), new(C("#10E2DAFF"), .38), new(C("#00E2DAFF"), 1)
+        }, new Point(0, 0), new Point(130, 165)) { MappingMode = BrushMappingMode.Absolute } : Brushes.Transparent, Brushes.Transparent);
         set("GlassSpecular", lit ? new LinearGradientBrush(new GradientStopCollection
         {
             new(C("#00FFFFFF"), 0), new(C("#66F1ECFF"), .16), new(C("#2EF1ECFF"), .55), new(C("#00FFFFFF"), 1)
         }, new Point(0, .5), new Point(1, .5)) : Brushes.Transparent, Brushes.Transparent);
+        // Reference 02, profile cards: one restrained hue per purpose.
+        bool tinted = !light && !hc && !oled;
+        foreach (var (id, top, foot) in new[] { ("Games", "#5C3190", "#2E1F55"), ("Work", "#2A5490", "#1C2B54"), ("Stream", "#7E4C35", "#3C2833"), ("Night", "#3A4070", "#20233F"), ("Music", "#23665F", "#18343E") })
+            set("ProfileTint" + id, tinted ? Glass(top, foot, "#1B1930") : new SolidColorBrush(panel), SystemColors.WindowBrush);
         set("WindowRimPaint", target ? new LinearGradientBrush(new GradientStopCollection
         {
             new(C("#ABA6C5"), 0), new(C("#67638B"), .35), new(C("#7870A0"), .75), new(C("#9B92C7"), 1)

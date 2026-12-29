@@ -110,8 +110,8 @@ public partial class MainWindow
                 Slant(role+"Surface",C("#2B2743"),C("#221F39"),C("#1C1A30"));
             // Bright outer stop remains visible next to the icon. Lower luminance at the label
             // provides readable white type without turning the entire button into muted grey.
-            var action=new LinearGradientBrush(new GradientStopCollection {new(C("#AA70F9"),0),new(C("#A569F4"),.055),
-                new(C("#8951D8"),.24),new(C("#8149DC"),.62),new(C("#7343D5"),1)}, new Point(0,.5),new Point(1,.5));
+            var action=new LinearGradientBrush(new GradientStopCollection {new(C("#A46BF4"),0),
+                new(C("#8650DA"),.42),new(C("#7343D5"),1)}, new Point(0,.5),new Point(1,.5));
             action.Freeze();r["SceneAction"]=action;
             var brand=new LinearGradientBrush(C("#9574E9"),C("#D481C4"),0);brand.Freeze();r["SceneBrand"]=brand;
         }

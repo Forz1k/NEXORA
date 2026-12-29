@@ -227,6 +227,20 @@ fn native_reference_owned_frames() {
     assert!(d.volume_outcome.get().is_none());
     // Every owner-selectable look on the same page: accent themes, then size and placement.
     d.to_page(Page::Home);
+    *d.media_view.borrow_mut() = Snapshot {
+        generation: 1,
+        title: "Тестовый трек".into(),
+        artist: "NEXORA Fixture".into(),
+        state: "Воспроизведение",
+        ..Snapshot::default()
+    };
+    d.seed_weather(Some(weather::Reading {
+        degrees: -8,
+        code: 3,
+        day: true,
+        minutes: 0,
+        city: "Челябинск".into(),
+    }));
     for (theme, name) in ["aurora", "obsidian", "ocean", "sakura", "pure"]
         .into_iter()
         .enumerate()
@@ -247,6 +261,7 @@ fn native_reference_owned_frames() {
     unsafe { SendMessageW(w, 0x200, 0, 0) };
     assert!(!d.hover.get(), "click-only Island must ignore hover");
     d.set_look(look::Look::default());
+    d.seed_weather(None);
     d.media_enabled.set(false);
     assert!(d.media_client.borrow().is_none());
     // Real HWND at the small-page boundaries. Do not query an endpoint, start a media

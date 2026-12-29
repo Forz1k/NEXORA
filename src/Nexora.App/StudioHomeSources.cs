@@ -255,7 +255,22 @@ public partial class MainWindow
         ++homeWeatherEpoch;
         WeatherPicker.IsOpen = false;
         SaveHomeSources(new HomeSourceOptions(homeSources.Media));
+        ShareWeatherWithIsland(null);
         ShowHomeWeatherSetup();
+    }
+
+    // The native Island has no network access. It may show this one saved reading while it is fresh.
+    private void ShareWeatherWithIsland(string? reading)
+    {
+        if (safeMode || readOnly) return;
+        string path = Path.Combine(store.DirectoryPath, "island-weather.txt"), pending = path + ".tmp";
+        try
+        {
+            if (reading is null) { File.Delete(path); return; }
+            File.WriteAllText(pending, "nexora-island-weather 1 " + reading.ReplaceLineEndings(" ") + "\n");
+            File.Move(pending, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // the Studio card itself is unaffected
     }
 
     private async Task RefreshHomeWeather()
@@ -279,6 +294,7 @@ public partial class MainWindow
             HomeWeatherDetail.Text = TranslateStudio(DescribeWeather(code));
             HomeWeatherValue.Visibility = HomeWeatherDetail.Visibility = Visibility.Visible;
             DrawWeather(code, day);
+            ShareWeatherWithIsland(string.Create(CultureInfo.InvariantCulture, $"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()} {rounded} {code} {(day ? 1 : 0)} {homeSources.City}"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {

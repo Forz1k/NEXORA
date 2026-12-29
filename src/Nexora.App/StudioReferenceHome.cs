@@ -283,7 +283,7 @@ public partial class MainWindow
             if (child.Content is StackPanel { Children.Count: 3 } copy && copy.Children[2] is TextBlock detail) 
             {
                 detail.FontSize = tileWidth < 145 ? 11 : 12;
-                detail.TextWrapping = covered ? TextWrapping.Wrap : TextWrapping.NoWrap; // two lines beside her hair, as in the reference
+                detail.TextWrapping = covered || tileWidth < 145 ? TextWrapping.Wrap : TextWrapping.NoWrap; // two lines beside her hair, as in the reference
             }
             child.Height = oneRow ? tile : 104;
             child.Margin = oneRow ? new Thickness(6, 0, 6, 0) : new Thickness(6, 0, 6, 12);

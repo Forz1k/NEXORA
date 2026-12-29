@@ -966,22 +966,88 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             for r in [clock, cpu, ram, strip] {
                 box_(rect(r.l, r.t, r.r, r.b), radius, card, edge);
             }
-            label_center(
-                dc,
-                &format!("{:02}:{:02}", time[4], time[5]),
-                rect(clock.l + 4, clock.t + 18, clock.r - 4, clock.t + 82),
-                dp(if small { 28 } else { 50 }),
-                400,
-                ink,
-            );
-            label_center(
-                dc,
-                &super::long_date(time, small),
-                rect(clock.l + 6, clock.t + 88, clock.r - 6, clock.t + 112),
-                dp(if small { 11 } else { 14 }),
-                500,
-                low,
-            );
+            if let Some(now) = d.home_weather() {
+                // Reference 03: sky, temperature and city. The clock stays on the pill above.
+                let cloudy = now.code > 1;
+                let pale = theme(0xd9d3f2, 8);
+                let warm = theme(0xffd08a, 8);
+                let size = if small { 30 } else { 60 };
+                let x = clock.l + if small { 6 } else { 24 };
+                let y = clock.t + if small { 28 } else { 24 };
+                if cloudy {
+                    let part = |l: i32, t: i32, r: i32, b: i32, round: i32| {
+                        let at = |v: i32| v * size / 60;
+                        let area = rect(x + at(l), y + at(t), x + at(r), y + at(b));
+                        if !glass::solid(dc, area, dp(at(round)) as f32, pale) {
+                            rounded(dc, area, dp(at(round) * 2), pale);
+                        }
+                    };
+                    part(2, 24, 58, 48, 12);
+                    part(14, 8, 44, 38, 15);
+                    part(4, 20, 28, 44, 12);
+                } else if now.day {
+                    let area = rect(
+                        x + size / 5,
+                        y + size / 10,
+                        x + size * 9 / 10,
+                        y + size * 8 / 10,
+                    );
+                    if !glass::solid(dc, area, dp(size * 7 / 20) as f32, warm) {
+                        rounded(dc, area, dp(size), warm);
+                    }
+                } else {
+                    icon(Icon::Moon, x + size / 8, y, size * 4 / 5, pale);
+                }
+                let left = x + size + if small { 2 } else { 14 };
+                txt(
+                    &now.temperature(),
+                    left,
+                    clock.t + 12,
+                    clock.r - 4,
+                    clock.t + 84,
+                    if small { 20 } else { 46 },
+                    400,
+                    ink,
+                );
+                let edge_ = clock.l + if small { 8 } else { 26 };
+                txt(
+                    &now.city,
+                    edge_,
+                    clock.t + 84,
+                    clock.r - 8,
+                    clock.t + 108,
+                    if small { 12 } else { 16 },
+                    600,
+                    ink,
+                );
+                txt(
+                    &now.detail(),
+                    edge_,
+                    clock.t + 108,
+                    clock.r - 8,
+                    clock.t + 130,
+                    if small { 10 } else { 13 },
+                    500,
+                    low,
+                );
+            } else {
+                label_center(
+                    dc,
+                    &format!("{:02}:{:02}", time[4], time[5]),
+                    rect(clock.l + 4, clock.t + 18, clock.r - 4, clock.t + 82),
+                    dp(if small { 28 } else { 50 }),
+                    400,
+                    ink,
+                );
+                label_center(
+                    dc,
+                    &super::long_date(time, small),
+                    rect(clock.l + 6, clock.t + 88, clock.r - 6, clock.t + 112),
+                    dp(if small { 11 } else { 14 }),
+                    500,
+                    low,
+                );
+            }
             let load = d.home_load();
             let meter = |r: Rect, name: &str, value: &str, part: Option<u32>, color: u32| {
                 let pad = if small { 10 } else { 18 };

@@ -101,17 +101,21 @@ impl Look {
             (acc << 8) | ((v + base).clamp(0., 1.) * 255.).round() as u32
         })
     }
-    /// Default look in tests: a hosted run never depends on the machine's profile.
     pub(super) fn load() -> Self {
-        #[cfg(test)]
-        return Self::default();
-        #[cfg(not(test))]
-        read().and_then(|v| Self::parse(&v)).unwrap_or_default()
+        profile_text("island-look.txt")
+            .and_then(|v| Self::parse(&v))
+            .unwrap_or_default()
     }
 }
 
+/// Tests never depend on the machine's profile.
+#[cfg(test)]
+pub(super) fn profile_text(_name: &str) -> Option<String> {
+    None
+}
+/// One small text file from NEXORA's own profile folder.
 #[cfg(not(test))]
-fn read() -> Option<String> {
+pub(super) fn profile_text(name: &str) -> Option<String> {
     use std::io::Read;
     use std::os::windows::ffi::OsStringExt;
     #[repr(C)]
@@ -135,25 +139,23 @@ fn read() -> Option<String> {
     unsafe extern "system" {
         fn CoTaskMemFree(value: super::Raw);
     }
-    let mut name = std::ptr::null_mut();
+    let mut home = std::ptr::null_mut();
     let result =
-        unsafe { SHGetKnownFolderPath(&LOCAL_APP_DATA, 0, std::ptr::null_mut(), &mut name) };
-    if name.is_null() {
+        unsafe { SHGetKnownFolderPath(&LOCAL_APP_DATA, 0, std::ptr::null_mut(), &mut home) };
+    if home.is_null() {
         return None;
     }
     // SAFETY: a successful call returns a NUL-terminated buffer; reading stops at that NUL.
     let folder = (result >= 0).then(|| unsafe {
-        let len = (0..32_767).take_while(|i| *name.add(*i) != 0).count();
-        std::ffi::OsString::from_wide(std::slice::from_raw_parts(name, len))
+        let len = (0..32_767).take_while(|i| *home.add(*i) != 0).count();
+        std::ffi::OsString::from_wide(std::slice::from_raw_parts(home, len))
     });
-    unsafe { CoTaskMemFree(name.cast()) };
-    let path = std::path::PathBuf::from(folder?)
-        .join("NEXORA")
-        .join("island-look.txt");
+    unsafe { CoTaskMemFree(home.cast()) };
+    let path = std::path::PathBuf::from(folder?).join("NEXORA").join(name);
     let mut text = String::new();
     std::fs::File::open(path)
         .ok()?
-        .take(128)
+        .take(512)
         .read_to_string(&mut text)
         .ok()?;
     Some(text)

@@ -82,9 +82,33 @@ public partial class MainWindow
         BuildAuroraWorkspace();
         BuildWidgetPills();
         BuildIslandLook();
+        TintProfileCards();
         DiagnosticsPage.IsVisibleChanged += (_, _) => RefreshSystemOverview();
         AutomationHub.IsVisibleChanged += (_, _) => RefreshAutomationOverview();
         ReferenceHub.IsVisibleChanged += (_, _) => RefreshHubOverview();
+    }
+
+    // Reference 02: every profile card carries its own hue and one symbol beside the name.
+    private void TintProfileCards()
+    {
+        var symbols = new Dictionary<string, (string Tint, Geometry Data)>
+        {
+            ["games"] = ("Games", (Geometry)FindResource("IconGamingNav")),
+            ["work"] = ("Work", G("M4,8 H20 V19 H4 Z M9,8 V5 H15 V8 M4,13 H20")),
+            ["stream"] = ("Stream", G("M12,10 A2,2 0 1 1 11.99,10 M8,16 A6,6 0 0 1 8,8 M16,8 A6,6 0 0 1 16,16 M5,19 A10,10 0 0 1 5,5 M19,5 A10,10 0 0 1 19,19")),
+            ["night"] = ("Night", G("M19,14.5 A8,8 0 1 1 9.5,5 A6.4,6.4 0 0 0 19,14.5 Z")),
+            ["music"] = ("Music", G("M9,18 V6 L19,4 V16 M9,18 A2.5,2.5 0 1 1 8.99,17 M19,16 A2.5,2.5 0 1 1 18.99,15"))
+        };
+        foreach (var card in StudioModeCards.Items.OfType<ListBoxItem>())
+        {
+            if (card.Tag is not string id || !symbols.TryGetValue(id, out var symbol) || card.Content is not StackPanel body || body.Children[0] is not TextBlock title) continue;
+            card.SetResourceReference(BackgroundProperty, "ProfileTint" + symbol.Tint);
+            body.Children.RemoveAt(0);
+            title.Margin = new Thickness(11, 0, 0, 0); title.VerticalAlignment = VerticalAlignment.Center;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            row.Children.Add(Glyph(symbol.Data, 22, "Ink")); row.Children.Add(title);
+            body.Children.Insert(0, row);
+        }
     }
 
     private void LayoutReferencePages()
