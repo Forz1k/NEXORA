@@ -32,9 +32,9 @@ unsafe extern "system" {
     fn DeleteObject(object: Raw) -> i32;
     fn CreateDIBSection(
         dc: Raw,
-        info: *const [i32; 11],
+        header: *const u8,
         usage: u32,
-        bits: *mut *mut u32,
+        bits: *mut Raw,
         section: Raw,
         offset: u32,
     ) -> Raw;
@@ -134,9 +134,10 @@ impl Data {
             return false;
         }
         // BITMAPINFOHEADER: 40 bytes, top-down, one plane, 32 bits, uncompressed.
-        let info = [40, r.r, -r.b, 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
-        let mut bits: *mut u32 = null_mut();
-        let bitmap = unsafe { CreateDIBSection(dc, &info, 0, &mut bits, null_mut(), 0) };
+        let info: [i32; 11] = [40, r.r, -r.b, 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
+        let mut bits: Raw = null_mut();
+        let bitmap =
+            unsafe { CreateDIBSection(dc, info.as_ptr().cast(), 0, &mut bits, null_mut(), 0) };
         let mut ok = false;
         if !bitmap.is_null() && !bits.is_null() {
             let old = unsafe { SelectObject(dc, bitmap) };
@@ -144,8 +145,9 @@ impl Data {
                 paint::draw_scene(dc, r, self);
                 unsafe { GdiFlush() };
                 // SAFETY: the section owns width*height 32-bit pixels until DeleteObject below.
-                let pixels =
-                    unsafe { std::slice::from_raw_parts_mut(bits, r.r as usize * r.b as usize) };
+                let pixels = unsafe {
+                    std::slice::from_raw_parts_mut(bits.cast::<u32>(), r.r as usize * r.b as usize)
+                };
                 let shapes = self.shapes(r.r, r.b);
                 let curve = self.curve.get();
                 let now = Instant::now();

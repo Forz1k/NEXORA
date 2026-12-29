@@ -115,7 +115,7 @@ public partial class MainWindow
         var scene = new Border { CornerRadius = new CornerRadius(12), Child = islandStage };
         scene.SetResourceReference(Border.BackgroundProperty, "SceneHeroCover");
         var frames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
-        foreach (var (id, name) in new[] { ("compact", "Компактный"), ("home", "Главная"), ("music", "Музыка"), ("timer", "Таймер"), ("pc", "ПК"), ("widgets", "Виджеты"), ("sound", "Звук") })
+        foreach (var (id, name) in new[] { ("compact", "Компактный"), ("track", "С треком"), ("home", "Главная"), ("music", "Музыка"), ("timer", "Таймер"), ("pc", "ПК"), ("widgets", "Виджеты"), ("sound", "Звук") })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(3, 0, 3, 0) };
             pill.Click += (_, _) => { islandFrame = id; ShowIslandLook(); };
@@ -243,7 +243,7 @@ public partial class MainWindow
     {
         if (islandPreview is null || islandStage is null || islandStage.ActualWidth < 1 || !(islandPreview.Width > 0)) return;
         double fit = Math.Min((islandStage.ActualWidth - 16) / (850 * 1.2), (islandStage.ActualHeight - 24) / (islandPreview.Height * 1.2));
-        if (islandPreview.Width < 300) fit = 1;
+        if (islandPreview.Height < 60) fit = 1;
         fit = Math.Clamp(fit, .2, 1) * islandLook.Scale / 100;
         islandPreview.LayoutTransform = new ScaleTransform(fit, fit);
     }

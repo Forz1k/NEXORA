@@ -144,7 +144,7 @@ pub(super) const fn narrow(width: i32) -> bool {
 }
 pub(super) const COMPACT_W: i32 = 232;
 /// The resting pill while a named track is shown, Reference 03.
-pub(super) const TRACK_W: i32 = 372;
+pub(super) const TRACK_W: i32 = 420;
 pub(super) const COMPACT_H: i32 = 40;
 pub(super) const PANEL_Y: i32 = 50;
 pub(super) const fn rect(l: i32, t: i32, r: i32, b: i32) -> Rect {
@@ -553,14 +553,18 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             add(
                 rect(28, by, mid - 10, by + 36),
                 Target::Tab(Page::Power),
-                "Питание",
+                "Подробнее",
                 Some(Icon::Power),
                 false,
             );
             add(
                 rect(mid + 10, by, w - 28, by + 36),
                 Target::Tab(Page::Volume),
-                "Звук Windows",
+                if narrow(w) {
+                    "Открыть"
+                } else {
+                    "Открыть громкость"
+                },
                 Some(Icon::Sound),
                 false,
             );
@@ -592,7 +596,15 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             let route = d.studio_route.is_some();
             let count = if route { 5 } else { 4 };
             let mut actions = vec![
-                (Target::Focus, name, Icon::Clock),
+                (
+                    Target::Focus,
+                    if captions && f == super::Focus::Idle {
+                        "Запустить таймер"
+                    } else {
+                        name
+                    },
+                    Icon::Clock,
+                ),
                 (Target::Presets, "Интервал", Icon::Options),
                 (Target::Tab(Page::Timer), "Таймер", Icon::Clock),
                 (Target::Tab(Page::Power), "Питание", Icon::Power),

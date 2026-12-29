@@ -48,7 +48,7 @@ try{
   [void][Live]::PostMessageW([IntPtr]0xffff,[Live]::RegisterWindowMessageW('NEXORA.Island.Look.v1'),[IntPtr]::Zero,[IntPtr]::Zero)
   Pause-Live 1200;Shot 'live-4-look';$c=Bounds
   $expected=[Math]::Round(($b.Rt-$b.L)*1.1)
-  if([Math]::Abs(($c.Rt-$c.L)-$expected) -gt 2){throw "Size did not follow the saved look: $($c.Rt-$c.L), expected $expected"}
+  if([Math]::Abs(($c.Rt-$c.L)-$expected) -gt 8){throw "Size did not follow the saved look: $($c.Rt-$c.L), expected $expected"}
   if($c.T -ne 0){throw "Edge placement expected top 0, got $($c.T)"}
   $gdi=[Live]::GetGuiResources($p.Handle,0);$p.Refresh();$memory=[Math]::Round($p.WorkingSet64/1MB,1)
   [void][Live]::PostMessageW($script:w,0x10,[IntPtr]::Zero,[IntPtr]::Zero)

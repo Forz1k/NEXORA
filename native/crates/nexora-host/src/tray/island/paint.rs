@@ -742,9 +742,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 super::RouteResult::Ready if active && w < 550 => {
                     "Заметки: открыть редактор отдельно"
                 }
-                super::RouteResult::Ready if active => {
-                    "Заметки: только вход в Studio. Редактор и показ текста — отдельно."
-                }
+                super::RouteResult::Ready if active => "Заметки откроются в редакторе Studio",
                 super::RouteResult::Ready => "Заметки: открой Studio через трей NEXORA",
             };
             txt(
@@ -855,7 +853,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let n = reading.map(|r| r.numbers).unwrap_or_default();
             let cpu = n
                 .cpu
-                .map(|v| format!("{:.1}%", v as f64 / 100.))
+                .map(|v| format!("{:.1}%", v as f64 / 100.).replace('.', ","))
                 .unwrap_or_else(|| "—".into());
             let gib =
                 |bytes: u64| format!("{:.1}", bytes as f64 / 1_073_741_824.).replace('.', ",");
@@ -863,7 +861,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 .memory
                 .map(|m| {
                     format!(
-                        "{} / {} ГиБ",
+                        "{} / {} ГБ",
                         gib(m.physical_total_bytes - m.physical_available_bytes),
                         gib(m.physical_total_bytes)
                     )
@@ -1118,7 +1116,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let (glyph, line) = {
                 let v = d.media_view.borrow();
                 let text = if !d.media_enabled.get() {
-                    "Медиа не подключены".to_owned()
+                    "Музыка не подключена".to_owned()
                 } else if !v.title.is_empty() {
                     if v.artist.is_empty() {
                         v.title.clone()
