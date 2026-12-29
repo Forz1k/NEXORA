@@ -95,6 +95,8 @@ public partial class MainWindow
         SetWorkspaceMaterialKeys(StudioThemeResources,normal);
         var actual=ResolveWorkspaceMaterial(studioOptions.GlassCards,studioOptions.WorkspaceRadius,highContrast);
         SetWorkspaceMaterialKeys(MainContent.Resources,actual);materialSavedGlass=actual.Glass;
+        // Liquid Aurora dark uses the reference body on every page. The saved radius still applies.
+        if(!highContrast&&!actual.Glass&&referenceSurface)MainContent.Resources["StudioWorkspaceCardPaint"]=ResourceBrush("ReferenceCardBody");
         RefreshStudioMaterialAccess();
     }
 

@@ -418,7 +418,7 @@
            <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Center"/>
            <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/><Setter Property="Padding" Value="14,4"/><Setter Property="BorderBrush" Value="{DynamicResource HeaderSearchEdge}"/><Setter Property="Background" Value="{DynamicResource HeaderSearchFill}"/>
            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-             <Border x:Name="FindChrome" Background="{TemplateBinding Background}" CornerRadius="11" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+             <Border x:Name="FindChrome" Background="{TemplateBinding Background}" CornerRadius="19" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
              </Border>
              <ControlTemplate.Triggers>
@@ -471,7 +471,7 @@
         </Style>
         <Style x:Key="WorkspaceCard" TargetType="Border" BasedOn="{StaticResource Card}">
             <Setter Property="Background" Value="{DynamicResource StudioWorkspaceCardPaint}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HomeCardEdge}"/>
             <Setter Property="CornerRadius" Value="{DynamicResource StudioWorkspaceCardRadius}"/>
             <Setter Property="Padding" Value="18"/>
             <Setter Property="Margin" Value="0,0,0,14"/>
@@ -543,12 +543,24 @@
  </ControlTemplate></Setter.Value></Setter>
 </Style>
         <!-- Home surfaces, Reference 02 -->
-        <Style x:Key="HomeCard" TargetType="Border">
+        <!-- One glass recipe: depth hairline, tinted body with a lit edge, diagonal sheen and a top specular line. -->
+        <Style x:Key="HomeGlass" TargetType="ContentControl">
             <Setter Property="Background" Value="{DynamicResource HomeCardPaint}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource HomeCardEdge}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="14"/>
-            <Setter Property="Padding" Value="16,14"/>
+            <Setter Property="Padding" Value="17,14"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContentControl">
+                <Grid>
+                    <!-- Dark outer hairline with the only shadow. It has no text child, so glyphs stay sharp. -->
+                    <Border x:Name="Depth" Margin="-1" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource GlassDepth}"><Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity=".55" Color="#05030D"/></Border.Effect></Border>
+                    <Border x:Name="Surface" CornerRadius="14" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
+                    <Border x:Name="Sheen" Margin="1" CornerRadius="13" BorderThickness="0,1,0,0" Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassSpecular}" IsHitTestVisible="False"/>
+                    <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                </Grid>
+            </ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="HomeTileGlyph" TargetType="Path">
             <Setter Property="Stroke" Value="{DynamicResource HomeGlyphInk}"/>
@@ -569,12 +581,15 @@
             <Setter Property="Padding" Value="16,8"/>
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
                 <Grid>
+                    <!-- Dark outer hairline with the only shadow. It has no text child, so glyphs stay sharp. -->
+                    <Border x:Name="Depth" Margin="-1" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource GlassDepth}"><Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity=".55" Color="#05030D"/></Border.Effect></Border>
                     <Border x:Name="Surface" CornerRadius="14" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
+                    <Border x:Name="Sheen" Margin="1" CornerRadius="13" BorderThickness="0,1,0,0" Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassSpecular}" IsHitTestVisible="False"/>
                     <Border x:Name="Hover" CornerRadius="14" Background="{DynamicResource ShellNavSelected}" Opacity="0"/>
                     <ContentPresenter x:Name="Body" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
                 </Grid>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".55"/><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".55"/><Setter TargetName="Depth" Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity=".75" Color="#8B6CFF"/></Setter.Value></Setter><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></Trigger>
                     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Surface" Property="BorderThickness" Value="2"/></Trigger>
                     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".9"/><Setter TargetName="Body" Property="Opacity" Value=".85"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".55"/></Trigger>

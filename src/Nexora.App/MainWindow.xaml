@@ -79,12 +79,8 @@
         <!-- Separate visual layer behind the home content. It never receives input or replaces a control. -->
         <Grid x:Name="HomeAtmosphere" Grid.ColumnSpan="2" Grid.RowSpan="3" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True">
             <Rectangle x:Name="HomeGlow" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{DynamicResource HomeGlowPaint}"/>
-            <Image x:Name="HomeCharacter" HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Uniform" Visibility="Collapsed"
-                   RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Аврора">
-                <Image.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF000000" Offset="0.80"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></Image.OpacityMask>
-            </Image>
         </Grid>
-        <Border x:Name="Sidebar" Grid.Row="1" Grid.RowSpan="2" Width="224" Padding="10,0,10,12"
+        <Border x:Name="Sidebar" Panel.ZIndex="2" Grid.Row="1" Grid.RowSpan="2" Width="224" Padding="10,0,10,12"
                 Background="{DynamicResource ShellSide}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="0,0,1,0" ClipToBounds="True">
             <DockPanel>
                 <Border x:Name="ShellStatusDetail" DockPanel.Dock="Bottom" Margin="6,10,6,0" Padding="4,10,4,0"
@@ -131,7 +127,7 @@
 <Button x:Name="CategoryBackStudio" Content="‹   Studio" Click="BackSettingsCategory" HorizontalContentAlignment="Left" AutomationProperties.Name="Назад в Studio" Margin="0,0,0,11"/><TextBlock Text="НАСТРОЙКИ" Style="{StaticResource NavSection}" Margin="8,4,0,6"/><StackPanel x:Name="CategoryRailList"/></StackPanel></ScrollViewer></Grid>
             </DockPanel>
         </Border>
-            <Border Grid.ColumnSpan="2" x:Name="SceneHeader" Background="{DynamicResource ShellHeader}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="0,0,0,1" Padding="18,5">
+            <Border Grid.ColumnSpan="2" Panel.ZIndex="2" x:Name="SceneHeader" Background="{DynamicResource ShellHeader}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="0,0,0,1" Padding="18,5">
               <DockPanel>
                 <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right">
                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="DailyHeaderButton" Padding="7,3" Content="Ежедневный" Click="SequenceDailyReviewClicked" Visibility="Collapsed"
@@ -167,7 +163,7 @@
                   <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="StudioNavCompact" Content="☰" Click="ToggleStudioNavigation" Style="{StaticResource ShellIconButton}" AutomationProperties.Name="Свернуть навигацию" ToolTip="{Binding (AutomationProperties.Name),RelativeSource={RelativeSource Self}}" Width="38" FontSize="23"/>
                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="ActivityButton" Click="ToggleActivityPanel" Style="{StaticResource ShellIconButton}" ToolTip="Уведомления этой сессии" AutomationProperties.Name="Уведомления этой сессии"><Path Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 20a2 2 0 0 0 4 0" Style="{StaticResource HeaderGlyph}"/></Button>
                  <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" x:Name="HeaderSettings" Click="OpenShellSettings" Style="{StaticResource ShellIconButton}" ToolTip="Настройки" AutomationProperties.Name="Настройки"><Path Data="{StaticResource IconSettingsNav}" Style="{StaticResource HeaderGlyph}"/></Button>
-                  <Border Width="1" Height="18" Background="{DynamicResource Divider}" Margin="5,0"/>
+                  <Border x:Name="HeaderRule" Width="1" Height="18" Background="{DynamicResource Divider}" Margin="5,0"/>
                   <Button x:Name="CaptionMinimize" shell:WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource FrameAction}" Click="HandleCaptionAction" ToolTip="Свернуть" AutomationProperties.Name="Свернуть"><Path Style="{StaticResource HeaderGlyph}" Data="M4 13h16" Width="13" Height="13"/></Button>
                   <Button x:Name="CaptionMaximize" shell:WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource FrameAction}" Click="HandleCaptionAction" ToolTip="Развернуть" AutomationProperties.Name="Развернуть"><Path x:Name="CaptionSizeGlyph" Style="{StaticResource HeaderGlyph}" Data="M5 5h14v14H5z" Width="13" Height="13"/></Button>
                   <Button x:Name="CaptionClose" shell:WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource FrameAction}" Click="HandleCaptionAction" ToolTip="Закрыть" AutomationProperties.Name="Закрыть"><Path Style="{StaticResource HeaderGlyph}" Data="M5 5l14 14M19 5L5 19" Width="13" Height="13"/></Button>
@@ -203,10 +199,11 @@
                             <TextBlock x:Name="HomeGreeting" FontSize="34" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1"/>
                             <TextBlock x:Name="HomeStatus" FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
                         </StackPanel>
-                        <Border x:Name="HomeBanner" Grid.Row="1" CornerRadius="14" Background="{DynamicResource HomeBannerBase}" BorderBrush="{DynamicResource HomeCardEdge}" BorderThickness="1" Margin="0,0,0,14">
+                        <Border x:Name="HomeBanner" Grid.Row="1" CornerRadius="14" Background="{DynamicResource HomeBannerBase}" BorderBrush="{DynamicResource HomeBannerEdge}" BorderThickness="1" Margin="0,0,0,14">
                             <Grid>
                                 <Border CornerRadius="13" Background="{DynamicResource HomeBannerArt}"/>
                                 <Border CornerRadius="13" Background="{DynamicResource HomeBannerVeil}"/>
+                                <Border CornerRadius="13" BorderThickness="0,1,0,0" Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassSpecular}" IsHitTestVisible="False"/>
                                 <StackPanel x:Name="HomeBannerCopy" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,20,0">
                                     <TextBlock Text="NEXORA Studio" FontSize="21" FontWeight="SemiBold"/>
                                     <TextBlock Text="Персонализируй свою систему" FontSize="13" Foreground="{DynamicResource HomeBannerInk}" Margin="0,3,0,11"/>
@@ -255,7 +252,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="HomeSystemColumn" Width="1.17*"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <!-- Studio has no media source yet. Do not draw a track, a waveform or dead transport buttons. -->
-                            <Border x:Name="HomeMusic" Style="{StaticResource HomeCard}">
+                            <ContentControl x:Name="HomeMusic" Style="{StaticResource HomeGlass}">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                     <Border Width="84" Height="84" CornerRadius="10" Background="{DynamicResource HomeTilePaint}" BorderBrush="{DynamicResource HomeCardEdge}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,16,0">
@@ -267,8 +264,8 @@
                                         <TextBlock Text="Источник музыки ещё не подключён к Studio" FontSize="12" Foreground="{DynamicResource Muted}"/>
                                     </StackPanel>
                                 </Grid>
-                            </Border>
-                            <Border x:Name="HomeSystem" Grid.Column="1" Style="{StaticResource HomeCard}">
+                            </ContentControl>
+                            <ContentControl x:Name="HomeSystem" Grid.Column="1" Style="{StaticResource HomeGlass}">
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Top" Text="Система" FontSize="15" FontWeight="SemiBold"/>
                                     <UniformGrid Columns="3">
@@ -296,16 +293,23 @@
                                         </Grid>
                                     </UniformGrid>
                                 </DockPanel>
-                            </Border>
+                            </ContentControl>
                         </Grid>
                         <!-- No weather provider exists in the project. No invented city or temperature. -->
-                        <Border x:Name="HomeWeather" Grid.Row="3" Grid.Column="1" Style="{StaticResource HomeCard}" Background="{DynamicResource HomeWeatherPaint}">
-                            <StackPanel VerticalAlignment="Center">
-                                <Path Data="M7 18H17.5A4.2 4.2 0 0 0 18 9.6A6.2 6.2 0 0 0 6.2 9.2A4.5 4.5 0 0 0 7 18Z" Style="{StaticResource HomeTileGlyph}" Width="34" Height="25"/>
-                                <TextBlock Text="Погода" FontSize="16" FontWeight="SemiBold" Margin="0,9,0,2"/>
-                                <TextBlock Text="Источник не подключён" FontSize="12" Foreground="{DynamicResource Muted}"/>
-                            </StackPanel>
-                        </Border>
+                        <Grid x:Name="HomeWeather" Grid.Row="3" Grid.Column="1">
+                            <!-- A pre-softened copy of the portrait, aligned to the sharp one. Frosted glass without a live blur. -->
+                            <Border x:Name="HomeWeatherFrost" CornerRadius="14"/>
+                            <ContentControl Style="{StaticResource HomeGlass}" Background="{DynamicResource HomeWeatherPaint}">
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path x:Name="HomeWeatherCloud" Data="M7 18H17.5A4.2 4.2 0 0 0 18 9.6A6.2 6.2 0 0 0 6.2 9.2A4.5 4.5 0 0 0 7 18Z" Fill="{DynamicResource HomeCloudPaint}" Stretch="Uniform" Width="66" Height="50" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="HomeWeatherValue" Text="—°" FontSize="40" FontWeight="SemiBold" Margin="18,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap" AutomationProperties.Name="Температура недоступна"/>
+                                    </StackPanel>
+                                    <TextBlock Text="Погода" FontSize="16" FontWeight="SemiBold" Margin="2,8,0,1"/>
+                                    <TextBlock Text="Источник не подключён" FontSize="12" Foreground="{DynamicResource Muted}" Margin="2,0,0,0"/>
+                                </StackPanel>
+                            </ContentControl>
+                        </Grid>
                     </Grid>
                     <!-- The former dashboard keeps every existing function and starts below the first screen. -->
                     <StackPanel x:Name="HomeDetails" Margin="0,28,0,0">
@@ -3491,6 +3495,13 @@
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
+        <!-- Above the banner and tiles as in the reference, cut out around the lower cards and below every panel. No input. -->
+        <Grid x:Name="HomeCharacterLayer" Grid.ColumnSpan="2" Grid.RowSpan="3" Panel.ZIndex="1" IsHitTestVisible="False" Visibility="Collapsed">
+            <Image x:Name="HomeCharacter" HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Аврора">
+                <Image.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF000000" Offset="0.74"/><GradientStop Color="#00000000" Offset="0.99"/></LinearGradientBrush></Image.OpacityMask>
+            </Image>
+        </Grid>
+        <Border x:Name="WindowRim" Grid.ColumnSpan="2" Grid.RowSpan="3" Panel.ZIndex="20" IsHitTestVisible="False" BorderThickness="1.4" BorderBrush="{DynamicResource WindowRimPaint}"/>
         <Border Grid.Row="2" Grid.Column="1" x:Name="ActivityPanel" Panel.ZIndex="8" Visibility="Collapsed" Style="{StaticResource Card}"
           KeyboardNavigation.TabNavigation="Cycle" HorizontalAlignment="Right" VerticalAlignment="Top" Width="450" MaxHeight="610" Margin="12,7,17,7" Padding="18" Background="{DynamicResource Ground}" BorderBrush="{DynamicResource ShellSelectedEdge}">
          <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>

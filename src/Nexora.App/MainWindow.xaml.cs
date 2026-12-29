@@ -145,6 +145,7 @@ public partial class MainWindow : Window
         LayoutModuleCards();
         LayoutStudioFidelity();
         LayoutStudioElements();LayoutToolCatalog();
+        LayoutPrimaryNavigation();
         double gutter = StudioClientWidth >= 900 ? 28 : StudioClientWidth >= 630 ? 19 : 12;
         MainContent.Margin = new Thickness(gutter,26,StudioClientWidth >= 900 && PageScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 11 : gutter,16);
         UpdateStudioLayout();
@@ -171,6 +172,7 @@ public partial class MainWindow : Window
     {
         if(CaptionMaximize==null)return;
         bool max=WindowState==WindowState.Maximized;
+        WindowRim.Visibility=max?Visibility.Collapsed:Visibility.Visible;
         string label=TranslateStudio(max?"Восстановить размер":"Развернуть");
         System.Windows.Automation.AutomationProperties.SetName(CaptionMaximize,label);CaptionMaximize.ToolTip=label;
         CaptionSizeGlyph.Data=Geometry.Parse(max?"M8 5h11v11 M5 8h11v11H5z":"M5 5h14v14H5z");

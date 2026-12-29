@@ -412,5 +412,11 @@ public partial class MainWindow
         // Retain genuine system buttons, snap, system menu, keyboard and accessibility.
         int dark = !SystemParameters.HighContrast && (RenderedStudioAppearance.Theme=="Dark" || RenderedStudioAppearance.Theme=="System" && !WindowsIntegration.IsLight()) ? 1:0;
         _=DwmSetWindowAttribute(hwnd,20,ref dark,sizeof(int));
+        // Windows 11 only: ask DWM for its own rounded corners. Windows 10 keeps square ones.
+        if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
+        {
+            int round=2;_=DwmSetWindowAttribute(hwnd,33,ref round,sizeof(int));
+            WindowRim.CornerRadius=new CornerRadius(8);
+        }
     }
 }

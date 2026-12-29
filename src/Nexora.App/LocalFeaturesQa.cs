@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false,bool pairWorkerOnly=false,bool auroraWorkflowOnly=false,bool auroraWorkflowCross=false,bool referenceOnly=false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false,bool pairWorkerOnly=false,bool auroraWorkflowOnly=false,bool auroraWorkflowCross=false,bool referenceOnly=false,bool homeOnly=false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -36,13 +36,17 @@ public partial class App
             Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} refSha || !refSha.All(char.IsAsciiHexDigit)))
         {Stop(2);return;}
 
+        if(homeOnly && (!hosted || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
+            Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/feature/liquid-aurora-reference-reconstruction"))
+        {Stop(2);return;}
+
         LocalLog? log = null;
         string? hostedFixture = null;
         try
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = referenceOnly ? "NEXORA-liquid-reference-" : auroraWorkflowOnly ? "NEXORA-aurora-workflow-" : pairWorkerOnly ? "NEXORA-independent-pair-" : playlistWorkerOnly ? "NEXORA-independent-playlist-" : localWorkflowOnly ? "NEXORA-local-workflow-" : gifWorkerOnly ? "NEXORA-independent-gif-" : connectLaunchOnly ? "NEXORA-connect-launch-" : smartModesOnly ? "NEXORA-smart-modes-" : auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = homeOnly ? "NEXORA-reference-home-" : referenceOnly ? "NEXORA-liquid-reference-" : auroraWorkflowOnly ? "NEXORA-aurora-workflow-" : pairWorkerOnly ? "NEXORA-independent-pair-" : playlistWorkerOnly ? "NEXORA-independent-playlist-" : localWorkflowOnly ? "NEXORA-local-workflow-" : gifWorkerOnly ? "NEXORA-independent-gif-" : connectLaunchOnly ? "NEXORA-connect-launch-" : smartModesOnly ? "NEXORA-smart-modes-" : auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -66,7 +70,7 @@ public partial class App
                 if(!hosted||!localWorkflowOnly||!Nexora.App.MainWindow.IsOwnedWorkflowReopen(new SettingsStore(target))){Stop(2);return;}
             }
             else Directory.CreateDirectory(target);
-            if(hosted && (referenceOnly || scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly)) hostedFixture=target;
+            if(hosted && (homeOnly || referenceOnly || scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -206,6 +210,13 @@ public partial class App
                         proof.Write("static_wallpaper_gallery_hosted_verified");
                         Stop(0);
                         return;
+                    }
+                    if(homeOnly)
+                    {
+                        phase="reference-home";
+                        await window.VerifyReferenceHomeAsync(target);
+                        proof.Write("reference_home_hosted_verified");
+                        Stop(0);return;
                     }
                     if(referenceOnly)
                     {

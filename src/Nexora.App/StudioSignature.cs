@@ -125,9 +125,9 @@ public partial class MainWindow
         Set("ShellSelectedEdge",new SolidColorBrush(Mix(side,accent,.54)),SystemColors.HighlightBrush);
         if(target) PaintReferenceShell(Set);
         Set("ShellIdleNavInk",new SolidColorBrush(((SolidColorBrush)r["Muted"]).Color),SystemColors.WindowTextBrush);
-        Set("HeaderSearchFill",new SolidColorBrush(panel),SystemColors.ControlBrush);
+        if(!target) Set("HeaderSearchFill",new SolidColorBrush(panel),SystemColors.ControlBrush);
         Set("ControlBorder",new SolidColorBrush(C(light ? "#6A7892" : "#7D89A6")),SystemColors.WindowTextBrush);
-        r["HeaderSearchEdge"]=r["ControlBorder"];
+        r["HeaderSearchEdge"]=target&&!hc?r["ShellSearchEdge"]:r["ControlBorder"];
         Set("FeatureVeil",new LinearGradientBrush(new GradientStopCollection{
             new(C("#F2090913"),0),new(C("#E210101F"),.29),new(C("#A3131121"),.52),new(C("#00100F1E"),.79)
         },new Point(0,.5),new Point(1,.5)),SystemColors.WindowBrush);

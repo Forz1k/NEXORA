@@ -25,16 +25,20 @@ public sealed class StudioArcGauge : FrameworkElement
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        double radius = (Math.Min(ActualWidth, ActualHeight) - Thickness) / 2;
+        double radius = Math.Min(ActualWidth, ActualHeight) / 2 - Thickness * 1.25;
         if (radius <= 1) return;
         var centre = new Point(ActualWidth / 2, ActualHeight / 2);
         DrawArc(drawingContext, centre, radius, SweepAngle, Track);
         if (double.IsNaN(Reading)) return;
         double part = Math.Clamp(Reading, 0, 100) / 100;
-        if (part > 0) DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill);
+        if (part <= 0) return;
+        // Two wide translucent strokes read as a soft halo without a bitmap effect.
+        drawingContext.PushOpacity(.10); DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill, 2.4); drawingContext.Pop();
+        drawingContext.PushOpacity(.18); DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill, 1.7); drawingContext.Pop();
+        DrawArc(drawingContext, centre, radius, SweepAngle * part, Fill);
     }
 
-    private void DrawArc(DrawingContext context, Point centre, double radius, double sweep, Brush? brush)
+    private void DrawArc(DrawingContext context, Point centre, double radius, double sweep, Brush? brush, double scale = 1)
     {
         if (brush is null) return;
         Point At(double degrees)
@@ -49,7 +53,7 @@ public sealed class StudioArcGauge : FrameworkElement
             path.ArcTo(At(StartAngle + sweep), new Size(radius, radius), 0, sweep > 180, SweepDirection.Clockwise, true, false);
         }
         geometry.Freeze();
-        var pen = new Pen(brush, Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var pen = new Pen(brush, Thickness * scale) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         if (pen.CanFreeze) pen.Freeze();
         context.DrawGeometry(null, pen, geometry);
     }

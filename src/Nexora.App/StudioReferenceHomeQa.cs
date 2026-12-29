@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Nexora.App;
+
+// Hosted renders of the real Studio tree in an empty profile. No desktop capture, no invented readings.
+public partial class MainWindow
+{
+    internal async Task VerifyReferenceHomeAsync(string directory)
+    {
+        string views = Directory.CreateDirectory(Path.Combine(directory, "views")).FullName;
+        var frames = new List<object>();
+        var problems = new List<string>();
+        var host = new Canvas { ClipToBounds = true };
+        Content = null;
+        host.Children.Add(StudioRoot);
+        Content = host;
+        async Task Idle() { await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); UpdateLayout(); }
+        async Task Size(int width, int height)
+        {
+            StudioRoot.Width = width;
+            StudioRoot.Height = height;
+            await Idle(); ResizeLayout(); await Idle(); ResizeLayout(); await Idle();
+        }
+        Rect Bounds(FrameworkElement element) => new(element.TranslatePoint(new Point(), StudioRoot), element.RenderSize);
+        void Save(string name, double scale)
+        {
+            var image = new RenderTargetBitmap((int)Math.Ceiling(StudioRoot.ActualWidth * scale), (int)Math.Ceiling(StudioRoot.ActualHeight * scale),
+                96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            image.Render(StudioRoot);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using var output = new FileStream(Path.Combine(views, name + ".png"), FileMode.CreateNew);
+            encoder.Save(output);
+            frames.Add(new { name, width = StudioRoot.ActualWidth, height = StudioRoot.ActualHeight, scale });
+        }
+
+        Change(prefs with { Theme = "Dark", Accent = "#9D87FF", ReduceMotion = true });
+        HomeNav.IsChecked = true;
+        await Size(1400, 870);
+        // Let the ordinary five-second sampler supply its own values.
+        for (int i = 0; i < 40 && double.IsNaN(HomeCpuGauge.Reading); i++) await Task.Delay(300);
+
+        foreach (var (width, height, scale) in new[] { (1400, 870, 1d), (1280, 720, 1d), (1920, 1080, 1d), (2560, 1440, 1d),
+            (1024, 720, 1d), (760, 620, 1d), (1280, 720, 1.25), (1280, 720, 1.5) })
+        {
+            await Size(width, height);
+            PageScroll.ScrollToTop();
+            await Idle();
+            string name = $"home-{width}x{height}" + (scale == 1 ? "" : $"@{scale * 100:F0}");
+            bool wide = Grid.GetColumn(HomeWeather) == 1;
+            if (width >= 1280)
+            {
+                if (HomeCharacterLayer.Visibility != Visibility.Visible || HomeCharacter.ActualHeight < height * .7) problems.Add(name + ": character");
+                if (Bounds(HomeWeather).Bottom > height || Bounds(HomeSystem).Bottom > height) problems.Add(name + ": first screen overflow");
+                if (Bounds(HomeTiles).Right > Bounds(HomeWeather).Right) problems.Add(name + ": tiles");
+            }
+            if (PageScroll.ExtentWidth > PageScroll.ViewportWidth + 1) problems.Add(name + ": horizontal overflow");
+            foreach (var text in VisualDescendants<TextBlock>(ReferenceHome).Where(t => t.IsVisible && t.TextWrapping == TextWrapping.NoWrap && t.Text.Length > 0))
+            {
+                var need = new FormattedText(text.Text, System.Globalization.CultureInfo.CurrentUICulture, text.FlowDirection,
+                    new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), text.FontSize, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
+                if (need > text.ActualWidth + 1.5) problems.Add($"{name}: trimmed '{(text == HomeGreeting ? "greeting" : text.Text)}'");
+            }
+            Save(name, scale);
+            frames.Add(new { name = name + ":geometry", wide, banner = Bounds(HomeBanner).ToString(), tiles = Bounds(HomeTiles).ToString(),
+                system = Bounds(HomeSystem).ToString(), weather = Bounds(HomeWeather).ToString(), character = Bounds(HomeCharacter).ToString(),
+                search = Bounds(StudioSearchButton).ToString() });
+        }
+
+        await Size(1400, 870);
+        PageScroll.ScrollToVerticalOffset(700); await Idle(); await Idle(); Save("home-details", 1); PageScroll.ScrollToTop();
+        foreach (var (route, name) in new[] { (LooksNav, "appearance"), (WallpaperNav, "wallpapers"), (WidgetsNav, "widgets"), (ModesNav, "profiles"),
+            (DiagnosticsNav, "system"), (SystemCareNav, "cleanup"), (GamingNav, "games"), (SettingsNav, "settings"), (ToolsNav, "tools") })
+        {
+            route.IsChecked = true;
+            await Idle(); await Task.Delay(250); await Idle();
+            Save("page-" + name, 1);
+        }
+        foreach (var (link, name) in new[] { (AuroraLink, "aurora"), (DeviceLink, "devices"), (WorkflowLink, "automations"), (IslandLink, "island") })
+        {
+            OpenModuleShortcut(link, new RoutedEventArgs());
+            await Idle(); await Task.Delay(250); await Idle();
+            Save("page-" + name, 1);
+        }
+        HomeNav.IsChecked = true;
+        Change(prefs with { Theme = "Light" }); await Idle(); await Idle(); Save("home-light", 1);
+        File.WriteAllText(Path.Combine(views, "result.json"), JsonSerializer.Serialize(new { commit = Environment.GetEnvironmentVariable("GITHUB_SHA"), frames, problems },
+            new JsonSerializerOptions { WriteIndented = true }));
+    }
+}

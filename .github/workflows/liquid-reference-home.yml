@@ -1,0 +1,62 @@
+name: Liquid Aurora reference home
+on:
+  push:
+    branches: [feature/liquid-aurora-reference-reconstruction]
+permissions:
+  contents: read
+concurrency:
+  group: reference-home-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build Studio
+        run: dotnet build -c Release -warnaserror src/Nexora.App/Nexora.App.csproj
+      - name: Render the real Studio window in an empty profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-reference-home-'+[Guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $p=Start-Process -FilePath $app -ArgumentList @('--qa-reference-home-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          $ended=$p.WaitForExit(240000)
+          if(!$ended){$p.Kill();$p.WaitForExit(5000)|Out-Null}
+          $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'reference-home')
+          if(Test-Path (Join-Path $dir 'views')){Copy-Item (Join-Path $dir 'views/*') $out}
+          Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -in '.txt','.log'} | ForEach-Object {Write-Host "--- $($_.Name)";Get-Content $_.FullName -Tail 40}
+          if(!$ended){throw 'Timed out'}
+          if($p.ExitCode -ne 0){throw "Studio exited $($p.ExitCode)"}
+          Get-Content (Join-Path $out 'result.json')
+      - name: Compact review copies in the log
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $codec=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|Where-Object MimeType -eq 'image/jpeg'
+          $quality=New-Object Drawing.Imaging.EncoderParameters 1
+          $quality.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]90)
+          foreach($f in Get-ChildItem (Join-Path $env:RUNNER_TEMP 'reference-home') -Filter *.png -ErrorAction SilentlyContinue){
+            $im=[Drawing.Image]::FromFile($f.FullName);$ms=New-Object IO.MemoryStream
+            $im.Save($ms,$codec,$quality);$im.Dispose();$b=[Convert]::ToBase64String($ms.ToArray())
+            for($i=0;$i -lt $b.Length;$i+=8000){Write-Host "FRAME|$($f.BaseName)|$($b.Substring($i,[Math]::Min(8000,$b.Length-$i)))"}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: reference-home-screens
+          path: ${{ runner.temp }}/reference-home/
+          retention-days: 14
+      - name: Portable package
+        run: dotnet publish -c Release -r win-x64 --self-contained true src/Nexora.App/Nexora.App.csproj -o ${{ runner.temp }}/portable
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexora-reference-home-portable
+          path: ${{ runner.temp }}/portable/
+          retention-days: 7
+      - name: Foundation regression
+        run: dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj

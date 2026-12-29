@@ -15,32 +15,44 @@ public partial class MainWindow
 {
     // The approved character file is supplied by the owner. Its absence is a supported state:
     // the composition widens and no substitute portrait is drawn.
-    private const string AuroraPortraitUri = "pack://application:,,,/Nexora;component/Assets/Character/aurora-portrait.png";
     private bool auroraPortraitReady;
+    private BitmapSource? auroraPortraitSoft;
+
+    private static BitmapImage ReadPortrait(string file)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.UriSource = new Uri("pack://application:,,,/Nexora;component/Assets/Character/" + file);
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
 
     private void InitializeReferenceHome()
     {
         auroraPortraitReady = LoadAuroraPortrait();
         PageScroll.ScrollChanged += (_, e) =>
         {
-            if (ReferenceEquals(e.OriginalSource, PageScroll)) FadeHomeAtmosphere();
+            if (ReferenceEquals(e.OriginalSource, PageScroll)) { FadeHomeAtmosphere(); PlaceHomeCharacter(); }
         };
+        HomeSystem.SizeChanged += (_, _) => PlaceHomeCharacter();
+        HomeWeather.SizeChanged += (_, _) => PlaceHomeCharacter();
+        HomeCharacter.SizeChanged += (_, _) => PlaceHomeCharacter();
         PageScroll.SizeChanged += (_, _) => { if (ready && OverviewPage.IsVisible) LayoutReferenceHome(); };
-        OverviewPage.IsVisibleChanged += (_, _) => SyncHomeAtmosphere();
+        OverviewPage.IsVisibleChanged += (_, _) =>
+        {
+            SyncHomeAtmosphere();
+            if (ready && OverviewPage.IsVisible) LayoutReferenceHome();
+        };
     }
 
     private bool LoadAuroraPortrait()
     {
         try
         {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.UriSource = new Uri(AuroraPortraitUri);
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelHeight = 1400;
-            image.EndInit();
-            image.Freeze();
-            HomeCharacter.Source = image;
+            HomeCharacter.Source = ReadPortrait("aurora-portrait.png");
+            auroraPortraitSoft = ReadPortrait("aurora-portrait-soft.png");
             return true;
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException)
@@ -59,11 +71,73 @@ public partial class MainWindow
         bool home = OverviewPage.IsVisible && !SystemParameters.HighContrast;
         HomeAtmosphere.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         SceneHeader.SetResourceReference(Border.BackgroundProperty, home ? "HomeHeader" : "ShellHeader");
+        SceneHeader.BorderThickness = new Thickness(0, 0, 0, home ? 0 : 1);
+        HomeCharacterLayer.Visibility = HomeCharacterShown ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeHomeHeader();
         FadeHomeAtmosphere();
     }
 
     private void FadeHomeAtmosphere() =>
-        HomeAtmosphere.Opacity = Math.Clamp(1 - PageScroll.VerticalOffset / 220, 0, 1);
+        HomeAtmosphere.Opacity = HomeCharacterLayer.Opacity = Math.Clamp(1 - PageScroll.VerticalOffset / 260, 0, 1);
+
+    private bool HomeCharacterShown => auroraPortraitReady && OverviewPage.IsVisible && !SystemParameters.HighContrast &&
+        StudioClientWidth >= 1080 && StudioClientHeight >= 600;
+
+    // Follows the page, stays behind the lower cards and feeds the matching soft copy to the weather glass.
+    private void PlaceHomeCharacter()
+    {
+        if (!HomeCharacterShown || HomeCharacter.ActualWidth < 1 || !HomeWeather.IsVisible) return;
+        double offset = PageScroll.VerticalOffset;
+        HomeCharacter.RenderTransform = new TranslateTransform(0, -offset);
+        Rect Card(FrameworkElement card) => new(card.TranslatePoint(new Point(), StudioRoot), card.RenderSize);
+        Rect weather = Card(HomeWeather), system = Card(HomeSystem);
+        var cards = new GeometryGroup { FillRule = FillRule.Nonzero };
+        cards.Children.Add(new RectangleGeometry(weather, 14, 14));
+        cards.Children.Add(new RectangleGeometry(system, 14, 14));
+        var clip = new CombinedGeometry(GeometryCombineMode.Exclude,
+            new RectangleGeometry(new Rect(0, 0, StudioRoot.ActualWidth, StudioRoot.ActualHeight)), cards);
+        clip.Freeze();
+        HomeCharacterLayer.Clip = clip;
+        if (auroraPortraitSoft is null) return;
+        double left = StudioRoot.ActualWidth - HomeCharacter.Margin.Right - HomeCharacter.ActualWidth;
+        var frost = new ImageBrush(auroraPortraitSoft)
+        {
+            Stretch = Stretch.Fill, ViewportUnits = BrushMappingMode.Absolute, Opacity = .85,
+            Viewport = new Rect(left - weather.X, -offset - weather.Y, HomeCharacter.ActualWidth, HomeCharacter.ActualHeight)
+        };
+        frost.Freeze();
+        HomeWeatherFrost.Background = frost;
+    }
+
+    // Reference 02 gives the main destinations most of the rail height. Extra modules stay compact below.
+    private void LayoutPrimaryNavigation()
+    {
+        double free = StudioClientHeight - 62 - 35 - 64 - 9 * 36 - 36;
+        double height = StudioIconsOnly ? 36 : Math.Clamp(free / 9, 36, 48);
+        foreach (FrameworkElement item in new FrameworkElement[] { HomeNav, LooksNav, IslandLink, WidgetsNav, ModesNav,
+            AuroraLink, WorkflowLink, DeviceLink, DiagnosticsNav }) item.MinHeight = height;
+        ArrangeHomeHeader(); // the shared header pass above restored its page defaults
+    }
+
+    // The search and the two header actions end where her hair begins; the caption buttons stay in the corner.
+    private void ArrangeHomeHeader()
+    {
+        bool shown = HomeCharacterShown;
+        double width = HomePortraitWidth();
+        double hair = StudioClientWidth + width * .13 - width * .67;
+        double gap = shown ? Math.Clamp(StudioClientWidth - hair - 118, 5, 420) : 5;
+        HeaderRule.Margin = new Thickness(gap, 0, 5, 0);
+        HeaderRule.Opacity = shown ? 0 : 1;
+        if (!OverviewPage.IsVisible) return;
+        HeaderCrumb.Visibility = BrandStudio.Visibility = Visibility.Collapsed;
+        if (shown) StudioSearchButton.Width = Math.Clamp(StudioClientWidth * .282, 220, 480);
+    }
+
+    private double HomePortraitWidth()
+    {
+        const double ratio = 486d / 700;
+        return Math.Min(StudioClientHeight * .84 * ratio, StudioClientWidth * .42);
+    }
 
     private void RefreshHomeGreeting()
     {
@@ -125,10 +199,10 @@ public partial class MainWindow
         double available = Math.Max(1, client - Sidebar.Width - (client >= 900 ? 56 : 38));
         double view = PageScroll.ActualHeight > 0 ? PageScroll.ActualHeight : StudioClientHeight - 62;
         bool wide = available >= 780;
-        bool character = auroraPortraitReady && client >= 1080 && StudioClientHeight >= 600;
+        bool character = HomeCharacterShown;
 
-        // Weather and the character share the right column: 21% of the client, as in the reference.
-        double side = wide ? Math.Clamp(client * .205, 190, 420) : 0;
+        // Weather and the character share the right column. With her the main column ends near 73%, as in the reference.
+        double side = !wide ? 0 : character ? client * .25 : Math.Clamp(client * .205, 190, 420);
         HomeSideColumn.Width = new GridLength(side);
         int span = wide && character ? 1 : 2;
         Grid.SetColumnSpan(HomeGreetingBlock, span);
@@ -138,7 +212,7 @@ public partial class MainWindow
         Grid.SetRow(HomeWeather, wide ? 3 : 4);
         Grid.SetColumn(HomeWeather, wide ? 1 : 0);
         Grid.SetColumnSpan(HomeWeather, wide ? 1 : 2);
-        HomeWeather.Margin = wide ? new Thickness(14, 0, 0, 0) : new Thickness(0, 14, 0, 0);
+        HomeWeather.Margin = wide ? new Thickness(character ? Math.Max(14, side - client * .205) : 14, 0, 0, 0) : new Thickness(0, 14, 0, 0);
 
         bool pair = available >= 520;
         HomeSystemColumn.Width = pair ? new GridLength(1.17, GridUnitType.Star) : new GridLength(0);
@@ -176,14 +250,20 @@ public partial class MainWindow
             ring.Thickness = gauge >= 100 ? 6 : 5;
         }
         foreach (var text in new[] { HomeCpuText, HomeGpuText, HomeRamText }) text.FontSize = Math.Clamp(gauge * .21, 14, 27);
+        HomeWeatherValue.FontSize = Math.Clamp(module * .21, 28, 50);
+        HomeWeatherCloud.Width = Math.Clamp(module * .34, 44, 84);
+        HomeWeatherCloud.Height = HomeWeatherCloud.Width * .76;
         HomeRamDetail.Visibility = gauge >= 104 ? Visibility.Visible : Visibility.Collapsed;
 
         // One screen first; the detailed dashboard starts below it.
         ReferenceHome.MinHeight = wide ? Math.Max(0, view - 42) : 0;
 
-        HomeCharacter.Visibility = character ? Visibility.Visible : Visibility.Collapsed;
-        HomeCharacter.MaxWidth = client * .32;
-        HomeCharacter.Height = StudioClientHeight * .84;
+        HomeCharacterLayer.Visibility = character ? Visibility.Visible : Visibility.Collapsed;
+        double portrait = HomePortraitWidth();
+        HomeCharacter.Width = portrait;
+        HomeCharacter.Margin = new Thickness(0, 0, -portrait * .13, 0); // the far shoulder leaves the frame, as in the reference
+        if (!character) HomeWeatherFrost.Background = null;
+        ArrangeHomeHeader();
         HomeGlow.Width = client * .62;
         HomeGlow.Height = StudioClientHeight * 1.1;
     }
