@@ -239,6 +239,7 @@ public partial class MainWindow
             DashDisplays.Text += studioOptions.English ? " · Primary 1" : " · Главный 1";
         DashWidgetCount.Text = StudioWidgetSummary.Text;
         EditBoard.Content = studioOptions.English ? "Edit" : "Редактировать";
+        RefreshHomeGreeting();
     }
 
     private void OpenSceneRoute(object sender, RoutedEventArgs e)
@@ -315,6 +316,7 @@ public partial class MainWindow
         bar.Value = valid ? value!.Value : 0;
         var line = bar == BarCpu ? TrendCpu : bar == BarGpu ? TrendGpu : bar == BarRam ? TrendRam : TrendDisk;
         SetMeasuredTrend(line,bar==BarCpu?FillCpu:bar==BarGpu?FillGpu:bar==BarRam?FillRam:null,valid?value:null);
+        ShowHomeReading(bar,valid?value:null);
     }
     private static void SetMeasuredTrend(System.Windows.Shapes.Polyline line,System.Windows.Shapes.Polygon? fill,double? value)
     {

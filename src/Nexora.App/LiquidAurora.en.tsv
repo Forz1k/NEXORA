@@ -1844,3 +1844,25 @@ Runtime: оставлять виджеты после закрытия Studio	Ru
 Перемещение выбранных часов разрешено в настройках. Работающий Runtime с той же раскладкой перечитает разрешение при очередной проверке.	Moving is allowed in settings for the selected clock. A running Runtime with the same layout reads permission at its next check.
 Не удалось полностью сохранить фиксацию или разрешение. Обнови позиции; проверь Runtime.	Could not complete the lock or permission save. Reload positions and check Runtime.
 Последняя прочитанная позиция	Last read position
+Главная	Home
+Остров	Island
+Аврора AI	Aurora AI
+ЕЩЁ	MORE
+Поиск по NEXORA...	Search NEXORA...
+Безопасный режим: изменения не сохраняются	Safe mode: changes are not saved
+Настройки доступны только для чтения	Settings are read-only
+Игровой режим активен	Gaming mode is active
+Ваше рабочее пространство готово к работе	Your workspace is ready
+Персонализируй свою систему	Personalize your system
+Открыть  →	Open  →
+Открыть оформление	Open appearance
+Быстрое управление	Quick controls
+Живые и статичные	Live and still
+Информативные	At a glance
+Сценарии и режимы	Scenes and modes
+Сейчас играет	Now playing
+Нет данных плеера	No player data
+Источник музыки ещё не подключён к Studio	Studio has no music source yet
+Погода	Weather
+Источник не подключён	No source connected
+Рабочий стол и мониторинг	Desktop and monitoring

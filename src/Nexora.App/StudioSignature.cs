@@ -115,6 +115,7 @@ public partial class MainWindow
             action.Freeze();r["SceneAction"]=action;
             var brand=new LinearGradientBrush(C("#9574E9"),C("#D481C4"),0);brand.Freeze();r["SceneBrand"]=brand;
         }
+        PaintReferenceHome(target,bg,panel,accent,light,oled,hc,Set);
         // The shell surrounds the artwork. Use opaque neutral surfaces in every mode.
         var side = oled ? C("#08090B") : light ? C("#E7EDF7") : s.Id == "aurora" ? C("#10131D") : Mix(bg,panel,.45);
         Set("StudioBackdrop",new SolidColorBrush(bg),SystemColors.WindowBrush);
@@ -122,6 +123,7 @@ public partial class MainWindow
         Set("ShellHeader",new SolidColorBrush(side),SystemColors.WindowBrush);
         Set("ShellNavSelected",new SolidColorBrush(Mix(side,accent,light ? .13 : .18)),SystemColors.HighlightBrush);
         Set("ShellSelectedEdge",new SolidColorBrush(Mix(side,accent,.54)),SystemColors.HighlightBrush);
+        if(target) PaintReferenceShell(Set);
         Set("ShellIdleNavInk",new SolidColorBrush(((SolidColorBrush)r["Muted"]).Color),SystemColors.WindowTextBrush);
         Set("HeaderSearchFill",new SolidColorBrush(panel),SystemColors.ControlBrush);
         Set("ControlBorder",new SolidColorBrush(C(light ? "#6A7892" : "#7D89A6")),SystemColors.WindowTextBrush);

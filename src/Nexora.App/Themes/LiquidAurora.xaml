@@ -542,4 +542,59 @@
   </ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
 </Style>
+        <!-- Home surfaces, Reference 02 -->
+        <Style x:Key="HomeCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource HomeCardPaint}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HomeCardEdge}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="16,14"/>
+        </Style>
+        <Style x:Key="HomeTileGlyph" TargetType="Path">
+            <Setter Property="Stroke" Value="{DynamicResource HomeGlyphInk}"/>
+            <Setter Property="StrokeThickness" Value="1.8"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+        <Style x:Key="HomeTile" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Background" Value="{DynamicResource HomeTilePaint}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource HomeCardEdge}"/>
+            <Setter Property="Margin" Value="6,0,6,0"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Grid>
+                    <Border x:Name="Surface" CornerRadius="14" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
+                    <Border x:Name="Hover" CornerRadius="14" Background="{DynamicResource ShellNavSelected}" Opacity="0"/>
+                    <ContentPresenter x:Name="Body" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                </Grid>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".55"/><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Surface" Property="BorderThickness" Value="2"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".9"/><Setter TargetName="Body" Property="Opacity" Value=".85"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".55"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="HomePill" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Background" Value="{DynamicResource ShellNavSelected}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Padding" Value="15,4"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Border x:Name="Surface" CornerRadius="16" BorderThickness="1" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Ink}"/><Setter TargetName="Surface" Property="BorderThickness" Value="2"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".84"/></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
 </ResourceDictionary>

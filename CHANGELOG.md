@@ -4,6 +4,10 @@
 - A dedicated position-only file binds the exact NTFS base and marker identities, display token, generation and revision. Cooperating Studio writers preserve the latest committed position and freeze before changes. No private board position grant, new desktop attachment mechanism, global input hook, automatic start, or cross-display migration.
 - Hosted owned-window and FileID regression qualification pending; physical Explorer-child drag and client multi-monitor/DPI are not established by synthetic parent tests. Existing UI/runtime remain supported; no release or approval implied.
 
+## Liquid Aurora: reference home (unbuilt candidate)
+- Home follows Reference 02: greeting, studio banner, five tiles, measured CPU/GPU/RAM rings, separate character layer and measured violet palette. Previous dashboard functions stay below the first screen.
+- Not compiled or run on Windows yet. See `docs/design/REFERENCE_LOCK.md`.
+
 ## Liquid Aurora W29.1 · paired live schedule control state
 - W29 focused hosted check exposed an immediate stale enable state: one-time reminder arming did not refresh the mutually exclusive daily form. Render both existing schedule forms together on their actual state changes; retain all execution, consent, expiry and persistence guards.
 - Preserve the original W29 failure and require separate immediate Waiting/wake/control/file checks and terminal re-enable, including forged competing action denial. Windows hosted qualification pending.

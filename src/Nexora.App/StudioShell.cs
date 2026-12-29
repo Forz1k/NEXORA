@@ -120,7 +120,7 @@ public partial class MainWindow
     private void InitializeStudioUi()
     {
         studioCommands = [
-            new("Обзор", "dashboard main monitor screen экран монитор рабочий стол", HomeNav),
+            new("Главная", "обзор home dashboard main monitor screen экран монитор рабочий стол", HomeNav),
             new("Оформление", "look appearance theme color тема цвет акцент OLED", LooksNav),
             new("Обои", "wallpaper gallery png gif mp4 картинка видео фон", WallpaperNav),
             new("Виджеты", "widgets timer note clock часы заметка таймер", WidgetsNav),
@@ -133,7 +133,7 @@ public partial class MainWindow
             new("Панель запуска", "dock launcher программа", CustomizerNav),
             new("Очистка", "system care cleanup cache storage disk очистка кэш хранилище место диск", SystemCareNav),
             new("Настройки", "settings language motion язык движение", SettingsNav),
-            new("Мониторинг", "диагностика diagnostics cpu ram память ресурсы", DiagnosticsNav)
+            new("Система", "мониторинг диагностика diagnostics cpu ram память ресурсы", DiagnosticsNav)
         ];
         SyncStudioOptions();
         PreviewKeyDown += StudioWindowKey;

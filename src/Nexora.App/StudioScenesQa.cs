@@ -271,8 +271,8 @@ public partial class MainWindow
         try
         {
             var languageLayouts=new System.Collections.Generic.List<object>();
-            string[] verifiedEnglishTitles=["Overview","Appearance","Wallpapers","Widgets","Effects","Profiles","Gaming mode",
-                "Lighting","Workshop","Launch panel","Cleanup","Settings","Monitoring"];
+            string[] verifiedEnglishTitles=["Home","Appearance","Wallpapers","Widgets","Effects","Profiles","Gaming mode",
+                "Lighting","Workshop","Tools","Launch panel","Cleanup","Settings","System"];
             foreach(int viewport in new[]{960,1280})
             {
                 StudioRoot.Width=viewport; StudioRoot.Height=850; UpdateLayout(); ResizeLayout();

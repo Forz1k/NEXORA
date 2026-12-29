@@ -76,46 +76,55 @@
     <Grid x:Name="StudioRoot" Background="{DynamicResource StudioBackdrop}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <!-- Separate visual layer behind the home content. It never receives input or replaces a control. -->
+        <Grid x:Name="HomeAtmosphere" Grid.ColumnSpan="2" Grid.RowSpan="3" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True">
+            <Rectangle x:Name="HomeGlow" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{DynamicResource HomeGlowPaint}"/>
+            <Image x:Name="HomeCharacter" HorizontalAlignment="Right" VerticalAlignment="Top" Stretch="Uniform" Visibility="Collapsed"
+                   RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Аврора">
+                <Image.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF000000" Offset="0.80"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></Image.OpacityMask>
+            </Image>
+        </Grid>
         <Border x:Name="Sidebar" Grid.Row="1" Grid.RowSpan="2" Width="224" Padding="10,0,10,12"
                 Background="{DynamicResource ShellSide}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="0,0,1,0" ClipToBounds="True">
             <DockPanel>
                 <Border x:Name="ShellStatusDetail" DockPanel.Dock="Bottom" Margin="6,10,6,0" Padding="4,10,4,0"
                         BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}">
-                    <StackPanel>
-                        <TextBlock x:Name="ShellStatusLabel" Text="Локальная Studio" FontWeight="SemiBold" FontSize="13"/>
+                    <DockPanel>
+                        <Border DockPanel.Dock="Left" Width="34" Height="34" CornerRadius="17" Margin="0,0,10,0" VerticalAlignment="Center" Background="{DynamicResource HomeAvatar}" BorderBrush="{DynamicResource ShellSelectedEdge}" BorderThickness="1">
+                            <TextBlock x:Name="ShellUserInitial" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="ShellUserName" FontWeight="SemiBold" FontSize="13" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="ShellStatusLabel" Text="Локальная Studio" Visibility="Collapsed" FontWeight="SemiBold" FontSize="13"/>
                         <WrapPanel Margin="0,3,0,0">
                             <TextBlock x:Name="StudioVersionStatus" Text="Версия" Foreground="{DynamicResource Muted}" FontSize="12"/>
                             <TextBlock x:Name="AppVersionLabel" ToolTip="Версия этой сборки" FontSize="12" Foreground="{DynamicResource Muted}" Margin="6,0,0,0"/>
                         </WrapPanel>
                     </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Grid><ScrollViewer x:Name="StudioNavScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                     <ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources>
                     <StackPanel>
-                        <TextBlock Text="РАБОЧЕЕ ПРОСТРАНСТВО" Style="{StaticResource NavSection}" Margin="10,2,0,6"/>
-                        <RadioButton x:Name="HomeNav" Content="Обзор" Tag="{StaticResource IconHomeNav}" TabIndex="0" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <Button x:Name="IslandLink" Content="Island" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M7 6H17Q21 6 21 10V14Q21 18 17 18H7Q3 18 3 14V10Q3 6 7 6Z M8 12H11</Geometry></Button.Tag></Button>
-                        <RadioButton x:Name="WallpaperNav" Content="Обои" Tag="{StaticResource IconWallpaperNav}" TabIndex="1" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="WidgetsNav" Content="Виджеты" Tag="{StaticResource IconWidgetsNav}" TabIndex="2" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-<TextBlock Text="ПЕРСОНАЛИЗАЦИЯ" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="LooksNav" Content="Оформление" Tag="{StaticResource IconLooksNav}" TabIndex="3" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="EffectsNav" Content="Эффекты" Tag="{StaticResource IconEffectsNav}" TabIndex="4" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="CustomizerNav" Content="Панель запуска" Tag="{StaticResource IconCustomizerNav}" TabIndex="5" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <TextBlock x:Name="NavPerformanceSection" Text="СИСТЕМА" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="DiagnosticsNav" Content="Мониторинг" Tag="{StaticResource IconDiagnosticsNav}" TabIndex="6" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="GamingNav" Content="Игровой режим" Tag="{StaticResource IconGamingNav}" TabIndex="7" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="SystemCareNav" Content="Очистка" Tag="{StaticResource IconSystemCareNav}" TabIndex="8" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <TextBlock Text="ЭКОСИСТЕМА" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <Button x:Name="AuroraLink" Content="Аврора" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z</Geometry></Button.Tag></Button>
-                        <Button x:Name="DeviceLink" Content="Устройства" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M3 4H15V14H3Z M6 18H11 M17 9H22V20H17Z</Geometry></Button.Tag></Button>
-<RadioButton x:Name="ModesNav" Content="Профили" Tag="{StaticResource IconModesNav}" TabIndex="9" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-<Button x:Name="WorkflowLink" Content="Автоматизации" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M4 5H10V10H4Z M14 14H20V19H14Z M7 10V16H14</Geometry></Button.Tag></Button>
-
-                        <RadioButton x:Name="WorkshopNav" Content="Мастерская" Tag="{StaticResource IconWorkshopNav}" TabIndex="10" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <TextBlock Text="ПРОЧЕЕ" Style="{StaticResource NavSection}" Margin="10,14,0,6"/>
-                        <RadioButton x:Name="ToolsNav" Content="Инструменты" Tag="{StaticResource IconToolsNav}" TabIndex="11" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content,RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="RgbNav" Content="Подсветка" Tag="{StaticResource IconRgbNav}" TabIndex="12" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
-                        <RadioButton x:Name="SettingsNav" Content="Настройки" Tag="{StaticResource IconSettingsNav}" TabIndex="13" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="HomeNav" TabIndex="0" Content="Главная" Tag="{StaticResource IconHomeNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="LooksNav" TabIndex="1" Content="Оформление" Tag="{StaticResource IconLooksNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <Button x:Name="IslandLink" TabIndex="2" Content="Остров" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M7 6H17Q21 6 21 10V14Q21 18 17 18H7Q3 18 3 14V10Q3 6 7 6Z M8 12H11</Geometry></Button.Tag></Button>
+                        <RadioButton x:Name="WidgetsNav" TabIndex="3" Content="Виджеты" Tag="{StaticResource IconWidgetsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="ModesNav" TabIndex="4" Content="Профили" Tag="{StaticResource IconModesNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <Button x:Name="AuroraLink" TabIndex="5" Content="Аврора AI" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z</Geometry></Button.Tag></Button>
+                        <Button x:Name="WorkflowLink" TabIndex="6" Content="Автоматизации" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M4 5H10V10H4Z M14 14H20V19H14Z M7 10V16H14</Geometry></Button.Tag></Button>
+                        <Button x:Name="DeviceLink" TabIndex="7" Content="Устройства" Click="OpenModuleShortcut" Style="{StaticResource SidebarShortcut}"><Button.Tag><Geometry>M3 4H15V14H3Z M6 18H11 M17 9H22V20H17Z</Geometry></Button.Tag></Button>
+                        <RadioButton x:Name="DiagnosticsNav" TabIndex="8" Content="Система" Tag="{StaticResource IconDiagnosticsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <TextBlock x:Name="NavPerformanceSection" Text="ЕЩЁ" Style="{StaticResource NavSection}" Margin="10,16,0,6"/>
+                        <RadioButton x:Name="WallpaperNav" TabIndex="9" Content="Обои" Tag="{StaticResource IconWallpaperNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="EffectsNav" TabIndex="10" Content="Эффекты" Tag="{StaticResource IconEffectsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="CustomizerNav" TabIndex="11" Content="Панель запуска" Tag="{StaticResource IconCustomizerNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="GamingNav" TabIndex="12" Content="Игровой режим" Tag="{StaticResource IconGamingNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SystemCareNav" TabIndex="13" Content="Очистка" Tag="{StaticResource IconSystemCareNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="ToolsNav" TabIndex="14" Content="Инструменты" Tag="{StaticResource IconToolsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content,RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="WorkshopNav" TabIndex="15" Content="Мастерская" Tag="{StaticResource IconWorkshopNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="RgbNav" TabIndex="16" Content="Подсветка" Tag="{StaticResource IconRgbNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+                        <RadioButton x:Name="SettingsNav" TabIndex="17" Content="Настройки" Tag="{StaticResource IconSettingsNav}" GroupName="Screens" Style="{StaticResource SidebarNav}" Checked="Navigate" ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}"/>
                     </StackPanel>
                 </ScrollViewer>
 <ScrollViewer x:Name="SettingsCategoryRail" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"><ScrollViewer.Resources><Style TargetType="ScrollBar" BasedOn="{StaticResource StudioScrollBar}"/></ScrollViewer.Resources><StackPanel>
@@ -148,7 +157,7 @@
                 <Button shell:WindowChrome.IsHitTestVisibleInChrome="True" Grid.Column="1" x:Name="StudioSearchButton" Style="{StaticResource ShellSearch}" VerticalAlignment="Center" Height="40" HorizontalAlignment="Right" MaxWidth="480" Margin="12,0" AutomationProperties.Name="Поиск команд NEXORA" Click="OpenStudioSearch" ToolTip="Поиск разделов и быстрые команды">
                   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Path Data="M15 15l6 6 M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0" Style="{StaticResource HeaderGlyph}" Width="17" Height="17" Margin="0,0,10,0"/>
-                    <TextBlock Grid.Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Поиск команд" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="14"/>
+                    <TextBlock Grid.Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Поиск по NEXORA..." VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontSize="14"/>
                     <Border x:Name="HeaderShortcut" Grid.Column="2" CornerRadius="6" Background="{DynamicResource ShellSoft}" BorderBrush="{DynamicResource ShellEdge}" BorderThickness="1" Padding="8,2"><TextBlock Text="Ctrl + K" FontSize="12" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/></Border>
                   </Grid>
                 </Button>
@@ -186,6 +195,121 @@
                 <TextBlock x:Name="Notice" Foreground="{DynamicResource Positive}" AutomationProperties.LiveSetting="Polite"
                            Visibility="Collapsed" Margin="0,0,0,12"/>
                 <StackPanel x:Name="OverviewPage">
+                    <!-- Reference 02 composition. Layout: StudioReferenceHome.cs -->
+                    <Grid x:Name="ReferenceHome">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="HomeSideColumn" Width="0"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <StackPanel x:Name="HomeGreetingBlock" Margin="0,0,0,18">
+                            <TextBlock x:Name="HomeGreeting" FontSize="34" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1"/>
+                            <TextBlock x:Name="HomeStatus" FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <Border x:Name="HomeBanner" Grid.Row="1" CornerRadius="14" Background="{DynamicResource HomeBannerBase}" BorderBrush="{DynamicResource HomeCardEdge}" BorderThickness="1" Margin="0,0,0,14">
+                            <Grid>
+                                <Border CornerRadius="13" Background="{DynamicResource HomeBannerArt}"/>
+                                <Border CornerRadius="13" Background="{DynamicResource HomeBannerVeil}"/>
+                                <StackPanel x:Name="HomeBannerCopy" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,20,0">
+                                    <TextBlock Text="NEXORA Studio" FontSize="21" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Персонализируй свою систему" FontSize="13" Foreground="{DynamicResource HomeBannerInk}" Margin="0,3,0,11"/>
+                                    <Button Content="Открыть  →" Click="OpenLooks" Style="{StaticResource HomePill}" HorizontalAlignment="Left" AutomationProperties.Name="Открыть оформление"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <UniformGrid x:Name="HomeTiles" Grid.Row="2" Columns="5" Margin="-6,0,-6,14">
+                        <Button Tag="island" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Остров">
+                            <StackPanel VerticalAlignment="Center">
+                                <Path Data="M7 6H17Q21 6 21 10V14Q21 18 17 18H7Q3 18 3 14V10Q3 6 7 6Z M8 12H11" Style="{StaticResource HomeTileGlyph}"/>
+                                <TextBlock Text="Остров" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
+                                <TextBlock Text="Быстрое управление" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Tag="wallpaper" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Обои">
+                            <StackPanel VerticalAlignment="Center">
+                                <Path Data="{StaticResource IconWallpaperNav}" Style="{StaticResource HomeTileGlyph}"/>
+                                <TextBlock Text="Обои" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
+                                <TextBlock Text="Живые и статичные" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Tag="widgets" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Виджеты">
+                            <StackPanel VerticalAlignment="Center">
+                                <Path Data="M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z" Style="{StaticResource HomeTileGlyph}"/>
+                                <TextBlock Text="Виджеты" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
+                                <TextBlock Text="Информативные" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Tag="aurora" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Аврора AI">
+                            <StackPanel VerticalAlignment="Center">
+                                <Path Data="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4Z" Style="{StaticResource HomeTileGlyph}"/>
+                                <TextBlock Text="Аврора AI" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
+                                <TextBlock Text="Локальный диалог" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Tag="modes" Click="OpenHomeTile" Style="{StaticResource HomeTile}" AutomationProperties.Name="Профили">
+                            <StackPanel VerticalAlignment="Center">
+                                <Path Data="M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8 M4 21C4 16.5 7.5 14 12 14S20 16.5 20 21" Style="{StaticResource HomeTileGlyph}"/>
+                                <TextBlock Text="Профили" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,10,0,2"/>
+                                <TextBlock Text="Сценарии и режимы" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Button>
+                        </UniformGrid>
+                        <Grid x:Name="HomeTelemetry" Grid.Row="3">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="HomeSystemColumn" Width="1.17*"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <!-- Studio has no media source yet. Do not draw a track, a waveform or dead transport buttons. -->
+                            <Border x:Name="HomeMusic" Style="{StaticResource HomeCard}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Border Width="84" Height="84" CornerRadius="10" Background="{DynamicResource HomeTilePaint}" BorderBrush="{DynamicResource HomeCardEdge}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <Path Data="M9 18V5L20 3V16 M9 18A3 3 0 1 1 3 18A3 3 0 1 1 9 18 M20 16A3 3 0 1 1 14 16A3 3 0 1 1 20 16" Style="{StaticResource HomeTileGlyph}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Сейчас играет" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                                        <TextBlock Text="Нет данных плеера" FontSize="16" FontWeight="SemiBold" Margin="0,3,0,2"/>
+                                        <TextBlock Text="Источник музыки ещё не подключён к Studio" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border x:Name="HomeSystem" Grid.Column="1" Style="{StaticResource HomeCard}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Система" FontSize="15" FontWeight="SemiBold"/>
+                                    <UniformGrid Columns="3">
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <local:StudioArcGauge x:Name="HomeCpuGauge" Width="96" Height="96" Track="{DynamicResource HomeGaugeTrack}" Fill="{DynamicResource HomeGaugeFill}"/>
+                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <TextBlock x:Name="HomeCpuText" Text="—" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" TextWrapping="NoWrap"/>
+                                                <TextBlock Text="CPU" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <local:StudioArcGauge x:Name="HomeGpuGauge" Width="96" Height="96" Track="{DynamicResource HomeGaugeTrack}" Fill="{DynamicResource HomeGaugeFill}"/>
+                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <TextBlock x:Name="HomeGpuText" Text="—" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" TextWrapping="NoWrap"/>
+                                                <TextBlock Text="GPU" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <local:StudioArcGauge x:Name="HomeRamGauge" Width="96" Height="96" Track="{DynamicResource HomeGaugeTrack}" Fill="{DynamicResource HomeGaugeFill}"/>
+                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <TextBlock x:Name="HomeRamText" Text="—" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center" TextWrapping="NoWrap"/>
+                                                <TextBlock Text="RAM" FontSize="11" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="HomeRamDetail" FontSize="10" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextWrapping="NoWrap"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </UniformGrid>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                        <!-- No weather provider exists in the project. No invented city or temperature. -->
+                        <Border x:Name="HomeWeather" Grid.Row="3" Grid.Column="1" Style="{StaticResource HomeCard}" Background="{DynamicResource HomeWeatherPaint}">
+                            <StackPanel VerticalAlignment="Center">
+                                <Path Data="M7 18H17.5A4.2 4.2 0 0 0 18 9.6A6.2 6.2 0 0 0 6.2 9.2A4.5 4.5 0 0 0 7 18Z" Style="{StaticResource HomeTileGlyph}" Width="34" Height="25"/>
+                                <TextBlock Text="Погода" FontSize="16" FontWeight="SemiBold" Margin="0,9,0,2"/>
+                                <TextBlock Text="Источник не подключён" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <!-- The former dashboard keeps every existing function and starts below the first screen. -->
+                    <StackPanel x:Name="HomeDetails" Margin="0,28,0,0">
+                    <TextBlock Text="Рабочий стол и мониторинг" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
                     <Grid x:Name="SceneDashboard">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="2.1*"/><ColumnDefinition x:Name="SceneRailColumn" Width="*"/></Grid.ColumnDefinitions>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -463,6 +587,7 @@
                             </Border>
                         </StackPanel>
                     </Grid>
+                    </StackPanel>
                 </StackPanel>
 <StackPanel x:Name="LooksPage" Visibility="Collapsed"><StackPanel.Resources>
 <Style x:Key="ReferenceModeSegment" TargetType="RadioButton"><Setter Property="Background" Value="{DynamicResource Ground}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="BorderBrush" Value="{DynamicResource Divider}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="6,5"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource Elevated}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource Panel}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>

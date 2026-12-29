@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         ToolsNav.Click+=(_,_)=>{if(toolRoute==59||toolRoute==61)SelectToolRoute(53);};
         ModesNav.Click+=(_,_)=>{if(automationRoute!=0||profileReferenceRoute is >=44 and <=46)Navigate(ModesNav,new RoutedEventArgs());};
         InitializeDashboard();
+        InitializeReferenceHome();
         AppearancePreview.IsVisibleChanged+=(_,_)=>{if(AppearancePreview.IsVisible) AppearanceGuides.Content=PreviewSnapshot(compactArtwork:true);};
         AppVersionLabel.Text = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "—";
         MinWidth = 440;
@@ -140,6 +141,7 @@ public partial class MainWindow : Window
         LayoutSettingsCategory();
         ArrangeStudioBento();
         LayoutSceneDashboard();
+        LayoutReferenceHome();
         LayoutModuleCards();
         LayoutStudioFidelity();
         LayoutStudioElements();LayoutToolCatalog();
@@ -322,9 +324,7 @@ public partial class MainWindow : Window
         if (routeId == "system-care") { ReadCapacity(); SetCacheCareBusy(cacheCareBusy); RefreshCleanupHistory(); }
         else if (SystemCarePage.Visibility == Visibility.Visible) { DiscardCacheCarePlan(); CancelDiskScan(); }
         foreach (var entry in entries) entry.Page.Visibility = entry.Id == routeId ? Visibility.Visible : Visibility.Collapsed;
-        PageKicker.Visibility = Visibility.Visible;
-        PageTitle.Visibility = Visibility.Visible;
-        PageSubtitle.Visibility = Visibility.Visible;
+        SyncHomeHeading(routeId == "overview");
         if (StillReview.Visibility == Visibility.Visible)
         {
             StillReview.Visibility = Visibility.Collapsed;
