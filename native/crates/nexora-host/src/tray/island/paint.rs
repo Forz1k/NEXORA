@@ -502,15 +502,15 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
     };
     let ground = theme(0x080712, 5);
-    let panel = theme(0x100e21, 5);
-    let card = theme(0x1c1935, 5);
-    let tile = theme(0x231f40, 5);
-    let edge = theme(0x5a5290, 8);
-    let outer = theme(0xbf9cff, 8);
+    let panel = theme(0x140e36, 5);
+    let card = theme(0x261b5a, 5);
+    let tile = theme(0x30216e, 5);
+    let edge = theme(0x8052e0, 8);
+    let outer = theme(0xc886ff, 8);
     let ink = theme(0xfcfbff, 8);
-    let low = theme(0xcdc7e6, 8);
-    let accent = theme(0xd6c6ff, 8);
-    let active = theme(0x5d409c, 5);
+    let low = theme(0xd3c8f5, 8);
+    let accent = theme(0xd2a8ff, 8);
+    let active = theme(0x7c38e0, 5);
     let box_ = |r: Rect, radius: i32, color, line| {
         let px = dp(1).max(1) as f32;
         if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
@@ -531,8 +531,8 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
-        theme(0x0c0a18, 5),
-        theme(0xbf9cff, 8),
+        theme(0x100a2a, 5),
+        theme(0xc886ff, 8),
     );
     let time = d.clock();
     let f = d.focus.get();
@@ -590,7 +590,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let x = r - (i as i32 + 1) * 5;
             // The oldest third fades out, as in the reference.
             let fade = (i * 130 / count.max(1)).saturating_sub(55) as u32;
-            let color = blend(theme(0xb98aff, 8), theme(0x100e21, 5), fade.min(75));
+            let color = blend(theme(0xd07cff, 8), theme(0x140e36, 5), fade.min(70));
             rounded(
                 dc,
                 Rect {
@@ -615,7 +615,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 dc,
                 rect(pill.l + 9, 7, pill.l + 35, 33),
                 dp(16),
-                theme(0x4f3a86, 5),
+                theme(0x7c38e0, 5),
             );
             icon(Icon::Music, pill.l + 14, 12, 16, ink);
             let act = v
@@ -636,7 +636,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 dc,
                 rect(play.l, play.t, play.r, play.b),
                 dp(30),
-                theme(0x33285a, 5),
+                theme(0x5a2fb4, 5),
             );
             symbol(
                 act.unwrap_or(if d.playing() {
@@ -653,7 +653,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     } else {
         // The approved mark identifies the resting Island; a running session keeps its clock.
         if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 13), dp(d.fit_y(8)), dp(24)) {
-            icon(Icon::Clock, pill.l + 16, 11, 18, theme(0xd6c6ff, 8));
+            icon(Icon::Clock, pill.l + 16, 11, 18, theme(0xd2a8ff, 8));
         }
         label_center(
             dc,
@@ -1183,7 +1183,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     dc,
                     rect(l, 122, x.max(l + 8), 130),
                     dp(8),
-                    theme(0xa67bff, 13),
+                    theme(0xb35cff, 13),
                 );
                 rounded(
                     dc,
@@ -1290,8 +1290,8 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             box_(
                 rect(17, 119, 17 + cover, 119 + cover),
                 16,
-                theme(0x4f3a86, 5),
-                theme(0x9d7fe0, 8),
+                theme(0x7c38e0, 5),
+                theme(0xc48cff, 8),
             );
             icon(
                 Icon::Music,
@@ -1342,7 +1342,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         rounded(dc, round, dp(r.r - r.l), lift(face, hot));
                     }
                     if main {
-                        glass::ring(dc, round, dp(2) as f32 * 1.2, theme(0xc08bff, 8));
+                        glass::ring(dc, round, dp(2) as f32 * 1.2, theme(0xcf7cff, 8));
                     }
                     let half = if main { 11 } else { 9 };
                     symbol(act, cx, cy, half, if live { ink } else { edge });
@@ -1391,7 +1391,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         let hot = d.hot.get() == Some(b.target);
         let strong = b.primary && !tab;
         let face = if strong {
-            theme(0x7a52d4, 13)
+            theme(0x8a3fee, 13)
         } else if b.primary {
             active
         } else if tab {
@@ -1425,7 +1425,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 },
                 face,
                 if tab && b.primary {
-                    theme(0x9d85dd, 8)
+                    theme(0xc68cff, 8)
                 } else if tab {
                     face
                 } else if hot {
@@ -1492,8 +1492,8 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             r.t + if r.b - r.t < 60 { 25 } else { 41 }
         };
         let fore = match b.icon {
-            Some(Icon::Network | Icon::Bluetooth) if quick => theme(0x62b0ff, 8),
-            Some(Icon::Moon) if quick => theme(0xc99bff, 8),
+            Some(Icon::Network | Icon::Bluetooth) if quick => theme(0x45a6ff, 8),
+            Some(Icon::Moon) if quick => theme(0xcf86ff, 8),
             _ => fore,
         };
         if let Some(ic) = b.icon {

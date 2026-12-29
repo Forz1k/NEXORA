@@ -21,25 +21,25 @@ public partial class MainWindow
     {
         set("StudioBackdrop", new LinearGradientBrush(new GradientStopCollection
         {
-            new(C("#17112E"), 0), new(C("#1F1839"), .25), new(C("#261D47"), .46), new(C("#130F24"), .74), new(C("#0A0914"), 1)
+            new(C("#1B1244"), 0), new(C("#1A1344"), .3), new(C("#151139"), .62), new(C("#0F0D2B"), 1)
         }, new Point(.42, 0), new Point(.58, 1)), SystemColors.WindowBrush);
         set("ShellSide", new LinearGradientBrush(new GradientStopCollection
         {
-            new(C("#1A1733"), 0), new(C("#18172D"), .3), new(C("#151426"), .65), new(C("#131423"), 1)
+            new(C("#1F1650"), 0), new(C("#181440"), .3), new(C("#130F33"), .65), new(C("#1A0F42"), 1)
         }, new Point(.5, 0), new Point(.5, 1)), SystemColors.WindowBrush);
         // The rail ends in a faint lit edge that dissolves towards the top and the bottom.
         set("ShellSideEdge", new LinearGradientBrush(new GradientStopCollection
         {
-            new(C("#00453D70"), .02), new(C("#90453D70"), .22), new(C("#90453D70"), .75), new(C("#00453D70"), 1)
+            new(C("#006B3FD0"), .02), new(C("#A06B3FD0"), .22), new(C("#C08444E0"), .75), new(C("#008444E0"), 1)
         }, new Point(.5, 0), new Point(.5, 1)), SystemColors.WindowTextBrush);
-        set("ShellProfilePaint", new LinearGradientBrush(C("#401F1B38"), C("#6019172B"), 90), SystemColors.ControlBrush);
-        set("ShellProfileEdge", new LinearGradientBrush(C("#4A4274"), C("#2C2848"), 90), SystemColors.WindowTextBrush);
+        set("ShellProfilePaint", new LinearGradientBrush(C("#70352378"), C("#70221856"), 90), SystemColors.ControlBrush);
+        set("ShellProfileEdge", new LinearGradientBrush(C("#7A55CC"), C("#4A3590"), 90), SystemColors.WindowTextBrush);
         set("ShellHeader", new SolidColorBrush(C("#0F0E1E")), SystemColors.WindowBrush);
-        set("ShellNavSelected", new LinearGradientBrush(C("#573D90"), C("#452F79"), 90), SystemColors.HighlightBrush);
-        set("ShellSelectedEdge", new LinearGradientBrush(C("#A98FE4"), C("#8468C8"), 90), SystemColors.HighlightBrush);
+        set("ShellNavSelected", new LinearGradientBrush(C("#7434D6"), C("#4C2FA6"), 0), SystemColors.HighlightBrush);
+        set("ShellSelectedEdge", new LinearGradientBrush(C("#C98CFF"), C("#8A55F0"), 90), SystemColors.HighlightBrush);
         set("ShellIdleNavInk", new SolidColorBrush(C("#EFECFA")), SystemColors.WindowTextBrush);
-        set("HeaderSearchFill", new LinearGradientBrush(C("#1E1A34"), C("#2A2445"), 90), SystemColors.ControlBrush);
-        set("ShellSearchEdge", new SolidColorBrush(C("#7A70A8")), SystemColors.WindowTextBrush);
+        set("HeaderSearchFill", new LinearGradientBrush(C("#1D1548"), C("#2E2168"), 90), SystemColors.ControlBrush);
+        set("ShellSearchEdge", new SolidColorBrush(C("#8A63E0")), SystemColors.WindowTextBrush);
     }
 
     private bool referenceSurface;
@@ -53,15 +53,15 @@ public partial class MainWindow
 
         referenceSurface = target;
         // Opaque counterpart for dense pages, so long text never depends on what lies behind it.
-        set("ReferenceCardBody", target ? Diagonal("#231E3B", "#141226") : new SolidColorBrush(panel), SystemColors.WindowBrush);
-        set("HomeCardPaint", target ? Glass("#E0282343", "#E01C1934", "#E6131125") : Derived(light ? .05 : .10, .02), SystemColors.WindowBrush);
-        set("HomeTilePaint", target ? Glass("#D8373060", "#D8262143", "#E0181530") : Derived(light ? .09 : .16, .03), SystemColors.ControlBrush);
-        set("HomeWeatherPaint", target ? Glass("#A83A3160", "#B0221E42", "#B82A2058") : Derived(light ? .14 : .26, .12), SystemColors.WindowBrush);
+        set("ReferenceCardBody", target ? Diagonal("#2A1F62", "#171239") : new SolidColorBrush(panel), SystemColors.WindowBrush);
+        set("HomeCardPaint", target ? Glass("#E0332572", "#E01F184C", "#E617113A") : Derived(light ? .05 : .10, .02), SystemColors.WindowBrush);
+        set("HomeTilePaint", target ? Glass("#D84A3096", "#D82F2168", "#E01E1649") : Derived(light ? .09 : .16, .03), SystemColors.ControlBrush);
+        set("HomeWeatherPaint", target ? Glass("#B04A3298", "#B02A1F66", "#C0452488") : Derived(light ? .14 : .26, .12), SystemColors.WindowBrush);
         set("HomeCardEdge", target ? new LinearGradientBrush(new GradientStopCollection
         {
-            new(C("#C3B6F5"), 0), new(C("#7F73B4"), .28), new(C("#5B5190"), .70), new(C("#A092DA"), 1)
+            new(C("#CFA6FF"), 0), new(C("#8F5CEB"), .28), new(C("#6D43C6"), .70), new(C("#B273FF"), 1)
         }, new Point(.5, 0), new Point(.5, 1)) : new SolidColorBrush(Blend(panel, accent, light ? .30 : .26)), SystemColors.WindowTextBrush);
-        set("HomeBannerEdge", target ? new LinearGradientBrush(C("#A9AEEC"), C("#8E7DCB"), 90) : new SolidColorBrush(Blend(panel, accent, .3)), SystemColors.WindowTextBrush);
+        set("HomeBannerEdge", target ? new LinearGradientBrush(C("#9FA6FF"), C("#A862F5"), 90) : new SolidColorBrush(Blend(panel, accent, .3)), SystemColors.WindowTextBrush);
         bool lit = !light && !hc;
         set("GlassDepth", lit ? new SolidColorBrush(C("#B00B0820")) : Brushes.Transparent, Brushes.Transparent);
         set("GlassSheen", lit ? new LinearGradientBrush(new GradientStopCollection
@@ -74,21 +74,43 @@ public partial class MainWindow
         }, new Point(0, .5), new Point(1, .5)) : Brushes.Transparent, Brushes.Transparent);
         // Reference 02, profile cards: one restrained hue per purpose.
         bool tinted = !light && !hc && !oled;
-        foreach (var (id, top, foot) in new[] { ("Games", "#5C3190", "#2E1F55"), ("Work", "#2A5490", "#1C2B54"), ("Stream", "#7E4C35", "#3C2833"), ("Night", "#3A4070", "#20233F"), ("Music", "#23665F", "#18343E") })
-            set("ProfileTint" + id, tinted ? Glass(top, foot, "#1B1930") : new SolidColorBrush(panel), SystemColors.WindowBrush);
+        foreach (var (id, top, foot) in new[] { ("Games", "#8A2FA8", "#45207C"), ("Work", "#2C5FC0", "#1D3680"), ("Stream", "#A9562A", "#57302E"), ("Night", "#4A50B0", "#272A66"), ("Music", "#1C7A60", "#154450") })
+            set("ProfileTint" + id, tinted ? Glass(top, foot, "#1C1644") : new SolidColorBrush(panel), SystemColors.WindowBrush);
         set("WindowRimPaint", target ? new LinearGradientBrush(new GradientStopCollection
         {
-            new(C("#CFC6F2"), 0), new(C("#7D74B0"), .35), new(C("#8D7FC6"), .75), new(C("#BBA9F2"), 1)
+            new(C("#D9B4FF"), 0), new(C("#8F57EE"), .35), new(C("#9A55F2"), .75), new(C("#D07CFF"), 1)
         }, new Point(.3, 0), new Point(.7, 1)) : new SolidColorBrush(Blend(panel, accent, .34)), SystemColors.WindowTextBrush);
-        set("HomeCloudPaint", new LinearGradientBrush(target ? C("#FFFFFF") : Blend(accent, Colors.White, .6), target ? C("#BDB4EC") : accent, 90), SystemColors.WindowTextBrush);
-        set("HomeGlyphInk", new SolidColorBrush(target ? C("#DDD0FF") : accent), SystemColors.WindowTextBrush);
-        set("HomeAvatar", target ? Diagonal("#6E50AE", "#3B2C66") : Derived(.45, .25), SystemColors.ControlBrush);
-        set("HomeGaugeTrack", new SolidColorBrush(target ? C("#3B3764") : Blend(panel, accent, .18)), SystemColors.GrayTextBrush);
-        set("HomeGaugeFill", target ? new LinearGradientBrush(C("#9A7CFF"), C("#D79BFF"), 0) : new SolidColorBrush(accent),
+        set("HomeCloudPaint", new LinearGradientBrush(target ? C("#FFFFFF") : Blend(accent, Colors.White, .6), target ? C("#B49CFF") : accent, 90), SystemColors.WindowTextBrush);
+        set("HomeGlyphInk", target ? new LinearGradientBrush(C("#E0B8FF"), C("#A468FF"), 90) : new SolidColorBrush(accent), SystemColors.WindowTextBrush);
+        set("ShellNavGlyph", target ? new SolidColorBrush(C("#C6A2FF")) : ResourceBrush("Muted"), SystemColors.WindowTextBrush);
+        // Light of the reference room: violet from the upper right, magenta along the foot. Two still gradients.
+        Brush Room(string color, byte alpha, Point centre, double rx, double ry)
+        {
+            Color c = C(color);
+            return new RadialGradientBrush(new GradientStopCollection
+            {
+                new(Color.FromArgb(alpha, c.R, c.G, c.B), 0), new(Color.FromArgb((byte)(alpha * .4), c.R, c.G, c.B), .5),
+                new(Color.FromArgb(0, c.R, c.G, c.B), 1)
+            }) { Center = centre, GradientOrigin = centre, RadiusX = rx, RadiusY = ry };
+        }
+        set("PageGlowTop", target ? Room("#7A35F0", 120, new Point(.86, .02), .62, .7) : Brushes.Transparent, Brushes.Transparent);
+        set("PageGlowFoot", target ? Room("#A02CE0", 96, new Point(.55, 1.06), .7, .46) : Brushes.Transparent, Brushes.Transparent);
+        if (target)
+        {
+            // Shared roles of the same scene, so ordinary controls carry the reference violet too.
+            set("Accent", new SolidColorBrush(C("#AE78FF")), SystemColors.HighlightBrush);
+            set("Elevated", new SolidColorBrush(C("#33276F")), SystemColors.ControlBrush);
+            set("Divider", new SolidColorBrush(C("#4C3A92")), SystemColors.WindowTextBrush);
+            set("Muted", new SolidColorBrush(C("#B9AEE2")), SystemColors.WindowTextBrush);
+            set("Positive", new SolidColorBrush(C("#4FE6A2")), SystemColors.WindowTextBrush);
+        }
+        set("HomeAvatar", target ? Diagonal("#9040E8", "#4A2A9A") : Derived(.45, .25), SystemColors.ControlBrush);
+        set("HomeGaugeTrack", new SolidColorBrush(target ? C("#3D2C80") : Blend(panel, accent, .18)), SystemColors.GrayTextBrush);
+        set("HomeGaugeFill", target ? new LinearGradientBrush(C("#8A5CFF"), C("#E77BFF"), 0) : new SolidColorBrush(accent),
             SystemColors.HighlightBrush);
 
         bool art = !hc;
-        set("HomeBannerBase", target ? Diagonal("#251E40", "#17142A") : Derived(.18, .06), SystemColors.WindowBrush);
+        set("HomeBannerBase", target ? Diagonal("#2A1C60", "#171038") : Derived(.18, .06), SystemColors.WindowBrush);
         if (art)
         {
             var image = new BitmapImage();
@@ -102,16 +124,16 @@ public partial class MainWindow
         }
         else set("HomeBannerArt", Brushes.Transparent, Brushes.Transparent);
         // The dark right third carries the copy; the picture stays untouched on the left.
-        Color shade = target ? C("#1A162E") : light ? Blend(panel, accent, .08) : Blend(panel, bg, .3);
+        Color shade = target ? C("#1A1142") : light ? Blend(panel, accent, .08) : Blend(panel, bg, .3);
         Color Veil(byte a) => Color.FromArgb(a, shade.R, shade.G, shade.B);
         set("HomeBannerVeil", art ? new LinearGradientBrush(new GradientStopCollection
         {
-            new(Veil(0), .44), new(Veil(190), .68), new(Veil(236), .84), new(Veil(244), 1)
+            new(Veil(0), .46), new(Veil(168), .70), new(Veil(206), .86), new(Veil(214), 1)
         }, new Point(0, .5), new Point(1, .5)) : Brushes.Transparent, Brushes.Transparent);
         set("HomeBannerInk", new SolidColorBrush(!light && !hc ? C("#D3CDE8") : ((SolidColorBrush)ResourceBrush("Muted")).Color), SystemColors.WindowTextBrush);
 
-        Color glow = target ? C("#7A45D0") : accent;
-        byte strength = light ? (byte)26 : oled ? (byte)40 : (byte)158;
+        Color glow = target ? C("#8A35F2") : accent;
+        byte strength = light ? (byte)26 : oled ? (byte)40 : (byte)200;
         set("HomeGlowPaint", new RadialGradientBrush(new GradientStopCollection
         {
             new(Color.FromArgb(strength, glow.R, glow.G, glow.B), 0),

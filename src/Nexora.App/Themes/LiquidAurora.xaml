@@ -229,6 +229,7 @@
                                 <Setter TargetName="ShellGlyph" Property="Margin" Value="0"/>
                                 <Setter TargetName="ShellGlyph" Property="HorizontalAlignment" Value="Center"/>
                             </DataTrigger>
+                            <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="False"/><Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False"/></MultiDataTrigger.Conditions><Setter TargetName="ShellGlyphPath" Property="Stroke" Value="{DynamicResource ShellNavGlyph}"/></MultiDataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ShellNavChrome" Property="Background" Value="{DynamicResource Elevated}"/>
                             </Trigger>
@@ -530,7 +531,7 @@
  <Setter Property="FocusVisualStyle" Value="{StaticResource ShellKeyboardRing}"/>
  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
   <!-- The page code marks the active tab through BorderBrush; the pill tints itself with the same brush. -->
-  <Grid><Border Background="{TemplateBinding Background}" CornerRadius="11"/><Border Background="{TemplateBinding BorderBrush}" CornerRadius="11" Opacity=".42"/><Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Opacity=".85"/>
+  <Grid><Border Background="{TemplateBinding Background}" CornerRadius="11"/><Border Background="{TemplateBinding BorderBrush}" CornerRadius="11" Opacity=".5"/><Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Opacity=".85"/>
    <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center"/></Grid>
   <ControlTemplate.Triggers>
   <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Elevated}"/></Trigger>
@@ -551,7 +552,7 @@
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContentControl">
                 <Grid>
                     <!-- Dark outer hairline with the only shadow. It has no text child, so glyphs stay sharp. -->
-                    <Border x:Name="Depth" Margin="-1" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource GlassDepth}"><Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity=".55" Color="#05030D"/></Border.Effect></Border>
+                    <Border x:Name="Depth" Margin="-1" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource GlassDepth}"><Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="2" Direction="270" Opacity=".62" Color="#2C0C86"/></Border.Effect></Border>
                     <Border x:Name="Surface" CornerRadius="14" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
                     <Border x:Name="Sheen" Margin="1" CornerRadius="13" BorderThickness="0,1,0,0" Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassSpecular}" IsHitTestVisible="False"/>
                     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
@@ -578,14 +579,14 @@
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
                 <Grid>
                     <!-- Dark outer hairline with the only shadow. It has no text child, so glyphs stay sharp. -->
-                    <Border x:Name="Depth" Margin="-1" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource GlassDepth}"><Border.Effect><DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity=".55" Color="#05030D"/></Border.Effect></Border>
+                    <Border x:Name="Depth" Margin="-1" CornerRadius="15" BorderThickness="1" BorderBrush="{DynamicResource GlassDepth}"><Border.Effect><DropShadowEffect BlurRadius="22" ShadowDepth="2" Direction="270" Opacity=".62" Color="#2C0C86"/></Border.Effect></Border>
                     <Border x:Name="Surface" CornerRadius="14" BorderThickness="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
                     <Border x:Name="Sheen" Margin="1" CornerRadius="13" BorderThickness="0,1,0,0" Background="{DynamicResource GlassSheen}" BorderBrush="{DynamicResource GlassSpecular}" IsHitTestVisible="False"/>
                     <Border x:Name="Hover" CornerRadius="14" Background="{DynamicResource ShellNavSelected}" Opacity="0"/>
                     <ContentPresenter x:Name="Body" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
                 </Grid>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".55"/><Setter TargetName="Depth" Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity=".75" Color="#8B6CFF"/></Setter.Value></Setter><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".55"/><Setter TargetName="Depth" Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity=".75" Color="#A050FF"/></Setter.Value></Setter><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource ShellSelectedEdge}"/></Trigger>
                     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Surface" Property="BorderThickness" Value="2"/></Trigger>
                     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".9"/><Setter TargetName="Body" Property="Opacity" Value=".85"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".55"/></Trigger>

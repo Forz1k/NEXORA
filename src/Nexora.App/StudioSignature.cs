@@ -98,20 +98,20 @@ public partial class MainWindow
         // Do not impose reference colours on a user accent, light / OLED, or system High Contrast.
         bool target=!hc && !light && !oled && s.Id=="aurora" && RenderedStudioAccentChoice.Equals(s.Accent,StringComparison.OrdinalIgnoreCase);
         Set("RecommendedSelectionEdge",new SolidColorBrush(target?C("#B66BF5"):accent),SystemColors.HighlightBrush);
-        Set("SecondaryCtaFill",new SolidColorBrush(target?C("#1D1C2F"):panel),SystemColors.ControlBrush);
-        Set("SecondaryCtaEdge",new SolidColorBrush(target?C("#756C85"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
-        Slant("QuickTileSurface",target?C("#221F2D"):Mix(panel,core,.08),target?C("#1E1C28"):panel,target?C("#201E29"):Mix(panel,bg,.1));
-        Slant("PersonalizationCard",target?C("#362147"):Mix(panel,core,.29),target?C("#251C33"):panel,target?C("#4D2B77"):Mix(panel,core,.35));
+        Set("SecondaryCtaFill",new SolidColorBrush(target?C("#241B58"):panel),SystemColors.ControlBrush);
+        Set("SecondaryCtaEdge",new SolidColorBrush(target?C("#8A66DC"):((SolidColorBrush)ResourceBrush("Divider")).Color),SystemColors.ControlTextBrush);
+        Slant("QuickTileSurface",target?C("#3A2880"):Mix(panel,core,.08),target?C("#251B58"):panel,target?C("#2C1E68"):Mix(panel,bg,.1));
+        Slant("PersonalizationCard",target?C("#4A2590"):Mix(panel,core,.29),target?C("#291C5C"):panel,target?C("#6A2EB8"):Mix(panel,core,.35));
         if(target)
         {
-            Slant("SceneRailSurface",C("#1D1A33"),C("#19172C"),C("#1C1930"));
-            Slant("ShellEdge",C("#6A6390"),C("#454067"),C("#544E78"));
+            Slant("SceneRailSurface",C("#241A58"),C("#1A1444"),C("#20164E"));
+            Slant("ShellEdge",C("#9A66F2"),C("#5F3FB4"),C("#7A4CD8"));
             foreach(string role in new[]{"RoleCpu","RoleGpu","RoleRam","RoleDisk","RoleWarm"})
-                Slant(role+"Surface",C("#2B2743"),C("#221F39"),C("#1C1A30"));
+                Slant(role+"Surface",C("#392880"),C("#261C5C"),C("#1B1544"));
             // Bright outer stop remains visible next to the icon. Lower luminance at the label
             // provides readable white type without turning the entire button into muted grey.
-            var action=new LinearGradientBrush(new GradientStopCollection {new(C("#8F55E4"),0),
-                new(C("#7F4AD6"),.42),new(C("#6C3FCC"),1)}, new Point(0,.5),new Point(1,.5));
+            var action=new LinearGradientBrush(new GradientStopCollection {new(C("#7C35DE"),0),
+                new(C("#9440EE"),.5),new(C("#A236DE"),1)}, new Point(0,.5),new Point(1,.5));
             action.Freeze();r["SceneAction"]=action;
             var brand=new LinearGradientBrush(C("#9574E9"),C("#D481C4"),0);brand.Freeze();r["SceneBrand"]=brand;
         }

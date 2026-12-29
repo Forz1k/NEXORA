@@ -85,6 +85,8 @@
     <Grid x:Name="StudioRoot" Background="{DynamicResource StudioBackdrop}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <Rectangle Grid.ColumnSpan="2" Grid.RowSpan="3" IsHitTestVisible="False" Fill="{DynamicResource PageGlowTop}"/>
+        <Rectangle Grid.ColumnSpan="2" Grid.RowSpan="3" IsHitTestVisible="False" Fill="{DynamicResource PageGlowFoot}"/>
         <!-- Separate visual layer behind the home content. It never receives input or replaces a control. -->
         <Grid x:Name="HomeAtmosphere" Grid.ColumnSpan="2" Grid.RowSpan="3" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True">
             <Rectangle x:Name="HomeGlow" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{DynamicResource HomeGlowPaint}"/>

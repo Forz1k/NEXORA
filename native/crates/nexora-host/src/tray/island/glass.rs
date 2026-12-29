@@ -197,7 +197,7 @@ pub(super) fn solid(dc: Raw, r: Rect, radius: f32, color: u32) -> bool {
 pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
     let (body, edge) = (argb(color), argb(line));
     let tall = (r.b - r.t) as f32 > 150. * px;
-    let (top, foot) = if tall { (4, 40) } else { (9, 34) };
+    let (top, foot) = if tall { (13, 26) } else { (24, 30) };
     // Light glass (Pure) needs a pale foot; dark glass keeps the deep one of the reference.
     let sum = (body >> 16 & 255) + (body >> 8 & 255) + (body & 255);
     let light = sum > 420;
@@ -205,14 +205,14 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     let (shine, shade) = if light {
         (0xffff_ffff, 0xffb7_b3cf)
     } else {
-        (mix(edge, 0xffff_ffff, 55), 0xff08_0614)
+        (mix(edge, 0xffff_ffff, 10), 0xff08_0620)
     };
     let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),
         round_path(r, px / 2., radius),
         gradient(r, mix(body, shine, top), mix(body, shade, foot)),
-        gradient(r, mix(edge, 0xffff_ffff, 34), mix(edge, shade, 14)),
+        gradient(r, mix(edge, 0xffff_ffff, 30), mix(edge, shade, 8)),
     ) else {
         return false;
     };
@@ -223,11 +223,11 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     // The outer body of Reference 03 is lit harder than the cards inside it.
     let lit_rim = tall && !light && radius >= 18. * px;
     let halo: Vec<(f32, u32, f32)> = if lit_rim {
-        (0..9)
-            .map(|i| (1.6, (0x5c as f32 * 0.68_f32.powi(i)) as u32, 1.6 + i as f32))
+        (0..12)
+            .map(|i| (1.6, (0x78 as f32 * 0.76_f32.powi(i)) as u32, 1.6 + i as f32))
             .collect()
     } else {
-        vec![(5., 0x12, 2.6), (2.6, 0x20, 1.4)]
+        vec![(5., 0x1c, 2.6), (2.6, 0x30, 1.4)]
     };
     for (width, alpha, inset) in halo {
         let mut pen = null_mut();
