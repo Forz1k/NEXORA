@@ -1,0 +1,299 @@
+//! Antialiased glass surfaces through the GDI+ that ships with Windows. No new package, capture,
+//! blur or render loop: every call fills one bounded shape inside an existing paint.
+//! A `false` result leaves the caller's flat GDI fallback in charge.
+use super::{Raw, Rect};
+use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
+
+#[repr(C)]
+struct Startup {
+    version: u32,
+    callback: Raw,
+    no_background_thread: i32,
+    no_external_codecs: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(super) struct PointF {
+    pub x: f32,
+    pub y: f32,
+}
+#[link(name = "gdiplus")]
+unsafe extern "system" {
+    fn GdiplusStartup(token: *mut usize, input: *const Startup, output: Raw) -> i32;
+    fn GdipCreateFromHDC(dc: Raw, graphics: *mut Raw) -> i32;
+    fn GdipDeleteGraphics(graphics: Raw) -> i32;
+    fn GdipSetSmoothingMode(graphics: Raw, mode: i32) -> i32;
+    fn GdipSetPixelOffsetMode(graphics: Raw, mode: i32) -> i32;
+    fn GdipSetInterpolationMode(graphics: Raw, mode: i32) -> i32;
+    fn GdipCreatePath(fill: i32, path: *mut Raw) -> i32;
+    fn GdipDeletePath(path: Raw) -> i32;
+    fn GdipAddPathArc(
+        path: Raw,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        start: f32,
+        sweep: f32,
+    ) -> i32;
+    fn GdipClosePathFigure(path: Raw) -> i32;
+    fn GdipCreateLineBrush(
+        from: *const PointF,
+        to: *const PointF,
+        first: u32,
+        last: u32,
+        wrap: i32,
+        brush: *mut Raw,
+    ) -> i32;
+    fn GdipDeleteBrush(brush: Raw) -> i32;
+    fn GdipFillPath(graphics: Raw, brush: Raw, path: Raw) -> i32;
+    fn GdipCreatePen1(color: u32, width: f32, unit: i32, pen: *mut Raw) -> i32;
+    fn GdipCreatePen2(brush: Raw, width: f32, unit: i32, pen: *mut Raw) -> i32;
+    fn GdipSetPenLineCap197819(pen: Raw, start: i32, end: i32, dash: i32) -> i32;
+    fn GdipSetPenLineJoin(pen: Raw, join: i32) -> i32;
+    fn GdipDeletePen(pen: Raw) -> i32;
+    fn GdipDrawPath(graphics: Raw, pen: Raw, path: Raw) -> i32;
+    fn GdipDrawLines(graphics: Raw, pen: Raw, points: *const PointF, count: i32) -> i32;
+    fn GdipCreateBitmapFromScan0(
+        width: i32,
+        height: i32,
+        stride: i32,
+        format: i32,
+        pixels: *const u8,
+        bitmap: *mut Raw,
+    ) -> i32;
+    fn GdipDrawImageRectI(
+        graphics: Raw,
+        image: Raw,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> i32;
+    fn GdipDisposeImage(image: Raw) -> i32;
+}
+
+struct Graphics(Raw);
+impl Drop for Graphics {
+    fn drop(&mut self) {
+        unsafe { GdipDeleteGraphics(self.0) };
+    }
+}
+impl Graphics {
+    fn new(dc: Raw) -> Option<Self> {
+        static READY: OnceLock<bool> = OnceLock::new();
+        // The process keeps GDI+ until exit, so no window can outlive its token.
+        let ready = *READY.get_or_init(|| {
+            let mut token = 0;
+            let input = Startup {
+                version: 1,
+                callback: null_mut(),
+                no_background_thread: 0,
+                no_external_codecs: 0,
+            };
+            unsafe { GdiplusStartup(&mut token, &input, null_mut()) == 0 }
+        });
+        let mut raw = null_mut();
+        if !ready || unsafe { GdipCreateFromHDC(dc, &mut raw) } != 0 || raw.is_null() {
+            return None;
+        }
+        unsafe {
+            GdipSetSmoothingMode(raw, 4);
+            GdipSetPixelOffsetMode(raw, 4);
+        }
+        Some(Self(raw))
+    }
+}
+
+struct Path(Raw);
+impl Drop for Path {
+    fn drop(&mut self) {
+        unsafe { GdipDeletePath(self.0) };
+    }
+}
+fn round_path(r: Rect, inset: f32, radius: f32) -> Option<Path> {
+    let (l, t) = (r.l as f32 + inset, r.t as f32 + inset);
+    let (w, h) = (
+        (r.r - r.l) as f32 - 2. * inset,
+        (r.b - r.t) as f32 - 2. * inset,
+    );
+    if w <= 0. || h <= 0. {
+        return None;
+    }
+    let d = (2. * (radius - inset)).clamp(0.5, w.min(h));
+    let mut raw = null_mut();
+    if unsafe { GdipCreatePath(0, &mut raw) } != 0 || raw.is_null() {
+        return None;
+    }
+    let path = Path(raw);
+    for (x, y, start) in [
+        (l, t, 180.),
+        (l + w - d, t, 270.),
+        (l + w - d, t + h - d, 0.),
+        (l, t + h - d, 90.),
+    ] {
+        if unsafe { GdipAddPathArc(raw, x, y, d, d, start, 90.) } != 0 {
+            return None;
+        }
+    }
+    (unsafe { GdipClosePathFigure(raw) } == 0).then_some(path)
+}
+
+struct Brush(Raw);
+impl Drop for Brush {
+    fn drop(&mut self) {
+        unsafe { GdipDeleteBrush(self.0) };
+    }
+}
+/// Vertical gradient over the shape. Colors are ARGB.
+fn gradient(r: Rect, first: u32, last: u32) -> Option<Brush> {
+    let from = PointF {
+        x: 0.,
+        y: r.t as f32 - 1.,
+    };
+    let to = PointF {
+        x: 0.,
+        y: r.b as f32 + 1.,
+    };
+    let mut raw = null_mut();
+    let ok = unsafe { GdipCreateLineBrush(&from, &to, first, last, 3, &mut raw) } == 0;
+    (ok && !raw.is_null()).then_some(Brush(raw))
+}
+
+/// COLORREF to opaque ARGB.
+fn argb(c: u32) -> u32 {
+    0xff00_0000 | ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255)
+}
+fn mix(a: u32, b: u32, part: u32) -> u32 {
+    [16, 8, 0].into_iter().fold(0xff00_0000, |acc, shift| {
+        let x = (a >> shift) & 255;
+        let y = (b >> shift) & 255;
+        acc | (((x * (100 - part) + y * part) / 100) << shift)
+    })
+}
+
+/// A single flat antialiased shape.
+pub(super) fn solid(dc: Raw, r: Rect, radius: f32, color: u32) -> bool {
+    let c = argb(color);
+    let (Some(g), Some(path), Some(brush)) = (
+        Graphics::new(dc),
+        round_path(r, 0., radius),
+        gradient(r, c, c),
+    ) else {
+        return false;
+    };
+    unsafe { GdipFillPath(g.0, brush.0, path.0) == 0 }
+}
+
+/// Reference 03 body: lighter top, deeper foot, a lit lavender edge and a soft glow inside it.
+pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
+    let (body, edge) = (argb(color), argb(line));
+    let tall = (r.b - r.t) as f32 > 150. * px;
+    let (top, foot) = if tall { (10, 22) } else { (15, 16) };
+    let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
+        Graphics::new(dc),
+        round_path(r, 0., radius),
+        round_path(r, px / 2., radius),
+        gradient(r, mix(body, 0xffcf_c0ff, top), mix(body, 0xff08_0614, foot)),
+        gradient(r, mix(edge, 0xffe6_ddff, 38), mix(edge, 0xff1a_1433, 14)),
+    ) else {
+        return false;
+    };
+    if unsafe { GdipFillPath(g.0, fill.0, shape.0) } != 0 {
+        return false;
+    }
+    let glow = edge & 0x00ff_ffff;
+    for (width, alpha, inset) in [(5., 0x16_u32, 2.6), (2.6, 0x26, 1.4)] {
+        let mut pen = null_mut();
+        if let Some(path) = round_path(r, inset * px, radius)
+            && unsafe { GdipCreatePen1((alpha << 24) | glow, width * px, 2, &mut pen) } == 0
+        {
+            unsafe {
+                GdipDrawPath(g.0, pen, path.0);
+                GdipDeletePen(pen);
+            }
+        }
+    }
+    let mut pen = null_mut();
+    if unsafe { GdipCreatePen2(lit.0, px, 2, &mut pen) } == 0 {
+        unsafe {
+            GdipDrawPath(g.0, pen, rim.0);
+            GdipDeletePen(pen);
+        }
+    }
+    // One short specular line under the upper edge.
+    let y = r.t as f32 + 1.5 * px;
+    let reach = radius.max(6. * px);
+    let points = [
+        PointF {
+            x: r.l as f32 + reach,
+            y,
+        },
+        PointF {
+            x: r.r as f32 - reach,
+            y,
+        },
+    ];
+    let mut pen = null_mut();
+    if points[1].x > points[0].x && unsafe { GdipCreatePen1(0x2eff_ffff, px, 2, &mut pen) } == 0 {
+        unsafe {
+            GdipDrawLines(g.0, pen, points.as_ptr(), 2);
+            GdipDeletePen(pen);
+        }
+    }
+    true
+}
+
+/// Rounded antialiased polylines for the existing icon geometry.
+pub(super) fn lines(dc: Raw, paths: &[Vec<PointF>], width: f32, color: u32) -> bool {
+    let Some(g) = Graphics::new(dc) else {
+        return false;
+    };
+    let mut pen = null_mut();
+    if unsafe { GdipCreatePen1(argb(color), width, 2, &mut pen) } != 0 {
+        return false;
+    }
+    unsafe {
+        GdipSetPenLineCap197819(pen, 2, 2, 2);
+        GdipSetPenLineJoin(pen, 2);
+    }
+    let ok = paths
+        .iter()
+        .all(|p| unsafe { GdipDrawLines(g.0, pen, p.as_ptr(), p.len() as i32) } == 0);
+    unsafe { GdipDeletePen(pen) };
+    ok
+}
+
+/// The approved ribbon mark, exported from Signature_Premium.png as 64x64 straight BGRA.
+pub(super) fn mark(dc: Raw, x: i32, y: i32, size: i32) -> bool {
+    static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();
+    let pixels = PIXELS.get_or_init(|| {
+        include_bytes!("../../../assets/nexora-mark-64.bgra")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from_le_bytes(*p))
+            .collect()
+    });
+    let Some(g) = Graphics::new(dc) else {
+        return false;
+    };
+    let mut bitmap = null_mut();
+    let data = if pixels.len() == 64 * 64 {
+        pixels.as_ptr().cast::<u8>()
+    } else {
+        null()
+    };
+    if data.is_null()
+        || unsafe { GdipCreateBitmapFromScan0(64, 64, 256, 0x0026_200a, data, &mut bitmap) } != 0
+    {
+        return false;
+    }
+    unsafe {
+        GdipSetInterpolationMode(g.0, 7);
+        let ok = GdipDrawImageRectI(g.0, bitmap, x, y, size, size) == 0;
+        GdipDisposeImage(bitmap);
+        ok
+    }
+}

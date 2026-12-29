@@ -2,6 +2,7 @@
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 #[cfg(feature = "gsmtc-media")]
 mod media;
+mod glass;
 mod paint;
 mod pc;
 mod scene;

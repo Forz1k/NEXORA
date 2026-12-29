@@ -27,6 +27,16 @@ unsafe extern "system" {
     fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 
+/// Only the two owned design branches may render; anything else fails the exact comparison.
+fn render_ref() -> &'static str {
+    const HOME: &str = "refs/heads/feature/liquid-aurora-reference-reconstruction";
+    if std::env::var("GITHUB_REF").as_deref() == Ok(HOME) {
+        HOME
+    } else {
+        "refs/heads/design/liquid-reference-rc"
+    }
+}
+
 fn capture(island: &Island, dir: &Path, name: &str) {
     let w = island.data.window.get();
     let mut pid = 0;
@@ -123,7 +133,7 @@ fn native_reference_owned_frames() {
         ("GITHUB_EVENT_NAME", "push"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
         ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
-        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("GITHUB_REF", render_ref()),
         ("NEXORA_ISLAND_HOSTED_HWND", "1"),
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));
@@ -291,7 +301,7 @@ fn native_pc_owned_reference() {
         ("GITHUB_EVENT_NAME", "push"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
         ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
-        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("GITHUB_REF", render_ref()),
         ("NEXORA_ISLAND_HOSTED_HWND", "1"),
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));
@@ -361,7 +371,7 @@ fn native_widget_catalog_owned_reference() {
         ("GITHUB_EVENT_NAME", "push"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
         ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
-        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("GITHUB_REF", render_ref()),
         ("NEXORA_ISLAND_HOSTED_HWND", "1"),
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));
@@ -521,7 +531,7 @@ fn native_tools_owned_reference() {
         ("GITHUB_EVENT_NAME", "push"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
         ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
-        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("GITHUB_REF", render_ref()),
         ("NEXORA_ISLAND_HOSTED_HWND", "1"),
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));
@@ -630,7 +640,7 @@ fn native_aurora_page_owned_reference() {
         ("GITHUB_EVENT_NAME", "push"),
         ("RUNNER_ENVIRONMENT", "github-hosted"),
         ("GITHUB_REPOSITORY", "Forz1k/NEXORA"),
-        ("GITHUB_REF", "refs/heads/design/liquid-reference-rc"),
+        ("GITHUB_REF", render_ref()),
         ("NEXORA_ISLAND_HOSTED_HWND", "1"),
     ] {
         assert_eq!(std::env::var(name).as_deref(), Ok(value));

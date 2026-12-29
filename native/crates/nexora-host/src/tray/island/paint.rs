@@ -1,5 +1,6 @@
 //! Double-buffered GDI render; no desktop capture, transparency or render loop.
 //! WM_PRINTCLIENT paints only our own scene, also used by synthetic hosted QA.
+use super::glass;
 use super::scene::{self, Icon, Page, Target};
 use super::{
     CreateRoundRectRgn, Data, DeleteObject, Focus, GetClientRect, GetSysColor, Raw, Rect,
@@ -84,6 +85,9 @@ fn rounded(dc: Raw, r: Rect, diameter: i32, color: u32) {
         return;
     }
     let diameter = diameter.clamp(1, (r.r - r.l).min(r.b - r.t));
+    if glass::solid(dc, r, diameter as f32 / 2., color) {
+        return;
+    }
     let region = unsafe { CreateRoundRectRgn(r.l, r.t, r.r + 1, r.b + 1, diameter, diameter) };
     let brush = unsafe { CreateSolidBrush(color) };
     let drawn = !region.is_null() && !brush.is_null() && unsafe { FillRgn(dc, region, brush) } != 0;
@@ -370,6 +374,20 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
             ],
         ],
     };
+    let smooth: Vec<Vec<glass::PointF>> = segments
+        .iter()
+        .map(|path| {
+            path.iter()
+                .map(|&(px, py)| glass::PointF {
+                    x: x as f32 + (px * size) as f32 / 24.,
+                    y: y as f32 + (py * size) as f32 / 24.,
+                })
+                .collect()
+        })
+        .collect();
+    if glass::lines(dc, &smooth, (size as f32 / 13.).max(1.2), color) {
+        return;
+    }
     let pen = unsafe { CreatePen(0, (size / 11).max(1), color) };
     if pen.is_null() {
         return;
@@ -407,17 +425,21 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             rgb(v)
         }
     };
-    let ground = theme(0x090b12, 5);
-    let panel = theme(0x141824, 5);
-    let card = theme(0x1a2030, 5);
-    let tile = theme(0x222737, 5);
-    let edge = theme(0x343c50, 8);
-    let outer = theme(0x4d4768, 8);
+    let ground = theme(0x0e0c1b, 5);
+    let panel = theme(0x1b1734, 5);
+    let card = theme(0x262144, 5);
+    let tile = theme(0x302a54, 5);
+    let edge = theme(0x4f4878, 8);
+    let outer = theme(0x8f79d6, 8);
     let ink = theme(0xf3f5ff, 8);
-    let low = theme(0xa6aec2, 8);
-    let accent = theme(0xb9a7ff, 8);
-    let active = theme(0x332c4b, 5);
-    let box_ = |r: Rect, radius, color, line| {
+    let low = theme(0xb5afd0, 8);
+    let accent = theme(0xc5b4ff, 8);
+    let active = theme(0x533b86, 5);
+    let box_ = |r: Rect, radius: i32, color, line| {
+        let px = dp(1).max(1) as f32;
+        if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
+            return;
+        }
         rounded(dc, r, dp(radius * 2), line);
         rounded(dc, inset(r, dp(1).max(1)), dp(radius * 2 - 2), color);
     };
@@ -432,12 +454,15 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
-        theme(0x0b0d16, 5),
-        theme(0x60547d, 8),
+        theme(0x15112a, 5),
+        theme(0x8a72d8, 8),
     );
-    icon(Icon::Clock, pill.l + 13, 12, 16, theme(0xc7b7ff, 8));
     let time = d.clock();
     let f = d.focus.get();
+    // The approved mark identifies the resting Island; a running session keeps its clock.
+    if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 12), dp(d.fit_y(10)), dp(20)) {
+        icon(Icon::Clock, pill.l + 13, 12, 16, theme(0xc7b7ff, 8));
+    }
     let mut header = super::clock_caption(time);
     if f != Focus::Idle {
         header = match f {
@@ -468,7 +493,17 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         if f == Focus::Idle { 400 } else { 550 },
         ink,
     );
-    txt("›", pill.r - 20, 0, pill.r - 7, 40, 17, 500, low);
+    let open = h > scene::PANEL_Y + 3;
+    let (cx, cy) = (pill.r - 19, if open { 22 } else { 18 });
+    let bend = if open { -4 } else { 4 };
+    let at = |x: i32, y: i32| glass::PointF {
+        x: dp(x) as f32,
+        y: dp(d.fit_y(y)) as f32,
+    };
+    let chevron = [vec![at(cx - 4, cy), at(cx, cy + bend), at(cx + 4, cy)]];
+    if hc || !glass::lines(dc, &chevron, dp(2) as f32 * 0.8, low) {
+        txt("›", pill.r - 20, 0, pill.r - 7, 40, 17, 500, low);
+    }
     if h <= scene::PANEL_Y + 3 || w < 340 {
         return;
     }
@@ -627,7 +662,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 box_(
                     rect(preview.l, preview.t, preview.r, preview.b),
                     6,
-                    theme(0x0b0d16, 5),
+                    theme(0x151129, 5),
                     ground,
                 );
                 // Center the icon/value group in the actual preview band. The
@@ -925,7 +960,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 {
                     let v = d.media_view.borrow();
                     txt("Сейчас играет", s + 23, 174, w - 25, 202, 15, 600, ink);
-                    box_(rect(s + 24, 214, s + 78, 268), 8, theme(0x433752, 5), outer);
+                    box_(rect(s + 24, 214, s + 78, 268), 8, theme(0x4a3a72, 5), outer);
                     icon(Icon::Music, s + 35, 225, 31, ink);
                     let cap = if !d.media_enabled.get() {
                         "Медиа не подключены"
@@ -1068,7 +1103,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             box_(
                 rect(17, 119, 17 + cover, 119 + cover),
                 10,
-                theme(0x433752, 5),
+                theme(0x4a3a72, 5),
                 outer,
             );
             icon(
@@ -1148,7 +1183,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         let tab = r.t == 65;
         let strong = b.primary && !tab;
         let face = if strong {
-            theme(0x9d87ff, 13)
+            theme(0x7a52d4, 13)
         } else if b.primary {
             active
         } else if tab {
@@ -1157,7 +1192,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             tile
         };
         let fore = if strong {
-            theme(0x130e29, 14)
+            theme(0xffffff, 14)
         } else if b.primary {
             accent
         } else {
@@ -1169,7 +1204,7 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 if tab { 7 } else { 8 },
                 face,
                 if tab && b.primary {
-                    theme(0x67568c, 8)
+                    theme(0x8a72c8, 8)
                 } else if b.primary {
                     accent
                 } else {

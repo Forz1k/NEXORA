@@ -3,3 +3,4 @@ native/crates/nexora-cleanup/fixtures/diagnostic-parity.tsv whitespace=-blank-at
 # Interoperable fixture is compared byte-for-byte against the Studio exporter.
 tests/Nexora.Foundation.Tests/Fixtures/nexora-mode-export-v47.json text eol=lf
 tests/Nexora.Foundation.Tests/Fixtures/nexora-browser-mode-export-v51.json text eol=lf
+native/crates/nexora-host/assets/*.bgra binary

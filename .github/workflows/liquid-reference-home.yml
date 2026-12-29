@@ -60,3 +60,43 @@ jobs:
           retention-days: 7
       - name: Foundation regression
         run: dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
+  island:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Lint and test the native Host
+        shell: pwsh
+        working-directory: native
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'clippy'}
+          cargo test --locked -p nexora-host
+          if($LASTEXITCODE){throw 'tests'}
+      - name: Render synthetic Island states on an owned window
+        shell: pwsh
+        working-directory: native
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          foreach($case in 'native_reference_owned_frames','native_pc_owned_reference','native_widget_catalog_owned_reference','native_tools_owned_reference','native_aurora_page_owned_reference'){
+            cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host $case -- --ignored --test-threads=1 --nocapture
+            if($LASTEXITCODE){throw "render $case"}
+          }
+          Add-Type -AssemblyName System.Drawing
+          $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'island-screens')
+          foreach($f in Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'island-*-bmp'|Get-ChildItem -Filter *.bmp){
+            $im=[Drawing.Bitmap]::new($f.FullName);$to=Join-Path $out ($f.BaseName+'.png');$im.Save($to,[Drawing.Imaging.ImageFormat]::Png);$im.Dispose()
+            $b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($to))
+            for($i=0;$i -lt $b.Length;$i+=8000){Write-Host "FRAME|island-$($f.BaseName)|$($b.Substring($i,[Math]::Min(8000,$b.Length-$i)))"}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island-screens
+          path: ${{ runner.temp }}/island-screens/
+          retention-days: 14
