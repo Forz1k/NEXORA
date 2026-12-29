@@ -1,0 +1,60 @@
+# Disposable hosted runner only. Starts the bundled Island, reads its own window from the runner's
+# screen over a test picture, and proves that a Studio look change reaches the running process.
+param([Parameter(Mandatory)][string]$Exe,[Parameter(Mandatory)][string]$Out,[Parameter(Mandatory)][string]$Picture)
+$ErrorActionPreference='Stop'
+if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Hosted runner only.'}
+Add-Type -AssemblyName System.Drawing,System.Windows.Forms
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Live {
+ [StructLayout(LayoutKind.Sequential)] public struct R { public int L,T,Rt,B; }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c,string n);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w,out R r);
+ [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w,uint m,IntPtr a,IntPtr b);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string n);
+ [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+ [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p,int f);
+}
+'@
+[void][Live]::SetThreadDpiAwarenessContext([IntPtr]-4)
+$form=New-Object Windows.Forms.Form
+$form.FormBorderStyle='None';$form.StartPosition='Manual';$form.Location='0,0';$form.Size='1010,640'
+$form.BackgroundImage=[Drawing.Image]::FromFile((Resolve-Path $Picture).Path);$form.BackgroundImageLayout='Stretch'
+$form.Show();[Windows.Forms.Application]::DoEvents()
+$script:pumpUntil=$null
+function Pause-Live([int]$ms){$t=[Diagnostics.Stopwatch]::StartNew();while($t.ElapsedMilliseconds -lt $ms){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 10}}
+function Bounds{$r=New-Object Live+R;if(![Live]::GetWindowRect($script:w,[ref]$r)){throw 'Window gone'};$r}
+function Shot([string]$name){
+  $b=New-Object Drawing.Bitmap 1010,640;$g=[Drawing.Graphics]::FromImage($b)
+  $g.CopyFromScreen(0,0,0,0,$b.Size);$g.Dispose();$b.Save((Join-Path $Out "$name.png"),[Drawing.Imaging.ImageFormat]::Png);$b.Dispose()
+}
+function Click([int]$x,[int]$y){[void][Live]::PostMessageW($script:w,0x202,[IntPtr]::Zero,[IntPtr](($y -shl 16) -bor $x))}
+function Load([Diagnostics.Process]$p){$p.Refresh();$a=$p.TotalProcessorTime;Pause-Live 5000;$p.Refresh();[Math]::Round(($p.TotalProcessorTime-$a).TotalMilliseconds/50,2)}
+$look=Join-Path $env:LOCALAPPDATA 'NEXORA\island-look.txt'
+Remove-Item $look -ErrorAction SilentlyContinue
+$info=New-Object Diagnostics.ProcessStartInfo $Exe,'--island-session';$info.CreateNoWindow=$true;$info.UseShellExecute=$false
+$p=[Diagnostics.Process]::Start($info)
+try{
+  $script:w=[IntPtr]::Zero
+  for($i=0;$i -lt 200 -and $script:w -eq [IntPtr]::Zero;$i++){Pause-Live 50;$script:w=[Live]::FindWindowW('NEXORA.IntelligentDesktop.Island.1',$null)}
+  if($script:w -eq [IntPtr]::Zero){throw 'Island window did not appear.'}
+  Pause-Live 700;Shot 'live-1-compact'
+  $a=Bounds;$compactLoad=Load $p
+  Click 60 20;Pause-Live 110;Shot 'live-2-motion';Pause-Live 1800;Shot 'live-3-open'
+  $b=Bounds;if($b.Rt-$b.L -le $a.Rt-$a.L){throw 'Island did not open.'}
+  $openLoad=Load $p
+  [void](New-Item -ItemType Directory -Force (Split-Path $look))
+  [IO.File]::WriteAllText($look,"nexora-island-look 1 3 110 88 1 1`n")
+  [void][Live]::PostMessageW([IntPtr]0xffff,[Live]::RegisterWindowMessageW('NEXORA.Island.Look.v1'),[IntPtr]::Zero,[IntPtr]::Zero)
+  Pause-Live 1200;Shot 'live-4-look';$c=Bounds
+  $expected=[Math]::Round(($b.Rt-$b.L)*1.1)
+  if([Math]::Abs(($c.Rt-$c.L)-$expected) -gt 2){throw "Size did not follow the saved look: $($c.Rt-$c.L), expected $expected"}
+  if($c.T -ne 0){throw "Edge placement expected top 0, got $($c.T)"}
+  $gdi=[Live]::GetGuiResources($p.Handle,0);$p.Refresh();$memory=[Math]::Round($p.WorkingSet64/1MB,1)
+  [void][Live]::PostMessageW($script:w,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
+  if(!$p.WaitForExit(5000)){throw 'Island did not close.'}
+  Write-Host ("ISLAND_LIVE=PASS;compact={0}x{1};open={2}x{3};look={4}x{5};cpu_core_percent_compact={6};open_home={7};working_set_mb={8};gdi={9};exit={10}" -f ($a.Rt-$a.L),($a.B-$a.T),($b.Rt-$b.L),($b.B-$b.T),($c.Rt-$c.L),($c.B-$c.T),$compactLoad,$openLoad,$memory,$gdi,$p.ExitCode)
+}finally{
+  if(!$p.HasExited){$p.Kill()}
+  Remove-Item $look -ErrorAction SilentlyContinue;$form.Close()
+}

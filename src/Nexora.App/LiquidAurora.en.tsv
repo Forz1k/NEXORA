@@ -1962,3 +1962,10 @@ QR и код	QR and code
 Сохранено. Запущенный остров меняется сразу, иначе — при следующем запуске.	Saved. A running Island changes at once, otherwise on its next start.
 Не удалось сохранить вид острова.	Could not save the Island look.
 Остальные разделы	More sections
+Запустить остров	Start Island
+Закрыть остров	Close Island
+Остров не запущен.	Island is not running.
+В этой сборке нет острова.	This build has no Island.
+Файл острова изменён. Запуск остановлен.	The Island file was changed. Start was stopped.
+Не удалось запустить остров.	Could not start Island.
+Остров на экране: вверху по центру. Правая кнопка мыши открывает его меню.	Island is on screen, top centre. The right mouse button opens its menu.

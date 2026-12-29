@@ -305,6 +305,7 @@ pub(super) fn polygon(dc: Raw, points: &[PointF], color: u32) -> bool {
     unsafe { GdipFillPolygon(g.0, brush.0, points.as_ptr(), points.len() as i32, 0) == 0 }
 }
 /// A circle outline with a soft inner and outer falloff.
+#[cfg(feature = "gsmtc-media")]
 pub(super) fn ring(dc: Raw, r: Rect, width: f32, color: u32) -> bool {
     let Some(g) = Graphics::new(dc) else {
         return false;

@@ -438,6 +438,7 @@ unsafe extern "system" {
 }
 impl Data {
     /// Hosted reference frames use fixed synthetic readings and no timers.
+    #[cfg(feature = "gsmtc-media")]
     fn reference_scene(&self) -> bool {
         #[cfg(test)]
         return self.reference_clock.get().is_some();

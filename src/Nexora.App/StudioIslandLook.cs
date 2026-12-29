@@ -205,6 +205,7 @@ public partial class MainWindow
         islandColumns.Children.Add(Glass(left, new Thickness(0, 0, 7, 0)));
         islandColumns.Children.Add(Glass(right, new Thickness(7, 0, 0, 0)));
         IslandReferencePage.Children.Insert(0, islandColumns);
+        IslandReferencePage.Children.Insert(0, BuildIslandRun());
         islandLook = safeMode ? new() : ReadIslandLook();
         ShowIslandLook();
         LayoutIslandLook();

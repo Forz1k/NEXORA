@@ -17,6 +17,17 @@ jobs:
           persist-credentials: false
       - name: Build Studio
         run: dotnet build -c Release -warnaserror src/Nexora.App/Nexora.App.csproj
+      - name: Portable package with the bundled Island
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cargo build --locked --release --manifest-path native/media-experiment/Cargo.toml
+          if($LASTEXITCODE){throw 'Island build'}
+          $island=(Resolve-Path 'native/media-experiment/target/release/nexora-host.exe').Path
+          $sha=(Get-FileHash $island -Algorithm SHA256).Hash.ToLowerInvariant()
+          dotnet publish -c Release -r win-x64 --self-contained true "-p:NexoraIslandFile=$island" "-p:NexoraIslandSha256=$sha" src/Nexora.App/Nexora.App.csproj -o "$env:RUNNER_TEMP/portable"
+          if($LASTEXITCODE){throw 'publish'}
+          if((Get-FileHash "$env:RUNNER_TEMP/portable/island/nexora-host.exe").Hash.ToLowerInvariant() -cne $sha){throw 'Island copy'}
       - name: Play a labelled synthetic track in a browser media session
         shell: pwsh
         run: |
@@ -48,7 +59,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-reference-home-'+[Guid]::NewGuid().ToString('N'))
-          $app=(Resolve-Path src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe).Path
+          $app=(Resolve-Path (Join-Path $env:RUNNER_TEMP 'portable/Nexora.exe')).Path # exactly the delivered binary
           $p=Start-Process -FilePath $app -ArgumentList @('--qa-reference-home-hosted','--data-dir',('"'+$dir+'"')) -PassThru
           $ended=$p.WaitForExit(420000)
           if(!$ended){$p.Kill();$p.WaitForExit(5000)|Out-Null}
@@ -58,6 +69,9 @@ jobs:
           if(!$ended){throw 'Timed out'}
           if($p.ExitCode -ne 0){throw "Studio exited $($p.ExitCode)"}
           Get-Content (Join-Path $out 'result.json')
+      - name: Run the bundled Island on the runner's own screen
+        shell: pwsh
+        run: ./setup/ecosystem-island/Test-IslandLive.ps1 -Exe "$env:RUNNER_TEMP/portable/island/nexora-host.exe" -Out "$env:RUNNER_TEMP/reference-home" -Picture src/Nexora.App/Assets/StudioScenes/aurora-studio-banner.jpg
       - name: Compact review copies in the log
         if: always()
         shell: pwsh
@@ -77,8 +91,6 @@ jobs:
           name: reference-home-screens
           path: ${{ runner.temp }}/reference-home/
           retention-days: 14
-      - name: Portable package
-        run: dotnet publish -c Release -r win-x64 --self-contained true src/Nexora.App/Nexora.App.csproj -o ${{ runner.temp }}/portable
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: nexora-reference-home-portable

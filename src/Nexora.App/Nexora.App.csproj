@@ -43,6 +43,12 @@
     <Content Include="$(NexoraRuntimeHostFile)" Link="native-runtime/nexora-host.exe"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The standalone Island of the design portable. Studio starts only the file with this exact digest. -->
+  <ItemGroup Condition="'$(NexoraIslandFile)' != '' and '$(NexoraIslandSha256)' != ''">
+    <AssemblyMetadata Include="NexoraIslandSha256" Value="$(NexoraIslandSha256)" />
+    <Content Include="$(NexoraIslandFile)" Link="island/nexora-host.exe"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <!-- The optional portable runtime is verified by both the launch app and Rust Host. -->
   <PropertyGroup Condition="'$(NexoraPortableRuntimeSha256)' != ''">
     <AppHostDotNetSearch>AppLocal</AppHostDotNetSearch>
@@ -65,6 +71,11 @@
     <Error Condition="'$(NexoraPortableRuntimeSha256)' != '' and ('$(RuntimeIdentifier)' != 'win-x64' or
                      '$(SelfContained)' != 'true' or '$(PublishSingleFile)' == 'true' or '$(NexoraRuntimeHostFile)' == '')"
            Text="The app-local tray requires non-bundled, self-contained Windows x64 and its verified Rust Host." />
+  </Target>
+  <Target Name="ValidateNexoraIslandProperties" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraIslandFile)' == '' and '$(NexoraIslandSha256)' != '') or
+                     ('$(NexoraIslandFile)' != '' and '$(NexoraIslandSha256)' == '')"
+           Text="A bundled Island requires both the file and its SHA-256 digest." />
   </Target>
   <Target Name="ValidateNexoraRuntimeHostProperties" BeforeTargets="PrepareForBuild">
     <Error Condition="('$(NexoraRuntimeHostFile)' == '' and '$(NexoraRuntimeHostSha256)' != '') or

@@ -140,6 +140,15 @@ public partial class MainWindow
                 ChangeIslandLook(before with { Theme = 3, Scale = 115, Opacity = 90, Edge = true, Click = true });
                 await Task.Delay(400); await Idle(); Save("page-island-sakura", 1);
                 if (ReadIslandLook() != islandLook) problems.Add("island look was not stored");
+                if (IslandDigest is null) problems.Add("no bundled island");
+                else
+                {
+                    ToggleIsland(); for (int i = 0; i < 40 && IslandWindow == IntPtr.Zero; i++) await Task.Delay(100);
+                    if (IslandWindow == IntPtr.Zero) problems.Add("island did not start from Studio");
+                    ShowIslandRun(); await Idle(); Save("page-island-running", 1);
+                    ToggleIsland(); for (int i = 0; i < 40 && IslandWindow != IntPtr.Zero; i++) await Task.Delay(100);
+                    if (IslandWindow != IntPtr.Zero) problems.Add("island did not close from Studio");
+                }
                 ChangeIslandLook(before); await Task.Delay(400); await Idle();
             }
             if (link == AuroraLink && auroraInput is not null)
