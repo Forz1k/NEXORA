@@ -211,7 +211,13 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
         return false;
     }
     let glow = edge & 0x00ff_ffff;
-    for (width, alpha, inset) in [(5., 0x16_u32, 2.6), (2.6, 0x26, 1.4)] {
+    // The outer body of Reference 03 is lit harder than the cards inside it.
+    let halo: &[(f32, u32, f32)] = if tall && radius >= 18. * px {
+        &[(9., 0x12, 4.6), (5., 0x24, 2.6), (2.6, 0x48, 1.4)]
+    } else {
+        &[(5., 0x16, 2.6), (2.6, 0x26, 1.4)]
+    };
+    for &(width, alpha, inset) in halo {
         let mut pen = null_mut();
         if let Some(path) = round_path(r, inset * px, radius)
             && unsafe { GdipCreatePen1((alpha << 24) | glow, width * px, 2, &mut pen) } == 0
@@ -223,7 +229,15 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
         }
     }
     let mut pen = null_mut();
-    if unsafe { GdipCreatePen2(lit.0, px, 2, &mut pen) } == 0 {
+    if unsafe {
+        GdipCreatePen2(
+            lit.0,
+            if halo.len() > 2 { 1.5 * px } else { px },
+            2,
+            &mut pen,
+        )
+    } == 0
+    {
         unsafe {
             GdipDrawPath(g.0, pen, rim.0);
             GdipDeletePen(pen);

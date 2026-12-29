@@ -80,7 +80,7 @@ impl Look {
         let part = if level < 0.001 { 0. } else { span / level };
         let (hue, part, light) = match self.theme {
             1 => (hue, part * 0.10, light * 0.82),
-            2 => (hue - 52., part, light),
+            2 => (hue - 40., part, light),
             3 => (hue + 74., part * 0.92, light),
             // Pure: the same steps on a light body, so the ink becomes dark.
             _ => (hue, part * 0.45, 1. - light * 0.86),

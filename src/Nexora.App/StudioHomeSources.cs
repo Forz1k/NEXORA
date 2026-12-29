@@ -307,11 +307,19 @@ public partial class MainWindow
         _ => "Нет данных"
     };
 
+    // A disc with eight short rounded rays.
+    private static readonly string SunShape = "M12,7 A5,5 0 1 1 11.99,7 Z" + string.Concat(Enumerable.Range(0, 8).Select(i =>
+    {
+        double a = i * Math.PI / 4, x = Math.Cos(a), y = Math.Sin(a);
+        string P(double r, double side) => string.Create(CultureInfo.InvariantCulture, $"{12 + x * r - y * side:0.###},{12 + y * r + x * side:0.###}");
+        return $" M{P(7.4, -.85)} L{P(10.4, -.85)} A0.85,0.85 0 0 1 {P(10.4, .85)} L{P(7.4, .85)} A0.85,0.85 0 0 1 {P(7.4, -.85)} Z";
+    }));
+
     private void DrawWeather(int code, bool day)
     {
         const string cloud = "M7,18 H17.5 A4.2,4.2 0 0 0 18,9.6 A6.2,6.2 0 0 0 6.2,9.2 A4.5,4.5 0 0 0 7,18 Z";
         bool clear = code <= 1;
-        HomeWeatherCloud.Data = Geometry.Parse(!clear ? cloud : day ? "M12,5 A7,7 0 1 1 11.99,5 Z" : "M19,14.5 A8,8 0 1 1 9.5,5 A6.4,6.4 0 0 0 19,14.5 Z");
+        HomeWeatherCloud.Data = Geometry.Parse(!clear ? cloud : day ? SunShape : "M19,14.5 A8,8 0 1 1 9.5,5 A6.4,6.4 0 0 0 19,14.5 Z");
         string extra = code switch
         {
             45 or 48 => "M4,1 H20 M7,4 H17",
@@ -320,6 +328,8 @@ public partial class MainWindow
             >= 95 => "M12,0 L9,3 H13 L10,6",
             _ => ""
         };
+        if (clear && day && !SystemParameters.HighContrast) HomeWeatherCloud.Fill = new LinearGradientBrush(Color.FromRgb(255, 226, 160), Color.FromRgb(240, 160, 196), 60);
+        else HomeWeatherCloud.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "HomeCloudPaint");
         HomeWeatherExtra.Data = extra.Length == 0 ? null : Geometry.Parse(extra);
         HomeWeatherExtra.Visibility = extra.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

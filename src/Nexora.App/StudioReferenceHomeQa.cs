@@ -126,11 +126,20 @@ public partial class MainWindow
             await Idle(); await Task.Delay(250); await Idle();
             Save("page-" + name, 1);
         }
+        ShowMoreNavigation(false); StudioNavScroll.ScrollToTop();
         foreach (var (link, name) in new[] { (AuroraLink, "aurora"), (DeviceLink, "devices"), (WorkflowLink, "automations"), (IslandLink, "island"), (BrowserLink, "browser") })
         {
             if (link == BrowserLink) OpenBrowserSection(link, new RoutedEventArgs()); else OpenModuleShortcut(link, new RoutedEventArgs());
             await Idle(); await Task.Delay(250); await Idle();
             Save("page-" + name, 1);
+            if (link == IslandLink)
+            {
+                var before = islandLook;
+                ChangeIslandLook(before with { Theme = 3, Scale = 115, Opacity = 90, Edge = true, Click = true });
+                await Task.Delay(400); await Idle(); Save("page-island-sakura", 1);
+                if (ReadIslandLook() != islandLook) problems.Add("island look was not stored");
+                ChangeIslandLook(before); await Task.Delay(400); await Idle();
+            }
             if (link == AuroraLink && auroraInput is not null)
             {
                 auroraInput.Text = "расскажи анекдот"; AskAurora(); await Idle(); Save("page-aurora-reply", 1);

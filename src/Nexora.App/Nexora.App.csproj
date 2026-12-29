@@ -21,6 +21,7 @@
     <Resource Include="nexora.ico" />
     <Resource Include="Assets/StudioScenes/*.jpg" />
     <Resource Include="Assets/Aurora/*.png" />
+    <Resource Include="Assets/Island/*.png" />
     <Resource Include="Assets/Character/*.png" />
     <Resource Include="Assets/liquid-aurora-wallpaper.png" />
     <Resource Include="Assets/RibbonWordmark_Refined.png" />

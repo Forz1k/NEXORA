@@ -13,7 +13,7 @@ public partial class MainWindow
     private static LinearGradientBrush Glass(string top, string body, string foot) => new(new GradientStopCollection
     {
         new(C(top), 0), new(C(body), .42), new(C(foot), 1)
-    }, new Point(.25, 0), new Point(.6, 1));
+    }, new Point(.38, 0), new Point(.6, 1));
 
     private static void PaintReferenceShell(Action<string, Brush, Brush> set)
     {
@@ -55,7 +55,7 @@ public partial class MainWindow
         set("GlassSheen", lit ? new LinearGradientBrush(new GradientStopCollection
         {
             new(C("#16E2DAFF"), 0), new(C("#08E2DAFF"), .20), new(C("#00E2DAFF"), .42), new(C("#00B79CFF"), .80), new(C("#10B79CFF"), 1)
-        }, new Point(0, 0), new Point(.75, 1)) : Brushes.Transparent, Brushes.Transparent);
+        }, new Point(.1, 0), new Point(.38, 1)) : Brushes.Transparent, Brushes.Transparent);
         set("GlassSpecular", lit ? new LinearGradientBrush(new GradientStopCollection
         {
             new(C("#00FFFFFF"), 0), new(C("#66F1ECFF"), .16), new(C("#2EF1ECFF"), .55), new(C("#00FFFFFF"), 1)

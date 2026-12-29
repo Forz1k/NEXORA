@@ -15,7 +15,7 @@ public partial class MainWindow
         IslandLink.SetResourceReference(BackgroundProperty,"ShellNavSelected");
         IslandReferencePage.Visibility=Visibility.Visible;SettingsHubBanner.Visibility=SettingsColumnsGrid.Visibility=Visibility.Collapsed;
         PageTitle.Text=TranslateStudio("NEXORA Island");
-        PageSubtitle.Text=TranslateStudio("Режимы и управление нативной панелью. Изображения ниже — схемы, не рабочий стол.");
+        PageSubtitle.Text=TranslateStudio("Внешний вид и поведение NEXORA Island.");
         IslandReferenceDetail.Text="";PageScroll.ScrollToTop();
     }
     private void LeaveIslandReference()

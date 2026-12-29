@@ -1941,3 +1941,23 @@ QR и код	QR and code
 Сценариев	Scenarios
 Это сохранённый сценарий. Открой «Команды», чтобы проверить шаги перед запуском.	This is a saved scenario. Open “Commands” to review its steps before running.
 Такой команды в Studio нет. Свободный диалог идёт через Aurora Desktop, ниже на этой странице.	Studio has no such command. Free conversation goes through Aurora Desktop, further down this page.
+Внешний вид и поведение NEXORA Island.	NEXORA Island appearance and behaviour.
+Тема острова	Island theme
+Размер острова	Island size
+Прозрачность	Opacity
+Вид	Placement
+У края экрана	At the edge
+Прижат к верхней кромке	Attached to the top
+Плавающий	Floating
+Держится чуть ниже края	Stays just below the edge
+Раскрывать	Open
+Наведением	On hover
+Кликом	On click
+Компактный	Compact
+Звук	Sound
+ПК	PC
+Снимок острова	Island picture
+Выбрано	Selected
+Снимки самого острова на тестовых данных. На рабочем столе он показывает твои.	Pictures of Island itself with test data. On the desktop it shows yours.
+Сохранено. Запущенный остров меняется сразу, иначе — при следующем запуске.	Saved. A running Island changes at once, otherwise on its next start.
+Не удалось сохранить вид острова.	Could not save the Island look.

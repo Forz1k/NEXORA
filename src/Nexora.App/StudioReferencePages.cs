@@ -81,6 +81,7 @@ public partial class MainWindow
         BuildAutomationOverview();
         BuildAuroraWorkspace();
         BuildWidgetPills();
+        BuildIslandLook();
         DiagnosticsPage.IsVisibleChanged += (_, _) => RefreshSystemOverview();
         AutomationHub.IsVisibleChanged += (_, _) => RefreshAutomationOverview();
         ReferenceHub.IsVisibleChanged += (_, _) => RefreshHubOverview();
@@ -93,6 +94,7 @@ public partial class MainWindow
         systemTiles.Columns = width >= 760 ? 4 : 2;
         deviceList.Columns = width >= 760 ? 4 : 2;
         deviceTiles.Columns = width >= 700 ? 3 : 1;
+        LayoutIslandLook();
     }
 
     // ---- System
