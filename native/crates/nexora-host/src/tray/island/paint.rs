@@ -548,7 +548,6 @@ fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     if h < 98 {
         return;
     }
-    let s = scene::split(w);
     if !matches!(page, Page::Timer | Page::Volume | Page::Power) {
         fill(dc, rect(18, 109, w - 18, 110), edge);
     }
