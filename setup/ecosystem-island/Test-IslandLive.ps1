@@ -43,6 +43,11 @@ try{
   Click 60 20;Pause-Live 110;Shot 'live-2-motion';Pause-Live 1800;Shot 'live-3-open'
   $b=Bounds;if($b.Rt-$b.L -le $a.Rt-$a.L){throw 'Island did not open.'}
   $openLoad=Load $p
+  # The runner's browser plays a labelled synthetic track: opt in, look at the page, pause from the pill.
+  Click 218 82;Pause-Live 500;Click 300 237;Pause-Live 2500;Shot 'live-5-music';$musicLoad=Load $p
+  Click 610 20;Pause-Live 1500;Shot 'live-6-paused'
+  Click 80 82;Pause-Live 600;Click 380 20;Pause-Live 900;Shot 'live-7-track';$d=Bounds
+  Click 60 20;Pause-Live 900
   [void](New-Item -ItemType Directory -Force (Split-Path $look))
   [IO.File]::WriteAllText($look,"nexora-island-look 1 3 110 88 1 1`n")
   [void][Live]::PostMessageW([IntPtr]0xffff,[Live]::RegisterWindowMessageW('NEXORA.Island.Look.v1'),[IntPtr]::Zero,[IntPtr]::Zero)
@@ -53,7 +58,7 @@ try{
   $gdi=[Live]::GetGuiResources($p.Handle,0);$p.Refresh();$memory=[Math]::Round($p.WorkingSet64/1MB,1)
   [void][Live]::PostMessageW($script:w,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
   if(!$p.WaitForExit(5000)){throw 'Island did not close.'}
-  Write-Host ("ISLAND_LIVE=PASS;compact={0}x{1};open={2}x{3};look={4}x{5};cpu_core_percent_compact={6};open_home={7};working_set_mb={8};gdi={9};exit={10}" -f ($a.Rt-$a.L),($a.B-$a.T),($b.Rt-$b.L),($b.B-$b.T),($c.Rt-$c.L),($c.B-$c.T),$compactLoad,$openLoad,$memory,$gdi,$p.ExitCode)
+  Write-Host ("ISLAND_LIVE=PASS;compact={0}x{1};open={2}x{3};look={4}x{5};cpu_core_percent_compact={6};open_home={7};working_set_mb={8};gdi={9};exit={10};music_page={11};track_pill={12}x{13}" -f ($a.Rt-$a.L),($a.B-$a.T),($b.Rt-$b.L),($b.B-$b.T),($c.Rt-$c.L),($c.B-$c.T),$compactLoad,$openLoad,$memory,$gdi,$p.ExitCode,$musicLoad,($d.Rt-$d.L),($d.B-$d.T))
 }finally{
   if(!$p.HasExited){$p.Kill()}
   Remove-Item $look -ErrorAction SilentlyContinue;$form.Close()
