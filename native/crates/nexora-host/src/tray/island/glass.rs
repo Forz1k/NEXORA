@@ -193,7 +193,9 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     let (top, foot) = if tall { (4, 40) } else { (9, 34) };
     // Light glass (Pure) needs a pale foot; dark glass keeps the deep one of the reference.
     let sum = (body >> 16 & 255) + (body >> 8 & 255) + (body & 255);
-    let (shine, shade) = if sum > 420 {
+    let light = sum > 420;
+    let foot = if light { foot / 3 } else { foot };
+    let (shine, shade) = if light {
         (0xffff_ffff, 0xffb7_b3cf)
     } else {
         (mix(edge, 0xffff_ffff, 55), 0xff08_0614)
@@ -212,7 +214,7 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     }
     let glow = edge & 0x00ff_ffff;
     // The outer body of Reference 03 is lit harder than the cards inside it.
-    let halo: &[(f32, u32, f32)] = if tall && radius >= 18. * px {
+    let halo: &[(f32, u32, f32)] = if tall && !light && radius >= 18. * px {
         &[(9., 0x1a, 4.6), (5., 0x34, 2.6), (2.6, 0x70, 1.4)]
     } else {
         &[(5., 0x16, 2.6), (2.6, 0x26, 1.4)]
