@@ -1344,7 +1344,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     if v.source.is_empty() {
                         "Источник Windows"
                     } else {
-                        &v.source
+                        player_name(&v.source)
                     },
                     30,
                     top + 5,
@@ -1529,6 +1529,22 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     }
 }
 
+/// Readable part of an application id, e.g. "Spotify.exe" or "MSEdge.site.profile". The menu that
+/// chooses between players keeps the full id.
+#[cfg(feature = "gsmtc-media")]
+fn player_name(source: &str) -> &str {
+    let head = source
+        .split(['!', '.', '_', '\\'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(source);
+    match head {
+        "MSEdge" => "Microsoft Edge",
+        "Chrome" | "chrome" => "Google Chrome",
+        "firefox" | "Firefox" => "Firefox",
+        "SpotifyAB" => "Spotify",
+        other => other,
+    }
+}
 /// Icon, gap and an estimate of the label at 14 DIP, enough to centre a tab.
 fn tab_block(text: &str) -> i32 {
     text.chars().count() as i32 * 9 + 27
