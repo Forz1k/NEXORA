@@ -68,20 +68,36 @@ internal static class Island3CompactPreview
             }
             void Text(string value,Rect r,double size,Brush brush,bool bold=false,bool center=false){
                 if(r.Width<=0)return;
-                var f=new FormattedText(value,CultureInfo.GetCultureInfo("ru-RU"),FlowDirection.LeftToRight,new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1)
+                var f=new FormattedText(value,CultureInfo.GetCultureInfo("ru-RU"),FlowDirection.LeftToRight,new Typeface(StudioTypography.Current,FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1)
                 {MaxTextWidth=r.Width,MaxTextHeight=r.Height,Trimming=TextTrimming.CharacterEllipsis,TextAlignment=center?TextAlignment.Center:TextAlignment.Left};
                 dc.DrawText(f,new Point(r.Left,r.Top+Math.Max(0,(r.Height-f.Height)/2)));
+            }
+            void Outline(Rect r,Brush color,params double[][] paths){
+                var pen=new Pen(color,Math.Max(1.15,r.Width/15.0)){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
+                foreach(var path in paths){
+                    var shape=new StreamGeometry();using(var ctx=shape.Open()){
+                        Point P(int i)=>new(r.Left+path[i]*r.Width/24,r.Top+path[i+1]*r.Height/24);
+                        ctx.BeginFigure(P(0),false,false);
+                        ctx.PolyLineTo(Enumerable.Range(1,path.Length/2-1).Select(i=>P(i*2)).ToArray(),true,false);
+                    }
+                    dc.DrawGeometry(null,pen,shape);
+                }
             }
             Shell(a.Core);
             dc.DrawImage(Brand.Value,new Rect(a.Core.Left+12,8,20,20));
             Text("Ср, 30 дек. · 22:48",new Rect(a.Core.Left+38,0,a.Core.Width-47,t.Height),13,ink,true,true);
             if(a.Media is Rect left){
-                Shell(left);Text("♫",new Rect(left.Left+11,0,20,t.Height),16,new SolidColorBrush(accent),true);
+                Shell(left);Outline(new Rect(left.Left+11,(t.Height-16)/2.0,16,16),new SolidColorBrush(accent),
+                    new double[]{7.5,17,7.5,6.3,19.5,3.8,19.5,15},
+                    new double[]{7.5,9.5,19.5,7},
+                    new double[]{7.5,16.5,5.5,16.2,3.7,17.2,3.2,18.8,4.3,20,6.1,19.9,7.5,18.6,7.5,16.5},
+                    new double[]{19.5,14.5,17.5,14.2,15.7,15.2,15.2,16.8,16.3,18,18.1,17.9,19.5,16.6,19.5,14.5});
                 bool wave=left.Width>=190;
                 Text("Тихий космос",new Rect(left.Left+35,0,left.Width-(wave?93:70),t.Height),12,ink,true);
                 if(wave){int[] halves={4,6,8,4,6};for(int i=0;i<halves.Length;i++)
                     dc.DrawRoundedRectangle(new SolidColorBrush(accent),null,new Rect(left.Right-36-4*i,18-halves[i],3,halves[i]*2),1.5,1.5);}
-                Text("Ⅱ",new Rect(left.Right-25,0,19,t.Height),12,ink,true);
+                dc.DrawRectangle(ink,null,new Rect(left.Right-19, (t.Height-10)/2.0,2,10));
+                dc.DrawRectangle(ink,null,new Rect(left.Right-14, (t.Height-10)/2.0,2,10));
             }
             if(a.Activity is Rect right){
                 Shell(right);
@@ -94,7 +110,11 @@ internal static class Island3CompactPreview
                     Text(tg?"Telegram":frame=="multi-demo"?"Discord +1":"Discord",new Rect(right.Left+37,2,right.Width-57,18),12,ink,true);
                     Text(timer?"Демо · микр. 05:00":"Демо · микрофон",new Rect(right.Left+37,18,right.Width-52,18),9,muted);
                 }else{
-                    Text("◷",new Rect(right.Left+11,0,18,t.Height),16,new SolidColorBrush(accent),true);
+                    var clockPen=new Pen(new SolidColorBrush(accent),1.2){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+                    var center=new Point(right.Left+19,t.Height/2.0);
+                    dc.DrawEllipse(null,clockPen,center,6.3,6.3);
+                    dc.DrawLine(clockPen,center,new Point(center.X,center.Y-3.5));
+                    dc.DrawLine(clockPen,center,new Point(center.X+2.7,center.Y+1.5));
                     Text("05:00",new Rect(right.Left+34,0,right.Width-43,t.Height),12,ink,true,true);
                 }
             }
@@ -125,6 +145,8 @@ internal static class Island3CompactPreview
     }
     internal static void VerifyAndCapture(string directory)
     {
+        if (!StudioTypography.PackagedFacesSelected)
+            throw new InvalidOperationException("Expected the exact bundled Inter Regular/Medium/SemiBold/Bold faces.");
         VerifyExpandedAssets();
         var tokens=Design.Value;
         for(int width=1;width<=850;width++){

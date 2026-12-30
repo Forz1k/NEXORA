@@ -185,7 +185,7 @@ impl Data {
     fn can_prepare_home(&self)->bool{
         #[cfg(feature="gsmtc-media")]
         if self.media_enabled.get()||self.privacy.enabled(){return false;}
-        self.page.get()==scene::Page::Home && self.clipboard_feedback().is_none() && self.border_memory_available()
+        self.page.get()==scene::Page::Home && self.clipboard_feedback().is_none() && !self.has_clipboard_toast_payload() && self.border_memory_available()
     }
     pub(super) fn shapes(&self,width:i32,height:i32)->Vec<Shape>{
         if let Some(g)=self.frame.get(){

@@ -369,7 +369,7 @@ unsafe extern "system" fn foreground_event(
 // Semantic input identity; never keep source names or clipboard text here.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum PressPart {
-    Core, Timer, Clipboard(crate::island_model::clipboard::Kind,u64),
+    Core, Timer, Clipboard(crate::island_model::clipboard::ToastStamp,u64),
     #[cfg(feature="gsmtc-media")] Media,
     #[cfg(feature="gsmtc-media")] Transport(u64,u64,Action),
     #[cfg(any(test,feature="gsmtc-media"))] Privacy,
@@ -452,7 +452,7 @@ struct Data {
     position: Cell<u8>,
     page: Cell<Page>,
     clipboard: RefCell<clipboard_ui::View>,
-    clipboard_toast_painted: Cell<Option<crate::island_model::clipboard::Kind>>,
+    clipboard_toast_painted: Cell<Option<crate::island_model::clipboard::ToastStamp>>,
     clipboard_revision: Cell<u64>,
     clipboard_paint_active: Cell<bool>,
     clipboard_pending_paint: RefCell<Option<clipboard_ui::PaintedFrame>>,
@@ -587,17 +587,20 @@ impl Data {
     fn track_pill(&self) -> bool {
         self.media_enabled.get() && !self.media_view.borrow().title.is_empty()
     }
-    fn clipboard_feedback(&self)->Option<crate::island_model::clipboard::Kind>{
+    fn clipboard_feedback(&self)->Option<crate::island_model::clipboard::ToastStamp>{
         let kind=self.clipboard.try_borrow().ok()?.feedback()?;
-        if self.focus.get()!=Focus::Idle||self.has_privacy_pill()||self.suppressed.get()||self.region_failed.get()||self.passthrough.get(){return None}
+        if self.focus.get()!=Focus::Idle||self.has_privacy_pill()||self.suppressed.get()||self.region_failed.get()||self.passthrough.get()||self.suspended.get(){return None}
         #[cfg(feature="gsmtc-media")]
         if self.media_enabled.get()&&!self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty()){return None}
         Some(kind)
     }
     fn pill_width(&self) -> i32 { scene::COMPACT_ENVELOPE_W }
+    fn has_clipboard_toast_payload(&self)->bool{
+        self.clipboard.try_borrow().map_or(true,|v|v.has_toast_payload())
+    }
     fn private_pixel_surface(&self)->bool {
         #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return true}
-        self.page.get()==Page::Clipboard
+        self.page.get()==Page::Clipboard||self.has_clipboard_toast_payload()
     }
     fn has_privacy_pill(&self)->bool {
         #[cfg(feature="gsmtc-media")] { self.privacy.enabled() && matches!(self.privacy.view(),privacy::View::Active(..)|privacy::View::Unavailable) }
@@ -612,7 +615,9 @@ impl Data {
         let media=if self.track_pill(){200}else{0}; // same activity lane for short and long track titles
         #[cfg(not(feature="gsmtc-media"))]
         let media=0;
-        let right=if self.privacy_fixture()!=0||self.has_privacy_pill(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
+        let right=if self.privacy_fixture()!=0||self.has_privacy_pill(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){
+            if self.clipboard.try_borrow().ok().is_some_and(|v|v.toast().is_some_and(|t|t.detailed)){200}else{148}
+        }else{0};
         (media,right)
     }
     fn compact_layout(&self,width:i32)->scene::CompactLayout {
@@ -967,18 +972,20 @@ impl Data {
         use clipboard_ui::Action;
         if !clipboard_ui::is_visible(self){return;}
         self.invalidate_clipboard_actions();
-        let had_raw=self.clipboard.borrow().has_raw_preview();
+        let had_raw={let c=self.clipboard.borrow();c.has_raw_preview()||c.has_toast_payload()};
         match action {
-            Action::Enable=>{
+            Action::Enable|Action::EnableText|Action::EnableImages=>{
+                use crate::island_model::clipboard::ToastMode;
+                let mode=match action{Action::EnableText=>ToastMode::Text,Action::EnableImages=>ToastMode::Images,_=>ToastMode::Generic};
                 let Some(candidate)=clipboard_ui::foreground_candidate(w)else{
                     self.clipboard.borrow_mut().no_source();
                     self.redraw();return;
                 };
                 if !self.clipboard.borrow_mut().register_consent(w){self.redraw();return;}
                 // No RefCell borrow across modal nested-loop dispatch.
-                let confirmed=clipboard_ui::consent(w,&candidate);
+                let confirmed=clipboard_ui::consent(w,&candidate,mode);
                 if clipboard_ui::is_visible(self){
-                    if self.clipboard.borrow_mut().activate(w,candidate,confirmed) &&
+                    if self.clipboard.borrow_mut().activate(w,candidate,confirmed,mode) &&
                         unsafe{SetTimer(w,clipboard_ui::TICK,200,null_mut())}==0{
                         self.revoke_clipboard(w);
                     }
@@ -999,7 +1006,7 @@ impl Data {
     fn clipboard_tick(&self,w:Raw){
         let visible=clipboard_ui::is_visible(self);
         let mut view=self.clipboard.borrow_mut();
-        let had_raw=view.has_raw_preview();
+        let had_raw=view.has_raw_preview()||view.has_toast_payload();
         let changed=view.tick(w,visible);
         let clear=had_raw&&changed;
         if !view.needs_tick(){unsafe{KillTimer(w,clipboard_ui::TICK);}}
@@ -1770,7 +1777,7 @@ impl Data {
     }
     fn border_cache_safe_scene(&self) -> bool {
         #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return false}
-        if self.page.get()==Page::Clipboard||self.clipboard_feedback().is_some(){return false;}
+        if self.page.get()==Page::Clipboard||self.clipboard_feedback().is_some()||self.has_clipboard_toast_payload(){return false;}
         // Do not copy even our own potentially private text-bearing frames into the
         // animation cache. The static contour still renders on these scenes.
         // Any future private Clipboard page or preview must explicitly opt out here.
@@ -2484,7 +2491,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             // Refuse both print messages before WM_PRINT flag dispatch; do not
             // fall through to default nonclient/owned printing for a private page.
-            0x317 | 0x318 if d.page.get()==Page::Clipboard => Some(0),
+            0x317 | 0x318 if d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload() => Some(0),
             0x317 if b & 4 != 0 => {
                 if a != 0 {
                     paint::render(a as Raw, w, d);
@@ -2596,7 +2603,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             super::clipboard_broker::WM_CLIPBOARDUPDATE => {
                 if !d.suppressed.get() && !d.region_failed.get() && !d.passthrough.get(){
-                    d.clipboard.borrow_mut().on_sequence(m);
+                    let cleared=d.clipboard.borrow_mut().on_sequence(m);
+                    if cleared {d.cancel_compact_press();d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
                 }
                 Some(0)
             }
@@ -3092,7 +3100,8 @@ fn media_popup(w: Raw, d: &Data) {
 }
 
 #[cfg(nexora_clipboard_hosted_qa)]
-pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8{
+pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool,publish_toast:impl Fn(u8)->bool)->u8{
+    use crate::island_model::clipboard::{ToastMode,ToastKind};
     use super::clipboard_session::{AppCandidate,SessionState};
     use clipboard_ui::Action;
     use std::time::Duration;
@@ -3107,7 +3116,7 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8
     let island=Island::open(true).expect("owned Clipboard UI window");let d=&island.data;let w=d.window.get();
     unsafe{SetForegroundWindow(source);}
     island.reduced();island.toggle_pin();
-    let press=|target|unsafe{UpdateWindow(w);SendMessageW(w,0x202,0,d.test_point(target));};
+    let press=|target|unsafe{UpdateWindow(w);let p=d.test_point(target);SendMessageW(w,0x201,1,p);SendMessageW(w,0x202,0,p);};
     press(Target::Tab(Page::Tools));assert_eq!(d.page.get(),Page::Tools);
     press(Target::Tab(Page::Clipboard));assert_eq!(d.page.get(),Page::Clipboard);
     let pump=||{
@@ -3137,7 +3146,7 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8
         let Some(choice)=AppCandidate::observe(source)else{return false;};
         let mut view=d.clipboard.borrow_mut();
         assert!(view.register_consent(w),"hosted Windows session notifications unavailable");
-        view.activate(w,choice,confirmed)
+        view.activate(w,choice,confirmed,ToastMode::Generic)
     };
     // Exercise actual default-negative / affirmative native modal through
     // the own visible Island control. No external HWND is touched.
@@ -3154,9 +3163,9 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8
     assert!(publish(false));
     until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
     assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
+    assert!(!d.clipboard.borrow().has_toast_payload());
     let first=d.clipboard.borrow().rows().next().unwrap().id;
-    use crate::island_model::clipboard::Kind;
-    until(&||d.clipboard_feedback()==Some(Kind::Text),Duration::from_secs(5));
+    until(&||d.clipboard_feedback().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
     assert_eq!(d.curve.get().to,1.);assert_eq!(d.page.get(),Page::Clipboard);
     assert!(!d.border_cache_safe_scene());assert!(d.border_cache.borrow().is_none());
     println!("CLIPBOARD_UI_PASS explicit_scope_real_wm_clipboardupdate_generic_rows");
@@ -3178,19 +3187,22 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8
     // and never activates the Island or replaces a timer.
     d.dismiss_expansion();assert_eq!(d.curve.get().to,0.);assert!(!d.border_cache_safe_scene());
     unsafe{SetForegroundWindow(source);}assert!(publish(false));
-    until(&||d.clipboard_toast_painted.get()==Some(Kind::Text),Duration::from_secs(5));
+    until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
     assert_eq!(d.curve.get().to,0.);assert_eq!(unsafe{GetForegroundWindow()},source);
     clipboard_ui::capture_owned(&island,&images,"clipboard-toast-compact.bmp");
     until(&||d.clipboard_feedback().is_none()&&d.clipboard_toast_painted.get().is_none(),Duration::from_secs(5));
     assert_eq!(d.curve.get().to,0.);
+    assert!(publish_toast(3));for _ in 0..170{pump();}
+    assert!(d.clipboard_feedback().is_none());assert_eq!(d.clipboard.borrow().count(),1);
+    println!("CLIPBOARD_TOAST_PASS generic_scope_does_not_acquire_images");
     d.set_focus(FocusCommand::Five);assert!(matches!(d.focus.get(),Focus::Running(_)));
-    assert!(publish(false));until(&||d.clipboard.borrow().feedback()==Some(Kind::Text),Duration::from_secs(5));
+    assert!(publish(false));until(&||d.clipboard.borrow().feedback().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
     assert!(d.clipboard_feedback().is_none());assert!(d.clipboard_toast_painted.get().is_none());
     d.clipboard.borrow_mut().discard_feedback();d.set_focus(FocusCommand::Cancel);
-    assert!(publish(false));until(&||d.clipboard_toast_painted.get()==Some(Kind::Text),Duration::from_secs(5));
+    assert!(publish(false));until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==crate::island_model::clipboard::ToastKind::Text),Duration::from_secs(5));
     let right=d.compact_layout(d.logical(d.size.get().0)).activity.expect("painted clipboard activity");
     let point=((d.dip(18) as isize)<<16)|(d.dip((right.l+right.r)/2) as isize);
-    unsafe{SendMessageW(w,0x202,0,point);}
+    unsafe{SendMessageW(w,0x201,1,point);SendMessageW(w,0x202,0,point);}
     assert_eq!(d.page.get(),Page::Clipboard);assert_eq!(d.curve.get().to,1.);
     assert_eq!(unsafe{GetForegroundWindow()},source);
     until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
@@ -3293,6 +3305,68 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8
     until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
     clipboard_ui::capture_owned(&island,&images,"clipboard-after-lock.bmp");
     println!("CLIPBOARD_UI_PASS owned_lock_message_revokes_no_os_lock");
+    // Fresh explicit session with detailed text only. Consent and exact source
+    // are the ordinary product path, not a test-only authority bypass.
+    let enable=|action:Action|{
+        d.pinned.set(true);d.to_page(Page::Clipboard);d.target();unsafe{UpdateWindow(w);SetForegroundWindow(source);}
+        let yes=clipboard_ui::modal_fixture("NEXORA · Разрешение на историю буфера",6,None);
+        press(Target::Clipboard(action));assert!(yes.join().unwrap());
+        until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
+        d.dismiss_expansion();d.to_page(Page::Home);d.paint_layout(true);unsafe{UpdateWindow(w);SetForegroundWindow(source);}
+    };
+    enable(Action::EnableText);
+    assert!(publish_toast(3));for _ in 0..170{pump();}
+    assert!(d.clipboard_feedback().is_none()&&d.clipboard.borrow().count()==0);
+    assert!([320,360,420,480,604].into_iter().all(|w|scene::compact_layout_sized(w,0,200).activity.is_none_or(|r|r.r-r.l<=200&&r.r<=w&&(w==604||r.r-r.l<paint::TOAST_DETAIL_LANE_MIN))));
+    let mut width=None;let mut previous_pixels=None;
+    for (variant,name)in [(0,"clipboard-toast-text.bmp"),(1,"clipboard-toast-long.bmp"),(2,"clipboard-toast-unicode.bmp")]{
+        assert!(publish_toast(variant));
+        until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==ToastKind::Text&&Some(s)==d.clipboard_feedback()),Duration::from_secs(5));
+        {let v=d.clipboard.borrow();let t=v.toast().unwrap();let text=t.text.as_deref().unwrap();
+            assert!(t.detailed&&t.thumbnail.is_none()&&text.encode_utf16().count()<=64&&!text.contains(['\r','\n']));
+            if variant==0{assert_eq!(text,"Готово, NEXORA!");}if variant==1{assert!(text.ends_with('…'));}if variant==2{assert!(text.contains("Пример")&&text.contains("😀"));}}
+        assert!(d.private_pixel_surface()&&!d.border_cache_safe_scene()&&d.border_cache.borrow().is_none());
+        let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();let nw=r.r-r.l;
+        assert!((paint::TOAST_DETAIL_LANE_MIN..=200).contains(&nw)&&paint::clipboard_title_fits(d,r),"complete fixed toast title must fit selected native font");if let Some(old)=width{assert_eq!(old,nw);}width=Some(nw);
+        // Page::Home + compact raw toast: all external print DCs are denied;
+        // capture only the private test harness' known own synthetic surface.
+        clipboard_ui::capture_owned(&island,&images,name);
+        let pixels=clipboard_ui::verify_toast_pixels(d,&images.join(name),false);
+        if let Some(previous)=previous_pixels.replace(pixels.clone()){assert_ne!(previous,pixels,"detail text pixels must actually change");}
+        if variant==0{
+            // The competing timer wins visually, but does not grant export or
+            // cache authority over the still-retained explicit text payload.
+            d.set_focus(FocusCommand::Five);unsafe{UpdateWindow(w);}
+            assert!(d.clipboard.borrow().has_toast_payload()&&d.clipboard_feedback().is_none());
+            assert!(d.clipboard_toast_painted.get().is_none()&&d.private_pixel_surface()&&!d.border_cache_safe_scene()&&d.border_cache.borrow().is_none());
+            clipboard_ui::assert_private_print_denied(&island);
+            d.set_focus(FocusCommand::Cancel);unsafe{UpdateWindow(w);}
+            println!("CLIPBOARD_TOAST_PASS retained_detail_timer_priority_print_denied_cache_closed");
+        }
+    }
+    unsafe{SendMessageW(w,0x02b1,7,0);}
+    assert!(!d.clipboard.borrow().has_toast_payload());
+    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
+    println!("CLIPBOARD_TOAST_PASS text_explicit_unicode_bounded_constant_lane_print_denied_lock_clear");
+    enable(Action::EnableImages);
+    assert!(publish_toast(3));
+    until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==ToastKind::Image&&Some(s)==d.clipboard_feedback()),Duration::from_secs(5));
+    {let v=d.clipboard.borrow();let t=v.toast().unwrap();assert!(t.thumbnail.is_some()&&t.text.is_none()&&v.count()==0);}
+    clipboard_ui::capture_owned(&island,&images,"clipboard-toast-image.bmp");
+    let _=clipboard_ui::verify_toast_pixels(d,&images.join("clipboard-toast-image.bmp"),true);
+    assert!(publish_toast(4));
+    until(&||{let v=d.clipboard.borrow();v.toast().is_some_and(|t|t.stamp.kind==ToastKind::Image&&t.thumbnail.is_none())},Duration::from_secs(5));
+    assert_eq!(d.clipboard.borrow().count(),0);
+    clipboard_ui::capture_owned(&island,&images,"clipboard-toast-image-label.bmp");
+    let _=clipboard_ui::verify_toast_pixels(d,&images.join("clipboard-toast-image-label.bmp"),false);
+    for variant in [5,6]{assert!(publish_toast(variant));for _ in 0..170{pump();}
+        assert!(d.clipboard_feedback().is_none()&&!d.clipboard.borrow().has_toast_payload()&&d.clipboard.borrow().count()==0);}
+    assert!(publish_toast(3));until(&||d.clipboard.borrow().has_toast_payload(),Duration::from_secs(5));
+    unsafe{SendMessageW(w,0x02b1,7,0);}
+    assert!(!d.clipboard.borrow().has_toast_payload());
+    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
+    println!("CLIPBOARD_TOAST_PASS image_explicit_bounded_thumbnail_label_fallback_no_history_private_unknown_rejected_lock_clear");
+    d.pinned.set(true);d.to_page(Page::Clipboard);d.target();unsafe{UpdateWindow(w);SetForegroundWindow(source);}
     assert!(activate(true));
     until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
     assert!(publish(false));until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));

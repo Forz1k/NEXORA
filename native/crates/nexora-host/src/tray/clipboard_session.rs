@@ -3,7 +3,7 @@
 //! No actual renderer route invokes this module yet.
 #![allow(dead_code)]
 use super::{clipboard_broker::{Broker,CopyNotice,Event,SequenceListener,State,WM_CLIPBOARDUPDATE},package::StudioPackage};
-use crate::island_model::clipboard::{History,Kind};
+use crate::island_model::clipboard::{History,Kind,ToastMode};
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle,FromRawHandle,OwnedHandle};
 use std::sync::Arc;
@@ -83,12 +83,15 @@ impl Session{
     /// Explicit per-session UI confirmation after displaying selected paths.
     /// No blanket allowlist; the supplied app candidates are revalidated.
     pub(crate) fn opt_in(&mut self,confirmed:bool,allow:&[AppCandidate],exclude:&[AppCandidate],limit:usize,ttl:Duration)->bool{
+        self.opt_in_with_toast(confirmed,allow,exclude,limit,ttl,ToastMode::Generic)
+    }
+    pub(crate) fn opt_in_with_toast(&mut self,confirmed:bool,allow:&[AppCandidate],exclude:&[AppCandidate],limit:usize,ttl:Duration,mode:ToastMode)->bool{
         self.reap();
         let Some(package)=self.factory.0.as_ref()else{return false};
         if self.blocked||self.broker.is_some()||!confirmed||allow.is_empty()||allow.len()>32||exclude.len()>32
             ||!allow.iter().chain(exclude).all(AppCandidate::still_selected){return false}
         let mut h=History::default();
-        if !h.opt_in(allow.iter().map(|x|x.path.clone()).collect(),exclude.iter().map(|x|x.path.clone()).collect(),limit,ttl){return false}
+        if !h.opt_in_with_toast(allow.iter().map(|x|x.path.clone()).collect(),exclude.iter().map(|x|x.path.clone()).collect(),limit,ttl,mode){return false}
         let Ok(broker)=Broker::start_shared(package.clone(),h)else{return false};
         self.failed=false;self.broker=Some(broker);true
     }
@@ -108,6 +111,9 @@ impl Session{
         if msg!=WM_CLIPBOARDUPDATE{return false}
         let (Some(listener),Some(broker))=(self.listener.as_mut(),self.broker.as_ref())else{return false};
         listener.on_update(broker)
+    }
+    pub(crate) fn feedback_current(&self,sequence:u32)->bool{
+        self.state()==SessionState::Active&&self.listener.as_ref().is_some_and(|v|v.current(sequence))
     }
     pub(crate) fn query(&self,request:u64,query:&str,kind:Option<Kind>,reveal:bool)->bool{
         self.state()==SessionState::Active&&self.broker.as_ref().is_some_and(|b|b.snapshot(request,query,kind,reveal))
