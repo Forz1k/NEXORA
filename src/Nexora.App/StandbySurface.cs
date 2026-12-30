@@ -214,6 +214,86 @@ internal sealed class StandbySurface : Grid
     internal Rect[] PreviewNotificationBounds()=>preview?stack.Children.OfType<FrameworkElement>()
         .Select(child=>child.TransformToAncestor(stack).TransformBounds(new Rect(child.RenderSize))).ToArray():[];
     internal FrameworkElement? PreviewDragTarget(string kind)=>preview?scene.Children.OfType<FrameworkElement>().FirstOrDefault(x=>AutomationProperties.GetName(x)=="Переместить "+kind):null;
+    internal bool HasNotificationSlot=>model.Notifications&&!preview;
+    internal string[] NotificationCardTextForQa()=>stack.Children.OfType<Border>().SelectMany(card=>card.Child switch {
+        TextBlock text=>new[]{text.Text},
+        DockPanel row=>row.Children.OfType<TextBlock>().Select(t=>t.Text).Concat(row.Children.OfType<StackPanel>()
+            .SelectMany(p=>p.Children.OfType<TextBlock>().Select(t=>t.Text))),
+        _=>Array.Empty<string>()}).ToArray();
+    private StandbyNotificationState? lastLiveState;
+    private bool lastLiveExpanded;
+    private (string Name,int Count)[] lastLiveGroups=[];
+    internal FrameworkElement? LiveNotificationCardForQa()=>HasNotificationSlot?stack.Children.OfType<FrameworkElement>().LastOrDefault():null;
+    internal Rect[] LiveNotificationBoundsForQa()=>HasNotificationSlot?stack.Children.OfType<FrameworkElement>()
+        .Select(child=>child.TransformToAncestor(stack).TransformBounds(new Rect(child.RenderSize))).ToArray():[];
+    internal void SetLiveNotifications(StandbyNotificationSnapshot snapshot,Func<int,string> label,bool expandGroups=false)
+    {
+        if(!HasNotificationSlot)return;
+        // Notification state is already admission checked; do not retain prior
+        // display text when off, unavailable or waiting. Compare values to avoid
+        // recreating the same cards on a normal successful poll.
+        var state=snapshot.State;
+        (string Name,int Count)[] groups=[];
+        if(state==StandbyNotificationState.Ready)
+        {
+            // A malformed nonempty result (or a missing local alias) is never
+            // an empty-success receipt. Real session already validates counts;
+            // this is defense-in-depth at the rendering boundary.
+            if(snapshot.Counts.IsDefault||snapshot.Counts.Length>StandbyNotificationSelection.MaximumApps||
+                snapshot.Counts.Any(x=>x.Slot<0||x.Slot>=StandbyNotificationSelection.MaximumApps||x.Count is <1 or >StandbyNotificationSelection.MaximumToasts)||
+                snapshot.Counts.Select(x=>x.Slot).Distinct().Count()!=snapshot.Counts.Length||
+                snapshot.Counts.Sum(x=>x.Count)>StandbyNotificationSelection.MaximumToasts)
+                state=StandbyNotificationState.Error;
+            else if(!snapshot.Counts.IsEmpty)
+            {
+                groups=snapshot.Counts.OrderBy(x=>x.Slot).Select(x=>(Name:label(x.Slot),x.Count)).ToArray();
+                if(groups.Any(x=>string.IsNullOrWhiteSpace(x.Name))) {groups=[];state=StandbyNotificationState.Error;}
+            }
+        }
+        if(lastLiveState==state&&lastLiveExpanded==expandGroups&&lastLiveGroups.SequenceEqual(groups))return;
+        lastLiveState=state;lastLiveExpanded=expandGroups;lastLiveGroups=groups;
+        stack.Children.Clear();
+        if(groups.Length==0)
+        {
+            string message=state switch {
+                StandbyNotificationState.Ready=>"Нет уведомлений выбранных приложений",
+                StandbyNotificationState.Waiting=>"Уведомления · проверка счётчиков",
+                StandbyNotificationState.Denied=>"Уведомления · доступ отозван",
+                StandbyNotificationState.Error=>"Уведомления · источник недоступен",
+                _=>"Уведомления Windows · не подключены"};
+            var card=Glass(new Thickness(18,12,18,12),20);
+            card.Child=Text(message,15,true);card.VerticalAlignment=VerticalAlignment.Bottom;stack.Children.Add(card);return;
+        }
+        // Default iPhone-style collapsed stack: each additional real group
+        // contributes only one narrower layer descending below the front.
+        // No buttons and no input capture on the desktop surface.
+        if(!expandGroups)
+        {
+            for(int j=groups.Length-1;j>=1;j--)
+            {
+                var layer=Glass(new Thickness(0),21,true);layer.Height=72;layer.Width=456-j*26;
+                layer.Opacity=.86-j*.08;layer.HorizontalAlignment=HorizontalAlignment.Center;layer.VerticalAlignment=VerticalAlignment.Top;
+                layer.Margin=new(0,86+j*8,0,0);stack.Children.Add(layer);
+            }
+            var detail=groups.Length==1?"Содержимое скрыто":$"Всего по {groups.Length} группам · содержимое скрыто";
+            stack.Children.Add(LiveCountCard(groups[0].Name,groups.Sum(x=>x.Count),detail,72,86));
+            return;
+        }
+        for(int i=0;i<groups.Length;i++)
+            stack.Children.Add(LiveCountCard(groups[i].Name,groups[i].Count,"Содержимое скрыто",54,7+i*57));
+    }
+    private Border LiveCountCard(string name,int count,string detail,double height,double top)
+    {
+        var card=Glass(new Thickness(14,6,14,6),18);
+        card.Height=height;card.VerticalAlignment=VerticalAlignment.Top;card.Margin=new(0,top,0,0);
+        var row=new DockPanel();
+        var badge=Text(count.ToString(System.Globalization.CultureInfo.InvariantCulture),19,true);
+        badge.VerticalAlignment=VerticalAlignment.Center;badge.Margin=new(12,0,0,0);DockPanel.SetDock(badge,Dock.Right);row.Children.Add(badge);
+        var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        labels.Children.Add(Text(name,15,true));labels.Children.Add(Text(detail,12));
+        row.Children.Add(labels);card.Child=row;return card;
+    }
+
     private void BuildNotifications()
     {
         stack.Children.Clear();

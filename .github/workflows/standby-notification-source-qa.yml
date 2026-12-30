@@ -1,0 +1,92 @@
+name: StandBy notification source focused Windows qualification
+
+on:
+  push:
+    branches: [feature/standby-notification-source-qa]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standby-notification-source-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  focused:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/feature/standby-notification-source-qa' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Strict ordinary and WinRT contract builds, no package identity
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+              $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REF -cne 'refs/heads/feature/standby-notification-source-qa') { throw 'Wrong hosted context' }
+          $identity=& ./setup/Get-NexoraSourceIdentity.ps1 -RepositoryRoot $PWD.Path
+          if ($identity.sourceCommit -cne $env:GITHUB_SHA -or $identity.testedCommit -cne $env:GITHUB_SHA -or !$identity.treesEquivalent) { throw 'Candidate identity drift' }
+          git merge-base --is-ancestor c39c53d8a1b53cd695c7504d1697b0f566e774d7 HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Unapproved base' }
+          $version=(dotnet --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^10\.0\.4\d\d$') { throw 'Unexpected SDK' }
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if ($LASTEXITCODE -ne 0) { throw 'Ordinary strict build failed' }
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true -p:NexoraNotificationSource=true
+          if ($LASTEXITCODE -ne 0) { throw 'Opt-in WinRT strict build failed' }
+          $ordinary='src/Nexora.App/bin/Release/net10.0-windows'
+          $qualified='src/Nexora.App/bin/Release/net10.0-windows10.0.19041.0'
+          foreach($leaf in @('WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll')){
+            if ((Test-Path -LiteralPath (Join-Path $ordinary $leaf)) -or !(Test-Path -LiteralPath (Join-Path $qualified $leaf))) {throw 'Unexpected projection dependency boundary'}
+          }
+          Write-Host "STANDBY_NOTIFICATION_SOURCE_COMPILE=PASS commit=$($identity.sourceCommit) tree=$($identity.sourceTree) ordinary=noWinRT optional=WinRT19041"
+
+      - name: Full Foundation notification and legacy suites
+        run: |
+          $ErrorActionPreference='Stop'
+          $log=Join-Path $env:RUNNER_TEMP ('nexora-notification-foundation-'+[guid]::NewGuid().ToString('N')+'.txt')
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'Foundation failed' }
+          $summary=Get-Content -LiteralPath $log | Where-Object { $_ -match '^([0-9]+)/([0-9]+) foundation checks passed\.$' } | Select-Object -Last 1
+          if ($summary -notmatch '^([0-9]+)/([0-9]+) foundation checks passed\.$' -or [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[2] -lt 322) { throw 'Incomplete regression receipt' }
+          foreach($name in @(
+            'PASS StandBy notification explicit exact allowlist and bounded count grouping',
+            'PASS StandBy notification off-by-default and OS access before/after count query',
+            'PASS StandBy notification stale prompt/query cancellation, invalid grouping and true empty',
+            'PASS StandBy notification bounded pending freshness and detected revocation')){
+            if (!(Select-String -Quiet -LiteralPath $log -SimpleMatch -Pattern $name)) {throw "Missing $name"}
+          }
+
+      - name: Actual synthetic safe Studio smoke in both unpackaged variants
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($variant in @(@{path='net10.0-windows';compiled='false'},@{path='net10.0-windows10.0.19041.0';compiled='true'})){
+            $dir=Join-Path $env:RUNNER_TEMP ('nexora-notification-smoke-'+[guid]::NewGuid().ToString('N'))
+            if (Test-Path -LiteralPath $dir) {throw 'Fresh synthetic profile required'}
+            $app=(Resolve-Path ("src/Nexora.App/bin/Release/"+$variant.path+"/Nexora.exe")).Path
+            $assembly=Join-Path (Split-Path -Parent $app) 'Nexora.dll'
+            $appHash=(Get-FileHash -LiteralPath $app).Hash
+            $assemblyHash=(Get-FileHash -LiteralPath $assembly).Hash
+            $proc=Start-Process -FilePath $app -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+            try {
+              if (!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0) {throw 'Owned safe Studio smoke failed'}
+              if (!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')) {throw 'Missing terminal smoke receipt'}
+              $expected="compiled=$($variant.compiled);source=unavailable;prompt=not_run;query=not_run"
+              if ((Get-Content -Raw -LiteralPath (Join-Path $dir 'standby-notification-no-package.txt')).Trim() -cne $expected) {throw 'Unpackaged denial receipt mismatch'}
+              if (Test-Path -LiteralPath (Join-Path $dir 'standby-layout-v1.json')) {throw 'Unexpected sidecar write'}
+              if ((Get-FileHash -LiteralPath $app).Hash -cne $appHash -or (Get-FileHash -LiteralPath $assembly).Hash -cne $assemblyHash) {throw 'Exact executable identity drift'}
+              Write-Host "STANDBY_NOTIFICATION_UNPACKAGED=PASS $expected syntheticCollapsedExpandedCountRender=pass stableVisual=pass revoke=pass exit=0 app=$appHash assembly=$assemblyHash"
+            } finally {
+              if (!$proc.HasExited) {$proc.Kill();[void]$proc.WaitForExit(5000)}
+            }
+          }
+          Write-Host 'STANDBY_NOTIFICATION_SIGNED_PACKAGE=NOT_RUN STANDBY_NOTIFICATION_REAL_TOAST_QUERY=NOT_RUN STANDBY_NOTIFICATION_PHYSICAL=NOT_RUN STANDBY_WORKER_NOTIFICATION_CONSENT=NOT_RUN'
+      # No package registration, no trusted certificate, no personal notification
+      # queries, no artifact upload; existing installer gates stay mandatory.

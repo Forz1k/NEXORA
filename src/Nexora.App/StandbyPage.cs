@@ -44,7 +44,10 @@ public partial class MainWindow
             standbyPreview.AnimateFrame();
             if(Environment.TickCount64>=standbyPreviewNextUpdate){standbyPreviewNextUpdate=Environment.TickCount64+1000;standbyPreview.Update(DateTime.Now,null);}
         };
-        StandbyPane.IsVisibleChanged+=(_,_)=>{if(StandbyPane.IsVisible)OpenStandbyEditor();else ReleaseStandbyPreview();};
+        StandbyPane.IsVisibleChanged+=(_,_)=>{
+            if(StandbyPane.IsVisible)OpenStandbyEditor();
+            else {ReleaseStandbyPreview();if(!standbyArmed&&!standbyPendingManual&&standbyWindows.Count==0)RevokeStandbyNotifications();}
+        };
         IsVisibleChanged+=(_,_)=>{if(!IsVisible)ReleaseStandbyPreview();else if(StandbyPane.IsVisible)RenderStandbyPreview();};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized)ReleaseStandbyPreview();else if(StandbyPane.IsVisible&&IsVisible)RenderStandbyPreview();};
         Closed+=(_,_)=>{standbyClosing=true;StopStandby("StandBy остановлен.");ReleaseStandbyPreview();};
@@ -176,6 +179,7 @@ public partial class MainWindow
         StandbyArm.IsEnabled=edit&&!standbyDirty&&!standbyPendingManual&&standbyWindows.Count==0;
         StandbyStop.IsEnabled=standbyArmed||standbyPendingManual||standbyWindows.Count!=0;
         StandbyAllDisplays.IsEnabled=edit&&!standbyArmed&&!standbyPendingManual&&standbyWindows.Count==0;
+        UpdateStandbyNotificationControls();
     }
     private void SaveStandby(object sender,RoutedEventArgs e)
     {
@@ -242,15 +246,15 @@ public partial class MainWindow
     }
     private void ManualStandby(object sender,RoutedEventArgs e)
     {
-        StopStandby("");
+        StopStandby("",preserveNotificationGrant:true);
         try
         {
             if(!StandbyReady||standbyDirty||!StandbyProfileCurrent()||!CaptureStandbyTargets()||!StandbyWindows.LocalActiveDesktop())
-            {StandbyStatus.Text="StandBy не запущен: среда не подтверждена безопасной.";return;}
+            {RevokeStandbyNotifications();StandbyStatus.Text="StandBy не запущен: среда не подтверждена безопасной.";return;}
             // Explicit transition: never put a click-through layer over a
             // hidden active Studio control. User switches to desktop.
             standbyLease=StandbyLiveLease.TryAcquire();
-            if(standbyLease is null){StandbyStatus.Text="StandBy уже используется другим процессом.";return;}
+            if(standbyLease is null){RevokeStandbyNotifications();StandbyStatus.Text="StandBy уже используется другим процессом.";return;}
             standbyProfileCheckAt=Environment.TickCount64+2500;standbyManual=true;standbyPendingManual=true;standbyManualDeadline=Environment.TickCount64+30_000;standbyTick.Start();
             StandbyStatus.Text="Перейди на рабочий стол (Win+D). Показ начнётся после короткой паузы, не позднее 30 с.";
             UpdateStandbyAvailability();
@@ -260,14 +264,14 @@ public partial class MainWindow
     }
     private void ArmStandby(object sender,RoutedEventArgs e)
     {
-        StopStandby("");
+        StopStandby("",preserveNotificationGrant:true);
         try
         {
             if(!StandbyReady||standbyDirty||!StandbyProfileCurrent()||!CaptureStandbyTargets()||
                 !StandbyWindows.LocalActiveDesktop())
-            {StandbyStatus.Text="Автоматический режим недоступен.";return;}
+            {RevokeStandbyNotifications();StandbyStatus.Text="Автоматический режим недоступен.";return;}
             standbyLease=StandbyLiveLease.TryAcquire();
-            if(standbyLease is null){StandbyStatus.Text="StandBy уже используется другим процессом.";return;}
+            if(standbyLease is null){RevokeStandbyNotifications();StandbyStatus.Text="StandBy уже используется другим процессом.";return;}
             standbyProfileCheckAt=Environment.TickCount64+2500;standbyArmed=true;standbyLastAttempt=null;standbyTick.Start();
             StandbyStatus.Text=$"Ожидание {standbyBasis!.Document.IdleMinutes} мин. Только на обычном рабочем столе; до закрытия NEXORA.";
             UpdateStandbyAvailability();
@@ -328,6 +332,7 @@ public partial class MainWindow
                     else{StandbyStatus.Text="StandBy закрыт. Ожидание следующего простоя.";UpdateStandbyAvailability();}
                     return;
                 }
+                ExpireVisibleStandbyNotifications();
                 foreach(var window in standbyWindows)window.Surface.AnimateFrame();
                 if(Environment.TickCount64>=standbyNextUpdate)
                 {
@@ -335,6 +340,7 @@ public partial class MainWindow
                     var weather=standbyWeatherEpoch==homeWeatherEpoch&&DateTime.UtcNow-standbyWeatherAt is var age&&
                         age>=TimeSpan.Zero&&age<=TimeSpan.FromMinutes(30)?standbyWeather:null;
                     foreach(var window in standbyWindows)window.Surface.Update(DateTime.Now,weather);
+                    RefreshVisibleStandbyNotifications();
                 }
                 return;
             }
@@ -352,6 +358,7 @@ public partial class MainWindow
     }
     private bool CloseStandbyWindows()
     {
+        SuspendStandbyNotifications();
         foreach(var window in standbyWindows.ToArray())
         {
             try{if(!window.Retired)window.Close();if(window.NativeRetired)standbyWindows.Remove(window);}
@@ -365,8 +372,9 @@ public partial class MainWindow
         }
         return standbyWindows.Count==0;
     }
-    private void StopStandby(string reason)
+    private void StopStandby(string reason,bool preserveNotificationGrant=false)
     {
+        if(!preserveNotificationGrant)RevokeStandbyNotifications();
         standbyArmed=standbyManual=standbyPendingManual=false;standbyTick.Stop();
         if(!standbyRetirePending)standbyRetireAttempts=0;
         if(standbyRetireAttempts<StandbyRetireLimit||standbyClosing||Dispatcher.HasShutdownStarted)

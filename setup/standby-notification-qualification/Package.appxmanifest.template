@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TEMPLATE ONLY. Must be signed by an independently authorized, trusted publisher.
+     This file is not used by current Inno/portable or any auto-registration script. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+ xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap uap3 uap10 rescap">
+ <Identity Name="Nexora.Standby.Notifications" Publisher="__TRUSTED_CERTIFICATE_SUBJECT__" Version="__PACKAGE_VERSION__" ProcessorArchitecture="neutral"/>
+ <Properties>
+  <DisplayName>NEXORA StandBy notification qualification</DisplayName>
+  <PublisherDisplayName>NEXORA</PublisherDisplayName>
+  <Logo>Assets\storelogo.png</Logo>
+  <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+ </Properties>
+ <Resources><Resource Language="ru-ru"/></Resources>
+ <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.19045.0"/></Dependencies>
+ <Capabilities>
+  <rescap:Capability Name="runFullTrust"/>
+  <rescap:Capability Name="unvirtualizedResources"/>
+  <uap3:Capability Name="userNotificationListener"/>
+ </Capabilities>
+ <Applications>
+  <Application Id="Standby" Executable="Nexora.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+   <uap:VisualElements AppListEntry="none" DisplayName="NEXORA StandBy" Description="Уведомления: только выбранные счётчики" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
+  </Application>
+ </Applications>
+</Package>

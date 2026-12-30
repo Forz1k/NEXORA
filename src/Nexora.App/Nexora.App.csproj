@@ -13,6 +13,18 @@
     <ApplicationIcon>nexora.ico</ApplicationIcon>
     <Version>1.0.0</Version>
   </PropertyGroup>
+  <!-- Explicit source qualification only; ordinary installer/portable builds retain
+       their previous TFM and do not compile or carry the WinRT adapter. -->
+  <PropertyGroup Condition="'$(NexoraNotificationSource)' == 'true'">
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
+    <DefineConstants>$(DefineConstants);NEXORA_NOTIFICATION_SOURCE</DefineConstants>
+    <ApplicationManifest Condition="'$(NexoraNotificationManifest)' != ''">$(NexoraNotificationManifest)</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(NexoraNotificationSource)' == 'true' and '$(NexoraNotificationPublisher)' != ''">
+    <AssemblyMetadata Include="NexoraNotificationPublisher" Value="$(NexoraNotificationPublisher)" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Nexora.Core/Nexora.Core.csproj" />
     <!-- One reviewed protocol source, with no console EXE or additional deployment
@@ -61,6 +73,10 @@
   <ItemGroup Condition="'$(NexoraConnectPackage)' == 'true'">
     <AssemblyMetadata Include="NexoraConnectPackage" Value="owner-setup-v1" />
   </ItemGroup>
+  <Target Name="ValidateNexoraNotificationQualification" BeforeTargets="PrepareForBuild">
+    <Error Condition="('$(NexoraNotificationPublisher)' != '' or '$(NexoraNotificationManifest)' != '') and ('$(NexoraNotificationSource)' != 'true' or '$(NexoraNotificationPublisher)' == '' or '$(NexoraNotificationManifest)' == '')"
+           Text="A notification identity candidate requires explicit source qualification, publisher metadata and matching application manifest." />
+  </Target>
   <Target Name="ValidateNexoraConnectPackage" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(NexoraConnectPackage)' == 'true' and ('$(RuntimeIdentifier)' != 'win-x64' or '$(SelfContained)' != 'true' or '$(PublishSingleFile)' == 'true' or '$(NexoraRuntimeHostFile)' == '')"
            Text="Connect requires the existing protected app-local Windows package." />

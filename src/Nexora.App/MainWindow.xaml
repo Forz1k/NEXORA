@@ -794,6 +794,13 @@
       <CheckBox x:Name="StandbyAllDisplays" Content="На всех подключённых мониторах" Margin="0,10,0,9"/>
       <WrapPanel><Button x:Name="StandbyManualButton" Content="Показать на рабочем столе" Style="{StaticResource Primary}" Click="ManualStandby" Margin="0,0,8,7"/><Button x:Name="StandbyArm" Content="Включить по бездействию" Click="ArmStandby" Margin="0,0,8,7"/><Button x:Name="StandbyStop" Content="Отключить" Click="StopStandbyClick"/></WrapPanel>
       <TextBlock x:Name="StandbyStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock Text="Уведомления Windows · только количество" Style="{StaticResource WorkspaceHeading}" Margin="0,16,0,4"/>
+      <TextBlock Text="Разрешение Windows охватывает все текущие уведомления. NEXORA читает только метаданные источника и показывает счётчики выбранных приложений. Текст, отправители и история не читаются. Список действует только в текущей Studio; для отключения разрешения ОС открой параметры Windows." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+      <TextBlock Text="Одна строка на приложение: подпись|точный AUMID (до 3)" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+      <TextBox x:Name="StandbyNotificationAllowlist" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="600" MinHeight="64" TextChanged="StandbyNotificationSelectionChanged" IsEnabled="False" AutomationProperties.Name="Выбранные идентификаторы приложений для уведомлений" Margin="0,4,0,8"/>
+      <CheckBox x:Name="StandbyNotificationExpanded" Content="Развернуть группы на экране (только сессия)" IsChecked="False" IsEnabled="False" Margin="0,0,0,8"/>
+      <WrapPanel><Button x:Name="StandbyNotificationEnable" Content="Подключить счётчики на сессию" Click="EnableStandbyNotifications" IsEnabled="False" Margin="0,0,8,7"/><Button x:Name="StandbyNotificationDisable" Content="Отключить и скрыть" Click="DisableStandbyNotifications" IsEnabled="False"/></WrapPanel>
+      <TextBlock x:Name="StandbyNotificationStatus" Text="Источник недоступен" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
   </Border>
 </StackPanel></StackPanel>

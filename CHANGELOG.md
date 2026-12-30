@@ -1,5 +1,8 @@
 ## Liquid Aurora WDP1 · direct desktop clock placement (first scoped candidate)
 
+### StandBy notification source (private qualification candidate)
+- Actual Windows UserNotificationListener adapter in an explicit optional SDK-contract build, local exact allowlist/permission, count-only grouping, revocation and no-package denial. Default bottom-centre live stack with real combined counts, optional session-only expanded groups and bounded pending freshness without visual recreation. Ordinary build unchanged; signed client, live notifications, independent worker consent and release remain unqualified.
+
 ### StandBy P2A (private source candidate)
 - Added separate authenticated native tray StandBy-only start and disarm, existing exact worker/job/fence, cross-process live lease, saved monitor-only read-only runtime. No automatic start, actual notifications, mixed renderer startup or Windows lifetime claim.
 

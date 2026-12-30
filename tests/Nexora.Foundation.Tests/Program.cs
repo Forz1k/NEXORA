@@ -7,6 +7,10 @@ if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfile
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("StandBy notification explicit exact allowlist and bounded count grouping", StandbyNotificationChecks.SelectionAndCounts),
+    ("StandBy notification off-by-default and OS access before/after count query", StandbyNotificationChecks.ExplicitGrantAndRevocation),
+    ("StandBy notification stale prompt/query cancellation, invalid grouping and true empty", StandbyNotificationChecks.StaleResultsAndBounds),
+    ("StandBy notification bounded pending freshness and detected revocation", StandbyNotificationChecks.FreshnessAndPending),
     ("StandBy layout presets, bounded schema, reserved centre and independent monitors", StandbyChecks.Layout),
     ("StandBy fixed sidecar persistence, conflict and recovery without legacy writes", StandbyChecks.Persistence),
     ("StandBy idle admission, wraparound, input and permission retirement", StandbyChecks.Admission),
