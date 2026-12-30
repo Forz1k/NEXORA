@@ -210,7 +210,7 @@ impl OwnedGlobal {
 }
 impl Drop for OwnedGlobal{fn drop(&mut self){if !self.0.is_null(){unsafe{GlobalFree(self.0);}}}}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) enum CopyResult { Copied, Unavailable, ClipboardClearedAfterFailure }
+pub(crate) enum CopyResult { Copied, Unavailable, ClipboardClearedAfterFailure, UnconfirmedAfterFailure }
 /// Explicit user gesture only. Publish opt-outs *before* text, never text first.
 /// Clipboard can be cleared in a mid-set failure; expose this fact to caller.
 /// No automatic retry, paste, execution, link opening or forwarding.
@@ -232,8 +232,12 @@ unsafe fn copy_text(window:Raw,text:&str)->CopyResult{
     if unsafe{EmptyClipboard()}==0{return CopyResult::Unavailable}
     if !ex.transfer(privacy.exclude)||!hist.transfer(privacy.history)||!cloud.transfer(privacy.cloud)
         || !payload.transfer(CF_UNICODETEXT){
-        unsafe{EmptyClipboard();}
-        return CopyResult::ClipboardClearedAfterFailure;
+        // A second EmptyClipboard can itself fail. Do not claim the current
+        // clipboard is empty unless that cleanup succeeded.
+        #[cfg(test)]
+        if qa::intercept_cleanup_empty(){return CopyResult::UnconfirmedAfterFailure}
+        return if unsafe{EmptyClipboard()}!=0{CopyResult::ClipboardClearedAfterFailure}
+            else{CopyResult::UnconfirmedAfterFailure};
     }
     CopyResult::Copied
 }

@@ -2483,7 +2483,10 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
     press(Target::Tab(Page::Clipboard));assert_eq!(d.page.get(),Page::Clipboard);
     let pump=||{
         let mut msg:Msg=unsafe{zeroed()};
-        while unsafe{PeekMessageW(&mut msg,w,0,0,1)}!=0{
+        // Both exact synthetic source and Island are owned by this thread;
+        // a normal copy must service the source's WM_DESTROYCLIPBOARD.
+        while unsafe{PeekMessageW(&mut msg,null_mut(),0,0,1)}!=0{
+            if msg.msg==0x12 {continue}
             unsafe{TranslateMessage(&msg);DispatchMessageW(&msg);}
         }
         d.clipboard_tick(w);

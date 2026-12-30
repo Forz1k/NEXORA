@@ -12,6 +12,7 @@ thread_local! {
     static READS:Cell<u32>=const{Cell::new(0)};
     static TRANSFERS:RefCell<Vec<u32>>=const{RefCell::new(Vec::new())};
     static FAIL_FORMAT:Cell<Option<u32>>=const{Cell::new(None)};
+    static FAIL_CLEANUP:Cell<bool>=const{Cell::new(false)};
 }
 pub(super) fn test_owner_allowed()->bool {
     EXPECTED_OWNER.with(|w|!w.get().is_null() && unsafe{GetClipboardOwner()}==w.get())
@@ -20,6 +21,7 @@ pub(super) fn note_read(){assert!(test_owner_allowed());READS.with(|v|v.set(v.ge
 pub(super) fn intercept_transfer(format:u32)->bool{
     TRANSFERS.with(|v|v.borrow_mut().push(format));FAIL_FORMAT.with(|v|v.get()==Some(format))
 }
+pub(super) fn intercept_cleanup_empty()->bool{FAIL_CLEANUP.with(Cell::get)}
 fn reads()->u32{READS.with(Cell::get)}
 fn transfers()->Vec<u32>{TRANSFERS.with(|v|v.borrow().clone())}
 fn reset_transfers(){TRANSFERS.with(|v|v.borrow_mut().clear())}
@@ -238,6 +240,19 @@ fn isolated_hosted_owned_hwnd(){
     assert_eq!(transfers(),vec![privacy.exclude,privacy.history,privacy.cloud,CF_UNICODETEXT]);
     {let _o=Open::try_open(fix.0).unwrap();assert!(test_owner_allowed());assert_eq!(unsafe{EnumClipboardFormats(0)},0);}
     note("injected_text_transfer_failure_cleared");
+    reset_transfers();FAIL_FORMAT.with(|v|v.set(Some(CF_UNICODETEXT)));FAIL_CLEANUP.with(|v|v.set(true));
+    assert_eq!(unsafe{copy_from_history(fix.0,&mut model,id,n)},CopyResult::UnconfirmedAfterFailure);
+    FAIL_FORMAT.with(|v|v.set(None));FAIL_CLEANUP.with(|v|v.set(false));
+    assert_eq!(transfers(),vec![privacy.exclude,privacy.history,privacy.cloud,CF_UNICODETEXT]);
+    // Only fixture markers remain: no text transfer succeeded. The cleanup
+    // was simulated unavailable; explicitly clear owned fixture after test.
+    {let _o=Open::try_open(fix.0).unwrap();assert!(test_owner_allowed());
+        assert_eq!(privacy.formats(),Formats::Confidential);
+        let mut f=unsafe{EnumClipboardFormats(0)};
+        while f!=0{assert_ne!(f,CF_UNICODETEXT);f=unsafe{EnumClipboardFormats(f)};}
+        assert_ne!(unsafe{EmptyClipboard()},0);assert_eq!(unsafe{EnumClipboardFormats(0)},0);}
+    note("injected_cleanup_failure_unconfirmed_no_retry");
+
     assert!(model.text_for_explicit_copy(id,n+Duration::from_secs(30)).is_none());
     assert_eq!(unsafe{copy_from_history(fix.0,&mut model,id,n+Duration::from_secs(30))},CopyResult::Unavailable);note("pinned_ttl_explicit_copy_rejected");
     if first.is_none(){println!("CLIPBOARD_SYNTHETIC_NOT_RUN native capture/dedup exact source gate");}

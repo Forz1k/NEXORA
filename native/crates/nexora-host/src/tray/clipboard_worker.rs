@@ -177,6 +177,7 @@ fn run_child()->io::Result<()>{
                 capture::CopyResult::Copied=>wire::CopyStatus::Copied,
                 capture::CopyResult::Unavailable=>wire::CopyStatus::Unavailable,
                 capture::CopyResult::ClipboardClearedAfterFailure=>wire::CopyStatus::ClearedAfterFailure,
+                capture::CopyResult::UnconfirmedAfterFailure=>return Err(invalid()), // no successful ACK; retire exact child
             };
             output.write_all(&wire::copy_response(req,result))?;output.flush()?;
             continue
@@ -351,6 +352,20 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     unsafe{ShowWindow(w,5);SetForegroundWindow(w);}
     let mut foreground=0;unsafe{GetWindowThreadProcessId(GetForegroundWindow(),&mut foreground);}
     if foreground!=std::process::id(){println!("CLIPBOARD_ENDPOINT_NOT_RUN foreground attribution unavailable");return 2}
+    #[repr(C)]struct Pt{x:i32,y:i32}
+    #[repr(C)]struct Msg{w:Raw,msg:u32,a:usize,b:isize,time:u32,p:Pt,private:u32}
+    #[link(name="user32")]
+    unsafe extern "system"{
+        fn PeekMessageW(msg:*mut Msg,w:Raw,min:u32,max:u32,remove:u32)->i32;
+        fn TranslateMessage(msg:*const Msg)->i32;
+        fn DispatchMessageW(msg:*const Msg)->isize;
+    }
+    let pump_source=||{
+        let mut msg:Msg=unsafe{std::mem::zeroed()};
+        while unsafe{PeekMessageW(&mut msg,w,0,0,1)}!=0{
+            unsafe{TranslateMessage(&msg);DispatchMessageW(&msg);}
+        }
+    };
     let path=std::env::current_exe().unwrap().to_string_lossy().to_string();
     let mut h=History::default();assert!(h.launch_permit().is_none());println!("CLIPBOARD_ENDPOINT_PASS default_off");
     assert!(h.opt_in(vec![path.clone()],vec![],4,Duration::from_secs(30)));
@@ -365,7 +380,16 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     let failed=capture::qa_hold_clipboard(w,||worker.copy(&mut h,id)).expect("owned synthetic clipboard held");
     assert_eq!(failed,WorkerCopy::Known(wire::CopyStatus::Unavailable));
     println!("CLIPBOARD_COPY_PASS actual_worker_contention_not_copied");
-    assert_eq!(worker.copy(&mut h,id),WorkerCopy::Known(wire::CopyStatus::Copied));
+    // The main thread owns the synthetic source HWND. A real clipboard
+    // replacement sends WM_DESTROYCLIPBOARD here; pump it while the actual
+    // Worker runs off-thread, just as the product broker runs off UI.
+    let copied=std::thread::scope(|scope|{
+        let copy=scope.spawn(||worker.copy(&mut h,id));
+        let end=Instant::now()+Duration::from_secs(7);
+        while !copy.is_finished(){assert!(Instant::now()<end);pump_source();thread::sleep(Duration::from_millis(5));}
+        copy.join().unwrap()
+    });
+    assert_eq!(copied,WorkerCopy::Known(wire::CopyStatus::Copied));
     let copied_seq=capture::qa_verify_worker_copy("NEXORA synthetic clipboard fixture words").expect("exact synthetic copied text and marker values persisted after owned copy HWND teardown");
     assert_eq!(h.find("",None,Instant::now()).len(),1);
     assert!(matches!(worker.read(&mut h,copied_seq),WorkerResult::Rejected(wire::RejectCode::Private|wire::RejectCode::Source)));
@@ -387,10 +411,6 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     assert!(h.find("",None,Instant::now()).is_empty());assert!(worker.retire());println!("CLIPBOARD_ENDPOINT_PASS actual_worker_excluded_scope_and_exit");
     drop(worker);
     use super::clipboard_broker::{Broker,SequenceListener,State,Event,WM_CLIPBOARDUPDATE};
-    #[repr(C)]struct Pt{x:i32,y:i32}
-    #[repr(C)]struct Msg{w:Raw,msg:u32,a:usize,b:isize,time:u32,p:Pt,private:u32}
-    #[link(name="user32")]
-    unsafe extern "system"{fn PeekMessageW(msg:*mut Msg,w:Raw,min:u32,max:u32,remove:u32)->i32;}
     fn wait_event(b:&Broker)->Event{
         let end=Instant::now()+Duration::from_secs(3);
         loop{if let Some(e)=b.try_event(){return e}
@@ -423,7 +443,7 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     assert!(broker.copy_explicit(5,id));
     let end=Instant::now()+Duration::from_secs(3);
     loop{if let Some(notice)=broker.copy_notice(){assert_eq!(notice.request,5);assert_eq!(notice.outcome,CopyOutcome::Copied);break}
-        assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5));}
+        assert!(Instant::now()<end);pump_source();thread::sleep(Duration::from_millis(5));}
     assert!(capture::qa_verify_worker_copy("NEXORA synthetic clipboard fixture words").is_some());
     println!("CLIPBOARD_BROKER_PASS pin_and_actual_explicit_copy_result");
     assert!(broker.snapshot(6,"",None,true)); // leave queued sensitive snapshot unread
