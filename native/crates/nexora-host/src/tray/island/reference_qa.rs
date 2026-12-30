@@ -24,6 +24,7 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn GetWindowRgn(w: Raw, r: Raw) -> i32;
     fn UpdateWindow(w: Raw) -> i32;
+    fn GetUpdateRect(w: Raw, rect: Raw, erase: i32) -> i32;
     fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 
@@ -270,6 +271,55 @@ fn native_reference_owned_frames() {
     d.hot.set(Some(Target::Tab(Page::Volume)));
     capture(&island, &dir, "088-hover.bmp");
     d.hot.set(None);
+    // Exact owned HWND, synthetic scene; change only the test-local motion state,
+    // never OS preferences. The page is already fully expanded and stable.
+    let system_reduced = d.system_reduced.replace(false);
+    if !high_contrast() {
+        d.no_motion.set(false);
+        unsafe { UpdateWindow(w) };
+        let point = d.test_point(Target::Tab(Page::Music));
+        d.point_at(w, point as i16 as i32, (point >> 16) as i16 as i32);
+        assert_eq!(d.hot.get(), Some(Target::Tab(Page::Music)));
+        assert!(d.light_since.get().is_some(), "hover starts finite reflection");
+        d.light_since.set(Some(Instant::now()));
+        capture(&island, &dir, "glass-hover-start.bmp");
+        d.light_since.set(Some(Instant::now() - std::time::Duration::from_millis(90)));
+        capture(&island, &dir, "glass-hover-middle.bmp");
+        d.light_since.set(Some(Instant::now() - std::time::Duration::from_millis(220)));
+        unsafe { SendMessageW(w, 0x113, MOTION_TICK, 0) };
+        assert!(d.light_since.get().is_none());
+        capture(&island, &dir, "glass-hover-end.bmp");
+        unsafe { UpdateWindow(w) };
+        assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
+        // Even an already queued tick after the endpoint must not repaint a settled page.
+        unsafe { SendMessageW(w, 0x113, MOTION_TICK, 0) };
+        assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
+        d.to_page(Page::Music);
+        assert!(d.light_since.get().is_some(), "tab starts finite reflection");
+        d.no_motion.set(true);
+        assert_eq!(d.light_phase(Instant::now()), 1.);
+        d.start_light();
+        assert!(d.light_since.get().is_none(), "reduced motion rejects a new animation");
+        d.no_motion.set(false);
+        d.start_light();
+        assert!(d.light_since.get().is_some());
+        d.suppressed.set(true);
+        unsafe { SendMessageW(w, 0x113, MOTION_TICK, 0) };
+        assert!(d.light_since.get().is_none(), "hidden window stops finite reflection");
+        d.suppressed.set(false);
+        d.no_motion.set(true);
+        d.to_page(Page::Home);
+        d.hot.set(None);
+        // Actual per-pixel layered submission if supported by the disposable
+        // hosted runner; the numeric two-background test covers the alpha maths.
+        let layered = !d.flat.get() && d.present(w, None);
+        println!("NEXORA_ISLAND_GLASS_MOTION=PASS;owned_hwnd;hover_tab_start;endpoint_clears;queued_idle_tick_no_invalidation;reduced_motion;hidden_stops;layered_present={layered};desktop_readback=NOT_RUN");
+    } else {
+        println!("NEXORA_ISLAND_GLASS_MOTION=SKIP;host_high_contrast");
+    }
+    d.no_motion.set(true);
+    d.system_reduced.set(system_reduced);
+    d.light_since.set(None);
     island.toggle_pin();
     capture(&island, &dir, "086-track.bmp");
     island.toggle_pin();

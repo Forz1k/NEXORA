@@ -46,6 +46,7 @@ unsafe extern "system" {
         wrap: i32,
         brush: *mut Raw,
     ) -> i32;
+    fn GdipSetLinePresetBlend(brush: Raw, colors: *const u32, positions: *const f32, count: i32) -> i32;
     fn GdipDeleteBrush(brush: Raw) -> i32;
     fn GdipFillPath(graphics: Raw, brush: Raw, path: Raw) -> i32;
     fn GdipCreatePen1(color: u32, width: f32, unit: i32, pen: *mut Raw) -> i32;
@@ -168,6 +169,14 @@ fn gradient(r: Rect, first: u32, last: u32) -> Option<Brush> {
     (ok && !raw.is_null()).then_some(Brush(raw))
 }
 
+/// Diagonal reflected light over a bounded shape, never desktop readback.
+fn diagonal(r: Rect, first: u32, last: u32) -> Option<Brush> {
+    let from = PointF { x: r.l as f32 - 1., y: r.t as f32 - 1. };
+    let to = PointF { x: r.r as f32 + 1., y: r.b as f32 + 1. };
+    let mut raw = null_mut();
+    let ok = unsafe { GdipCreateLineBrush(&from, &to, first, last, 3, &mut raw) } == 0;
+    (ok && !raw.is_null()).then_some(Brush(raw))
+}
 /// COLORREF to opaque ARGB.
 fn argb(c: u32) -> u32 {
     0xff00_0000 | ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255)
@@ -198,11 +207,27 @@ pub(super) fn wash(dc: Raw, r: Rect, radius: f32, top: u32, foot: u32) -> bool {
     let (Some(graphics), Some(shape), Some(brush)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),
-        gradient(r, argb(top), argb(foot)),
+        diagonal(r, mix(argb(top), 0xffff_ffff, 5), argb(foot)),
     ) else {
         return false;
     };
-    unsafe { GdipFillPath(graphics.0, brush.0, shape.0) == 0 }
+    if unsafe { GdipFillPath(graphics.0, brush.0, shape.0) } != 0 {
+        return false;
+    }
+    // A hairline diffuse sheen on large content surfaces only; small controls
+    // remain quiet so the layout does not revert to a stack of neon cards.
+    if r.r - r.l >= 160 && r.b - r.t >= 60 {
+        let y = r.t as f32 + 1.5;
+        let points = [PointF { x: r.l as f32 + radius, y }, PointF { x: r.r as f32 - radius, y }];
+        let mut pen = null_mut();
+        if points[1].x > points[0].x && unsafe { GdipCreatePen1(0x12ff_ffff, 1., 2, &mut pen) } == 0 {
+            unsafe {
+                GdipDrawLines(graphics.0, pen, points.as_ptr(), 2);
+                GdipDeletePen(pen);
+            }
+        }
+    }
+    true
 }
 
 /// Reference 03 body: lighter top, deeper foot, a lit lavender edge and a soft glow inside it.
@@ -219,11 +244,18 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     } else {
         (mix(edge, 0xffff_ffff, 68), 0xff080a12)
     };
+    let fill = if tall && !light && (18. * px..=24. * px).contains(&radius) {
+        // Main shell: a wide diagonal reflected wash, bright near the crown and
+        // falling into smoked ink. The edge stays separate and restrained.
+        diagonal(r, mix(body, edge, 25), mix(body, shade, 24))
+    } else {
+        gradient(r, mix(body, shine, top), mix(body, shade, foot))
+    };
     let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),
         round_path(r, px / 2., radius),
-        gradient(r, mix(body, shine, top), mix(body, shade, foot)),
+        fill,
         gradient(r, mix(edge, 0xffff_ffff, 48), mix(edge, shade, 48)),
     ) else {
         return false;
@@ -287,11 +319,21 @@ pub(super) fn reflection(dc: Raw, r: Rect, px: f32, phase: f32, color: u32) {
     let center = r.l as f32 + 22. * px + span * (0.25 + 0.40 * phase.clamp(0., 1.));
     let half = (span * 0.19).min(112. * px);
     let tint = argb(color) & 0x00ff_ffff;
-    for (spread, width, alpha) in [(1., 5., 0x0c), (0.82, 2.5, 0x23), (0.55, 1., 0x5a)] {
+    for (spread, width, alpha) in [(1., 7., 0x29u32), (0.85, 2., 0x73)] {
         let y = r.t as f32 + 3. * px;
         let points = [PointF { x: center - half * spread, y }, PointF { x: center + half * spread, y }];
+        let mut raw = null_mut();
+        if unsafe { GdipCreateLineBrush(&points[0], &points[1], tint, tint, 3, &mut raw) } != 0 || raw.is_null() {
+            continue;
+        }
+        let brush = Brush(raw);
+        let colors = [tint, ((alpha / 3) << 24) | tint, (alpha << 24) | tint, ((alpha / 3) << 24) | tint, tint];
+        let positions = [0., 0.2, 0.5, 0.8, 1.];
+        if unsafe { GdipSetLinePresetBlend(brush.0, colors.as_ptr(), positions.as_ptr(), 5) } != 0 {
+            continue;
+        }
         let mut pen = null_mut();
-        if unsafe { GdipCreatePen1((alpha << 24) | tint, width * px, 2, &mut pen) } == 0 {
+        if unsafe { GdipCreatePen2(brush.0, width * px, 2, &mut pen) } == 0 {
             unsafe {
                 GdipDrawLines(g.0, pen, points.as_ptr(), 2);
                 GdipDeletePen(pen);

@@ -513,13 +513,13 @@ impl Data {
     // Short interaction-only reflection. The existing window timer services it
     // and stops at the exact endpoint; no idle animation or new timer source.
     fn light_phase(&self, now: Instant) -> f32 {
-        if self.no_motion.get() || self.system_reduced.get() || self.suppressed.get() || self.region_failed.get() {
+        if self.no_motion.get() || self.system_reduced.get() || high_contrast() || self.suppressed.get() || self.region_failed.get() {
             return 1.;
         }
         self.light_since.get().map_or(1., |start| light_progress(now.saturating_duration_since(start)))
     }
     fn start_light(&self) {
-        if self.no_motion.get() || self.system_reduced.get() || self.suppressed.get() || self.region_failed.get() {
+        if self.no_motion.get() || self.system_reduced.get() || high_contrast() || self.suppressed.get() || self.region_failed.get() {
             self.light_since.set(None);
             return;
         }
@@ -1763,7 +1763,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                     unsafe { KillTimer(w, MOTION_TICK) };
                 }
                 d.paint_layout(false);
-                if light_was_active { d.redraw(); }
+                if light_was_active && !c.animating(now) { d.redraw(); }
                 Some(0)
             }
             0x113 if a == load::LOAD_TICK => {

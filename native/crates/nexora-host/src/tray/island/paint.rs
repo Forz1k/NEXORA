@@ -471,7 +471,7 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
 }
 /// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
 pub(super) fn panel_color(d: &Data) -> u32 {
-    d.look.get().tint(0x10101d)
+    d.look.get().tint(0x151226)
 }
 /// Colours are COLORREF; `part` is a percentage of `b`.
 fn blend(a: u32, b: u32, part: u32) -> u32 {
@@ -502,16 +502,16 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
     };
     let ground = theme(0x080a13, 5);
-    let panel = theme(0x10101d, 5);
-    let card = theme(0x242431, 5);
+    let panel = theme(0x151226, 5);
+    let card = theme(0x25223a, 5);
     let rail = theme(0x37364b, 5);
-    let tile = theme(0x252538, 5);
+    let tile = theme(0x28243d, 5);
     let edge = theme(0x514c68, 8);
-    let outer = theme(0x77708c, 8);
+    let outer = theme(0x8f77b2, 8);
     let ink = theme(0xfcfbff, 8);
     let low = theme(0xd3c8f5, 8);
     let accent = theme(0xd2a8ff, 8);
-    let active = theme(0x403356, 5);
+    let active = theme(0x584277, 5);
     let box_ = |r: Rect, radius: i32, color, line| {
         let px = dp(1).max(1) as f32;
         if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
@@ -541,7 +541,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     box_(
         rect(pill.l, 0, pill.r, 40),
         20,
-        theme(0x10101d, 5),
+        theme(0x151226, 5),
         blend(outer, ink, 12),
     );
     let time = d.clock();
@@ -689,7 +689,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         return;
     }
     // Keep the existing alpha boundary, easing and reduced-motion behavior.
-    box_(rect(0, scene::PANEL_Y, w, h), 20, panel, blend(outer, panel, 42));
+    box_(rect(0, scene::PANEL_Y, w, h), 20, panel, blend(outer, panel, 24));
     let page = d.page.get();
     let (curve, now) = (d.curve.get(), Instant::now());
     if !hc && look.theme != 4 {
@@ -715,7 +715,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let top = if small { 108 } else { 132 };
             // Character receives its own wash and halo, not another grid of cards.
             // Still picture: no voice capture, generated speech or activity implied.
-            wash(rect(16, 108, w - 16, 323), 20, blend(card, accent, 8), panel);
+            wash(rect(16, 108, w - 16, 323), 20, blend(card, accent, 15), panel);
             if !hc {
                 let halo = size / 2 + 5;
                 box_(rect(center - halo, top - 5, center + halo, top + size + 5), halo, panel, accent);
@@ -1067,7 +1067,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let radius = 14;
             // One featured weather/clock scene, a shared telemetry field, a quiet
             // status rail. No action targets change or disappear.
-            let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 32 });
+            let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 38 });
             wash(rect(clock.l, clock.t, clock.r, clock.b), 19, sky, panel);
             if !hc {
                 let hi = rect(clock.l + 18, clock.t + 5, clock.r - 18, clock.t + 7);
@@ -1487,7 +1487,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             // not the darker saturated control face used in the other themes.
             blend(panel, accent, 16)
         } else if strong {
-            theme(0x55446f, 13)
+            theme(0x68488d, 13)
         } else if b.primary {
             active
         } else if tab {
@@ -1538,7 +1538,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 },
                 face,
                 if tab && b.primary {
-                    blend(edge, accent, 35)
+                    blend(edge, accent, 68)
                 } else if tab {
                     face
                 } else if hot {
