@@ -107,7 +107,7 @@ pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
     }
 }
 /// Slightly translucent smoked glass only at nominal 100% user opacity.
-fn blend_pixel(src:u32,body:u32,alpha:u32)->u32{
+pub(super) fn blend_pixel(src:u32,body:u32,alpha:u32)->u32{
     if alpha==256{return src;}
     let rb=(((src&0xff00ff)*alpha+(body&0xff00ff)*(256-alpha))>>8)&0xff00ff;
     rb|((((src&0xff00)*alpha+(body&0xff00)*(256-alpha))>>8)&0xff00)
@@ -176,7 +176,7 @@ impl BorderCache {
     }
 }
 pub(super) struct Prepared {
-    size:(i32,i32), raw:Vec<u32>,
+    size:(i32,i32), raw:Vec<u32>, text:Vec<super::morph_text::Patch>,
 }
 impl Data {
     fn can_prepare_home(&self)->bool{
@@ -298,22 +298,30 @@ impl Data {
                             // The target layout is never scaled. Its rows are clipped by the moving rim.
                             let target=self.shape(g.target,1.).area;
                             let page=scene::rect(0,0,target.r-target.l,target.b);
+                            let offset=(shape.area.r-page.r).max(0).min(r.r-page.r.min(r.r)) as usize;
+                            let gate=super::morph_text::Gate{shape,offset:offset as i32,ramp:self.dip(12)};
                             let base=self.prepared.borrow_mut().take();
                             if let Some(base)=base.filter(|b|Some(b.size.1)==prepare && b.size.0==r.r){
-                                unsafe{std::slice::from_raw_parts_mut(ptr,len)}.copy_from_slice(&base.raw[..len]);
+                                let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
+                                pixels.copy_from_slice(&base.raw[..len]);
+                                for run in &base.text {run.reveal(pixels,gate);}
                                 self.prepared.replace(Some(base));
                             }else{
-                                paint::draw_scene_base(dc,page,self);
+                                let backing=prepare.map(|h|(ptr.cast_const(),r.r,h));
+                                // The painter's recording scope ends before selecting another bitmap.
+                                let (text,complete)=unsafe{super::morph_text::paint(dc,gate,backing,||paint::draw_scene_base(dc,page,self))};
                                 unsafe{GdiFlush()};
-                                if let Some(h)=prepare && self.can_prepare_home() && epoch==self.border_cache_epoch.get()
-                                    && let Some(raw)=copy_pixels(unsafe{std::slice::from_raw_parts(ptr,(h*r.r)as usize)}) {
-                                    self.prepared.replace(Some(Prepared{size:(r.r,h),raw}));
+                                let saved=prepare.filter(|_|complete && self.can_prepare_home() && epoch==self.border_cache_epoch.get())
+                                    .and_then(|h|copy_pixels(unsafe{std::slice::from_raw_parts(ptr,(h*r.r)as usize)}).map(|raw|(h,raw)));
+                                let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
+                                for run in &text {run.reveal(pixels,gate);}
+                                if let Some((h,raw))=saved{
+                                    self.prepared.replace(Some(Prepared{size:(r.r,h),raw,text}));
                                 }
                             }
                             let band=self.dip(44).min(r.b) as usize;
                             let stride=r.r as usize;
                             let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
-                            let offset=(shape.area.r-page.r).max(0).min(r.r-page.r.min(r.r)) as usize;
                             let span=(page.r as usize).min(stride.saturating_sub(offset));
                             if offset>0 && span>0 {
                                 for row in pixels.chunks_exact_mut(stride){row.copy_within(..span,offset);}

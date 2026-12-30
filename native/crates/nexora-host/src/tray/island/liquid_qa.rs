@@ -6,6 +6,24 @@ thread_local! {
 }
 struct Tape {
     start:Instant, save:bool, rows:Vec<String>, buffers:Vec<Vec<u8>>,
+    hosted:bool, selected:Vec<Selected>, selected_bytes:usize,
+}
+struct Selected { name:String, w:i32, h:i32, bits:Vec<u32> }
+impl Selected {
+    fn write(&self,dir:&std::path::Path){
+        // 32-bit top-down DIB, composited against fixed neutral colour, only
+        // from the buffer of an already successful owned UpdateLayeredWindow.
+        let mut out=std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true)
+            .open(dir.join(format!("{}.bmp",self.name))).unwrap());
+        let size=(self.bits.len()*4)as u32;
+        out.write_all(b"BM").unwrap();
+        for value in [size+54,0,54,40,self.w as u32,(-self.h)as u32,1|(32<<16),0,size,0,0,0,0]{out.write_all(&value.to_le_bytes()).unwrap();}
+        for &p in &self.bits {
+            let a=p>>24;
+            let rgb=[0,8,16].map(|s|((((p>>s)&255)+238*(255-a)/255).min(255))as u8);
+            out.write_all(&[rgb[0],rgb[1],rgb[2],255]).unwrap();
+        }
+    }
 }
 pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
     TAPE.with_borrow_mut(|slot|{
@@ -14,6 +32,18 @@ pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
         let a=d.shape(g.panel,g.progress).area;
         let stamp=t.start.elapsed().as_micros();
         t.rows.push(format!("{stamp},{},{},{},{},{},{},{},{},{:?},{}",r.r,r.b,g.progress,a.l,a.t,a.r,a.b,g.source,d.page.get(),d.behavior.get().border));
+        if t.hosted {
+            let owner=match d.page.get(){Page::Home=>"home",Page::Music=>"music",Page::Timer=>"timer",Page::PrivacyFixture=>"privacy",_=>return};
+            let phase=if g.morph {if d.curve.get().to==0.{"close"}else{"open"}}else if g.compact(){"compact"}else{"settled"};
+            let bin=if g.morph{(g.progress*6.).floor() as u8}else{0};
+            let name=format!("{owner}-{phase}-{}-{bin}",g.source);
+            let bytes=bits.len()*4;
+            let keyframe=!g.morph || matches!(bin,1|3|5);
+            if keyframe && t.selected.len()<80 && t.selected_bytes+bytes<=48*1024*1024 && !t.selected.iter().any(|f|f.name==name) {
+                t.selected_bytes+=bytes;
+                t.selected.push(Selected{name,w:r.r,h:r.b,bits:bits.to_vec()});
+            }
+        }
         if t.save{
             // Only hold the synthetic frames. No I/O or codec in the presentation loop.
             assert!(t.buffers.len()<1200);
@@ -34,7 +64,15 @@ fn local_motion(){
     let dir=std::path::PathBuf::from(std::env::var_os("NEXORA_LIQUID_QA").unwrap());
     assert!(dir.is_dir());
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
-    let record=scenario.is_empty();
+    let hosted=scenario=="hosted";
+    if hosted {
+        for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
+            ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/design/island-3-1-liquid-motion"),
+            ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
+        assert_eq!(dir,std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx31-motion"));
+        assert!(dir.read_dir().unwrap().next().is_none());
+    }
+    let record=scenario.is_empty() || hosted;
     let island=Island::open(false).expect("exclusive test window");
     let d=&island.data;let w=d.window.get();
     d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
@@ -45,7 +83,7 @@ fn local_motion(){
     d.behavior.set(behavior::Behavior::default());
     d.paint_layout(true);unsafe{UpdateWindow(w)};
     let started=Instant::now();
-    TAPE.set(Some(Tape{start:started,save:record,rows:vec![],buffers:vec![]}));
+    TAPE.set(Some(Tape{start:started,save:record&&!hosted,rows:vec![],buffers:vec![],hosted,selected:vec![],selected_bytes:0}));
     let render=||{
         d.paint_layout(true);
         unsafe{UpdateWindow(w)};
@@ -151,8 +189,15 @@ fn local_motion(){
     let tape=TAPE.take().unwrap();
     let mut out=std::fs::File::create(dir.join("frames.csv")).unwrap();
     writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
-    for row in tape.rows {writeln!(out,"{row}").unwrap();}
-    if record {
+    for row in &tape.rows {writeln!(out,"{row}").unwrap();}
+    if hosted {
+        for owner in ["home","music","timer","privacy"]{
+            assert!(tape.selected.iter().any(|f|f.name.starts_with(&format!("{owner}-settled"))),"missing settled {owner}");
+            assert!(tape.selected.iter().filter(|f|f.name.starts_with(&format!("{owner}-open"))).count()>=2,"missing opening {owner}");
+        }
+        for f in &tape.selected{f.write(&dir);}
+        println!("NX31_OWNED_MOTION rows={} selected={} desktop=NOT_CAPTURED real_microphone=NOT_RUN",tape.rows.len(),tape.selected.len());
+    }else if record {
         let mut raw=std::io::BufWriter::new(std::fs::File::create(dir.join("frames.bgra")).unwrap());
         for buf in tape.buffers{raw.write_all(&buf).unwrap();}
     }

@@ -1,0 +1,120 @@
+//! Reveal a complete line of glyphs, not fragments exposed by the growing panel.
+//! Never inspect a screen DC. The recording path is for the already cacheable Home
+//! material only; other pages use measured ink and never retain text or pixels here.
+use super::{Raw, Rect, layer::Shape};
+use std::cell::RefCell;
+
+#[derive(Clone, Copy)]
+pub(super) struct Gate {
+    pub shape: Shape,
+    pub offset: i32,
+    pub ramp: i32,
+}
+impl Gate {
+    pub(super) fn opacity(self, r: Rect) -> u32 {
+        if r.r <= r.l || r.b <= r.t { return 0; }
+        let a=self.shape.area;
+        let radius=self.shape.radius;
+        let margin = |x:i32, y:i32| {
+            let x=x as f32+0.5; let y=y as f32+0.5;
+            let qx=(a.l as f32+radius-x).max(x-(a.r as f32-radius));
+            let qy=(a.t as f32+radius-y).max(y-(a.b as f32-radius));
+            radius - (qx.max(0.).hypot(qy.max(0.)) + qx.max(qy).min(0.))
+        };
+        let l=r.l+self.offset; let right=r.r-1+self.offset;
+        // A rounded rectangle is convex: all four corners inside means the whole run fits.
+        let inset=margin(l,r.t).min(margin(right,r.t)).min(margin(l,r.b-1)).min(margin(right,r.b-1));
+        let t=((inset-1.)/self.ramp.max(1) as f32).clamp(0.,1.);
+        (256.*t*t*(3.-2.*t)).round() as u32
+    }
+}
+pub(super) struct Patch { bounds:Rect, changes:Vec<(u32,u32,u32)> }
+impl Patch {
+    pub(super) fn reveal(&self, pixels:&mut [u32], gate:Gate) {
+        let alpha=gate.opacity(self.bounds);
+        if alpha==256 {return;}
+        for &(idx,before,after) in &self.changes {
+            if let Some(p)=pixels.get_mut(idx as usize) && *p==after {
+                *p=super::layer::blend_pixel(after,before,alpha);
+            }
+        }
+    }
+}
+struct Backing { ptr:*const u32, width:i32, height:i32 }
+struct State {
+    dc:Raw, gate:Gate, backing:Option<Backing>, patches:Vec<Patch>, count:usize, complete:bool
+}
+thread_local! { static STATE:RefCell<Option<State>>=const{RefCell::new(None)}; }
+struct Restore(Option<State>);
+impl Drop for Restore { fn drop(&mut self){STATE.with(|s|{s.replace(self.0.take());});} }
+
+/// SAFETY: if supplied, the backing is this DC's selected top-down 32-bit DIB,
+/// valid for width*height pixels until draw returns (also through unwind).
+pub(super) unsafe fn paint(dc:Raw,gate:Gate, backing:Option<(*const u32,i32,i32)>,draw:impl FnOnce())->(Vec<Patch>,bool) {
+    let state=State{dc,gate,backing:backing.map(|(ptr,width,height)|Backing{ptr,width,height}),patches:vec![],count:0,complete:true};
+    let _restore=Restore(STATE.replace(Some(state)));
+    draw();
+    let state=STATE.take().unwrap();
+    (state.patches,state.complete)
+}
+pub(super) fn active(dc:Raw)->bool {STATE.with_borrow(|s|s.as_ref().is_some_and(|s|s.dc==dc))}
+pub(super) struct Before {bounds:Rect,pixels:Vec<u32>}
+#[link(name="gdi32")]
+unsafe extern "system" {fn GdiFlush()->i32;}
+pub(super) fn before(dc:Raw,bounds:Rect)->(u32,Option<Before>){
+    STATE.with_borrow_mut(|s|{
+        let Some(s)=s.as_mut().filter(|s|s.dc==dc) else{return (256,None)};
+        let Some(b)=&s.backing else{return (s.gate.opacity(bounds),None)};
+        let r=Rect{l:bounds.l.clamp(0,b.width),t:bounds.t.clamp(0,b.height),r:bounds.r.clamp(0,b.width),b:bounds.b.clamp(0,b.height)};
+        if r.l>=r.r || r.t>=r.b {return (0,None)}
+        let n=((r.r-r.l)*(r.b-r.t))as usize;
+        if n>65536 || s.count+n>262144 || s.patches.len()>=160 {s.complete=false;return (s.gate.opacity(bounds),None)}
+        let mut pixels=Vec::new();
+        if pixels.try_reserve_exact(n).is_err(){s.complete=false;return (s.gate.opacity(bounds),None)}
+        unsafe{GdiFlush()};
+        for y in r.t..r.b {
+            let at=(y*b.width+r.l)as usize;
+            // Bounds are clipped to the current owned DIB, no GDI writes in this loop.
+            pixels.extend_from_slice(unsafe{std::slice::from_raw_parts(b.ptr.add(at),(r.r-r.l)as usize)});
+        }
+        s.count+=n;
+        (256,Some(Before{bounds:r,pixels}))
+    })
+}
+pub(super) fn after(dc:Raw,before:Before){
+    STATE.with_borrow_mut(|s|{
+        let Some(s)=s.as_mut().filter(|s|s.dc==dc) else{return};
+        let Some(b)=&s.backing else{return};
+        unsafe{GdiFlush()};
+        let r=before.bounds;let mut old=before.pixels.into_iter();let mut changes=Vec::new();
+        for y in r.t..r.b {for x in r.l..r.r{
+            let at=(y*b.width+x)as usize;
+            let prev=old.next().unwrap();
+            let next=unsafe{*b.ptr.add(at)};
+            if prev!=next {changes.push((at as u32,prev,next));}
+        }}
+        if !changes.is_empty(){s.patches.push(Patch{bounds:r,changes});}
+    });
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn reveal_requires_the_whole_line_including_rounded_corners() {
+        let rect=super::super::scene::rect;
+        let gate=Gate{shape:Shape{area:rect(40,0,240,90),radius:20.},offset:0,ramp:12};
+        for r in [rect(38,30,145,42),rect(86,25,243,43),rect(90,82,152,92),rect(40,0,60,15)] {
+            assert_eq!(gate.opacity(r),0);
+        }
+        assert_eq!(gate.opacity(rect(58,28,200,42)),256);
+        let partial=gate.opacity(rect(47,25,198,45)); assert!(partial>0&&partial<256);
+        let translated=Gate{offset:30,..gate};
+        assert_eq!(translated.opacity(rect(28,28,170,42)),256);
+    }
+    #[test] fn reveal_does_not_overwrite_later_paint_or_another_rows_pixels(){
+        let rect=super::super::scene::rect;
+        let gate=Gate{shape:Shape{area:rect(0,0,10,10),radius:0.},offset:0,ramp:6};
+        let patch=Patch{bounds:rect(-4,2,8,6),changes:vec![(0,0x112233,0xffffff),(1,0x111111,0xffffff),(10,0,0xffffff)]};
+        let mut pixels=[0xffffff,0x888888,0x123456];
+        patch.reveal(&mut pixels,gate);assert_eq!(pixels,[0x112233,0x888888,0x123456]);
+    }
+}

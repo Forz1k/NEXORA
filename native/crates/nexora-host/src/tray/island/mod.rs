@@ -5,6 +5,7 @@ mod clipboard_ui;
 mod glass;
 mod layer;
 mod liquid;
+mod morph_text;
 mod load;
 mod look;
 #[cfg(feature = "gsmtc-media")]

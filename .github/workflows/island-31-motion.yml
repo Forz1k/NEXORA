@@ -1,0 +1,87 @@
+name: Island 3.1 motion gate
+on:
+  push:
+    branches: [design/island-3-1-liquid-motion]
+permissions:
+  contents: read
+concurrency:
+  group: island31-motion-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  motion:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-liquid-motion' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exact V3.0 J ancestry and native strict builds
+        run: |
+          if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Unexpected execution environment'}
+          git merge-base --is-ancestor 9b319bcc18e80e18e1e48db2317ec9a3959c9602 HEAD
+          if($LASTEXITCODE){throw 'Wrong base'}
+          Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
+          Set-Location native
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'Toolchain failed'}
+          foreach($manifest in @('Cargo.toml','media-experiment/Cargo.toml')){
+            $package=if($manifest -ceq 'Cargo.toml'){'nexora-host'}else{'nexora-island-media-host'}
+            cargo +1.100.1 clippy --locked --manifest-path $manifest -p $package --all-targets -- -D warnings
+            if($LASTEXITCODE){throw 'Clippy failed'}
+            cargo +1.100.1 test --locked --manifest-path $manifest -p $package -- --test-threads=1
+            if($LASTEXITCODE){throw 'Native tests failed'}
+          }
+      - name: Real owned HWND clip and magnetic motion
+        run: |
+          $env:NEXORA_LIQUID_QA=Join-Path $env:RUNNER_TEMP 'nx31-motion'
+          $env:NEXORA_LIQUID_MODE='hosted'
+          $env:NEXORA_ISLAND_HOSTED_HWND='1'
+          $profile=Join-Path $env:RUNNER_TEMP 'nx31-motion-profile'
+          foreach($path in @($env:NEXORA_LIQUID_QA,$profile)){if(Test-Path -LiteralPath $path){throw 'Requires fresh profile'};[void](New-Item -ItemType Directory -Path $path)}
+          $env:LOCALAPPDATA=$profile
+          Set-Location native
+          $log=cargo +1.100.1 test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::local_motion -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE;$log | Out-Host
+          if($code -or ($log -join "`n") -notmatch 'NX31_OWNED_MOTION rows=\d+ selected=\d+ desktop=NOT_CAPTURED real_microphone=NOT_RUN' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Explicit live fixture did not pass'}
+      - name: Export only fixed synthetic Island PNGs and timing
+        run: |
+          $from=Join-Path $env:RUNNER_TEMP 'nx31-motion';$out=Join-Path $env:RUNNER_TEMP 'nx31-reviewed'
+          [void](New-Item -ItemType Directory -Path $out)
+          Add-Type -AssemblyName System.Drawing
+          $items=@(Get-ChildItem -LiteralPath $from -File -Filter '*.bmp')
+          if($items.Count -lt 12 -or $items.Count -gt 80){throw 'Unexpected frame count'}
+          foreach($f in $items){
+            if($f.Name -cnotmatch '^(home|music|timer|privacy)-(compact|settled|open|close)-[012]-[0-6]\.bmp$' -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Unexpected fixture output'}
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{if($im.Width -notin (30..1400) -or $im.Height -notin (15..1200)){throw 'Unexpected dimensions'}
+                $im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+          }
+          Copy-Item -LiteralPath (Join-Path $from 'frames.csv') -Destination $out
+          @{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); source='owned HWND, composited onto synthetic grey only'; physical='NOT_RUN'; owner_approval='NOT_RUN'; frames=$items.Count}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island31-owned-motion
+          path: ${{ runner.temp }}/nx31-reviewed/
+          retention-days: 1
+          if-no-files-found: error
+  studio:
+    if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-liquid-motion' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Studio and Foundation regression
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Wrong source'}
+          dotnet build src/Nexora.App/Nexora.App.csproj -c Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Studio build failed'}
+          dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Foundation failed'}

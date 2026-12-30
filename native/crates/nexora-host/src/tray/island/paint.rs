@@ -151,17 +151,44 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
     } else {
         unsafe { SelectObject(dc, font) }
     };
-    unsafe {
+    let words=wide(s);
+    let mut ink_bounds=r;
+    let mut color=color;
+    let mut visible=true;
+    let mut snapshot=None;
+    if super::morph_text::active(dc) {
+        // Same selected font and same single-line literal layout as the real draw.
+        let mut measure=Rect::default();
+        if unsafe {DrawTextW(dc,words.as_ptr(),-1,&mut measure,0x400|0x20|0x800)}!=0 {
+            let width=(measure.r-measure.l+2).max(0).min((r.r-r.l).max(0));
+            let height=(measure.b-measure.t+2).max(0).min((r.b-r.t).max(0));
+            let left=match align{1=>r.l+(r.r-r.l-width)/2,2=>r.r-width,_=>r.l};
+            let top=r.t+(r.b-r.t-height)/2;
+            ink_bounds=scene::rect(left,top,left+width,top+height);
+        }
+        let (alpha,before)=super::morph_text::before(dc,ink_bounds);
+        snapshot=before;
+        visible=alpha>0;
+        // Dynamic/uncacheable routes keep no text or raster copies. Read a
+        // single background pixel of this owned memory DC only during the fade.
+        if alpha>0 && alpha<256 {
+            #[link(name="gdi32")] unsafe extern "system"{fn GetPixel(dc:Raw,x:i32,y:i32)->u32;}
+            let bg=unsafe{GetPixel(dc,ink_bounds.l,ink_bounds.t)};
+            if bg!=0xffffffff {color=blend(bg,color,(alpha*100+128)/256);}
+        }
+    }
+    if visible {unsafe {
         SetBkMode(dc, 1);
         SetTextColor(dc, color);
         DrawTextW(
             dc,
-            wide(s).as_ptr(),
+            words.as_ptr(),
             -1,
             &mut r,
             0x24 | 0x8000 | 0x800 | align,
         )
-    }; // vertically centered single line, end ellipsis, literal ampersands
+    };}
+    if let Some(before)=snapshot{super::morph_text::after(dc,before);} // vertically centered single line, end ellipsis, literal ampersands
     if !font.is_null() {
         unsafe {
             if !old.is_null() {
