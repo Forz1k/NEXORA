@@ -1660,6 +1660,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let art=rect(l,top,l+cover,top+cover);
                 let art_image=(!hc).then(||track_art(d)).flatten();
                 let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
+                let player_accent=blend(accent,art_accent,44);
                 wash(art,13,blend(tile,art_accent,35),panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
                     let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));
@@ -1681,7 +1682,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         rounded(dc,base,dp(4),edge);
                         let end=t.duration_ms(); if end>0 {
                             let x=track.l+((track.r-track.l) as i64*t.elapsed_ms()/end) as i32;
-                            if x>track.l{rounded(dc,rect(track.l,mid-2,x,mid+2),dp(4),accent);}
+                            if x>track.l{rounded(dc,rect(track.l,mid-2,x,mid+2),dp(4),player_accent);}
                             if t.seek_window_ms().is_some(){rounded(dc,rect(x-5,mid-5,x+5,mid+5),dp(10),ink);}
                         }
                         txt(&format(t.elapsed_ms()),track.l,292,track.l+65,307,11,500,ink);
@@ -1694,7 +1695,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let hot=d.hot.get()==Some(Target::Transport(act));
                         let main=matches!(act,Action::Play|Action::Pause);
                         if main||hot {
-                            wash(r,26,blend(card,accent,30),panel);
+                            wash(r,26,blend(card,player_accent,30),panel);
                             if main&&live{glass::ring(dc,r,dp(2).max(1) as f32,accent);}
                         }
                         symbol(act,(r.l+r.r)/2,(r.t+r.b)/2,if main{11}else{9},if live{ink}else{edge});

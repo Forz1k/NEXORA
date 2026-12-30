@@ -69,7 +69,7 @@ fn from_pixels(raw:&[u8], w:usize,h:usize)->Option<Art>{
     if w==0 || h==0 || w>SIDE || h>SIDE || raw.len()!=4*w*h{return None;}
     // Pick a dominant opaque colour bin, not the average of opposing colours.
     let mut bins=[[0u32;4];64];
-    for p in raw.chunks_exact(4).filter(|p|p[3]>128) {
+    for p in raw.as_chunks::<4>().0.iter().filter(|p|p[3]>128) {
         let (r,g,b)=(p[2] as u32,p[1] as u32,p[0] as u32);
         let bucket=(((r>>6)<<4)|((g>>6)<<2)|(b>>6)) as usize;
         let v=&mut bins[bucket]; v[0]+=1;v[1]+=r;v[2]+=g;v[3]+=b;

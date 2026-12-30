@@ -60,6 +60,7 @@ struct Signal {
     // Distinct from ordinary playback, metadata and current-session notifications.
     topology: AtomicU64,
     track_revision: AtomicU64,
+    art_window: std::sync::Weak<Mutex<Mailbox>>,
     wake: SyncSender<()>,
 }
 impl Signal {
@@ -78,6 +79,12 @@ impl Signal {
             .is_err()
         {
             self.stop.store(true, Ordering::Release);
+        }
+        // The stale cover must disappear even while the worker is awaiting new
+        // metadata. Post coalesced WM only to our existing pinned client window.
+        if let Some(mail)=self.art_window.upgrade() {
+            let mut m=mail.lock().unwrap_or_else(|e|e.into_inner());
+            if m.art.take().is_some(){m.notify();}
         }
         self.mark();
     }
@@ -115,14 +122,6 @@ impl Client {
         }
         let cookie = NEXT_COOKIE.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::sync_channel(1);
-        let signal = Arc::new(Signal {
-            stop: AtomicBool::new(false),
-            dirty: AtomicBool::new(true),
-            timeline_dirty: AtomicBool::new(false),
-            topology: AtomicU64::new(1),
-            track_revision: AtomicU64::new(1),
-            wake: tx,
-        });
         let mailbox = Arc::new(Mutex::new(Mailbox {
             hwnd: hwnd as usize,
             cookie,
@@ -140,6 +139,15 @@ impl Client {
             request: None,
             busy: false,
         }));
+        let signal = Arc::new(Signal {
+            stop: AtomicBool::new(false),
+            dirty: AtomicBool::new(true),
+            timeline_dirty: AtomicBool::new(false),
+            topology: AtomicU64::new(1),
+            track_revision: AtomicU64::new(1),
+            art_window:Arc::downgrade(&mailbox),
+            wake: tx,
+        });
         let s = signal.clone();
         let m = mailbox.clone();
         if std::thread::Builder::new()
@@ -184,7 +192,7 @@ impl Client {
     pub(super) fn art(&self, generation:u64, revision:u64) -> Option<Arc<artwork::Art>> {
         if !self.track_is_current(revision) {return None;}
         let m=self.mailbox.try_lock().ok()?;
-        (m.hwnd!=0 && !m.busy && generation!=0 && m.snapshot.generation==generation
+        (m.hwnd!=0 && generation!=0 && m.snapshot.generation==generation
             && m.snapshot.track_revision==revision && self.track_is_current(revision))
             .then(||m.art.clone()).flatten()
     }
@@ -225,6 +233,7 @@ impl Client {
             return false;
         }
         m.busy = true;
+        if matches!(req,Intent::Select(_)) && m.art.take().is_some(){m.notify();}
         m.request = Some(req);
         let _ = self.signal.wake.try_send(());
         true
@@ -962,7 +971,7 @@ mod hosted {
         let hwnd=d.window.get();
         let (wake,_rx)=mpsc::sync_channel(1);
         let signal=Arc::new(Signal{stop:AtomicBool::new(false),dirty:AtomicBool::new(false),
-            timeline_dirty:AtomicBool::new(false),topology:AtomicU64::new(1),track_revision:AtomicU64::new(9),wake});
+            timeline_dirty:AtomicBool::new(false),topology:AtomicU64::new(1),track_revision:AtomicU64::new(9),art_window:Default::default(),wake});
         let snap=Snapshot{generation:2,track_revision:9,title:"О".into(),artist:"NEXORA QA".into(),
             source:"Локальный тест".into(),state:"На паузе",..Snapshot::default()};
         let mail=Arc::new(Mutex::new(Mailbox{hwnd:hwnd as usize,cookie:19,queued:false,snapshot:snap.clone(),
@@ -1036,6 +1045,7 @@ mod hosted {
             timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
+            art_window: Default::default(),
             wake,
         };
         let initial = Manager::RequestAsync()
@@ -1716,6 +1726,7 @@ mod hosted {
             timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
+            art_window: Default::default(),
             wake,
         };
         let Some(manager) = Manager::RequestAsync()
