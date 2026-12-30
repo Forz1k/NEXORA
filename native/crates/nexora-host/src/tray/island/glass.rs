@@ -38,6 +38,10 @@ unsafe extern "system" {
         sweep: f32,
     ) -> i32;
     fn GdipClosePathFigure(path: Raw) -> i32;
+    fn GdipAddPathEllipse(path: Raw, x: f32, y: f32, width: f32, height: f32) -> i32;
+    fn GdipCreatePathGradientFromPath(path: Raw, brush: *mut Raw) -> i32;
+    fn GdipSetPathGradientCenterColor(brush: Raw, color: u32) -> i32;
+    fn GdipSetPathGradientSurroundColorsWithCount(brush: Raw, colors: *const u32, count: *mut i32) -> i32;
     fn GdipCreateLineBrush(
         from: *const PointF,
         to: *const PointF,
@@ -308,6 +312,29 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
 }
 
 
+/// Localized, genuinely feathered ambient light painted on our own HDC.
+/// The call takes an already-bounded interior ellipse and never samples a wallpaper.
+pub(super) fn ambient(dc: Raw, r: Rect, color: u32, alpha: u32) {
+    let w = (r.r - r.l) as f32;
+    let h = (r.b - r.t) as f32;
+    if w < 4. || h < 4. { return }
+    let Some(g) = Graphics::new(dc) else { return };
+    let mut shape = null_mut();
+    if unsafe { GdipCreatePath(0, &mut shape) } != 0 || shape.is_null() { return; }
+    let shape = Path(shape);
+    if unsafe { GdipAddPathEllipse(shape.0, r.l as f32, r.t as f32, w, h) } != 0 { return; }
+    let mut brush = null_mut();
+    if unsafe { GdipCreatePathGradientFromPath(shape.0, &mut brush) } != 0 || brush.is_null() { return; }
+    let brush = Brush(brush);
+    let tint = argb(color) & 0x00ff_ffff;
+    let mut count = 1;
+    if unsafe { GdipSetPathGradientCenterColor(brush.0, (alpha.min(255) << 24) | tint) } != 0
+        || unsafe { GdipSetPathGradientSurroundColorsWithCount(brush.0, &tint, &mut count) } != 0 {
+        return;
+    }
+    unsafe { GdipFillPath(g.0, brush.0, shape.0) };
+}
+
 /// A short specular reflection on the crown. No backdrop capture; it is an
 /// emissive accent painted with the existing frame, not a live blur.
 pub(super) fn reflection(dc: Raw, r: Rect, px: f32, phase: f32, color: u32) {
@@ -319,7 +346,7 @@ pub(super) fn reflection(dc: Raw, r: Rect, px: f32, phase: f32, color: u32) {
     let center = r.l as f32 + 22. * px + span * (0.25 + 0.40 * phase.clamp(0., 1.));
     let half = (span * 0.19).min(112. * px);
     let tint = argb(color) & 0x00ff_ffff;
-    for (spread, width, alpha) in [(1., 7., 0x29u32), (0.85, 2., 0x73)] {
+    for (spread, width, alpha) in [(1., 11., 0x42u32), (0.85, 2.5, 0xa0)] {
         let y = r.t as f32 + 3. * px;
         let points = [PointF { x: center - half * spread, y }, PointF { x: center + half * spread, y }];
         let mut raw = null_mut();

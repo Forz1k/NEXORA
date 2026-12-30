@@ -502,7 +502,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
     };
     let ground = theme(0x080a13, 5);
-    let panel = theme(0x151226, 5);
+    let panel = theme(0x151025, 5);
     let card = theme(0x25223a, 5);
     let rail = theme(0x37364b, 5);
     let tile = theme(0x28243d, 5);
@@ -511,7 +511,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     let ink = theme(0xfcfbff, 8);
     let low = theme(0xd3c8f5, 8);
     let accent = theme(0xd2a8ff, 8);
-    let active = theme(0x584277, 5);
+    let active = theme(0x65429b, 5);
     let box_ = |r: Rect, radius: i32, color, line| {
         let px = dp(1).max(1) as f32;
         if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
@@ -693,6 +693,10 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     let page = d.page.get();
     let (curve, now) = (d.curve.get(), Instant::now());
     if !hc && look.theme != 4 {
+        // Two large, soft light fields contained inside the shell; controls stay
+        // above them, so information hierarchy and contrast do not depend on glow.
+        glass::ambient(dc, rect(10, scene::PANEL_Y + 8, w * 3 / 4, h.min(scene::PANEL_Y + 240) - 5), theme(0x7050bc, 8), 112);
+        glass::ambient(dc, rect(w / 2, scene::PANEL_Y + 12, w - 10, h.min(scene::PANEL_Y + 210) - 5), theme(0x484fa8, 8), 77);
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
         glass::reflection(dc, rect(0, scene::PANEL_Y, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
@@ -716,6 +720,9 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             // Character receives its own wash and halo, not another grid of cards.
             // Still picture: no voice capture, generated speech or activity implied.
             wash(rect(16, 108, w - 16, 323), 20, blend(card, accent, 15), panel);
+            if !hc && look.theme != 4 {
+                glass::ambient(dc, rect((center - size * 3 / 4).max(18), top - 18, (center + size * 3 / 4).min(w - 18), (top + size + 22).min(323)), accent, 111);
+            }
             if !hc {
                 let halo = size / 2 + 5;
                 box_(rect(center - halo, top - 5, center + halo, top + size + 5), halo, panel, accent);
@@ -959,6 +966,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         rounded(dc, rect(l, y, right, y + 6), dp(6), rail);
                         let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
                         if pos > l {
+                            if !hc && look.theme != 4 { glass::ambient(dc, rect(l, y - 6, pos.min(right), y + 13), metric, 92); }
                             rounded(dc, rect(l, y, pos, y + 6), dp(6), metric);
                         }
                     } else {
@@ -966,6 +974,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         // segment reflects the reading, not simulated activity.
                         let span = right - l;
                         let pos = l + (span as i64 * bp as i64 / 10_000) as i32;
+                        if !hc && look.theme != 4 && pos > l { glass::ambient(dc, rect(l, y - 13, pos.min(right), y + 12), metric, 100); }
                         for i in 0..12 {
                             let a = l + span * i / 12;
                             let b = l + span * (i + 1) / 12 - 3;
@@ -1069,6 +1078,9 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             // status rail. No action targets change or disappear.
             let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 38 });
             wash(rect(clock.l, clock.t, clock.r, clock.b), 19, sky, panel);
+            if !hc && look.theme != 4 {
+                glass::ambient(dc, rect(clock.l + 5, clock.t + 5, clock.r - 5, clock.b - 5), theme(0x468bd9, 8), 92);
+            }
             if !hc {
                 let hi = rect(clock.l + 18, clock.t + 5, clock.r - 18, clock.t + 7);
                 wash(hi, 1, blend(accent, sky, 28), sky);
@@ -1185,6 +1197,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 if let Some(part) = part.filter(|v| *v <= 1000) {
                     let end = l + (right - l) * part as i32 / 1000;
                     if end > l {
+                        if !hc && look.theme != 4 { glass::ambient(dc, rect(l, y - 7, end, y + 17), theme(color, 13), 116); }
                         rounded(dc, rect(l, y, end, y + 10), dp(10), theme(color, 13));
                     }
                 }
@@ -1487,7 +1500,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             // not the darker saturated control face used in the other themes.
             blend(panel, accent, 16)
         } else if strong {
-            theme(0x68488d, 13)
+            theme(0x7551ad, 13)
         } else if b.primary {
             active
         } else if tab {
@@ -1527,6 +1540,9 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 };
                 wash(area, if page == Page::Home { 15 } else { 12 }, color, panel);
             } else {
+            if !hc && look.theme != 4 && b.primary {
+                glass::ambient(dc, rect(r.l - out - 5, r.t - 6, r.r + out + 5, r.b + 6), accent, 85);
+            }
             box_(
                 area,
                 if tab {
@@ -1538,7 +1554,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 },
                 face,
                 if tab && b.primary {
-                    blend(edge, accent, 68)
+                    blend(edge, accent, 80)
                 } else if tab {
                     face
                 } else if hot {

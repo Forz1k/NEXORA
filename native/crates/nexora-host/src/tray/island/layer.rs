@@ -108,7 +108,7 @@ pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
 }
 /// Slightly translucent smoked glass only at nominal 100% user opacity.
 fn smoke_panel(pixels: &mut [u32], width: i32, panel: Rect) {
-    const SMOKE_ALPHA: u32 = 240;
+    const SMOKE_ALPHA: u32 = 226;
     for y in panel.t.max(0)..panel.b {
         let row = y as usize * width as usize;
         for x in panel.l.max(0)..panel.r.min(width) {
@@ -260,7 +260,7 @@ mod tests {
         cut(&mut pixels, 100, &[pill, panel]);
         smoke_panel(&mut pixels, 100, panel.area);
         let body = pixels[50 * 100 + 50];
-        assert_eq!(body >> 24, 240);
+        assert_eq!(body >> 24, 226);
         assert_eq!(pixels[25 * 100 + 50], 0);
         assert_eq!(pixels[10 * 100 + 50] >> 24, 255);
         for shift in [0, 8, 16] {
@@ -269,6 +269,20 @@ mod tests {
             assert!(light > dark && light <= 255);
         }
         assert!(pixels.iter().all(|p| [16, 8, 0].iter().all(|s| (p >> s) & 255 <= p >> 24)));
+        // Conservative luminous panel swatch against white and black backing;
+        // preserve 4.5:1 for secondary text at nominal shell opacity.
+        let luminance = |v: [u32; 3]| -> f64 {
+            v.into_iter().zip([0.2126, 0.7152, 0.0722]).map(|(c, weight)| {
+                let x = f64::from(c) / 255.;
+                weight * if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+            }).sum()
+        };
+        for bg in [0, 255] {
+            let composite = |rgb: [u32; 3]| rgb.map(|c| (c * 226 + bg * 29) / 255);
+            let ink = luminance(composite([211, 200, 245]));
+            let panel = luminance(composite([78, 52, 130]));
+            assert!((ink + 0.05) / (panel + 0.05) >= 4.5);
+        }
     }
     #[test]
     fn edges_are_smooth_and_the_gap_is_empty() {
