@@ -991,17 +991,17 @@ mod hosted {
         assert!(capture_art(d,&dir,"compact")>2,"synthetic red signature in compact art");
         d.no_motion.set(false);d.system_reduced.set(false);
         d.origin.set(0);d.pinned.set(true);d.to_page(Page::Music);d.target();
-        let end=Instant::now()+Duration::from_secs(3);let mut moving=None;
-        while Instant::now()<end{
-            d.paint_layout(true);
-            let g=d.frame.get().unwrap();
-            if g.morph && (0.25..0.85).contains(&g.progress) && moving.is_none(){
-                moving=Some(capture_art(d,&dir,"opening"));
-            }
-            if !g.morph && g.progress>=0.99{break;}
-            std::thread::sleep(Duration::from_millis(10));
+        // Sample the genuine production curve at deterministic points and independently
+        // present the resulting native window. Instrumentation does not move controls,
+        // fake pixels or change drawing; no flaky host wall-clock timing assertion.
+        let curve=d.curve.get();
+        for(name,desired)in [("opening-early",0.22),("opening-middle",0.46),("opening-late",0.88)]{
+            let offset=(0..=330).find(|&ms|curve.value(curve.start+Duration::from_millis(ms))>=desired).unwrap();
+            let mut c=curve;c.start=Instant::now()-Duration::from_millis(offset);d.curve.set(c);d.paint_layout(true);
+            let g=d.frame.get().unwrap();assert!(g.morph && (f64::from(g.progress)-desired).abs()<0.09);
+            assert!(capture_art(d,&dir,name)>2,"visible shared cover at {name}");
         }
-        assert!(moving.is_some_and(|red|red>2),"visible artwork in actual opening motion");
+        let mut done=curve;done.start=Instant::now()-Duration::from_secs(1);d.curve.set(done);d.paint_layout(true);
         assert!(!d.frame.get().unwrap().morph);
         let active=capture_art(d,&dir,"player");
         assert!(active>200,"signature occupies player artwork");

@@ -574,6 +574,26 @@ fn track_art(d:&Data)->Option<std::sync::Arc<super::media::artwork::Art>> {
     let v=d.media_view.try_borrow().ok()?;
     d.media_client.try_borrow().ok()?.as_ref()?.art(v.generation,v.track_revision)
 }
+// Coordinates are in the presented window, not in the unshifted page buffer. Keep the
+// artwork padded from the moving rim and reserve this same box for the whole control
+// before painting either its glyph, its accent or its label. No change to input geometry.
+#[cfg(feature="gsmtc-media")]
+fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    use crate::island_media_center::MediaLayout;
+    if !g.morph || g.source!=0 || d.page.get()!=Page::Music || d.media_layout.get()==MediaLayout::LyricsOnly{return None;}
+    let start=g.row.media?;
+    let w=g.target.r-g.target.l;
+    let solo=w>=700 && d.media_layout.get()==MediaLayout::CoverOnly;
+    let side=if solo{112}else if scene::narrow(w){96}else{108};
+    let mix=|a:i32,b:i32|a+((b-a)as f32*g.progress).round()as i32;
+    let side=mix(16,(side-2).min(d.fit_y(156+side-1)-d.fit_y(157)));
+    let margin=8;
+    let x=mix(start.l+11,g.page_origin()+17+if solo{68}else{16})
+        .clamp(g.panel.l+margin,(g.panel.r-side-margin).max(g.panel.l+margin));
+    let y=mix((start.t+start.b)/2-8,d.fit_y(157))
+        .clamp(g.panel.t+3,(g.panel.b-side-3).max(g.panel.t+3));
+    Some(scene::rect(d.dip(x),d.dip(y),d.dip(x)+d.dip(side),d.dip(y)+d.dip(side)))
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -1752,8 +1772,20 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         // background or half a tab while its caption is still outside the rim.
         let over=if tab && w>=700{(tab_block(&b.text)+16-(r.r-r.l)).clamp(0,10)/2}else{0};
         let pad=if !hc && look.theme!=4 && b.primary {6}else{1};
-        let group=super::morph_text::group(dc,rect(r.l-over-pad,r.t-pad,r.r+over+pad,r.b+pad));
+        let bounds=rect(r.l-over-pad,r.t-pad,r.r+over+pad,r.b+pad);
+        let group=super::morph_text::group(dc,bounds);
         if !group.visible{continue;}
+        #[cfg(feature="gsmtc-media")]
+        if let Some(g)=d.frame.get() && let Some(art)=travelling_cover(d,g){
+            let shift=d.dip(g.page_origin());
+            let control=scene::rect(bounds.l+shift,bounds.t,bounds.r+shift,bounds.b);
+            let clearance=d.dip(3);
+            let blocked=control.l<art.r+clearance && control.r>art.l-clearance
+                && control.t<art.b+clearance && control.b>art.t-clearance;
+            #[cfg(test)]
+            super::liquid_qa::media_control_paint(control,blocked);
+            if blocked{continue;}
+        }
         let hot = d.hot.get() == Some(b.target);
         #[cfg(feature="gsmtc-media")]
         let media_segment=matches!(b.target,Target::MediaLayout(_));
@@ -2168,25 +2200,15 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let right=if g.source==1{mix(start.r-9,end+90)}else{head+90};
         label_center(dc,&caption,scene::rect(dp(left),dp(y-18),dp(right),dp(y+18)),dp(13),600,ink);
     }
-    // A single emblem follows a curved path around the navigation labels.
+    // A single shared cover (or its neutral glyph) travels inside the current rim.
     #[cfg(feature="gsmtc-media")]
-    if g.source==0 && d.page.get()==Page::Music && d.media_layout.get()!=crate::island_media_center::MediaLayout::LyricsOnly {
-        let size=mix(16,40);
-        let arch=(p*std::f32::consts::PI).sin();
-        let x=(mix(start.l+11,g.target.l+66)-(arch*43.)as i32).max(r.l+5);
-        let top=mix(start.t+10,190).min(r.b-size-4);
-        let drawn=!high_contrast() && track_art(d).is_some_and(|art|{
-            let w=g.target.r-g.target.l;
-            let solo=w>=700 && d.media_layout.get()==crate::island_media_center::MediaLayout::CoverOnly;
-            let side=if solo{112}else if scene::narrow(w){96}else{108};
-            let left=g.target.l+16+if solo{68}else{16};
-            let end_size=(side-2).min(d.fit_y(156+side-1)-d.fit_y(157));
-            let size=mix(16,end_size);
-            let x=(mix(start.l+11,left+1)-(arch*43.)as i32).max(r.l+1);
-            let y=mix((start.t+start.b)/2-8,d.fit_y(157)).min(r.b-size-1);
-            art.draw(dc,dp(x),dp(y),dp(size))
-        });
-        if !drawn{stroke_icon(dc,Icon::Music,dp(x),dp(top),dp(size),blend(rgb(0xb5a2ff),ink,(p*100.)as u32));}
+    if let Some(r)=travelling_cover(d,g){
+        let size=r.r-r.l;
+        let drawn=!high_contrast() && track_art(d).is_some_and(|art|art.draw(dc,r.l,r.t,size));
+        if !drawn{
+            let glyph=dp(mix(16,40)).min(size);
+            stroke_icon(dc,Icon::Music,r.l+(size-glyph)/2,r.t+(size-glyph)/2,glyph,blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
+        }
     }
     #[cfg(test)]
     if g.source==2 && d.page.get()==Page::PrivacyFixture {
