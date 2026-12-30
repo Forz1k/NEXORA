@@ -1362,9 +1362,12 @@ impl Data {
         } else {
             unsafe { KillTimer(w, MOTION_TICK) };
         }
+        let moving = self.curve.get().animating(Instant::now());
         self.paint_layout(false);
         self.sync_border();
-        self.redraw();
+        // The motion timer owns moving frames; a successful layered presentation
+        // already drew the geometry. Do not force a redundant full WM_PAINT here.
+        if !moving || !self.loose.get() || self.flat.get() { self.redraw(); }
     }
     fn arm_timer(&self) {
         let w = self.window.get();

@@ -10,6 +10,7 @@ public static class Live {
  [StructLayout(LayoutKind.Sequential)] public struct R { public int L,T,Rt,B; }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c,string n);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w,out R r);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint pid);
  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w,uint m,IntPtr a,IntPtr b);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string n);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
@@ -30,8 +31,10 @@ $form.BackgroundImage=[Drawing.Image]::FromFile((Resolve-Path $Picture).Path);$f
 $form.Show();[Windows.Forms.Application]::DoEvents()
 $script:pumpUntil=$null
 function Pause-Live([int]$ms){$t=[Diagnostics.Stopwatch]::StartNew();while($t.ElapsedMilliseconds -lt $ms){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 10}}
-function Bounds{$r=New-Object Live+R;if(![Live]::GetWindowRect($script:w,[ref]$r)){throw 'Window gone'};$r}
+function Assert-Owned { [uint32]$ownerPid=0;if([Live]::GetWindowThreadProcessId($script:w,[ref]$ownerPid) -eq 0 -or $ownerPid -ne $p.Id){throw 'Live window is not the owned Island process'} }
+function Bounds{Assert-Owned;$r=New-Object Live+R;if(![Live]::GetWindowRect($script:w,[ref]$r)){throw 'Window gone'};$r}
 function Shot([string]$name){
+  Assert-Owned
   $b=New-Object Drawing.Bitmap 1010,640;$g=[Drawing.Graphics]::FromImage($b)
   $g.CopyFromScreen(0,0,0,0,$b.Size);$g.Dispose();$b.Save((Join-Path $Out "$name.png"),[Drawing.Imaging.ImageFormat]::Png);$b.Dispose()
 }
@@ -59,10 +62,12 @@ try{
   if($script:w -eq [IntPtr]::Zero){throw 'Island window did not appear.'}
   Pause-Live 700;Shot 'live-1-compact'
   $a=Bounds;$compactLoad=Load $p
-  Click 60 20;$steps=@();$t=[Diagnostics.Stopwatch]::StartNew()
-  while($t.ElapsedMilliseconds -lt 420){[Windows.Forms.Application]::DoEvents();$r=Bounds;$k="$($r.Rt-$r.L)";if($steps -notcontains $k){$steps+=$k;if($steps.Count -eq 3){Shot 'live-2-motion'}elseif($steps.Count -eq 6){Shot 'live-2-reveal'}};Start-Sleep -Milliseconds 5}
-  Write-Host "Opening widths: $($steps -join ' ')";if($now -and $steps.Count -lt 4){throw 'No visible opening motion.'}
+  Click 60 20;$steps=@();$samples=@();$t=[Diagnostics.Stopwatch]::StartNew()
+  while($t.ElapsedMilliseconds -lt 420){[Windows.Forms.Application]::DoEvents();$r=Bounds;$k="$($r.Rt-$r.L)";if($steps -notcontains $k){$steps+=$k;$samples+=@{ms=$t.ElapsedMilliseconds;width=[int]$k;height=$r.B-$r.T};if($steps.Count -eq 3){Shot 'live-2-motion'}elseif($steps.Count -eq 6){Shot 'live-2-reveal'}};Start-Sleep -Milliseconds 5}
+  Write-Host "Opening widths: $($steps -join ' ')"
   Pause-Live 1800;Shot 'live-3-open'
+  @{window_ms=420;minimum_distinct_widths=4;client_animation=$now;samples=$samples;settled=(Bounds)} | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $Out 'island-opening-timing.json')
+  if($now -and $steps.Count -lt 4){throw 'No visible opening motion.'}
   $b=Bounds;if($b.Rt-$b.L -le $a.Rt-$a.L){throw 'Island did not open.'}
   $openLoad=Load $p
   $p.Refresh();$openMemory=[Math]::Round($p.WorkingSet64/1MB,1);$openGdi=[Live]::GetGuiResources($p.Handle,0)
@@ -71,10 +76,11 @@ try{
   Pause-Live 450;Shot 'live-rgb-1';Pause-Live 180;Shot 'live-rgb-2'
   $rgbLoad=Load $p;$p.Refresh();$rgbMemory=[Math]::Round($p.WorkingSet64/1MB,1);$rgbGdi=[Live]::GetGuiResources($p.Handle,0)
   Write-Host "ISLAND_RGB_LOAD=OBSERVED;hosted_synthetic;sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu=UNAVAILABLE;fps=NOT_MEASURED"
+  @{scope='hosted_synthetic';sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu='UNAVAILABLE';fps='NOT_MEASURED'} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $Out 'island-rgb-load.json')
   Restore-Behavior;Pause-Live 450
   # The runner's browser plays a labelled synthetic track: opt in, look at the page, play or pause it from the Music transport, then collapse to the track pill.
-  Click 218 82;Pause-Live 500;Click 300 237;Pause-Live 2500;Shot 'live-5-music'
-  $musicBounds=Bounds;Click ($musicBounds.Rt-$musicBounds.L-142) 196;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
+  Click 218 82;Pause-Live 500;Click 230 304;Pause-Live 2500;Shot 'live-5-music'
+  $musicBounds=Bounds;$mw=$musicBounds.Rt-$musicBounds.L;$center=if($mw -ge 620){[int]([Math]::Floor((16+[Math]::Floor($mw*54/100)-7)/2))}else{[int]($mw/2)};Click $center 306;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
   Click 80 82;Pause-Live 600;Click 380 20;Pause-Live 900;Shot 'live-7-track';$d=Bounds;$pillLoad=Load $p
   Click 60 20;Pause-Live 900
   [void](New-Item -ItemType Directory -Force (Split-Path $look))
@@ -87,6 +93,14 @@ try{
   $gdi=[Live]::GetGuiResources($p.Handle,0);$p.Refresh();$memory=[Math]::Round($p.WorkingSet64/1MB,1)
   [void][Live]::PostMessageW($script:w,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
   if(!$p.WaitForExit(5000)){throw 'Island did not close.'}
+  if($p.ExitCode -ne 0){throw "Island exited $($p.ExitCode)"}
+  $required=@('live-1-compact.png','live-3-open.png','live-rgb-1.png','live-rgb-2.png','live-5-music.png','live-6-toggled.png','live-7-track.png','live-4-look.png','island-opening-timing.json','island-rgb-load.json')
+  if($now){$required+='live-2-motion.png'}
+  foreach($name in $required){
+    $path=Join-Path $Out $name;if(!(Test-Path $path -PathType Leaf) -or (Get-Item $path).Length -le 0){throw "Missing live receipt: $name"}
+    if($name.EndsWith('.png')){$image=[Drawing.Image]::FromFile($path);try{if($image.Width -ne 1010 -or $image.Height -ne 640){throw "Bad live frame: $name"}}finally{$image.Dispose()}}
+  }
+  @{status='PASS';terminal='ISLAND_LIVE=PASS';commit=$env:GITHUB_SHA;scope='hosted_synthetic_backdrop';owned_pid=$p.Id;opening_distinct_widths=$steps.Count;opening_window_ms=420;opening_samples=$samples;client_animation=$now;compact=@{width=$a.Rt-$a.L;height=$a.B-$a.T};expanded=@{width=$b.Rt-$b.L;height=$b.B-$b.T};exit=$p.ExitCode;required_files=$required;rgb_load=@{off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;sample_seconds=5};fps='NOT_MEASURED';gpu='UNAVAILABLE'} | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Out 'island-live-result.json')
   Write-Host ("ISLAND_LIVE=PASS;compact={0}x{1};open={2}x{3};look={4}x{5};cpu_core_percent_compact={6};open_home={7};working_set_mb={8};gdi={9};exit={10};music_page={11};track_pill={12}x{13};track_pill_load={14}" -f ($a.Rt-$a.L),($a.B-$a.T),($b.Rt-$b.L),($b.B-$b.T),($c.Rt-$c.L),($c.B-$c.T),$compactLoad,$openLoad,$memory,$gdi,$p.ExitCode,$musicLoad,($d.Rt-$d.L),($d.B-$d.T),$pillLoad)
 }finally{
   if(!$p.HasExited){$p.Kill()}

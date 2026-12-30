@@ -1,7 +1,7 @@
 name: Liquid Aurora reference home
 on:
   push:
-    branches: [feature/liquid-aurora-reference-reconstruction, design/island-expressive-v1, design/island-glass-v2, design/dynamic-island-2]
+    branches: [feature/liquid-aurora-reference-reconstruction, design/island-expressive-v1, design/island-glass-v2, design/dynamic-island-2, feature/island-media-ui-v2]
 permissions:
   contents: read
 concurrency:
@@ -71,7 +71,18 @@ jobs:
           Get-Content (Join-Path $out 'result.json')
       - name: Run the bundled Island on the runner's own screen
         shell: pwsh
-        run: ./setup/ecosystem-island/Test-IslandLive.ps1 -Exe "$env:RUNNER_TEMP/portable/island/nexora-host.exe" -Out "$env:RUNNER_TEMP/reference-home" -Picture src/Nexora.App/Assets/StudioScenes/aurora-studio-banner.jpg
+        run: |
+          ./setup/ecosystem-island/Test-IslandLive.ps1 -Exe "$env:RUNNER_TEMP/portable/island/nexora-host.exe" -Out "$env:RUNNER_TEMP/reference-home" -Picture src/Nexora.App/Assets/StudioScenes/aurora-studio-banner.jpg
+          $receipt=Join-Path $env:RUNNER_TEMP 'reference-home/island-live-result.json'
+          if(!(Test-Path $receipt -PathType Leaf)){throw 'Missing terminal Island live receipt'}
+          $result=Get-Content $receipt -Raw|ConvertFrom-Json
+          if($result.status -cne 'PASS' -or $result.terminal -cne 'ISLAND_LIVE=PASS' -or $result.owned_pid -le 0 -or $null -eq $result.rgb_load -or $result.commit -cne $env:GITHUB_SHA -or $result.exit -ne 0 -or $result.opening_window_ms -ne 420 -or $result.opening_samples.Count -ne $result.opening_distinct_widths -or ($result.client_animation -and $result.opening_distinct_widths -lt 4)){throw 'Invalid terminal Island live receipt'}
+          $expected=@('live-1-compact.png','live-3-open.png','live-rgb-1.png','live-rgb-2.png','live-5-music.png','live-6-toggled.png','live-7-track.png','live-4-look.png','island-opening-timing.json','island-rgb-load.json')
+          if($result.client_animation){$expected+='live-2-motion.png'}
+          foreach($name in $expected){$path=Join-Path $env:RUNNER_TEMP "reference-home/$name";if($result.required_files -notcontains $name -or !(Test-Path $path -PathType Leaf) -or (Get-Item $path).Length -le 0){throw "Missing required live receipt: $name"}}
+          $rgb=Get-Content (Join-Path $env:RUNNER_TEMP 'reference-home/island-rgb-load.json') -Raw|ConvertFrom-Json
+          if($rgb.scope -cne 'hosted_synthetic' -or $rgb.sample_seconds -ne 5 -or $rgb.fps -cne 'NOT_MEASURED' -or $rgb.gpu -cne 'UNAVAILABLE'){throw 'Invalid independent RGB measurement receipt'}
+          foreach($metric in 'off_cpu_core_percent','on_cpu_core_percent','off_working_set_mib','on_working_set_mib','off_gdi','on_gdi'){if($null -eq $rgb.$metric -or $rgb.$metric -lt 0 -or $rgb.$metric -ne $result.rgb_load.$metric){throw "Inconsistent RGB receipt: $metric"}}
       - name: Compact review copies in the log
         if: always()
         shell: pwsh
