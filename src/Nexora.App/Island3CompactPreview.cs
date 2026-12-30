@@ -106,7 +106,7 @@ internal static class Island3CompactPreview
         using var manifest=Resource("snapshot-manifest.json");
         using var metadata=System.Text.Json.JsonDocument.Parse(manifest);
         var root=metadata.RootElement;
-        if(root.GetProperty("commit").GetString()!="6980932ff173b03a43608720ce888f0a56f15377")
+        if(root.GetProperty("commit").GetString()!="ba60eebaaa865f83ca550fd07b5024b6d1cc3a81")
             throw new InvalidDataException("Unexpected expanded snapshot source.");
         var seen=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         foreach(var entry in root.GetProperty("images").EnumerateArray()){
@@ -121,7 +121,7 @@ internal static class Island3CompactPreview
             if(decoded.Frames.Count!=1||decoded.Frames[0].PixelWidth!=entry.GetProperty("width").GetInt32()||decoded.Frames[0].PixelHeight!=entry.GetProperty("height").GetInt32())
                 throw new InvalidDataException("Expanded snapshot dimensions differ.");
         }
-        if(seen.Count!=14)throw new InvalidDataException("Incomplete native sample set.");
+        if(seen.Count!=15)throw new InvalidDataException("Incomplete native sample set.");
     }
     internal static void VerifyAndCapture(string directory)
     {

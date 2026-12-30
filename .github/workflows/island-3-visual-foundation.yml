@@ -125,11 +125,11 @@ jobs:
             foreach($n in $expected){$f=Get-Item -LiteralPath (Join-Path $from ($n+'.png'));Copy-Item -LiteralPath $f.FullName -Destination $out;$sha=(Get-FileHash -LiteralPath $f.FullName).Hash;$digests+=$sha;Write-Host "ISLAND3_STUDIO_FRAME $n SHA256=$sha"}
             if(@($digests|Sort-Object -Unique).Count -ne 7){throw 'Duplicate constructor state'}
             $settings=Join-Path $profile 'island3-settings-qa'
-            $screens=@('settings-multi-demo','settings-home','settings-privacy-demo','settings-appearance','settings-original-size')
+            $screens=@('settings-multi-demo','settings-home','settings-privacy-demo','settings-appearance','settings-original-size','settings-clipboard')
             $files=@(Get-ChildItem -LiteralPath $settings -File -Filter '*.png')
-            if($files.Count -ne 5 -or @(Compare-Object ($screens|Sort-Object) ($files.BaseName|Sort-Object)).Count){throw 'Missing settings route frames'}
+            if($files.Count -ne 6 -or @(Compare-Object ($screens|Sort-Object) ($files.BaseName|Sort-Object)).Count){throw 'Missing settings route frames'}
             foreach($n in $screens){$f=Get-Item -LiteralPath (Join-Path $settings ($n+'.png'));Copy-Item -LiteralPath $f.FullName -Destination $out;Write-Host "ISLAND3_STUDIO_FRAME $n SHA256=$((Get-FileHash -LiteralPath $f.FullName).Hash)"}
-            Write-Host 'ISLAND3_SETTINGS_WINDOW=PASS;safe_profile;actual_WPF_tree;frames=5'
+            Write-Host 'ISLAND3_SETTINGS_WINDOW=PASS;safe_profile;actual_WPF_tree;frames=6'
             Write-Host 'ISLAND3_CONSTRUCTOR_WPF=PASS shared_native_geometry;synthetic_only;frames=7;exit=0;actual_mic=NOT_RUN'
           }finally{if(!$proc.HasExited){$proc.Kill();[void]$proc.WaitForExit(5000)};$proc.Dispose()}
       - name: Small synthetic constructor evidence

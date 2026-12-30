@@ -1,43 +1,43 @@
 {
-  "commit": "6980932ff173b03a43608720ce888f0a56f15377",
-  "tree": "37989de0f68952b6fc3a1979678acdd54b2c764a",
-  "run": 52821317681,
-  "artifact": 18268409343,
-  "artifact_sha256": "e143b3eac80db79b97ac4650563c6c6dccec9a614518cfefa9ec79995170ea98",
+  "commit": "ba60eebaaa865f83ca550fd07b5024b6d1cc3a81",
+  "tree": "541e0be8124bd1861d96c814c254beb27888381e",
+  "run": 52823665136,
+  "artifact": 18270388090,
+  "artifact_sha256": "405304f69307c022cdf37e565102e9b121cadda5ad9c7c2975b0381f0f4c648d",
   "kind": "owned native test capture, static example only; hosted synthetic/test values, not owner data",
   "images": [
     {
       "asset": "home-0.png",
       "source": "13-home-theme-0.png",
-      "sha256": "e4de43679da8a971c205bfa66504974d1ff8ce50e4c7171aa43ff4731f39e775",
+      "sha256": "32732b0f5b7fa14c88d0b5a924788f1de72ceada439400f1a89d86cbc8a40465",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-1.png",
       "source": "13-home-theme-1.png",
-      "sha256": "c7b63a517f11a1f38af841e36038cebaaf47ae515bd2b27daddad75f85141fd8",
+      "sha256": "7f4839d567621381d705be77384a207b98475c29724e05a74464fb0d4f730d22",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-2.png",
       "source": "13-home-theme-2.png",
-      "sha256": "6a739f848f0a200ade3bfa8389dc3d380030a734817a9785b18e502c952732ad",
+      "sha256": "d322fe21039d995d19599acc62bcd35a04fec1e120a49143ad536e20f61147e1",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-3.png",
       "source": "13-home-theme-3.png",
-      "sha256": "7c172beb8a0673f9542b9c33226c4803e7b676c92896ace5aae548999e7ab4dd",
+      "sha256": "9d96f7972e2452a4926be45565154a11af5e45070ca0d83c22e38f5726b4d355",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-4.png",
       "source": "13-home-theme-4.png",
-      "sha256": "fa91748706fbfff217c936db9f86d15fe5b053e9b4a381bc7c65f1220a4fb567",
+      "sha256": "10403b0a11bb32fb3cb70e23fb000886c0ba2d3c2441e6905223db12de23e99b",
       "width": 640,
       "height": 552
     },
@@ -86,7 +86,7 @@
     {
       "asset": "aurora.png",
       "source": "11-aurora-expanded.png",
-      "sha256": "d3ef271995f6abbdda843b00ba0c4c5bac9abc2ba71af869611c8bf2dadc08cc",
+      "sha256": "9a6e8355a58073550df0b72d483d11bd20e07435af7d27c85c36f3824894d180",
       "width": 640,
       "height": 400
     },
@@ -103,6 +103,13 @@
       "sha256": "d0f02e03a48c17fbd55f66f3b778c1d9e914d298f0f9ba188c9469fc597a683e",
       "width": 530,
       "height": 287
+    },
+    {
+      "asset": "clipboard.png",
+      "source": "23-clipboard-off.png",
+      "sha256": "8f86a218a422e055a11c89fdcfb7b4f8122107d33abb51448ec8b8895e07901b",
+      "width": 640,
+      "height": 510
     }
   ]
 }

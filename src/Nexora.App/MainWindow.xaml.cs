@@ -646,15 +646,35 @@ public partial class MainWindow : Window
         UpdateLayout();PageScroll.ScrollToTop();UpdateLayout();
         if(!IslandReferencePage.IsVisible||islandPreview is null||islandPreviewNote is null)
             throw new InvalidOperationException("Island 3 settings route not visible.");
+        void CheckChip(Button? button)
+        {
+            if(button is null)throw new InvalidOperationException("Island chip missing.");
+            if(SystemParameters.HighContrast)return;
+            TextBlock? FindCaption(DependencyObject root)
+            {
+                if(root is TextBlock text)return text;
+                for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+                    if(FindCaption(VisualTreeHelper.GetChild(root,i)) is TextBlock child)return child;
+                return null;
+            }
+            var caption=FindCaption(button);
+            if(caption?.Foreground is not SolidColorBrush rendered||button.Foreground is not SolidColorBrush expected||
+               rendered.Color!=expected.Color||rendered.Color.R<230||rendered.Color.G<230||rendered.Color.B<230)
+                throw new InvalidOperationException("Selected Island chip caption does not use readable action foreground.");
+        }
         var dir=Path.Combine(store.DirectoryPath,"island3-settings-qa");
         Directory.CreateDirectory(dir);
         try{
             islandFrame="multi-demo";ShowIslandLook();UpdateLayout();
             if(islandPreview.Source is not DrawingImage)throw new InvalidOperationException("Compact constructor not a real drawing.");
+            CheckChip(islandCompactCategory);
+            CheckChip(islandFramePills.FirstOrDefault(x=>Equals(x.Tag,"multi-demo")));
             CaptureWindow(Path.Combine(dir,"settings-multi-demo.png"));
             islandFrame="home";ShowIslandLook();UpdateLayout();
             if(islandPreview.Source is not BitmapImage home||!home.UriSource.ToString().EndsWith("Island3/home-0.png",StringComparison.Ordinal))
                 throw new InvalidOperationException("Expanded native sample not visible.");
+            CheckChip(islandExpandedCategory);
+            CheckChip(islandFramePills.FirstOrDefault(x=>Equals(x.Tag,"home")));
             CaptureWindow(Path.Combine(dir,"settings-home.png"));
             var fullPreview=CreateIslandPreviewWindow()??throw new InvalidOperationException("Original size preview unavailable.");
             try{
@@ -669,6 +689,10 @@ public partial class MainWindow : Window
             if(islandPreview.Source is not BitmapImage privacy||!privacy.UriSource.ToString().EndsWith("Island3/privacy.png",StringComparison.Ordinal))
                 throw new InvalidOperationException("Privacy sample not visible.");
             CaptureWindow(Path.Combine(dir,"settings-privacy-demo.png"));
+            islandFrame="clipboard";ShowIslandLook();UpdateLayout();
+            if(islandPreview.Source is not BitmapImage clipboard||!clipboard.UriSource.ToString().EndsWith("Island3/clipboard.png",StringComparison.Ordinal))
+                throw new InvalidOperationException("Safe clipboard sample not visible.");
+            CaptureWindow(Path.Combine(dir,"settings-clipboard.png"));
             if(islandColumns is null||islandColumns.Children.Count<2)throw new InvalidOperationException("Appearance controls missing.");
             var settings=(FrameworkElement)islandColumns.Children[1];
             var offset=PageScroll.VerticalOffset+settings.TranslatePoint(new Point(0,0),PageScroll).Y;

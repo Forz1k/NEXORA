@@ -41,6 +41,7 @@ public partial class MainWindow
     private Grid? islandStage;
     private WrapPanel? islandCompactFrames, islandExpandedFrames;
     private Button? islandCompactCategory, islandExpandedCategory;
+    private DataTemplate? islandChipContentTemplate;
     private Grid? islandColumns;
     private readonly List<Button> islandFramePills = new(), islandThemeTiles = new(), islandPlacements = new(), islandOpenings = new();
     private Slider? islandScale, islandOpacity;
@@ -181,7 +182,7 @@ public partial class MainWindow
         var compactFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         var expandedFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         islandCompactFrames=compactFrames;islandExpandedFrames=expandedFrames;
-        foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная"), ("music", "Плеер"), ("timer", "Таймер · раскрытый"), ("pc", "ПК · демо"), ("widgets", "Виджеты"), ("sound", "Звук · демо"), ("aurora", "Аврора"), ("tools", "Инструменты"), ("privacy", "Микрофон · демо") })
+        foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная"), ("music", "Плеер"), ("timer", "Таймер · раскрытый"), ("pc", "ПК · демо"), ("widgets", "Виджеты"), ("sound", "Звук · демо"), ("aurora", "Аврора"), ("tools", "Инструменты"), ("privacy", "Микрофон · демо"), ("clipboard", "Буфер · недоступен") })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(3, 0, 3, 0) };
             pill.Click += (_, _) => { islandFrame = id; ShowIslandLook(); };
@@ -402,7 +403,7 @@ public partial class MainWindow
         }
         else
         {
-            // Exact byte-for-byte hosted native V3.0 E snapshots. Expanded
+            // Exact byte-for-byte hosted native V3.0 I snapshots. Expanded
             // states are read-only samples, not a second source of live data.
             var frame = islandFrame=="home" ? "home-"+islandLook.Theme : islandFrame;
             var picture=IslandPicture("Island3/"+frame+".png");
@@ -431,7 +432,24 @@ public partial class MainWindow
         }
         islandLookFilling = false;
         islandScaleText.Text = islandLook.Scale + "%"; islandOpacityText.Text = islandLook.Opacity + "%";
-        void Mark(Button item, bool on) { StudioNavSelection.SetIsCurrent(item, on); item.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground"); item.SetResourceReference(ForegroundProperty, on&&!SystemParameters.HighContrast ? "SceneActionText" : "Ink"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
+        void Mark(Button item, bool on)
+        {
+            StudioNavSelection.SetIsCurrent(item,on);
+            item.SetResourceReference(BorderBrushProperty,on?"Accent":"Ground");
+            item.SetResourceReference(ForegroundProperty,on&&!SystemParameters.HighContrast?"SceneActionText":"Ink");
+            // The application's implicit TextBlock style supplies Ink, overriding inherited
+            // foreground. Bind the actual chip caption to its own Button, not broad theme styles.
+            if(islandChipContentTemplate is null)
+            {
+                var caption=new FrameworkElementFactory(typeof(TextBlock));
+                caption.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding());
+                caption.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding("Foreground"){
+                    RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});
+                islandChipContentTemplate=new DataTemplate{VisualTree=caption};
+            }
+            item.ContentTemplate=islandChipContentTemplate;
+            AutomationProperties.SetItemStatus(item,on?TranslateStudio("Выбрано"):"");
+        }
         void Edge(Button item, bool on) { ((Border)item.Tag).SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "HomeCardEdge"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
         foreach (var pill in islandFramePills) Mark(pill, Equals(pill.Tag, islandFrame));
         for (int i = 0; i < islandThemeTiles.Count; i++) Edge(islandThemeTiles[i], i == islandLook.Theme);
