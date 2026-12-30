@@ -65,7 +65,39 @@ impl Selected {
         }
     }
 }
+// One-shot in-process, explicitly armed only by the synthetic artwork test.
+thread_local!{static ART_FRAME:RefCell<Option<Option<Selected>>>=const{RefCell::new(None)};}
+// Capture rectangles from the actual control painter in the same owned presentation.
+thread_local!{static ART_CONTROLS:RefCell<Option<Vec<(Rect,bool)>>>=const{RefCell::new(None)};}
+pub(super) fn media_control_paint(rect:Rect,blocked:bool){
+    ART_CONTROLS.with_borrow_mut(|list|{if let Some(list)=list{list.push((rect,blocked));}});
+}
+pub(super) fn capture_art(d:&Data,dir:&std::path::Path,name:&str)->usize {
+    assert!(d.reference_scene() && !d.flat.get() && d.page.get()!=Page::Clipboard);
+    ART_FRAME.set(Some(None));ART_CONTROLS.set(Some(Vec::new()));
+    assert!(d.present(d.window.get(),None),"owned layered window presentation failed");
+    let mut selected=ART_FRAME.take().flatten().expect("actual owned HWND frame");
+    selected.name=name.into();
+    let controls=ART_CONTROLS.take().unwrap();let mut red=0;
+    for(i,&pixel)in selected.bits.iter().enumerate(){
+        let(r,g,b)=((pixel>>16)&255,(pixel>>8)&255,pixel&255);
+        if r<=175 || !(43..85).contains(&g) || !(65..113).contains(&b) || r<=g*2{continue;}
+        red+=1;
+        let(x,y)=(i as i32%selected.w,i as i32/selected.w);
+        assert!(!controls.iter().any(|(c,blocked)|!*blocked && x>=c.l && x<c.r && y>=c.t && y<c.b),
+            "actual artwork pixels cross a painted control at {name}");
+    }
+    if name.starts_with("opening-"){
+        let hidden=controls.iter().filter(|(_,blocked)|*blocked).count();
+        let g=d.frame.get().unwrap();
+        if name=="opening-middle"{assert!(hidden>0,"middle phase must exercise actual control suppression");}
+        if name=="opening-late"{assert!(controls.len()>hidden,"navigation must reappear at landing");}
+        println!("ISLAND_ART_PHASE={name} progress={:.3} red={red} visible_controls={} reserved={hidden} overlap=0",g.progress,controls.len()-hidden);
+    }
+    selected.write(dir);red
+}
 pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
+    ART_FRAME.with_borrow_mut(|f|{if let Some(entry)=f && entry.is_none(){*entry=Some(Selected{name:String::new(),w:r.r,h:r.b,bits:bits.to_vec()});}});
     TAPE.with_borrow_mut(|slot|{
         let Some(t)=slot else{return};
         let g=d.frame.get().unwrap();

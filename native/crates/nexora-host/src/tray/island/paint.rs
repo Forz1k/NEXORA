@@ -572,6 +572,34 @@ pub(super) fn draw_neighbour_borders(dc:Raw,d:&Data,g:super::liquid::FrameGeomet
         }
     }
 }
+/// Resolve only the thumbnail belonging to this currently displayed live track. Nothing
+/// in paint opens a provider, decodes a stream, caches a last track, or authorizes playback.
+#[cfg(feature="gsmtc-media")]
+fn track_art(d:&Data)->Option<std::sync::Arc<super::media::artwork::Art>> {
+    if !d.media_enabled.get() || d.suppressed.get(){return None;}
+    let v=d.media_view.try_borrow().ok()?;
+    d.media_client.try_borrow().ok()?.as_ref()?.art(v.generation,v.track_revision)
+}
+// Coordinates are in the presented window, not in the unshifted page buffer. Keep the
+// artwork padded from the moving rim and reserve this same box for the whole control
+// before painting either its glyph, its accent or its label. No change to input geometry.
+#[cfg(feature="gsmtc-media")]
+fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
+    use crate::island_media_center::MediaLayout;
+    if !g.morph || g.source!=0 || d.page.get()!=Page::Music || d.media_layout.get()==MediaLayout::LyricsOnly{return None;}
+    let start=g.row.media?;
+    let w=g.target.r-g.target.l;
+    let solo=w>=700 && d.media_layout.get()==MediaLayout::CoverOnly;
+    let side=if solo{112}else if scene::narrow(w){96}else{108};
+    let mix=|a:i32,b:i32|a+((b-a)as f32*g.progress).round()as i32;
+    let side=mix(16,(side-2).min(d.fit_y(156+side-1)-d.fit_y(157)));
+    let margin=8;
+    let x=mix(start.l+11,g.page_origin()+17+if solo{68}else{16})
+        .clamp(g.panel.l+margin,(g.panel.r-side-margin).max(g.panel.l+margin));
+    let y=mix((start.t+start.b)/2-8,d.fit_y(157))
+        .clamp(g.panel.t+3,(g.panel.b-side-3).max(g.panel.t+3));
+    Some(scene::rect(d.dip(x),d.dip(y),d.dip(x)+d.dip(side),d.dip(y)+d.dip(side)))
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -670,7 +698,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if let Some(m)=layout.media && d.track_pill() {
             let v=d.media_view.borrow();
             let mw=m.r-m.l;
-            icon(Icon::Music,m.l+11,(m.t+m.b)/2-8,16,theme(0xb5a2ff,8));
+            if hc || !track_art(d).is_some_and(|a|a.draw(dc,dp(m.l+11),dp(d.fit_y((m.t+m.b)/2-8)),dp(16))) {
+                icon(Icon::Music,m.l+11,(m.t+m.b)/2-8,16,theme(0xb5a2ff,8));
+            }
             let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause));
             let show_wave=mw>=190 && d.playing();
             let reserve=if show_wave{58}else if mw>=104{35}else{7};
@@ -1465,7 +1495,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 #[cfg(feature = "gsmtc-media")]
                 {
                     let v = d.media_view.borrow();
-                    // A real media-source icon, intentionally not an album-cover placeholder.
+                    // Display genuine current artwork, otherwise the neutral music glyph.
                     let x=strip.l+15; let y=strip.t+39;
                     let icon_bg=blend(card,accent,23);
                     {
@@ -1474,7 +1504,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let cover=super::morph_text::group(dc,rect(x-1,y-1,x+61,y+61));
                         if cover.visible {
                             box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
-                            icon(Icon::Music,x+17,y+17,26,accent);
+                            if hc || !track_art(d).is_some_and(|a|a.draw(dc,dp(x+1),dp(d.fit_y(y+1)),dp(58).min(dp(d.fit_y(y+59)-d.fit_y(y+1))))) {
+                                icon(Icon::Music,x+17,y+17,26,accent);
+                            }
                         }
                     }
                     let left=x+72;
@@ -1703,9 +1735,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 wash(a,18,card,panel);
                 let solo=w>=700 && layout==MediaLayout::CoverOnly;let cover=if solo{112}else if scene::narrow(w){96}else{108};let l=a.l+if solo{68}else{16};let top=156;let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
-                wash(art,13,blend(tile,accent,35),panel);
+                let art_image=(!hc).then(||track_art(d)).flatten();
+                let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
+                let player_accent=blend(accent,art_accent,44);
+                wash(art,13,blend(tile,art_accent,35),panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
-                    let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
+                    let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));
+                    if !art_image.is_some_and(|a|a.draw(dc,dp(l+1),dp(d.fit_y(top+1)),sz)) {
+                        let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
+                    }
                 }
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
                 txt(title,info,top,a.r-14,top+28,if solo{24}else{20},650,ink);
@@ -1721,7 +1759,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         rounded(dc,base,dp(4),edge);
                         let end=t.duration_ms(); if end>0 {
                             let x=track.l+((track.r-track.l) as i64*t.elapsed_ms()/end) as i32;
-                            if x>track.l{rounded(dc,rect(track.l,mid-2,x,mid+2),dp(4),accent);}
+                            if x>track.l{rounded(dc,rect(track.l,mid-2,x,mid+2),dp(4),player_accent);}
                             if t.seek_window_ms().is_some(){rounded(dc,rect(x-5,mid-5,x+5,mid+5),dp(10),ink);}
                         }
                         txt(&format(t.elapsed_ms()),track.l,292,track.l+65,307,11,500,ink);
@@ -1734,7 +1772,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let hot=d.hot.get()==Some(Target::Transport(act));
                         let main=matches!(act,Action::Play|Action::Pause);
                         if main||hot {
-                            wash(r,26,blend(card,accent,30),panel);
+                            wash(r,26,blend(card,player_accent,30),panel);
                             if main&&live{glass::ring(dc,r,dp(2).max(1) as f32,accent);}
                         }
                         symbol(act,(r.l+r.r)/2,(r.t+r.b)/2,if main{11}else{9},if live{ink}else{edge});
@@ -1791,8 +1829,20 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         // background or half a tab while its caption is still outside the rim.
         let over=if tab && w>=700{(tab_block(&b.text)+16-(r.r-r.l)).clamp(0,10)/2}else{0};
         let pad=if !hc && look.theme!=4 && b.primary {6}else{1};
-        let group=super::morph_text::group(dc,rect(r.l-over-pad,r.t-pad,r.r+over+pad,r.b+pad));
+        let bounds=rect(r.l-over-pad,r.t-pad,r.r+over+pad,r.b+pad);
+        let group=super::morph_text::group(dc,bounds);
         if !group.visible{continue;}
+        #[cfg(feature="gsmtc-media")]
+        if let Some(g)=d.frame.get() && let Some(art)=travelling_cover(d,g){
+            let shift=d.dip(g.page_origin());
+            let control=scene::rect(bounds.l+shift,bounds.t,bounds.r+shift,bounds.b);
+            let clearance=d.dip(3);
+            let blocked=control.l<art.r+clearance && control.r>art.l-clearance
+                && control.t<art.b+clearance && control.b>art.t-clearance;
+            #[cfg(test)]
+            super::liquid_qa::media_control_paint(control,blocked);
+            if blocked{continue;}
+        }
         let hot = d.hot.get() == Some(b.target);
         #[cfg(feature="gsmtc-media")]
         let media_segment=matches!(b.target,Target::MediaLayout(_));
@@ -2207,14 +2257,15 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let right=if g.source==1{mix(start.r-9,end+90)}else{head+90};
         label_center(dc,&caption,scene::rect(dp(left),dp(y-18),dp(right),dp(y+18)),dp(13),600,ink);
     }
-    // A single emblem follows a curved path around the navigation labels.
+    // A single shared cover (or its neutral glyph) travels inside the current rim.
     #[cfg(feature="gsmtc-media")]
-    if g.source==0 && d.page.get()==Page::Music && d.media_layout.get()!=crate::island_media_center::MediaLayout::LyricsOnly {
-        let size=mix(16,40);
-        let arch=(p*std::f32::consts::PI).sin();
-        let x=(mix(start.l+11,g.target.l+66)-(arch*43.)as i32).max(r.l+5);
-        let top=mix(start.t+10,190).min(r.b-size-4);
-        stroke_icon(dc,Icon::Music,dp(x),dp(top),dp(size),blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
+    if let Some(r)=travelling_cover(d,g){
+        let size=r.r-r.l;
+        let drawn=!high_contrast() && track_art(d).is_some_and(|art|art.draw(dc,r.l,r.t,size));
+        if !drawn{
+            let glyph=dp(mix(16,40)).min(size);
+            stroke_icon(dc,Icon::Music,r.l+(size-glyph)/2,r.t+(size-glyph)/2,glyph,blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
+        }
     }
     #[cfg(feature="gsmtc-media")]
     if g.source==2 && d.page.get()==Page::Privacy && matches!(d.privacy.view(),super::privacy::View::Active(..)){

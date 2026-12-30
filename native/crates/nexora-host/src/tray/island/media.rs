@@ -1,6 +1,8 @@
 //! Opt-in Windows GSMTC adapter. All WinRT calls and subscription removal run on
 //! a single bounded MTA worker; the tray never queries COM or waits on shutdown.
+pub(super) mod artwork;
 use super::{PostMessageW, Raw};
+use windows::Storage::Streams::IRandomAccessStreamReference;
 use crate::island_media_center::{Seek, Timeline};
 use crate::island_model::media::{
     Action, Choice, Listed, MAX_SESSIONS, Mode, Request, Select, Snapshot, display_text,
@@ -40,6 +42,7 @@ struct Mailbox {
     cookie: usize,
     queued: bool,
     snapshot: Snapshot,
+    art: Option<Arc<artwork::Art>>,
     request: Option<Intent>,
     busy: bool,
 }
@@ -57,6 +60,7 @@ struct Signal {
     // Distinct from ordinary playback, metadata and current-session notifications.
     topology: AtomicU64,
     track_revision: AtomicU64,
+    art_window: std::sync::Weak<Mutex<Mailbox>>,
     wake: SyncSender<()>,
 }
 impl Signal {
@@ -75,6 +79,12 @@ impl Signal {
             .is_err()
         {
             self.stop.store(true, Ordering::Release);
+        }
+        // The stale cover must disappear even while the worker is awaiting new
+        // metadata. Post coalesced WM only to our existing pinned client window.
+        if let Some(mail)=self.art_window.upgrade() {
+            let mut m=mail.lock().unwrap_or_else(|e|e.into_inner());
+            if m.art.take().is_some(){m.notify();}
         }
         self.mark();
     }
@@ -112,18 +122,11 @@ impl Client {
         }
         let cookie = NEXT_COOKIE.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::sync_channel(1);
-        let signal = Arc::new(Signal {
-            stop: AtomicBool::new(false),
-            dirty: AtomicBool::new(true),
-            timeline_dirty: AtomicBool::new(false),
-            topology: AtomicU64::new(1),
-            track_revision: AtomicU64::new(1),
-            wake: tx,
-        });
         let mailbox = Arc::new(Mutex::new(Mailbox {
             hwnd: hwnd as usize,
             cookie,
             queued: false,
+            art: None,
             snapshot: Snapshot {
                 state: "Подключение к медиа…",
                 mode: if follow_windows {
@@ -136,6 +139,15 @@ impl Client {
             request: None,
             busy: false,
         }));
+        let signal = Arc::new(Signal {
+            stop: AtomicBool::new(false),
+            dirty: AtomicBool::new(true),
+            timeline_dirty: AtomicBool::new(false),
+            topology: AtomicU64::new(1),
+            track_revision: AtomicU64::new(1),
+            art_window:Arc::downgrade(&mailbox),
+            wake: tx,
+        });
         let s = signal.clone();
         let m = mailbox.clone();
         if std::thread::Builder::new()
@@ -157,7 +169,7 @@ impl Client {
                             mode: Mode::ChooseAgain,
                             ..Snapshot::default()
                         },
-                        true,
+                        true, None,
                     );
                 }
             })
@@ -176,6 +188,13 @@ impl Client {
         let mut m = self.mailbox.lock().unwrap_or_else(|e| e.into_inner());
         m.queued = false;
         m.snapshot.clone()
+    }
+    pub(super) fn art(&self, generation:u64, revision:u64) -> Option<Arc<artwork::Art>> {
+        if !self.track_is_current(revision) {return None;}
+        let m=self.mailbox.try_lock().ok()?;
+        (m.hwnd!=0 && generation!=0 && m.snapshot.generation==generation
+            && m.snapshot.track_revision==revision && self.track_is_current(revision))
+            .then(||m.art.clone()).flatten()
     }
     pub(super) fn command(&self, req: Request) -> bool {
         self.submit(Intent::Command(req))
@@ -214,6 +233,7 @@ impl Client {
             return false;
         }
         m.busy = true;
+        if matches!(req,Intent::Select(_)) && m.art.take().is_some(){m.notify();}
         m.request = Some(req);
         let _ = self.signal.wake.try_send(());
         true
@@ -226,16 +246,18 @@ impl Drop for Client {
         let mut m = self.mailbox.lock().unwrap_or_else(|e| e.into_inner());
         m.hwnd = 0;
         m.request = None;
+        m.art = None;
         m.snapshot = Snapshot::default();
         let _ = self.signal.wake.try_send(());
     }
 }
-fn publish(m: &Mutex<Mailbox>, snapshot: Snapshot, finished: bool) {
+fn publish(m: &Mutex<Mailbox>, snapshot: Snapshot, finished: bool, art: Option<Arc<artwork::Art>>) {
     let mut m = m.lock().unwrap_or_else(|e| e.into_inner());
     if m.hwnd == 0 {
         return;
     }
     m.snapshot = snapshot;
+    m.art = art;
     if finished {
         m.busy = false;
     }
@@ -433,7 +455,8 @@ fn read_timeline(session: &Session) -> Option<Timeline> {
         window,
     )
 }
-fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> {
+fn describe(session: &Session, s: &Signal, generation: u64, thumbnail:Option<&mut Option<IRandomAccessStreamReference>>) -> Option<Snapshot> {
+    let revision=s.track_revision.load(Ordering::Acquire);
     let p = bounded(session.TryGetMediaPropertiesAsync().ok()?, s)?;
     let title = display_text(&p.Title().ok()?);
     let artist = display_text(&p.Artist().ok()?);
@@ -442,6 +465,7 @@ fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> 
     if title.is_empty() && artist.is_empty() {
         actions = 0;
     }
+    if let Some(slot)=thumbnail { *slot = p.Thumbnail().ok(); }
     Some(Snapshot {
         generation,
         title,
@@ -451,7 +475,7 @@ fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> 
             .ok()
             .map_or_else(String::new, |v| display_text(&v)),
         timeline: read_timeline(session),
-        track_revision: s.track_revision.load(Ordering::Acquire),
+        track_revision: revision,
         source: display_text(&session.SourceAppUserModelId().ok()?),
         state,
         actions,
@@ -543,7 +567,7 @@ fn execute_seek(
         return false;
     }
     // Re-read from that very COM object. Never retarget by display name or app ID.
-    let Some(now) = describe(selected, s, visible.generation) else {
+    let Some(now) = describe(selected, s, visible.generation,None) else {
         return false;
     };
     if (
@@ -620,6 +644,10 @@ fn worker(
     let mut truncated = false;
     let mut generation = 0u64;
     let mut result = "";
+    // Cache only the last exact watched object/revision (including a missing cover).
+    // No persistent keys based on an app name, artist, title or album.
+    struct CachedCover { session:Session, revision:u64, title:String, artist:String, album:String, image:Option<Arc<artwork::Art>> }
+    let mut last_art: Option<CachedCover> = None;
     let mut next_timeline_sample = Instant::now();
     loop {
         if s.stopped() {
@@ -669,6 +697,7 @@ fn worker(
             } else {
                 Mode::ChooseAgain
             };
+            let mut thumbnail=None;
             let mut view = if mode == Mode::ChooseAgain {
                 Snapshot {
                     state: "Выберите медиасессию",
@@ -685,7 +714,7 @@ fn worker(
                     ..Snapshot::default()
                 }
             } else if let Some(w) = &watched {
-                describe(&w.session, s, generation).unwrap_or(Snapshot {
+                describe(&w.session, s, generation,Some(&mut thumbnail)).unwrap_or(Snapshot {
                     state: "Медиа недоступны",
                     ..Snapshot::default()
                 })
@@ -727,7 +756,29 @@ fn worker(
                 view.list_known = false;
                 view.listed.clear();
             }
-            publish(m, view, false);
+            let revision=view.track_revision;
+            let owner=watched.as_ref().filter(|_|revision!=0 && (!view.title.is_empty() || !view.artist.is_empty()));
+            let cached=last_art.as_ref().filter(|c|c.revision==revision && owner.is_some_and(|w| w.session==c.session)
+                && view.title==c.title && view.artist==c.artist && view.album==c.album);
+            let recheck=cached.is_none();
+            publish(m, view, false, cached.and_then(|c|c.image.clone()));
+            if recheck {
+                last_art=None;
+                if let Some(w)=owner {
+                    let current=||!s.stopped() && !s.dirty.load(Ordering::Acquire) && s.epoch()==epoch
+                        && s.track_revision.load(Ordering::Acquire)==revision
+                        && m.lock().is_ok_and(|q|q.hwnd!=0 && !q.busy && q.snapshot.generation==generation);
+                    let image=thumbnail.as_ref().and_then(|r|artwork::read(r,&current)).map(Arc::new);
+                    if current() {
+                        let mut q=m.lock().unwrap_or_else(|e|e.into_inner());
+                        if q.hwnd!=0 && !q.busy && q.snapshot.generation==generation && q.snapshot.track_revision==revision
+                           && !s.dirty.load(Ordering::Acquire) && s.track_revision.load(Ordering::Acquire)==revision {
+                            if image.is_some(){q.art=image.clone();q.notify();}
+                            last_art=Some(CachedCover{session:w.session.clone(),revision,title:q.snapshot.title.clone(),artist:q.snapshot.artist.clone(),album:q.snapshot.album.clone(),image});
+                        }
+                    }
+                }
+            }
             std::thread::sleep(COALESCE);
         }
         let command = {
@@ -858,7 +909,7 @@ mod hosted {
             SystemMediaTransportControlsButtonPressedEventArgs,
         },
         Win32::{Foundation::HWND, System::WinRT::ISystemMediaTransportControlsInterop},
-        core::{HSTRING, factory},
+        core::{HSTRING, Interface, factory},
     };
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -901,6 +952,77 @@ mod hosted {
         }
     }
     #[test]
+    #[ignore="hosted explicit original artwork rendered in our own layered HWND only"]
+    fn native_island_artwork_owned_frames() {
+        use crate::tray::island::{liquid_qa::capture_art,scene::Page,Focus};
+        for(k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),
+            ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NEXORA_ISLAND_ART_QA","1"),
+            ("NEXORA_ISLAND_HOSTED_HWND","1")]{assert_eq!(std::env::var(k).as_deref(),Ok(v));}
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion")));
+        let _apt=Apartment::start().expect("test MTA");
+        let reference=artwork::fixture_reference().expect("synthetic PNG reference")
+            .cast::<IRandomAccessStreamReference>().unwrap();
+        assert!(artwork::read(&reference,&||false).is_none());
+        let image=Arc::new(artwork::read(&reference,&||true).expect("bounded WIC decode"));
+        let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx31-art-frames");
+        std::fs::create_dir(&dir).unwrap();
+        let island=Island::open(false).unwrap();let d=&island.data;
+        d.reference_clock.set(Some([2026,12,0,30,22,48,0,0]));
+        d.no_motion.set(true);
+        let hwnd=d.window.get();
+        let (wake,_rx)=mpsc::sync_channel(1);
+        let snap=Snapshot{generation:2,track_revision:9,title:"О".into(),artist:"NEXORA QA".into(),
+            source:"Локальный тест".into(),state:"На паузе",..Snapshot::default()};
+        let mail=Arc::new(Mutex::new(Mailbox{hwnd:hwnd as usize,cookie:19,queued:false,snapshot:snap.clone(),
+            request:None,busy:false,art:Some(image)}));
+        let signal=Arc::new(Signal{stop:AtomicBool::new(false),dirty:AtomicBool::new(false),
+            timeline_dirty:AtomicBool::new(false),topology:AtomicU64::new(1),track_revision:AtomicU64::new(9),art_window:Arc::downgrade(&mail),wake});
+        *d.media_client.borrow_mut()=Some(Client{signal:signal.clone(),mailbox:mail.clone(),cookie:19});
+        d.media_enabled.set(true);*d.media_view.borrow_mut()=snap;
+        use crate::tray::island::privacy::View;
+        d.privacy.inject_fixture(View::Active(vec!["ExampleA.exe".into()],false));
+        d.focus.set(Focus::Paused(Duration::from_secs(300)));
+        let compact_width=d.compact_activity_widths().0;
+        assert_eq!(compact_width,200);
+        let narrow=d.rest_layout(340);d.media_view.borrow_mut().title="Длинный синтетический заголовок для сравнения".into();
+        assert_eq!(d.compact_activity_widths().0,compact_width);
+        let second=d.rest_layout(340);
+        assert_eq!((narrow.core.l,narrow.core.r),(second.core.l,second.core.r));
+        assert!(second.media.is_some_and(|s|s.r<=second.core.l)
+            && second.activity.is_some_and(|a|a.l>=second.core.r));
+        d.paint_layout(true);
+        assert!(capture_art(d,&dir,"compact")>2,"synthetic red signature in compact art");
+        assert_eq!(d.compact_activity_widths(),(200,200));
+        d.privacy.inject_fixture(View::Unavailable);d.paint_layout(true);
+        assert_eq!(d.compact_activity_widths(),(200,200));assert!(capture_art(d,&dir,"mixed-unknown")>2);
+        d.privacy.stop(hwnd);d.paint_layout(true);
+        assert_eq!(d.compact_activity_widths(),(200,86));assert!(capture_art(d,&dir,"mixed-off")>2);
+        d.privacy.inject_fixture(View::Active(vec!["ExampleA.exe".into()],false));d.paint_layout(true);
+        d.no_motion.set(false);d.system_reduced.set(false);
+        d.origin.set(0);d.pinned.set(true);d.to_page(Page::Music);d.target();
+        // Sample the genuine production curve at deterministic points and independently
+        // present the resulting native window. Instrumentation does not move controls,
+        // fake pixels or change drawing; no flaky host wall-clock timing assertion.
+        let curve=d.curve.get();
+        for(name,desired)in [("opening-early",0.22),("opening-middle",0.46),("opening-late",0.88)]{
+            let offset=(0..=330).find(|&ms|curve.value(curve.start+Duration::from_millis(ms))>=desired).unwrap();
+            let mut c=curve;c.start=Instant::now()-Duration::from_millis(offset);d.curve.set(c);d.paint_layout(true);
+            let g=d.frame.get().unwrap();assert!(g.morph && (f64::from(g.progress)-desired).abs()<0.09);
+            assert!(capture_art(d,&dir,name)>2,"visible shared cover at {name}");
+        }
+        let mut done=curve;done.start=Instant::now()-Duration::from_secs(1);d.curve.set(done);d.paint_layout(true);
+        assert!(!d.frame.get().unwrap().morph);
+        let active=capture_art(d,&dir,"player");
+        assert!(active>200,"signature occupies player artwork");
+        signal.changed_track();assert!(mail.lock().unwrap().art.is_none(),"immediate revocation before new metadata arrives");
+        assert!(d.media_client.borrow().as_ref().unwrap().art(2,9).is_none());
+        let stale=capture_art(d,&dir,"changed-track-no-cover");
+        assert!(active>stale+200,"old art must disappear, including its palette");
+        d.media_enabled.set(false);d.media_client.borrow_mut().take();
+        assert_eq!(d.compact_activity_widths().0,0);
+        println!("ISLAND_ART_WINDOW_PASS=bounded_real_png;original_art;compact_and_player;stale_fallback;narrow_lanes;mixed_active_unknown_off_timer;no_audio");
+    }
+    #[test]
     #[ignore = "synthetic SMTC in an explicit hosted job only; never owner PC"]
     fn native_media_owned_fixture() {
         assert_eq!(
@@ -933,6 +1055,7 @@ mod hosted {
             timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
+            art_window: Default::default(),
             wake,
         };
         let initial = Manager::RequestAsync()
@@ -985,6 +1108,10 @@ mod hosted {
             p.SetTitle(&HSTRING::from("NEXORA synthetic cue (silent)"))?;
             p.SetArtist(&HSTRING::from("Synthetic QA"))?;
             p.SetAlbumTitle(&HSTRING::from("NEXORA silent album"))?;
+            if std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1") {
+                let image=artwork::fixture_reference().expect("owned original poster stream");
+                d.SetThumbnail(&image)?;
+            }
             d.Update()?;
             f.0.SetIsEnabled(true)?;
             Ok(f)
@@ -1051,6 +1178,16 @@ mod hosted {
             "real metadata and pause-only capability from fixture"
         );
         let d = &island.data;
+        if std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1") {
+            let expected=artwork::fixture_reference().unwrap().cast::<IRandomAccessStreamReference>().unwrap();
+            let expected=artwork::read(&expected,&||true).unwrap().tint;
+            assert!(until(|| {
+                let v=d.media_view.borrow();
+                d.media_client.borrow().as_ref().and_then(|c|c.art(v.generation,v.track_revision)).is_some_and(|a| [0,8,16].into_iter().all(|shift|
+                    ((expected>>shift)&255u32).abs_diff((a.tint>>shift)&255u32)<=12))
+            }),"real GSMTC synthetic thumbnail from our owned session");
+            println!("ISLAND_ART_GSMTC_PASS=owned_silent_smtc_metadata_thumbnail");
+        }
         let fixed_supported = until(|| {
             sessions(&manager).ok().is_some_and(|l| {
                 l.sessions
@@ -1448,8 +1585,23 @@ mod hosted {
                 .join("media-lyrics-loaded-bmp");
             std::fs::create_dir(&out).unwrap();
             // Only own synthetic SMTC + own synthetic file. No system media.
+            let capture_lyrics=|filename:&str|{
+                if std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1") {
+                    assert!(matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion")));
+                    // The V3.1 window uses per-pixel layered presentation rather than an HWND region.
+                    // Require the owned SMTC identity again and capture the real successful layered frame.
+                    assert_eq!(d.media_view.borrow().source,app_id);
+                    assert!(d.media_view.borrow().title.starts_with("NEXORA synthetic cue"));
+                    assert_eq!(d.page.get(),crate::tray::island::scene::Page::Music);
+                    let old=d.reference_clock.replace(Some([2026,12,0,30,22,48,0,0]));
+                    crate::tray::island::liquid_qa::capture_art(d,&out,filename.strip_suffix(".bmp").unwrap());
+                    d.reference_clock.set(old);
+                } else {
+                    crate::tray::island::reference_qa::capture(&island,&out,filename);
+                }
+            };
             unsafe { UpdateWindow(w) };
-            crate::tray::island::reference_qa::capture(&island, &out, "lyrics-loaded.bmp");
+            capture_lyrics("lyrics-loaded.bmp");
             // A provider whose timeline becomes unavailable retains its local lyric text
             // without a fake active line. Publish a real zero-length timeline.
             let unavailable = SystemMediaTransportControlsTimelineProperties::new().unwrap();
@@ -1458,7 +1610,7 @@ mod hosted {
             assert!(until(|| d.media_view.borrow().timeline.is_none()));
             assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_some());
             unsafe { UpdateWindow(w) };
-            crate::tray::island::reference_qa::capture(&island, &out, "lyrics-no-position.bmp");
+            capture_lyrics("lyrics-no-position.bmp");
             println!(
                 "ISLAND_LYRICS_ACTIVE_PASS=actual_windows_sample_21s;second_row_active;missing_position_no_highlight"
             );
@@ -1602,6 +1754,7 @@ mod hosted {
             timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
+            art_window: Default::default(),
             wake,
         };
         let Some(manager) = Manager::RequestAsync()

@@ -115,6 +115,17 @@ fn capture_on(island:&Island,dir:&Path,name:&str,background:Option<u32>) {
     assert!(!old.is_null() && old as isize != -1);
     // WM_PRINTCLIENT is only delivered to the verified process-owned window. Its handler uses
     // paint::render, the exact scene also used by WM_PAINT. Not a physical screenshot.
+    if island.data.privacy.enabled() {
+        // Only a test-injected metadata Client exists; do not open any source.
+        // Before exporting the synthetic view below, exercise an offscreen print
+        // as a production caller. A private frame must not touch a single byte.
+        let clock=island.data.reference_clock.replace(None);
+        assert!(clock.is_some());
+        unsafe { std::ptr::write_bytes(bits.cast::<u8>(),0xA5,bytes); SendMessageW(w,0x318,dc as usize,4); GdiFlush(); }
+        let unchanged=unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.iter().all(|p|*p==0xA5);
+        island.data.reference_clock.set(clock);
+        assert!(unchanged,"live-mode WM_PRINTCLIENT must not draw or clear the caller's DC");
+    }
     unsafe { SendMessageW(w, 0x318, dc as usize, 4) };
     unsafe { GdiFlush() };
     let mut pixels = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) }.to_vec();

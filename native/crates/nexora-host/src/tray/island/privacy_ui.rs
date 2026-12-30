@@ -5,6 +5,7 @@ use std::{cell::{Cell,RefCell},ptr::null_mut};
 #[derive(Default)]
 pub(super) struct State{client:RefCell<Option<privacy::Client>>,last:RefCell<privacy::View>,registered:Cell<bool>,epoch:Cell<u64>,failed:Cell<bool>,offset:Cell<usize>}
 impl State{
+ #[cfg(test)] pub(super) fn inject_fixture(&self,v:privacy::View){self.client.replace(Some(privacy::Client::fixture(v,std::time::Instant::now()+privacy::LEASE)));}
  pub fn enabled(&self)->bool{self.client.borrow().is_some()}
  pub fn view(&self)->privacy::View{
   self.client.borrow().as_ref().map_or_else(||if self.failed.get(){privacy::View::Unavailable}else{privacy::View::Off},privacy::Client::read)
@@ -64,7 +65,7 @@ mod tests{
     cap("off.bmp");
     assert_eq!(scene::SettingsLink::MicrophonePrivacy.uri(),"ms-settings:privacy-microphone");
     assert!(scene::buttons(d,d.logical(d.size.get().0)).iter().any(|b|b.target==Target::Settings(scene::SettingsLink::MicrophonePrivacy)));
-    let inject=|v|{d.privacy.client.replace(Some(privacy::Client::fixture(v,Instant::now()+privacy::LEASE)));};
+    let inject=|v|d.privacy.inject_fixture(v);
     inject(privacy::View::Unavailable);cap("unavailable.bmp");assert!(d.has_privacy_pill());
     inject(privacy::View::Observed);cap("observed.bmp");assert!(!d.has_privacy_pill());
     inject(privacy::View::Active(vec!["ExampleA.exe".into(),"ExampleB.exe".into(),"ExampleC.exe".into()],true));
@@ -99,6 +100,6 @@ mod tests{
     assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());
-    println!("NX31_PRIVACY_UI states=8 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY");
+    println!("NX31_PRIVACY_UI states=8 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED");
  }
 }
