@@ -446,7 +446,7 @@ fn read_timeline(session: &Session) -> Option<Timeline> {
         window,
     )
 }
-fn describe(session: &Session, s: &Signal, generation: u64, thumbnail:&mut Option<IRandomAccessStreamReference>) -> Option<Snapshot> {
+fn describe(session: &Session, s: &Signal, generation: u64, thumbnail:Option<&mut Option<IRandomAccessStreamReference>>) -> Option<Snapshot> {
     let revision=s.track_revision.load(Ordering::Acquire);
     let p = bounded(session.TryGetMediaPropertiesAsync().ok()?, s)?;
     let title = display_text(&p.Title().ok()?);
@@ -456,7 +456,7 @@ fn describe(session: &Session, s: &Signal, generation: u64, thumbnail:&mut Optio
     if title.is_empty() && artist.is_empty() {
         actions = 0;
     }
-    *thumbnail = p.Thumbnail().ok();
+    if let Some(slot)=thumbnail { *slot = p.Thumbnail().ok(); }
     Some(Snapshot {
         generation,
         title,
@@ -558,7 +558,7 @@ fn execute_seek(
         return false;
     }
     // Re-read from that very COM object. Never retarget by display name or app ID.
-    let Some(now) = describe(selected, s, visible.generation) else {
+    let Some(now) = describe(selected, s, visible.generation,None) else {
         return false;
     };
     if (
@@ -637,7 +637,8 @@ fn worker(
     let mut result = "";
     // Cache only the last exact watched object/revision (including a missing cover).
     // No persistent keys based on an app name, artist, title or album.
-    let mut last_art: Option<(Session,u64,Option<Arc<artwork::Art>>)> = None;
+    struct CachedCover { session:Session, revision:u64, title:String, artist:String, album:String, image:Option<Arc<artwork::Art>> }
+    let mut last_art: Option<CachedCover> = None;
     let mut next_timeline_sample = Instant::now();
     loop {
         if s.stopped() {
@@ -704,7 +705,7 @@ fn worker(
                     ..Snapshot::default()
                 }
             } else if let Some(w) = &watched {
-                describe(&w.session, s, generation,&mut thumbnail).unwrap_or(Snapshot {
+                describe(&w.session, s, generation,Some(&mut thumbnail)).unwrap_or(Snapshot {
                     state: "Медиа недоступны",
                     ..Snapshot::default()
                 })
@@ -748,22 +749,23 @@ fn worker(
             }
             let revision=view.track_revision;
             let owner=watched.as_ref().filter(|_|revision!=0 && (!view.title.is_empty() || !view.artist.is_empty()));
-            let cached=last_art.as_ref().filter(|(session,rev,_)|*rev==revision && owner.is_some_and(|w| &w.session==session));
+            let cached=last_art.as_ref().filter(|c|c.revision==revision && owner.is_some_and(|w| w.session==c.session)
+                && view.title==c.title && view.artist==c.artist && view.album==c.album);
             let recheck=cached.is_none();
-            publish(m, view, false, cached.and_then(|(_,_,a)|a.clone()));
+            publish(m, view, false, cached.and_then(|c|c.image.clone()));
             if recheck {
                 last_art=None;
                 if let Some(w)=owner {
                     let current=||!s.stopped() && !s.dirty.load(Ordering::Acquire) && s.epoch()==epoch
                         && s.track_revision.load(Ordering::Acquire)==revision
-                        && m.try_lock().is_ok_and(|q|q.hwnd!=0 && !q.busy && q.snapshot.generation==generation);
+                        && m.lock().is_ok_and(|q|q.hwnd!=0 && !q.busy && q.snapshot.generation==generation);
                     let image=thumbnail.as_ref().and_then(|r|artwork::read(r,&current)).map(Arc::new);
                     if current() {
                         let mut q=m.lock().unwrap_or_else(|e|e.into_inner());
                         if q.hwnd!=0 && !q.busy && q.snapshot.generation==generation && q.snapshot.track_revision==revision
                            && !s.dirty.load(Ordering::Acquire) && s.track_revision.load(Ordering::Acquire)==revision {
                             if image.is_some(){q.art=image.clone();q.notify();}
-                            last_art=Some((w.session.clone(),revision,image));
+                            last_art=Some(CachedCover{session:w.session.clone(),revision,title:q.snapshot.title.clone(),artist:q.snapshot.artist.clone(),album:q.snapshot.album.clone(),image});
                         }
                     }
                 }
@@ -978,7 +980,20 @@ mod hosted {
             && second.activity.is_some_and(|a|a.l>=second.core.r));
         d.paint_layout(true);
         assert!(capture_art(d,&dir,"compact")>2,"synthetic red signature in compact art");
-        d.origin.set(0);d.pinned.set(true);d.to_page(Page::Music);d.target();d.paint_layout(true);
+        d.no_motion.set(false);d.system_reduced.set(false);
+        d.origin.set(0);d.pinned.set(true);d.to_page(Page::Music);d.target();
+        let end=Instant::now()+Duration::from_secs(3);let mut moving=None;
+        while Instant::now()<end{
+            d.paint_layout(true);
+            let g=d.frame.get().unwrap();
+            if g.morph && (0.25..0.85).contains(&g.progress) && moving.is_none(){
+                moving=Some(capture_art(d,&dir,"opening"));
+            }
+            if !g.morph && g.progress>=0.99{break;}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(moving.is_some_and(|red|red>2),"visible artwork in actual opening motion");
+        assert!(!d.frame.get().unwrap().morph);
         let active=capture_art(d,&dir,"player");
         assert!(active>200,"signature occupies player artwork");
         signal.changed_track();assert!(d.media_client.borrow().as_ref().unwrap().art(2,9).is_none());
