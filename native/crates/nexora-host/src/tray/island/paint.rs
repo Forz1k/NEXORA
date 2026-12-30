@@ -785,7 +785,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
             // Exact approved original portrait. No animation or voice is implied.
             let rendered=if hc{false}else if small{glass::avatar(dc,dp(center-size/2),dp(d.fit_y(top)),dp(size))}
-                else{glass::portrait(dc,dp(center-94),dp(d.fit_y(112)),dp(188),dp(d.fit_y(361)-d.fit_y(112)))};
+                else{glass::portrait(dc,dp(center-103),dp(d.fit_y(112)),dp(206),dp(d.fit_y(384)-d.fit_y(112)))};
             if !rendered {
                 let y = top + size / 2;
                 box_(rect(center - 36, y - 36, center + 36, y + 36), 36, panel, ink);
@@ -1439,9 +1439,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
             if d.content_height.get()<490 {
                 txt("Недостаточно места для статуса",28,445,w-25,486,12,500,low);
-            }else{for (r,(name,value)) in scene::home_status_cells(w).into_iter().zip(values){
-                // Read-only bands, not bordered button-like toggle cards.
-                wash(r,8,blend(card,tile,9),panel);
+            }else{for (index,(r,(name,value))) in scene::home_status_cells(w).into_iter().zip(values).enumerate(){
+                // One status rail instead of six competing cards at the full width.
+                if w<620{wash(r,8,blend(card,tile,9),panel);}
+                else if index!=0{rounded(dc,rect(r.l-2,r.t+4,r.l-1,r.b-4),1,blend(edge,panel,30));}
                 let short=w<700;
                 let name=if short&&name=="Интернет / VPN"{"Интернет/VPN"}else{name};
                 let value=match value{
@@ -1454,7 +1455,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     x=>x
                 };
                 let name_end=r.t+if short{15}else{18};
-                txt(name,r.l+5,r.t+1,r.r-4,name_end,if short{10}else{12},500,low);
+                txt(name,r.l+5,r.t+1,r.r-4,name_end,if short{11}else{12},500,low);
                 txt(value,r.l+5,name_end,r.r-4,r.b-1,if short{11}else{13},600,ink);
             }
             }
@@ -1821,7 +1822,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             r.t + if r.b - r.t < 60 { 25 } else { 41 }
         };
         let fore = match b.icon {
-            Some(Icon::Network | Icon::Bluetooth) if quick => theme(0x45a6ff, 8),
+            Some(Icon::Network | Icon::Bluetooth) if quick => if look.theme==4&&!hc{rgb(0x15558f)}else{theme(0x45a6ff, 8)},
             Some(Icon::Moon) if quick => theme(0xcf86ff, 8),
             _ => fore,
         };

@@ -656,6 +656,15 @@ public partial class MainWindow : Window
             if(islandPreview.Source is not BitmapImage home||!home.UriSource.ToString().EndsWith("Island3/home-0.png",StringComparison.Ordinal))
                 throw new InvalidOperationException("Expanded native sample not visible.");
             CaptureWindow(Path.Combine(dir,"settings-home.png"));
+            var fullPreview=CreateIslandPreviewWindow()??throw new InvalidOperationException("Original size preview unavailable.");
+            try{
+                fullPreview.Show();fullPreview.UpdateLayout();
+                var dpi=VisualTreeHelper.GetDpi(fullPreview);
+                var frame=new RenderTargetBitmap((int)Math.Ceiling(fullPreview.ActualWidth*dpi.DpiScaleX),(int)Math.Ceiling(fullPreview.ActualHeight*dpi.DpiScaleY),dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
+                frame.Render(fullPreview);
+                var output=new PngBitmapEncoder();output.Frames.Add(BitmapFrame.Create(frame));
+                using var file=File.Create(Path.Combine(dir,"settings-original-size.png"));output.Save(file);
+            }finally{fullPreview.Close();}
             islandFrame="privacy";ShowIslandLook();UpdateLayout();
             if(islandPreview.Source is not BitmapImage privacy||!privacy.UriSource.ToString().EndsWith("Island3/privacy.png",StringComparison.Ordinal))
                 throw new InvalidOperationException("Privacy sample not visible.");

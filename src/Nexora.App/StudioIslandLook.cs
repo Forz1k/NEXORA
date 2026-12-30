@@ -201,6 +201,10 @@ public partial class MainWindow
         left.Children.Add(category);left.Children.Add(compactFrames);left.Children.Add(expandedFrames);
         scene.Margin = new Thickness(0, 12, 0, 0);
         left.Children.Add(scene); left.Children.Add(islandPreviewNote);
+        var inspect = new Button { Content="Открыть в исходном размере",Style=(Style)FindResource("StudioTab"),
+            HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,8,0,0) };
+        inspect.Click+=(_,_)=>{var window=CreateIslandPreviewWindow();window?.ShowDialog();};
+        left.Children.Add(inspect);
 
         // ---- settings
         TextBlock Caption(string text, double top) { var t = Say(text, 13.5, true); t.Margin = new Thickness(0, top, 0, 8); return t; }
@@ -358,6 +362,34 @@ public partial class MainWindow
         double fit = Math.Min((islandStage.ActualWidth - 16) / islandPreview.Width, (islandStage.ActualHeight - 24) / islandPreview.Height);
         fit = Math.Clamp(Math.Min(fit,desired),.15,1.2);
         islandPreview.LayoutTransform = new ScaleTransform(fit, fit);
+        if(islandPreviewNote is not null)
+        {
+            string detail=Island3CompactPreview.IsCompact(islandFrame)
+                ? "Интерактивный визуальный пример · тестовые события, общая геометрия с нативным островом."
+                : islandFrame=="home" ? "Нативный снимок выбранной темы · тестовый стенд, не текущие показатели."
+                : "Нативный снимок темы Aurora · тестовые данные; остальные темы можно сравнить на Главной.";
+            islandPreviewNote.Text=TranslateStudio(detail)+" · "+Math.Round(fit*100).ToString(CultureInfo.CurrentCulture)+"%";
+        }
+    }
+
+    // Explicit user-opened inspection, never starts or communicates with Native Host.
+    private Window? CreateIslandPreviewWindow()
+    {
+        if(islandPreview?.Source is not ImageSource source)return null;
+        double w=islandPreview.Width,h=islandPreview.Height;
+        var actual=new Image{Source=source,Width=w,Height=h,Stretch=Stretch.Fill,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        if(!Island3CompactPreview.IsCompact(islandFrame))actual.Clip=new RectangleGeometry(new Rect(0,0,w,h),20,20);
+        var scroll=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=actual};
+        scroll.SetResourceReference(BackgroundProperty,"SceneHeroCover");
+        var caption=Say("Предпросмотр · "+w.ToString("0",CultureInfo.InvariantCulture)+" × "+h.ToString("0",CultureInfo.InvariantCulture)+" · исходный размер",13,true);
+        caption.Margin=new Thickness(12,10,12,10);
+        var panel=new DockPanel();DockPanel.SetDock(caption,Dock.Top);panel.Children.Add(caption);panel.Children.Add(scroll);
+        var window=new Window{Owner=this,Title="NEXORA Island · предпросмотр",Content=panel,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            Width=Math.Min(w+48,SystemParameters.WorkArea.Width-30),Height=Math.Min(h+92,SystemParameters.WorkArea.Height-30),MinWidth=300,MinHeight=160,ShowInTaskbar=false};
+        foreach(var key in new[]{"Ground","Ink","SceneHeroCover","HomeBannerInk"})if(TryFindResource(key) is Brush brush)window.Resources[key]=brush;
+        window.SetResourceReference(BackgroundProperty,"Ground");window.SetResourceReference(ForegroundProperty,"Ink");
+        window.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape)window.Close();};
+        return window;
     }
 
     private void ShowIslandLook()
@@ -379,15 +411,11 @@ public partial class MainWindow
             // native rounded outer surface, instead of displaying its rectangular buffer.
             islandPreview.Clip=new RectangleGeometry(new Rect(0,0,picture.PixelWidth,picture.PixelHeight),20,20);
         }
-        if(islandPreviewNote is not null) islandPreviewNote.Text=TranslateStudio(Island3CompactPreview.IsCompact(islandFrame)
-            ? "Интерактивный визуальный пример · тестовые события, общая геометрия с нативным островом."
-            : islandFrame=="home" ? "Нативный снимок выбранной темы · тестовый стенд, не текущие показатели."
-            : "Нативный снимок темы Aurora · тестовые данные; остальные темы можно сравнить на Главной.");
         bool compact=Island3CompactPreview.IsCompact(islandFrame);
         if(islandCompactFrames is not null)islandCompactFrames.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
         if(islandExpandedFrames is not null)islandExpandedFrames.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-        if(islandCompactCategory is not null)StudioNavSelection.SetIsCurrent(islandCompactCategory,compact);
-        if(islandExpandedCategory is not null)StudioNavSelection.SetIsCurrent(islandExpandedCategory,!compact);
+        if(islandCompactCategory is not null)Mark(islandCompactCategory,compact);
+        if(islandExpandedCategory is not null)Mark(islandExpandedCategory,!compact);
         LayoutIslandLook();
         FitIslandPreview();
         islandPreview.Opacity = islandLook.Opacity / 100.0;
@@ -403,7 +431,7 @@ public partial class MainWindow
         }
         islandLookFilling = false;
         islandScaleText.Text = islandLook.Scale + "%"; islandOpacityText.Text = islandLook.Opacity + "%";
-        void Mark(Button item, bool on) { StudioNavSelection.SetIsCurrent(item, on); item.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
+        void Mark(Button item, bool on) { StudioNavSelection.SetIsCurrent(item, on); item.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground"); item.SetResourceReference(ForegroundProperty, on&&!SystemParameters.HighContrast ? "SceneActionText" : "Ink"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
         void Edge(Button item, bool on) { ((Border)item.Tag).SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "HomeCardEdge"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
         foreach (var pill in islandFramePills) Mark(pill, Equals(pill.Tag, islandFrame));
         for (int i = 0; i < islandThemeTiles.Count; i++) Edge(islandThemeTiles[i], i == islandLook.Theme);
