@@ -816,7 +816,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let label=if i==0 && let Some(g)=d.frame.get().filter(|g|g.morph && g.source==2) {
                     let start=super::liquid::parts(g.row)[g.source].unwrap();
                     let (x,_)=g.shared_icon(start.l+10,start.t+10,31,d.fit_y(181),16,d.fit_y(170));
-                    64.max(x-g.page_origin()+16+14)
+                    g.caption_after(64,x,16,14)
                 }else{64};
                 txt(name,label,y,w-50,y+38,15,600,ink);
                 rounded(dc,rect(w-42,y+14,w-32,y+24),dp(10),rgb(0xff9a4d));
@@ -1589,10 +1589,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 Focus::Running(_) => "До конца",
             };
             let end = scene::timer_cut(w) - 3;
-            txt(cap, 57, 67, end, 87, 12, 500, low);
+            let label=if let Some(g)=d.frame.get().filter(|g|g.morph && g.source==2) {
+                let (x,_,size)=g.timer_icon(d);
+                g.caption_after(57,x,size,8)
+            }else{57};
+            txt(cap, label, 67, end, 87, 12, 500, low);
             txt(
                 &format!("{:02}:{:02}", sec / 60, sec % 60),
-                57,
+                label,
                 85,
                 end,
                 117,
@@ -2165,9 +2169,7 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let _=glass::fixture_app_mark(dc,telegram,dp(x),dp(top),dp(16));
     }
     if g.source==2 && d.page.get()==Page::Timer {
-        let size=mix(16,28);
-        let origin=if d.privacy_fixture()!=0 && start.r-start.l>=175{start.r-44}else{start.l+11};
-        let (x,y)=g.shared_icon(origin,(start.t+start.b)/2-8,18,d.fit_y(79),size,d.fit_y(67));
+        let (x,y,size)=g.timer_icon(d);
         stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),rgb(d.look.get().tint(0xd2a8ff)));
     }
     if p>0.72 {

@@ -140,6 +140,18 @@ impl FrameGeometry{
     pub fn page_origin(self)->i32 {
         (self.panel.r-(self.target.r-self.target.l)).clamp(0,2*self.target.l.max(0)+1)
     }
+    /// Keep a row's caption clear of the *current* shared glyph instead of
+    /// assuming that it has already landed in the final icon column.
+    pub fn caption_after(self,rest:i32,x:i32,size:i32,padding:i32)->i32 {
+        rest.max(x-self.page_origin()+size+padding)
+    }
+    pub fn timer_icon(self,d:&Data)->(i32,i32,i32) {
+        let start=self.row.activity.unwrap_or(self.row.core);
+        let size=16+(12.*self.progress).round() as i32;
+        let origin=if d.privacy_fixture()!=0 && start.r-start.l>=175{start.r-44}else{start.l+11};
+        let (x,y)=self.shared_icon(origin,(start.t+start.b)/2-8,18,d.fit_y(79),size,d.fit_y(67));
+        (x,y,size)
+    }
     /// Travel in the upper lane until the destination row has vertical room,
     /// then settle into it. The row can lead with this icon while its left edge
     /// is still moving; the caller reserves the caption space independently.
@@ -290,6 +302,10 @@ mod tests {
         let end=FrameGeometry::new(row,2,scene::rect(55,0,585,287),1.,true);
         assert_eq!(end.shared_icon(460,10,31,181,16,170),(86,181));
         assert_eq!(end.shared_icon(460,10,18,79,28,67),(73,79));
+        assert_eq!(end.caption_after(57,73,28,8),57);
+        let flight=FrameGeometry::new(row,2,scene::rect(55,0,585,287),0.85,true);
+        let (x,_)=flight.shared_icon(460,10,18,79,26,67);
+        assert!(flight.caption_after(57,x,26,8)+flight.page_origin()>=x+26+8);
     }
     #[test]
     fn every_capsule_morphs_from_its_own_deformation(){
