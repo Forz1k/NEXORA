@@ -58,7 +58,7 @@ jobs:
           New-Item -ItemType Directory -Path $out | Out-Null
           $frames=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'media-center-bmp') -Filter '*.bmp')
           $frames+=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'media-lyrics-loaded-bmp') -Filter '*.bmp')
-          if($frames.Count -ne 6){throw 'Expected six own-surface captures including real synthetic lyric load'}
+          if($frames.Count -ne 7){throw 'Expected seven own-surface captures including real active and unavailable positions'}
           foreach($f in $frames){
             $im=[Drawing.Image]::FromFile($f.FullName)
             try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}

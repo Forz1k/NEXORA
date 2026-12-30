@@ -1459,15 +1459,15 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let a=scene::media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 wash(a,18,card,panel);
-                let cover=78;let l=a.l+16;let top=158;let info=l+cover+13;
+                let solo=w>=700 && layout==MediaLayout::CoverOnly;let cover=if solo{112}else if scene::narrow(w){96}else{108};let l=a.l+if solo{68}else{16};let top=156;let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
                 wash(art,13,blend(tile,accent,35),panel);
-                icon(Icon::Music,l+23,top+23,32,ink);
+                let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
-                txt(title,info,top,a.r-14,top+25,18,650,ink);
-                txt(if v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info,top+26,a.r-14,top+43,12,500,low);
-                txt(if v.album.is_empty(){"Альбом недоступен"}else{&v.album},info,top+44,a.r-14,top+61,12,400,low);
-                txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info,top+62,a.r-14,top+79,12,400,low);
+                txt(title,info,top,a.r-14,top+28,if solo{24}else{20},650,ink);
+                txt(if v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info,top+30,a.r-14,top+52,if solo{16}else{14},500,low);
+                txt(if v.album.is_empty(){"Альбом недоступен"}else{&v.album},info,top+53,a.r-14,top+75,if solo{15}else{13},400,low);
+                txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info,top+76,a.r-14,top+99,if solo{14}else{13},400,low);
                 if d.media_enabled.get(){
                     let track=scene::media_seek(w,layout);
                     let mid=(track.t+track.b)/2;
@@ -1480,10 +1480,10 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                             if x>track.l{rounded(dc,rect(track.l,mid-2,x,mid+2),dp(4),accent);}
                             if t.seek_window_ms().is_some(){rounded(dc,rect(x-5,mid-5,x+5,mid+5),dp(10),ink);}
                         }
-                        txt(&format(t.elapsed_ms()),track.l,266,track.l+65,280,11,500,ink);
-                        txt(&format!("-{} / {}",format(t.remaining_ms()),format(t.duration_ms())),track.r-110,266,track.r,280,11,400,low);
-                        txt("По данным источника",track.l+70,266,track.r-112,280,10,400,low);
-                    }else{txt("Позиция и длительность недоступны",track.l,247,track.r,271,12,400,low);}
+                        txt(&format(t.elapsed_ms()),track.l,292,track.l+65,307,11,500,ink);
+                        txt(&format!("-{} / {}",format(t.remaining_ms()),format(t.duration_ms())),track.r-110,292,track.r,307,11,400,low);
+                        txt("По данным источника",track.l+70,292,track.r-112,307,10,400,low);
+                    }else{txt("Позиция и длительность недоступны",track.l,274,track.r,299,12,400,low);}
                     for act in [Action::Previous,if d.playing(){Action::Pause}else{Action::Play},Action::Next]{
                         let r=scene::transport(w,layout,act);
                         let live=v.actions&act.bit()!=0;
@@ -1495,11 +1495,11 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         }
                         symbol(act,(r.l+r.r)/2,(r.t+r.b)/2,if main{11}else{9},if live{ink}else{edge});
                     }
-                    txt(if v.result.is_empty(){v.state}else{v.result},a.l+16,333,a.r-12,349,12,500,low);
+                    txt(if v.result.is_empty(){v.state}else{v.result},a.l+16,359,a.r-12,375,12,500,low);
                     let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
-                    txt(mode,a.l+16,347,a.r-12,360,11,400,low);
+                    txt(mode,a.l+16,375,a.r-12,389,11,400,low);
                 }else{
-                    txt("Отображение данных медиасессии только после согласия.",a.l+16,248,a.r-16,278,12,400,low);
+                    txt("Отображение данных медиасессии только после согласия.",a.l+16,275,a.r-16,306,12,400,low);
                 }
             }
             if let Some(r)=scene::media_lyrics(w,layout){
@@ -1515,11 +1515,12 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     crate::island_media_center::LyricFrame::Rows{range,active,following}=>{
                         if let Some(doc)=doc{
                             for (row,index) in range.enumerate(){
-                                let y=r.t+84+row as i32*20;
+                                let y=r.t+82+row as i32*23;
                                 let selected=active==Some(index);
-                                txt(&doc.lines[index].text,r.l+16,y,r.r-16,y+20,14,if selected{650}else{400},if selected{ink}else{low});
+                                if selected {box_(rect(r.l+10,y,r.r-10,y+23),7,blend(card,accent,23),blend(edge,accent,28));}
+                                txt(&doc.lines[index].text,r.l+18,y,r.r-16,y+23,if layout==MediaLayout::LyricsOnly{18}else{16},if selected{650}else{400},if selected{ink}else{low});
                             }
-                            txt(&format!("{} · смещение {:+.2} с",if following{"Авто"}else{"Вручную"},d.lyric_offset.get() as f64/1000.),r.l+16,r.b-57,r.r-16,r.b-37,11,400,low);
+                            txt(&format!("{} · смещение {:+.2} с",if sample.is_none(){"Нет позиции"}else if following{"Авто"}else{"Вручную"},d.lyric_offset.get() as f64/1000.),r.l+16,r.b-57,r.r-16,r.b-37,11,400,low);
                         }
                     }
                     _=>{

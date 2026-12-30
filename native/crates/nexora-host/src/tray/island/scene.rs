@@ -28,7 +28,7 @@ impl Page {
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
-            Self::Music => (850, 420),
+            Self::Music => (850, 450),
         }
     }
     pub(super) fn nav(self) -> (&'static str, Icon) {
@@ -183,20 +183,20 @@ pub(super) fn media_split(w:i32,layout:crate::island_media_center::MediaLayout)-
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_player(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
-    rect(16,143,if media_split(w,layout){(w*54/100)-7}else{w-16},406)
+    rect(16,143,if media_split(w,layout){(w*54/100)-7}else{w-16},436)
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_lyrics(w:i32,layout:crate::island_media_center::MediaLayout)->Option<Rect> {
     use crate::island_media_center::MediaLayout;
     match layout {
-        MediaLayout::Split if media_split(w,layout)=>Some(rect(w*54/100+5,143,w-16,406)),
-        MediaLayout::LyricsOnly=>Some(rect(16,143,w-16,406)),
+        MediaLayout::Split if media_split(w,layout)=>Some(rect(w*54/100+5,143,w-16,436)),
+        MediaLayout::LyricsOnly=>Some(rect(16,143,w-16,436)),
         _=>None,
     }
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn transport(w:i32,layout:crate::island_media_center::MediaLayout,act:Action)->Rect {
-    let area=media_player(w,layout);let middle=(area.l+area.r)/2;let y=306;
+    let area=media_player(w,layout);let middle=(area.l+area.r)/2;let y=331;
     let (x,half)=match act {
         Action::Previous=>(middle-70,19),
         Action::Play|Action::Pause=>(middle,26),
@@ -206,7 +206,7 @@ pub(super) fn transport(w:i32,layout:crate::island_media_center::MediaLayout,act
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_seek(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
-    let a=media_player(w,layout);rect(a.l+20,245,a.r-20,267)
+    let a=media_player(w,layout);{let margin=if w>=700 && !media_split(w,layout){68}else{20};rect(a.l+margin,276,a.r-margin,298)}
 }
 /// V1 094: only the real Studio route remains, centered when the prototype's
 /// microphone/input controls are not implemented.
@@ -703,7 +703,7 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             let area=media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 if !d.media_enabled.get() {
-                    add(rect(area.l+20,284,area.r-20,322),Target::EnableMedia,"Подключить медиа Windows",Some(Icon::Music),true);
+                    add(rect(area.l+20,313,area.r-20,351),Target::EnableMedia,"Подключить медиа Windows",Some(Icon::Music),true);
                 } else {
                     let view=d.media_view.borrow();
                     for act in view.actions(){
@@ -713,9 +713,9 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                         add(media_seek(w,layout),Target::MediaSeek,"",None,false);
                     }
                     if view.generation!=0 {
-                        add(rect(area.r-154,361,area.r-12,396),Target::Players,"Источник",Some(Icon::Options),false);
+                        add(rect(area.r-154,391,area.r-12,426),Target::Players,"Источник",Some(Icon::Options),false);
                     }
-                    add(rect(area.l+12,361,area.l+145,396),Target::Tab(Page::Volume),"Громкость",Some(Icon::Sound),false);
+                    add(rect(area.l+12,391,area.l+145,426),Target::Tab(Page::Volume),"Громкость",Some(Icon::Sound),false);
                 }
             }
             if let Some(a)=media_lyrics(w,layout){

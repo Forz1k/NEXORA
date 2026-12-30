@@ -79,8 +79,8 @@ try{
   @{scope='hosted_synthetic';sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu='UNAVAILABLE';fps='NOT_MEASURED'} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $Out 'island-rgb-load.json')
   Restore-Behavior;Pause-Live 450
   # The runner's browser plays a labelled synthetic track: opt in, look at the page, play or pause it from the Music transport, then collapse to the track pill.
-  Click 218 82;Pause-Live 500;Click 230 304;Pause-Live 2500;Shot 'live-5-music'
-  $musicBounds=Bounds;$mw=$musicBounds.Rt-$musicBounds.L;$center=if($mw -ge 620){[int]([Math]::Floor((16+[Math]::Floor($mw*54/100)-7)/2))}else{[int]($mw/2)};Click $center 306;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
+  Click 218 82;Pause-Live 500;Click 230 333;Pause-Live 2500;Shot 'live-5-music'
+  $musicBounds=Bounds;$mw=$musicBounds.Rt-$musicBounds.L;$center=if($mw -ge 620){[int]([Math]::Floor((16+[Math]::Floor($mw*54/100)-7)/2))}else{[int]($mw/2)};Click $center 331;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
   Click 80 82;Pause-Live 600;Click 380 20;Pause-Live 900;Shot 'live-7-track';$d=Bounds;$pillLoad=Load $p
   Click 60 20;Pause-Live 900
   [void](New-Item -ItemType Directory -Force (Split-Path $look))

@@ -1397,6 +1397,27 @@ mod hosted {
                 )
                 .is_err()
             );
+            // The owned publisher now acknowledges its new sampled position. No app-side
+            // invented clock: the actual Windows timeline must become 21 seconds again.
+            use windows::Foundation::TimeSpan;
+            use windows::Media::SystemMediaTransportControlsTimelineProperties;
+            let span = |sec: i64| TimeSpan {
+                Duration: sec * 10_000_000,
+            };
+            let published = SystemMediaTransportControlsTimelineProperties::new().unwrap();
+            published.SetStartTime(span(0)).unwrap();
+            published.SetEndTime(span(90)).unwrap();
+            published.SetMinSeekTime(span(0)).unwrap();
+            published.SetMaxSeekTime(span(90)).unwrap();
+            published.SetPosition(span(21)).unwrap();
+            fixture.0.SetPlaybackStatus(LocalStatus::Paused).unwrap();
+            fixture.0.UpdateTimelineProperties(&published).unwrap();
+            d.media_client.borrow().as_ref().unwrap().refresh();
+            assert!(until(|| d
+                .media_view
+                .borrow()
+                .timeline
+                .is_some_and(|t| (21_000..=21_500).contains(&t.elapsed_ms()))));
             let key = d.track_key().expect("owned track after seek");
             d.lyric_pending.replace(Some(
                 crate::tray::island::lyrics_pick::own_fixture(key, &path)
@@ -1413,12 +1434,34 @@ mod hosted {
             assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_some());
             unsafe { SendMessageW(w, 0x202, 0, d.test_point(Target::LyricOffset(250))) };
             assert_eq!(d.lyric_offset.get(), 250);
+            let elapsed = d.media_view.borrow().timeline.unwrap().elapsed_ms();
+            assert_eq!(
+                d.local_lyrics
+                    .borrow_mut()
+                    .reconcile(Some(key))
+                    .unwrap()
+                    .active_line(elapsed, 250),
+                Some(1)
+            );
+
             let out = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
                 .join("media-lyrics-loaded-bmp");
             std::fs::create_dir(&out).unwrap();
             // Only own synthetic SMTC + own synthetic file. No system media.
             unsafe { UpdateWindow(w) };
             crate::tray::island::reference_qa::capture(&island, &out, "lyrics-loaded.bmp");
+            // A provider whose timeline becomes unavailable retains its local lyric text
+            // without a fake active line. Publish a real zero-length timeline.
+            let unavailable = SystemMediaTransportControlsTimelineProperties::new().unwrap();
+            fixture.0.UpdateTimelineProperties(&unavailable).unwrap();
+            d.media_client.borrow().as_ref().unwrap().refresh();
+            assert!(until(|| d.media_view.borrow().timeline.is_none()));
+            assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_some());
+            unsafe { UpdateWindow(w) };
+            crate::tray::island::reference_qa::capture(&island, &out, "lyrics-no-position.bmp");
+            println!(
+                "ISLAND_LYRICS_ACTIVE_PASS=actual_windows_sample_21s;second_row_active;missing_position_no_highlight"
+            );
 
             d.media_layout
                 .set(crate::island_media_center::MediaLayout::Split);
