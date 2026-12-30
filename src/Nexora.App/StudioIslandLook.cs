@@ -19,13 +19,13 @@ public partial class MainWindow
 {
     private sealed record IslandLook(int Theme = 0, int Scale = 100, int Opacity = 100, bool Edge = false, bool Click = false);
     private sealed record IslandBehavior(bool AutoLeave = false, bool KeepOpen = false, int Border = 0, int Speed = 100,
-        int Brightness = 75, int Glow = 40, int Thickness = 1, bool Reverse = false, bool Compact = true, bool Expanded = true, bool Reduced = false);
+        int Brightness = 75, int Glow = 40, int Thickness = 1, bool Reverse = false, bool Compact = true, bool Expanded = true, bool Reduced = false, int Magnet = 100);
     private const string IslandBehaviorHead = "nexora-island-behavior 1";
     private IslandBehavior islandBehavior = new();
     private System.Windows.Threading.DispatcherTimer? islandBehaviorSave;
     private readonly List<Button> islandBorderModes = new(), islandBehaviorToggles = new();
-    private Slider? islandBorderSpeed, islandBorderBrightness, islandBorderGlow, islandBorderThickness;
-    private TextBlock? islandBorderSpeedText, islandBorderBrightnessText, islandBorderGlowText, islandBorderThicknessText;
+    private Slider? islandMagnet, islandBorderSpeed, islandBorderBrightness, islandBorderGlow, islandBorderThickness;
+    private TextBlock? islandMagnetText, islandBorderSpeedText, islandBorderBrightnessText, islandBorderGlowText, islandBorderThicknessText;
     private string IslandBehaviorPath => Path.Combine(store.DirectoryPath, "island-behavior.txt");
     private static readonly (string Id, string Name)[] IslandThemes = { ("aurora", "Aurora"), ("obsidian", "Obsidian"), ("ocean", "Ocean"), ("sakura", "Sakura"), ("pure", "Pure") };
     private const string IslandLookHead = "nexora-island-look 1";
@@ -77,11 +77,11 @@ public partial class MainWindow
             if (!text.StartsWith(IslandBehaviorHead + " ", StringComparison.Ordinal)) return new();
             var p = text[IslandBehaviorHead.Length..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(v => int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1).ToArray();
-            bool ok = p.Length == 11 && new[] { 0, 1, 7, 8, 9, 10 }.All(i => p[i] is 0 or 1)
-                && p[2] is >= 0 and <= 8 && p[3] is >= 25 and <= 200 && p[4] is >= 0 and <= 100
+            bool ok = (p.Length == 11 || p.Length == 12 && p[11] is >= 0 and <= 100) && new[] { 0, 1, 7, 8, 9, 10 }.All(i => p[i] is 0 or 1)
+                && p[2] is >= 0 and <= 13 && p[3] is >= 25 and <= 200 && p[4] is >= 0 and <= 100
                 && p[5] is >= 0 and <= 100 && p[6] is >= 1 and <= 3;
             return ok ? new(p[0] == 1, p[1] == 1, p[2], p[3], p[4], p[5], p[6], p[7] == 1,
-                p[8] == 1, p[9] == 1, p[10] == 1) : new();
+                p[8] == 1, p[9] == 1, p[10] == 1, p.Length == 12 ? p[11] : 100) : new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
     }
@@ -96,7 +96,7 @@ public partial class MainWindow
             Directory.CreateDirectory(store.DirectoryPath);
             var b = islandBehavior;
             File.WriteAllText(pending, string.Create(CultureInfo.InvariantCulture,
-                $"{IslandBehaviorHead} {(b.AutoLeave ? 1 : 0)} {(b.KeepOpen ? 1 : 0)} {b.Border} {b.Speed} {b.Brightness} {b.Glow} {b.Thickness} {(b.Reverse ? 1 : 0)} {(b.Compact ? 1 : 0)} {(b.Expanded ? 1 : 0)} {(b.Reduced ? 1 : 0)}\n"));
+                $"{IslandBehaviorHead} {(b.AutoLeave ? 1 : 0)} {(b.KeepOpen ? 1 : 0)} {b.Border} {b.Speed} {b.Brightness} {b.Glow} {b.Thickness} {(b.Reverse ? 1 : 0)} {(b.Compact ? 1 : 0)} {(b.Expanded ? 1 : 0)} {(b.Reduced ? 1 : 0)} {b.Magnet}\n"));
             File.Move(pending, IslandBehaviorPath, overwrite: true);
             uint message = RegisterIslandLookMessage("NEXORA.Island.Look.v1");
             if (message != 0) PostIslandLookMessage(new IntPtr(0xffff), message, IntPtr.Zero, IntPtr.Zero);
@@ -273,6 +273,10 @@ public partial class MainWindow
             openings.Children.Add(pill);
         }
         right.Children.Add(openings);
+        islandLookFilling = true;
+        islandMagnet = Ruler("Притяжение к курсору · 0 выключает", 0, out islandMagnetText, 100,
+            v => ChangeIslandBehavior(islandBehavior with { Magnet = v }));
+        islandLookFilling = false;
         right.Children.Add(Caption("Поведение", 14));
         var behaviorButtons = new WrapPanel();
         void Toggle(string name, int id, Func<IslandBehavior, IslandBehavior> change)
@@ -289,7 +293,8 @@ public partial class MainWindow
         right.Children.Add(Caption("RGB · рамка острова", 16));
         var modes = new WrapPanel();
         foreach (var (name, id) in new[] { ("Нет", 0), ("Aurora", 1), ("Sunset", 2), ("Ocean", 3),
-            ("Neon", 4), ("Rainbow", 5), ("NEXORA Signature", 6), ("Breathing", 7), ("Comet", 8) })
+            ("Neon", 4), ("Rainbow", 5), ("NEXORA Signature", 6), ("Breathing", 7), ("Comet", 8), ("Double Comet", 9), ("Wave", 10),
+            ("Solar", 11), ("Arctic", 12), ("Static", 13) })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(0, 0, 6, 5) };
             pill.Click += (_, _) => ChangeIslandBehavior(islandBehavior with { Border = id });
@@ -425,6 +430,7 @@ public partial class MainWindow
         islandScale.Value = islandLook.Scale; islandOpacity.Value = islandLook.Opacity;
         if (islandBorderSpeed is not null && islandBorderBrightness is not null && islandBorderGlow is not null && islandBorderThickness is not null)
         {
+            islandMagnet!.Value = islandBehavior.Magnet; islandMagnetText!.Text = islandBehavior.Magnet + "%";
             islandBorderSpeed.Value = islandBehavior.Speed; islandBorderBrightness.Value = islandBehavior.Brightness;
             islandBorderGlow.Value = islandBehavior.Glow; islandBorderThickness.Value = islandBehavior.Thickness;
             islandBorderSpeedText!.Text = islandBehavior.Speed + "%"; islandBorderBrightnessText!.Text = islandBehavior.Brightness + "%";

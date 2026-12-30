@@ -83,6 +83,7 @@ impl Data {
     /// Called from a Home paint; the small file is looked at once a minute at most.
     pub(super) fn home_weather(&self) -> Option<Reading> {
         let mut cache = self.weather.borrow_mut();
+        if self.frame.get().is_some_and(|g|g.morph){return cache.value.clone();}
         if cache
             .read
             .is_none_or(|at| at.elapsed() >= Duration::from_secs(60))

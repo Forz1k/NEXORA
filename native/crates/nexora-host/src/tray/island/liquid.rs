@@ -1,0 +1,286 @@
+//! Logical geometry for one presented frame. Cursor distances always use the resting row.
+use super::{Data, Rect, Point, GetCursorPos, GetWindowRect, SetTimer, KillTimer, scene, layer::Shape};
+use std::{ptr::null_mut,time::Instant};
+pub(super) const FIELD_TICK:usize=0x4919;
+#[link(name="user32")]
+unsafe extern "system" { fn GetAsyncKeyState(key:i32)->i16; }
+
+#[derive(Default,Copy,Clone,Debug)]
+struct Spring { x:f32,v:f32 }
+impl Spring {
+    // Closed form critical damping. Retargeting changes neither x nor v.
+    fn step(&mut self,to:f32,rate:f32,dt:f32) {
+        let dx=self.x-to;
+        let impulse=(self.v+rate*dx)*dt;
+        let k=(-rate*dt).exp();
+        self.x=to+(dx+impulse)*k;
+        self.v=(self.v-rate*impulse)*k;
+        if (self.x-to).abs()<0.002 && self.v.abs()<0.05 {self.x=to;self.v=0.;}
+    }
+}
+#[derive(Default,Copy,Clone)]
+struct Field { x:Spring,y:Spring,power:Spring,press:Spring,light:Spring }
+#[derive(Default,Copy,Clone)]
+pub(super) struct Magnet {
+    fields:[Field;3], last:Option<Instant>, pub pressed:Option<usize>,
+    pub blocked:bool, pub active:bool, pub interval:u32,
+}
+pub(super) fn parts(layout:scene::CompactLayout)->[Option<Rect>;3]{
+    [layout.media,Some(layout.core),layout.activity]
+}
+fn proximity(r:Rect,x:f32,y:f32)->f32 {
+    let radius=(r.b-r.t).min(r.r-r.l) as f32*0.5;
+    let dx=(x-x.clamp(r.l as f32+radius,r.r as f32-radius)).abs();
+    let gap=(dx.hypot(y-r.t as f32-radius)-radius).max(0.);
+    let t=(1.-gap/78.).clamp(0.,1.);
+    t*t*(3.-2.*t)
+}
+impl Magnet {
+    pub fn update(&mut self,now:Instant,row:scene::CompactLayout,point:Option<(f32,f32)>,strength:f32)->bool{
+        let dt=self.last.replace(now).map_or(0.016,|last|now.saturating_duration_since(last).as_secs_f32().min(0.032));
+        self.active=false;
+        let mut changed=false;
+        for (i,slot) in parts(row).into_iter().enumerate(){
+            let f=&mut self.fields[i];
+            let mut targets=[0.;5];
+            if let (Some(r),Some((x,y)))=(slot,point) {
+                let d=proximity(r,x,y);
+                let force=d*strength;
+                let u=((2.*x-(r.l+r.r) as f32)/(r.r-r.l) as f32).clamp(-1.,1.);
+                targets=[9.*u*force,((y-18.)/32.).clamp(-1.,1.)*3.5*force,force,
+                    if self.pressed==Some(i){1.}else{0.},u*force];
+            }
+            let rate=if targets[2]>0.{36.}else{26.};
+            for (j,(s,to)) in [&mut f.x,&mut f.y,&mut f.power,&mut f.press,&mut f.light].into_iter().zip(targets).enumerate(){
+                let old=s.x;
+                s.step(to,if j==3{55.}else{rate},dt);
+                changed|=old!=s.x;
+                self.active|=s.x!=to||s.v!=0.;
+            }
+        }
+        changed
+    }
+    pub fn focus(&self,i:usize)->(f32,f32){
+        let f=self.fields[i]; (0.5+0.43*f.light.x,f.power.x)
+    }
+    pub fn row(&self,layout:scene::CompactLayout,width:i32)->scene::CompactLayout{
+        let mut slots=parts(layout);
+        for (i,slot) in slots.iter_mut().enumerate(){
+            let Some(r)=slot else{continue};
+            let f=self.fields[i];
+            let stretch=((r.r-r.l) as f32*(0.028*f.power.x-0.018*f.press.x)).round() as i32;
+            if r.r-r.l<44 {continue;}
+            let dx=f.x.x.round() as i32;
+            let dy=f.y.x.round() as i32;
+            r.l=(r.l+dx-stretch).max(0);r.r=(r.r+dx+stretch).min(width);
+            r.t=(dy-0.max((f.power.x-f.press.x).round() as i32)).max(0);
+            r.b+=dy+(2.8*f.power.x-1.8*f.press.x).round() as i32;
+        }
+        let core=slots[1].unwrap();
+        if let Some(m)=&mut slots[0]{
+            let shift=(m.r+4-core.l).max(0);
+            m.r-=shift;m.l=(m.l-shift).max(0);
+        }
+        if let Some(a)=&mut slots[2]{
+            let shift=(core.r+4-a.l).max(0);
+            a.l+=shift;a.r=(a.r+shift).min(width);
+        }
+        scene::CompactLayout{media:slots[0],core,activity:slots[2]}
+    }
+}
+#[derive(Clone,Copy)]
+pub(super) struct FrameGeometry{
+    pub row:scene::CompactLayout, pub source:usize, pub panel:Rect,
+    pub target:Rect,pub progress:f32,pub morph:bool,
+    basis:Option<(Rect,f32,bool)>,
+}
+impl FrameGeometry{
+    pub fn new(row:scene::CompactLayout,source:usize,target:Rect,progress:f32,morph:bool)->Self{
+        let source=if parts(row)[source].is_some(){source}else{1};
+        let start=parts(row)[source].unwrap();
+        let p=progress.clamp(0.,1.);
+        let lerp=|a:i32,b:i32|a+((b-a)as f32*p).round()as i32;
+        let panel=scene::rect(lerp(start.l,target.l),lerp(start.t,target.t),lerp(start.r,target.r),lerp(start.b,target.b));
+        Self{row,source,panel,target,progress:p,morph,basis:None}
+    }
+    pub fn carry(&mut self,old:Self,opening:bool){
+        // Keep geometry only if a playing source vanishes mid-flight. The painter
+        // always consults current metadata and never resurrects a previous title.
+        let lost=opening && old.source==0 && self.row.media.is_none();
+        if opening && old.source==0 && self.row.media.is_none() && old.row.media.is_some() {
+            self.row.media=old.row.media;
+            self.source=0;
+        }
+        let source=parts(self.row)[self.source].unwrap();
+        let dx=(self.target.l+self.target.r-old.target.l-old.target.r)/2;
+        let changed=self.target!=old.target || self.source!=old.source || (lost && old.basis.is_none()) ||
+            parts(old.row)[old.source]!=Some(source);
+        self.basis=if changed || old.basis.is_some_and(|(_,_,dir)|dir!=opening){
+            let mut panel=old.panel;panel.l+=dx;panel.r+=dx;
+            Some((panel,old.progress,opening))
+        }else{old.basis};
+        if let Some((r,p,_))=self.basis{
+            let end=if opening{self.target}else{source};
+            let q=if opening{(self.progress-p)/(1.-p).max(0.0001)}else{(p-self.progress)/p.max(0.0001)};
+            let mix=|a,b|a+((b-a)as f32*q.clamp(0.,1.)).round()as i32;
+            self.panel=scene::rect(mix(r.l,end.l),mix(r.t,end.t),mix(r.r,end.r),mix(r.b,end.b));
+        }
+    }
+    pub fn compact(self)->bool{!self.morph&&self.progress==0.}
+    pub fn siblings(self)->f32{(1.-self.progress/0.235).clamp(0.,1.)}
+}
+impl Data {
+    pub(super) fn shape(&self,r:Rect,progress:f32)->Shape{
+        let area=scene::rect(self.dip(r.l),self.dip(r.t),self.dip(r.r),self.dip(r.b));
+        let radius=((area.b-area.t).min(area.r-area.l) as f32*0.5).min(self.dip(20) as f32);
+        Shape{area,radius:if progress==0.{(area.b-area.t).min(area.r-area.l) as f32*0.5}else{radius}}
+    }
+    pub(super) fn capsule_at(&self,x:i32,y:i32)->Option<usize>{
+        let frame=self.frame.get()?;
+        if frame.morph && self.shape(frame.panel,frame.progress).cover(x,y)>0{return Some(frame.source)}
+        if frame.siblings()==0.{return None}
+        parts(frame.row).into_iter().enumerate().position(|(i,r)|(!frame.morph||i!=frame.source)&&r.is_some_and(|r|self.shape(r,0.).cover(x,y)>0))
+    }
+    pub(super) fn field_allowed(&self)->bool{
+        !self.suppressed.get()&&!self.region_failed.get()&&!self.passthrough.get()&&!self.flat.get()
+            &&!self.no_motion.get()&&!self.system_reduced.get()&&!self.behavior.get().reduced
+            &&self.behavior.get().magnet>0&&!super::high_contrast()
+    }
+    pub(super) fn sync_field(&self,interval:u32){
+        let mut m=self.magnet.get();
+        if interval!=m.interval {
+            let w=self.window.get();
+            m.interval=if interval==0{unsafe{KillTimer(w,FIELD_TICK)};0}
+                else if unsafe{SetTimer(w,FIELD_TICK,interval,null_mut())}!=0 {interval}else{0};
+            self.magnet.set(m);
+        }
+    }
+    pub(super) fn field_tick(&self){
+        if !self.field_allowed() || self.curve.get().to!=0. || self.curve.get().animating(Instant::now()){
+            self.sync_field(0);return;
+        }
+        let mut pt=Point::default();
+        let mut bounds=Rect::default();
+        if unsafe{GetCursorPos(&mut pt)}==0||unsafe{GetWindowRect(self.window.get(),&mut bounds)}==0{return;}
+        let (x,y)=(pt.x-bounds.l,pt.y-bounds.t);
+        let mut m=self.magnet.get();
+        let down=unsafe{GetAsyncKeyState(1)}<0;
+        if !down{m.pressed=None;}
+        if down && m.pressed.is_none(){m.blocked=true;}
+        let row=self.rest_layout(self.logical(bounds.r-bounds.l));
+        let scale=96./self.dpi() as f32;
+        let point=(x as f32*scale,y as f32*scale);
+        let near=parts(row).into_iter().flatten().any(|r|proximity(r,point.0,point.1)>0.);
+        if !down && !near{m.blocked=false;}
+        let changed=m.update(Instant::now(),row,(!m.blocked).then_some(point),self.behavior.get().magnet as f32/100.);
+        self.magnet.set(m);
+        self.sync_field(if m.active{15}else if near{30}else{50});
+        if changed {self.paint_layout(true);}
+        if let Some((i,at))=self.dwell.get() && at.elapsed().as_millis()>=155{
+            self.dwell.set(None);
+            if self.capsule_at(x,y)==Some(i) && !down{self.preview(x,y);}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn attracts_before_hit_tracks_across_and_settles_at_rest(){
+        let row=scene::compact_layout(604,false,false);
+        let mut m=Magnet::default();
+        let mut now=Instant::now();
+        for (x,side) in [(415.,1),(180.,-1)]{
+            for _ in 0..14{
+                now+=Duration::from_millis(16);
+                m.update(now,row,Some((x,28.)),1.);
+            }
+            let r=m.row(row,604).core;
+            assert!((r.r+r.l-604)*side>5);
+            assert!((189..=200).contains(&(r.r-r.l)));
+            assert_eq!(super::Shape{area:r,radius:18.}.cover(x as i32,28),0);
+        }
+        for _ in 0..80{
+            now+=Duration::from_millis(16);
+            m.update(now,row,None,1.);
+        }
+        assert_eq!(m.row(row,604).core,row.core);
+        assert!(!m.active);
+    }
+
+    #[test]
+    fn no_feedback_or_collisions_on_fast_sweeps(){
+        for width in [1,16,120,300,420,604,640]{
+            let row=scene::compact_layout_sized(width,200,200);
+            let mut m=Magnet::default();
+            let mut now=Instant::now();
+            for x in (-50..width+50).step_by(3){
+                now+=Duration::from_millis(12);
+                m.update(now,row,Some((x as f32,18.)),1.);
+                let moved=m.row(row,width);
+                for r in moved.rects(){assert!(r.l>=0 && r.r<=width && r.r>r.l);}
+                if let Some(a)=moved.activity{assert!(a.l>=moved.core.r+4);}
+                if let Some(a)=moved.media{assert!(a.r<=moved.core.l-4);}
+            }
+        }
+    }
+
+    #[test]
+    fn losing_source_keeps_screen_position_and_converges(){
+        let row=scene::compact_layout(640,true,true);
+        let missing=scene::compact_layout(640,false,true);
+        let end=scene::rect(0,0,640,450);
+        for t in [0.1,0.25,0.4]{
+            let old=FrameGeometry::new(row,0,end,t,true);
+            let mut next=FrameGeometry::new(missing,0,end,t,true);
+            next.carry(old,true);
+            assert_eq!(next.panel,old.panel);
+            let mut last=FrameGeometry::new(missing,0,end,1.,true);
+            last.carry(next,true);
+            assert_eq!(last.panel,end);
+        }
+    }
+
+    #[test]
+    fn every_capsule_morphs_from_its_own_deformation(){
+        let row=scene::compact_layout(640,true,true);
+        let end=scene::rect(0,0,640,552);
+        for (i,slot) in parts(row).into_iter().enumerate(){
+            assert_eq!(FrameGeometry::new(row,i,end,0.,true).panel,slot.unwrap());
+            let mut previous=slot.unwrap();
+            for step in 1..=100{
+                let g=FrameGeometry::new(row,i,end,step as f32/100.,true);
+                assert!(g.panel.l<=previous.l && g.panel.r>=previous.r && g.panel.b>=previous.b);
+                previous=g.panel;
+            }
+            assert_eq!(previous,end);
+        }
+    }
+}
+
+/// Only retain geometry, never the previous track, privacy status or clipboard text.
+#[derive(Default,Clone,Copy)]
+pub(super) struct SideMotion {
+    start:Option<Instant>, from:i32, goal:i32, width:i32, pub alpha:u32,
+}
+impl SideMotion {
+    pub fn update(&mut self,now:Instant,goal:i32,animate:bool)->bool{
+        if self.goal!=goal{
+            self.start=Some(now);
+            self.goal=goal;
+            self.from=self.width;
+        }
+        let t=self.start.filter(|_|animate).map_or(1.,|at|(now.saturating_duration_since(at).as_secs_f32()/0.265).min(1.));
+        let k=t*t*(3.-2.*t);
+        self.alpha=if goal==0 {((1.-k)*255.)as u32}else if self.from==0{(k*255.)as u32}else{255};
+        let start=if self.from==0{goal*3/4}else{self.from};
+        let end=if goal==0{self.from*3/4}else{goal};
+        self.width=if t==1. {goal}else{start+((end-start)as f32*k).round()as i32};
+        if t==1. {self.start=None;}
+        self.start.is_some()
+    }
+    pub fn visible_width(self)->i32{if self.alpha<5{0}else{self.width}}
+}

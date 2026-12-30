@@ -245,6 +245,7 @@ impl Focus {
 pub(crate) struct Transition {
     pub(crate) start: Instant,
     pub(crate) from: f64,
+    pub(crate) velocity:f64,
     pub(crate) to: f64,
 }
 impl Transition {
@@ -254,14 +255,27 @@ impl Transition {
     pub(crate) fn value(self, now: Instant) -> f64 {
         let t = (now.saturating_duration_since(self.start).as_secs_f64() / self.duration().as_secs_f64())
             .min(1.0);
-        self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(4))
+        // Finite critically damped profile. Preserve velocity through a reversal.
+        let n=if self.to==1.{7}else{6};
+        let a=self.from-self.to;
+        let b=a*n as f64+self.velocity*self.duration().as_secs_f64();
+        if t==0.{return self.from;}
+        (self.to+(a+b*t)*(1.-t).powi(n)).clamp(0.,1.)
+    }
+    fn speed(self,now:Instant)->f64{
+        let duration=self.duration().as_secs_f64();
+        let t=(now.saturating_duration_since(self.start).as_secs_f64()/duration).min(1.);
+        let n=if self.to==1.{7}else{6};
+        let a=self.from-self.to;
+        let b=a*n as f64+self.velocity*duration;
+        (b*(1.-t)-n as f64*(a+b*t))*(1.-t).powi(n-1)/duration
     }
     pub(crate) fn retarget(self, now: Instant, expanded: bool, reduced: bool) -> Self {
         let to = f64::from(expanded);
         if reduced {
             return Self {
                 start: now,
-                from: to,
+                from: to,velocity:0.,
                 to,
             };
         }
@@ -270,7 +284,7 @@ impl Transition {
         }
         Self {
             start: now,
-            from: self.value(now),
+            from: self.value(now),velocity:self.speed(now),
             to,
         }
     }
@@ -299,7 +313,7 @@ mod tests {
         let t = Instant::now();
         let a = Transition {
             start: t,
-            from: 0.,
+            from: 0.,velocity:0.,
             to: 0.,
         }
         .retarget(t, true, false);
@@ -317,7 +331,7 @@ mod tests {
         let t = Instant::now();
         let a = Transition {
             start: t,
-            from: 0.,
+            from: 0.,velocity:0.,
             to: 1.,
         };
         assert_eq!(a.retarget(t + MOTION / 2, true, false).start, t);

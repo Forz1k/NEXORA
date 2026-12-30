@@ -344,7 +344,7 @@ pub(super) fn reflection(dc: Raw, r: Rect, px: f32, phase: f32, color: u32) {
         return;
     }
     let Some(g) = Graphics::new(dc) else { return };
-    let center = r.l as f32 + 22. * px + span * (0.25 + 0.40 * phase.clamp(0., 1.));
+    let center = r.l as f32 + 22. * px + span * (0.08 + 0.84 * phase.clamp(0., 1.));
     let half = (span * 0.19).min(112. * px);
     let tint = argb(color) & 0x00ff_ffff;
     for (spread, width, alpha) in [(1., 11., 0x42u32), (0.85, 2.5, 0xa0)] {
@@ -561,5 +561,16 @@ fn contour_geometry_closes_without_corner_gaps() {
         assert!(p.iter().all(|(p,_)|p.x>=1.99 && p.y>=1.99 && p.x<=w as f32-1.99 && p.y<=h as f32-1.99));
         assert_eq!(p.first().unwrap().1,0.);
         assert!((p.last().unwrap().1-1.).abs()<0.001);
+    }
+}
+pub(super) fn rim(dc:Raw,r:Rect,radius:f32,px:f32,color:u32){
+    if let (Some(g),Some(path))=(Graphics::new(dc),round_path(r,px/2.,radius)){
+        let mut pen=null_mut();
+        unsafe{
+            if GdipCreatePen1((argb(color)&0xffffff)|0x60000000,px,2,&mut pen)==0{
+                GdipDrawPath(g.0,pen,path.0);
+                GdipDeletePen(pen);
+            }
+        }
     }
 }

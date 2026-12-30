@@ -14,11 +14,12 @@ pub(super) struct Behavior {
     pub compact: bool,
     pub expanded: bool,
     pub reduced: bool,
+    pub magnet:u32,
 }
 impl Default for Behavior {
     fn default() -> Self {
         Self { auto_leave: false, keep_open: false, border: 0, speed: 100, brightness: 75,
-            glow: 40, thickness: 1, reverse: false, compact: true, expanded: true, reduced: false }
+            glow: 40, thickness: 1, reverse: false, compact: true, expanded: true, reduced: false, magnet:100 }
     }
 }
 impl Behavior {
@@ -28,11 +29,12 @@ impl Behavior {
         let mut p = [0u32; 11];
         for n in &mut p { *n = words.next()?.parse().ok()?; }
         let [auto, pin, border, speed, brightness, glow, thickness, reverse, compact, expanded, reduced] = p;
-        (words.next().is_none() && [auto,pin,reverse,compact,expanded,reduced].into_iter().all(|v|v <= 1)
-            && border <= 8 && (25..=200).contains(&speed) && brightness <= 100 && glow <= 100
+        let magnet=words.next().map_or(Some(100),|x|x.parse::<u32>().ok())?;
+        (magnet<=100 && words.next().is_none() && [auto,pin,reverse,compact,expanded,reduced].into_iter().all(|v|v <= 1)
+            && border <= 13 && (25..=200).contains(&speed) && brightness <= 100 && glow <= 100
             && (1..=3).contains(&thickness)).then_some(Self {
             auto_leave: auto != 0, keep_open: pin != 0, border: border as u8, speed, brightness, glow,
-            thickness, reverse: reverse != 0, compact: compact != 0, expanded: expanded != 0, reduced: reduced != 0
+            thickness, reverse: reverse != 0, compact: compact != 0, expanded: expanded != 0, reduced: reduced != 0, magnet
         })
     }
     pub fn load() -> Self {
@@ -53,6 +55,9 @@ impl Behavior {
             3 => &[0x3968da,0x4fbeff,0x35ddc8],
             4 => &[0xf954ff,0x4067ff,0x35ffc4],
             5 => &[0xfe4c5b,0xf6b740,0x77e657,0x42dada,0x557bff,0xd254f0],
+            11 => &[0xff7245,0xffc761,0xffedab,0xf57951],
+            12 => &[0x62cbff,0xd3f8ff,0x62f1e8,0x6597fc],
+            13 => &[0x9a81f7],
             _ => &[0xa276ef,0x6c92ef,0xbba1fd],
         };
         let phase = phase.rem_euclid(1.);
@@ -66,8 +71,9 @@ impl Behavior {
         });
         let level = match self.border {
             7 => 0.35 + 0.65 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos()),
-            8 => {
-                let d = (at - phase).rem_euclid(1.);
+            10 => 0.65+0.35*((2.*at-phase)*std::f32::consts::TAU).sin(),
+            8 | 9 => {
+                let d = ((at - phase)*if self.border==9{2.}else{1.}).rem_euclid(1.);
                 // Long trailing tail, short rounded leading edge, continuous across wrap.
                 let head = if d < 0.26 { (1. - d / 0.26).powi(2) } else if d > 0.94 { ((d - 0.94) / 0.06).powi(2) } else { 0. };
                 0.20 + 0.80 * head
@@ -93,7 +99,7 @@ mod tests {
         let (_, head) = comet.color(0.,0.);
         let (_, seam) = comet.color(0.99999,0.);
         assert!((head as i32 - seam as i32).abs() <= 1);
-        for text in ["nexora-island-behavior 1 0 0 9 100 90 40 2 0 1 1 0",
+        for text in ["nexora-island-behavior 1 0 0 14 100 90 40 2 0 1 1 0",
             "nexora-island-behavior 1 0 0 5 0 90 40 2 0 1 1 0",
             "nexora-island-behavior 1 0 0 5 100 90 40 2 0 1 1 0 junk",
             "nexora-island-behavior 1 0 0 5 100 90 40 2 0 1 2 0"] {

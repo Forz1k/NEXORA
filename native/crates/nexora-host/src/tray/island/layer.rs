@@ -49,7 +49,7 @@ pub(super) struct Shape {
 }
 impl Shape {
     /// 0..=255 coverage of the pixel centre column/row; only the corner boxes need arithmetic.
-    fn cover(self, x: i32, y: i32) -> u32 {
+    pub(super) fn cover(self, x: i32, y: i32) -> u32 {
         let r = self.area;
         if x < r.l || y < r.t || x >= r.r || y >= r.b {
             return 0;
@@ -107,6 +107,11 @@ pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
     }
 }
 /// Slightly translucent smoked glass only at nominal 100% user opacity.
+fn blend_pixel(src:u32,body:u32,alpha:u32)->u32{
+    if alpha==256{return src;}
+    let rb=(((src&0xff00ff)*alpha+(body&0xff00ff)*(256-alpha))>>8)&0xff00ff;
+    rb|((((src&0xff00)*alpha+(body&0xff00)*(256-alpha))>>8)&0xff00)
+}
 fn smoke_pixel(p: &mut u32) {
     const SMOKE_ALPHA: u32 = 226;
     *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
@@ -122,27 +127,6 @@ fn smoke_panel(pixels: &mut [u32], width: i32, panel: Rect) {
         }
     }
 }
-/// While the panel is still growing its contents reflow. Keep them hidden in the glass body and
-/// let them arrive during the last part of the movement.
-fn veil(pixels: &mut [u32], width: i32, panel: Rect, inset: i32, body: u32, shown: f32) {
-    let part = (shown.clamp(0., 1.) * 256.) as u32;
-    if part >= 256 {
-        return;
-    }
-    for y in (panel.t + inset).max(0)..(panel.b - inset) {
-        let row = (y * width) as usize;
-        for x in (panel.l + inset)..(panel.r - inset) {
-            let Some(p) = pixels.get_mut(row + x as usize) else {
-                return;
-            };
-            *p = [16, 8, 0].into_iter().fold(0, |acc, shift| {
-                let (a, b) = ((*p >> shift) & 255, (body >> shift) & 255);
-                acc | (((a * part + b * (256 - part)) / 256) << shift)
-            });
-        }
-    }
-}
-
 /// Bound both base pixel vectors to at most 16 MiB total. Larger work areas retain the
 /// static compatible effect rather than allocating unbounded decorative caches.
 const MAX_CACHE_PIXELS: usize = 2_000_000;
@@ -191,18 +175,29 @@ impl BorderCache {
         }
     }
 }
-/// Part of the opening movement after which the page contents start to arrive.
-pub(super) const REVEAL: f64 = 0.72;
-
+pub(super) struct Prepared {
+    size:(i32,i32), raw:Vec<u32>,
+}
 impl Data {
-    pub(super) fn shapes(&self, width: i32, height: i32) -> Vec<Shape> {
-        if self.logical(height)<=scene::COMPACT_H+3 {
-            return self.compact_layout(self.logical(width)).rects().map(|r| {
-                let area=scene::rect(self.dip(r.l),0,self.dip(r.r).min(width),height);
-                Shape{area,radius:(height/2).min((area.r-area.l)/2) as f32}
-            }).collect();
+    fn can_prepare_home(&self)->bool{
+        #[cfg(feature="gsmtc-media")]
+        if self.media_enabled.get(){return false;}
+        self.page.get()==scene::Page::Home && self.clipboard_feedback().is_none() && self.border_memory_available()
+    }
+    pub(super) fn shapes(&self,width:i32,height:i32)->Vec<Shape>{
+        if let Some(g)=self.frame.get(){
+            if g.compact(){return g.row.rects().map(|r|self.shape(r,0.)).collect();}
+            if g.morph{
+                let mut shapes=vec![self.shape(g.panel,g.progress)];
+                if g.siblings()>0. {
+                    for (i,r) in super::liquid::parts(g.row).into_iter().enumerate(){
+                        if i!=g.source && let Some(r)=r {shapes.push(self.shape(r,0.));}
+                    }
+                }
+                return shapes;
+            }
         }
-        vec![Shape { area: scene::rect(0, 0, width, height), radius: self.dip(20).min(width / 2).min(height / 2) as f32 }]
+        vec![Shape{area:scene::rect(0,0,width,height),radius:self.dip(20).min(width/2).min(height/2) as f32}]
     }
     /// True when Windows accepted the frame. With `place` the position, the size and the picture
     /// change in one step, so a moving window never shows an old frame cut to a new outline.
@@ -238,7 +233,9 @@ impl Data {
             return false;
         }
         // BITMAPINFOHEADER: 40 bytes, top-down, one plane, 32 bits, uncompressed.
-        let info: [i32; 11] = [40, r.r, -r.b, 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
+        let prepare=self.frame.get().filter(|g|g.morph && self.can_prepare_home())
+            .map(|g|self.dip(g.target.b).max(r.b)).filter(|h|cache_fits((r.r,*h)));
+        let info: [i32; 11] = [40, r.r, -prepare.unwrap_or(r.b), 1 | (32 << 16), 0, 0, 0, 0, 0, 0, 0];
         let mut bits: Raw = null_mut();
         let bitmap =
             unsafe { CreateDIBSection(dc, info.as_ptr().cast(), 0, &mut bits, null_mut(), 0) };
@@ -251,7 +248,7 @@ impl Data {
                 let curve = self.curve.get();
                 let now = Instant::now();
                 let smoke=self.look.get().opacity == 100 && self.look.get().theme != 4 && !super::high_contrast()
-                    && self.logical(r.b) > scene::COMPACT_H + 3;
+                    && self.frame.get().is_some_and(|g|!g.compact());
                 // SAFETY: the section owns width*height 32-bit pixels until DeleteObject below.
                 // Do not hold a Rust slice while GDI paints that same section.
                 let ptr=bits.cast::<u32>();
@@ -269,7 +266,7 @@ impl Data {
                         assert!(pixels.iter().zip(&expected).all(|(a,b)|a==b),"actual contour-only pixels differ from full alpha conversion"); }
                 } else {
                     private_clipboard|=self.page.get()==scene::Page::Clipboard;
-                    let cache_enabled=self.logical(r.b)>scene::COMPACT_H+3 && shapes.len()==1 && !private_clipboard && place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
+                    let cache_enabled=self.frame.get().is_some_and(|g|!g.morph&&!g.compact()) && shapes.len()==1 && !private_clipboard && place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
                         && self.border_motion() && cache_fits((r.r,r.b));
                     if cache_enabled {
                         paint::draw_scene_base(dc,r,self);
@@ -297,7 +294,63 @@ impl Data {
                         }
                         paint::draw_border(dc,r,self,Instant::now());
                     } else {
-                        paint::draw_scene(dc,r,self);
+                        if let Some(g)=self.frame.get().filter(|g|g.morph) {
+                            // The target layout is never scaled. Its rows are clipped by the moving rim.
+                            let target=self.shape(g.target,1.).area;
+                            let page=scene::rect(0,0,target.r-target.l,target.b);
+                            let base=self.prepared.borrow_mut().take();
+                            if let Some(base)=base.filter(|b|Some(b.size.1)==prepare && b.size.0==r.r){
+                                unsafe{std::slice::from_raw_parts_mut(ptr,len)}.copy_from_slice(&base.raw[..len]);
+                                self.prepared.replace(Some(base));
+                            }else{
+                                paint::draw_scene_base(dc,page,self);
+                                unsafe{GdiFlush()};
+                                if let Some(h)=prepare && self.can_prepare_home() && epoch==self.border_cache_epoch.get()
+                                    && let Some(raw)=copy_pixels(unsafe{std::slice::from_raw_parts(ptr,(h*r.r)as usize)}) {
+                                    self.prepared.replace(Some(Prepared{size:(r.r,h),raw}));
+                                }
+                            }
+                            let band=self.dip(44).min(r.b) as usize;
+                            let stride=r.r as usize;
+                            let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
+                            let offset=(shape.area.r-page.r).max(0).min(r.r-page.r.min(r.r)) as usize;
+                            let span=(page.r as usize).min(stride.saturating_sub(offset));
+                            if offset>0 && span>0 {
+                                for row in pixels.chunks_exact_mut(stride){row.copy_within(..span,offset);}
+                            }
+                            // Only the top strip overlaps compact neighbours. No private frame cache.
+                            let strip=if g.siblings()>0. {
+                                let strip=pixels[..band*stride].to_vec();
+                                paint::draw_scene_base(dc,scene::rect(0,0,r.r,self.dip(36)),self);
+                                paint::draw_neighbour_borders(dc,self,g,now);
+                                unsafe{GdiFlush()};
+                                strip
+                            }else{Vec::new()};
+                            let pixels=unsafe{std::slice::from_raw_parts_mut(ptr,len)};
+                            let shown=((g.progress-0.04)/0.74).clamp(0.,1.);
+                            let alpha=(256.*shown*(2.-shown)) as u32;
+                            let body=if self.look.get().theme==4{paint::panel_color(self)}else{0x09090e};
+                            let a=shape.area;
+                            let fade=(self.dip(22)as f32*(1.-g.progress).min(0.65))as i32;
+                            let source=super::liquid::parts(g.row)[g.source].unwrap();
+                            let start=self.shape(source,0.);
+                            let retain=((1.-g.progress/0.235).clamp(0.,1.)*256.)as u32;
+                            for (y,row) in pixels.chunks_exact_mut(stride).enumerate().take(a.b.max(0) as usize).skip(a.t.max(0) as usize){
+                                for (x,p) in row.iter_mut().enumerate().take(a.r.max(0) as usize).skip(a.l.max(0) as usize){
+                                    if y<band && !strip.is_empty() && shape.cover(x as i32,y as i32)==0 {continue;}
+                                    let src=if x<offset || x>=offset+span {body}else{strip.get(y*stride+x).copied().unwrap_or(*p)};
+                                    let distance=(x as i32-a.l).min(a.r-1-x as i32).min(a.b-1-y as i32);
+                                    let opacity=if fade>1 && distance<fade{alpha*distance.max(0)as u32/fade as u32}else{alpha};
+                                    let mut color=blend_pixel(src,body,opacity);
+                                    if g.source!=1 && retain>0 && start.cover(x as i32,y as i32)>0 && y<band {
+                                        color=blend_pixel(*p,color,retain);
+                                    }
+                                    *p=color;
+                                }
+                            }
+                            paint::moving_header(dc,self,g);
+                            paint::draw_border(dc,r,self,now);
+                        } else {paint::draw_scene(dc,r,self);}
                     }
                     unsafe { GdiFlush() };
                     private_clipboard|=self.page.get()==scene::Page::Clipboard;
@@ -310,16 +363,40 @@ impl Data {
                         { cut(&mut expected,r.r,&shapes);if smoke { smoke_panel(&mut expected,r.r,shape.area); }
                             assert!(pixels.iter().zip(&expected).all(|(a,b)|a==b),"cached base initial contour differs from full alpha conversion"); }
                     } else {
-                        // Before REVEAL draw_scene paints no body controls, so applying a
-                        // full-buffer veil then would only erase expensive shell material.
-                        if curve.animating(now) && curve.value(now) >= REVEAL {
-                            let shown=((curve.value(now)-REVEAL)/(1.-REVEAL)) as f32;
-                            let body=paint::panel_color(self);
-                            let content=scene::rect(shape.area.l,self.dip(scene::COMPACT_H),shape.area.r,shape.area.b);
-                            veil(pixels,r.r,content,self.dip(9),body,shown);
-                        }
                         cut(pixels,r.r,&shapes);
-                        if smoke { smoke_panel(pixels,r.r,shape.area); }
+                        if let Some(g)=self.frame.get().filter(|g|g.compact()){
+                            for (slot,side) in [g.row.media,g.row.activity].into_iter().zip(self.sides.get()){
+                                if let Some(part)=slot && side.alpha<255 {
+                                    let l=self.dip(part.l).clamp(0,r.r)as usize;
+                                    let end=self.dip(part.r).clamp(l as i32,r.r)as usize;
+                                    for row in pixels.chunks_exact_mut(r.r as usize){
+                                        for p in &mut row[l..end]{
+                                            *p=[24,16,8,0].into_iter().fold(0,|acc,s|acc|((((*p>>s)&255)*side.alpha/255)<<s));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(g)=self.frame.get().filter(|g|g.morph) {
+                            let k=(255.*g.siblings())as u32;
+                            if shapes.len()>1 {
+                                for (y,row) in pixels.chunks_exact_mut(r.r as usize).take(self.dip(44)as usize).enumerate(){
+                                    for (x,p) in row.iter_mut().enumerate(){
+                                        if *p!=0 && shape.cover(x as i32,y as i32)==0{
+                                            *p=[24,16,8,0].into_iter().fold(0,|acc,s|acc|((((*p>>s)&255)*k/255)<<s));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if smoke {
+                            if let Some(g)=self.frame.get().filter(|g|g.morph) {
+                                let level=255-(29.*g.progress)as u32;
+                                for p in pixels{
+                                    *p=[24,16,8,0].into_iter().fold(0,|acc,s|acc|((((*p>>s)&255)*level/255)<<s));
+                                }
+                            } else {smoke_panel(pixels,r.r,shape.area);}
+                        }
                     }
                 }
                 let size = Size { x: r.r, y: r.b };
@@ -332,6 +409,10 @@ impl Data {
                 ok = unsafe {
                     UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)
                 } != 0;
+                }
+                #[cfg(all(test,feature="gsmtc-media"))]
+                if ok && self.reference_scene() && !private_clipboard {
+                    super::liquid_qa::presented(self,r,unsafe{std::slice::from_raw_parts(ptr,len)});
                 }
                 // Clipboard is never RGB cached. Clear its temporary local
                 // DIB after the compositor call (best-effort local pixels,

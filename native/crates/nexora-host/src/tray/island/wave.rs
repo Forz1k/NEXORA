@@ -24,12 +24,13 @@ impl Data {
     /// Called from a paint that shows a playing track; one more reading follows.
     pub(super) fn arm_wave(&self) {
         self.wave_shown.set(true);
-        if !self.reference_scene() && !self.no_motion.get() && !self.system_reduced.get() {
+        if !self.behavior.get().reduced && !self.reference_scene() && !self.no_motion.get() && !self.system_reduced.get() {
             unsafe { SetTimer(self.window.get(), WAVE_TICK, 90, null_mut()) };
         }
     }
     pub(super) fn wave_tick(&self, w: Raw) {
         unsafe { KillTimer(w, WAVE_TICK) };
+        if self.reference_scene()||!self.wave_shown.get()||self.no_motion.get()||self.system_reduced.get()||self.behavior.get().reduced{return;}
         let mut wave = self.wave.borrow_mut();
         if self.suppressed.get() || self.region_failed.get() || !self.playing() {
             *wave = Wave::default();

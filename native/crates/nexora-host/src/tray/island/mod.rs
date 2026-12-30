@@ -4,6 +4,7 @@ mod behavior;
 mod clipboard_ui;
 mod glass;
 mod layer;
+mod liquid;
 mod load;
 mod look;
 #[cfg(feature = "gsmtc-media")]
@@ -54,7 +55,7 @@ const REPOSITION: u32 = 0x0010 | 0x0040; // SWP_NOACTIVATE | SHOWWINDOW
 const REDUCED_FALLBACK: bool = true;
 
 #[repr(C)]
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 struct Rect {
     l: i32,
     t: i32,
@@ -368,6 +369,12 @@ struct Data {
     passthrough: Cell<bool>,
     singleton: RefCell<Option<Instance>>,
     pinned: Cell<bool>,
+    frame:Cell<Option<liquid::FrameGeometry>>,
+    prepared:RefCell<Option<layer::Prepared>>,
+    magnet:Cell<liquid::Magnet>,
+    origin:Cell<usize>,
+    sides:Cell<[liquid::SideMotion;2]>,
+    dwell:Cell<Option<(usize,Instant)>>,
     hover: Cell<bool>,
     hover_blocked: Cell<bool>,
     auto_leave_since: Cell<Option<Instant>>,
@@ -542,10 +549,13 @@ impl Data {
         let media=if self.track_pill(){(100+8*self.media_view.borrow().title.chars().count().min(40) as i32).clamp(128,200)}else{0};
         #[cfg(not(feature="gsmtc-media"))]
         let media=0;
-        let right=if self.privacy_fixture()!=0{148}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
+        let right=if self.privacy_fixture()!=0{if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
         (media,right)
     }
     fn compact_layout(&self,width:i32)->scene::CompactLayout {
+        self.frame.get().filter(|g|g.compact()||g.morph).map_or_else(||self.rest_layout(width),|g|g.row)
+    }
+    fn rest_layout(&self,width:i32)->scene::CompactLayout {
         let (media,activity)=self.compact_activity_widths();
         scene::compact_layout_sized(width,media,activity)
     }
@@ -610,7 +620,7 @@ impl Data {
             return;
         }
         self.light_since.set(Some(Instant::now()));
-        if unsafe { SetTimer(self.window.get(), MOTION_TICK, 16, null_mut()) } == 0 {
+        if unsafe { SetTimer(self.window.get(), MOTION_TICK, 15, null_mut()) } == 0 {
             self.light_since.set(None);
         }
     }
@@ -973,7 +983,15 @@ impl Data {
                 && y >= self.dip(self.fit_y(r.t))
                 && y < self.dip(self.fit_y(r.b))
         };
-        let open = h > scene::COMPACT_H + 3;
+        let Some(frame)=self.frame.get() else{return};
+        let slot=self.capsule_at(x,y);
+        if frame.morph && slot==Some(frame.source){
+            if self.hover.get(){self.pinned.set(true);self.hover.set(false);self.cancel_auto_leave();}
+            else{self.toggle_expansion();}
+            return;
+        }
+        let open=!frame.compact()&&!frame.morph;
+        if !open {let Some(source)=slot else{return};self.origin.set(source);}
         if open && hit(scene::close_area(lw)) {
             self.dismiss_expansion();
             return;
@@ -981,7 +999,7 @@ impl Data {
         if !open {
             let layout=self.compact_layout(lw);
             #[cfg(feature="gsmtc-media")]
-            if let Some(media)=layout.media.filter(|region|hit(*region)) {
+            if let Some(media)=layout.media.filter(|region|hit(*region)) && self.track_pill() {
                 if hit(scene::pill_action(media)) && media.r-media.l>=104 {
                     let generation=self.media_presented.get();
                     let action=self.media_view.borrow().actions().find(|a|matches!(a,Action::Play|Action::Pause));
@@ -991,10 +1009,11 @@ impl Data {
                 }
                 return;
             }
-            if layout.activity.is_some_and(hit) {
+            if layout.activity.is_some_and(hit) && self.compact_activity_widths().1!=0 {
                 #[cfg(test)]
                 if self.privacy_fixture()!=0 {
-                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::PrivacyFixture);self.target();return;
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);let timer=layout.activity.is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68)) && self.focus.get()!=Focus::Idle;
+                    self.to_page(if timer{Page::Timer}else{Page::PrivacyFixture});self.target();return;
                 }
                 if self.focus.get()!=Focus::Idle {
                     self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Timer);self.target();
@@ -1005,13 +1024,14 @@ impl Data {
                 return;
             }
             if hit(layout.core) {
-                if self.pinned.get()||self.hover.get()||self.curve.get().to==1. {self.dismiss_expansion();}
+                if frame.morph {self.pinned.set(true);self.hover.set(false);self.to_page(Page::Home);self.target();}
+                else if self.pinned.get()||self.hover.get()||self.curve.get().to==1. {self.dismiss_expansion();}
                 else {self.to_page(Page::Home);self.toggle_expansion();}
             }
             return;
         }
         let pill=scene::pill(lw,scene::COMPACT_W.min((lw-80).max(1)));
-        if hit(pill) {self.toggle_expansion();return;}
+        if hit(pill) {if self.hover.get(){self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);}else{self.toggle_expansion();}return;}
         if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
             return;
         }
@@ -1206,6 +1226,7 @@ impl Data {
     }
     #[cfg(feature = "gsmtc-media")]
     fn open_media(&self) {
+        if self.reference_scene(){return;}
         if self.media_enabled.get()
             && !self.region_failed.get()
             && !self.suppressed.get()
@@ -1401,6 +1422,7 @@ impl Data {
         self.revoke_clipboard(w);
         self.cancel_pc();
         self.clear_notes_fence();
+        self.sync_field(0);
         self.region_failed.set(true);
         self.stop_home_system();
         self.cancel_auto_leave();
@@ -1425,7 +1447,8 @@ impl Data {
             return;
         }
         let w = self.window.get();
-        let t = self.curve.get().value(Instant::now());
+        let now=Instant::now();
+        let t=self.curve.get().value(now) as f32;
         if monitor_info(self.mon.get()).is_none() {
             self.mon.set(unsafe { MonitorFromWindow(w, 1) });
         }
@@ -1441,13 +1464,40 @@ impl Data {
         let eh = self.qa_height.get().map_or(eh, |limit| eh.min(limit));
         self.content_height.set(eh);
         let cw = self.pill_width();
-        let ch = scene::COMPACT_H;
-        let width = self
-            .dip((f64::from(cw) + f64::from(ew - cw) * t).round() as i32)
-            .min((area.r - area.l).max(1));
-        let height = self
-            .dip((f64::from(ch) + f64::from(eh - ch) * t).round() as i32)
-            .min((area.b - area.t).max(1));
+        let moving=self.curve.get().animating(now) && !self.flat.get() && !self.region_failed.get();
+        if !moving || force {self.prepared.borrow_mut().take();}
+        let allowed=self.field_allowed();
+        if !allowed || moving || t>0. { self.sync_field(0); }
+        if !allowed { self.magnet.set(Default::default()); }
+        else if !moving && t==0. && self.magnet.get().interval==0 {self.sync_field(50);}
+        let available=(area.r-area.l).max(1);
+        let width=self.dip(if moving {cw.max(ew)}else if t>0.{ew}else{cw}).min(available);
+        let logical=self.logical(width);
+        let (media_width,right_width)=self.compact_activity_widths();
+        let mut sides=self.sides.get();
+        let animate=!moving && t==0. && self.frame.get().is_some_and(|g|g.compact())
+            && !self.system_reduced.get() && !self.no_motion.get() && !self.behavior.get().reduced
+            && !self.flat.get() && !high_contrast();
+        let changing=sides[0].update(now,media_width,animate)|sides[1].update(now,right_width,animate);
+        if changing && unsafe{SetTimer(w,MOTION_TICK,15,null_mut())}==0{
+            sides[0].update(now,media_width,false);sides[1].update(now,right_width,false);
+        }
+        self.sides.set(sides);
+        let layout=scene::compact_layout_sized(logical,sides[0].visible_width(),sides[1].visible_width());
+        let row=self.magnet.get().row(layout,logical);
+        let goal_w=ew.min(logical);
+        let goal_x=(logical-goal_w)/2;
+        let target=scene::rect(goal_x,0,goal_x+goal_w,eh);
+        let mut frame=liquid::FrameGeometry::new(row,self.origin.get(),target,t,moving);
+        if moving && let Some(old)=self.frame.get().filter(|f|f.morph){
+            frame.carry(old,self.curve.get().to==1.);
+        }
+        let bottom=if frame.compact()||frame.siblings()>0.{
+            frame.row.rects().map(|r|r.b).max().unwrap_or(36).max(frame.panel.b)
+        }else{frame.panel.b};
+        let height=self.dip(bottom).min((area.b-area.t).max(1));
+        let old=self.frame.replace(Some(frame));
+        let frame_changed=old.is_none_or(|g|g.panel!=frame.panel || g.morph!=moving || g.progress!=t);
         let pad = self.dip(12);
         let compact=self.dip(cw).min((area.r-area.l).max(1));
         let anchor=match self.position.get(){
@@ -1460,13 +1510,9 @@ impl Data {
         let top = if self.look.get().edge { 0 } else { pad };
         let y = (area.t + top).min(area.b - height);
         let size = (width, height);
-        let (media_width,right_width)=self.compact_activity_widths();
         let signature=1+media_width+right_width*256+(self.privacy_fixture() as i32)*65536;
         let pill_changed = self.pill_seen.replace(signature) != signature;
-        let moving = self.curve.get().animating(Instant::now())
-            && !self.flat.get()
-            && !self.region_failed.get();
-        if force || pill_changed || self.size.get() != size || (self.loose.get() && !moving) {
+        if force || changing || frame_changed || old.is_some_and(|g|g.row.media!=row.media||g.row.activity!=row.activity) || pill_changed || self.size.get() != size || (self.loose.get() && !moving) {
             if self.size.get() != size { self.border_cache_blocked.set(false); self.invalidate_clipboard_actions(); }
             self.invalidate_border_cache();
             self.drawn.set(None);
@@ -1520,6 +1566,23 @@ impl Data {
             self.redraw();
         }
         self.sync_home_system();
+    }
+    fn preview(&self,x:i32,y:i32) {
+        let Some(i)=self.capsule_at(x,y) else{return};
+        if self.look.get().click || self.hover_blocked.get() || self.pinned.get() || self.hover.get() ||
+            self.magnet.get().blocked || self.magnet.get().pressed.is_some() || !self.focus_pointer_available(self.window.get()){return;}
+        let current=self.logical(self.size.get().0);
+        if !liquid::parts(self.rest_layout(current))[i].is_some_and(|r|self.shape(r,0.).cover(x,y)>0){return;}
+        self.origin.set(i);
+        let page=match i {
+            #[cfg(feature="gsmtc-media")] 0=>Page::Music,
+            #[cfg(test)] 2 if self.privacy_fixture()!=0 && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::PrivacyFixture,
+            2 if self.focus.get()!=Focus::Idle=>Page::Timer,
+            _=>Page::Home,
+        };
+        self.hover.set(true);
+        if self.page.get()!=page {self.to_page(page);}
+        self.target();
     }
     fn cancel_auto_leave(&self) {
         self.auto_leave_since.set(None);
@@ -1578,7 +1641,7 @@ impl Data {
     }
     fn border_motion(&self) -> bool {
         let b = self.behavior.get();
-        b.enabled(self.curve.get().to == 1.) && !b.reduced && !self.no_motion.get()
+        b.border!=13 && b.enabled(self.curve.get().to == 1.) && !b.reduced && !self.no_motion.get()
             && !self.system_reduced.get() && !high_contrast() && !self.suppressed.get()
             && !self.region_failed.get() && !self.window.get().is_null() && !self.flat.get()
             && unsafe { IsWindowVisible(self.window.get()) } != 0
@@ -1595,7 +1658,7 @@ impl Data {
         }
     }
     fn border_phase(&self, now: Instant) -> f32 {
-        if self.border_motion() { self.behavior.get().phase(now.saturating_duration_since(self.border_epoch)) } else { 0. }
+        if self.border_motion() || (self.frame.get().is_some_and(|g|g.morph)&&self.behavior.get().border!=13) { self.behavior.get().phase(now.saturating_duration_since(self.border_epoch)) } else { 0. }
     }
     fn focus_keyboard(&self, w: Raw) -> bool {
         if !self.focus_pointer_available(w) { return false; }
@@ -1625,11 +1688,12 @@ impl Data {
         self.target();
     }
     fn target(&self) {
+        self.dwell.set(None);
         let now = Instant::now();
         let c = self.curve.get().retarget(
             now,
             self.pinned.get() || self.hover.get(),
-            self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced,
+            self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || self.flat.get() || high_contrast(),
         );
         self.curve.set(c);
         if c.to != 1. {
@@ -1643,7 +1707,7 @@ impl Data {
         }
         let w = self.window.get();
         if (c.animating(now) || self.light_phase(now) < 1.) && !self.suppressed.get() {
-            if unsafe { SetTimer(w, MOTION_TICK, 16, null_mut()) } == 0 {
+            if unsafe { SetTimer(w, MOTION_TICK, 15, null_mut()) } == 0 {
                 self.curve.set(c.retarget(now, c.to == 1., true));
             }
         } else {
@@ -1651,6 +1715,11 @@ impl Data {
         }
         let moving = self.curve.get().animating(Instant::now());
         self.paint_layout(false);
+        // The first cold layout may include font initialization. Its preparation time
+        // is latency, never elapsed travel through geometry we have not presented.
+        if moving && c.start==now && self.curve.get().start==now {
+            self.curve.set(Transition{start:Instant::now(),..c});
+        }
         self.sync_border();
         self.sync_home_system();
         // The motion timer owns moving frames; a successful layered presentation
@@ -1771,6 +1840,8 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.prepared.borrow_mut().take();
+            self.sync_field(0);self.magnet.set(Default::default());self.dwell.set(None);
             self.stop_home_system();
             self.revoke_clipboard(w);
             self.cancel_auto_leave();
@@ -1931,6 +2002,7 @@ impl Island {
             mon: Cell::new(mon),
             hook: Cell::new(null_mut()),
             pinned: Cell::new(false),
+            frame:Cell::new(None),prepared:RefCell::new(None),magnet:Cell::new(Default::default()),origin:Cell::new(1),sides:Cell::new(Default::default()),dwell:Cell::new(None),
             hover: Cell::new(false),
             hover_blocked: Cell::new(false),
             auto_leave_since: Cell::new(None),
@@ -1975,7 +2047,7 @@ impl Island {
             reference_privacy: Cell::new(0),
             curve: Cell::new(Transition {
                 start: Instant::now(),
-                from: 0.,
+                from: 0.,velocity:0.,
                 to: 0.,
             }),
             focus: Cell::new(Focus::Idle),
@@ -2122,7 +2194,7 @@ impl Island {
             self.data.clear_notes_fence();
             self.data.dismiss_expansion();
         } else {
-            self.data.redraw();
+            self.data.paint_layout(true);
         }
     }
     pub(in crate::tray) fn reduced(&self) {
@@ -2187,6 +2259,16 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 Some(0)
             }
+            0x113 if a==liquid::FIELD_TICK=>{d.field_tick();Some(0)}
+            0x201 => {
+                d.dwell.set(None);
+                let mut mag=d.magnet.get();
+                mag.pressed=d.capsule_at(b as i16 as i32,(b>>16)as i16 as i32);
+                mag.blocked=false;
+                d.magnet.set(mag);
+                if d.field_allowed(){d.sync_field(16);}
+                Some(0)
+            }
             0x200 => {
                 if d.suppressed.get() || d.region_failed.get() {
                     return Some(0);
@@ -2200,8 +2282,15 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                         delay: 0,
                     };
                     let tracked = unsafe { TrackMouseEvent(&mut t) } != 0;
-                    if tracked && !d.look.get().click && !d.hover_blocked.get() && !d.pinned.get() && !d.hover.replace(true) {
-                        d.target();
+                    let mut mag=d.magnet.get();
+                    if a&0x13!=0 && mag.pressed.is_none() && d.frame.get().is_some_and(|g|g.compact()){mag.blocked=true;d.magnet.set(mag);}
+                    if tracked && !mag.blocked && mag.pressed.is_none() && !d.look.get().click && !d.hover_blocked.get() && !d.pinned.get() && !d.hover.get() {
+                        let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
+                        if !d.field_allowed(){d.preview(x,y);}
+                        else if let Some(i)=d.capsule_at(x,y) && d.dwell.get().is_none_or(|(k,_)|i!=k){
+                            d.dwell.set(Some((i,Instant::now())));
+                            d.sync_field(15);
+                        }
                     }
                     d.point_at(w, b as i16 as i32, (b >> 16) as i16 as i32);
                 }
@@ -2216,7 +2305,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 // Leaving does not dismiss by default. Opt-in hover-preview expiry only;
                 // any explicit panel action promotes the preview to an intentional open state.
-                d.hover_blocked.set(false);
+                d.hover_blocked.set(false);d.dwell.set(None);
+                let mut mag=d.magnet.get();mag.blocked=false;mag.pressed=None;d.magnet.set(mag);
                 if d.can_auto_leave() && d.auto_leave_since.get().is_none()
                     && unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0 {
                     d.auto_leave_since.set(Some(Instant::now()));
@@ -2241,6 +2331,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                     // one normal paint; never keep a stale base frame.
                     d.redraw();
                 }
+                Some(0)
+            }
+            0x100 if matches!(a,0x0d|0x20) && b&(1<<30)==0 && unsafe{GetForegroundWindow()}==w=>{
+                d.toggle_expansion();
                 Some(0)
             }
             0x100 if a == 0x1b && unsafe { GetForegroundWindow() } == w => {
@@ -2271,6 +2365,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x202 => {
+                let mut mag=d.magnet.get();mag.pressed=None;d.magnet.set(mag);
+                if mag.blocked{return Some(0);}
                 d.click(w, b as i16 as i32, (b >> 16) as i16 as i32);
                 Some(0)
             }
@@ -2379,6 +2475,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 unsafe{KillTimer(w,clipboard_ui::TICK);}
                 d.cancel_auto_leave();
                 unsafe { KillTimer(w, BORDER_TICK); KillTimer(w, MOTION_TICK); }
+                d.sync_field(0);
                 d.border_timer.set(false);
                 d.invalidate_border_cache();
                 d.cancel_pc();
@@ -4102,3 +4199,5 @@ mod hosted_qualification {
 
 #[cfg(all(test, feature = "gsmtc-media"))]
 mod reference_qa;
+#[cfg(all(test,feature="gsmtc-media"))]
+mod liquid_qa;

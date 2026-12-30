@@ -207,7 +207,7 @@ pub(super) struct CompactLayout {
 pub(super) fn compact_layout_sized(width:i32,media_width:i32,activity_width:i32)->CompactLayout {
     let core=pill(width,COMPACT_W.min(width.max(1)));
     let side=(core.l-COMPACT_GAP).clamp(0,COMPACT_TOKENS[4]).min(media_width.max(0));
-    let right=(width-core.r-COMPACT_GAP).clamp(0,COMPACT_TOKENS[5]).min(activity_width.max(0));
+    let right=(width-core.r-COMPACT_GAP).clamp(0,if activity_width>148{200}else{COMPACT_TOKENS[5]}).min(activity_width.max(0));
     CompactLayout {
         core,
         media:(side>=52).then(||rect(core.l-COMPACT_GAP-side,0,core.l-COMPACT_GAP,COMPACT_H)),
@@ -230,7 +230,7 @@ pub(super) fn close_area(width: i32) -> Rect {
 /// Play or pause at the right end of the track pill.
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn pill_action(pill: Rect) -> Rect {
-    rect(pill.r - 35, 4, pill.r - 7, 32)
+    rect(pill.r - 35, (pill.t+pill.b)/2-14, pill.r - 7, (pill.t+pill.b)/2+14)
 }
 pub(super) fn timer_cut(width: i32) -> i32 {
     (width - 244).max(104)
