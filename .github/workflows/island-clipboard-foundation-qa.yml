@@ -1,0 +1,24 @@
+name: Clipboard foundation (isolated synthetic QA)
+on:
+  push:
+    branches: [feature/island-clipboard-foundation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  standalone:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc --version
+      - name: Compile standalone model and (Windows) adapter
+        run: rustc --edition=2024 --test native/crates/nexora-host/src/island_clipboard_foundation_qa.rs -o clipboard-tests.exe
+      - name: Run synthetic model tests (Unix)
+        if: runner.os != 'Windows'
+        run: ./clipboard-tests.exe
+      - name: Run synthetic model tests (Windows)
+        if: runner.os == 'Windows'
+        run: ./clipboard-tests.exe

@@ -1,0 +1,32 @@
+# Clipboard Island — P4 privacy foundation (not yet activated)
+
+Baseline: 4f8b9a1cfe038b32ba52a36235ca1f8fdd73216a, tree 7426bc0bae95f2338dc47fe7d62e7e56c3f3ec14. The module is intentionally **not registered or invoked** in default runtime. No background listener, real clipboard reads, notifications, hotkeys, persistent storage, or UI are enabled by this branch. Synthetic tests never touch the host clipboard. This is not completed P4.
+
+## Supported model
+- Default OFF, explicit allow-list of exact ASCII drive-qualified executable paths. Exclusions override allow-list, unknown owner/foreground mismatches reject. No inferred permission from running app or file name alone.
+- Memory only, max 50 rows / 4096 UTF-16 units each / 30 s to 60 min TTL; pinned records still expire. Exact deduplication per app (refresh recency), text/link category, case-insensitive search, delete, clear, pin, explicit copy borrow. Policy changes and pause clear rows; resume never backfills. No serialization, payload debug formatting, outbound transfer, links opened or commands run.
+- Conservative heuristic refuses candidate credentials, numeric OTP/card/phone-like content, known labels, mixed opaque tokens, suspicious URL parameters/fragments/userinfo/host/path and invisible controls. False positives and **false negatives** remain. An ordinary-looking password or sensitive prose can pass; allow-list must exclude apps where privacy is likely. The user must receive this warning before enabling; default off and no automatic preview.
+- Memory-only does not promise secure erasure, paging/dumps avoidance or protection from other software. Strings and temporary buffers may remain in heap allocations. Persistent history is deliberately disabled pending secure storage, consent, migration, deletion, backup and review.
+
+## Native seam and Windows constraints
+
+Microsoft references:
+- [Clipboard formats / cloud and history markers](https://learn.microsoft.com/en-us/windows/desktop/dataxchg/clipboard-formats)
+- [AddClipboardFormatListener](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-addclipboardformatlistener)
+- [GetClipboardSequenceNumber](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboardsequencenumber)
+- [GetClipboardOwner](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboardowner)
+- [Clipboard operations and delayed rendering](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-operations)
+
+The optional adapter registers AddClipboardFormatListener only after explicit opt-in with an owned live window. The initial sequence is baseline only: no initial payload reads. WM_CLIPBOARDUPDATE + nonzero changed sequence only. No polling, no automatic retries if clipboard busy, no arbitrary HWND UI mutation. Before HGLOBAL text data retrieval require owner identity and foreground matching process, query full executable path using PROCESS_QUERY_LIMITED_INFORMATION, hold process handle, then check allowed/excluded and exact path. Repeat owner+sequence+format observations after reading. This is conservative attribution, not a proof of origin: processes and clipboard ownership can be brokered/spoofed; private windows may share one process. Do not whitelist browser, terminal or password manager executables by default. Unicode and custom formats fail closed, and rich text/files/images are out of scope.
+
+All Windows opt-out formats (ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory, CanUploadToCloudClipboard) reject on **presence**, even if an explicit value allows Windows history; this protects against missing/malformed/delayed value reads and prioritizes privacy over coverage. Unknown registered formats also reject. Standard plain CF_UNICODETEXT plus text/OEM/locale metadata only. Reject nonterminated/unpaired UTF-16, oversized allocations, unsupported formats. Explicit copy seam preallocates HGLOBALs, publishes all three privacy opt-outs before text, and never forwards anywhere; mid-set failure can clear previous clipboard and is surfaced. System controls and other clipboard software may ignore opt-outs.
+
+## Before integration (mandatory)
+
+1. Register pure module in island_model.rs and adapter in tray/island/mod.rs only in a separate integration change; harness root compiles both in isolation. A dedicated worker process/window is needed for native reads because delayed rendering may block in **GetClipboardData** on a foreign owner. Do not run on the island renderer or directly from tray WndProc. Keep consent and ownership scope in trusted UI, and detail what is captured. Cancel and drop late results on epoch changes; suppress content and clear on lock/suspend, game suppression, disable, and window close. Drop listener before DestroyWindow. If worker teardown cannot be verified, disable capture. No capture while hidden until independent privacy review.
+2. Implement one expiry wake at the next monotonic deadline for physical removal while idle (plus prune on any view), not a continuous sampler. Drop any cached UI text immediately on privacy state change. Pinning cannot bypass TTL. Display generic 'Скопировано' rather than raw content by default; any opt-in preview must use exact active history row after acceptance and bounded Unicode-safe rendering.
+3. Bind selected history row to explicit copy action after checking active privacy state and TTL; no automatic open/send/replay. Protect from stale row IDs when consent or UI snapshot changes.
+4. Add settings/accessible UI/search/notifications only after independent review, synthetic owned-window tests and physical isolation. No source attribution inference from foreground alone, no global hotkeys unless explicit consent, no sensitive clipboard screenshot/log export.
+5. Verify actual tests using synthetic fixtures in an isolated Windows desktop: owned non-private text, opt-out markers (serialized zero and malformed), unknown custom format, owner unknown, mismatches, clipboard busy/race, source allow/exclusion, coalesced update, size/malformed data, lock/pause/clear/TTL and no visual payload after expiry, sensitive false positives/negative limits, explicit-write marker order and failure. Real clipboard tests with ordinary user's data are prohibited.
+
+The standalone core test harness compiles adapter on Windows but does not invoke its FFI. No claims of user-visible Clipboard Island functionality, protected on-disk history or physical capture until separate qualification.
