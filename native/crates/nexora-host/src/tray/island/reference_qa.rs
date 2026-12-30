@@ -1087,6 +1087,12 @@ fn native_system_status_owned_home(){
         println!("NEXORA_ISLAND_HOME_STATUS_OBSERVED=ethernet:{:?};wifi:{:?};bluetooth:{:?};capture:{:?};output:{:?}",s.links.ethernet,s.links.wifi,s.bluetooth,s.capture,s.output);
     }else{println!("NEXORA_ISLAND_HOME_STATUS_UNAVAILABLE=worker_deadline;no_stale_sample");}
     unsafe{UpdateWindow(w)};capture(&island,&dir,"home-status-real.bmp");
+    let unchanged_epoch=d.border_cache_epoch.get();
+    let unchanged_value=d.home_system_status.get();
+    unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};
+    assert_eq!(d.home_system_status.get(),unchanged_value);
+    assert_eq!(d.border_cache_epoch.get(),unchanged_epoch,"same status must not invalidate or redraw");
+
     d.to_page(Page::Tools);
     assert!(!d.home_system_timer.get()&&d.home_system_status.get().is_none()&&!d.home_system_sampler.borrow().pending());
     let prior=d.home_system_demands.get();unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};assert_eq!(d.home_system_demands.get(),prior);
@@ -1104,7 +1110,7 @@ fn native_system_status_owned_home(){
     capture(&island,&dir,"home-status-synthetic.bmp");
     for width in [340,550,620,850]{
         for rect in scene::home_status_cells(width){
-            assert!(rect.l>=16&&rect.r<=width-16&&rect.t>=440&&rect.b<500&&rect.r>rect.l&&rect.b>rect.t);
+            assert!(rect.l>=16&&rect.r<=width-16&&rect.t>=415&&rect.b<500&&rect.r>rect.l&&rect.b>rect.t);
         }
         d.qa_width.set(Some(width));d.paint_layout(true);unsafe{UpdateWindow(w)};
         if width==340 {capture(&island,&dir,"home-status-narrow.bmp");}

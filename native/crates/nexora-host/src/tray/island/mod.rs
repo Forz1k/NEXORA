@@ -721,6 +721,20 @@ impl Data {
             && self.content_height.get()>=490 && self.logical(self.size.get().0)>=340 && self.logical(self.size.get().1)>=self.content_height.get()
             && unsafe{IsWindowVisible(w)}!=0
     }
+    // Freshness is a memory-only check; a delayed timer cannot leave a stale active
+    // status in a newly painted or contour-cached frame.
+    fn home_system_view(&self)->Option<crate::island_system_status::SystemStatus>{
+        #[cfg(test)]
+        if self.reference_clock.get().is_some(){return self.home_system_status.get()}
+        let shown=self.home_system_status.get()?;
+        self.home_system_sampler.try_borrow().ok()?.current(Instant::now()).filter(|v|*v==shown)
+    }
+    fn expire_home_system_before_border(&self){
+        if self.home_system_status.get().is_some()&&self.home_system_view().is_none(){
+            self.home_system_status.set(None);
+            self.redraw();
+        }
+    }
     fn stop_home_system(&self){
         if self.home_system_timer.replace(false) && !self.window.get().is_null(){unsafe{KillTimer(self.window.get(),HOME_STATUS_TICK)};}
         self.home_system_sampler.borrow_mut().clear();
@@ -2047,6 +2061,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x113 if a == BORDER_TICK => {
+                d.expire_home_system_before_border();
                 if !d.border_timer.get() || !d.border_motion() {
                     d.sync_border();
                 } else if !d.curve.get().animating(Instant::now()) && d.light_since.get().is_none()

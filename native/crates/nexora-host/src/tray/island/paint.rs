@@ -1358,36 +1358,40 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
             // Status readout, not six fake on/off switches. Unknown never resembles success.
             use crate::island_system_status::{link_caption,OutputEndpoint};
-            let aggregate=d.home_system_status.get().unwrap_or_default();
+            let aggregate=d.home_system_view().unwrap_or_default();
             let output=match aggregate.output{
-                OutputEndpoint::Available{percent,muted:true}=>format!("{percent}% · Заглушено"),
+                OutputEndpoint::Available{percent,muted:true}=>if w<700{format!("{percent}% · Без звука")}else{format!("{percent}% · Заглушено")},
                 OutputEndpoint::Available{percent,muted:false}=>format!("{percent}%"),
                 OutputEndpoint::Unavailable=>"Нет данных".to_owned(),
             };
             let values=[("Ethernet",link_caption(aggregate.links.ethernet)),
                 ("Wi-Fi",link_caption(aggregate.links.wifi)),
                 ("Bluetooth",aggregate.bluetooth.caption()),
-                ("Вход Windows",aggregate.capture.caption()),
+                ("Микрофон",aggregate.capture.caption()),
                 ("Звук · выход",output.as_str()),
                 ("Интернет / VPN","Не проверяется")];
-            wash(rect(16,420,w-16,495),14,card,panel);
-            txt("ЛОКАЛЬНЫЙ СТАТУС · ЧТЕНИЕ",28,422,w-24,439,11,600,low);
+            let panel_top=if w>=700{420}else{394};
+            wash(rect(16,panel_top,w-16,495),14,card,panel);
+            txt("ЛОКАЛЬНЫЙ СТАТУС · ЧТЕНИЕ",28,panel_top+2,w-24,panel_top+20,11,600,low);
             if d.content_height.get()<490 {
-                txt("Разверни окно для локального статуса",28,445,w-25,486,12,500,low);
+                txt("Недостаточно места для статуса",28,445,w-25,486,12,500,low);
             }else{for (r,(name,value)) in scene::home_status_cells(w).into_iter().zip(values){
-                // All cells neutral, so enumeration does not imply radio-power or consent state.
-                box_(r,10,blend(card,tile,10),blend(edge,card,65));
+                // Read-only bands, not bordered button-like toggle cards.
+                wash(r,8,blend(card,tile,9),panel);
                 let short=w<700;
-                let compact=w<800;
                 let name=if short&&name=="Интернет / VPN"{"Интернет/VPN"}else{name};
-                let value=if compact||value=="Нет входа по умолчанию"{match value{
+                let value=match value{
+                    "Локальная связь" if short=>"Связь есть",
                     "Нет активной связи"=>"Нет связи",
-                    "Нет входа по умолчанию"=>if short{"Нет входа"}else{"Нет по умолч."}, "Вход не заглушён"=>"Не заглушён", "Вход заглушён"=>"Заглушён",
+                    "Нет входа по умолчанию"=>if short{"Нет входа"}else{"Нет по умолч."},
+                    "Вход не заглушён" if short=>"Не заглушён",
+                    "Вход заглушён" if short=>"Заглушён",
+                    "Не проверяется" if short=>"Нет оценки",
                     x=>x
-                }}else{value};
-                let name_end=r.t+if short{12}else{18};
-                txt(name,r.l+5,r.t+1,r.r-4,name_end,if short{9}else{12},500,low);
-                txt(value,r.l+5,name_end,r.r-4,r.b-1,if short{10}else{13},600,ink);
+                };
+                let name_end=r.t+if short{15}else{18};
+                txt(name,r.l+5,r.t+1,r.r-4,name_end,if short{10}else{12},500,low);
+                txt(value,r.l+5,name_end,r.r-4,r.b-1,if short{11}else{13},600,ink);
             }
             }
 

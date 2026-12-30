@@ -399,13 +399,13 @@ fn home_tile(w: i32, i: i32) -> Rect {
 /// Read-only status panel. No hit targets, no switch visuals.
 pub(super) fn home_status_cells(w:i32)->[Rect;6]{
     let cols=if w>=700{6}else{3};
-    let row_h=if cols==6{44}else{25};
+    let row_h=if cols==6{44}else{34};
     let gap=4;
     let width=(w-48-gap*(cols-1))/cols;
     std::array::from_fn(|i|{
         let i=i as i32;
         let x=24+(i%cols)*(width+gap);
-        let y=441+(i/cols)*(row_h+3);
+        let y=(if cols==6{441}else{416})+(i/cols)*(row_h+4);
         rect(x,y,x+width,y+row_h)
     })
 }
