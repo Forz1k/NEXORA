@@ -56,7 +56,11 @@ mod tests{
     d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
     d.no_motion.set(true);d.pinned.set(true);d.target();d.to_page(Page::Privacy);d.light_since.set(None);
     assert!(d.focus_pointer_available(w));assert!(!d.privacy.enabled());assert!(matches!(d.privacy.view(),privacy::View::Off));
-    let cap=|name|{d.paint_layout(true);reference_qa::capture(&island,&dir,name);};
+    let cap=|name|{
+      d.paint_layout(true);d.redraw();unsafe{UpdateWindow(w);}
+      assert_eq!(d.drawn.get(),Some((d.page.get(),d.logical(d.size.get().0),d.logical(d.size.get().1))),"An actual WM_PAINT, not WM_PRINTCLIENT, must authorize controls");
+      reference_qa::capture(&island,&dir,name);
+    };
     cap("off.bmp");
     let inject=|v|{d.privacy.client.replace(Some(privacy::Client::fixture(v,Instant::now()+privacy::LEASE)));};
     inject(privacy::View::Unavailable);cap("unavailable.bmp");assert!(d.has_privacy_pill());
@@ -67,7 +71,7 @@ mod tests{
     unsafe{SendMessageW(w,0x202,0,d.test_point(Target::PrivacyMore));}
     assert_eq!(d.privacy.offset(3),2);cap("more.bmp");
     // A message to our HWND, not a workstation lock. All metadata is synthetic.
-    #[link(name="user32")]unsafe extern "system"{fn SendMessageW(w:Raw,msg:u32,a:usize,b:isize)->isize;}
+    #[link(name="user32")]unsafe extern "system"{fn SendMessageW(w:Raw,msg:u32,a:usize,b:isize)->isize;fn UpdateWindow(w:Raw)->i32;}
     unsafe{SendMessageW(w,0x02b1,7,0);}
     assert!(!d.privacy.enabled()&&!d.has_privacy_pill());assert!(matches!(d.privacy.view(),privacy::View::Off));cap("revoked.bmp");
     assert!(std::fs::read(dir.join("off.bmp")).unwrap()==std::fs::read(dir.join("revoked.bmp")).unwrap(),"Off and revoked must have identical visual output");
