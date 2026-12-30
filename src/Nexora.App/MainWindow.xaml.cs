@@ -637,6 +637,34 @@ public partial class MainWindow : Window
         using (var png = File.Create(path)) encoder.Save(png);
     }
 
+    private void VerifyIsland3ConstructorWindow()
+    {
+        // Actual Studio window render in the safe synthetic smoke profile.
+        // No native Host activation, preference changes or device queries.
+        var original=islandFrame;var theme=islandLook;
+        OpenModuleShortcut(IslandLink,new RoutedEventArgs());
+        UpdateLayout();PageScroll.ScrollToTop();UpdateLayout();
+        if(!IslandReferencePage.IsVisible||islandPreview is null||islandPreviewNote is null)
+            throw new InvalidOperationException("Island 3 settings route not visible.");
+        var dir=Path.Combine(store.DirectoryPath,"island3-settings-qa");
+        Directory.CreateDirectory(dir);
+        try{
+            islandFrame="multi-demo";ShowIslandLook();UpdateLayout();
+            if(islandPreview.Source is not DrawingImage)throw new InvalidOperationException("Compact constructor not a real drawing.");
+            CaptureWindow(Path.Combine(dir,"settings-multi-demo.png"));
+            islandFrame="home";ShowIslandLook();UpdateLayout();
+            if(islandPreview.Source is not BitmapImage home||!home.UriSource.ToString().EndsWith("Island3/home-0.png",StringComparison.Ordinal))
+                throw new InvalidOperationException("Expanded native sample not visible.");
+            CaptureWindow(Path.Combine(dir,"settings-home.png"));
+            islandFrame="privacy";ShowIslandLook();UpdateLayout();
+            if(islandPreview.Source is not BitmapImage privacy||!privacy.UriSource.ToString().EndsWith("Island3/privacy.png",StringComparison.Ordinal))
+                throw new InvalidOperationException("Privacy sample not visible.");
+            CaptureWindow(Path.Combine(dir,"settings-privacy-demo.png"));
+        }finally{
+            islandFrame=original;islandLook=theme;ShowIslandLook();LeaveIslandReference();ModesNav.IsChecked=true;UpdateLayout();
+        }
+    }
+
     internal void RunSmoke()
     {
         if (!IsLoaded || ActualWidth < MinWidth || string.IsNullOrEmpty(PageSubtitle.Text) ||
@@ -707,6 +735,7 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Modes did not occupy the registered integration route.");
         VerifyModesPreviewSmoke();
         Island3CompactPreview.VerifyAndCapture(store.DirectoryPath);
+        VerifyIsland3ConstructorWindow();
         log.Write("island3_constructor_synthetic_preview_passed");
         RgbNav.IsChecked = true;
         if (!RgbPage.IsVisible || ModesPage.IsVisible || RgbRefresh.IsEnabled || rgbRequest is not null)

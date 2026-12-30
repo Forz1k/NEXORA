@@ -42,7 +42,7 @@ public partial class MainWindow
     private Grid? islandColumns;
     private readonly List<Button> islandFramePills = new(), islandThemeTiles = new(), islandPlacements = new(), islandOpenings = new();
     private Slider? islandScale, islandOpacity;
-    private TextBlock? islandScaleText, islandOpacityText, islandLookState;
+    private TextBlock? islandScaleText, islandOpacityText, islandLookState, islandPreviewNote;
     private bool islandLookFilling;
     private System.Windows.Threading.DispatcherTimer? islandLookSave;
 
@@ -176,18 +176,25 @@ public partial class MainWindow
         islandStage.Children.Add(islandPreview);
         var scene = new Border { CornerRadius = new CornerRadius(12), Child = islandStage };
         scene.SetResourceReference(Border.BackgroundProperty, "SceneHeroCover");
-        var frames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
+        var compactFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0) };
+        var expandedFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0) };
         foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная"), ("music", "Плеер"), ("timer", "Таймер · раскрытый"), ("pc", "ПК · демо"), ("widgets", "Виджеты"), ("sound", "Звук · демо"), ("aurora", "Аврора"), ("tools", "Инструменты"), ("privacy", "Микрофон · демо") })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(3, 0, 3, 0) };
             pill.Click += (_, _) => { islandFrame = id; ShowIslandLook(); };
             islandFramePills.Add(pill);
-            frames.Children.Add(pill);
+            (Island3CompactPreview.IsCompact(id) ? compactFrames : expandedFrames).Children.Add(pill);
         }
-        var note = Say("Компактные сценарии V3 используют общую нативную геометрию и тестовые данные. Раскрытые примеры — реальные статические снимки нативного V3 на тестовом стенде. Значения демонстрационные, не текущие данные. Темы раскрытого острова показаны на Главной.", 12, false, "HomeBannerInk", true);
-        note.HorizontalAlignment = HorizontalAlignment.Center; note.TextAlignment = TextAlignment.Center; note.Margin = new Thickness(0, 9, 0, 0);
+        islandPreviewNote = Say("", 12, false, "HomeBannerInk", true);
+        islandPreviewNote.Margin = new Thickness(0, 9, 0, 0);
         var left = new StackPanel();
-        left.Children.Add(scene); left.Children.Add(frames); left.Children.Add(note);
+        left.Children.Add(Say("Предпросмотр острова", 18, true));
+        scene.Margin = new Thickness(0, 12, 0, 0);
+        left.Children.Add(scene); left.Children.Add(islandPreviewNote);
+        var compactTitle=Say("Компактные активности",13,true);compactTitle.Margin=new Thickness(0,14,0,4);
+        left.Children.Add(compactTitle);left.Children.Add(compactFrames);
+        var expandedTitle=Say("Раскрытые панели · снимки",13,true);expandedTitle.Margin=new Thickness(0,12,0,4);
+        left.Children.Add(expandedTitle);left.Children.Add(expandedFrames);
 
         // ---- settings
         TextBlock Caption(string text, double top) { var t = Say(text, 13.5, true); t.Margin = new Thickness(0, top, 0, 8); return t; }
@@ -198,7 +205,7 @@ public partial class MainWindow
         for (int i = 0; i < IslandThemes.Length; i++)
         {
             int index = i;
-            var picture = new Border { Height = 46, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(2), Background = new ImageBrush(IslandPicture("Aurora/" + IslandThemes[i].Id + ".png", 240)) { Stretch = Stretch.UniformToFill } };
+            var picture = new Border { Height = 46, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(2), Background = new ImageBrush(IslandPicture("Island3/home-" + i + ".png", 240)) { Stretch = Stretch.UniformToFill } };
             var name = Say(IslandThemes[i].Name, 12); name.HorizontalAlignment = HorizontalAlignment.Center; name.Margin = new Thickness(0, 6, 0, 0);
             var stack = new StackPanel(); stack.Children.Add(picture); stack.Children.Add(name);
             var tile = PlainChoice(stack, IslandThemes[i].Name, () => ChangeIslandLook(islandLook with { Theme = index }));
@@ -363,6 +370,10 @@ public partial class MainWindow
             var picture=IslandPicture("Island3/"+frame+".png");
             islandPreview.Source=picture;islandPreview.Width=picture.PixelWidth;islandPreview.Height=picture.PixelHeight;
         }
+        if(islandPreviewNote is not null) islandPreviewNote.Text=TranslateStudio(Island3CompactPreview.IsCompact(islandFrame)
+            ? "Интерактивный визуальный пример · тестовые события, общая геометрия с нативным островом."
+            : islandFrame=="home" ? "Нативный снимок выбранной темы · тестовый стенд, не текущие показатели."
+            : "Нативный снимок темы Aurora · тестовые данные; остальные темы можно сравнить на Главной.");
         FitIslandPreview();
         islandPreview.Opacity = islandLook.Opacity / 100.0;
         islandPreview.Margin = new Thickness(0, islandLook.Edge ? 0 : 14, 0, 0);
