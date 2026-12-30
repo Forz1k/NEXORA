@@ -10,6 +10,7 @@ pub(super) enum Page {
     Music,
     Pc,
     Tools,
+    Clipboard,
     Widgets,
     Aurora,
     Power,
@@ -22,7 +23,8 @@ impl Page {
             Self::Home => (850, 486),
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
-            Self::Tools => (850, 254),
+            Self::Tools => (850, 307),
+            Self::Clipboard => (850, 510),
             Self::Widgets => (850, 566),
             Self::Aurora => (850, 400),
             Self::Power => (550, 250),
@@ -37,6 +39,7 @@ impl Page {
             Self::Volume => ("Звук", Icon::Sound),
             Self::Pc => ("ПК", Icon::Pc),
             Self::Tools => ("Инструменты", Icon::Options),
+            Self::Clipboard => ("Буфер обмена", Icon::Note),
             Self::Widgets => ("Виджеты", Icon::Widgets),
             Self::Aurora => ("Аврора", Icon::Aurora),
             Self::Power => ("Питание", Icon::Power),
@@ -118,6 +121,7 @@ pub(super) enum Target {
     Aurora,
     WidgetEditor,
     NotesLanding,
+    Clipboard(super::clipboard_ui::Action),
     Refresh,
     #[cfg(feature = "gsmtc-media")]
     Players,
@@ -567,7 +571,12 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                 );
             }
         }
+        Page::Clipboard => {
+            v.extend(d.clipboard.borrow().buttons(w));
+            return v;
+        }
         Page::Tools => {
+            add(rect(18,252,w-18,291),Target::Tab(Page::Clipboard),"Буфер обмена",Some(Icon::Note),false);
             let notes_available = d.notes_fence
                 .borrow()
                 .as_ref()

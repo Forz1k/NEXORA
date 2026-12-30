@@ -131,7 +131,7 @@ impl Drop for Hash {
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
-fn parent_pid() -> io::Result<u32> {
+pub(super) fn parent_pid() -> io::Result<u32> {
     // SAFETY: TH32CS_SNAPPROCESS observes process identities only; ownership is transferred to Kernel.
     let snapshot = Kernel::checked(unsafe { CreateToolhelp32Snapshot(2, 0) })?;
     let mut entry = ProcessEntry {
@@ -195,9 +195,30 @@ pub(super) struct StudioPackage {
     // Preserve the verified exact file generation and ancestor paths until the Host exits.
     _pinned: Vec<File>,
     app_local: Option<BTreeSet<String>>,
+    identity: String,
+    native_leaf: &'static str,
 }
 impl StudioPackage {
     pub(super) fn from_parent(pid: u32, hex: &str) -> io::Result<Self> {
+        Self::verify_parent(pid,hex,false,false)
+    }
+    /// Native clipboard child must have the exact app-local native host as
+    /// actual OS parent, and independently revalidate the full manifest.
+    pub(super) fn from_native_parent(pid:u32,hex:&str)->io::Result<Self>{
+        Self::verify_parent(pid,hex,true,false)
+    }
+    pub(super) fn from_island_parent(pid:u32,hex:&str)->io::Result<Self>{
+        Self::verify_parent(pid,hex,false,true)
+    }
+    pub(super) fn identity(&self)->&str{&self.identity}
+    /// Duplicate existing verified File handles, preserving original pins;
+    /// use at a safe setup boundary (not WndProc) before moving to a broker.
+    pub(super) fn clipboard_broker_package(&self)->io::Result<Self>{
+        if self.app_local.is_none(){return Err(invalid())}
+        let pins=self._pinned.iter().map(File::try_clone).collect::<io::Result<Vec<_>>>()?;
+        Ok(Self{exe:self.exe.clone(),folder:self.folder.clone(),_pinned:pins,app_local:self.app_local.clone(),identity:self.identity.clone(),native_leaf:self.native_leaf})
+    }
+    fn verify_parent(pid: u32, hex: &str, native:bool,island:bool) -> io::Result<Self> {
         if pid == 0
             || hex.len() != 64
             || !hex
@@ -207,16 +228,13 @@ impl StudioPackage {
             return Err(invalid());
         }
         let tool = std::env::current_exe()?;
-        let folder = tool
-            .parent()
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.eq_ignore_ascii_case("native-runtime"))
-            })
-            .and_then(Path::parent)
-            .ok_or_else(invalid)?
-            .to_owned();
+        let role=tool.parent().and_then(Path::file_name).and_then(|n|n.to_str()).ok_or_else(invalid)?;
+        let native_leaf=if role.eq_ignore_ascii_case("island")&&(native||island){
+            "island/nexora-host.exe"
+        }else if role.eq_ignore_ascii_case("native-runtime")&&!island{
+            "native-runtime/nexora-host.exe"
+        }else{return Err(invalid())};
+        let folder=tool.parent().and_then(Path::parent).ok_or_else(invalid)?.to_owned();
         if !tool
             .file_name()
             .and_then(|x| x.to_str())
@@ -231,7 +249,7 @@ impl StudioPackage {
         let parent = Kernel::checked(unsafe { OpenProcess(0x0010_1000, 0, pid) })?;
         if !running_parent_image(&parent)?
             .to_string_lossy()
-            .eq_ignore_ascii_case(&exe.to_string_lossy())
+            .eq_ignore_ascii_case(&if native {tool.to_string_lossy()}else{exe.to_string_lossy()})
         {
             return Err(invalid());
         }
@@ -296,12 +314,8 @@ impl StudioPackage {
         let app_local = manifest
             .map(|bytes| pin_app_local(&folder, &sha, &bytes, &mut pins))
             .transpose()?;
-        Ok(Self {
-            exe,
-            folder,
-            _pinned: pins,
-            app_local,
-        })
+        if (native||island)&&!app_local.as_ref().is_some_and(|leaves|leaves.contains(native_leaf)){return Err(invalid());}
+        Ok(Self { exe, folder, _pinned: pins, app_local, identity:hex.to_owned(), native_leaf })
     }
 
     pub(super) fn open_studio(&self, persistent: bool, isolated: bool) -> io::Result<Child> {
@@ -336,6 +350,56 @@ impl StudioPackage {
         } else {
             "--desktop-worker-v19"
         }))
+    }
+
+    /// Dormant clipboard child launch boundary. Only the immutable borrow
+    /// obtained from an explicitly opted-in, active History can reach this
+    /// fixed-path probe launcher; no public Runtime route calls it.
+    ///
+    /// This probe does NOT capture. Product main has no handler for the fixed
+    /// probe flag yet; the hosted package fixture exercises the exact package
+    /// validator and fixed launcher with a harmless handshake-only child.
+    #[allow(dead_code)]
+    pub(super) fn clipboard_native_probe(
+        &self, permit:&crate::island_model::clipboard::LaunchPermit<'_>
+    )->io::Result<Child>{ self.clipboard_native_launch(permit,false) }
+    pub(super) fn clipboard_worker(
+        &self,permit:&crate::island_model::clipboard::LaunchPermit<'_>
+    )->io::Result<Child>{ self.clipboard_native_launch(permit,true) }
+    fn clipboard_native_launch(
+        &self,permit:&crate::island_model::clipboard::LaunchPermit<'_>, worker:bool
+    )->io::Result<Child>{
+        let expected = self.app_local.as_ref().ok_or_else(invalid)?;
+        if !expected.contains(self.native_leaf)
+            || permit.epoch() == 0 || permit.allow().is_empty()
+        {
+            return Err(invalid());
+        }
+        verify_app_local_tree(&self.folder, expected)?;
+        let image = self.native_leaf.split('/').fold(self.folder.clone(), |path, part| path.join(part));
+        if !std::env::current_exe()?.to_string_lossy()
+            .eq_ignore_ascii_case(&image.to_string_lossy())
+        {
+            return Err(invalid());
+        }
+        // The exact manifest leaf and ancestors remain pinned by self; the
+        // caller must retain this package through the whole owned worker life.
+        let mut command = Command::new(image);
+        command.current_dir(&self.folder)
+            .arg(if worker {"--owned-clipboard-worker-v1"} else {"--owned-clipboard-probe-v1"})
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+            .creation_flags(0x0800_0000);
+        for (name, _) in std::env::vars_os() {
+            let n=name.to_string_lossy().to_ascii_uppercase();
+            if n.starts_with("DOTNET_") || n.starts_with("COREHOST_")
+                || n.starts_with("COMPLUS_") || n.starts_with("CORECLR_")
+                || n.starts_with("COR_") {
+                command.env_remove(name);
+            }
+        }
+        // MUST assign exact returned child to private owned job before sending
+        // any frame. It accepts only inherited stdio in the fixture, no payload.
+        command.spawn()
     }
 
     fn open_exact(&self, reason: Option<&str>) -> io::Result<Child> {

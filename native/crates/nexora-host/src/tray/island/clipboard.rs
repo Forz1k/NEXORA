@@ -1,0 +1,247 @@
+//! Optional Win32 boundary. NOT wired to island window yet. Create/enable only
+//! after explicit user consent with an exact allow-list in History. Never open
+//! the clipboard on startup. Read on a dedicated disposable owned worker, not
+//! a rendering/message UI thread: delayed-rendering GetClipboardData can block.
+//! A caller must drop pending results after epoch/policy/window/suspend changes.
+#![allow(dead_code)]
+use crate::island_model::clipboard::{Capture, Formats, History, MAX_UTF16, Reject, Source};
+use std::ffi::c_void;
+use std::marker::PhantomData;
+use std::ptr::{null_mut, copy_nonoverlapping};
+use std::rc::Rc;
+use std::time::Instant;
+type Raw=*mut c_void;
+pub(crate) const WM_CLIPBOARDUPDATE:u32=0x031D;
+const CF_UNICODETEXT:u32=13;
+const MAX_GLOBAL:usize=(MAX_UTF16+2)*2;
+#[link(name="user32")]
+unsafe extern "system" {
+fn AddClipboardFormatListener(w:Raw)->i32;
+fn RemoveClipboardFormatListener(w:Raw)->i32;
+fn GetClipboardSequenceNumber()->u32;
+fn OpenClipboard(w:Raw)->i32;
+fn CloseClipboard()->i32;
+fn GetClipboardOwner()->Raw;
+fn GetForegroundWindow()->Raw;
+fn GetWindowThreadProcessId(w:Raw,pid:*mut u32)->u32;
+fn EnumClipboardFormats(prev:u32)->u32;
+fn RegisterClipboardFormatW(s:*const u16)->u32;
+fn GetClipboardData(fmt:u32)->Raw;
+fn EmptyClipboard()->i32;
+fn SetClipboardData(fmt:u32,data:Raw)->Raw;
+}
+#[link(name="kernel32")]
+unsafe extern "system" {
+fn GlobalSize(h:Raw)->usize;
+fn GlobalLock(h:Raw)->Raw;
+fn GlobalUnlock(h:Raw)->i32;
+fn GlobalAlloc(flags:u32,size:usize)->Raw;
+fn GlobalFree(h:Raw)->Raw;
+fn OpenProcess(access:u32,inherit:i32,pid:u32)->Raw;
+fn QueryFullProcessImageNameW(h:Raw,flags:u32,path:*mut u16,size:*mut u32)->i32;
+fn CloseHandle(h:Raw)->i32;
+fn GetLastError()->u32;
+fn SetLastError(code:u32);
+}
+fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
+struct Open;
+impl Open {fn try_open(w:Raw)->Option<Self>{(unsafe{OpenClipboard(w)}!=0).then(||Self)}}
+impl Drop for Open{fn drop(&mut self){unsafe{CloseClipboard();}}}
+struct Proc(Raw);
+impl Drop for Proc{fn drop(&mut self){unsafe{CloseHandle(self.0);}}}
+struct Lock(Raw);
+impl Drop for Lock{fn drop(&mut self){unsafe{GlobalUnlock(self.0);}}}
+fn pid(w:Raw)->Option<u32>{
+    if w.is_null(){return None;}
+    let mut pid=0;
+    (unsafe{GetWindowThreadProcessId(w,&mut pid)}!=0&&pid!=0).then_some(pid)
+}
+struct Attribution { window:Raw, pid:u32, _process:Proc, path:String }
+impl Attribution {
+    fn current()->Option<Self>{
+        let w=unsafe{GetClipboardOwner()};let pid_value=pid(w)?;
+        if pid(unsafe{GetForegroundWindow()})!=Some(pid_value){return None}
+        let h=unsafe{OpenProcess(0x1000,0,pid_value)};
+        if h.is_null(){return None}
+        let process=Proc(h);
+        let mut path=[0u16;1024];let mut len=path.len() as u32;
+        if unsafe{QueryFullProcessImageNameW(h,0,path.as_mut_ptr(),&mut len)}==0
+            ||len==0||len as usize>=path.len(){return None}
+        let result=Self{window:w,pid:pid_value,_process:process,path:String::from_utf16(&path[..len as usize]).ok()?};
+        result.unchanged().then_some(result)
+    }
+    fn unchanged(&self)->bool{
+        (unsafe{GetClipboardOwner()==self.window})
+            && pid(self.window)==Some(self.pid)
+            && pid(unsafe{GetForegroundWindow()})==Some(self.pid)
+    }
+    fn source(&self)->Source<'_>{Source{executable:&self.path,owner_foreground_match:self.unchanged()}}
+}
+struct Privacy {exclude:u32,history:u32,cloud:u32}
+impl Privacy {
+    fn register()->Option<Self>{
+        let result=Self {
+            exclude:unsafe{RegisterClipboardFormatW(wide("ExcludeClipboardContentFromMonitorProcessing").as_ptr())},
+            history:unsafe{RegisterClipboardFormatW(wide("CanIncludeInClipboardHistory").as_ptr())},
+            cloud:unsafe{RegisterClipboardFormatW(wide("CanUploadToCloudClipboard").as_ptr())}
+        };
+        (result.exclude!=0&&result.history!=0&&result.cloud!=0).then_some(result)
+    }
+    fn formats(&self)->Formats{
+        let mut prev=0;let mut count=0;let mut text=false;let mut unsupported=false;
+        loop {
+            // OpenClipboard RAII is held by caller; check native enumeration error.
+            unsafe{SetLastError(0);}
+            let f=unsafe{EnumClipboardFormats(prev)};
+            if f==0{
+                if unsafe{GetLastError()}!=0 || count==0 || unsupported ||!text {return Formats::Unsupported}
+                return Formats::Plain
+            }
+            count+=1;
+            if count>32 || f==prev {return Formats::Unsupported}
+            // Conservative: reject presence even if producer sets explicit DWORD 1,
+            // and every other registered/unknown format (password-manager markers,
+            // RDP/clipboard broker/HTML and file/image data etc.) without reading it.
+            if [self.exclude,self.history,self.cloud].contains(&f){return Formats::Confidential}
+            match f {CF_UNICODETEXT=>text=true,1|7|16=>{},_=>unsupported=true}
+            prev=f;
+        }
+    }
+}
+/// Strictly bounded HGLOBAL view, explicit terminator, well-formed UTF-16 only.
+fn read_unicode()->Option<String>{
+    #[cfg(test)]
+    qa::note_read();
+    let h=unsafe{GetClipboardData(CF_UNICODETEXT)};
+    if h.is_null(){return None}
+    let size=unsafe{GlobalSize(h)};
+    if size<2||size>MAX_GLOBAL||size%2!=0{return None}
+    let p=unsafe{GlobalLock(h)};
+    if p.is_null(){return None}
+    let _lock=Lock(h);
+    // Win32 owns the allocation; OpenClipboard and lock are both live.
+    let units=unsafe{std::slice::from_raw_parts(p.cast::<u16>(),size/2)};
+    let end=units.iter().position(|u|*u==0)?;
+    if end==0||end>MAX_UTF16{return None}
+    String::from_utf16(&units[..end]).ok()
+}
+/// Read one explicit event sequence in the owned clipboard worker. Never
+/// invoked on the renderer; no listener registration, retry or polling here.
+pub(crate) struct Candidate {pub(crate) path:String,pub(crate) text:String}
+pub(crate) fn capture_sequence(history:&History,seq:u32)->Result<Candidate,Reject>{
+    if !history.active(){return Err(Reject::Disabled)}
+    if seq==0||unsafe{GetClipboardSequenceNumber()}!=seq{return Err(Reject::Unsupported)}
+    let Some(_guard)=Open::try_open(null_mut())else{return Err(Reject::Unsupported)};
+    if unsafe{GetClipboardSequenceNumber()}!=seq{return Err(Reject::Unsupported)}
+    #[cfg(test)]
+    if !qa::test_owner_allowed(){return Err(Reject::Source)}
+    let Some(source)=Attribution::current()else{return Err(Reject::Source)};
+    if !history.accepts_source(&source.source()){return Err(Reject::Source)}
+    let privacy=Privacy::register().ok_or(Reject::Unsupported)?;
+    match privacy.formats(){Formats::Confidential=>return Err(Reject::Private),Formats::Unsupported=>return Err(Reject::Unsupported),Formats::Plain=>{}}
+    let text=read_unicode().ok_or(Reject::Size)?;
+    if unsafe{GetClipboardSequenceNumber()}!=seq||!source.unchanged()||privacy.formats()!=Formats::Plain{return Err(Reject::Source)}
+    history.validate(&source.source(),Formats::Plain,&text)?;
+    Ok(Candidate{path:source.path.clone(),text})
+}
+/// HWND-bound, thread-affine listener; drop before DestroyWindow.
+/// The type intentionally provides no public constructor other than explicit
+/// start when core is opt-in. Merely registering doesn't read clipboard bytes.
+pub(crate) struct Listener { window:Raw, sequence:u32, epoch:u64, privacy:Privacy, _thread:PhantomData<Rc<()>> }
+impl Listener {
+    /// SAFETY: caller owns live HWND on this thread; handler must not call
+    /// potentially-blocking read directly on a rendering/UI thread.
+    pub(crate) unsafe fn start(window:Raw,history:&History)->Option<Self>{
+        if window.is_null()||!history.active(){return None}
+        let privacy=Privacy::register()?;
+        if unsafe{AddClipboardFormatListener(window)}==0{return None}
+        // Ignore pre-existing clipboard and notifications already queued at opt-in.
+        let sequence=unsafe{GetClipboardSequenceNumber()};
+        let listener=Self{window,sequence,epoch:history.epoch(),privacy,_thread:PhantomData};
+        (sequence!=0).then_some(listener)
+    }
+    /// Event handler for a dedicated worker. Busy clipboard is dropped, never
+    /// retried by polling. No clipboard payload before source and marker checks.
+    pub(crate) fn on_update(&mut self,history:&mut History,now:Instant)->Capture{
+        if !history.active() || self.epoch!=history.epoch(){return Capture::Rejected(Reject::Disabled)}
+        let seq=unsafe{GetClipboardSequenceNumber()};
+        if seq==0||seq==self.sequence{return Capture::Rejected(Reject::Unsupported)}
+        self.sequence=seq;
+        let Some(_guard)=Open::try_open(self.window)else{return Capture::Rejected(Reject::Unsupported)};
+        if unsafe{GetClipboardSequenceNumber()}!=seq{return Capture::Rejected(Reject::Unsupported)}
+        // Test harness may only ever read its own known synthetic owner.
+        #[cfg(test)]
+        if !qa::test_owner_allowed(){return Capture::Rejected(Reject::Source)}
+        let Some(source)=Attribution::current()else{return Capture::Rejected(Reject::Source)};
+        if !history.accepts_source(&source.source()){return Capture::Rejected(Reject::Source)}
+        match self.privacy.formats(){
+            Formats::Confidential=>return Capture::Rejected(Reject::Private),
+            Formats::Unsupported=>return Capture::Rejected(Reject::Unsupported),
+            Formats::Plain=>{}
+        }
+        let Some(text)=read_unicode()else{return Capture::Rejected(Reject::Size)};
+        // Delayed-rendering can change sequence; never store that uncertain sample.
+        if unsafe{GetClipboardSequenceNumber()}!=seq||!source.unchanged()
+            || self.privacy.formats()!=Formats::Plain {return Capture::Rejected(Reject::Source)}
+        history.capture(source.source(),Formats::Plain,text,now)
+    }
+}
+impl Drop for Listener{fn drop(&mut self){unsafe{RemoveClipboardFormatListener(self.window);}}}
+
+struct OwnedGlobal(Raw);
+impl OwnedGlobal {
+    fn bytes(bytes:&[u8])->Option<Self>{
+        let h=unsafe{GlobalAlloc(0x0002|0x0040,bytes.len())}; // GMEM_MOVEABLE|ZEROINIT
+        if h.is_null(){return None}
+        let result=Self(h);let p=unsafe{GlobalLock(h)};
+        if p.is_null(){return None}
+        let _lock=Lock(h);
+        unsafe{copy_nonoverlapping(bytes.as_ptr(),p.cast::<u8>(),bytes.len());}
+        Some(result)
+    }
+    fn transfer(&mut self,fmt:u32)->bool{
+        #[cfg(test)]
+        if qa::intercept_transfer(fmt){return false}
+        if unsafe{SetClipboardData(fmt,self.0)}.is_null(){return false}
+        self.0=null_mut();true // on success system owns HGLOBAL
+    }
+}
+impl Drop for OwnedGlobal{fn drop(&mut self){if !self.0.is_null(){unsafe{GlobalFree(self.0);}}}}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum CopyResult { Copied, Unavailable, ClipboardClearedAfterFailure }
+/// Explicit user gesture only. Publish opt-outs *before* text, never text first.
+/// Clipboard can be cleared in a mid-set failure; expose this fact to caller.
+/// No automatic retry, paste, execution, link opening or forwarding.
+pub(crate) unsafe fn copy_from_history(window:Raw,h:&mut History,id:u64,now:Instant)->CopyResult{
+    if window.is_null(){return CopyResult::Unavailable}
+    let Some(text)=h.text_for_explicit_copy(id,now)else{return CopyResult::Unavailable};
+    let Some(privacy)=Privacy::register()else{return CopyResult::Unavailable};
+    let bytes:Vec<u8>=text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let (Some(mut ex),Some(mut hist),Some(mut cloud),Some(mut payload))=
+        (OwnedGlobal::bytes(&[1]),OwnedGlobal::bytes(&[0;4]),OwnedGlobal::bytes(&[0;4]),OwnedGlobal::bytes(&bytes))
+        else{return CopyResult::Unavailable};
+    let Some(_guard)=Open::try_open(window)else{return CopyResult::Unavailable};
+    if unsafe{EmptyClipboard()}==0{return CopyResult::Unavailable}
+    if !ex.transfer(privacy.exclude)||!hist.transfer(privacy.history)||!cloud.transfer(privacy.cloud)
+        || !payload.transfer(CF_UNICODETEXT){
+        unsafe{EmptyClipboard();}
+        return CopyResult::ClipboardClearedAfterFailure;
+    }
+    CopyResult::Copied
+}
+
+#[cfg(test)]
+#[path="clipboard_qa.rs"]
+mod qa;
+
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_publish(window:Raw,private:bool)->Option<u32>{
+    if std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true")||std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1"){return None}
+    let _g=Open::try_open(window)?;if unsafe{EmptyClipboard()}==0||unsafe{GetClipboardOwner()}!=window{return None}
+    if private{let privacy=Privacy::register()?;if !OwnedGlobal::bytes(&[0;4])?.transfer(privacy.history){return None}}
+    let bytes:Vec<u8>="NEXORA synthetic clipboard fixture words".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    if !OwnedGlobal::bytes(&bytes)?.transfer(CF_UNICODETEXT){return None}
+    drop(_g);Some(unsafe{GetClipboardSequenceNumber()})
+}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_clear(window:Raw){if let Some(_g)=Open::try_open(window){if unsafe{GetClipboardOwner()}==window{unsafe{EmptyClipboard();}}}}

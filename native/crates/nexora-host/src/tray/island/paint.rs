@@ -797,6 +797,25 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 txt(status, left, 220, w - 28, 254, 13, 500, low);
             }
         }
+        Page::Clipboard => {
+            let view=d.clipboard.borrow();
+            let stop=matches!(view.state(),super::super::clipboard_session::SessionState::Starting|super::super::clipboard_session::SessionState::Active);
+            txt(view.status(),18,108,if stop{w-137}else{w-18},144,if w<550{12}else{16},650,ink);
+            if view.state()==super::super::clipboard_session::SessionState::Active {
+                txt(&format!("Записей: {} · совпадений: {}",view.count(),view.matched()),140,194,w-18,222,12,500,low);
+                for (i,row) in view.rows().enumerate(){
+                    let y=238+i as i32*51;
+                    box_(rect(18,y,w-18,y+45),10,card,edge);
+                    let kind=match row.kind{crate::island_model::clipboard::Kind::Text=>"Текст",crate::island_model::clipboard::Kind::Link=>"Ссылка"};
+                    let seconds=row.expires_at.saturating_duration_since(Instant::now()).as_secs();
+                    let generic=format!("{} · {} мин{}",kind,(seconds+59)/60,if row.pinned{" · закреплено"}else{""});
+                    let text=view.preview(row).map_or(generic,|p|p.replace(['\r','\n']," "));
+                    txt(&text,28,y+5,w-155,y+39,13,500,ink);
+                }
+                if view.rows().next().is_none(){txt("Нет записей · скопируй безопасный текст в выбранном приложении",20,244,w-20,282,12,500,low);}
+            }
+            txt(view.notice(),18,482,w-18,505,11,400,low);
+        }
         Page::Tools => {
             let active = d
                 .notes_fence

@@ -1,6 +1,7 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 mod behavior;
+mod clipboard_ui;
 mod glass;
 mod layer;
 mod load;
@@ -384,6 +385,7 @@ struct Data {
     suspended: Cell<bool>,
     position: Cell<u8>,
     page: Cell<Page>,
+    clipboard: RefCell<clipboard_ui::View>,
     drawn: Cell<Option<(Page, i32, i32)>>,
     #[cfg(test)]
     reference_clock: Cell<Option<[u16; 8]>>,
@@ -693,6 +695,48 @@ impl Data {
         self.drawn.set(None);
         self.redraw();
     }
+    fn clipboard_action(&self,w:Raw,action:clipboard_ui::Action){
+        use clipboard_ui::Action;
+        if !clipboard_ui::is_visible(self){return;}
+        match action {
+            Action::Enable=>{
+                let Some(candidate)=clipboard_ui::foreground_candidate(w)else{
+                    self.clipboard.borrow_mut().no_source();
+                    self.redraw();return;
+                };
+                if !self.clipboard.borrow_mut().register_consent(w){self.redraw();return;}
+                // No RefCell borrow across modal nested-loop dispatch.
+                let confirmed=clipboard_ui::consent(w,&candidate);
+                if clipboard_ui::is_visible(self){
+                    if self.clipboard.borrow_mut().activate(w,candidate,confirmed) &&
+                        unsafe{SetTimer(w,clipboard_ui::TICK,200,null_mut())}==0{
+                        self.revoke_clipboard(w);
+                    }
+                }else{self.revoke_clipboard(w);}
+            }
+            Action::Search=>{
+                self.clipboard.borrow_mut().hide_for_modal();self.drawn.set(None);self.redraw();
+                if let Some(query)=clipboard_ui::search(w) && clipboard_ui::is_visible(self){
+                    self.clipboard.borrow_mut().apply_search(query);
+                }
+            }
+            _=>self.clipboard.borrow_mut().action(w,action),
+        }
+        self.drawn.set(None);
+        self.redraw();
+    }
+    fn clipboard_tick(&self,w:Raw){
+        let visible=clipboard_ui::is_visible(self);
+        let mut view=self.clipboard.borrow_mut();
+        let changed=view.tick(w,visible);
+        if !view.needs_tick(){unsafe{KillTimer(w,clipboard_ui::TICK);}}
+        drop(view);
+        if changed && self.page.get()==Page::Clipboard {self.drawn.set(None);self.redraw();}
+    }
+    fn revoke_clipboard(&self,w:Raw){
+        self.clipboard.borrow_mut().revoke(w);
+        self.drawn.set(None);
+    }
     fn to_page(&self, p: Page) {
         if p == Page::Pc && self.page.get() == Page::Pc {
             self.request_pc();
@@ -707,7 +751,11 @@ impl Data {
         self.media_presented.set(0);
         #[cfg(feature = "gsmtc-media")]
         self.seek_painted.set(None);
-        let changed = self.page.replace(p) != p;
+        let previous=self.page.replace(p);
+        let changed=previous!=p;
+        if previous==Page::Clipboard && changed {self.clipboard.borrow_mut().leave_page();}
+        if p==Page::Clipboard {self.clipboard.borrow_mut().enter_page();}
+
         if changed { self.start_light(); }
         if p == Page::Widgets {
             self.widgets_result.set(RouteResult::Ready);
@@ -839,6 +887,7 @@ impl Data {
                     self.redraw()
                 }
             }
+            Target::Clipboard(a) => self.clipboard_action(w,a),
             Target::NotesLanding => {
                 // The exact painted scene/page + reachable client were checked
                 // above. Never mint a fresh fence at click: an expired or
@@ -1163,6 +1212,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
+        self.revoke_clipboard(w);
         self.cancel_pc();
         self.clear_notes_fence();
         self.region_failed.set(true);
@@ -1349,6 +1399,7 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
+            self.clipboard.borrow_mut().leave_page();
             self.cancel_pc();
             self.clear_notes_fence();
             self.drawn.set(None);
@@ -1383,7 +1434,7 @@ impl Data {
             unsafe { KillTimer(w, FOCUS_TICK) };
         }
     }
-    #[cfg(test)]
+    #[cfg(any(test,nexora_clipboard_hosted_qa))]
     fn test_point(&self, target: Target) -> isize {
         let width = self.logical(self.size.get().0).max(340);
         let r = scene::buttons(self, width)
@@ -1483,6 +1534,7 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.revoke_clipboard(w);
             self.cancel_auto_leave();
             self.sync_border();
             self.cancel_pc();
@@ -1662,6 +1714,7 @@ impl Island {
             suspended: Cell::new(false),
             position: Cell::new(0),
             page: Cell::new(Page::Home),
+            clipboard: RefCell::new(clipboard_ui::View::new()),
             drawn: Cell::new(None),
             #[cfg(test)]
             reference_clock: Cell::new(None),
@@ -1804,6 +1857,7 @@ impl Island {
             .set(unsafe { GetWindowLongPtrW(w, -20) } & 0x20 != 0);
         self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
+            self.data.revoke_clipboard(w);
             self.data.cancel_pc();
             self.data.clear_notes_fence();
             self.data.dismiss_expansion();
@@ -1929,6 +1983,17 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.dismiss_expansion();
                 Some(0)
             }
+            super::clipboard_broker::WM_CLIPBOARDUPDATE => {
+                if !d.suppressed.get() && !d.region_failed.get() && !d.passthrough.get(){
+                    d.clipboard.borrow_mut().on_sequence(m);
+                }
+                Some(0)
+            }
+            0x02b1 => { // WTS session notifications; fail closed on any disconnect/lock/logoff
+                if matches!(a,2|4|6|7|9|10|11){d.revoke_clipboard(w);d.redraw();}
+                Some(0)
+            }
+            0x113 if a == clipboard_ui::TICK => {d.clipboard_tick(w);Some(0)}
             0x113 if a == CLOCK_TICK => {
                 if !d.suppressed.get() && !d.region_failed.get() {
                     d.schedule_clock();
@@ -2043,6 +2108,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                d.revoke_clipboard(w);
+                unsafe{KillTimer(w,clipboard_ui::TICK);}
                 d.cancel_auto_leave();
                 unsafe { KillTimer(w, BORDER_TICK); KillTimer(w, MOTION_TICK); }
                 d.border_timer.set(false);
@@ -2394,6 +2461,92 @@ fn media_popup(w: Raw, d: &Data) {
             d.media_select(cookie, req);
         }
     }
+}
+
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
+    use super::clipboard_session::{AppCandidate,SessionState};
+    use clipboard_ui::Action;
+    use std::time::Duration;
+    #[link(name="user32")]
+    unsafe extern "system"{
+        fn UpdateWindow(w:Raw)->i32;
+        fn SendMessageW(w:Raw,msg:u32,a:usize,b:isize)->isize;
+        fn SetForegroundWindow(w:Raw)->i32;
+        fn PeekMessageW(msg:*mut Msg,w:Raw,min:u32,max:u32,flags:u32)->i32;
+    }
+    let island=Island::open(true).expect("owned Clipboard UI window");let d=&island.data;let w=d.window.get();
+    unsafe{SetForegroundWindow(source);}
+    island.reduced();island.toggle_pin();
+    let press=|target|unsafe{UpdateWindow(w);SendMessageW(w,0x202,0,d.test_point(target));};
+    press(Target::Tab(Page::Tools));assert_eq!(d.page.get(),Page::Tools);
+    press(Target::Tab(Page::Clipboard));assert_eq!(d.page.get(),Page::Clipboard);
+    let pump=||{
+        let mut msg:Msg=unsafe{zeroed()};
+        while unsafe{PeekMessageW(&mut msg,w,0,0,1)}!=0{
+            unsafe{TranslateMessage(&msg);DispatchMessageW(&msg);}
+        }
+        d.clipboard_tick(w);
+        unsafe{UpdateWindow(w);}
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let until=|predicate:&dyn Fn()->bool,limit:Duration|{
+        let end=Instant::now()+limit;
+        while !predicate(){assert!(Instant::now()<end,"Clipboard UI fixture deadline");pump();}
+    };
+    assert_eq!(d.clipboard.borrow().state(),SessionState::Off);
+    assert!(publish());for _ in 0..10{pump();}
+    assert_eq!(d.clipboard.borrow().count(),0);assert!(!d.clipboard.borrow().needs_tick());
+    println!("CLIPBOARD_UI_PASS actual_page_default_off_no_backfill");
+    let activate=|confirmed:bool|{
+        let Some(choice)=AppCandidate::observe(source)else{return false;};
+        let mut view=d.clipboard.borrow_mut();
+        assert!(view.register_consent(w),"hosted Windows session notifications unavailable");
+        view.activate(w,choice,confirmed)
+    };
+    assert!(!activate(false));assert_eq!(d.clipboard.borrow().state(),SessionState::Off);
+    assert!(activate(true));
+    until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
+    assert!(publish());
+    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
+    assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
+    let first=d.clipboard.borrow().rows().next().unwrap().id;
+    println!("CLIPBOARD_UI_PASS explicit_scope_real_wm_clipboardupdate_generic_rows");
+    press(Target::Clipboard(Action::Reveal));
+    until(&||{let v=d.clipboard.borrow();v.rows().any(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words"))},Duration::from_secs(5));
+    println!("CLIPBOARD_UI_PASS actual_owned_wm_lbuttonup_explicit_reveal");
+    until(&||{let v=d.clipboard.borrow();v.rows().all(|r|v.preview(r).is_none())},Duration::from_secs(14));
+    assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
+    println!("CLIPBOARD_UI_PASS real_twelve_second_reveal_expiry");
+    d.clipboard.borrow_mut().apply_search("synthetic".into()); // native dialog typing is separately unverified
+    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
+    press(Target::Clipboard(Action::Pin(first,true)));
+    until(&||d.clipboard.borrow().rows().any(|r|r.id==first&&r.pinned),Duration::from_secs(5));
+    println!("CLIPBOARD_UI_PASS real_search_and_owned_pin");
+    press(Target::Clipboard(Action::Delete(first)));
+    until(&||{let v=d.clipboard.borrow();v.rows().next().is_none()&&v.count()==0},Duration::from_secs(5));
+    press(Target::Clipboard(Action::Stop));
+    assert_eq!(d.clipboard.borrow().count(),0);
+    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
+    println!("CLIPBOARD_UI_PASS actual_pause_clear_and_retire");
+    assert!(activate(true));
+    until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
+    unsafe{SetForegroundWindow(source);}assert!(publish());
+    until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
+    // Inject only the lock *notification* to owned HWND; never lock Windows.
+    unsafe{SendMessageW(w,0x02b1,7,0);}
+    assert_eq!(d.clipboard.borrow().count(),0);
+    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
+    println!("CLIPBOARD_UI_PASS owned_lock_message_revokes_no_os_lock");
+    assert!(activate(true));
+    until(&||d.clipboard.borrow().state()==SessionState::Active,Duration::from_secs(8));
+    assert!(publish());until(&||d.clipboard.borrow().rows().next().is_some(),Duration::from_secs(5));
+    unsafe{DestroyWindow(w);}
+    assert!(d.window.get().is_null());assert_eq!(d.clipboard.borrow().count(),0);
+    until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
+    println!("CLIPBOARD_UI_PASS actual_hwnd_close_revokes_and_retires");
+    println!("CLIPBOARD_UI_LIMITATION modal_consent_and_search_keyboard_NOT_RUN;no_desktop_capture;copy_disabled");
+    0
 }
 
 pub(in crate::tray) fn standalone() -> u8 {
