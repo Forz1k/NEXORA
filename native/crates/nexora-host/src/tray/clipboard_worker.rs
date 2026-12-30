@@ -12,6 +12,8 @@ use std::os::windows::io::{AsRawHandle,FromRawHandle,OwnedHandle};
 use std::process::Child;
 use std::ptr::{null,null_mut};
 use std::sync::mpsc::{self,Receiver,SyncSender};
+use std::sync::{Arc,Mutex,TryLockError};
+use std::sync::atomic::{AtomicBool,Ordering};
 use std::thread;
 use std::time::{Duration,Instant};
 type Raw=*mut c_void;
@@ -63,6 +65,34 @@ impl Job{
         if unsafe{AssignProcessToJobObject(handle.as_raw_handle(),child.as_raw_handle())}==0{return Err(unavailable())}
         let mut attached=0;if unsafe{IsProcessInJob(child.as_raw_handle(),handle.as_raw_handle(),&mut attached)}==0||attached==0{return Err(unavailable())}
         Ok(Self(handle))
+    }
+}
+/// Cross-thread revocation capability. UI never waits on process/pipe or on
+/// a mutex; job slot is held only for short install/take. Broker observes the
+/// revocation flag before START/request and after reply. Closing job does not
+/// wait for exit; bounded verification happens off UI.
+#[derive(Clone)]
+pub(super) struct Cancel(Arc<CancelState>);
+struct CancelState{revoked:AtomicBool,job:Mutex<Option<Job>>}
+impl Cancel{
+    pub(super) fn new()->Self{Self(Arc::new(CancelState{revoked:AtomicBool::new(false),job:Mutex::new(None)}))}
+    pub(super) fn revoked(&self)->bool{self.0.revoked.load(Ordering::Acquire)}
+    fn install(&self,job:Job)->io::Result<()>{
+        let mut slot=self.0.job.lock().map_err(|_|unavailable())?;
+        if self.revoked()||slot.is_some(){return Err(unavailable())}
+        *slot=Some(job);Ok(())
+    }
+    pub(super) fn revoke(&self){
+        self.0.revoked.store(true,Ordering::Release);
+        match self.0.job.try_lock(){
+            Ok(mut j)=>{drop(j.take());}
+            Err(TryLockError::Poisoned(e))=>{drop(e.into_inner().take());}
+            Err(TryLockError::WouldBlock)=>{} // broker closes on its next bounded boundary
+        }
+    }
+    fn close_on_broker(&self){
+        self.revoke();
+        drop(self.0.job.lock().unwrap_or_else(|e|e.into_inner()).take())
     }
 }
 fn scope_bytes(permit:&LaunchPermit<'_>)->io::Result<Vec<u8>>{
@@ -153,25 +183,38 @@ fn run_child()->io::Result<()>{
 /// StudioPackage through its lifetime, immediately rejects all old epochs and
 /// drops/retire this owned worker on revoke, lock, suppression or close.
 pub(crate) struct Worker<'a>{
-    _package:&'a StudioPackage,child:Child,job:Option<Job>,send:SyncSender<Vec<u8>>,
+    _package:&'a StudioPackage,child:Child,cancel:Cancel,send:Option<SyncSender<Vec<u8>>>,writer:Option<thread::JoinHandle<()>>,reader:Option<thread::JoinHandle<()>>,
     receive:Receiver<io::Result<Vec<u8>>>,fence:wire::Fence,scope:Vec<u8>,epoch:u64
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum WorkerResult{Captured(Capture),Rejected(wire::RejectCode),Unavailable,RetirementUnproven}
 impl<'a> Worker<'a>{
     pub(super) fn start(package:&'a StudioPackage,permit:&LaunchPermit<'_>)->io::Result<Self>{
+        Self::start_cancellable(package,permit,Cancel::new())
+    }
+    pub(super) fn start_cancellable(package:&'a StudioPackage,permit:&LaunchPermit<'_>,cancel:Cancel)->io::Result<Self>{
+        if cancel.revoked(){return Err(unavailable())}
         let scope=scope_bytes(permit)?;let mut child=package.clipboard_worker(permit)?;
-        let job=match Job::assigned(&child){Ok(j)=>j,Err(e)=>{let _=child.kill();return Err(e)}};
+        let job=match Job::assigned(&child){Ok(j)=>j,Err(e)=>{
+            let _=child.kill();
+            return Err(if (unsafe{WaitForSingleObject(child.as_raw_handle(),3000)})==0{e}else{unproven()})
+        }};
+        if let Err(e)=cancel.install(job){
+            let _=child.kill();
+            return Err(if (unsafe{WaitForSingleObject(child.as_raw_handle(),3000)})==0{e}else{unproven()})
+        }
+        let mut writer=None;let mut reader=None;
+        let result=(|| -> io::Result<(SyncSender<Vec<u8>>,Receiver<io::Result<Vec<u8>>>,wire::Fence)> {
         let cg=generation(child.as_raw_handle())?;let pg=generation(unsafe{GetCurrentProcess()})?;
         let mut nonce=[0u8;16];if unsafe{BCryptGenRandom(null_mut(),nonce.as_mut_ptr(),16,2)}<0||nonce==[0;16]{return Err(invalid())}
         let hello=Hello{parent:std::process::id(),pg,cg,epoch:permit.epoch(),nonce,identity:package.identity().as_bytes().try_into().map_err(|_|invalid())?,scope:scope.len() as u32};
         let (mut input,mut output)=(child.stdout.take().ok_or_else(unavailable)?,child.stdin.take().ok_or_else(unavailable)?);
         let (send,queue)=mpsc::sync_channel::<Vec<u8>>(1);
-        thread::Builder::new().name("clipboard-private-write".into()).spawn(move||{
+        writer=Some(thread::Builder::new().name("clipboard-private-write".into()).spawn(move||{
             while let Ok(b)=queue.recv(){if output.write_all(&b).and_then(|_|output.flush()).is_err(){break}}
-        })?;
+        })?);
         let (reply,receive)=mpsc::sync_channel(1);
-        thread::Builder::new().name("clipboard-private-read".into()).spawn(move||{
+        reader=Some(thread::Builder::new().name("clipboard-private-read".into()).spawn(move||{
             let mut ack=vec![0;START];let first=input.read_exact(&mut ack).map(|_|ack);
             if first.is_err(){let _=reply.try_send(first);return}
             if reply.try_send(first).is_err(){return}
@@ -183,21 +226,33 @@ impl<'a> Worker<'a>{
                 let item=input.read_exact(&mut bytes[wire::HEADER..]).map(|_|bytes);
                 let failed=item.is_err();if reply.try_send(item).is_err()||failed{return}
             }
-        })?;
+        })?);
         let mut start=hello.encode(1).to_vec();start.extend(&scope);
+        if cancel.revoked(){return Err(unavailable())}
         send.try_send(start).map_err(|_|unavailable())?;
         let ack=receive.recv_timeout(START_TIMEOUT).map_err(|_|unavailable())??;
-        if ack!=hello.encode(0x81){return Err(invalid())}
-        Ok(Self{_package:package,child,job:Some(job),send,receive,fence:wire::Fence::new(cg,permit.epoch()).ok_or_else(invalid)?,scope,epoch:permit.epoch()})
+        if ack!=hello.encode(0x81)||cancel.revoked(){return Err(invalid())}
+        Ok((send,receive,wire::Fence::new(cg,permit.epoch()).ok_or_else(invalid)?))
+        })();
+        match result{
+            Ok((send,receive,fence))=>Ok(Self{_package:package,child,cancel,send:Some(send),writer,reader,receive,fence,scope,epoch:permit.epoch()}),
+            Err(e)=>{
+                cancel.close_on_broker();
+                let exited=(unsafe{WaitForSingleObject(child.as_raw_handle(),3000)})==0;
+                let pipes=finish_threads(&mut writer,&mut reader);
+                Err(if exited&&pipes{e}else{unproven()})
+            }
+        }
     }
     /// Broker only. Revokes job on timeout/protocol error. Parent re-checks
     /// privacy and source policy before retention even with an authentic reply.
     pub(crate) fn read(&mut self,history:&mut History,sequence:u32)->WorkerResult{
         let valid=history.launch_permit().is_some_and(|p|p.epoch()==self.epoch&&scope_bytes(&p).ok().as_ref()==Some(&self.scope));
-        if !valid||self.job.is_none(){return self.fail()}
+        if !valid||self.cancel.revoked(){return self.fail()}
         let now=Instant::now();let Some(req)=self.fence.issue(history.epoch(),sequence,now)else{return self.fail()};
-        if self.send.try_send(req.to_vec()).is_err(){return self.fail()}
+        if self.cancel.revoked()||!self.send.as_ref().is_some_and(|s|s.try_send(req.to_vec()).is_ok()){return self.fail()}
         let Ok(Ok(bytes))=self.receive.recv_timeout(READ_TIMEOUT)else{return self.fail()};
+        if self.cancel.revoked(){return self.fail()}
         match self.fence.accept(history.epoch(),Instant::now(),&bytes){
             wire::Reply::Accepted{path,text}=>WorkerResult::Captured(history.capture(Source{executable:path,owner_foreground_match:true},Formats::Plain,text.into(),now)),
             wire::Reply::Rejected(e)=>WorkerResult::Rejected(e),
@@ -208,15 +263,27 @@ impl<'a> Worker<'a>{
         if self.retire(){WorkerResult::Unavailable}else{WorkerResult::RetirementUnproven}
     }
     pub(crate) fn retire(&mut self)->bool{
-        self.fence.retire();drop(self.job.take());
+        self.fence.retire();drop(self.send.take());self.receive=mpsc::sync_channel(0).1;self.scope.clear();self.cancel.close_on_broker();
         // Only on broker. Bounded exact owned-child exit verification. Cannot
         // reopen or accept replies after this. No unrelated process operations.
-        (unsafe{WaitForSingleObject(self.child.as_raw_handle(),3000)})==0
+        let exited=(unsafe{WaitForSingleObject(self.child.as_raw_handle(),3000)})==0;
+        let pipes=finish_threads(&mut self.writer,&mut self.reader);
+        exited&&pipes
     }
     #[cfg(nexora_clipboard_hosted_qa)]
     pub(crate) fn exited(&mut self)->bool{self.child.try_wait().ok().flatten().is_some()}
 }
-impl Drop for Worker<'_>{fn drop(&mut self){self.fence.retire();drop(self.job.take());}}
+fn unproven()->io::Error{io::Error::other("clipboard worker retirement unproven; keep disabled")}
+fn finish_threads(a:&mut Option<thread::JoinHandle<()>>,b:&mut Option<thread::JoinHandle<()>>)->bool{
+    let deadline=Instant::now()+Duration::from_secs(1);
+    while !a.as_ref().is_none_or(|t|t.is_finished())||!b.as_ref().is_none_or(|t|t.is_finished()){
+        if Instant::now()>=deadline{return false}
+        thread::sleep(Duration::from_millis(5));
+    }
+    let a_ok=a.take().is_none_or(|t|t.join().is_ok());
+    let b_ok=b.take().is_none_or(|t|t.join().is_ok());a_ok&&b_ok
+}
+impl Drop for Worker<'_>{fn drop(&mut self){self.fence.retire();drop(self.send.take());self.cancel.revoke();}}
 
 #[cfg(nexora_clipboard_hosted_qa)]
 pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
@@ -260,5 +327,45 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     let seq=capture::qa_publish(w,false).expect("owned synthetic event");
     assert_eq!(worker.read(&mut h,seq),WorkerResult::Rejected(wire::RejectCode::Source));
     assert!(h.find("",None,Instant::now()).is_empty());assert!(worker.retire());println!("CLIPBOARD_ENDPOINT_PASS actual_worker_excluded_scope_and_exit");
+    drop(worker);
+    use super::clipboard_broker::{Broker,SequenceListener,State,Event,WM_CLIPBOARDUPDATE};
+    #[repr(C)]struct Pt{x:i32,y:i32}
+    #[repr(C)]struct Msg{w:Raw,msg:u32,a:usize,b:isize,time:u32,p:Pt,private:u32}
+    #[link(name="user32")]
+    unsafe extern "system"{fn PeekMessageW(msg:*mut Msg,w:Raw,min:u32,max:u32,remove:u32)->i32;}
+    fn wait_event(b:&Broker)->Event{
+        let end=Instant::now()+Duration::from_secs(3);
+        loop{if let Some(e)=b.try_event(){return e}
+            assert!(Instant::now()<end,"broker event deadline");thread::sleep(Duration::from_millis(5));}
+    }
+    let path=std::env::current_exe().unwrap().to_string_lossy().to_string();
+    let mut h=History::default();assert!(h.opt_in(vec![path],vec![],5,Duration::from_secs(30)));
+    let mut broker=Broker::start(package.clipboard_broker_package().unwrap(),h).unwrap();
+    let end=Instant::now()+Duration::from_secs(6);while broker.state()==State::Starting{
+        assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5));}
+    assert_eq!(broker.state(),State::Ready);
+    let mut listener=unsafe{SequenceListener::start(w,&broker)}.unwrap();
+    assert!(broker.try_event().is_none());println!("CLIPBOARD_BROKER_PASS ready_listener_baseline_no_capture");
+    assert!(capture::qa_publish(w,false).is_some());
+    let end=Instant::now()+Duration::from_secs(2);
+    loop{let mut msg=std::mem::MaybeUninit::<Msg>::zeroed();if unsafe{PeekMessageW(msg.as_mut_ptr(),w,WM_CLIPBOARDUPDATE,WM_CLIPBOARDUPDATE,1)}!=0&&listener.on_update(&broker){break}
+        assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5));}
+    assert!(matches!(wait_event(&broker),Event::Changed{count:1,..}));println!("CLIPBOARD_BROKER_PASS real_event_to_owned_worker");
+    assert!(broker.snapshot(1,"",None,false));let Event::Snapshot{token,request,rows,total}=wait_event(&broker)else{panic!()};
+    assert_eq!(token,broker.token());assert_eq!(request,1);assert_eq!(total,1);assert!(rows[0].preview.is_none());
+    let id=rows[0].id;assert!(rows[0].expires_at>Instant::now());drop(rows);println!("CLIPBOARD_BROKER_PASS bounded_epoch_generic_snapshot");
+    assert!(broker.snapshot(2,"synthetic",None,true));let Event::Snapshot{request,rows,total,..}=wait_event(&broker)else{panic!()};
+    assert_eq!(request,2);assert_eq!(total,1);assert_eq!(rows[0].preview.as_deref(),Some("NEXORA synthetic clipboard fixture words"));drop(rows);
+    assert!(broker.full_text_explicit(3,id));let Event::FullText{request,text,expires_at,..}=wait_event(&broker)else{panic!()};
+    assert_eq!(request,3);assert_eq!(text.as_deref(),Some("NEXORA synthetic clipboard fixture words"));assert!(expires_at.unwrap()>Instant::now());drop(text);
+    println!("CLIPBOARD_BROKER_PASS explicit_reveal_and_full_text");
+    assert!(broker.pin(id,true));assert!(matches!(wait_event(&broker),Event::Changed{count:1,..}));
+    assert!(broker.snapshot(4,"",None,false));let Event::Snapshot{rows,..}=wait_event(&broker)else{panic!()};assert!(rows[0].pinned);drop(rows);
+    assert!(broker.copy_explicit(5,id));assert!(matches!(wait_event(&broker),Event::CopyUnavailable{request:5,..}));println!("CLIPBOARD_BROKER_PASS pin_and_copy_unavailable_explicit");
+    assert!(broker.snapshot(6,"",None,true)); // leave queued sensitive snapshot unread
+    thread::sleep(Duration::from_millis(20));
+    drop(listener);broker.revoke();assert!(broker.try_event().is_none());assert!(!broker.active());assert!(!broker.snapshot(7,"",None,true));
+    let end=Instant::now()+Duration::from_secs(7);while !broker.stopped(){assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5))}
+    assert_eq!(broker.state(),State::Stopped);println!("CLIPBOARD_BROKER_PASS immediate_epoch_invalidation_and_exact_stop");
     0
 }

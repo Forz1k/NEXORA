@@ -207,6 +207,13 @@ impl StudioPackage {
         Self::verify_parent(pid,hex,true)
     }
     pub(super) fn identity(&self)->&str{&self.identity}
+    /// Duplicate existing verified File handles, preserving original pins;
+    /// use at a safe setup boundary (not WndProc) before moving to a broker.
+    pub(super) fn clipboard_broker_package(&self)->io::Result<Self>{
+        if self.app_local.is_none(){return Err(invalid())}
+        let pins=self._pinned.iter().map(File::try_clone).collect::<io::Result<Vec<_>>>()?;
+        Ok(Self{exe:self.exe.clone(),folder:self.folder.clone(),_pinned:pins,app_local:self.app_local.clone(),identity:self.identity.clone()})
+    }
     fn verify_parent(pid: u32, hex: &str, native:bool) -> io::Result<Self> {
         if pid == 0
             || hex.len() != 64
