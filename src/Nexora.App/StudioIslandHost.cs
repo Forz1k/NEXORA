@@ -160,7 +160,7 @@ public partial class MainWindow
             }
             return new(null,pid,created,anchored);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or OperationCanceledException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or OperationCanceledException or NotSupportedException or FormatException)
         {
             // Kill only the original process object this launch started, never
             // an arbitrary PID. No fallback when authenticated proof fails.
