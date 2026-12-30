@@ -209,7 +209,7 @@ pub(super) fn wash(dc: Raw, r: Rect, radius: f32, top: u32, foot: u32) -> bool {
 pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
     let (body, edge) = (argb(color), argb(line));
     let tall = (r.b - r.t) as f32 > 150. * px;
-    let (top, foot) = if tall { (6, 30) } else { (12, 32) };
+    let (top, foot) = if tall { (10, 18) } else { (8, 20) };
     // Light glass (Pure) needs a pale foot; dark glass keeps the deep one of the reference.
     let sum = (body >> 16 & 255) + (body >> 8 & 255) + (body & 255);
     let light = sum > 420;
@@ -217,14 +217,14 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     let (shine, shade) = if light {
         (0xffff_ffff, 0xffb7_b3cf)
     } else {
-        (mix(edge, 0xffff_ffff, 10), 0xff08_0620)
+        (mix(edge, 0xffff_ffff, 68), 0xff080a12)
     };
     let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),
         round_path(r, px / 2., radius),
         gradient(r, mix(body, shine, top), mix(body, shade, foot)),
-        gradient(r, mix(edge, 0xffff_ffff, 30), mix(edge, shade, 8)),
+        gradient(r, mix(edge, 0xffff_ffff, 48), mix(edge, shade, 48)),
     ) else {
         return false;
     };
@@ -232,15 +232,8 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
         return false;
     }
     let glow = edge & 0x00ff_ffff;
-    // The outer body of Reference 03 is lit harder than the cards inside it.
-    let lit_rim = tall && !light && radius >= 18. * px;
-    let halo: Vec<(f32, u32, f32)> = if lit_rim {
-        (0..12)
-            .map(|i| (1.6, (0x78 as f32 * 0.76_f32.powi(i)) as u32, 1.6 + i as f32))
-            .collect()
-    } else {
-        vec![(5., 0x12, 2.6), (2.6, 0x26, 1.4)]
-    };
+    // Restrained internal reflection, not a neon outline; two bounded layers.
+    let halo = [(4., 0x0d, 2.6), (1.6, 0x13, 1.4)];
     for (width, alpha, inset) in halo {
         let mut pen = null_mut();
         if let Some(path) = round_path(r, inset * px, radius)
@@ -253,7 +246,7 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
         }
     }
     let mut pen = null_mut();
-    if unsafe { GdipCreatePen2(lit.0, if lit_rim { 2. * px } else { px }, 2, &mut pen) } == 0 {
+    if unsafe { GdipCreatePen2(lit.0, px, 2, &mut pen) } == 0 {
         unsafe {
             GdipDrawPath(g.0, pen, rim.0);
             GdipDeletePen(pen);
@@ -273,13 +266,38 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
         },
     ];
     let mut pen = null_mut();
-    if points[1].x > points[0].x && unsafe { GdipCreatePen1(0x2eff_ffff, px, 2, &mut pen) } == 0 {
+    if points[1].x > points[0].x && unsafe { GdipCreatePen1(0x16ff_ffff, px, 2, &mut pen) } == 0 {
         unsafe {
             GdipDrawLines(g.0, pen, points.as_ptr(), 2);
             GdipDeletePen(pen);
         }
     }
     true
+}
+
+
+/// A short specular reflection on the crown. No backdrop capture; it is an
+/// emissive accent painted with the existing frame, not a live blur.
+pub(super) fn reflection(dc: Raw, r: Rect, px: f32, phase: f32, color: u32) {
+    let span = (r.r - r.l) as f32 - 44. * px;
+    if span < 32. * px || r.b - r.t < 12 {
+        return;
+    }
+    let Some(g) = Graphics::new(dc) else { return };
+    let center = r.l as f32 + 22. * px + span * (0.25 + 0.40 * phase.clamp(0., 1.));
+    let half = (span * 0.19).min(112. * px);
+    let tint = argb(color) & 0x00ff_ffff;
+    for (spread, width, alpha) in [(1., 5., 0x0c), (0.82, 2.5, 0x23), (0.55, 1., 0x5a)] {
+        let y = r.t as f32 + 3. * px;
+        let points = [PointF { x: center - half * spread, y }, PointF { x: center + half * spread, y }];
+        let mut pen = null_mut();
+        if unsafe { GdipCreatePen1((alpha << 24) | tint, width * px, 2, &mut pen) } == 0 {
+            unsafe {
+                GdipDrawLines(g.0, pen, points.as_ptr(), 2);
+                GdipDeletePen(pen);
+            }
+        }
+    }
 }
 
 /// Rounded antialiased polylines for the existing icon geometry.

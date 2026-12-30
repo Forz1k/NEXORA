@@ -31,9 +31,11 @@ unsafe extern "system" {
 fn render_ref() -> &'static str {
     const HOME: &str = "refs/heads/feature/liquid-aurora-reference-reconstruction";
     const EXPRESSIVE: &str = "refs/heads/design/island-expressive-v1";
+    const GLASS: &str = "refs/heads/design/island-glass-v2";
     match std::env::var("GITHUB_REF").as_deref() {
         Ok(HOME) => HOME,
         Ok(EXPRESSIVE) => EXPRESSIVE,
+        Ok(GLASS) => GLASS,
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }

@@ -106,6 +106,19 @@ pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
         }
     }
 }
+/// Slightly translucent smoked glass only at nominal 100% user opacity.
+fn smoke_panel(pixels: &mut [u32], width: i32, panel: Rect) {
+    const SMOKE_ALPHA: u32 = 240;
+    for y in panel.t.max(0)..panel.b {
+        let row = y as usize * width as usize;
+        for x in panel.l.max(0)..panel.r.min(width) {
+            let Some(p) = pixels.get_mut(row + x as usize) else { return };
+            *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
+                acc | ((((*p >> s) & 255) * SMOKE_ALPHA / 255) << s)
+            });
+        }
+    }
+}
 /// While the panel is still growing its contents reflow. Keep them hidden in the glass body and
 /// let them arrive during the last part of the movement.
 fn veil(pixels: &mut [u32], width: i32, panel: Rect, inset: i32, body: u32, shown: f32) {
@@ -188,6 +201,10 @@ impl Data {
                     veil(pixels, r.r, panel.area, self.dip(9), body, shown);
                 }
                 cut(pixels, r.r, &shapes);
+                if self.look.get().opacity == 100 && self.look.get().theme != 4 && !super::high_contrast()
+                    && let Some(panel) = shapes.get(1) {
+                    smoke_panel(pixels, r.r, panel.area);
+                }
                 let size = Size { x: r.r, y: r.b };
                 let origin = super::Point::default();
                 let at = place
@@ -234,6 +251,24 @@ mod tests {
                 assert_eq!(p >> 24, a, "{x},{y} radius {radius}");
             }
         }
+    }
+    #[test]
+    fn smoked_glass_composites_over_two_backgrounds_without_leaking_the_gap() {
+        let panel = Shape { area: scene::rect(0, 30, 100, 80), radius: 12. };
+        let pill = Shape { area: scene::rect(20, 0, 80, 20), radius: 10. };
+        let mut pixels = vec![0x0020_3040; 100 * 80];
+        cut(&mut pixels, 100, &[pill, panel]);
+        smoke_panel(&mut pixels, 100, panel.area);
+        let body = pixels[50 * 100 + 50];
+        assert_eq!(body >> 24, 240);
+        assert_eq!(pixels[25 * 100 + 50], 0);
+        assert_eq!(pixels[10 * 100 + 50] >> 24, 255);
+        for shift in [0, 8, 16] {
+            let dark = (body >> shift) & 255;
+            let light = dark + (255 - (body >> 24));
+            assert!(light > dark && light <= 255);
+        }
+        assert!(pixels.iter().all(|p| [16, 8, 0].iter().all(|s| (p >> s) & 255 <= p >> 24)));
     }
     #[test]
     fn edges_are_smooth_and_the_gap_is_empty() {

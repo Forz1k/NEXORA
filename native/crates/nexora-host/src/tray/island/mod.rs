@@ -141,6 +141,19 @@ fn high_contrast() -> bool {
             && hc.flags & 1 != 0
     }
 }
+fn light_progress(elapsed: std::time::Duration) -> f32 {
+    let t = (elapsed.as_secs_f32() / 0.18).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+#[cfg(test)]
+#[test]
+fn interaction_light_has_a_bounded_monotonic_endpoint() {
+    use std::time::Duration;
+    assert_eq!(light_progress(Duration::ZERO), 0.);
+    assert!(light_progress(Duration::from_millis(40)) < light_progress(Duration::from_millis(120)));
+    assert_eq!(light_progress(Duration::from_millis(180)), 1.);
+    assert_eq!(light_progress(Duration::from_secs(2)), 1.);
+}
 fn os_reduced() -> bool {
     let mut enabled = 0i32;
     if unsafe { SystemParametersInfoW(0x1042, 0, (&mut enabled as *mut i32).cast(), 0) } == 0 {
@@ -373,6 +386,7 @@ struct Data {
     look: Cell<look::Look>,
     /// Control under the pointer; only a painted, reachable one is ever lit.
     hot: Cell<Option<Target>>,
+    light_since: Cell<Option<Instant>>,
     /// Set once Windows refused per-pixel alpha; the window then keeps its flat region.
     flat: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
@@ -492,7 +506,26 @@ impl Data {
         })
         .flatten();
         if self.hot.replace(hot) != hot {
+            if hot.is_some() { self.start_light(); }
             self.redraw();
+        }
+    }
+    // Short interaction-only reflection. The existing window timer services it
+    // and stops at the exact endpoint; no idle animation or new timer source.
+    fn light_phase(&self, now: Instant) -> f32 {
+        if self.no_motion.get() || self.system_reduced.get() || self.suppressed.get() || self.region_failed.get() {
+            return 1.;
+        }
+        self.light_since.get().map_or(1., |start| light_progress(now.saturating_duration_since(start)))
+    }
+    fn start_light(&self) {
+        if self.no_motion.get() || self.system_reduced.get() || self.suppressed.get() || self.region_failed.get() {
+            self.light_since.set(None);
+            return;
+        }
+        self.light_since.set(Some(Instant::now()));
+        if unsafe { SetTimer(self.window.get(), MOTION_TICK, 16, null_mut()) } == 0 {
+            self.light_since.set(None);
         }
     }
     fn clock(&self) -> [u16; 8] {
@@ -647,7 +680,8 @@ impl Data {
         self.aurora_presented.set(false);
         #[cfg(feature = "gsmtc-media")]
         self.media_presented.set(0);
-        self.page.set(p);
+        let changed = self.page.replace(p) != p;
+        if changed { self.start_light(); }
         if p == Page::Widgets {
             self.widgets_result.set(RouteResult::Ready);
         }
@@ -1154,7 +1188,7 @@ impl Data {
             self.aurora_presented.set(false);
         }
         let w = self.window.get();
-        if c.animating(now) && !self.suppressed.get() {
+        if (c.animating(now) || self.light_phase(now) < 1.) && !self.suppressed.get() {
             if unsafe { SetTimer(w, MOTION_TICK, 16, null_mut()) } == 0 {
                 self.curve.set(c.retarget(now, c.to == 1., true));
             }
@@ -1285,6 +1319,7 @@ impl Data {
             self.aurora_presented.set(false);
             if changed {
                 self.hover.set(false);
+                self.light_since.set(None);
                 #[cfg(feature = "gsmtc-media")]
                 self.close_media();
                 unsafe {
@@ -1467,6 +1502,7 @@ impl Island {
             home_load: Cell::new(load::HomeLoad::default()),
             look: Cell::new(look),
             hot: Cell::new(None),
+            light_since: Cell::new(None),
             flat: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             wave: RefCell::new(wave::Wave::default()),
@@ -1714,14 +1750,20 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x113 if a == MOTION_TICK => {
                 if d.region_failed.get() || d.suppressed.get() {
+                    d.light_since.set(None);
                     unsafe { KillTimer(w, MOTION_TICK) };
                     return Some(0);
                 }
                 let c = d.curve.get();
-                if !c.animating(Instant::now()) {
+                let now = Instant::now();
+                let light_was_active = d.light_since.get().is_some();
+                let lit = d.light_phase(now) < 1.;
+                if !lit { d.light_since.set(None); }
+                if !c.animating(now) && !lit {
                     unsafe { KillTimer(w, MOTION_TICK) };
                 }
                 d.paint_layout(false);
+                if light_was_active { d.redraw(); }
                 Some(0)
             }
             0x113 if a == load::LOAD_TICK => {
