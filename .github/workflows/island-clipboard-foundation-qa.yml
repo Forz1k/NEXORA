@@ -77,6 +77,7 @@ jobs:
             if($p.ExitCode -ne 0){throw "Studio package $name exited $($p.ExitCode)"}
             $expected=if($name -eq 'final'){'AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED'}else{'LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED'}
             if((Get-Content (Join-Path $dir 'clipboard-island-package-route.txt') -Raw) -cne $expected){throw "Missing exact $name proof"}
+            if((Get-Content (Join-Path $dir 'clipboard-island-close-identity.txt') -Raw) -cne 'UNKNOWN_AND_WRONG_GENERATION_CLOSE_REJECTED'){throw "Missing exact close identity proof"}
           }
       - name: Direct public authenticated CLI cannot start Island
         shell: pwsh

@@ -33,6 +33,7 @@ public partial class MainWindow
     private TextBlock? islandRunState;
     private DispatcherTimer? islandWatch;
     private bool islandStarting;
+    private bool islandUiClosed;
     private int startedIslandPid;
     private long startedIslandGeneration;
     private bool startedIslandAuthenticated;
@@ -57,29 +58,31 @@ public partial class MainWindow
         {
             if (IslandReferencePage.IsVisible) { ShowIslandRun(); islandWatch.Start(); } else islandWatch.Stop();
         };
-        Closed += (_, _) => islandWatch.Stop();
+        Closed += (_, _) => { islandUiClosed = true; islandWatch.Stop(); };
         return Glass(row, new Thickness(0, 0, 0, 14));
     }
 
     private void ShowIslandRun(string? problem = null)
     {
-        if (islandRun is null || islandRunState is null) return;
-        bool on = IslandWindow != IntPtr.Zero, here = IslandDigest is not null && File.Exists(IslandFile);
-        string action = TranslateStudio(on ? "Закрыть остров" : "Запустить остров");
+        if (islandUiClosed || islandRun is null || islandRunState is null) return;
+        IntPtr observed = IslandWindow;
+        bool on = observed != IntPtr.Zero, here = IslandDigest is not null && File.Exists(IslandFile);
+        bool own = on && IsOwnIslandWindow(observed);
+        string action = TranslateStudio(on ? own ? "Закрыть остров" : "Остров уже запущен" : "Запустить остров");
         if (!Equals(islandRun.Content, action)) islandRun.Content = action;
-        islandRun.IsEnabled = !islandStarting && (on || here && !safeMode);
-        string state = TranslateStudio(problem ?? (on ? "Остров на экране: вверху по центру. Правая кнопка мыши открывает его меню."
+        islandRun.IsEnabled = !islandStarting && (on ? own : here && !safeMode);
+        string state = TranslateStudio(problem ?? (on ? own ? "Остров на экране: вверху по центру. Правая кнопка мыши открывает его меню." : "Другой экземпляр острова. Закрой его через собственное меню."
             : here ? "Остров не запущен." : "В этой сборке нет острова."));
         if (islandRunState.Text != state) islandRunState.Text = state;
     }
 
     private async void ToggleIsland()
     {
-        if (islandStarting) return;
+        if (islandStarting || islandUiClosed) return;
         IntPtr window = IslandWindow;
         if (window != IntPtr.Zero)
         {
-            PostIslandLookMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); // ordinary legacy close
+            if (!TryCloseOwnIsland(window)) ShowIslandRun("Не удалось подтвердить этот экземпляр. Закрой остров через его меню.");
         }
         else
         {
@@ -87,10 +90,39 @@ public partial class MainWindow
             ShowIslandRun("Запуск острова…");
             string? problem = null;
             try { problem = await StartIslandAsync(); }
-            finally { islandStarting = false; ShowIslandRun(problem); }
+            finally { islandStarting = false; if(!islandUiClosed) ShowIslandRun(problem); }
             if(problem is not null)return;
         }
-        _ = Dispatcher.BeginInvoke(() => ShowIslandRun(), DispatcherPriority.Background);
+        if (!islandUiClosed && !Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(() => ShowIslandRun(), DispatcherPriority.Background);
+    }
+
+    // A class name is discovery, never authority to post WM_CLOSE. The
+    // process generation is recorded only after this Studio's digest-checked
+    // launch (and authenticated package handshake when available).
+    private bool IsOwnIslandWindow(IntPtr window)
+    {
+        if(window==IntPtr.Zero || startedIslandPid<=0 || startedIslandGeneration<=0 ||
+            IslandWindowOwnerProcess(window,out uint owner)==0 || owner!=(uint)startedIslandPid)return false;
+        try
+        {
+            using var process=Process.GetProcessById(startedIslandPid);
+            return !process.HasExited && process.StartTime.ToFileTimeUtc()==startedIslandGeneration &&
+                string.Equals(process.MainModule?.FileName,IslandFile,StringComparison.OrdinalIgnoreCase) &&
+                IslandWindowOwnerProcess(window,out uint current)!=0 && current==owner;
+        }
+        catch(Exception ex) when(ex is Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException){return false;}
+    }
+    private bool TryCloseOwnIsland(IntPtr window)
+    {
+        if (!IsOwnIslandWindow(window)) return false;
+        try
+        {
+            using var file = new FileStream(IslandFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (IslandDigest is null || !Convert.ToHexString(SHA256.HashData(file)).Equals(IslandDigest,StringComparison.OrdinalIgnoreCase) ||
+                !IsOwnIslandWindow(window)) return false;
+            return PostIslandLookMessage(window,0x0010,IntPtr.Zero,IntPtr.Zero);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){return false;}
     }
 
     private readonly record struct IslandStartResult(string? Problem, int Pid, long Generation, bool Authenticated);
@@ -200,7 +232,15 @@ public partial class MainWindow
             for(int i=0;i<80;i++){w=IslandWindow;if(w!=IntPtr.Zero)break;await Task.Delay(100);}
             if(w==IntPtr.Zero || IslandWindowOwnerProcess(w,out uint owner)==0 || owner!=(uint)startedIslandPid)
                 throw new InvalidOperationException("Exact owned Island window not observed.");
-            PostIslandLookMessage(w,0x0010,IntPtr.Zero,IntPtr.Zero);
+            // Same actual HWND, but unknown and mismatched generations must
+            // reject rather than sending close solely because its class matches.
+            long recorded = startedIslandGeneration;
+            startedIslandGeneration = 0;
+            if(TryCloseOwnIsland(w) || exact.HasExited)throw new InvalidOperationException("Unknown Island generation accepted.");
+            startedIslandGeneration = recorded+1;
+            if(TryCloseOwnIsland(w) || exact.HasExited)throw new InvalidOperationException("Wrong Island generation accepted.");
+            startedIslandGeneration = recorded;
+            if(!TryCloseOwnIsland(w))throw new InvalidOperationException("Exact Island generation close rejected.");
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(8));
             await exact.WaitForExitAsync(timeout.Token);
             if(exact.ExitCode!=0)throw new InvalidOperationException("Unexpected Island close exit.");
@@ -212,5 +252,6 @@ public partial class MainWindow
         }
         File.WriteAllText(Path.Combine(fixtureDirectory,"clipboard-island-package-route.txt"),
             expect?"AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED":"LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED");
+        File.WriteAllText(Path.Combine(fixtureDirectory,"clipboard-island-close-identity.txt"),"UNKNOWN_AND_WRONG_GENERATION_CLOSE_REJECTED");
     }
 }
