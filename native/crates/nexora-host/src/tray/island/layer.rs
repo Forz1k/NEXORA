@@ -145,21 +145,10 @@ pub(super) const REVEAL: f64 = 0.72;
 
 impl Data {
     pub(super) fn shapes(&self, width: i32, height: i32) -> Vec<Shape> {
-        let pill = scene::pill(self.logical(width), self.pill_width());
-        let (l, r) = (self.dip(pill.l), self.dip(pill.r).min(width));
-        let foot = self.dip(scene::COMPACT_H).min(height);
-        let mut shapes = vec![Shape {
-            area: scene::rect(l, 0, r, foot),
-            radius: foot as f32 / 2.,
-        }];
-        let top = self.dip(scene::PANEL_Y);
-        if height > top {
-            shapes.push(Shape {
-                area: scene::rect(0, top, width, height),
-                radius: (self.dip(20) as f32).min((height - top) as f32 / 2.),
-            });
-        }
-        shapes
+        vec![Shape {
+            area: scene::rect(0, 0, width, height),
+            radius: self.dip(20).min(width / 2).min(height / 2) as f32,
+        }]
     }
     /// True when Windows accepted the frame. With `place` the position, the size and the picture
     /// change in one step, so a moving window never shows an old frame cut to a new outline.
@@ -195,14 +184,16 @@ impl Data {
                 let shapes = self.shapes(r.r, r.b);
                 let curve = self.curve.get();
                 let now = Instant::now();
-                if let (true, Some(panel)) = (curve.animating(now), shapes.get(1)) {
+                if let (true, Some(panel)) = (curve.animating(now), shapes.first()) {
                     let shown = ((curve.value(now) - REVEAL) / (1. - REVEAL)) as f32;
                     let body = paint::panel_color(self);
-                    veil(pixels, r.r, panel.area, self.dip(9), body, shown);
+                    let content = scene::rect(panel.area.l, self.dip(scene::COMPACT_H), panel.area.r, panel.area.b);
+                    veil(pixels, r.r, content, self.dip(9), body, shown);
                 }
                 cut(pixels, r.r, &shapes);
                 if self.look.get().opacity == 100 && self.look.get().theme != 4 && !super::high_contrast()
-                    && let Some(panel) = shapes.get(1) {
+                    && self.logical(r.b) > scene::COMPACT_H + 3
+                    && let Some(panel) = shapes.first() {
                     smoke_panel(pixels, r.r, panel.area);
                 }
                 let size = Size { x: r.r, y: r.b };

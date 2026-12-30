@@ -537,20 +537,24 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     let icon = |i, x, y, s, c| stroke_icon(dc, i, dp(x), dp(d.fit_y(y)), dp(s), c);
     // Outside the shapes only the smooth edge survives, so it starts from the rim colour.
     fill(dc, area, if hc || d.flat.get() { ground } else { outer });
-    let pill = scene::pill(w, d.pill_width());
-    box_(
-        rect(pill.l, 0, pill.r, 40),
-        20,
-        theme(0x151226, 5),
-        blend(outer, ink, 12),
-    );
+    let open = h > scene::COMPACT_H + 3;
+    let pill = scene::pill(w, if open { d.pill_width().min(w - 80) } else { d.pill_width() });
+    // One surface at every frame, including the expanding header. No second pill-shaped fill.
+    box_(rect(0, 0, w, h), 20.min(h / 2), if open { panel } else { theme(0x151226, 5) }, blend(outer, panel, 24));
+    let page = d.page.get();
+    let (curve, now) = (d.curve.get(), Instant::now());
+    if open && !hc && look.theme != 4 {
+        glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 112);
+        glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 77);
+        let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
+        glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
+    }
     let time = d.clock();
     let f = d.focus.get();
     let at = |x: i32, y: i32| glass::PointF {
         x: dp(x) as f32,
         y: dp(d.fit_y(y)) as f32,
     };
-    let open = h > scene::PANEL_Y + 3;
     let lift = |c: u32, on: bool| if on && !hc { blend(c, ink, 5 + (d.light_phase(Instant::now()) * 10.) as u32) } else { c };
     let mut header = super::clock_caption(time);
     if f != Focus::Idle {
@@ -678,34 +682,31 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             600,
             ink,
         );
-        let (cx, cy) = (pill.r - 21, if open { 22 } else { 18 });
-        let bend = if open { -4 } else { 4 };
-        let chevron = [vec![at(cx - 5, cy), at(cx, cy + bend), at(cx + 5, cy)]];
-        if hc || !glass::lines(dc, &chevron, dp(2) as f32 * 0.9, low) {
-            txt("›", pill.r - 24, 0, pill.r - 9, 40, 17, 500, low);
+        if !open {
+            let (cx, cy) = (pill.r - 21, 18);
+            let chevron = [vec![at(cx - 5, cy), at(cx, cy + 4), at(cx + 5, cy)]];
+            if hc || !glass::lines(dc, &chevron, dp(2) as f32 * 0.9, low) {
+                txt("›", pill.r - 24, 0, pill.r - 9, 40, 17, 500, low);
+            }
         }
     }
-    if h <= scene::PANEL_Y + 3 || w < 340 {
-        return;
+    if open {
+        let close = scene::close_area(w);
+        let (cx, cy) = ((close.l + close.r) / 2, (close.t + close.b) / 2);
+        let lines = [vec![at(cx - 5, cy + 3), at(cx, cy - 2), at(cx + 5, cy + 3)]];
+        if hc || !glass::lines(dc, &lines, dp(2) as f32 * 0.9, low) {
+            txt("⌃", close.l, close.t, close.r, close.b, 16, 600, low);
+        }
     }
-    // Keep the existing alpha boundary, easing and reduced-motion behavior.
-    box_(rect(0, scene::PANEL_Y, w, h), 20, panel, blend(outer, panel, 24));
-    let page = d.page.get();
-    let (curve, now) = (d.curve.get(), Instant::now());
-    if !hc && look.theme != 4 {
-        // Two large, soft light fields contained inside the shell; controls stay
-        // above them, so information hierarchy and contrast do not depend on glow.
-        glass::ambient(dc, rect(10, scene::PANEL_Y + 8, w * 3 / 4, h.min(scene::PANEL_Y + 240) - 5), theme(0x7050bc, 8), 112);
-        glass::ambient(dc, rect(w / 2, scene::PANEL_Y + 12, w - 10, h.min(scene::PANEL_Y + 210) - 5), theme(0x484fa8, 8), 77);
-        let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
-        glass::reflection(dc, rect(0, scene::PANEL_Y, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
+    if !open || w < 340 {
+        return;
     }
     if curve.animating(now) {
         // A growing panel is plain glass first; then its contents fade in, clear of the lit rim.
         if curve.value(now) < super::layer::REVEAL {
             return;
         }
-        let (rim, top) = (dp(9), dp(scene::PANEL_Y));
+        let (rim, top) = (dp(9), dp(scene::COMPACT_H));
         unsafe { IntersectClipRect(dc, rim, top + rim, area.r - rim, area.b - rim) };
     }
     if h < 98 {

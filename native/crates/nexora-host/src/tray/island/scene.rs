@@ -146,13 +146,16 @@ pub(super) const COMPACT_W: i32 = 232;
 /// The resting pill while a named track is shown, Reference 03.
 pub(super) const TRACK_W: i32 = 420;
 pub(super) const COMPACT_H: i32 = 40;
-pub(super) const PANEL_Y: i32 = 50;
 pub(super) const fn rect(l: i32, t: i32, r: i32, b: i32) -> Rect {
     Rect { l, t, r, b }
 }
 pub(super) fn pill(width: i32, own: i32) -> Rect {
     let l = (width - own).max(0) / 2;
     rect(l, 0, (l + own).min(width), COMPACT_H)
+}
+/// Explicit close is separated from all inline media controls.
+pub(super) fn close_area(width: i32) -> Rect {
+    rect(width - 36, 6, width - 6, 34)
 }
 /// Play or pause at the right end of the track pill.
 #[cfg(feature = "gsmtc-media")]

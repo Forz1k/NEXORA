@@ -37,7 +37,6 @@ const CLASS: &str = "NEXORA.IntelligentDesktop.Island.1";
 const MOTION_TICK: usize = 0x4911;
 const FOCUS_TICK: usize = 0x4912;
 const CLOCK_TICK: usize = 0x4913;
-const LEAVE_TICK: usize = 0x4914;
 const PC_RESULT_TICK: usize = 0x4915;
 const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
 const PMV2: isize = -4;
@@ -116,7 +115,6 @@ unsafe extern "system" {
 #[link(name = "gdi32")]
 unsafe extern "system" {
     fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, ew: i32, eh: i32) -> Raw;
-    fn CombineRgn(dst: Raw, a: Raw, b: Raw, mode: i32) -> i32;
     fn DeleteObject(o: Raw) -> i32;
 }
 #[link(name = "kernel32")]
@@ -357,7 +355,7 @@ struct Data {
     singleton: RefCell<Option<Instance>>,
     pinned: Cell<bool>,
     hover: Cell<bool>,
-    leave_pending: Cell<bool>,
+    hover_blocked: Cell<bool>,
     content_height: Cell<i32>,
     region_failed: Cell<bool>,
     #[cfg(all(test, feature = "gsmtc-media"))]
@@ -745,7 +743,12 @@ impl Data {
                 && y >= self.dip(self.fit_y(r.t))
                 && y < self.dip(self.fit_y(r.b))
         };
-        let pill = scene::pill(lw, self.pill_width());
+        let open = h > scene::COMPACT_H + 3;
+        if open && hit(scene::close_area(lw)) {
+            self.dismiss_expansion();
+            return;
+        }
+        let pill = scene::pill(lw, if open { self.pill_width().min(lw - 80) } else { self.pill_width() });
         #[cfg(feature = "gsmtc-media")]
         if self.track_pill() && hit(scene::pill_action(pill)) {
             let generation = self.media_presented.get();
@@ -766,10 +769,7 @@ impl Data {
             return;
         }
         if hit(pill) {
-            self.pinned.set(!self.pinned.get());
-            self.target();
-            self.explicit_pc_open();
-            self.explicit_tools_open();
+            self.toggle_expansion();
             return;
         }
         if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
@@ -1045,7 +1045,7 @@ impl Data {
         self.region_failed.set(true);
         self.drawn.set(None);
         self.aurora_presented.set(false);
-        self.leave_pending.set(false);
+        self.hover_blocked.set(false);
         self.volume_read.set(None);
         self.next_volume_revision();
         unsafe {
@@ -1053,7 +1053,6 @@ impl Data {
             KillTimer(w, load::LOAD_TICK);
             KillTimer(w, CLOCK_TICK);
             KillTimer(w, FOCUS_TICK);
-            KillTimer(w, LEAVE_TICK);
             KillTimer(w, MOTION_TICK);
         }
         #[cfg(feature = "gsmtc-media")]
@@ -1125,34 +1124,15 @@ impl Data {
                 self.fail_geometry(w);
                 return;
             }
-            // The gap really belongs to the desktop. Compose only our two visible regions;
-            // transfer ownership of the final region only on successful SetWindowRgn.
-            let pw = self.dip(cw).min(width);
-            let l = (width - pw) / 2;
-            let ph = self.dip(ch).min(height);
-            let y = self.dip(scene::PANEL_Y);
-            // One pixel wider than the drawn shapes: their smooth edge must not be clipped.
-            let region =
-                unsafe { CreateRoundRectRgn(l - 1, -1, l + pw + 2, ph + 2, ph + 2, ph + 2) };
+            // One continuous rounded outline for compact, growing and expanded geometry.
+            // The radius is shared with the layered alpha mask; no detached pill or hit gap.
+            let rad = self.dip(40).min(height).min(width);
+            let region = unsafe { CreateRoundRectRgn(-1, -1, width + 2, height + 2, rad + 2, rad + 2) };
             if region.is_null() {
                 self.fail_geometry(w);
                 return;
             }
-            let ok = if height > y {
-                let rad = self.dip(40);
-                let panel = unsafe {
-                    CreateRoundRectRgn(-1, y - 1, width + 2, height + 2, rad + 2, rad + 2)
-                };
-                if panel.is_null() {
-                    false
-                } else {
-                    let joined = unsafe { CombineRgn(region, region, panel, 2) } != 0;
-                    unsafe { DeleteObject(panel) };
-                    joined
-                }
-            } else {
-                true
-            };
+            let ok = true;
             #[cfg(all(test, feature = "gsmtc-media"))]
             let ok = ok && !self.force_bad_region.get();
             if !ok || unsafe { SetWindowRgn(w, region, 1) } == 0 {
@@ -1172,6 +1152,23 @@ impl Data {
             }
             self.redraw();
         }
+    }
+    fn toggle_expansion(&self) {
+        if self.pinned.get() || self.hover.get() || self.curve.get().to == 1. {
+            self.dismiss_expansion();
+        } else {
+            self.pinned.set(true);
+            self.hover.set(false);
+            self.target();
+            self.explicit_pc_open();
+            self.explicit_tools_open();
+        }
+    }
+    fn dismiss_expansion(&self) {
+        self.pinned.set(false);
+        self.hover.set(false);
+        self.hover_blocked.set(true);
+        self.target();
     }
     fn target(&self) {
         let now = Instant::now();
@@ -1315,7 +1312,7 @@ impl Data {
             self.cancel_pc();
             self.clear_notes_fence();
             self.volume_read.set(None);
-            self.leave_pending.set(false);
+            self.hover_blocked.set(false);
             self.aurora_presented.set(false);
             if changed {
                 self.hover.set(false);
@@ -1326,8 +1323,7 @@ impl Data {
                     KillTimer(w, MOTION_TICK);
                     KillTimer(w, FOCUS_TICK);
                     KillTimer(w, CLOCK_TICK);
-                    KillTimer(w, LEAVE_TICK);
-                    self.drawn.set(None);
+                            self.drawn.set(None);
                     ShowWindow(w, 0)
                 };
             }
@@ -1470,7 +1466,7 @@ impl Island {
             hook: Cell::new(null_mut()),
             pinned: Cell::new(false),
             hover: Cell::new(false),
-            leave_pending: Cell::new(false),
+            hover_blocked: Cell::new(false),
             content_height: Cell::new(Page::Home.size().1),
             region_failed: Cell::new(false),
             #[cfg(all(test, feature = "gsmtc-media"))]
@@ -1563,8 +1559,7 @@ impl Island {
         !self.data.window.get().is_null()
     }
     pub(in crate::tray) fn toggle_pin(&self) {
-        self.data.pinned.set(!self.data.pinned.get());
-        self.data.target();
+        self.data.toggle_expansion();
         if self.data.region_failed.get() {
             self.data.paint_layout(true)
         }
@@ -1617,8 +1612,7 @@ impl Island {
         if self.data.passthrough.get() {
             self.data.cancel_pc();
             self.data.clear_notes_fence();
-            self.data.hover.set(false);
-            self.data.target();
+            self.data.dismiss_expansion();
         } else {
             self.data.redraw();
         }
@@ -1688,8 +1682,6 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if d.suppressed.get() || d.region_failed.get() {
                     return Some(0);
                 }
-                d.leave_pending.set(false);
-                unsafe { KillTimer(w, LEAVE_TICK) };
                 if !d.passthrough.get() {
                     let mut t = Track {
                         size: size_of::<Track>() as _,
@@ -1698,7 +1690,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                         delay: 0,
                     };
                     let tracked = unsafe { TrackMouseEvent(&mut t) } != 0;
-                    if tracked && !d.look.get().click && !d.hover.replace(true) {
+                    if tracked && !d.look.get().click && !d.hover_blocked.get() && !d.pinned.get() && !d.hover.replace(true) {
                         d.target();
                     }
                     d.point_at(w, b as i16 as i32, (b >> 16) as i16 as i32);
@@ -1712,20 +1704,12 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if d.hot.replace(None).is_some() {
                     d.redraw();
                 }
-                d.leave_pending.set(true);
-                if d.pinned.get() || unsafe { SetTimer(w, LEAVE_TICK, 190, null_mut()) } == 0 {
-                    d.hover.set(false);
-                    d.target();
-                }
+                // Leave is not a dismissal. It only rearms deliberate hover after a close.
+                d.hover_blocked.set(false);
                 Some(0)
             }
-            0x113 if a == LEAVE_TICK => {
-                if !d.leave_pending.replace(false) {
-                    return Some(0);
-                }
-                unsafe { KillTimer(w, LEAVE_TICK) };
-                d.hover.set(false);
-                d.target();
+            0x100 if a == 0x1b && unsafe { GetForegroundWindow() } == w => {
+                d.dismiss_expansion();
                 Some(0)
             }
             0x113 if a == CLOCK_TICK => {
@@ -1837,8 +1821,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.clear_notes_fence();
                 unsafe {
                     KillTimer(w, CLOCK_TICK);
-                    KillTimer(w, LEAVE_TICK);
-                    KillTimer(w, load::LOAD_TICK);
+                            KillTimer(w, load::LOAD_TICK);
                 }
                 #[cfg(feature = "gsmtc-media")]
                 d.close_media();
@@ -1993,7 +1976,7 @@ fn popup(w: Raw, d: &Data) {
     let entries = [
         (
             1,
-            if d.pinned.get() {
+            if d.curve.get().to == 1. {
                 "Свернуть"
             } else {
                 "Закрепить раскрытым"
@@ -2042,10 +2025,7 @@ fn popup(w: Raw, d: &Data) {
     }
     match cmd {
         1 => {
-            d.pinned.set(!d.pinned.get());
-            d.target();
-            d.explicit_pc_open();
-            d.explicit_tools_open()
+            d.toggle_expansion()
         }
         3 => {
             d.position.set((d.position.get() + 1) % 3);

@@ -33,10 +33,12 @@ fn render_ref() -> &'static str {
     const HOME: &str = "refs/heads/feature/liquid-aurora-reference-reconstruction";
     const EXPRESSIVE: &str = "refs/heads/design/island-expressive-v1";
     const GLASS: &str = "refs/heads/design/island-glass-v2";
+    const DYNAMIC: &str = "refs/heads/design/dynamic-island-2";
     match std::env::var("GITHUB_REF").as_deref() {
         Ok(HOME) => HOME,
         Ok(EXPRESSIVE) => EXPRESSIVE,
         Ok(GLASS) => GLASS,
+        Ok(DYNAMIC) => DYNAMIC,
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -70,10 +72,10 @@ fn capture(island: &Island, dir: &Path, name: &str) {
         0
     );
     if expanded {
-        assert_eq!(
+        assert_ne!(
             unsafe { PtInRegion(region, r.r / 2, island.data.dip(45)) },
             0,
-            "real gap must not intercept desktop input"
+            "expanded Island has one connected surface, no detached pill"
         );
         assert_ne!(
             unsafe { PtInRegion(region, r.r / 2, island.data.dip(68)) },
@@ -156,6 +158,21 @@ fn native_reference_owned_frames() {
         summary: "От сети · тестовый источник".into(),
     };
     d.no_motion.set(true);
+    let id = d.window.get();
+    // Exercise 100 real owned HWND geometry cycles without moving the user's cursor.
+    for _ in 0..100 {
+        island.toggle_pin();
+        assert_eq!(d.curve.get().to, 1.);
+        assert_eq!(d.window.get(), id);
+        assert_eq!(d.shapes(d.size.get().0, d.size.get().1).len(), 1);
+        unsafe { SendMessageW(w, 0x2a3, 0, 0); }
+        assert_eq!(d.curve.get().to, 1., "leave is not close");
+        island.toggle_pin();
+        assert_eq!(d.curve.get().to, 0.);
+        assert_eq!(d.window.get(), id);
+        assert_eq!(d.logical(d.size.get().1), scene::COMPACT_H);
+    }
+    println!("NEXORA_ISLAND_SINGLE_SURFACE=PASS;cycles=100;owned_hwnd;same_window;leave_does_not_close;independent_duplicate=NOT_CREATED");
     capture(&island, &dir, "086-compact.bmp");
     island.toggle_pin();
     capture(&island, &dir, "088-expanded.bmp");
