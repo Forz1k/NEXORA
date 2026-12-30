@@ -135,7 +135,7 @@ impl View {
                 preview:if include_preview{preview.map(str::to_owned)}else{None}}
         }).collect();
         let buttons=self.buttons_for(w,state,reveal,&rows);
-        ClipboardFrame{state,status:self.status(),notice:self.notice,count:self.count(),matched:self.matched(),has_query:self.has_query(),
+        ClipboardFrame{state,status:self.status(),notice:self.notice(),count:self.count(),matched:self.matched(),has_query:self.has_query(),
             feedback:self.feedback.filter(|(_,until)|now<*until&&state==SessionState::Active).map(|(kind,_)|kind),
             rows,buttons,offset:self.offset,reveal,filter:self.filter}
     }
