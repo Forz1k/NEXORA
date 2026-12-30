@@ -57,7 +57,8 @@ jobs:
           $out=Join-Path $env:RUNNER_TEMP 'media-center-png'
           New-Item -ItemType Directory -Path $out | Out-Null
           $frames=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'media-center-bmp') -Filter '*.bmp')
-          if($frames.Count -ne 5){throw 'Expected five own-surface captures'}
+          $frames+=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'media-lyrics-loaded-bmp') -Filter '*.bmp')
+          if($frames.Count -ne 6){throw 'Expected six own-surface captures including real synthetic lyric load'}
           foreach($f in $frames){
             $im=[Drawing.Image]::FromFile($f.FullName)
             try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
@@ -65,6 +66,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: island-media-ui-owned
-          path: \${{ runner.temp }}/media-center-png
+          path: ${{ runner.temp }}/media-center-png
           retention-days: 1
           if-no-files-found: error

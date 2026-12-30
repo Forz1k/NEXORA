@@ -191,6 +191,11 @@ impl Client {
     pub(super) fn select(&self, req: Select) -> bool {
         self.submit(Intent::Select(req))
     }
+    pub(super) fn track_is_current(&self, revision: u64) -> bool {
+        revision != 0
+            && !self.signal.stopped()
+            && self.signal.track_revision.load(Ordering::Acquire) == revision
+    }
     pub(super) fn refresh(&self) {
         self.signal.mark();
     }
@@ -1378,6 +1383,20 @@ mod hosted {
             let _clean = Cleanup(path.clone());
             f.write_all(b"[00:01]Local file test first line\n[00:20]Second QA marker\n[00:44]Third QA marker").unwrap();
             drop(f);
+            let cancelled = std::sync::atomic::AtomicBool::new(true);
+            assert!(nexora_cleanup::read_selected_local_lyrics(&path, &cancelled).is_err());
+            let no_cancel = std::sync::atomic::AtomicBool::new(false);
+            assert!(
+                nexora_cleanup::read_selected_local_lyrics(&path.with_extension("bin"), &no_cancel)
+                    .is_err()
+            );
+            assert!(
+                nexora_cleanup::read_selected_local_lyrics(
+                    std::path::Path::new(r"\\server\share\a.lrc"),
+                    &no_cancel
+                )
+                .is_err()
+            );
             let key = d.track_key().expect("owned track after seek");
             d.lyric_pending.replace(Some(
                 crate::tray::island::lyrics_pick::own_fixture(key, &path)
@@ -1394,6 +1413,13 @@ mod hosted {
             assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_some());
             unsafe { SendMessageW(w, 0x202, 0, d.test_point(Target::LyricOffset(250))) };
             assert_eq!(d.lyric_offset.get(), 250);
+            let out = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+                .join("media-lyrics-loaded-bmp");
+            std::fs::create_dir(&out).unwrap();
+            // Only own synthetic SMTC + own synthetic file. No system media.
+            unsafe { UpdateWindow(w) };
+            crate::tray::island::reference_qa::capture(&island, &out, "lyrics-loaded.bmp");
+
             d.media_layout
                 .set(crate::island_media_center::MediaLayout::Split);
             d.revoke_lyrics();

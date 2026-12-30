@@ -45,7 +45,7 @@ fn render_ref() -> &'static str {
     }
 }
 
-fn capture(island: &Island, dir: &Path, name: &str) {
+pub(super) fn capture(island: &Island, dir: &Path, name: &str) {
     let w = island.data.window.get();
     let mut pid = 0;
     let mut r = Rect::default();

@@ -39,6 +39,8 @@ struct OpenFileName {
     reserved2: u32,
     flags_ex: u32,
 }
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<OpenFileName>() == 152);
 #[link(name = "comdlg32")]
 unsafe extern "system" {
     fn GetOpenFileNameW(open: *mut OpenFileName) -> i32;

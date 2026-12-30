@@ -896,8 +896,7 @@ impl Data {
                 if let Some(key)=self.track_key() && self.lyric_pending.borrow().is_none(){
                     if let Some(p)=lyrics_pick::open(key){
                         self.lyric_pending.replace(Some(p));
-                        if unsafe{SetTimer(w,LYRIC_TICK,100,null_mut())}==0{self.lyric_pending.borrow_mut().take();}
-                        self.lyric_status.set("Выбор локального файла…");
+                        if unsafe{SetTimer(w,LYRIC_TICK,100,null_mut())}==0{self.lyric_pending.borrow_mut().take();self.lyric_status.set("Диалог недоступен");}else{self.lyric_status.set("Выбор локального файла…");}
                     }else{self.lyric_status.set("Диалог уже открыт или недоступен");}
                     self.redraw();
                 }
@@ -1005,7 +1004,7 @@ impl Data {
     fn track_key(&self)->Option<crate::island_media_center::TrackKey>{
         let v=self.media_view.borrow();
         if !self.media_enabled.get()||v.track_revision==0||(v.title.is_empty()&&v.artist.is_empty()){return None}
-        self.media_client.borrow().as_ref().map(|c|crate::island_media_center::TrackKey{client_cookie:c.cookie,track_revision:v.track_revision})
+        self.media_client.borrow().as_ref().filter(|c|c.track_is_current(v.track_revision)).map(|c|crate::island_media_center::TrackKey{client_cookie:c.cookie,track_revision:v.track_revision})
     }
     #[cfg(feature = "gsmtc-media")]
     fn revoke_lyrics(&self){
