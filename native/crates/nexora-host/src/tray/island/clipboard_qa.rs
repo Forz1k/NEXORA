@@ -73,6 +73,11 @@ impl Fixture {
         }
     }
     fn drain(&self){for _ in 0..128{if !self.next_update(Duration::ZERO){return}} panic!("excess fixture updates")}
+    fn can_attribute(&self,history:&History)->bool{
+        let Some(_o)=Open::try_open(self.0)else{return false};
+        assert!(test_owner_allowed());
+        Attribution::current().is_some_and(|a|history.accepts_source(&a.source()))
+    }
     fn observe_formats(&self,privacy:&Privacy)->Formats{
         let _o=Open::try_open(self.0).expect("own clipboard available");
         assert!(test_owner_allowed());
@@ -149,19 +154,28 @@ fn isolated_hosted_owned_hwnd(){
         }
     }else{println!("CLIPBOARD_SYNTHETIC_NOT_RUN foreground attribution unavailable");}
     let sensitive=[(privacy.exclude,&[1u8][..]),(privacy.history,&[0u8;4][..]),(privacy.cloud,&[1u8;4][..]),(privacy.history,&[1u8][..])];
+    let mut marker_exact=true;
     for (marker,value) in sensitive{
         fix.put_text("Synthetic marked text",Some((marker,value)));
         assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
         assert_eq!(fix.observe_formats(&privacy),Formats::Confidential);
+        let attributed=fix.can_attribute(&model);
         let before=reads();let got=listener.on_update(&mut model,n);
-        assert!(matches!(got,Capture::Rejected(Reject::Private|Reject::Source)));
+        if attributed {assert_eq!(got,Capture::Rejected(Reject::Private));}
+        else{marker_exact=false;assert!(matches!(got,Capture::Rejected(Reject::Private|Reject::Source)));}
+
         assert_eq!(reads(),before);
     }
     note("privacy_marker_before_read");
+    if marker_exact{note("explicit_privacy_marker_classification")}
+    else{println!("CLIPBOARD_SYNTHETIC_NOT_RUN marker classification: source attribution unavailable");}
     let custom=unsafe{RegisterClipboardFormatW(wide("NEXORA.Synthetic.Private.Unknown.1").as_ptr())};assert_ne!(custom,0);
     fix.put_text("Unknown-format synthetic text",Some((custom,&[0])));
     assert!(fix.next_update(Duration::from_secs(2)));fix.drain();assert_eq!(fix.observe_formats(&privacy),Formats::Unsupported);
-    let before=reads();assert!(matches!(listener.on_update(&mut model,n),Capture::Rejected(Reject::Unsupported|Reject::Source)));
+    let attributed=fix.can_attribute(&model);
+    let before=reads();let got=listener.on_update(&mut model,n);
+    if attributed{assert_eq!(got,Capture::Rejected(Reject::Unsupported));note("explicit_unknown_format_classification");}
+    else{assert!(matches!(got,Capture::Rejected(Reject::Unsupported|Reject::Source)));println!("CLIPBOARD_SYNTHETIC_NOT_RUN unknown classification: source attribution unavailable");}
     assert_eq!(reads(),before);note("unknown_format_before_read");
 
     // Explicitly excluded own executable must reject before payload access.
@@ -206,7 +220,10 @@ fn isolated_hosted_owned_hwnd(){
         assert_eq!(owned_marker_dword(privacy.history),0);assert_eq!(owned_marker_dword(privacy.cloud),0);}
     note("explicit_copy_optout_first");
     assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
-    let before=reads();assert!(matches!(listener.on_update(&mut model,n),Capture::Rejected(Reject::Private|Reject::Source)));
+    let attributed=fix.can_attribute(&model);
+    let before=reads();let got=listener.on_update(&mut model,n);
+    if attributed{assert_eq!(got,Capture::Rejected(Reject::Private));note("explicit_recopy_marker_classification");}
+    else{assert!(matches!(got,Capture::Rejected(Reject::Private|Reject::Source)));println!("CLIPBOARD_SYNTHETIC_NOT_RUN recopy marker classification: source attribution unavailable");}
     assert_eq!(reads(),before);note("no_own_recopy_retention");
     // Test fault injection asserts order and no text transfer when a marker fails.
     reset_transfers();FAIL_FORMAT.with(|v|v.set(Some(privacy.cloud)));
