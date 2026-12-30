@@ -2498,6 +2498,9 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
     assert!(publish());for _ in 0..10{pump();}
     assert_eq!(d.clipboard.borrow().count(),0);assert!(!d.clipboard.borrow().needs_tick());
     println!("CLIPBOARD_UI_PASS actual_page_default_off_no_backfill");
+    let images=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nexora-clipboard-ui-owned-bmp");
+    std::fs::create_dir(&images).expect("fresh owned synthetic image directory");
+    clipboard_ui::capture_owned(&island,&images,"clipboard-off.bmp");
     let activate=|confirmed:bool|{
         let Some(choice)=AppCandidate::observe(source)else{return false;};
         let mut view=d.clipboard.borrow_mut();
@@ -2512,10 +2515,14 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
     assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
     let first=d.clipboard.borrow().rows().next().unwrap().id;
     println!("CLIPBOARD_UI_PASS explicit_scope_real_wm_clipboardupdate_generic_rows");
+    assert_eq!(d.clipboard.borrow().rows().count(),1);
+    clipboard_ui::capture_owned(&island,&images,"clipboard-generic.bmp");
     press(Target::Clipboard(Action::Reveal));
     until(&||{let v=d.clipboard.borrow();v.rows().any(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words"))},Duration::from_secs(5));
     println!("CLIPBOARD_UI_PASS actual_owned_wm_lbuttonup_explicit_reveal");
-    until(&||{let v=d.clipboard.borrow();v.rows().all(|r|v.preview(r).is_none())},Duration::from_secs(14));
+    {let v=d.clipboard.borrow();assert_eq!(v.rows().count(),1);assert!(v.rows().all(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words")));}
+    clipboard_ui::capture_owned(&island,&images,"clipboard-revealed-synthetic.bmp");
+    until(&||{let v=d.clipboard.borrow();v.rows().next().is_some()&&v.rows().all(|r|v.preview(r).is_none()&&r.preview.is_none())},Duration::from_secs(14));
     assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
     println!("CLIPBOARD_UI_PASS real_twelve_second_reveal_expiry");
     d.clipboard.borrow_mut().apply_search("synthetic".into()); // native dialog typing is separately unverified

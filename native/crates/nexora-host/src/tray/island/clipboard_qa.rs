@@ -87,7 +87,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self){
         // Only clear our own synthetic data if ownership is unchanged under lock.
-        if let Some(_o)=Open::try_open(self.0){if unsafe{GetClipboardOwner()}==self.0{unsafe{EmptyClipboard();}}}
+        if let Some(_o)=Open::try_open(self.0)&&unsafe{GetClipboardOwner()}==self.0{unsafe{EmptyClipboard();}}
         EXPECTED_OWNER.with(|w|w.set(null_mut()));
         unsafe{DestroyWindow(self.0);}
     }

@@ -43,6 +43,24 @@ jobs:
         env:
           NEXORA_ISOLATED_CLIPBOARD_QA: '1'
         run: ./native/crates/nexora-host/src/clipboard_package_fixture_qa.ps1
+      - name: Export owned synthetic Clipboard frames, never desktop screenshots
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $dir="$env:RUNNER_TEMP/nexora-clipboard-ui-owned-bmp"
+          $out=New-Item -ItemType Directory "$env:RUNNER_TEMP/nexora-clipboard-ui-owned-png"
+          foreach($f in Get-ChildItem $dir -Filter *.bmp){
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+          }
+          if(@(Get-ChildItem $out -Filter *.png).Count -ne 3){throw 'Expected exactly three synthetic own-window frames'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Windows'
+        with:
+          name: clipboard-native-owned-synthetic-frames
+          path: ${{ runner.temp }}/nexora-clipboard-ui-owned-png/
+          retention-days: 7
   studio-package:
     runs-on: windows-2025
     timeout-minutes: 25
@@ -109,3 +127,8 @@ jobs:
           if($LASTEXITCODE){throw 'Native strict lint'}
           cargo clippy --locked --manifest-path native/media-experiment/Cargo.toml --all-targets -- -D warnings
           if($LASTEXITCODE){throw 'Media host strict lint'}
+      - name: Native regression including event-slot privacy fence
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native tests'}

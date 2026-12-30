@@ -115,7 +115,7 @@ fn read_unicode()->Option<String>{
     let h=unsafe{GetClipboardData(CF_UNICODETEXT)};
     if h.is_null(){return None}
     let size=unsafe{GlobalSize(h)};
-    if size<2||size>MAX_GLOBAL||size%2!=0{return None}
+    if !(2..=MAX_GLOBAL).contains(&size)||!size.is_multiple_of(2){return None}
     let p=unsafe{GlobalLock(h)};
     if p.is_null(){return None}
     let _lock=Lock(h);
@@ -244,4 +244,4 @@ pub(super) fn qa_publish(window:Raw,private:bool)->Option<u32>{
     drop(_g);Some(unsafe{GetClipboardSequenceNumber()})
 }
 #[cfg(nexora_clipboard_hosted_qa)]
-pub(super) fn qa_clear(window:Raw){if let Some(_g)=Open::try_open(window){if unsafe{GetClipboardOwner()}==window{unsafe{EmptyClipboard();}}}}
+pub(super) fn qa_clear(window:Raw){if let Some(_g)=Open::try_open(window)&&unsafe{GetClipboardOwner()}==window{unsafe{EmptyClipboard();}}}

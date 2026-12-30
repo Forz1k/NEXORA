@@ -46,21 +46,35 @@ enum Command{
     Copy{token:Token,request:u64,id:u64}
 }
 impl Command{fn token(&self)->Token{match self{Self::Sequence{token,..}|Self::Snapshot{token,..}|Self::FullText{token,..}|Self::Pin{token,..}|Self::Delete{token,..}|Self::Copy{token,..}=>*token}}}
-// Single slot storing at most one bounded event. Both broker failure and UI
-// revocation can clear it, even if the UI never polls a failed session.
-// No UI wait on mutex; broker lock only in final cleanup.
-#[derive(Default)]struct EventSlot(Mutex<Option<Event>>);
+// One bounded payload response plus one coalesced metadata-only count.
+// A count notification cannot displace an explicit reveal/search response,
+// and a busy response slot cannot lose the latest generic count.
+#[derive(Default)]struct EventSlot{payload:Mutex<Option<Event>>,changed:AtomicU64}
 impl EventSlot{
     fn publish(&self,cancel:&Cancel,event:Event){
-        if let Ok(mut slot)=self.0.try_lock(){if !cancel.revoked()&&slot.is_none(){*slot=Some(event)}}
+        if cancel.revoked(){return}
+        if let Event::Changed{count,..}=event{
+            self.changed.store(count as u64+1,Ordering::Release);
+            if cancel.revoked(){self.changed.store(0,Ordering::Release);}
+            return
+        }
+        if let Ok(mut slot)=self.payload.try_lock()&&!cancel.revoked()&&slot.is_none(){*slot=Some(event)}
     }
-    fn take(&self)->Option<Event>{self.0.try_lock().ok()?.take()}
+    fn take(&self,token:Token)->Option<Event>{
+        if let Ok(mut slot)=self.payload.try_lock()&&slot.is_some(){return slot.take()}
+        let count=self.changed.swap(0,Ordering::AcqRel);
+        (count>0).then(||Event::Changed{token,count:(count-1) as usize})
+    }
     fn clear_ui(&self){
-        match self.0.try_lock(){Ok(mut slot)=>{drop(slot.take());},
+        self.changed.store(0,Ordering::Release);
+        match self.payload.try_lock(){Ok(mut slot)=>{drop(slot.take());},
             Err(TryLockError::Poisoned(e))=>{drop(e.into_inner().take());},
             Err(TryLockError::WouldBlock)=>{}}
     }
-    fn clear_broker(&self){drop(self.0.lock().unwrap_or_else(|e|e.into_inner()).take());}
+    fn clear_broker(&self){
+        self.changed.store(0,Ordering::Release);
+        drop(self.payload.lock().unwrap_or_else(|e|e.into_inner()).take());
+    }
 }
 pub(crate) struct Broker{
     token:Token,send:Option<SyncSender<Command>>,events:Arc<EventSlot>,
@@ -103,7 +117,7 @@ impl Broker{
     }
     pub(crate) fn try_event(&self)->Option<Event>{
         if !self.active(){return None}
-        let mut event=self.events.take()?;
+        let mut event=self.events.take(self.token)?;
         let now=Instant::now();
         match &mut event{
             Event::Snapshot{rows,..}=>rows.retain(|r|now<r.expires_at),
@@ -205,3 +219,19 @@ impl SequenceListener{
     }
 }
 impl Drop for SequenceListener{fn drop(&mut self){unsafe{RemoveClipboardFormatListener(self.window);}}}
+
+#[cfg(test)]
+mod event_slot_tests{
+    use super::*;
+    #[test]
+    fn latest_generic_count_does_not_displace_bounded_response(){
+        let slot=EventSlot::default();let cancel=Cancel::new();let token=Token{session:1,epoch:2};
+        slot.publish(&cancel,Event::Changed{token,count:1});
+        slot.publish(&cancel,Event::Snapshot{token,request:7,rows:Vec::new(),total:1});
+        slot.publish(&cancel,Event::Changed{token,count:3});
+        assert!(matches!(slot.take(token),Some(Event::Snapshot{request:7,..})));
+        assert!(matches!(slot.take(token),Some(Event::Changed{count:3,..})));
+        cancel.revoke();slot.clear_ui();slot.publish(&cancel,Event::Changed{token,count:99});
+        assert!(slot.take(token).is_none());
+    }
+}

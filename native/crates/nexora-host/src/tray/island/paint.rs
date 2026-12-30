@@ -808,7 +808,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     box_(rect(18,y,w-18,y+45),10,card,edge);
                     let kind=match row.kind{crate::island_model::clipboard::Kind::Text=>"Текст",crate::island_model::clipboard::Kind::Link=>"Ссылка"};
                     let seconds=row.expires_at.saturating_duration_since(Instant::now()).as_secs();
-                    let generic=format!("{} · {} мин{}",kind,(seconds+59)/60,if row.pinned{" · закреплено"}else{""});
+                    let generic=format!("{} · {} мин{}",kind,seconds.div_ceil(60),if row.pinned{" · закреплено"}else{""});
                     let text=view.preview(row).map_or(generic,|p|p.replace(['\r','\n']," "));
                     txt(&text,28,y+5,w-155,y+39,13,500,ink);
                 }

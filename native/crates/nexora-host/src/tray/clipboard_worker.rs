@@ -182,6 +182,7 @@ fn run_child()->io::Result<()>{
 /// One-in-flight broker. This is NOT an UI-thread API. Caller retains verified
 /// StudioPackage through its lifetime, immediately rejects all old epochs and
 /// drops/retire this owned worker on revoke, lock, suppression or close.
+type PipeSetup=(SyncSender<Vec<u8>>,Receiver<io::Result<Vec<u8>>>,wire::Fence);
 pub(crate) struct Worker<'a>{
     _package:&'a StudioPackage,child:Child,cancel:Cancel,send:Option<SyncSender<Vec<u8>>>,writer:Option<thread::JoinHandle<()>>,reader:Option<thread::JoinHandle<()>>,
     receive:Receiver<io::Result<Vec<u8>>>,fence:wire::Fence,scope:Vec<u8>,epoch:u64
@@ -204,7 +205,7 @@ impl<'a> Worker<'a>{
             return Err(if (unsafe{WaitForSingleObject(child.as_raw_handle(),3000)})==0{e}else{unproven()})
         }
         let mut writer=None;let mut reader=None;
-        let result=(|| -> io::Result<(SyncSender<Vec<u8>>,Receiver<io::Result<Vec<u8>>>,wire::Fence)> {
+        let result=(|| -> io::Result<PipeSetup> {
         let cg=generation(child.as_raw_handle())?;let pg=generation(unsafe{GetCurrentProcess()})?;
         let mut nonce=[0u8;16];if unsafe{BCryptGenRandom(null_mut(),nonce.as_mut_ptr(),16,2)}<0||nonce==[0;16]{return Err(invalid())}
         let hello=Hello{parent:std::process::id(),pg,cg,epoch:permit.epoch(),nonce,identity:package.identity().as_bytes().try_into().map_err(|_|invalid())?,scope:scope.len() as u32};

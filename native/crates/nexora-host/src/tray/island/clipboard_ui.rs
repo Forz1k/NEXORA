@@ -240,7 +240,7 @@ fn search_template()->Vec<u32>{
     fn d(v:&mut Vec<u16>,x:u32){v.extend([x as u16,(x>>16) as u16]);}
     fn z(v:&mut Vec<u16>,x:&str){v.extend(wide(x));}
     fn item(v:&mut Vec<u16>,style:u32,geometry:[u16;4],id:u16,class:u16,title:&str){
-        if v.len()%2!=0{v.push(0);}
+        if !v.len().is_multiple_of(2){v.push(0);}
         d(v,style);d(v,0);v.extend(geometry);v.extend([id,0xffff,class]);z(v,title);v.push(0);
     }
     let mut v=Vec::new();
@@ -249,8 +249,8 @@ fn search_template()->Vec<u32>{
     item(&mut v,0x50810080,[8,22,204,14],100,0x81,"");
     item(&mut v,0x50010001,[88,49,58,16],1,0x80,"Найти");
     item(&mut v,0x50010000,[154,49,58,16],2,0x80,"Отмена");
-    if v.len()%2!=0{v.push(0);}
-    v.chunks_exact(2).map(|x|u32::from(x[0])|(u32::from(x[1])<<16)).collect()
+    if !v.len().is_multiple_of(2){v.push(0);}
+    v.as_chunks::<2>().0.iter().map(|x|u32::from(x[0])|(u32::from(x[1])<<16)).collect()
 }
 unsafe extern "system" fn search_proc(w:Raw,msg:u32,a:usize,b:isize)->isize{
     match msg{
@@ -277,3 +277,40 @@ unsafe extern "system" fn search_proc(w:Raw,msg:u32,a:usize,b:isize)->isize{
 /// No pixel cache or automatic preview on leaving the page; actual rendering
 /// is in the existing glass scene so styling, controls and click geometry agree.
 pub(super) fn is_visible(d:&Data)->bool{d.page.get()==Page::Clipboard&&d.pinned.get()&&!d.suppressed.get()&&!d.region_failed.get()&&!d.passthrough.get()}
+
+/// Hosted-only owned surface capture. No screen DC or personal desktop.
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn capture_owned(island:&super::Island,dir:&std::path::Path,name:&str){
+    use std::io::Write;
+    #[link(name="gdi32")]
+    unsafe extern "system"{
+        fn CreateCompatibleDC(dc:Raw)->Raw;
+        fn CreateDIBSection(dc:Raw,header:*const u8,usage:u32,bits:*mut Raw,section:Raw,offset:u32)->Raw;
+        fn SelectObject(dc:Raw,object:Raw)->Raw;
+        fn DeleteDC(dc:Raw)->i32;
+        fn GdiFlush()->i32;
+    }
+    let w=island.data.window.get();
+    let mut r=Rect::default();
+    let mut pid=0;
+    assert!(island.live());
+    assert_ne!(unsafe{super::super::GetWindowThreadProcessId(w,&mut pid)},0);
+    assert_eq!(pid,std::process::id());
+    assert_ne!(unsafe{super::GetClientRect(w,&mut r)},0);
+    assert!((48..=1200).contains(&r.r)&&(15..=1000).contains(&r.b));
+    let bytes=(4*r.r*r.b) as usize;
+    #[repr(C,align(4))]struct Header([u8;40]);
+    let mut header=Header([0;40]);let info=&mut header.0;
+    info[0..4].copy_from_slice(&40u32.to_le_bytes());info[4..8].copy_from_slice(&r.r.to_le_bytes());info[8..12].copy_from_slice(&(-r.b).to_le_bytes());
+    info[12..14].copy_from_slice(&1u16.to_le_bytes());info[14..16].copy_from_slice(&32u16.to_le_bytes());info[20..24].copy_from_slice(&(bytes as u32).to_le_bytes());
+    let mut bits=null_mut();let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
+    let bmp=unsafe{CreateDIBSection(dc,info.as_ptr(),0,&mut bits,null_mut(),0)};assert!(!bmp.is_null()&&!bits.is_null());
+    let old=unsafe{SelectObject(dc,bmp)};assert!(!old.is_null()&&old as isize!=-1);
+    unsafe{SendMessageW(w,0x318,dc as usize,4);GdiFlush();}
+    let pixels=unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.to_vec();
+    unsafe{SelectObject(dc,old);super::DeleteObject(bmp);DeleteDC(dc);}
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p|p[..3]!=pixels[..3]));
+    let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join(name)).unwrap();
+    file.write_all(b"BM").unwrap();file.write_all(&((54+bytes) as u32).to_le_bytes()).unwrap();
+    file.write_all(&[0;4]).unwrap();file.write_all(&54u32.to_le_bytes()).unwrap();file.write_all(info).unwrap();file.write_all(&pixels).unwrap();
+}
