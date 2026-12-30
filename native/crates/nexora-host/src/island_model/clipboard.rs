@@ -22,7 +22,7 @@ pub(crate) struct Source<'a> {
     pub(crate) executable: &'a str,
     pub(crate) owner_foreground_match: bool,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Formats { Plain, Confidential, Unsupported }
 
 /// No Debug/Serialize/Clone on text-bearing records. Views borrow, never copy,

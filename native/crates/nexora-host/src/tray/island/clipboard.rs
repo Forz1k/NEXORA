@@ -110,6 +110,8 @@ impl Privacy {
 }
 /// Strictly bounded HGLOBAL view, explicit terminator, well-formed UTF-16 only.
 fn read_unicode()->Option<String>{
+    #[cfg(test)]
+    qa::note_read();
     let h=unsafe{GetClipboardData(CF_UNICODETEXT)};
     if h.is_null(){return None}
     let size=unsafe{GlobalSize(h)};
@@ -148,6 +150,9 @@ impl Listener {
         self.sequence=seq;
         let Some(_guard)=Open::try_open(self.window)else{return Capture::Rejected(Reject::Unsupported)};
         if unsafe{GetClipboardSequenceNumber()}!=seq{return Capture::Rejected(Reject::Unsupported)}
+        // Test harness may only ever read its own known synthetic owner.
+        #[cfg(test)]
+        if !qa::test_owner_allowed(){return Capture::Rejected(Reject::Source)}
         let Some(source)=Attribution::current()else{return Capture::Rejected(Reject::Source)};
         if !history.accepts_source(&source.source()){return Capture::Rejected(Reject::Source)}
         match self.privacy.formats(){
@@ -176,6 +181,8 @@ impl OwnedGlobal {
         Some(result)
     }
     fn transfer(&mut self,fmt:u32)->bool{
+        #[cfg(test)]
+        if qa::intercept_transfer(fmt){return false}
         if unsafe{SetClipboardData(fmt,self.0)}.is_null(){return false}
         self.0=null_mut();true // on success system owns HGLOBAL
     }
@@ -203,3 +210,7 @@ pub(crate) unsafe fn copy_from_history(window:Raw,h:&mut History,id:u64,now:Inst
     }
     CopyResult::Copied
 }
+
+#[cfg(test)]
+#[path="clipboard_qa.rs"]
+mod qa;

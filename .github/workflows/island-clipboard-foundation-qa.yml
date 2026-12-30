@@ -22,3 +22,9 @@ jobs:
       - name: Run synthetic model tests (Windows)
         if: runner.os == 'Windows'
         run: ./clipboard-tests.exe
+      - name: Run explicitly gated owned-HWND clipboard fixture
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+        run: ./clipboard-tests.exe --ignored --test-threads=1 --nocapture
