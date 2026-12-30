@@ -6,7 +6,47 @@ thread_local! {
 }
 struct Tape {
     start:Instant, save:bool, rows:Vec<String>, buffers:Vec<Vec<u8>>,
-    hosted:bool, selected:Vec<Selected>, selected_bytes:usize,
+    hosted:bool, selected:Vec<Selected>, selected_bytes:usize, stream:Stream,
+}
+/// Test-only lossless delta/PackBits: all actual presentations, not an
+/// interpolated strip of keyframes. No codec, file access or desktop readback
+/// in the product. Bounded memory; an exceeded cap fails the proof.
+#[derive(Default)]
+struct Stream { last:Vec<u32>, size:(i32,i32), bytes:Vec<u8>, count:u32 }
+impl Stream {
+    fn add(&mut self,w:i32,h:i32,us:u64,pixels:&[u32]){
+        assert_eq!(w as usize*h as usize,pixels.len());
+        assert!(pixels.len()<=2_000_000 && self.count<1200);
+        let delta=self.size==(w,h);
+        let word=|i:usize|pixels[i]^if delta{self.last[i]}else{0};
+        let mut encoded=Vec::new();
+        let mut i=0;
+        while i<pixels.len(){
+            let first=word(i);let mut same=1;
+            while same<32767 && i+same<pixels.len() && word(i+same)==first{same+=1;}
+            if same>=3{
+                encoded.extend_from_slice(&(0x8000|same as u16).to_le_bytes());
+                encoded.extend_from_slice(&first.to_le_bytes());i+=same;
+            }else{
+                let start=i;i+=same;
+                while i<pixels.len() && i-start<32767{
+                    if i+2<pixels.len() && word(i)==word(i+1) && word(i)==word(i+2){break}
+                    i+=1;
+                }
+                encoded.extend_from_slice(&((i-start)as u16).to_le_bytes());
+                for pos in start..i{encoded.extend_from_slice(&word(pos).to_le_bytes());}
+            }
+        }
+        assert!(self.bytes.len()+21+encoded.len()<=64*1024*1024,"synthetic capture limit");
+        self.bytes.extend_from_slice(&(w as u32).to_le_bytes());self.bytes.extend_from_slice(&(h as u32).to_le_bytes());
+        self.bytes.extend_from_slice(&us.to_le_bytes());self.bytes.push(u8::from(delta));
+        self.bytes.extend_from_slice(&(encoded.len()as u32).to_le_bytes());self.bytes.extend_from_slice(&encoded);
+        self.last.clear();self.last.extend_from_slice(pixels);self.size=(w,h);self.count+=1;
+    }
+    fn write(&self,dir:&std::path::Path) {
+        let mut f=std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join("motion.nxframes")).unwrap();
+        f.write_all(b"NXMF0001").unwrap();f.write_all(&self.count.to_le_bytes()).unwrap();f.write_all(&self.bytes).unwrap();
+    }
 }
 struct Selected { name:String, w:i32, h:i32, bits:Vec<u32> }
 impl Selected {
@@ -33,12 +73,13 @@ pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
         let stamp=t.start.elapsed().as_micros();
         t.rows.push(format!("{stamp},{},{},{},{},{},{},{},{},{:?},{}",r.r,r.b,g.progress,a.l,a.t,a.r,a.b,g.source,d.page.get(),d.behavior.get().border));
         if t.hosted {
+            t.stream.add(r.r,r.b,stamp.try_into().unwrap(),bits);
             let owner=match d.page.get(){Page::Home=>"home",Page::Music=>"music",Page::Timer=>"timer",Page::PrivacyFixture=>"privacy",_=>return};
             let phase=if g.morph {if d.curve.get().to==0.{"close"}else{"open"}}else if g.compact(){"compact"}else{"settled"};
             let bin=if g.morph{(g.progress*6.).floor() as u8}else{0};
             let name=format!("{owner}-{phase}-{}-{bin}",g.source);
             let bytes=bits.len()*4;
-            let keyframe=!g.morph || matches!(bin,1|3|5);
+            let keyframe=!g.morph || matches!(bin,1|2|3|5);
             if keyframe && t.selected.len()<80 && t.selected_bytes+bytes<=48*1024*1024 && !t.selected.iter().any(|f|f.name==name) {
                 t.selected_bytes+=bytes;
                 t.selected.push(Selected{name,w:r.r,h:r.b,bits:bits.to_vec()});
@@ -83,7 +124,7 @@ fn local_motion(){
     d.behavior.set(behavior::Behavior::default());
     d.paint_layout(true);unsafe{UpdateWindow(w)};
     let started=Instant::now();
-    TAPE.set(Some(Tape{start:started,save:record&&!hosted,rows:vec![],buffers:vec![],hosted,selected:vec![],selected_bytes:0}));
+    TAPE.set(Some(Tape{start:started,save:record&&!hosted,rows:vec![],buffers:vec![],hosted,selected:vec![],selected_bytes:0,stream:Stream::default()}));
     let render=||{
         d.paint_layout(true);
         unsafe{UpdateWindow(w)};
@@ -195,6 +236,8 @@ fn local_motion(){
             assert!(tape.selected.iter().any(|f|f.name.starts_with(&format!("{owner}-settled"))),"missing settled {owner}");
             assert!(tape.selected.iter().filter(|f|f.name.starts_with(&format!("{owner}-open"))).count()>=2,"missing opening {owner}");
         }
+        assert_eq!(tape.stream.count as usize,tape.rows.len());
+        tape.stream.write(&dir);
         for f in &tape.selected{f.write(&dir);}
         println!("NX31_OWNED_MOTION rows={} selected={} desktop=NOT_CAPTURED real_microphone=NOT_RUN",tape.rows.len(),tape.selected.len());
     }else if record {

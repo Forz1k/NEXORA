@@ -191,7 +191,7 @@ impl Data {
                 let mut shapes=vec![self.shape(g.panel,g.progress)];
                 if g.siblings()>0. {
                     for (i,r) in super::liquid::parts(g.row).into_iter().enumerate(){
-                        if i!=g.source && let Some(r)=r {shapes.push(self.shape(r,0.));}
+                        if g.sibling_visible(i) && let Some(r)=r {shapes.push(self.shape(r,0.));}
                     }
                 }
                 return shapes;
@@ -340,20 +340,13 @@ impl Data {
                             let body=if self.look.get().theme==4{paint::panel_color(self)}else{0x09090e};
                             let a=shape.area;
                             let fade=(self.dip(22)as f32*(1.-g.progress).min(0.65))as i32;
-                            let source=super::liquid::parts(g.row)[g.source].unwrap();
-                            let start=self.shape(source,0.);
-                            let retain=((1.-g.progress/0.235).clamp(0.,1.)*256.)as u32;
                             for (y,row) in pixels.chunks_exact_mut(stride).enumerate().take(a.b.max(0) as usize).skip(a.t.max(0) as usize){
                                 for (x,p) in row.iter_mut().enumerate().take(a.r.max(0) as usize).skip(a.l.max(0) as usize){
                                     if y<band && !strip.is_empty() && shape.cover(x as i32,y as i32)==0 {continue;}
                                     let src=if x<offset || x>=offset+span {body}else{strip.get(y*stride+x).copied().unwrap_or(*p)};
                                     let distance=(x as i32-a.l).min(a.r-1-x as i32).min(a.b-1-y as i32);
                                     let opacity=if fade>1 && distance<fade{alpha*distance.max(0)as u32/fade as u32}else{alpha};
-                                    let mut color=blend_pixel(src,body,opacity);
-                                    if g.source!=1 && retain>0 && start.cover(x as i32,y as i32)>0 && y<band {
-                                        color=blend_pixel(*p,color,retain);
-                                    }
-                                    *p=color;
+                                    *p=blend_pixel(src,body,opacity);
                                 }
                             }
                             paint::moving_header(dc,self,g);

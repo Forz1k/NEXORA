@@ -559,7 +559,7 @@ pub(super) fn draw_neighbour_borders(dc:Raw,d:&Data,g:super::liquid::FrameGeomet
     let b=d.behavior.get();
     if b.enabled(false){
         for (i,r) in super::liquid::parts(g.row).into_iter().enumerate(){
-            if i!=g.source && let Some(r)=r{
+            if g.sibling_visible(i) && let Some(r)=r{
                 let s=d.shape(r,0.);
                 glass::contour(dc,s.area,s.radius,d.dip(1).max(1)as f32,b,d.border_phase(now));
             }
@@ -806,8 +806,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let y=170+i as i32*43;let brand=rgb(if telegram{0x26a5e4}else{0x5865f2});
                 box_(rect(18,y,w-18,y+38),12,card,edge);
                 if i!=0 || !d.frame.get().is_some_and(|g|g.morph && g.source==2) {
-                box_(rect(25,y+5,53,y+33),10,brand,brand);
-                let _=glass::fixture_app_mark(dc,telegram,dp(31),dp(d.fit_y(y+11)),dp(16));}
+                let group=super::morph_text::group(dc,rect(23,y+3,55,y+35));
+                if group.visible{
+                    box_(rect(25,y+5,53,y+33),10,brand,brand);
+                    let _=glass::fixture_app_mark(dc,telegram,dp(31),dp(d.fit_y(y+11)),dp(16));
+                }}
                 txt(name,64,y,w-50,y+38,15,600,ink);
                 rounded(dc,rect(w-42,y+14,w-32,y+24),dp(10),rgb(0xff9a4d));
             }
@@ -1557,7 +1560,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
         Page::Timer => {
-            icon(Icon::Clock, 18, 79, 28, accent);
+            if !d.frame.get().is_some_and(|g|g.morph && g.source==2){
+                let group=super::morph_text::group(dc,rect(16,77,48,109));
+                if group.visible{icon(Icon::Clock, 18, 79, 28, accent);}
+            }
             let sec = f
                 .remaining(Instant::now())
                 .unwrap_or(if matches!(f, Focus::Idle) { 300 } else { 0 });
@@ -1706,6 +1712,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             continue; // drawn with the page as round symbols
         }
         let tab = r.t == 65;
+        // The entire control must fit: never show an empty piece of the selected
+        // background or half a tab while its caption is still outside the rim.
+        let over=if tab && w>=700{(tab_block(&b.text)+16-(r.r-r.l)).clamp(0,10)/2}else{0};
+        let pad=if !hc && look.theme!=4 && b.primary {6}else{1};
+        let group=super::morph_text::group(dc,rect(r.l-over-pad,r.t-pad,r.r+over+pad,r.b+pad));
+        if !group.visible{continue;}
         let hot = d.hot.get() == Some(b.target);
         #[cfg(feature="gsmtc-media")]
         let media_segment=matches!(b.target,Target::MediaLayout(_));
@@ -2109,11 +2121,11 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     let head=(r.l+r.r)/2;
     let y=mix((start.t+start.b)/2,20);
     let end=(g.target.l+g.target.r)/2;
-    let alpha=if g.source==1{100}else{((p-0.23)*405.).clamp(0.,100.)as u32};
+    let alpha=if g.source==1{100}else if g.sibling_visible(1){0}else{78+(p*22.)as u32};
     let ink=blend(rgb(panel_color(d)),ink,alpha);
     if g.source==1 || (alpha>0 && r.r-r.l>=196) {
         let hx=if g.source==1 {mix(start.l+12,end-88)}else{head-88};
-        let size=if g.source==1{mix(20,24)}else{(24*alpha as i32/100).max(1)};
+        let size=if g.source==1{mix(20,24)}else{24};
         let _=glass::mark(dc,dp(hx),dp(y-size/2),dp(size));
         let caption=super::clock_caption(d.clock());
         let left=if g.source==1{mix(start.l+38,end-60)}else{head-60};
@@ -2132,12 +2144,16 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     #[cfg(test)]
     if g.source==2 && d.page.get()==Page::PrivacyFixture {
         let telegram=d.privacy_fixture()==2;
-        let x=(r.l+mix(10,31)).min(r.r-24);
-        let top=mix(start.t+10,181).min(r.b-23);
+        let (x,top)=g.shared_icon(start.l+10,start.t+10,31,d.fit_y(181),16,d.fit_y(170));
         let margin=mix(4,6);
         let badge=scene::rect(dp(x-margin),dp(top-margin),dp(x+16+margin),dp(top+16+margin));
         rounded(dc,badge,dp(20),rgb(if telegram{0x26a5e4}else{0x5865f2}));
         let _=glass::fixture_app_mark(dc,telegram,dp(x),dp(top),dp(16));
+    }
+    if g.source==2 && d.page.get()==Page::Timer {
+        let size=mix(16,28);
+        let (x,y)=g.shared_icon(start.r-78,start.t+10,18,d.fit_y(79),size,d.fit_y(67));
+        stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),rgb(d.look.get().tint(0xd2a8ff)));
     }
     if p>0.72 {
         let x=r.r-21;

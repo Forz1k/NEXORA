@@ -45,7 +45,7 @@ jobs:
           foreach($path in @($env:NEXORA_LIQUID_QA,$profile)){if(Test-Path -LiteralPath $path){throw 'Requires fresh profile'};[void](New-Item -ItemType Directory -Path $path)}
           $env:LOCALAPPDATA=$profile
           Set-Location native
-          $log=cargo +1.100.1 test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::local_motion -- --ignored --test-threads=1 --nocapture
+          $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::local_motion -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log | Out-Host
           if($code -or ($log -join "`n") -notmatch 'NX31_OWNED_MOTION rows=\d+ selected=\d+ desktop=NOT_CAPTURED real_microphone=NOT_RUN' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Explicit live fixture did not pass'}
       - name: Export only fixed synthetic Island PNGs and timing
@@ -62,6 +62,9 @@ jobs:
                 $im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
           }
           Copy-Item -LiteralPath (Join-Path $from 'frames.csv') -Destination $out
+          $stream=Get-Item -LiteralPath (Join-Path $from 'motion.nxframes')
+          if(($stream.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $stream.Length -gt (64MB+12) -or $stream.Length -le 12){throw 'Invalid bounded synthetic frame stream'}
+          Copy-Item -LiteralPath $stream.FullName -Destination $out
           @{commit=$env:GITHUB_SHA; tree=(git rev-parse 'HEAD^{tree}').Trim(); source='owned HWND, composited onto synthetic grey only'; physical='NOT_RUN'; owner_approval='NOT_RUN'; frames=$items.Count}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

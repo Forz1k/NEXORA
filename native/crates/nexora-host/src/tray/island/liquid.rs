@@ -127,7 +127,36 @@ impl FrameGeometry{
         }
     }
     pub fn compact(self)->bool{!self.morph&&self.progress==0.}
-    pub fn siblings(self)->f32{(1.-self.progress/0.235).clamp(0.,1.)}
+    // Retire a neighbour before the expanding rim touches it. Fading a whole
+    // black glass capsule through white-grey on a light desktop looks like a ghost.
+    pub fn sibling_visible(self,i:usize)->bool {
+        if i==self.source || self.progress>=0.20 {return false}
+        let Some(r)=parts(self.row)[i] else{return false};
+        r.r+3<=self.panel.l || self.panel.r+3<=r.l
+    }
+    pub fn siblings(self)->f32 {
+        if (0..3).any(|i|self.sibling_visible(i)){1.-self.progress*0.8}else{0.}
+    }
+    pub fn page_origin(self)->i32 {
+        (self.panel.r-(self.target.r-self.target.l)).clamp(0,2*self.target.l.max(0)+1)
+    }
+    /// A shared icon travels in the clear upper lane until its final icon
+    /// column is inside the rim. It must not cross the adjacent row caption.
+    pub fn shared_icon(self, from_x:i32, from_y:i32, end_x:i32, end_y:i32, size:i32, row_top:i32)->(i32,i32) {
+        let p=self.progress;
+        let dest=self.page_origin()+end_x;
+        let guard=6;
+        let left=self.panel.l+guard;
+        let right=(self.panel.r-size-guard).max(left);
+        let x=(from_x as f32+(dest-from_x)as f32*(1.-(1.-p).powi(3))).round()as i32;
+        let x=x.clamp(left,right);
+        let room=((dest-left)as f32/16.).clamp(0.,1.);
+        let landing=room*room*(3.-2.*room);
+        let upper=(row_top-size-8).min(end_y);
+        let goal=end_y;
+        let y=from_y as f32+(upper as f32+(goal-upper)as f32*landing-from_y as f32)*p;
+        (x,(y.round()as i32).clamp(self.panel.t+2,(self.panel.b-size-3).max(self.panel.t+2)))
+    }
 }
 impl Data {
     pub(super) fn shape(&self,r:Rect,progress:f32)->Shape{
@@ -138,8 +167,8 @@ impl Data {
     pub(super) fn capsule_at(&self,x:i32,y:i32)->Option<usize>{
         let frame=self.frame.get()?;
         if frame.morph && self.shape(frame.panel,frame.progress).cover(x,y)>0{return Some(frame.source)}
-        if frame.siblings()==0.{return None}
-        parts(frame.row).into_iter().enumerate().position(|(i,r)|(!frame.morph||i!=frame.source)&&r.is_some_and(|r|self.shape(r,0.).cover(x,y)>0))
+        if frame.morph && frame.siblings()==0.{return None}
+        parts(frame.row).into_iter().enumerate().position(|(i,r)|(!frame.morph||frame.sibling_visible(i))&&r.is_some_and(|r|self.shape(r,0.).cover(x,y)>0))
     }
     pub(super) fn field_allowed(&self)->bool{
         !self.suppressed.get()&&!self.region_failed.get()&&!self.passthrough.get()&&!self.flat.get()
@@ -244,6 +273,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn neighbours_retire_before_collision_without_bleaching_into_wallpaper(){
+        let row=scene::compact_layout(640,true,true);
+        let target=scene::rect(0,0,640,450);
+        for origin in 0..3 {for i in 0..=100{
+            let g=FrameGeometry::new(row,origin,target,i as f32/100.,true);
+            for (j,r) in parts(row).into_iter().enumerate(){
+                if g.sibling_visible(j){
+                    let r=r.unwrap();assert!(r.r+3<=g.panel.l||g.panel.r+3<=r.l);
+                    assert!(g.siblings()>=0.84);
+                }
+            }
+        }}
+        let end=FrameGeometry::new(row,2,scene::rect(55,0,585,287),1.,true);
+        assert_eq!(end.shared_icon(460,10,31,181,16,170),(86,181));
+    }
     #[test]
     fn every_capsule_morphs_from_its_own_deformation(){
         let row=scene::compact_layout(640,true,true);

@@ -42,7 +42,7 @@ impl Patch {
 }
 struct Backing { ptr:*const u32, width:i32, height:i32 }
 struct State {
-    dc:Raw, gate:Gate, backing:Option<Backing>, patches:Vec<Patch>, count:usize, complete:bool
+    dc:Raw, gate:Gate, backing:Option<Backing>, patches:Vec<Patch>, count:usize, complete:bool, group:bool
 }
 thread_local! { static STATE:RefCell<Option<State>>=const{RefCell::new(None)}; }
 struct Restore(Option<State>);
@@ -51,13 +51,30 @@ impl Drop for Restore { fn drop(&mut self){STATE.with(|s|{s.replace(self.0.take(
 /// SAFETY: if supplied, the backing is this DC's selected top-down 32-bit DIB,
 /// valid for width*height pixels until draw returns (also through unwind).
 pub(super) unsafe fn paint(dc:Raw,gate:Gate, backing:Option<(*const u32,i32,i32)>,draw:impl FnOnce())->(Vec<Patch>,bool) {
-    let state=State{dc,gate,backing:backing.map(|(ptr,width,height)|Backing{ptr,width,height}),patches:vec![],count:0,complete:true};
+    let state=State{dc,gate,backing:backing.map(|(ptr,width,height)|Backing{ptr,width,height}),patches:vec![],count:0,complete:true,group:false};
     let _restore=Restore(STATE.replace(Some(state)));
     draw();
     let state=STATE.take().unwrap();
     (state.patches,state.complete)
 }
-pub(super) fn active(dc:Raw)->bool {STATE.with_borrow(|s|s.as_ref().is_some_and(|s|s.dc==dc))}
+pub(super) fn active(dc:Raw)->bool {STATE.with_borrow(|s|s.as_ref().is_some_and(|s|s.dc==dc && !s.group))}
+/// Treat the face, glow, icon and caption of an action as one reveal unit.
+/// The guards live only for the synchronous paint call (including early continue).
+pub(super) struct Group { dc:Raw, owned:bool, before:Option<Before>, pub visible:bool }
+impl Drop for Group {
+    fn drop(&mut self) {
+        if self.owned {
+            if let Some(old)=self.before.take(){after(self.dc,old);}
+            STATE.with_borrow_mut(|s|{if let Some(s)=s.as_mut().filter(|s|s.dc==self.dc){s.group=false;}});
+        }
+    }
+}
+pub(super) fn group(dc:Raw,r:Rect)->Group {
+    let owned=active(dc);
+    let (alpha,old)=if owned{before(dc,r)}else{(256,None)};
+    if owned{STATE.with_borrow_mut(|s|s.as_mut().unwrap().group=true);}
+    Group{dc,owned,before:old,visible:alpha>0}
+}
 pub(super) struct Before {bounds:Rect,pixels:Vec<u32>}
 #[link(name="gdi32")]
 unsafe extern "system" {fn GdiFlush()->i32;}
@@ -68,7 +85,7 @@ pub(super) fn before(dc:Raw,bounds:Rect)->(u32,Option<Before>){
         let r=Rect{l:bounds.l.clamp(0,b.width),t:bounds.t.clamp(0,b.height),r:bounds.r.clamp(0,b.width),b:bounds.b.clamp(0,b.height)};
         if r.l>=r.r || r.t>=r.b {return (0,None)}
         let n=((r.r-r.l)*(r.b-r.t))as usize;
-        if n>65536 || s.count+n>262144 || s.patches.len()>=160 {s.complete=false;return (s.gate.opacity(bounds),None)}
+        if n>65536 || s.count+n>524288 || s.patches.len()>=160 {s.complete=false;return (s.gate.opacity(bounds),None)}
         let mut pixels=Vec::new();
         if pixels.try_reserve_exact(n).is_err(){s.complete=false;return (s.gate.opacity(bounds),None)}
         unsafe{GdiFlush()};
