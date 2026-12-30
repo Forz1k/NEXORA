@@ -96,7 +96,7 @@ public partial class MainWindow
             var p = text[IslandBehaviorHead.Length..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(v => int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1).ToArray();
             bool ok = (p.Length == 11 || p.Length == 12 && p[11] is >= 0 and <= 100) && new[] { 0, 1, 7, 8, 9, 10 }.All(i => p[i] is 0 or 1)
-                && p[2] is >= 0 and <= 13 && p[3] is >= 25 and <= 200 && p[4] is >= 0 and <= 100
+                && p[2] is >= 0 and <= 14 && p[3] is >= 25 and <= 200 && p[4] is >= 0 and <= 100
                 && p[5] is >= 0 and <= 100 && p[6] is >= 1 and <= 3;
             return ok ? new(p[0] == 1, p[1] == 1, p[2], p[3], p[4], p[5], p[6], p[7] == 1,
                 p[8] == 1, p[9] == 1, p[10] == 1, p.Length == 12 ? p[11] : 100) : new();
@@ -354,7 +354,7 @@ public partial class MainWindow
         var modes = new WrapPanel();
         foreach (var (name, id) in new[] { ("Нет", 0), ("Aurora", 1), ("Sunset", 2), ("Ocean", 3),
             ("Neon", 4), ("Rainbow", 5), ("NEXORA Signature", 6), ("Breathing", 7), ("Comet", 8), ("Double Comet", 9), ("Wave", 10),
-            ("Solar", 11), ("Arctic", 12), ("Static", 13) })
+            ("Solar", 11), ("Arctic", 12), ("Static", 13), ("Album Colors", 14) })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(0, 0, 6, 5) };
             pill.Click += (_, _) => ChangeIslandBehavior(islandBehavior with { Border = id });

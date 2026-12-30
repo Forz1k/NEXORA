@@ -133,6 +133,23 @@ mod tests{
     d.dismiss_expansion();d.paint_layout(true);let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();
     hit(r.l+15);assert_eq!(d.page.get(),Page::Privacy);assert_eq!(d.curve.get().to,1.);
     assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
+    if !high_contrast(){
+        let old_living=d.living.get();d.set_living(behavior::Living{ambient:0,cursor:0,..old_living});
+        d.system_reduced.set(false);d.no_motion.set(false);d.light_since.set(None);
+        d.set_behavior(behavior::Behavior{border:1,..Default::default()});
+        d.light_since.set(None);d.redraw();unsafe{UpdateWindow(w);}
+        assert!(d.border_timer.get()&&!d.border_cache_eligible()&&d.border_cache.borrow().is_none());
+        let phase=d.border_phase(Instant::now());
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        unsafe{SendMessageW(w,0x113,BORDER_TICK,0);}
+        #[link(name="user32")]unsafe extern "system"{fn GetUpdateRect(w:Raw,r:*mut Rect,erase:i32)->i32;}
+        assert_ne!(unsafe{GetUpdateRect(w,null_mut(),0)},0,"private decorated WM_PAINT requested");
+        unsafe{UpdateWindow(w);}
+        assert_ne!(phase,d.border_phase(Instant::now()));
+        assert!(d.border_cache.borrow().is_none());
+        d.no_motion.set(true);d.set_behavior(behavior::Behavior::default());d.set_living(old_living);
+        println!("NX312_PRIVATE_FLOW timer=ON cache=NONE actual_invalidation=PASS synthetic_metadata_only");
+    }
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());
     // Default/off Clipboard page with synthetic clock, no clipboard registration.

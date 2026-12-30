@@ -580,22 +580,30 @@ pub(super) fn draw_border(dc: Raw, area: Rect, d: &Data, now: Instant) {
     let progress=d.frame.get().map_or(0.,|g|if g.compact(){0.}else{g.progress});
     let l=d.living.get();
     let border=d.behavior.get().visual(progress,l);
+    #[cfg(feature="gsmtc-media")]
+    let album=if border.border==14 {track_art(d).map(|a|a.tint)}else{None};
+    #[cfg(not(feature="gsmtc-media"))]
+    let album=None;
     if !high_contrast() && border.border!=0 && border.brightness!=0 {
         let count=if d.frame.get().is_some_and(|g|g.morph){1}else{3};
         let phase=d.border_phase(now);
         for shape in d.shapes(area.r,area.b).into_iter().take(count) {
-            glass::contour(dc,shape.area,shape.radius,d.dip(1).max(1) as f32,border,phase,progress,l.inner);
+            glass::contour(dc,shape.area,shape.radius,d.dip(1).max(1) as f32,border,phase,progress,l.inner,album);
         }
     }
 }
 pub(super) fn draw_neighbour_borders(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,now:Instant){
     if high_contrast(){return;}
     let b=d.behavior.get();
+    #[cfg(feature="gsmtc-media")]
+    let album=if b.border==14{track_art(d).map(|a|a.tint)}else{None};
+    #[cfg(not(feature="gsmtc-media"))]
+    let album=None;
     if b.enabled(false){
         for (i,r) in super::liquid::parts(g.row).into_iter().enumerate(){
             if g.sibling_visible(i) && let Some(r)=r{
                 let s=d.shape(r,0.);
-                glass::contour(dc,s.area,s.radius,d.dip(1).max(1)as f32,b,d.border_phase(now),0.,0);
+                glass::contour(dc,s.area,s.radius,d.dip(1).max(1)as f32,b,d.border_phase(now),0.,0,album);
             }
         }
     }
@@ -618,13 +626,14 @@ fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     let start=g.row.media?;
     let w=g.target.r-g.target.l;
     let solo=w>=620 && d.media_layout.get()==MediaLayout::CoverOnly;
-    let side=if solo{128}else if scene::narrow(w){96}else{108};
+    let side=if solo{120}else if scene::narrow(w){96}else{108};
     let mix=|a:i32,b:i32|a+((b-a)as f32*g.progress).round()as i32;
-    let side=mix(16,(side-2).min(d.fit_y(156+side-1)-d.fit_y(157)));
+    let top=if solo{150}else{156};
+    let side=mix(16,(side-2).min(d.fit_y(top+side-1)-d.fit_y(top+1)));
     let margin=8;
     let x=mix(start.l+11,g.page_origin()+17+if solo{36}else{16})
         .clamp(g.panel.l+margin,(g.panel.r-side-margin).max(g.panel.l+margin));
-    let y=mix((start.t+start.b)/2-8,d.fit_y(157))
+    let y=mix((start.t+start.b)/2-8,d.fit_y(top+1))
         .clamp(g.panel.t+3,(g.panel.b-side-3).max(g.panel.t+3));
     Some(scene::rect(d.dip(x),d.dip(y),d.dip(x)+d.dip(side),d.dip(y)+d.dip(side)))
 }
@@ -1232,29 +1241,23 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 None
             };
             let n = reading.map(|r| r.numbers).unwrap_or_default();
-            let cpu = n
-                .cpu
+            #[cfg(test)]
+            let live=if d.reference_clock.get().is_some(){None}else{Some(d.home_load())};
+            #[cfg(not(test))]
+            let live=Some(d.home_load());
+            let cpu_value=live.and_then(|sample|sample.cpu.map(|v|v*10)).or(n.cpu);
+            let memory_value=live.and_then(|sample|sample.memory).or(n.memory.map(|m|
+                (m.physical_total_bytes-m.physical_available_bytes,m.physical_total_bytes)));
+            let cpu = cpu_value
                 .map(|v| format!("{:.1}%", v as f64 / 100.).replace('.', ","))
                 .unwrap_or_else(|| "—".into());
             let gib =
                 |bytes: u64| format!("{:.1}", bytes as f64 / 1_073_741_824.).replace('.', ",");
-            let ram = n
-                .memory
-                .map(|m| {
-                    format!(
-                        "{} / {} ГБ",
-                        gib(m.physical_total_bytes - m.physical_available_bytes),
-                        gib(m.physical_total_bytes)
-                    )
-                })
-                .unwrap_or_else(|| "—".into());
-            let used = n.memory.map(|m| {
-                (((m.physical_total_bytes - m.physical_available_bytes) as u128 * 10_000)
-                    / m.physical_total_bytes as u128) as u32
-            });
+            let ram=memory_value.map(|(used,total)|format!("{} / {} ГБ",gib(used),gib(total))).unwrap_or_else(||"—".into());
+            let used=memory_value.and_then(|(used,total)|(total>0&&used<=total).then(||(used as u128*10_000/total as u128)as u32));
             let cards = scene::pc_cards(w);
             let values = [
-                ("CPU", cpu, n.cpu, 0x82aaff),
+                ("CPU", cpu, cpu_value, 0x25b5d6),
                 ("GPU", "—".into(), None, 0x65dfd2),
                 ("RAM", ram, used, 0x9d87ff),
                 ("VRAM", "—".into(), None, 0xffd287),
@@ -1287,7 +1290,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let l = r.l + 14;
                     let right = r.r - 14;
                     let y = r.b - 18;
-                    if scene::narrow(w) {
+                    let history=d.load_history.borrow().series(title=="RAM");
+                    // Draw only contiguous actual observations; absent samples break the line.
+                    let points:Vec<_>=history.iter().rev().take_while(|v|v.is_some()).copied().flatten().collect();
+                    if !scene::narrow(w)&&points.len()>=2{
+                        let span=(right-l).max(1);let top=r.t+62;let bottom=y+6;
+                        let line:Vec<_>=points.iter().rev().enumerate().map(|(i,value)|
+                            at(l+(span*i as i32/(points.len()-1)as i32),bottom-(bottom-top)*(*value as i32)/1000)).collect();
+                        let mut under=line.clone();under.push(at(right,bottom));under.push(at(l,bottom));
+                        let _=glass::polygon(dc,&under,blend(card,metric,14));
+                        let _=glass::lines(dc,&[line],dp(2).max(1)as f32,metric);
+                    }else if scene::narrow(w) {
                         rounded(dc, rect(l, y, right, y + 6), dp(6), rail);
                         let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
                         if pos > l {
@@ -1819,12 +1832,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let a=scene::media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 wash(a,18,card,panel);
-                let solo=w>=620 && layout==MediaLayout::CoverOnly;let cover=if solo{128}else if scene::narrow(w){96}else{108};let l=a.l+if solo{36}else{16};let top=156;let info=l+cover+16;
+                let solo=w>=620 && layout==MediaLayout::CoverOnly;let cover=if solo{120}else if scene::narrow(w){96}else{108};let l=a.l+if solo{36}else{16};let top=if solo{150}else{156};let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
                 let art_image=(!hc).then(||track_art(d)).flatten();
                 let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
                 let player_accent=blend(accent,art_accent,44);
-                if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,a.r-8,a.t+148),player_accent,60);}
+                if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,(a.l+255).min(a.r-8),a.t+142),art_accent,70);
+                    glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
                 wash(art,13,blend(tile,art_accent,35),panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
                     let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));
@@ -1907,6 +1921,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
     }
+    let tab_moving=if !transforming && !hc {d.tab_position(now)}else{None};
+    if let Some(i)=tab_moving {
+        let tw=((w-36)/Page::TABS.len()as i32).max(36);
+        let left=18+(i*tw as f32).round()as i32;
+        let area=rect(left,65,left+tw-4,99);
+        box_(area,12,active,blend(edge,accent,80));
+    }
     for b in scene::buttons_with_clipboard(d,w,clipboard_frame.as_ref()) {
         let r = b.area;
         if !b.fits(w, h) {
@@ -1964,7 +1985,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             ink
         };
         let face = lift(face, hot);
-        if !tab || b.primary || hot {
+        if !tab || (b.primary && tab_moving.is_none()) || (hot && tab_moving.is_none()) {
             // The longest label needs a little more room around it than its even share.
             let out = if tab && w >= 700 {
                 (tab_block(&b.text) + 16 - (r.r - r.l)).clamp(0, 10) / 2
@@ -2019,6 +2040,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 },
             );
             }
+        }
+        if !hc && !transforming && let Some((x,y,p))=d.press_phase(now)
+            && x>=r.l&&x<r.r&&y>=r.t&&y<r.b{
+            let radius=(8.+42.*p)as i32;
+            let a=rect((x-radius).max(r.l+1),(y-radius).max(r.t+1),(x+radius).min(r.r-1),(y+radius).min(r.b-1));
+            glass::ambient(dc,a,accent,(32.*(1.-p))as u32);
         }
         let wide = r.r - r.l;
         if tab {

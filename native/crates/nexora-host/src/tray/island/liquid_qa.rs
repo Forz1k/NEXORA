@@ -313,7 +313,7 @@ fn living_glass_matrix(){
         let mut c=curve;c.start=Instant::now()-Duration::from_millis(offset);d.curve.set(c);render();
     };
     let settle=||{let mut c=d.curve.get();c.start=Instant::now()-Duration::from_secs(1);d.curve.set(c);render();};
-    for mode in 0..=13 {
+    for mode in 0..=14 {
         d.no_motion.set(true);d.dismiss_expansion();d.magnet.set(Default::default());render();
         d.set_behavior(behavior::Behavior{border:mode,brightness:78,glow:66,..Default::default()});
         d.no_motion.set(false);d.light_since.set(None);d.sync_border();render();
@@ -369,7 +369,24 @@ fn living_glass_matrix(){
     d.cursor_retarget(Some((d.dip(550),d.dip(48))));
     std::thread::sleep(Duration::from_millis(150));let b=snap("cursor-right");assert_ne!(a.bits,b.bits);
     d.cursor_retarget(None);std::thread::sleep(Duration::from_millis(250));let _=snap("cursor-cleared");
+    d.set_living(behavior::Living{ambient:0,cursor:0,..Default::default()});
+    d.to_page(Page::Widgets);
+    let now=Instant::now();let idx=Page::TABS.iter().position(|p|*p==Page::Widgets).unwrap() as f32;
+    d.tab_motion.set(Some(behavior::TabMotion::new(0.,idx,now-Duration::from_millis(65))));
+    d.light_since.set(Some(now-Duration::from_millis(65)));
+    assert!(d.tab_position(Instant::now()).is_some());
+    let _=snap("tab-morph");
+    std::thread::sleep(Duration::from_millis(230));assert!(d.tab_position(Instant::now()).is_none());
+    let _=snap("tab-settled");
+    let l=d.test_point(Target::Tab(Page::Widgets));
+    unsafe{SendMessageW(w,0x201,1,l);}
+    assert!(d.press_phase(Instant::now()).is_some());
+    let _=snap("press-ripple");
+    unsafe{SendMessageW(w,0x1f,0,0);}
+    std::thread::sleep(Duration::from_millis(230));assert!(d.press_phase(Instant::now()).is_none());
+    let _=snap("press-cleared");
+    println!("NX312_MICRO tab=PASS press=PASS owned_only");
     d.set_behavior(behavior::Behavior{reduced:true,border:1,..Default::default()});
     assert!(!d.border_timer.get()&&!d.ambient_motion());
-    println!("NX312_LIVING_MATRIX modes=14 snapshots=106 flow_videos=4 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF");
+    println!("NX312_LIVING_MATRIX modes=15 snapshots=117 flow_videos=4 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF");
 }

@@ -409,6 +409,7 @@ impl Data {
                     .as_ref()
                     .map_or(null(), |(at, _, _)| at as *const super::Point);
                 let blend = [0, 0, self.look.get().alpha(), 1];
+                private_surface|=self.private_pixel_surface();
                 if !private_surface || epoch==self.border_cache_epoch.get(){
                 ok = unsafe {
                     UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)

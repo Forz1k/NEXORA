@@ -46,7 +46,9 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           $out=Join-Path $env:RUNNER_TEMP 'nx31-art-png'
           New-Item -ItemType Directory $out|Out-Null
-          foreach($name in @('compact','opening-early','opening-middle','opening-late','player','changed-track-no-cover')){
+          $names=@('compact','opening-early','opening-middle','opening-late','player','changed-track-no-cover')
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass'){$names+=@('album-colors','album-colors-fallback')}
+          foreach($name in $names){
             $src=Join-Path $env:RUNNER_TEMP "nx31-art-frames/$name.bmp"
             $im=[Drawing.Image]::FromFile($src)
             try{$im.Save((Join-Path $out "$name.png"),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}

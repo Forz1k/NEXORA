@@ -60,6 +60,15 @@ impl CursorGlow {
         self.to=to;self.since=now;true
     }
 }
+#[derive(Clone,Copy,Debug)]
+pub(super) struct TabMotion{from:f32,to:f32,at:Instant}
+impl TabMotion{
+    pub fn new(from:f32,to:f32,at:Instant)->Self{Self{from,to,at}}
+    pub fn sample(self,now:Instant)->(f32,bool){
+        let p=(now.saturating_duration_since(self.at).as_secs_f32()/0.17).clamp(0.,1.);
+        let t=p*p*(3.-2.*p);(self.from+(self.to-self.from)*t,p<1.&&self.from!=self.to)
+    }
+}
 /// Separate versioned preferences preserve the original behavior wire and rollback.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Living {
@@ -112,7 +121,7 @@ impl Behavior {
         let [auto, pin, border, speed, brightness, glow, thickness, reverse, compact, expanded, reduced] = p;
         let magnet=words.next().map_or(Some(100),|x|x.parse::<u32>().ok())?;
         (magnet<=100 && words.next().is_none() && [auto,pin,reverse,compact,expanded,reduced].into_iter().all(|v|v <= 1)
-            && border <= 13 && (25..=200).contains(&speed) && brightness <= 100 && glow <= 100
+            && border <= 14 && (25..=200).contains(&speed) && brightness <= 100 && glow <= 100
             && (1..=3).contains(&thickness)).then_some(Self {
             auto_leave: auto != 0, keep_open: pin != 0, border: border as u8, speed, brightness, glow,
             thickness, reverse: reverse != 0, compact: compact != 0, expanded: expanded != 0, reduced: reduced != 0, magnet
@@ -130,7 +139,19 @@ impl Behavior {
         if self.reverse { 1. - p } else { p }
     }
     /// Opaque color with separately bounded opacity, sampled continuously on cyclic palettes.
-    pub fn color(self, at: f32, phase: f32) -> (u32, u32) {
+    #[cfg(test)]
+    pub fn color(self,at:f32,phase:f32)->(u32,u32){self.color_context(at,phase,None)}
+    /// For explicit Album Colors only: genuine current artwork-derived tint.
+    /// No snapshot or media provider is opened by the decorative renderer.
+    pub fn color_context(self, at: f32, phase: f32, album:Option<u32>) -> (u32, u32) {
+        let album_palette=album.map(|t|{
+            let tint=t&0xffffff;
+            let mix=|a:u32,b:u32,percent:u32|[16,8,0].into_iter().fold(0u32,|out,shift|{
+                let x=(a>>shift)&255;let y=(b>>shift)&255;
+                out|(((x*(100-percent)+y*percent)/100)<<shift)
+            });
+            [mix(tint,0xffffff,30),mix(tint,0x6d9af4,35),mix(tint,0xe6b4ff,42)]
+        });
         let colors: &[u32] = match self.border {
             1 => &[0x9a6cff,0x469bff,0x4de7cd],
             2 => &[0xf9a35c,0xf866af,0x8660eb],
@@ -140,6 +161,7 @@ impl Behavior {
             11 => &[0xff7245,0xffc761,0xffedab,0xf57951],
             12 => &[0x62cbff,0xd3f8ff,0x62f1e8,0x6597fc],
             13 => &[0x9a81f7],
+            14 => album_palette.as_ref().map_or(&[0x9a6cff,0x469bff,0x4de7cd][..],|v|&v[..]),
             _ => &[0xa276ef,0x6c92ef,0xbba1fd],
         };
         let phase = phase.rem_euclid(1.);
@@ -192,7 +214,7 @@ mod tests {
     }
     #[test]
     fn every_existing_contour_uses_a_bounded_cyclic_palette() {
-        for mode in 0..=13 {
+        for mode in 0..=14 {
             let b=Behavior{border:mode,brightness:38,..Behavior::default()};
             assert_eq!(b.enabled(false),mode!=0);
             for t in [0.,0.13,0.51,0.98] {
@@ -204,6 +226,9 @@ mod tests {
                 }
             }
         }
+        let album=Behavior{border:14,..Behavior::default()};
+        assert_ne!(album.color_context(0.2,0.3,Some(0xfa4735)),album.color_context(0.2,0.3,None));
+        assert_eq!(Behavior{border:1,..album}.color_context(0.2,0.3,Some(0xfa4735)),Behavior{border:1,..album}.color_context(0.2,0.3,None));
         let static_mode=Behavior{border:13,..Behavior::default()};
         assert_eq!(static_mode.color(0.,0.),static_mode.color(0.5,0.7));
     }
@@ -220,7 +245,7 @@ mod tests {
         let (_, head) = comet.color(0.,0.);
         let (_, seam) = comet.color(0.99999,0.);
         assert!((head as i32 - seam as i32).abs() <= 1);
-        for text in ["nexora-island-behavior 1 0 0 14 100 90 40 2 0 1 1 0",
+        for text in ["nexora-island-behavior 1 0 0 15 100 90 40 2 0 1 1 0",
             "nexora-island-behavior 1 0 0 5 0 90 40 2 0 1 1 0",
             "nexora-island-behavior 1 0 0 5 100 90 40 2 0 1 1 0 junk",
             "nexora-island-behavior 1 0 0 5 100 90 40 2 0 1 2 0"] {

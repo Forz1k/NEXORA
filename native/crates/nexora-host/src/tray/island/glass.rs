@@ -549,7 +549,7 @@ fn contour_anchor(r:Rect,radius:f32,inset:f32)->f32 {
 }
 /// A bounded segmented path uses exactly the same geometry and phase in each optical layer.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::behavior::Behavior, phase: f32, progress:f32, inner:u32) {
+pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::behavior::Behavior, phase: f32, progress:f32, inner:u32, album:Option<u32>) {
     let Some(graphics) = Graphics::new(dc) else { return };
     let width = behavior.thickness as f32 * px;
     let p=progress.clamp(0.,1.);
@@ -567,13 +567,24 @@ pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::b
         if strength<=0.||path.len()<2{continue;}
         let mut pen=null_mut();
         if unsafe{GdipCreatePen1(0xff00_0000,stroke,2,&mut pen)}!=0||pen.is_null(){continue;}
-        unsafe{GdipSetPenLineCap197819(pen,2,2,0);GdipSetPenLineJoin(pen,2);}
+        // Flat segment caps avoid alpha accumulation at every sampled vertex.
+        // Static can use one closed native stroke, with no joins between samples.
+        unsafe{GdipSetPenLineCap197819(pen,0,0,0);GdipSetPenLineJoin(pen,2);}
+        if behavior.border==13 {
+            let (rgb,opacity)=behavior.color_context(0.,phase,album);
+            let color=((opacity as f32*strength).round() as u32)<<24|rgb;
+            if let Some(outline)=round_path(r,layer_inset,radius){
+                unsafe{if GdipSetPenColor(pen,color)==0{GdipDrawPath(graphics.0,pen,outline.0);}}
+            }
+            unsafe{GdipDeletePen(pen);}
+            continue;
+        }
         // Preserve compact mapping, and continuously approach the crown-centred
         // origin as the shell expands; all layers share the same flow clock.
         let anchor=p*contour_anchor(r,radius,layer_inset);
         for edge in path.windows(2) {
             let at=((edge[0].1+edge[1].1)/2.-anchor).rem_euclid(1.);
-            let (rgb,opacity)=behavior.color(at,phase);
+            let (rgb,opacity)=behavior.color_context(at,phase,album);
             let color = ((opacity as f32*strength).round() as u32)<<24 | rgb;
             let segment=[edge[0].0,edge[1].0];
             unsafe {

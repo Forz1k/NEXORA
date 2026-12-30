@@ -1020,10 +1020,20 @@ mod hosted {
         assert!(!d.frame.get().unwrap().morph);
         let active=capture_art(d,&dir,"player");
         assert!(active>200,"signature occupies player artwork");
+        let old_behavior=d.behavior.get();
+        d.set_behavior(crate::tray::island::behavior::Behavior{border:14,..old_behavior});
+        capture_art(d,&dir,"album-colors");
+        let album_tint=d.media_client.borrow().as_ref().unwrap().art(2,9).unwrap().tint;
+        assert_ne!(d.behavior.get().color_context(0.25,0.2,Some(album_tint)),
+                   d.behavior.get().color_context(0.25,0.2,None));
+        d.set_behavior(old_behavior);
         signal.changed_track();assert!(mail.lock().unwrap().art.is_none(),"immediate revocation before new metadata arrives");
         assert!(d.media_client.borrow().as_ref().unwrap().art(2,9).is_none());
         let stale=capture_art(d,&dir,"changed-track-no-cover");
         assert!(active>stale+200,"old art must disappear, including its palette");
+        d.set_behavior(crate::tray::island::behavior::Behavior{border:14,..old_behavior});
+        capture_art(d,&dir,"album-colors-fallback");
+        d.set_behavior(old_behavior);
         d.media_enabled.set(false);d.media_client.borrow_mut().take();
         assert_eq!(d.compact_activity_widths().0,0);
         println!("ISLAND_ART_WINDOW_PASS=bounded_real_png;original_art;compact_and_player;stale_fallback;narrow_lanes;mixed_active_unknown_off_timer;no_audio");

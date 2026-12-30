@@ -468,6 +468,9 @@ struct Data {
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<PowerView>,
     home_load: Cell<load::HomeLoad>,
+    load_timer:Cell<bool>,
+    load_attempt:Cell<Option<Instant>>,
+    load_history:RefCell<load::History>,
     home_system_sampler: RefCell<crate::island_system_status::Sampler>,
     home_system_status: Cell<Option<crate::island_system_status::SystemStatus>>,
     home_system_timer: Cell<bool>,
@@ -478,6 +481,8 @@ struct Data {
     hot: Cell<Option<Target>>,
     light_since: Cell<Option<Instant>>,
     cursor_glow:Cell<behavior::CursorGlow>,
+    tab_motion:Cell<Option<behavior::TabMotion>>,
+    press_light:Cell<Option<(i32,i32,Instant)>>,
     /// Set once Windows refused per-pixel alpha; the window then keeps its flat region.
     flat: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
@@ -712,6 +717,17 @@ impl Data {
             return 1.;
         }
         self.light_since.get().map_or(1., |start| light_progress(now.saturating_duration_since(start)))
+    }
+    fn tab_position(&self,now:Instant)->Option<f32>{
+        if self.light_phase(now)>=1.{return None;}
+        self.tab_motion.get().and_then(|m|{let (position,moving)=m.sample(now);moving.then_some(position)})
+    }
+    fn press_phase(&self,now:Instant)->Option<(i32,i32,f32)>{
+        if self.light_phase(now)>=1.{return None;}
+        self.press_light.get().and_then(|(x,y,t)|{
+            let p=(now.saturating_duration_since(t).as_secs_f32()/0.18).clamp(0.,1.);
+            (p<1.).then_some((x,y,p))
+        })
     }
     fn start_light(&self) {
         if !self.living.get().micro || self.living.get().energy || self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
@@ -1011,13 +1027,25 @@ impl Data {
         #[cfg(feature = "gsmtc-media")]
         self.seek_painted.set(None);
         if p!=Page::Home{self.stop_home_system();}
+        if !matches!(p,Page::Home|Page::Pc){self.stop_load();}
         self.invalidate_clipboard_actions();
         let previous=self.page.replace(p);
         let changed=previous!=p;
         if previous==Page::Clipboard && changed {self.clipboard.borrow_mut().leave_page();}
         if p==Page::Clipboard {self.clipboard.borrow_mut().enter_page();}
 
-        if changed {self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));self.start_light();}
+        if changed {
+            let now=Instant::now();
+            self.cursor_glow.set(behavior::CursorGlow::new(now));self.press_light.set(None);
+            let previous_index=Page::TABS.iter().position(|v|*v==previous);
+            let next_index=Page::TABS.iter().position(|v|*v==p);
+            let motion=previous_index.zip(next_index).filter(|_|self.living.get().micro&&!self.living.get().energy
+                && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)).map(|(a,b)|{
+                    let from=self.tab_motion.get().map_or(a as f32,|m|m.sample(now).0);
+                    behavior::TabMotion::new(from,b as f32,now)
+                });
+            self.tab_motion.set(motion);self.start_light();
+        }
         if p == Page::Widgets {
             self.widgets_result.set(RouteResult::Ready);
         }
@@ -1566,7 +1594,7 @@ impl Data {
         self.clear_notes_fence();
         self.sync_field(0);
         self.region_failed.set(true);
-        self.stop_home_system();
+        self.stop_home_system();self.stop_load();
         self.cancel_auto_leave();
         self.sync_border();
         self.drawn.set(None);
@@ -1882,8 +1910,8 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
-            self.cursor_glow.set(behavior::CursorGlow::new(now));
-            self.stop_home_system();
+            self.cursor_glow.set(behavior::CursorGlow::new(now));self.press_light.set(None);self.tab_motion.set(None);
+            self.stop_home_system();self.stop_load();
             self.invalidate_clipboard_actions();
             self.clipboard.borrow_mut().leave_page();
             self.cancel_pc();
@@ -2029,7 +2057,7 @@ impl Data {
             self.cancel_compact_press();
             self.prepared.borrow_mut().take();
             self.sync_field(0);self.magnet.set(Default::default());self.dwell.set(None);
-            self.stop_home_system();
+            self.stop_home_system();self.stop_load();
             #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
             self.revoke_clipboard(w);
             self.cancel_auto_leave();
@@ -2248,6 +2276,9 @@ impl Island {
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
             home_load: Cell::new(load::HomeLoad::default()),
+            load_timer:Cell::new(false),
+            load_attempt:Cell::new(None),
+            load_history:RefCell::new(load::History::default()),
             home_system_sampler:RefCell::new(Default::default()),
             home_system_status:Cell::new(None),
             home_system_timer:Cell::new(false),
@@ -2257,6 +2288,8 @@ impl Island {
             hot: Cell::new(None),
             light_since: Cell::new(None),
             cursor_glow:Cell::new(behavior::CursorGlow::new(Instant::now())),
+            tab_motion:Cell::new(None),
+            press_light:Cell::new(None),
             flat: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             wave: RefCell::new(wave::Wave::default()),
@@ -2469,7 +2502,12 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.dwell.set(None);
                 let mut mag=d.magnet.get();
                 let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
-                d.press_arm.set(d.press_part(w,x,y).map_or(PressArm::Cancelled,PressArm::Began));
+                let part=d.press_part(w,x,y);
+                d.press_arm.set(part.map_or(PressArm::Cancelled,PressArm::Began));
+                if matches!(part,Some(PressPart::Expanded(_)))&&d.living.get().micro&&!d.living.get().energy&&d.lighting_allowed(){
+                    d.press_light.set(Some((d.logical(x),d.original_y(d.logical(y)),Instant::now())));
+                    d.start_light();
+                }
                 mag.pressed=d.capsule_at(x,y);
                 mag.blocked=false;
                 d.magnet.set(mag);
@@ -2600,7 +2638,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 let now = Instant::now();
                 let light_was_active = d.light_since.get().is_some();
                 let lit = d.light_phase(now) < 1.;
-                if !lit { d.light_since.set(None); }
+                if !lit {d.light_since.set(None);d.press_light.set(None);d.tab_motion.set(None);}
                 let cursor_moving=d.cursor_allowed()&&d.cursor_glow.get().sample(now).1;
                 if !c.animating(now) && !lit && !cursor_moving {unsafe{KillTimer(w,MOTION_TICK)};}
                 d.paint_layout(false);
@@ -2688,7 +2726,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
-                d.stop_home_system();
+                d.stop_home_system();d.stop_load();
                 #[cfg(feature="gsmtc-media")] d.privacy.stop(w);
                 d.revoke_clipboard(w);
                 unsafe{KillTimer(w,clipboard_ui::TICK);}
