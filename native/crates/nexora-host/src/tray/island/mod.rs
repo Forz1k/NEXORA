@@ -17,6 +17,7 @@ mod wave;
 mod weather;
 use scene::{Page, Target};
 mod volume;
+pub(crate) use volume::system_audio_status;
 use super::studio_route::{NotesFence, RouteResult, StudioRoute};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
@@ -41,6 +42,7 @@ const MOTION_TICK: usize = 0x4911;
 const FOCUS_TICK: usize = 0x4912;
 const CLOCK_TICK: usize = 0x4913;
 const PC_RESULT_TICK: usize = 0x4915;
+const HOME_STATUS_TICK:usize=0x4918;
 const BORDER_TICK: usize = 0x4916;
 #[cfg(feature = "gsmtc-media")]
 const LYRIC_TICK:usize=0x4917;
@@ -404,6 +406,11 @@ struct Data {
     volume_outcome: Cell<Option<VolumeOutcome>>,
     power: RefCell<PowerView>,
     home_load: Cell<load::HomeLoad>,
+    home_system_sampler: RefCell<crate::island_system_status::Sampler>,
+    home_system_status: Cell<Option<crate::island_system_status::SystemStatus>>,
+    home_system_timer: Cell<bool>,
+    #[cfg(test)]
+    home_system_demands: Cell<u32>,
     look: Cell<look::Look>,
     /// Control under the pointer; only a painted, reachable one is ever lit.
     hot: Cell<Option<Target>>,
@@ -703,6 +710,47 @@ impl Data {
         self.drawn.set(None);
         self.redraw();
     }
+    // This is a timer on the actual owner window, not an OS acquisition in paint.
+    fn home_system_permitted(&self)->bool{
+        #[cfg(test)]
+        if self.reference_clock.get().is_some(){return false}
+        let w=self.window.get();
+        !w.is_null() && self.page.get()==Page::Home && self.curve.get().to==1.
+            && !self.curve.get().animating(Instant::now()) && !self.suppressed.get()
+            && !self.region_failed.get() && !self.suspended.get() && !self.game.get()
+            && self.content_height.get()>=490 && self.logical(self.size.get().0)>=340 && self.logical(self.size.get().1)>=self.content_height.get()
+            && unsafe{IsWindowVisible(w)}!=0
+    }
+    fn stop_home_system(&self){
+        if self.home_system_timer.replace(false) && !self.window.get().is_null(){unsafe{KillTimer(self.window.get(),HOME_STATUS_TICK)};}
+        self.home_system_sampler.borrow_mut().clear();
+        if self.home_system_status.take().is_some(){self.invalidate_border_cache();}
+    }
+    fn sync_home_system(&self){
+        #[cfg(test)]
+        if self.reference_clock.get().is_some(){return}
+        if !self.home_system_permitted(){self.stop_home_system();return}
+        if self.home_system_timer.get(){return}
+        let ms=self.home_system_sampler.borrow().next_delay(Instant::now()).as_millis().clamp(20,5000) as u32;
+        let armed=unsafe{SetTimer(self.window.get(),HOME_STATUS_TICK,ms,null_mut())}!=0;
+        self.home_system_timer.set(armed);
+        if !armed{
+            self.stop_home_system();
+            self.redraw();
+        }
+    }
+    fn home_system_tick(&self,w:Raw){
+        if !self.home_system_timer.replace(false){return}
+        unsafe{KillTimer(w,HOME_STATUS_TICK)};
+        if !self.home_system_permitted(){self.stop_home_system();return}
+        let mut sampler=self.home_system_sampler.borrow_mut();
+        #[cfg(test)]
+        if !sampler.pending(){self.home_system_demands.set(self.home_system_demands.get()+1);}
+        let next=sampler.refresh(Instant::now(),true);
+        drop(sampler);
+        if self.home_system_status.replace(next)!=next{self.redraw();}
+        self.sync_home_system();
+    }
     fn to_page(&self, p: Page) {
         if p == Page::Pc && self.page.get() == Page::Pc {
             self.request_pc();
@@ -717,6 +765,7 @@ impl Data {
         self.media_presented.set(0);
         #[cfg(feature = "gsmtc-media")]
         self.seek_painted.set(None);
+        if p!=Page::Home{self.stop_home_system();}
         let changed = self.page.replace(p) != p;
         if changed { self.start_light(); }
         if p == Page::Widgets {
@@ -731,7 +780,7 @@ impl Data {
         } else if p == Page::Tools {
             self.explicit_tools_open()
         }
-        self.redraw()
+        self.sync_home_system();self.redraw()
     }
     fn logical(&self, v: i32) -> i32 {
         (v * 96 + self.dpi() as i32 / 2) / self.dpi() as i32
@@ -1184,6 +1233,7 @@ impl Data {
         self.cancel_pc();
         self.clear_notes_fence();
         self.region_failed.set(true);
+        self.stop_home_system();
         self.cancel_auto_leave();
         self.sync_border();
         self.drawn.set(None);
@@ -1298,6 +1348,7 @@ impl Data {
             }
             self.redraw();
         }
+        self.sync_home_system();
     }
     fn cancel_auto_leave(&self) {
         self.auto_leave_since.set(None);
@@ -1409,6 +1460,7 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
+            self.stop_home_system();
             self.cancel_pc();
             self.clear_notes_fence();
             self.drawn.set(None);
@@ -1425,6 +1477,7 @@ impl Data {
         let moving = self.curve.get().animating(Instant::now());
         self.paint_layout(false);
         self.sync_border();
+        self.sync_home_system();
         // The motion timer owns moving frames; a successful layered presentation
         // already drew the geometry. Do not force a redundant full WM_PAINT here.
         if !moving || !self.loose.get() || self.flat.get() { self.redraw(); }
@@ -1543,6 +1596,7 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.stop_home_system();
             self.cancel_auto_leave();
             self.sync_border();
             self.cancel_pc();
@@ -1746,6 +1800,11 @@ impl Island {
             volume_outcome: Cell::new(None),
             power: RefCell::new(sample_power()),
             home_load: Cell::new(load::HomeLoad::default()),
+            home_system_sampler:RefCell::new(Default::default()),
+            home_system_status:Cell::new(None),
+            home_system_timer:Cell::new(false),
+            #[cfg(test)]
+            home_system_demands:Cell::new(0),
             look: Cell::new(look),
             hot: Cell::new(None),
             light_since: Cell::new(None),
@@ -2039,6 +2098,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                     unsafe { KillTimer(w, MOTION_TICK) };
                 }
                 d.paint_layout(false);
+                d.sync_home_system();
                 if light_was_active && !c.animating(now) { d.redraw(); }
                 Some(0)
             }
@@ -2053,6 +2113,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             #[cfg(feature = "gsmtc-media")]
             0x113 if a==LYRIC_TICK=>{d.poll_lyrics();Some(0)}
+            0x113 if a==HOME_STATUS_TICK=>{d.home_system_tick(w);Some(0)}
             0x113 if a == PC_RESULT_TICK => {
                 d.poll_pc();
                 Some(0)
@@ -2116,6 +2177,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                d.stop_home_system();
                 d.cancel_auto_leave();
                 unsafe { KillTimer(w, BORDER_TICK); KillTimer(w, MOTION_TICK); }
                 d.border_timer.set(false);

@@ -1,0 +1,64 @@
+name: Island local status read-only QA
+on:
+  push:
+    branches: [feature/island-system-ui-v1]
+permissions:
+  contents: read
+concurrency:
+  group: island-system-status-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Strict native lint and regressions
+        working-directory: native
+        shell: pwsh
+        run: |
+          cargo clippy --locked -p nexora-host -p nexora-telemetry --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'strict native lint'}
+          cargo test --locked -p nexora-host -p nexora-telemetry
+          if($LASTEXITCODE){throw 'native tests'}
+      - name: Hosted safe real source observation
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_STATUS: '1'
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'island-system-status.txt'
+          cargo test --locked -p nexora-host hosted_system_status_probe -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object -FilePath $log
+          if($LASTEXITCODE){throw 'real status probe'}
+          if(!(Select-String -Path $log -SimpleMatch 'NEXORA_ISLAND_STATUS=')){throw 'missing aggregate observation receipt'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: island-system-status-qa
+          path: ${{ runner.temp }}/island-system-status.txt
+          retention-days: 14
+
+      - name: Hosted owned expanded Home system lifecycle and captures
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+          NEXORA_ISLAND_HOSTED_STATUS: '1'
+        run: |
+          $log=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_system_status_owned_home -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE
+          $log | Write-Host
+          if($code -or ($log -join "`n") -notmatch 'NEXORA_ISLAND_HOME_SYSTEM_UI=PASS'){throw 'Owned status fixture failed'}
+          Add-Type -AssemblyName System.Drawing
+          $out=New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'island-status-home-png')
+          $frames=@(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'island-system-home-bmp') -Filter '*.bmp')
+          if($frames.Count -ne 5){throw 'Five owned captures required'}
+          foreach($f in $frames){$im=[Drawing.Image]::FromFile($f.FullName);try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island-system-home-owned
+          path: ${{ runner.temp }}/island-status-home-png
+          retention-days: 1
+          if-no-files-found: error

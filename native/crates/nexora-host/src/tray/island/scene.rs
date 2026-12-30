@@ -19,7 +19,7 @@ pub(super) enum Page {
 impl Page {
     pub(super) const fn size(self) -> (i32, i32) {
         match self {
-            Self::Home => (850, 486),
+            Self::Home => (850, 552),
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
             Self::Tools => (850, 254),
@@ -396,11 +396,24 @@ fn home_tile(w: i32, i: i32) -> Rect {
     let x = 16 + i * (width + gap);
     rect(x, HOME_TILES_Y, x + width, HOME_TILES_Y + 80)
 }
+/// Read-only status panel. No hit targets, no switch visuals.
+pub(super) fn home_status_cells(w:i32)->[Rect;6]{
+    let cols=if w>=700{6}else{3};
+    let row_h=if cols==6{44}else{25};
+    let gap=4;
+    let width=(w-48-gap*(cols-1))/cols;
+    std::array::from_fn(|i|{
+        let i=i as i32;
+        let x=24+(i%cols)*(width+gap);
+        let y=441+(i/cols)*(row_h+3);
+        rect(x,y,x+width,y+row_h)
+    })
+}
 fn home_action(w: i32, i: i32, count: i32) -> Rect {
     let gap = if narrow(w) { 5 } else { 10 };
     let width = (w - 32 - gap * (count - 1)) / count;
     let x = 16 + i * (width + gap);
-    rect(x, 434, x + width, 472)
+    rect(x, 500, x + width, 538)
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
     if !narrow(w) {

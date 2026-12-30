@@ -110,6 +110,87 @@ pub fn interface_network_status(
     })
 }
 
+
+/// Local interface state, never Internet reachability, routing preference, radio power
+/// or a VPN status. No interface identifier, address, name, SSID or history is returned.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LocalLinkState {
+    /// At least one recognized hardware link reports operational, enabled and media-connected.
+    Active,
+    /// Recognized hardware exists but no active link was confirmed.
+    Inactive,
+    /// Completed enumeration did not include a recognized hardware interface of this kind.
+    NotEnumerated,
+    /// Reported state is unknown or contradictory.
+    Indeterminate,
+    /// Source unavailable, failed, delayed, or exceeded the bounded table scope.
+    #[default]
+    Unavailable,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocalLinks {
+    pub ethernet: LocalLinkState,
+    pub wifi: LocalLinkState,
+}
+/// Passive local hardware link observations. No socket, ping, DNS, address or scan.
+pub fn local_link_status() -> LocalLinks {
+    #[cfg(windows)]
+    return windows::query_links().unwrap_or_default();
+    #[cfg(not(windows))]
+    LocalLinks::default()
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+struct LinkRow {
+    kind:u32, tunnel:u32, medium:u32, physical:u32, flags:u8,
+    oper:u32, admin:u32, media:u32,
+}
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+enum LinkKind { Ethernet, Wifi }
+#[cfg(any(windows, test))]
+fn classify_link(row:LinkRow)->Option<(LinkKind,LocalLinkState)> {
+    // MIB_IF_ROW2 SDK bitfield: HardwareInterface, FilterInterface, ...
+    // EndPointInterface excludes devices which are not true network interfaces.
+    if row.flags & 1 == 0 || row.flags & (2|128) != 0 || row.tunnel != 0 {return None;}
+    let kind=match (row.kind,row.physical,row.medium) {
+        (71,0|1|9,_) | (6,1|9,_) => LinkKind::Wifi,
+        (71,_,_) => return Some((LinkKind::Wifi,LocalLinkState::Indeterminate)),
+        (6,14,_) | (6,0,0|5) => LinkKind::Ethernet,
+        _ => return None,
+    };
+    // NotAuthenticated/NotMediaConnected/Paused/LowPower contradict an active link.
+    let flags_inactive=row.flags & (8|16|32|64)!=0;
+    let state=if row.oper==1 && row.admin==1 && row.media==1 && !flags_inactive {
+        LocalLinkState::Active
+    } else if row.oper==1 {
+        // A mixed/racing record must not become an on/off assertion.
+        LocalLinkState::Indeterminate
+    } else if matches!(row.oper,2|3|5|6|7) || matches!(row.admin,2|3) || row.media==2 || flags_inactive {
+        LocalLinkState::Inactive
+    } else {LocalLinkState::Indeterminate};
+    Some((kind,state))
+}
+#[cfg(any(windows,test))]
+fn aggregate_links(rows:impl Iterator<Item=LinkRow>)->LocalLinks {
+    fn merge(a:LocalLinkState,b:LocalLinkState)->LocalLinkState {
+        use LocalLinkState::*;
+        if a==Active || b==Active {Active}
+        else if a==Indeterminate || b==Indeterminate {Indeterminate}
+        else if a==Inactive || b==Inactive {Inactive}
+        else {NotEnumerated}
+    }
+    let mut result=LocalLinks {ethernet:LocalLinkState::NotEnumerated,wifi:LocalLinkState::NotEnumerated};
+    for row in rows {
+        if let Some((kind,state))=classify_link(row) {
+            let dest=match kind {LinkKind::Ethernet=>&mut result.ethernet,LinkKind::Wifi=>&mut result.wifi};
+            *dest=merge(*dest,state);
+        }
+    }
+    result
+}
+
 #[cfg(windows)]
 mod windows {
     use super::*;
@@ -172,9 +253,14 @@ mod windows {
         assert!(offset_of!(MibIfRow2, out_octets) == 1280);
     };
 
+    #[repr(C)]
+    struct MibIfTable2 { num_entries:u32, rows:[MibIfRow2;1] }
+    const _:()={ assert!(offset_of!(MibIfTable2,rows)==8); };
     #[link(name = "iphlpapi")]
     extern "system" {
         fn GetIfEntry2(row: *mut MibIfRow2) -> u32;
+        fn GetIfTable2(table:*mut *mut MibIfTable2)->u32;
+        fn FreeMibTable(memory:*mut std::ffi::c_void);
         #[cfg(test)]
         fn GetBestInterface(destination_ipv4: u32, interface_index: *mut u32) -> u32;
     }
@@ -184,6 +270,29 @@ mod windows {
         fn GetTickCount64() -> u64;
     }
 
+    struct OwnedTable(*mut MibIfTable2);
+    impl Drop for OwnedTable {fn drop(&mut self){unsafe{FreeMibTable(self.0.cast())}}}
+    pub(super) fn query_links()->Option<LocalLinks> {
+        const MAX_ENTRIES:u32=4096;
+        let started=unsafe{GetTickCount64()};
+        let mut table=std::ptr::null_mut();
+        if unsafe{GetIfTable2(&mut table)} != 0 || table.is_null() {return None;}
+        let owned=OwnedTable(table);
+        // The SDK allocates an aligned table including NumEntries valid rows. Do not
+        // copy identity fields, and never traverse an excessive or null returned table.
+        let count=unsafe{std::ptr::addr_of!((*owned.0).num_entries).read()};
+        if count>MAX_ENTRIES{return None;}
+        let result=if count==0 {aggregate_links(std::iter::empty())} else {
+            let first=unsafe{std::ptr::addr_of!((*owned.0).rows)}.cast::<MibIfRow2>();
+            aggregate_links((0..count as usize).map(|i|{
+                let row=unsafe{&*first.add(i)};
+                LinkRow{kind:row.interface_type,tunnel:row.tunnel_type,medium:row.media_type,
+                    physical:row.physical_medium_type,flags:row.interface_and_oper_status_flags,
+                    oper:row.oper_status,admin:row.admin_status,media:row.media_connect_state}
+            }))
+        };
+        (unsafe{GetTickCount64()}.checked_sub(started)? <= 500).then_some(result)
+    }
     pub(super) fn query(interface_index: u32) -> Option<InterfaceNetworkSample> {
         // SAFETY: the C representation is all integer fields and arrays with valid zero bits.
         // GetIfEntry2 expects InterfaceLuid zero when looking up an InterfaceIndex.
@@ -324,5 +433,29 @@ mod tests {
         assert!(interface_network_sample(0).is_none());
         #[cfg(not(windows))]
         assert!(interface_network_sample(1).is_none());
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+    const UP:LinkRow=LinkRow{kind:6,tunnel:0,medium:0,physical:14,flags:1,oper:1,admin:1,media:1};
+    #[test] fn only_actual_reported_hardware_links_are_active() {
+        use LocalLinkState::*;
+        let wifi=LinkRow{kind:71,physical:9,..UP};
+        let legacy_wifi=LinkRow{kind:6,physical:1,..UP};
+        let virtual_row=LinkRow{flags:0,..UP};
+        let filter=LinkRow{flags:3,..UP};let endpoint=LinkRow{flags:129,..UP};
+        let tunnel=LinkRow{kind:131,tunnel:2,..UP};
+        let bt_pan=LinkRow{physical:10,..UP};let wwan=LinkRow{physical:8,..UP};
+        assert_eq!(aggregate_links([virtual_row,filter,endpoint,tunnel,bt_pan,wwan].into_iter()),LocalLinks{ethernet:NotEnumerated,wifi:NotEnumerated});
+        assert_eq!(aggregate_links([UP,wifi,legacy_wifi].into_iter()),LocalLinks{ethernet:Active,wifi:Active});
+        let down=LinkRow{oper:2,media:2,..wifi};let unknown=LinkRow{oper:4,media:0,..wifi};
+        let conflicting=LinkRow{media:2,..wifi};let paused=LinkRow{flags:33,..wifi};
+        assert_eq!(aggregate_links([down].into_iter()).wifi,Inactive);
+        assert_eq!(aggregate_links([unknown,down].into_iter()).wifi,Indeterminate);
+        assert_eq!(aggregate_links([conflicting,paused].into_iter()).wifi,Indeterminate);
+        assert_eq!(aggregate_links([down,unknown,wifi].into_iter()).wifi,Active);
+        assert_eq!(LocalLinks::default(),LocalLinks{ethernet:Unavailable,wifi:Unavailable});
     }
 }

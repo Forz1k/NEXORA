@@ -35,12 +35,14 @@ fn render_ref() -> &'static str {
     const GLASS: &str = "refs/heads/design/island-glass-v2";
     const DYNAMIC: &str = "refs/heads/design/dynamic-island-2";
     const MEDIA: &str = "refs/heads/feature/island-media-ui-v2";
+    const SYSTEM: &str = "refs/heads/feature/island-system-ui-v1";
     match std::env::var("GITHUB_REF").as_deref() {
         Ok(HOME) => HOME,
         Ok(EXPRESSIVE) => EXPRESSIVE,
         Ok(GLASS) => GLASS,
         Ok(DYNAMIC) => DYNAMIC,
         Ok(MEDIA) => MEDIA,
+        Ok(SYSTEM) => SYSTEM,
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -1017,8 +1019,9 @@ fn native_aurora_page_owned_reference() {
 #[ignore = "isolated hosted-owned synthetic app surface"]
 fn native_media_center_owned_frames(){
     for (name,value) in [
-        ("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),("GITHUB_REF","refs/heads/feature/island-media-ui-v2"),("NEXORA_ISLAND_HOSTED_HWND","1")
+        ("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),("GITHUB_REF",render_ref()),("NEXORA_ISLAND_HOSTED_HWND","1")
     ] { assert_eq!(std::env::var(name).as_deref(),Ok(value)); }
+    assert!(matches!(render_ref(),"refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"));
     use crate::island_media_center::{Timeline,MediaLayout};
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("media-center-bmp");
     std::fs::create_dir(&dir).unwrap();
@@ -1051,4 +1054,64 @@ fn native_media_center_owned_frames(){
     capture(&island,&dir,"unavailable.bmp");
     assert!(d.media_client.borrow().is_none());
     println!("ISLAND_MEDIA_VISUAL_PASS=owned_five_frames;three_layouts;no_real_media;unavailable_seek_absent;fixture=display_only");
+}
+
+#[test]
+#[ignore="disposable hosted own window; read-only aggregate, no user devices"]
+fn native_system_status_owned_home(){
+    for (name,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/feature/island-system-ui-v1"),("NEXORA_ISLAND_HOSTED_HWND","1"),("NEXORA_ISLAND_HOSTED_STATUS","1")]{
+        assert_eq!(std::env::var(name).as_deref(),Ok(value));
+    }
+    use crate::island_system_status::{BluetoothAdapter,CaptureEndpoint,OutputEndpoint,SystemStatus};
+    use nexora_telemetry::{LocalLinks,LocalLinkState};
+    use std::time::Duration;
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("island-system-home-bmp");
+    std::fs::create_dir(&dir).unwrap();
+    let island=Island::open(false).unwrap();let d=&island.data;let w=d.window.get();
+    assert!(!d.home_system_timer.get());assert!(d.home_system_status.get().is_none());
+    unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};
+    assert_eq!(d.home_system_demands.get(),0);
+    d.no_motion.set(true);
+    island.toggle_pin();
+    unsafe{UpdateWindow(w)};
+    assert!(d.home_system_permitted()&&d.home_system_timer.get());
+    unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};
+    assert!(d.home_system_sampler.borrow().pending());
+    let started=Instant::now();
+    while d.home_system_sampler.borrow().pending() && started.elapsed()<Duration::from_millis(2300){
+        std::thread::sleep(Duration::from_millis(50));
+        unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};
+    }
+    assert!(!d.home_system_sampler.borrow().pending());
+    if let Some(s)=d.home_system_status.get(){
+        println!("NEXORA_ISLAND_HOME_STATUS_OBSERVED=ethernet:{:?};wifi:{:?};bluetooth:{:?};capture:{:?};output:{:?}",s.links.ethernet,s.links.wifi,s.bluetooth,s.capture,s.output);
+    }else{println!("NEXORA_ISLAND_HOME_STATUS_UNAVAILABLE=worker_deadline;no_stale_sample");}
+    unsafe{UpdateWindow(w)};capture(&island,&dir,"home-status-real.bmp");
+    d.to_page(Page::Tools);
+    assert!(!d.home_system_timer.get()&&d.home_system_status.get().is_none()&&!d.home_system_sampler.borrow().pending());
+    let prior=d.home_system_demands.get();unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};assert_eq!(d.home_system_demands.get(),prior);
+    d.to_page(Page::Home);unsafe{SendMessageW(w,0x113,HOME_STATUS_TICK,0)};
+    assert!(!d.home_system_sampler.borrow().pending(),"rapid re-entry must preserve observation interval");
+    island.hide_for_game(true);
+    assert!(!d.home_system_timer.get()&&d.home_system_status.get().is_none());
+    island.hide_for_game(false);d.dismiss_expansion();
+    assert!(!d.home_system_timer.get()&&d.home_system_status.get().is_none());
+    // Synthetic variants thereafter use fixed reference clock and no acquisition.
+    d.reference_clock.set(Some([2026,12,0,27,3,12,0,0]));
+    d.pinned.set(true);d.target();d.to_page(Page::Home);
+    let synthetic=SystemStatus{links:LocalLinks{ethernet:LocalLinkState::Active,wifi:LocalLinkState::Inactive},bluetooth:BluetoothAdapter::Enumerated,capture:CaptureEndpoint::Muted,output:OutputEndpoint::Available{percent:37,muted:false}};
+    d.home_system_status.set(Some(synthetic));d.redraw();unsafe{UpdateWindow(w)};
+    capture(&island,&dir,"home-status-synthetic.bmp");
+    for width in [340,550,620,850]{
+        for rect in scene::home_status_cells(width){
+            assert!(rect.l>=16&&rect.r<=width-16&&rect.t>=440&&rect.b<500&&rect.r>rect.l&&rect.b>rect.t);
+        }
+        d.qa_width.set(Some(width));d.paint_layout(true);unsafe{UpdateWindow(w)};
+        if width==340 {capture(&island,&dir,"home-status-narrow.bmp");}
+    }
+    d.qa_width.set(None);d.qa_height.set(Some(360));d.paint_layout(true);unsafe{UpdateWindow(w)};capture(&island,&dir,"home-status-height-constrained.bmp");
+    d.qa_height.set(None);d.paint_layout(true);d.home_system_status.set(None);d.redraw();unsafe{UpdateWindow(w)};
+    capture(&island,&dir,"home-status-unavailable.bmp");
+    assert!(!d.home_system_timer.get()&&!d.home_system_sampler.borrow().pending());
+    println!("NEXORA_ISLAND_HOME_SYSTEM_UI=PASS;visible_demand;reentry_cooldown;page_hidden_collapse_clear;five_own_frames;read_only;no_recording_no_network;physical_NOT_RUN");
 }

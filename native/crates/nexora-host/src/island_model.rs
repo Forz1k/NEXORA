@@ -713,7 +713,6 @@ pub(crate) mod volume {
         pub(crate) fn level(self) -> f32 {
             self.level
         }
-        #[cfg(test)]
         pub(crate) fn muted(self) -> bool {
             self.muted
         }
