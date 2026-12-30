@@ -126,7 +126,7 @@ fn read_unicode()->Option<String>{
 /// HWND-bound, thread-affine listener; drop before DestroyWindow.
 /// The type intentionally provides no public constructor other than explicit
 /// start when core is opt-in. Merely registering doesn't read clipboard bytes.
-pub(crate) struct Listener { window:Raw, sequence:u32, privacy:Privacy, _thread:PhantomData<Rc<()>> }
+pub(crate) struct Listener { window:Raw, sequence:u32, epoch:u64, privacy:Privacy, _thread:PhantomData<Rc<()>> }
 impl Listener {
     /// SAFETY: caller owns live HWND on this thread; handler must not call
     /// potentially-blocking read directly on a rendering/UI thread.
@@ -136,13 +136,13 @@ impl Listener {
         if unsafe{AddClipboardFormatListener(window)}==0{return None}
         // Ignore pre-existing clipboard and notifications already queued at opt-in.
         let sequence=unsafe{GetClipboardSequenceNumber()};
-        let listener=Self{window,sequence,privacy,_thread:PhantomData};
+        let listener=Self{window,sequence,epoch:history.epoch(),privacy,_thread:PhantomData};
         (sequence!=0).then_some(listener)
     }
     /// Event handler for a dedicated worker. Busy clipboard is dropped, never
     /// retried by polling. No clipboard payload before source and marker checks.
     pub(crate) fn on_update(&mut self,history:&mut History,now:Instant)->Capture{
-        if !history.active(){return Capture::Rejected(Reject::Disabled)}
+        if !history.active() || self.epoch!=history.epoch(){return Capture::Rejected(Reject::Disabled)}
         let seq=unsafe{GetClipboardSequenceNumber()};
         if seq==0||seq==self.sequence{return Capture::Rejected(Reject::Unsupported)}
         self.sequence=seq;

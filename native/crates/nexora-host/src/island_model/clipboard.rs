@@ -54,12 +54,13 @@ pub(crate) struct History {
     ttl: Duration,
     limit: usize,
     next_id: u64,
+    epoch: u64,
     rows: VecDeque<Entry>,
 }
 impl Default for History {
     fn default() -> Self {
         Self { enabled: false, paused: false, allowed: vec![], excluded: vec![],
-            ttl: Duration::from_secs(15 * 60), limit: 20, next_id: 1, rows: VecDeque::new() }
+            ttl: Duration::from_secs(15 * 60), limit: 20, next_id: 1, epoch: 1, rows: VecDeque::new() }
     }
 }
 // Ordinal full-path comparison: conservative ASCII case-fold only. Never basename,
@@ -85,9 +86,11 @@ impl History {
             || !allowed.iter().chain(&excluded).all(|p| full_executable(p))
             || !(1..=MAX_ROWS).contains(&limit)
             || ttl < Duration::from_secs(30) || ttl > MAX_TTL {
+            self.disable();
             return false;
         }
         self.clear();
+        if self.epoch == u64::MAX { self.disable(); return false; }
         self.allowed = allowed; self.excluded = excluded; self.limit = limit; self.ttl = ttl;
         self.enabled = true; self.paused = false;
         true
@@ -100,7 +103,8 @@ impl History {
     pub(crate) fn pause(&mut self, value: bool) {
         self.clear(); self.paused = value;
     }
-    pub(crate) fn active(&self) -> bool { self.enabled && !self.paused }
+    pub(crate) fn active(&self) -> bool { self.enabled && !self.paused && self.epoch != u64::MAX }
+    pub(crate) fn epoch(&self) -> u64 { self.epoch }
     pub(crate) fn accepts_source(&self, s: &Source<'_>) -> bool {
         self.active() && s.owner_foreground_match && full_executable(s.executable)
             && self.allowed.iter().any(|p| equal_app(p,s.executable))
@@ -112,7 +116,7 @@ impl History {
     pub(crate) fn next_expiry(&mut self, now: Instant) -> Option<Instant> {
         self.prune(now); self.rows.iter().filter_map(|v|v.at.checked_add(self.ttl)).min()
     }
-    pub(crate) fn clear(&mut self) { self.rows.clear(); }
+    pub(crate) fn clear(&mut self) { self.rows.clear(); self.epoch = self.epoch.saturating_add(1); }
     pub(crate) fn capture(&mut self, source: Source<'_>, formats: Formats, text: String,
                          now: Instant) -> Capture {
         self.prune(now);
@@ -223,5 +227,6 @@ fn add(h:&mut History,s:&str,at:Instant)->Capture{h.capture(source(),Formats::Pl
 #[test] fn exact_dedupe_pin_limits_and_search(){let mut h=model(2);let n=Instant::now();let Capture::Added(id)=add(&mut h,"Обычный текст",n)else{panic!()};assert_eq!(add(&mut h,"Обычный текст",n),Capture::Duplicate(id));assert!(h.pin(id,true,n));let Capture::Added(other)=add(&mut h,"https://github.com/Forz1k/NEXORA",n)else{panic!()};assert_eq!(h.find("GITHUB",Some(Kind::Link),n).len(),1);assert!(h.pin(other,true,n));assert_eq!(add(&mut h,"третий",n),Capture::Rejected(Reject::Full));assert!(h.pin(other,false,n));assert!(matches!(add(&mut h,"третий",n),Capture::Added(_)));assert_eq!(h.text_for_explicit_copy(id,n),Some("Обычный текст"));assert!(h.delete(id,n));assert!(h.text_for_explicit_copy(id,n).is_none());}
 #[test] fn ttl_applies_to_pins_and_pause_clears(){let mut h=model(2);let n=Instant::now();let Capture::Added(id)=add(&mut h,"hello world",n)else{panic!()};assert!(h.pin(id,true,n));let deadline=n+Duration::from_secs(30);assert_eq!(h.next_expiry(n),Some(deadline));assert!(h.text_for_explicit_copy(id,deadline).is_none());add(&mut h,"another",deadline);h.pause(true);assert!(h.find("",None,deadline).is_empty());assert_eq!(add(&mut h,"hello",deadline),Capture::Rejected(Reject::Disabled));h.pause(false);assert!(h.find("",None,deadline).is_empty());h.disable();assert!(!h.active())}
 #[test] fn stale_clock_and_clear(){let mut h=model(2);let n=Instant::now();add(&mut h,"hello world",n);assert!(h.find("",None,n-Duration::from_millis(1)).is_empty());add(&mut h,"hello world",n);h.clear();assert_eq!(h.next_expiry(n),None)}
+#[test] fn clearing_privacy_revokes_listener_epoch(){let mut h=model(2);let e=h.epoch();h.clear();assert_ne!(e,h.epoch());let e=h.epoch();h.pause(true);h.pause(false);assert_ne!(e,h.epoch());assert!(!h.opt_in(vec!["bad path".into()],vec![],2,Duration::from_secs(30)));assert!(!h.active());}
 #[test] fn exact_source_paths(){for p in [r"C:\Tools\..\Editor.exe",r"C:\Tools\*\Editor.exe",r"C:\Tools\Editor.exe:stream",r"\\server\file.exe",r"C:\Tools\Editor.exe ",r"C:\Tools\Редактор.exe"] {assert!(!full_executable(p));}assert!(full_executable(APP))}
 }
