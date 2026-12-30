@@ -2,12 +2,12 @@
 //! all launch, read, process exit verification, pruning and filtering run on
 //! private broker. No product renderer, hotkey or setup command invokes this yet.
 #![allow(dead_code)]
-use super::{clipboard_worker::{Cancel,Worker,WorkerResult},package::StudioPackage};
+use super::{clipboard_worker::{self,Cancel,Worker,WorkerResult},package::StudioPackage};
 use crate::island_model::clipboard::{History,Kind};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::{Arc,mpsc::{self,Receiver,SyncSender,RecvTimeoutError}};
+use std::sync::{Arc,Mutex,TryLockError,mpsc::{self,Receiver,SyncSender,RecvTimeoutError}};
 use std::sync::atomic::{AtomicU8,AtomicU64,Ordering};
 use std::thread;
 use std::time::Instant;
@@ -46,8 +46,24 @@ enum Command{
     Copy{token:Token,request:u64,id:u64}
 }
 impl Command{fn token(&self)->Token{match self{Self::Sequence{token,..}|Self::Snapshot{token,..}|Self::FullText{token,..}|Self::Pin{token,..}|Self::Delete{token,..}|Self::Copy{token,..}=>*token}}}
+// Single slot storing at most one bounded event. Both broker failure and UI
+// revocation can clear it, even if the UI never polls a failed session.
+// No UI wait on mutex; broker lock only in final cleanup.
+#[derive(Default)]struct EventSlot(Mutex<Option<Event>>);
+impl EventSlot{
+    fn publish(&self,cancel:&Cancel,event:Event){
+        if let Ok(mut slot)=self.0.try_lock(){if !cancel.revoked()&&slot.is_none(){*slot=Some(event)}}
+    }
+    fn take(&self)->Option<Event>{self.0.try_lock().ok()?.take()}
+    fn clear_ui(&self){
+        match self.0.try_lock(){Ok(mut slot)=>{drop(slot.take());},
+            Err(TryLockError::Poisoned(e))=>{drop(e.into_inner().take());},
+            Err(TryLockError::WouldBlock)=>{}}
+    }
+    fn clear_broker(&self){drop(self.0.lock().unwrap_or_else(|e|e.into_inner()).take());}
+}
 pub(crate) struct Broker{
-    token:Token,send:Option<SyncSender<Command>>,receive:Option<Receiver<Event>>,
+    token:Token,send:Option<SyncSender<Command>>,events:Arc<EventSlot>,
     cancel:Cancel,status:Arc<AtomicU8>,thread:Option<thread::JoinHandle<()>>
 }
 impl Broker{
@@ -55,15 +71,18 @@ impl Broker{
     /// setup boundary and the exclusively owned active History. Never opens
     /// clipboard directly, launches process or waits before returning.
     pub(super) fn start(package:StudioPackage,history:History)->std::io::Result<Self>{
+        Self::start_shared(Arc::new(package),history)
+    }
+    pub(super) fn start_shared(package:Arc<StudioPackage>,history:History)->std::io::Result<Self>{
         if history.launch_permit().is_none(){return Err(std::io::ErrorKind::PermissionDenied.into())}
-        let session=NEXT_SESSION.fetch_update(Ordering::AcqRel,Ordering::Acquire,|x|x.checked_add(1)).map_err(|_|std::io::ErrorKind::InvalidData)?;
+        let session=NEXT_SESSION.try_update(Ordering::AcqRel,Ordering::Acquire,|x|x.checked_add(1)).map_err(|_|std::io::ErrorKind::InvalidData)?;
         let token=Token{session,epoch:history.epoch()};
         let cancel=Cancel::new();let status=Arc::new(AtomicU8::new(STARTING));
-        let (send,queue)=mpsc::sync_channel(1);let (events,receive)=mpsc::sync_channel(1);
-        let c=cancel.clone();let s=status.clone();
+        let (send,queue)=mpsc::sync_channel(1);let events=Arc::new(EventSlot::default());
+        let c=cancel.clone();let s=status.clone();let out=events.clone();
         let thread=thread::Builder::new().name("clipboard-private-broker".into())
-            .spawn(move||run(package,history,token,c,s,queue,events))?;
-        Ok(Self{token,send:Some(send),receive:Some(receive),cancel,status,thread:Some(thread)})
+            .spawn(move||run(package,history,token,c,s,queue,out))?;
+        Ok(Self{token,send:Some(send),events,cancel,status,thread:Some(thread)})
     }
     pub(crate) fn token(&self)->Token{self.token}
     pub(crate) fn state(&self)->State{state(self.status.load(Ordering::Acquire))}
@@ -84,7 +103,7 @@ impl Broker{
     }
     pub(crate) fn try_event(&self)->Option<Event>{
         if !self.active(){return None}
-        let mut event=self.receive.as_ref()?.try_recv().ok()?;
+        let mut event=self.events.take()?;
         let now=Instant::now();
         match &mut event{
             Event::Snapshot{rows,..}=>rows.retain(|r|now<r.expires_at),
@@ -97,26 +116,26 @@ impl Broker{
     /// call revoke. Clearing or reconfiguration requires a fresh explicit
     /// broker session/listener baseline; never auto-restart after a failure.
     pub(crate) fn revoke(&mut self){
-        self.cancel.revoke();self.status.compare_exchange(READY,REVOKED,Ordering::AcqRel,Ordering::Acquire).ok();
-        self.status.compare_exchange(STARTING,REVOKED,Ordering::AcqRel,Ordering::Acquire).ok();
-        drop(self.receive.take());drop(self.send.take());
+        self.cancel.revoke();let _=self.status.compare_exchange(READY,REVOKED,Ordering::AcqRel,Ordering::Acquire);
+        let _=self.status.compare_exchange(STARTING,REVOKED,Ordering::AcqRel,Ordering::Acquire);
+        self.events.clear_ui();drop(self.send.take());
     }
     /// Nonblocking terminal observation. Do not join a running broker.
     pub(crate) fn stopped(&self)->bool{self.thread.as_ref().is_none_or(|t|t.is_finished())}
 }
 impl Drop for Broker{fn drop(&mut self){self.revoke();}}
-fn send_event(cancel:&Cancel,tx:&SyncSender<Event>,event:Event){if !cancel.revoked(){let _=tx.try_send(event);}}
-fn changed(h:&mut History,token:Token,c:&Cancel,tx:&SyncSender<Event>){
+fn send_event(cancel:&Cancel,tx:&EventSlot,event:Event){tx.publish(cancel,event);}
+fn changed(h:&mut History,token:Token,c:&Cancel,tx:&EventSlot){
     let count=h.find("",None,Instant::now()).len();send_event(c,tx,Event::Changed{token,count});
 }
-fn run(package:StudioPackage,mut history:History,token:Token,cancel:Cancel,status:Arc<AtomicU8>,queue:Receiver<Command>,events:SyncSender<Event>){
+fn run(package:Arc<StudioPackage>,mut history:History,token:Token,cancel:Cancel,status:Arc<AtomicU8>,queue:Receiver<Command>,events:Arc<EventSlot>){
     let Some(permit)=history.launch_permit()else{status.store(UNAVAILABLE,Ordering::Release);return};
     let mut worker=match Worker::start_cancellable(&package,&permit,cancel.clone()){
         Ok(w)=>w, Err(e)=>{
             history.disable();
             // Any launch failure remains off; startup errors explicitly carrying
             // unproven retirement remain distinguishable.
-            let terminal=if e.to_string().contains("retirement unproven"){UNPROVEN}else if status.load(Ordering::Acquire)==REVOKED{STOPPED}else{UNAVAILABLE};
+            let terminal=if clipboard_worker::retirement_unproven(&e){UNPROVEN}else if status.load(Ordering::Acquire)==REVOKED{STOPPED}else{UNAVAILABLE};
             status.store(terminal,Ordering::Release);return
         }
     };
@@ -162,6 +181,7 @@ fn run(package:StudioPackage,mut history:History,token:Token,cancel:Cancel,statu
         }
     }
     history.disable();
+    events.clear_broker();
     let proved=worker.retire();
     status.store(if !proved{UNPROVEN}else if unavailable{UNAVAILABLE}else{STOPPED},Ordering::Release);
 }

@@ -273,7 +273,12 @@ impl<'a> Worker<'a>{
     #[cfg(nexora_clipboard_hosted_qa)]
     pub(crate) fn exited(&mut self)->bool{self.child.try_wait().ok().flatten().is_some()}
 }
-fn unproven()->io::Error{io::Error::other("clipboard worker retirement unproven; keep disabled")}
+#[derive(Debug)]
+struct RetirementUnproven;
+impl std::fmt::Display for RetirementUnproven{fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{f.write_str("clipboard worker retirement unproven; keep disabled")}}
+impl std::error::Error for RetirementUnproven{}
+fn unproven()->io::Error{io::Error::other(RetirementUnproven)}
+pub(super) fn retirement_unproven(e:&io::Error)->bool{e.get_ref().is_some_and(|e|e.is::<RetirementUnproven>())}
 fn finish_threads(a:&mut Option<thread::JoinHandle<()>>,b:&mut Option<thread::JoinHandle<()>>)->bool{
     let deadline=Instant::now()+Duration::from_secs(1);
     while !a.as_ref().is_none_or(|t|t.is_finished())||!b.as_ref().is_none_or(|t|t.is_finished()){
@@ -367,5 +372,31 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     drop(listener);broker.revoke();assert!(broker.try_event().is_none());assert!(!broker.active());assert!(!broker.snapshot(7,"",None,true));
     let end=Instant::now()+Duration::from_secs(7);while !broker.stopped(){assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5))}
     assert_eq!(broker.state(),State::Stopped);println!("CLIPBOARD_BROKER_PASS immediate_epoch_invalidation_and_exact_stop");
+    use super::clipboard_session::{ClipboardFactory,Session,AppCandidate,SessionState};
+    let selected=AppCandidate::observe(w).expect("explicit owned fixture window metadata");
+    let mut solo=Session::new(ClipboardFactory::standalone());
+    assert_eq!(solo.state(),SessionState::Unavailable);
+    assert!(!solo.opt_in(true,std::slice::from_ref(&selected),&[],4,Duration::from_secs(30)));
+    println!("CLIPBOARD_SESSION_PASS standalone_without_verified_package_denied");
+    let mut session=Session::new(ClipboardFactory::authenticated(&package).unwrap());
+    assert!(!session.opt_in(false,std::slice::from_ref(&selected),&[],4,Duration::from_secs(30)));
+    assert_eq!(session.state(),SessionState::Off);
+    assert!(session.opt_in(true,std::slice::from_ref(&selected),&[],4,Duration::from_secs(30)));
+    let end=Instant::now()+Duration::from_secs(6);
+    while !session.attach_ready(w){assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5))}
+    assert_eq!(session.state(),SessionState::Active);assert!(session.event().is_none());
+    println!("CLIPBOARD_SESSION_PASS explicit_verified_app_opt_in_only");
+    assert!(capture::qa_publish(w,false).is_some());
+    let end=Instant::now()+Duration::from_secs(2);
+    loop{let mut msg=std::mem::MaybeUninit::<Msg>::zeroed();if unsafe{PeekMessageW(msg.as_mut_ptr(),w,WM_CLIPBOARDUPDATE,WM_CLIPBOARDUPDATE,1)}!=0&&session.on_message(WM_CLIPBOARDUPDATE){break}
+        assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5));}
+    let end=Instant::now()+Duration::from_secs(3);
+    loop{if let Some(event)=session.event(){assert!(matches!(event,Event::Changed{count:1,..}));break}
+        assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5));}
+    println!("CLIPBOARD_SESSION_PASS selected_scope_actual_event");
+    session.revoke();assert!(session.event().is_none());assert!(!session.query(88,"",None,true));
+    let end=Instant::now()+Duration::from_secs(7);
+    while session.state()!=SessionState::Off{session.reap();assert!(Instant::now()<end);thread::sleep(Duration::from_millis(5));}
+    println!("CLIPBOARD_SESSION_PASS revoke_session_no_stale_ui_content");
     0
 }
