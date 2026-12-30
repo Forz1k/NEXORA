@@ -7,7 +7,7 @@ param(
  [Parameter(Mandatory)][string]$Manifest
 )
 $ErrorActionPreference='Stop'
-function Checked([string]$Tool,[string[]]$Args){ & $Tool @Args; if($LASTEXITCODE){throw "$Tool exited $LASTEXITCODE"} }
+function Checked([string]$Tool,[string[]]$Arguments){ & $Tool @Arguments; if($LASTEXITCODE){throw "$Tool exited $LASTEXITCODE"} }
 $root=(Resolve-Path "$PSScriptRoot/../..").Path
 $Island=(Resolve-Path $Island).Path
 $Runtime=(Resolve-Path $Runtime).Path

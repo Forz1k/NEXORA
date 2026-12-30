@@ -150,10 +150,10 @@ public partial class MainWindow
                 var hello = IslandHello(1,(uint)Environment.ProcessId,
                     (ulong)parent.StartTime.ToFileTimeUtc(),(ulong)created,nonce);
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-                await launched.StandardInput.BaseStream.WriteAsync(hello, timeout.Token).ConfigureAwait(false);
-                await launched.StandardInput.BaseStream.FlushAsync(timeout.Token).ConfigureAwait(false);
+                await launched.StandardInput.BaseStream.WriteAsync(hello.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
+                await launched.StandardInput.BaseStream.FlushAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
                 byte[] reply = new byte[48];
-                await launched.StandardOutput.BaseStream.ReadExactlyAsync(reply, timeout.Token).ConfigureAwait(false);
+                await launched.StandardOutput.BaseStream.ReadExactlyAsync(reply.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
                 hello[5] = 0x81;
                 if(!CryptographicOperations.FixedTimeEquals(hello,reply) || launched.HasExited)
                     throw new InvalidDataException("Unexpected verified Island handshake.");

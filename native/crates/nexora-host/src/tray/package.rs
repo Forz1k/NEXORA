@@ -376,7 +376,7 @@ impl StudioPackage {
             return Err(invalid());
         }
         verify_app_local_tree(&self.folder, expected)?;
-        let image = self.folder.join(self.native_leaf);
+        let image = self.native_leaf.split('/').fold(self.folder.clone(), |path, part| path.join(part));
         if !std::env::current_exe()?.to_string_lossy()
             .eq_ignore_ascii_case(&image.to_string_lossy())
         {
