@@ -10,6 +10,8 @@ var tests = new (string Name, Action<string> Run)[]
     ("StandBy layout presets, bounded schema, reserved centre and independent monitors", StandbyChecks.Layout),
     ("StandBy fixed sidecar persistence, conflict and recovery without legacy writes", StandbyChecks.Persistence),
     ("StandBy idle admission, wraparound, input and permission retirement", StandbyChecks.Admission),
+    ("StandBy worker private frame boundaries and exhaustive legacy parity", StandbyChecks.WorkerWire),
+    ("StandBy process-local lease rejects recursive and stale generation release", StandbyChecks.LiveLease),
     ("Classic wallpaper attachment fails closed for ambiguous, foreign or occupied layers", _ =>
     {
         Check(WallpaperLayerPolicy.Select([], out int chosen) == WallpaperLayerState.NoLowerWorkerW && chosen == -1, "no layer allowed attachment");

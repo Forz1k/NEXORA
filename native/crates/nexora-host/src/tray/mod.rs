@@ -48,6 +48,8 @@ const MONITOR_ISLAND: u32 = 13;
 const PASS_ISLAND: u32 = 14;
 #[cfg(feature = "gsmtc-media")]
 const MEDIA_ISLAND: u32 = 15;
+const STANDBY_ARM: u32 = 16;
+const STANDBY_DISARM: u32 = 17;
 const STOP_WORKER_TIMER: usize = 0x4e54;
 const RESTORE_TIMER: usize = 0x4e53;
 use crate::tray_retry::{ShellStep, shell_step};
@@ -275,8 +277,9 @@ impl Context {
         }
         slot.is_some()
     }
-    fn start_desktop(&self) {
+    fn start_desktop(&self, standby: bool) {
         if !self.persistent
+            || (standby && (self.suspended.get() || self.game_manual.get() || self.isolated))
             || !self.package.desktop_available()
             || self.desktop_live()
             || self
@@ -287,7 +290,8 @@ impl Context {
             return;
         }
         self.last_desktop_start.set(Some(Instant::now()));
-        if let Ok(owned) = desktop::Owned::start(&self.package, self.isolated, self.suspended.get())
+        if let Ok(owned) =
+            desktop::Owned::start(&self.package, self.isolated, self.suspended.get(), standby)
         {
             self.last_desktop_stop.borrow_mut().take();
             *self.desktop.borrow_mut() = Some(owned);
@@ -413,6 +417,18 @@ fn menu(
                 STOP_DESKTOP as usize,
                 stop_desktop.as_ptr(),
             ) == 0
+            || AppendMenuW(
+                menu,
+                disabled(supported && !active),
+                STANDBY_ARM as usize,
+                wide("StandBy: включить до выхода Runtime (сохранённые экраны)").as_ptr(),
+            ) == 0
+            || AppendMenuW(
+                menu,
+                disabled(supported && active),
+                STANDBY_DISARM as usize,
+                wide("StandBy: отключить").as_ptr(),
+            ) == 0
             || AppendMenuW(menu, disabled(active), GAME_ON as usize, game_on.as_ptr()) == 0
             || AppendMenuW(menu, disabled(active), GAME_OFF as usize, game_off.as_ptr()) == 0
             || AppendMenuW(
@@ -516,7 +532,9 @@ unsafe extern "system" fn window_proc(
                         status.as_deref(),
                     ) {
                         OPEN_STUDIO => context.launch(),
-                        START_DESKTOP => context.start_desktop(),
+                        START_DESKTOP => context.start_desktop(false),
+                        STANDBY_ARM if !active => context.start_desktop(true),
+                        STANDBY_DISARM => context.send_desktop(8),
                         RELOAD_DESKTOP => context.send_desktop(1),
                         STOP_DESKTOP => {
                             context.stop_desktop();

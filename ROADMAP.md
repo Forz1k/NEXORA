@@ -2,7 +2,8 @@
 
 ## StandBy
 - V1: independent bounded monitor layouts, WPF editor/preview, conservative session-only idle/manual window, explicit unavailable sources.
-- Next: Windows lifecycle / DPI / performance gate, native Host lifetime, permissioned notification package identity, optional data sources and backgrounds.
+- P2A local source candidate: opt-in native tray start for independent saved StandBy, shared live owner lease, isolated wire flags and legacy parity. Existing worker must be inactive; actual Windows lifecycle gate is pending.
+- Next: Windows lifecycle / DPI / performance gate, mixed worker and status/rearm UX, permissioned notification package identity, optional data sources and backgrounds.
 
 Actual Studio-only material and corner radius on workspace cards and standard buttons, preview and explicit local save. Opaque defaults unchanged; no Windows compositor, desktop sampling or global settings changes. Hosted UI, palette and migration QA plus independent review required; no physical/release claim.
 

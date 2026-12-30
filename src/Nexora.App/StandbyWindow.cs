@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using Nexora.Core;
@@ -89,21 +90,53 @@ internal static class StandbyWindows
     // Only ACCEPTS_NOTIFICATIONS, not presentation, fullscreen, D3D,
     // busy, quiet time, app background, not-present, or a failed call.
     internal static bool AcceptsNotifications()=>SHQueryUserNotificationState(out int state)==0&&state==5;
+    // Diagnostics are for an explicit manual attempt, never used to broaden
+    // admission. Return booleans only; no HWND, PID, title or class strings.
+    internal static string ManualGateSummary()
+    {
+        bool active=LocalActiveDesktop();
+        if(!active)return "LocalDesktop=false";
+        bool query=SHQueryUserNotificationState(out int state)==0;
+        bool exact=ForegroundSafe();
+        IntPtr foreground=DockPlacement.GetForegroundWindow(),shell=GetShellWindow();
+        bool shellDesktopClass=false;
+        if(foreground!=IntPtr.Zero&&shell!=IntPtr.Zero)
+        {
+            GetWindowThreadProcessId(foreground,out uint fp);
+            GetWindowThreadProcessId(shell,out uint sp);
+            var name=new StringBuilder(64);
+            // Only a boolean class-family match, never include the string.
+            shellDesktopClass=fp!=0&&fp==sp&&GetClassNameW(foreground,name,name.Capacity)>0&&
+                name.ToString() is "Progman" or "WorkerW" or "SHELLDLL_DefView";
+        }
+        return $"LocalDesktop={active}; QUNSQuery={query}; QUNSBusy={query&&state==2}; QUNSAccepts={query&&state==5}; DesktopExact={exact}; ShellDesktopClass={shellDesktopClass}";
+    }
     internal static bool ForegroundSafe()
     {
         var foreground=DockPlacement.GetForegroundWindow();
-        if(foreground==IntPtr.Zero)return false;
         IntPtr shell=GetShellWindow();
-        if(shell==IntPtr.Zero)return false;
-        // No general heuristic treating arbitrary Explorer windows as
-        // desktop. A worker/icon root must genuinely belong to the shell.
-        if(foreground==shell)return true;
-        IntPtr icons=DesktopWidgetHost.IconRoot();
-        if(icons==IntPtr.Zero||foreground!=icons)return false;
+        if(foreground==IntPtr.Zero||shell==IntPtr.Zero||!IsWindow(foreground)||!IsWindow(shell))return false;
         GetWindowThreadProcessId(shell,out uint shellPid);
+        if(shellPid==0)return false;
+        if(foreground==shell)return DockPlacement.GetForegroundWindow()==foreground&&GetShellWindow()==shell;
+        // Existing IconRoot resolver admits only one visible SHELLDLL_DefView
+        // (with FolderView) under a Win10 19045 shell-owned top-level root.
+        // No general class/PID match is an admission path.
+        IntPtr icons=DesktopWidgetHost.IconRoot();
+        if(icons==IntPtr.Zero||!IsWindow(icons))return false;
+        IntPtr root=GetAncestor(icons,2); // GA_ROOT, not an arbitrary owner chain
+        if(root==IntPtr.Zero||!IsWindow(root)||(foreground!=icons&&foreground!=root))return false;
         GetWindowThreadProcessId(icons,out uint iconsPid);
-        return shellPid!=0&&shellPid==iconsPid;
+        GetWindowThreadProcessId(root,out uint rootPid);
+        GetWindowThreadProcessId(foreground,out uint foregroundPid);
+        return iconsPid==shellPid&&rootPid==shellPid&&foregroundPid==shellPid&&
+            GetShellWindow()==shell&&DockPlacement.GetForegroundWindow()==foreground&&
+            DesktopWidgetHost.IconRoot()==icons&&GetAncestor(icons,2)==root;
     }
+    [DllImport("user32.dll",ExactSpelling=true)] [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return:MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll",ExactSpelling=true)] [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     [StructLayout(LayoutKind.Sequential)] private struct LastInputInfo {internal uint Size,Tick;}
     [DllImport("user32.dll",ExactSpelling=true)] [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetLastInputInfo(ref LastInputInfo value);
@@ -119,6 +152,8 @@ internal static class StandbyWindows
     private static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll",ExactSpelling=true)] [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll",ExactSpelling=true,CharSet=CharSet.Unicode)] [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int GetClassNameW(IntPtr hwnd,StringBuilder name,int capacity);
     [DllImport("user32.dll",ExactSpelling=true)] [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern uint GetWindowThreadProcessId(IntPtr handle,out uint pid);
 }

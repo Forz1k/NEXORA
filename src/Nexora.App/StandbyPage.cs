@@ -13,6 +13,7 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private StandbyStore? standbyStore;
+    private StandbyLiveLease? standbyLease;
     private StandbySnapshot? standbyBasis;
     private StandbyScreen? standbyDraft;
     private StandbySurface? standbyPreview;
@@ -248,6 +249,8 @@ public partial class MainWindow
             {StandbyStatus.Text="StandBy не запущен: среда не подтверждена безопасной.";return;}
             // Explicit transition: never put a click-through layer over a
             // hidden active Studio control. User switches to desktop.
+            standbyLease=StandbyLiveLease.TryAcquire();
+            if(standbyLease is null){StandbyStatus.Text="StandBy уже используется другим процессом.";return;}
             standbyProfileCheckAt=Environment.TickCount64+2500;standbyManual=true;standbyPendingManual=true;standbyManualDeadline=Environment.TickCount64+30_000;standbyTick.Start();
             StandbyStatus.Text="Перейди на рабочий стол (Win+D). Показ начнётся после короткой паузы, не позднее 30 с.";
             UpdateStandbyAvailability();
@@ -263,6 +266,8 @@ public partial class MainWindow
             if(!StandbyReady||standbyDirty||!StandbyProfileCurrent()||!CaptureStandbyTargets()||
                 !StandbyWindows.LocalActiveDesktop())
             {StandbyStatus.Text="Автоматический режим недоступен.";return;}
+            standbyLease=StandbyLiveLease.TryAcquire();
+            if(standbyLease is null){StandbyStatus.Text="StandBy уже используется другим процессом.";return;}
             standbyProfileCheckAt=Environment.TickCount64+2500;standbyArmed=true;standbyLastAttempt=null;standbyTick.Start();
             StandbyStatus.Text=$"Ожидание {standbyBasis!.Document.IdleMinutes} мин. Только на обычном рабочем столе; до закрытия NEXORA.";
             UpdateStandbyAvailability();
@@ -298,7 +303,7 @@ public partial class MainWindow
                 {standbyTick.Stop();return;}
                 standbyRetireAttempts++;
                 if(CloseStandbyWindows())
-                {standbyRetirePending=false;standbyRetireAttempts=0;standbyTick.Stop();UpdateStandbyAvailability();StandbyStatus.Text="StandBy закрыт после повторной проверки.";}
+                {standbyRetirePending=false;standbyRetireAttempts=0;standbyLease?.Dispose();standbyLease=null;standbyTick.Stop();UpdateStandbyAvailability();StandbyStatus.Text="StandBy закрыт после повторной проверки.";}
                 else if(standbyRetireAttempts>=StandbyRetireLimit)
                 {standbyTick.Stop();StandbyStatus.Text="Закрытие NEXORA StandBy не подтверждено. Повторный запуск заблокирован; выйди из NEXORA через трей.";}
                 return;
@@ -335,7 +340,7 @@ public partial class MainWindow
             }
             if(standbyPendingManual)
             {
-                if(Environment.TickCount64>=standbyManualDeadline){StopStandby("Показ отменён: обычный рабочий стол не подтверждён.");return;}
+                if(Environment.TickCount64>=standbyManualDeadline){StopStandby("Показ отменён: обычный рабочий стол не подтверждён. "+StandbyWindows.ManualGateSummary());return;}
                 if(unchecked(StandbyWindows.Tick-last.Value)>=800&&StandbyGate(last,false))OpenStandbyWindows(last.Value);
                 return;
             }
@@ -375,7 +380,7 @@ public partial class MainWindow
             reason="Закрытие NEXORA StandBy не подтверждено. Повторный запуск заблокирован.";
             if(!standbyClosing&&!Dispatcher.HasShutdownStarted&&standbyRetireAttempts<StandbyRetireLimit)standbyTick.Start();
         }
-        else standbyRetireAttempts=0;
+        else {standbyRetireAttempts=0;standbyLease?.Dispose();standbyLease=null;}
         if(StandbyStatus is not null&&reason.Length>0)StandbyStatus.Text=reason;
         if(standbyStore is not null&&!standbyClosing&&!Dispatcher.HasShutdownStarted)UpdateStandbyAvailability();
     }

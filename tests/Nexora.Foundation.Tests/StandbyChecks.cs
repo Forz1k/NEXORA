@@ -91,5 +91,41 @@ internal static class StandbyChecks
         Require(StandbyAdmission.MustRetire(true,101,100)&&StandbyAdmission.MustRetire(true,null,100)&&
             StandbyAdmission.MustRetire(false,100,100),"any input or revocation retires");
     }
+    internal static void WorkerWire(string root)
+    {
+        const ushort arm=DesktopControlFramePolicy.StandbyArm, disarm=DesktopControlFramePolicy.StandbyDisarm;
+        // Exhaustive wire-mask regression. Existing accepted flags have the
+        // exact same truth table. Arm is START-only, disarm APPLY-only.
+        for(int i=0;i<=ushort.MaxValue;i++)
+        {
+            ushort f=(ushort)i;bool power=(f&4)==0||(f&2)!=0;
+            bool oldStart=power&&(f&~6)==0;
+            bool oldApply=f!=0&&power&&(f&~63)==0&&(f&24)!=24;
+            if((f&(arm|disarm))==0)
+            {
+                Require(DesktopControlFramePolicy.Opening(f)==oldStart,"legacy START parity");
+                Require(DesktopControlFramePolicy.Applying(f)==oldApply,"legacy APPLY parity");
+            }
+            if((f&arm)!=0)Require(!DesktopControlFramePolicy.Applying(f),"never arm from APPLY");
+            if((f&disarm)!=0)Require(!DesktopControlFramePolicy.Opening(f),"never disarm from START");
+        }
+        Require(DesktopControlFramePolicy.Opening(arm|2),"explicit armed start");
+        Require(!DesktopControlFramePolicy.Opening(arm|2|4),"suspended arm denied");
+        Require(DesktopControlFramePolicy.Applying(disarm),"disarm only");
+        Require(DesktopControlFramePolicy.Applying(disarm|1|32),"coalesced revoke remains bounded");
+    }
+    internal static void LiveLease(string root)
+    {
+        var guard=new StandbyLeaseGuard();
+        var first=guard.TryEnter();
+        Require(first is not null,"first owner enters");
+        Require(guard.TryEnter() is null,"same thread recursive acquisition rejected");
+        Require(Task.Run(guard.TryEnter).GetAwaiter().GetResult() is null,"different thread denied during retirement");
+        first!.Dispose();
+        using var second=guard.TryEnter();
+        Require(second is not null,"confirmed retirement allows new owner");
+        first.Dispose();
+        Require(guard.TryEnter() is null,"stale disposal cannot release new owner");
+    }
     private static void Require(bool good,string message){if(!good)throw new InvalidOperationException(message);}
 }

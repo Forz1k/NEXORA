@@ -32,15 +32,19 @@ internal static class DesktopWorkerV19
         {
             await using var wallpaper = new DesktopWorkerWallpapers(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
             using var widgets = new DesktopWorkerWidgets(profile, onlySyntheticSecondary: DesktopQaProfileV19.Isolated);
+            using var standbyLifetime = CancellationTokenSource.CreateLinkedTokenSource(fence.Stopped);
+            using var standby = new StandbyWorker(profile, DesktopQaProfileV19.Isolated, standbyLifetime.Cancel);
             var holds = new Nexora.Core.DesktopRuntimeHoldsV20(held =>
             {
                 wallpaper.SetPaused(held);
                 widgets.SetHeld(held);
                 NamedRuntimePilot.SetGamingCadence(held);
+                standby.Hold(held);
             });
             void SessionChanged(object sender, SessionSwitchEventArgs e)
             {
-                if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)) return;
+                if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock))
+                {Application.Current.Dispatcher.BeginInvoke((Action)(() => { _ = standby.Disarm(); }));return;}
                 Application.Current.Dispatcher.BeginInvoke((Action)(() => holds.SetLocked(e.Reason == SessionSwitchReason.SessionLock)));
             }
             using var observer = new DesktopGameObserverV19(profile, holds.SetGaming);
@@ -54,7 +58,10 @@ internal static class DesktopWorkerV19
             {
                 SystemEvents.SessionSwitch += SessionChanged;
                 holds.SetSuspended((opening.Flags & DesktopControlV20.Suspended) != 0);
-                if (!await Reload()) return 3;
+                // StandBy-specific start must not implicitly start old saved
+                // wallpaper or widget modules. Legacy START remains unchanged.
+                bool standbyOnly = (opening.Flags & DesktopControlV20.StandbyArm) != 0;
+                if (standbyOnly ? !standby.Arm() : !await Reload()) return 3;
                 observer.Start();
                 fence.Stopped.ThrowIfCancellationRequested();
                 channel.Reply(opening);
@@ -67,14 +74,22 @@ internal static class DesktopWorkerV19
                         if ((flags & (DesktopControlV20.ManualOn | DesktopControlV20.ManualOff)) != 0)
                             observer.SetManual((flags & DesktopControlV20.ManualOn) != 0);
                     });
-                    if ((flags & DesktopControlV20.Reload) != 0 && !await Reload()) return false;
+                    if ((flags & DesktopControlV20.StandbyDisarm) != 0 && !standby.Disarm()) return false;
+                    if ((flags & DesktopControlV20.Reload) != 0)
+                    {
+                        // A StandBy-only worker never enters a legacy renderer mode;
+                        // generic tray reload merely revokes its saved snapshot.
+                        if (standbyOnly) { if (!standby.Disarm()) return false; }
+                        else if (!await Reload()) return false;
+                    }
                     if ((flags & DesktopControlV20.Topology) != 0)
                     {
                         wallpaper.RefreshTopology();
                         widgets.RefreshTopology();
+                        standby.Boundary();
                     }
                     return true;
-                }, fence.Stopped);
+                }, standbyLifetime.Token);
             }
             finally { holds.Stop(); SystemEvents.SessionSwitch -= SessionChanged; }
         }

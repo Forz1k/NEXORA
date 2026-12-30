@@ -1,0 +1,60 @@
+name: StandBy P2A focused owned Windows transport QA
+
+on:
+  push:
+    branches: [feature/standby-v2a-qa]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standby-v2a-focused-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  focused:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/feature/standby-v2a-qa' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Strict WPF and full Foundation
+        run: |
+          $ErrorActionPreference='Stop'
+          $commit=(git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) { throw 'Candidate commit drift' }
+          $version=(dotnet --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^10\.0\.4\d\d$') { throw 'Expected global.json-compatible stable .NET SDK' }
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if ($LASTEXITCODE -ne 0) { throw 'Strict WPF build failed' }
+          $log=Join-Path $env:RUNNER_TEMP ('nexora-standby-p2a-foundation-'+[guid]::NewGuid().ToString('N')+'.txt')
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'Foundation failed' }
+          $summary=Get-Content -LiteralPath $log | Where-Object { $_ -match '^([0-9]+)/([0-9]+) foundation checks passed\.$' } | Select-Object -Last 1
+          if ($summary -notmatch '^([0-9]+)/([0-9]+) foundation checks passed\.$' -or [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[2] -lt 318) { throw 'Incomplete regression receipt' }
+          foreach($name in @(
+            'PASS StandBy layout presets, bounded schema, reserved centre and independent monitors',
+            'PASS StandBy fixed sidecar persistence, conflict and recovery without legacy writes',
+            'PASS StandBy idle admission, wraparound, input and permission retirement',
+            'PASS StandBy worker private frame boundaries and exhaustive legacy parity',
+            'PASS StandBy process-local lease rejects recursive and stale generation release')) {
+            if (!(Select-String -Quiet -LiteralPath $log -SimpleMatch -Pattern $name)) { throw "Missing $name" }
+          }
+
+      - name: Actual Windows Rust Host and pinned app-local owned transport
+        run: |
+          $ErrorActionPreference='Stop'
+          $tokens=$null; $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/Test-NexoraStandbyP2aHosted.ps1'),[ref]$tokens,[ref]$errors)|Out-Null
+          if ($errors.Count -ne 0) { $errors|Out-Host; throw 'Focused gate did not parse.' }
+          ./setup/Test-NexoraStandbyP2aHosted.ps1
+      # No upload-artifact. Existing Windows Foundation/installer and real
+      # closed-Studio/live Windows client gate remain necessary and separate.

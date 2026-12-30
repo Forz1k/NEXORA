@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Nexora.Core;
 
 namespace Nexora.App;
 
@@ -14,7 +15,9 @@ namespace Nexora.App;
 internal sealed class DesktopControlV20 : IDisposable
 {
     internal const byte Start = 1, Apply = 2, Stop = 3, Ack = 0x80;
-    internal const ushort Reload = 1, Power = 2, Suspended = 4, ManualOn = 8, ManualOff = 16, Topology = 32;
+    internal const ushort Reload=DesktopControlFramePolicy.Reload, Power=DesktopControlFramePolicy.Power, Suspended=DesktopControlFramePolicy.Suspended,
+        ManualOn=DesktopControlFramePolicy.ManualOn, ManualOff=DesktopControlFramePolicy.ManualOff, Topology=DesktopControlFramePolicy.Topology,
+        StandbyArm=DesktopControlFramePolicy.StandbyArm, StandbyDisarm=DesktopControlFramePolicy.StandbyDisarm;
     internal readonly record struct Frame(byte Kind, ushort Flags, ulong Id);
     private readonly Stream input = Console.OpenStandardInput(), output = Console.OpenStandardOutput();
     private readonly byte[] read = new byte[24], write = new byte[24];
@@ -49,12 +52,10 @@ internal sealed class DesktopControlV20 : IDisposable
     internal async Task<Frame> ReadOpening(CancellationToken limit)
     {
         var frame = await Read(limit);
-        if (frame is not { Kind: Start, Id: 1 } f || !ValidPower(f.Flags) ||
-            (f.Flags & ~(Power | Suspended)) != 0)
+        if (frame is not { Kind: Start, Id: 1 } f || !DesktopControlFramePolicy.Opening(f.Flags))
             throw new InvalidDataException("The private Desktop channel did not authenticate START.");
         return f;
     }
-    private static bool ValidPower(ushort flags) => (flags & Suspended) == 0 || (flags & Power) != 0;
     internal void Reply(Frame f)
     {
         "NXDW\u0001"u8.CopyTo(write);
@@ -81,9 +82,7 @@ internal sealed class DesktopControlV20 : IDisposable
                 throw new InvalidDataException("Desktop frame is stale, repeated or out of order.");
             duplicate = 0;
             if (f.Kind == Stop && f.Flags == 0) return f;
-            if (f.Kind != Apply || f.Flags == 0 || !ValidPower(f.Flags) ||
-                (f.Flags & ~(Reload | Power | Suspended | ManualOn | ManualOff | Topology)) != 0 ||
-                (f.Flags & (ManualOn | ManualOff)) == (ManualOn | ManualOff))
+            if (f.Kind != Apply || !DesktopControlFramePolicy.Applying(f.Flags))
                 throw new InvalidDataException("Invalid bounded Desktop command.");
             if (!await apply(f.Flags)) return null;
             stopped.ThrowIfCancellationRequested();
@@ -125,6 +124,22 @@ internal static partial class NamedRuntimePilot
         bool held = false;
         int howMany = 0;
         var starts = await channel.ReadOpening(deadline.Token);
+        if (starts.Flags == (DesktopControlV20.Power | DesktopControlV20.StandbyArm))
+        {
+            // Inert transport exercise only, not a worker activation bypass.
+            // No settings, desktop surface or user data are consulted.
+            bool armed = true;
+            channel.Reply(starts);
+            var ending = await channel.Serve(flags =>
+            {
+                if (flags != DesktopControlV20.StandbyDisarm || !armed)
+                    throw new InvalidDataException("Unexpected inert StandBy fixture transition.");
+                armed=false; return Task.FromResult(true);
+            }, deadline.Token);
+            if (armed || ending is not { } stopFrame) return 2;
+            channel.Reply(stopFrame);
+            return 0;
+        }
         if (starts.Flags != 0) return 2;
         channel.Reply(starts);
         var end = await channel.Serve(flags =>

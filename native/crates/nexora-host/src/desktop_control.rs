@@ -15,6 +15,8 @@ pub(crate) const SUSPENDED: u16 = 4;
 pub(crate) const MANUAL_ON: u16 = 8;
 pub(crate) const MANUAL_OFF: u16 = 16;
 pub(crate) const TOPOLOGY: u16 = 32;
+pub(crate) const STANDBY_ARM: u16 = 64;
+pub(crate) const STANDBY_DISARM: u16 = 128;
 
 pub(crate) fn frame(kind: u8, flags: u16, id: u64, generation: u64) -> [u8; FRAME] {
     let mut bytes = *b"NXDW\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
@@ -60,6 +62,7 @@ pub(crate) struct Pending {
     pub(crate) manual: Option<bool>,
     pub(crate) reload: bool,
     pub(crate) topology: bool,
+    pub(crate) standby_disarm: bool,
     pub(crate) stop: bool,
 }
 impl Pending {
@@ -73,6 +76,9 @@ impl Pending {
         }
         if let Some(active) = self.manual.take() {
             flags |= if active { MANUAL_ON } else { MANUAL_OFF };
+        }
+        if std::mem::take(&mut self.standby_disarm) {
+            flags |= STANDBY_DISARM;
         }
         if std::mem::take(&mut self.reload) {
             flags |= RELOAD;
@@ -91,6 +97,21 @@ mod tests {
     use std::thread;
     #[cfg(unix)]
     use std::{io::Read, os::unix::net::UnixStream};
+
+    #[test]
+    fn standby_disarm_is_coalesced_but_stop_wins_and_arm_is_start_only() {
+        let mut pending = Pending {
+            standby_disarm: true,
+            reload: true,
+            ..Pending::default()
+        };
+        assert_eq!(pending.take(), Some((APPLY, STANDBY_DISARM | RELOAD)));
+        assert_eq!(pending.take(), None);
+        pending.standby_disarm = true;
+        pending.stop = true;
+        assert_eq!(pending.take(), Some((STOP, 0)));
+        assert_eq!(frame(START, POWER | STANDBY_ARM, 1, 123)[6..8], [66, 0]);
+    }
 
     #[test]
     #[cfg(unix)]

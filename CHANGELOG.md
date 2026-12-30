@@ -1,5 +1,8 @@
 ## Liquid Aurora WDP1 · direct desktop clock placement (first scoped candidate)
 
+### StandBy P2A (private source candidate)
+- Added separate authenticated native tray StandBy-only start and disarm, existing exact worker/job/fence, cross-process live lease, saved monitor-only read-only runtime. No automatic start, actual notifications, mixed renderer startup or Windows lifetime claim.
+
 ### StandBy V1 (private source candidate)
 - Added separate editable StandBy screen, bounded independent layout, low-frequency composition, explicit session-only admission and preview-only synthetic notification grouping. Windows live/physical and notification capability remain unqualified.
 

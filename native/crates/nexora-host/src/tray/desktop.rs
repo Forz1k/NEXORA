@@ -190,6 +190,7 @@ impl Owned {
         package: &StudioPackage,
         isolated: bool,
         suspended: bool,
+        standby: bool,
     ) -> io::Result<Self> {
         let pending = Arc::new(Mutex::new(wire::Pending::default()));
         let completion = Arc::new(AtomicU8::new(0));
@@ -220,7 +221,9 @@ impl Owned {
         std::thread::Builder::new()
             .name("desktop-control".into())
             .spawn(move || {
-                let start = wire::POWER | if suspended { wire::SUSPENDED } else { 0 };
+                let start = wire::POWER
+                    | (if suspended { wire::SUSPENDED } else { 0 })
+                    | (if standby { wire::STANDBY_ARM } else { 0 });
                 if peer.exchange(wire::START, start, START_MAX).is_ok() {
                     let mut last = Instant::now();
                     while ready.recv().is_ok() && !broken.load(Ordering::Acquire) {
@@ -308,6 +311,7 @@ impl Owned {
                 4 => next.manual = Some(true),
                 5 => next.manual = Some(false),
                 6 => next.topology = true,
+                8 => next.standby_disarm = true,
                 _ => return,
             }
             let _ = self.wake.try_send(());
@@ -438,6 +442,17 @@ pub(super) fn qa(package: &StudioPackage) -> Result<(), u8> {
     {
         return Err(201);
     }
+    // Same exact app-local child, generation and private pipe; inert fixture
+    // tests the new flags without requesting desktop visibility or profile data.
+    let mut standby = qa_step(203, Peer::new(package, false, true, || {}))?;
+    qa_step(209, standby.exchange(wire::START, wire::POWER | wire::STANDBY_ARM, START_MAX))?;
+    qa_step(215, standby.exchange(wire::APPLY, wire::STANDBY_DISARM, ACK_MAX))?;
+    qa_step(221, standby.exchange(wire::STOP, 0, STOP_MAX))?;
+    if !standby.complete().success() { return Err(227); }
+    let mut wrong = qa_step(229, Peer::new(package, false, true, || {}))?;
+    qa_step(235, wrong.exchange(wire::START, 0, START_MAX))?;
+    if wrong.exchange(wire::APPLY, wire::STANDBY_ARM, ACK_MAX).is_ok() { return Err(241); }
+    if wrong.complete().success() { return Err(242); }
     Ok(())
 }
 

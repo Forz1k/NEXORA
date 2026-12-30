@@ -122,3 +122,22 @@ internal static class StandbyAdmission
         unchecked(now-lastInput.Value)<=24u*60*60*1000;
     internal static bool MustRetire(bool stillPermitted,uint? lastInput,uint shownAtInput)=>!stillPermitted||lastInput!=shownAtInput;
 }
+
+
+// Win32 mutex ownership is recursive on the same thread. This per-process gate
+// ensures that a still-retained render generation cannot acquire a second lease.
+// The (independent) user/session mutex still fences separate processes.
+internal sealed class StandbyLeaseGuard
+{
+    private int held;
+    internal IDisposable? TryEnter()=>Interlocked.CompareExchange(ref held,1,0)==0?new Entry(this):null;
+    private sealed class Entry(StandbyLeaseGuard guard):IDisposable
+    {
+        private StandbyLeaseGuard? owner=guard;
+        public void Dispose()
+        {
+            var current=Interlocked.Exchange(ref owner,null);
+            if(current is not null)Interlocked.Exchange(ref current.held,0);
+        }
+    }
+}
