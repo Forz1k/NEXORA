@@ -61,6 +61,8 @@ impl View {
     pub(super) fn notice(&self)->&str{self.notice}
     pub(super) fn count(&self)->usize{self.count}
     pub(super) fn matched(&self)->usize{self.matched}
+    pub(super) fn has_query(&self)->bool{!self.query.is_empty()}
+    pub(super) fn row_text_right(w:i32)->i32{if w<550{w-164}else{w-218}}
     pub(super) fn rows(&self)->impl Iterator<Item=&Row>{
         let now=Instant::now();
         self.rows.iter().skip(self.offset).take(PAGE_ROWS).filter(move|r| now<r.expires_at)
@@ -196,21 +198,26 @@ impl View {
             area,target:Target::Clipboard(action),text:text.into(),icon:None,primary});
         let r=scene::rect;
         if self.state()==SessionState::Off{
-            add(r(18,148,w-18,183),Action::Enable,"Включить для текущего приложения",true);
+            add(r(18,174,(w-18).min(423),211),Action::Enable,if w<550{"Включить историю"}else{"Включить для текущего приложения"},true);
         }
         if self.state()==SessionState::Starting||self.state()==SessionState::Active{
-            add(r(w-133,109,w-18,142),Action::Stop,"Пауза / очистка",false);
+            add(r(w-176,109,w-18,142),Action::Stop,"Стоп и очистка",false);
         }
         if self.state()==SessionState::Active {
             let span=(w-48)/3;
-            add(r(18,154,18+span,187),Action::Search,if self.query.is_empty(){"Поиск"}else{"Изменить поиск"},false);
+            add(r(18,154,18+span,187),Action::Search,"Поиск",false);
             add(r(24+span,154,24+2*span,187),Action::ToggleFilter,match self.filter{None=>"Все",Some(Kind::Text)=>"Текст",Some(Kind::Link)=>"Ссылки"},false);
-            add(r(30+2*span,154,w-18,187),if self.reveal_until.is_some(){Action::Hide}else{Action::Reveal},if self.reveal_until.is_some(){"Скрыть"}else{"Показать текст"},true);
+            add(r(30+2*span,154,w-18,187),if self.reveal_until.is_some(){Action::Hide}else{Action::Reveal},if self.reveal_until.is_some(){"Скрыть"}else if w<550{"Показать"}else{"Показать текст"},true);
             if !self.query.is_empty(){ add(r(18,193,130,222),Action::ResetSearch,"Сброс поиска",false); }
             for (i,row) in self.rows().enumerate(){
                 let y=238+i as i32*51;
-                add(r(w-149,y+7,w-83,y+37),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Закреп."},false);
-                add(r(w-77,y+7,w-18,y+37),Action::Delete(row.id),"Удалить",false);
+                if w<550{
+                    add(r(w-158,y+7,w-86,y+38),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Фикс."},false);
+                    add(r(w-80,y+7,w-18,y+38),Action::Delete(row.id),"Удал.",false);
+                }else{
+                    add(r(w-210,y+7,w-113,y+38),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Закрепить"},false);
+                    add(r(w-107,y+7,w-18,y+38),Action::Delete(row.id),"Удалить",false);
+                }
             }
             if self.offset>0{add(r(18,447,110,477),Action::Scroll(-1),"Назад",false);}
             if self.offset+PAGE_ROWS<self.rows.len(){add(r(w-110,447,w-18,477),Action::Scroll(1),"Далее",false);}

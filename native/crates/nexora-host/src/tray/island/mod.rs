@@ -374,9 +374,9 @@ struct Data {
     region_failed: Cell<bool>,
     #[cfg(all(test, feature = "gsmtc-media"))]
     force_bad_region: Cell<bool>,
-    #[cfg(test)]
+    #[cfg(any(test,nexora_clipboard_hosted_qa))]
     qa_width: Cell<Option<i32>>,
-    #[cfg(test)]
+    #[cfg(any(test,nexora_clipboard_hosted_qa))]
     qa_height: Cell<Option<i32>>,
     no_motion: Cell<bool>,
     system_reduced: Cell<bool>,
@@ -1247,10 +1247,10 @@ impl Data {
         };
         let area = info.work;
         let (ew, nominal) = self.page.get().size();
-        #[cfg(test)]
+        #[cfg(any(test,nexora_clipboard_hosted_qa))]
         let ew = self.qa_width.get().map_or(ew, |limit| ew.min(limit));
         let eh = nominal.min(self.logical((area.b - area.t - self.dip(12)).max(1)));
-        #[cfg(test)]
+        #[cfg(any(test,nexora_clipboard_hosted_qa))]
         let eh = self.qa_height.get().map_or(eh, |limit| eh.min(limit));
         self.content_height.set(eh);
         let cw = self.pill_width();
@@ -1703,9 +1703,9 @@ impl Island {
             region_failed: Cell::new(false),
             #[cfg(all(test, feature = "gsmtc-media"))]
             force_bad_region: Cell::new(false),
-            #[cfg(test)]
+            #[cfg(any(test,nexora_clipboard_hosted_qa))]
             qa_width: Cell::new(None),
-            #[cfg(test)]
+            #[cfg(any(test,nexora_clipboard_hosted_qa))]
             qa_height: Cell::new(None),
             no_motion: Cell::new(false),
             system_reduced: Cell::new(os_reduced()),
@@ -2517,6 +2517,18 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
     println!("CLIPBOARD_UI_PASS explicit_scope_real_wm_clipboardupdate_generic_rows");
     assert_eq!(d.clipboard.borrow().rows().count(),1);
     clipboard_ui::capture_owned(&island,&images,"clipboard-generic.bmp");
+    for width in [340,420,620,850]{
+        let buttons=scene::buttons(d,width);
+        assert!(buttons.iter().all(|b|b.fits(width,Page::Clipboard.size().1)));
+        let controls:Vec<_>=buttons.iter().filter(|b|matches!(b.target,Target::Clipboard(_))).collect();
+        for (i,a) in controls.iter().enumerate(){for b in controls.iter().skip(i+1){
+            assert!(a.area.r<=b.area.l||b.area.r<=a.area.l||a.area.b<=b.area.t||b.area.b<=a.area.t,"overlapping Clipboard actions");
+        }}
+    }
+    d.qa_width.set(Some(420));d.paint_layout(true);unsafe{UpdateWindow(w);}
+    clipboard_ui::capture_owned(&island,&images,"clipboard-generic-narrow.bmp");
+    d.qa_width.set(None);d.paint_layout(true);unsafe{UpdateWindow(w);}
+    println!("CLIPBOARD_UI_PASS four_control_widths_and_owned_narrow_render");
     press(Target::Clipboard(Action::Reveal));
     until(&||{let v=d.clipboard.borrow();v.rows().any(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words"))},Duration::from_secs(5));
     println!("CLIPBOARD_UI_PASS actual_owned_wm_lbuttonup_explicit_reveal");

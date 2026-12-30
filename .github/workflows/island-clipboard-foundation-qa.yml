@@ -54,7 +54,7 @@ jobs:
             $im=[Drawing.Bitmap]::new($f.FullName)
             try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
           }
-          if(@(Get-ChildItem $out -Filter *.png).Count -ne 3){throw 'Expected exactly three synthetic own-window frames'}
+          if(@(Get-ChildItem $out -Filter *.png).Count -ne 4){throw 'Expected exactly four synthetic own-window frames'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: runner.os == 'Windows'
         with:
