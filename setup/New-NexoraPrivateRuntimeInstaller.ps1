@@ -1,10 +1,11 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$VerificationRoot)
+param([Parameter(Mandatory)][string]$VerificationRoot,[switch]$WithIsland)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 # Same-job production of a private unsigned RC. Never installs on a user PC.
 . (Join-Path $PSScriptRoot 'NexoraPrivateInstallerEvent.ps1')
 Assert-NexoraPrivateInstallerEvent
+if($WithIsland.IsPresent -ne ($env:GITHUB_REF -ceq 'refs/heads/feature/island2-private-installer')){throw 'Island installer build is scoped to its exact approved private branch.'}
 $root=Split-Path -Parent $PSScriptRoot
 function checked([string]$tool,[string[]]$argv) {
   & $tool @argv | Out-Host
@@ -53,6 +54,11 @@ $ffi=Join-Path $target "$triple/release/nexora_native_ffi.dll"
 checked python @('-B',(Join-Path $PSScriptRoot 'verify_product_ffi.py'),$ffi)
 $productFfi=digest $ffi
 $productHost=digest $hostExe
+$island=$null
+if($WithIsland){
+  $island=& (Join-Path $PSScriptRoot 'Build-NexoraIslandInstallerHost.ps1') -OutputDirectory (Join-Path $out 'island-production')
+  if($island.source -cne $source -or $island.tree -cne $tree -or $island.sha256 -ceq $productHost){throw 'Separate exact Island identity required.'}
+}
 $first=Join-Path $out 'first'
 $final=Join-Path $out 'payload'
 $delivery=Join-Path $out 'delivery'
@@ -64,6 +70,7 @@ if ($legal.Count -lt 4 -or !(Test-Path -LiteralPath (Join-Path $notices 'THIRD_P
 # Use the actual product mode. Never install a NEXORA owned-lab build as the user build.
 $publish=@('publish',$project,'-c','Release','-r','win-x64','--self-contained','true','--disable-build-servers','-m:1','-warnaserror','-p:NexoraOwnedLabBuild=false','-p:DebugType=none','-p:DebugSymbols=false',
  "-p:SourceRevisionId=$source","-p:NexoraNativePilotFile=$ffi","-p:NexoraNativePilotSha256=$productFfi","-p:NexoraRuntimeHostFile=$hostExe","-p:NexoraRuntimeHostSha256=$productHost",'-p:NexoraConnectPackage=true')
+if($WithIsland){$publish+=@("-p:NexoraIslandFile=$($island.file)","-p:NexoraIslandSha256=$($island.sha256)")}
 $connect=Join-Path $out 'connect-stage'
 & (Join-Path $PSScriptRoot 'Stage-NexoraConnectPackage.ps1') -OutputDirectory $connect -SourceCommit $source -ProductionHost $hostExe -HostSha256 $productHost
 $connectExe=digest (Join-Path $connect 'Nexora.Connect.exe')
@@ -73,12 +80,20 @@ checked dotnet ($publish + @('-o',$first))
 Copy-Item -LiteralPath $connect -Destination (Join-Path $first 'connect') -Recurse
 Copy-Item -LiteralPath $notices -Destination (Join-Path $first 'notices') -Recurse
 checked python @('-B',$legalStager,$rustSysroot,(Join-Path $first 'notices/rust-1.100.1'))
+if($WithIsland){
+  Copy-Item -LiteralPath $island.notices -Destination (Join-Path $first 'notices/island-media') -Recurse
+  if((digest (Join-Path $first 'island/nexora-host.exe')) -cne $island.sha256){throw 'First Island payload differs.'}
+}
 checked python @('-B',$gen,'write',$first,$manifest)
 $pin=digest $manifest
 checked dotnet ($publish + @('-o',$final,"-p:NexoraPortableRuntimeManifest=$manifest","-p:NexoraPortableRuntimeSha256=$pin"))
 Copy-Item -LiteralPath $connect -Destination (Join-Path $final 'connect') -Recurse
 Copy-Item -LiteralPath $notices -Destination (Join-Path $final 'notices') -Recurse
 checked python @('-B',$legalStager,$rustSysroot,(Join-Path $final 'notices/rust-1.100.1'))
+if($WithIsland){
+  Copy-Item -LiteralPath $island.notices -Destination (Join-Path $final 'notices/island-media') -Recurse
+  if((digest (Join-Path $final 'island/nexora-host.exe')) -cne $island.sha256){throw 'Final Island payload differs.'}
+}
 checked python @('-B',$gen,'verify',$final,$manifest)
 $finalHost=Join-Path $final 'native-runtime/nexora-host.exe'
 $finalFfi=Join-Path $final 'native-pilot/nexora_native_ffi.dll'
@@ -99,5 +114,13 @@ foreach($file in @(Get-ChildItem -LiteralPath $final -File -Recurse)) {
   $expected[[IO.Path]::GetRelativePath($final,$file.FullName).Replace('\','/')]=digest $file.FullName
 }
 $receipt=[ordered]@{schema='nexora.per-user-installer.v23';sourceCommit=$source;sourceTree=$tree;testedMergeCommit=$identity.testedCommit;testedMergeTree=$identity.testedTree;appLocalManifest=$pin;connectExeSha256=$connectExe;connectAutoStarted=$false;hostSha256=$productHost;ffiSha256=$productFfi;nativeTarget=$triple;nativeCompiler=$rustInfo;nativeFeatures=@();crtStatic=$true;payloadRelativeDirectory=('packages/'+$slot);productVersion=$version;installer=(Split-Path -Leaf $setup);installerSha256=(digest $setup);authenticode=$signature;files=$expected;runtimeAutoEnabled=$false;windowsClientTested=$false;physicalAcceptance=$false;releaseApproved=$false}
+if($WithIsland){
+  $receipt.islandExeSha256=$island.sha256
+  $receipt.islandLockSha256=$island.lockSha256
+  $receipt.islandCompiler=$island.compiler
+  $receipt.islandFeatures=@('gsmtc-media')
+  $receipt.islandAutoStarted=$false
+  $receipt.islandNoticesSha256=digest (Join-Path $final 'notices/island-media/LOCKED_MEDIA_DEPENDENCIES.json')
+}
 $receipt|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $delivery 'BUILD_PROVENANCE.json') -Encoding utf8
 ("$($receipt.installerSha256)  $($receipt.installer)") | Set-Content -LiteralPath (Join-Path $delivery 'SHA256SUMS.txt') -Encoding ascii

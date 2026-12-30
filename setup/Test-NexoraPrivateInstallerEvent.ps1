@@ -18,4 +18,9 @@ Check (!(Test-NexoraPrivateInstallerEventShape $pr 'pull_request_target' 'refs/p
 Check (!(Test-NexoraPrivateInstallerEventShape ([pscustomobject]@{}) 'push' $push.ref $sha)) 'missing event schema refused'
 $push.repository.private='true';Check (!(Test-NexoraPrivateInstallerEventShape $push 'push' $push.ref $sha)) 'non-boolean private refused';$push.repository.private=$true
 $push.deleted='false';Check (!(Test-NexoraPrivateInstallerEventShape $push 'push' $push.ref $sha)) 'non-boolean deleted refused'
-Write-Output 'NEXORA_PRIVATE_INSTALLER_EVENT_TEST=12/12;pure_event_shapes;no_installer'
+$push.deleted=$false
+$push.ref='refs/heads/feature/island2-private-installer'
+Check (Test-NexoraPrivateInstallerEventShape $push 'push' $push.ref $sha) 'exact private Island branch'
+$push.repository.private=$false;Check (!(Test-NexoraPrivateInstallerEventShape $push 'push' $push.ref $sha)) 'public Island refused';$push.repository.private=$true
+Check (!(Test-NexoraPrivateInstallerEventShape $push 'push' 'refs/heads/feature/island2-private-installer-other' $sha)) 'similar branch refused'
+Write-Output 'NEXORA_PRIVATE_INSTALLER_EVENT_TEST=15/15;pure_event_shapes;no_installer'

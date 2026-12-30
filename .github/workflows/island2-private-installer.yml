@@ -1,0 +1,110 @@
+name: Island 2 private installer qualification
+on:
+  push:
+    branches: [feature/island2-private-installer]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/feature/island2-private-installer'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify event guard, scripts and compile-only Inno
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact hosted source only.'}
+          foreach($name in @('New-NexoraPrivateRuntimeInstaller.ps1','Build-NexoraIslandInstallerHost.ps1','Test-NexoraRuntimeInstallerMigration.ps1','NexoraPrivateInstallerEvent.ps1')){
+            $tokens=$null;$errors=$null
+            [Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD "setup/$name"),[ref]$tokens,[ref]$errors)|Out-Null
+            if($errors.Count){throw ($errors|Out-String)}
+          }
+          ./setup/Test-NexoraPrivateInstallerEvent.ps1
+          $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+          if(!$event.repository.private){
+            . ./setup/NexoraPrivateInstallerEvent.ps1
+            $refused=$false
+            try{Assert-NexoraPrivateInstallerEvent}catch{$refused=$true}
+            if(!$refused){throw 'Public installer gate failed closed check.'}
+            Write-Output 'NEXORA_INSTALLER=BLOCKED_PUBLIC_REPOSITORY'
+          }
+          $base=Join-Path $env:RUNNER_TEMP 'island2-installer-compile'
+          $payload=Join-Path $base 'inert';$out=Join-Path $base 'no-output'
+          [void](New-Item $payload -ItemType Directory -Force);[void](New-Item $out -ItemType Directory)
+          [IO.File]::WriteAllText((Join-Path $payload 'fixture.txt'),'compile-only')
+          $iscc=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $iscc /O- /DBuildVersion=0.0.0 /DRuntimeSlot=compile-only "/DPublishDir=$payload" "/DOutputFolder=$out" (Join-Path $PWD 'setup/Nexora.iss')
+          if($LASTEXITCODE -ne 0 -or @(Get-ChildItem -LiteralPath $out -Force -Recurse).Count){throw 'Compile-only gate failed.'}
+      - name: Qualify exact separate Island binary and locked legal notices (no installer or binaries uploaded)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          rustup toolchain install 1.100.1 --profile minimal
+          if($LASTEXITCODE){throw 'Pinned toolchain unavailable.'}
+          $result=./setup/Build-NexoraIslandInstallerHost.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'island2-builder')
+          $proof=Join-Path $env:RUNNER_TEMP 'island2-safe-receipt'
+          [void](New-Item -ItemType Directory $proof)
+          $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
+          @{source=$result.source;tree=$result.tree;islandExeSha256=$result.sha256;islandLockSha256=$result.lockSha256;compiler=$result.compiler;features=$result.features;nativeTests='passed';compileOnlyInno='passed';privateVisibility=$event.repository.private;installer='NOT_BUILT_IN_VALIDATION';migration='NOT_RUN_IN_VALIDATION';physical=$false}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $proof 'validation.json')
+          Copy-Item -LiteralPath (Join-Path $result.notices 'LOCKED_MEDIA_DEPENDENCIES.json') -Destination $proof
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island2-installer-build-validation
+          path: |
+            ${{ runner.temp }}/island2-safe-receipt/validation.json
+            ${{ runner.temp }}/island2-safe-receipt/LOCKED_MEDIA_DEPENDENCIES.json
+          if-no-files-found: error
+          retention-days: 1
+  private-installer:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/feature/island2-private-installer'
+    needs: validate
+    runs-on: windows-2025
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact Windows Foundation and legacy baseline
+        shell: pwsh
+        run: |
+          . ./setup/NexoraPrivateInstallerEvent.ps1
+          Assert-NexoraPrivateInstallerEvent
+          ./setup/verify-windows.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'nexora-verification')
+      - name: Produce exact private installer and disposable hosted migration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=Join-Path $env:RUNNER_TEMP 'nexora-verification'
+          ./setup/Test-NexoraPrivateProfileCheckpoint.ps1 -OutputPath (Join-Path $v 'logs/private-profile-fixture.json')
+          ./setup/New-NexoraPrivateRuntimeInstaller.ps1 -VerificationRoot $v -WithIsland
+          $rc=Join-Path $v 'private-rc/delivery'
+          $p=Get-Content -Raw (Join-Path $rc 'BUILD_PROVENANCE.json')|ConvertFrom-Json
+          $old=Get-Content -Raw (Join-Path $v 'artifacts/build-info.json')|ConvertFrom-Json
+          $baseline=Join-Path $v ('artifacts/NEXORA-'+$old.productVersion+'-win-x64-setup.exe')
+          $evidence=Join-Path $v 'private-rc/evidence'
+          ./setup/Test-NexoraRuntimeInstallerMigration.ps1 -BaselineSetup $baseline -BaselineSha256 $old.installerSha256 -ReleaseDirectory $rc -ExpectedRcSha256 $p.installerSha256 -Evidence $evidence
+          $m=Get-Content -Raw (Join-Path $evidence 'migration.json')|ConvertFrom-Json
+          if($m.result -cne 'PASSED_ISOLATED_INSTALLER_SEQUENCE' -or $m.source -cne $env:GITHUB_SHA -or $m.rcSetupSha256 -cne $p.installerSha256 -or $m.steps -cnotcontains 'island-exact-installed-image-no-autostart-and-live-install-uninstall-refusal'){throw 'Incomplete exact Island installed evidence.'}
+      - name: Preserve migration evidence separately
+        if: always() && github.event.repository.private
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island2-private-migration-evidence
+          path: |
+            ${{ runner.temp }}/nexora-verification/private-rc/evidence/*.json
+            ${{ runner.temp }}/nexora-verification/private-rc/evidence/*.log
+            ${{ runner.temp }}/nexora-verification/private-rc/delivery/BUILD_PROVENANCE.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Preserve private EXE only after migration passes
+        if: success() && github.event.repository.private
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island2-private-unsigned-installer
+          path: ${{ runner.temp }}/nexora-verification/private-rc/delivery/
+          if-no-files-found: error
+          retention-days: 7

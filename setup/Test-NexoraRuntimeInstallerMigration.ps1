@@ -29,6 +29,7 @@ $baseline=(Resolve-Path -LiteralPath $BaselineSetup).ProviderPath
 $delivery=(Resolve-Path -LiteralPath $ReleaseDirectory).ProviderPath
 $proof=Get-Content -Raw -LiteralPath (Join-Path $delivery 'BUILD_PROVENANCE.json')|ConvertFrom-Json
 if ($proof.schema -cne 'nexora.per-user-installer.v23' -or $proof.nativeTarget -cne 'x86_64-pc-windows-msvc' -or @($proof.nativeFeatures).Count -ne 0 -or $proof.crtStatic -ne $true -or $proof.sourceCommit -cnotmatch '^[0-9a-f]{40}$' -or $proof.appLocalManifest -cnotmatch '^[0-9a-f]{64}$' -or $proof.sourceTree -cne $proof.testedMergeTree -or $proof.installer -cnotmatch '^NEXORA-[0-9]+\.[0-9]+\.[0-9]+-win-x64-setup\.exe$' -or $proof.payloadRelativeDirectory -cne ('packages/'+$proof.sourceCommit+'-'+$proof.appLocalManifest.Substring(0,12))){throw 'Malformed RC provenance.'}
+if($kind -ceq 'windows-hosted-server' -and $env:GITHUB_REF -ceq 'refs/heads/feature/island2-private-installer' -and $proof.PSObject.Properties.Name -cnotcontains 'islandExeSha256'){throw 'Island proof required in exact private lane.'}
 $setup=Join-Path $delivery $proof.installer
 if ((Get-Digest $setup) -cne $ExpectedRcSha256 -or $proof.installerSha256 -cne $ExpectedRcSha256 -or (Get-Digest $baseline) -cne $BaselineSha256 -or $BaselineSha256 -ceq $ExpectedRcSha256){throw 'Both installers must be independently pinned and different.'}
 $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData);if (![IO.Path]::IsPathRooted($local) -or [string]::IsNullOrWhiteSpace($local)){throw 'Unknown profile root.'}
@@ -130,28 +131,102 @@ try {
 
  # Separate genuine installed native Host, no WPF Studio running. Owned inherited pipe,
  # normal low-cadence subscription; EOF is the only requested stop.
- function Assert-RuntimeRefusal([string]$program,[string]$kind){
+ function Assert-RuntimeRefusal([string]$program,[string]$kind,[string]$relativeHost='native-runtime/nexora-host.exe',[string]$label='host'){
   $si=[Diagnostics.ProcessStartInfo]::new()
-  $si.FileName=Join-Path $slot 'native-runtime/nexora-host.exe';$si.Arguments='--owned-runtime-v12'
+  $si.FileName=Join-Path $slot $relativeHost;$si.Arguments='--owned-runtime-v12'
   $si.UseShellExecute=$false;$si.RedirectStandardInput=$true;$si.RedirectStandardOutput=$true;$si.CreateNoWindow=$true
   $child=[Diagnostics.Process]::Start($si)
   try {
    $generation=$child.StartTime.ToUniversalTime().ToFileTimeUtc().ToString()
    $wire=[byte[]](78,88,49,50,1,0,1,0,1,0,0,0,0,0,0,0,78,88,49,50,1,0,2,0,2,0,0,0,4,0,0,0,2,0,0,0)
    $child.StandardInput.BaseStream.Write($wire,0,$wire.Length);$child.StandardInput.BaseStream.Flush()
-   $log=Join-Path $Evidence ('runtime-block-'+$kind+'.log')
+   $log=Join-Path $Evidence ('runtime-block-'+$(if($label -ceq 'host'){''}else{$label+'-'})+$kind+'.log')
    $argsLine=if ($kind -eq 'installer') {'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR="{0}" /LOG="{1}"' -f $installed,$log} else {'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="{0}"' -f $log}
    $guard=Start-Process -FilePath $program -ArgumentList $argsLine -PassThru
    try {if (!$guard.WaitForExit(12000)){throw 'Installer runtime guard did not return promptly.'}}
    finally {$guard.Dispose()}
    if ($child.HasExited -or !(Select-String -Quiet -SimpleMatch -LiteralPath $log -Pattern ('NEXORA runtime check blocked '+$kind+'.')) -or !(Test-Path -LiteralPath $rcExe)){throw 'Installed native process was terminated or installer refusal was not proven.'}
-   $receipt['hostProbe'+$kind]=[ordered]@{pid=$child.Id;generationFileTime=$generation;imageSha256=(Get-Digest $si.FileName);liveAfterRefusal=$true;mode='owned-runtime-v12, no Studio; not an interactive tray observation'}
+   $receipt[$label+'Probe'+$kind]=[ordered]@{pid=$child.Id;generationFileTime=$generation;imageSha256=(Get-Digest $si.FileName);liveAfterRefusal=$true;mode='owned-runtime-v12, no Studio; not an interactive tray observation'}
   } finally {
    try {$child.StandardInput.Close(); if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 0){throw 'Owned native child did not exit naturally on EOF.'}} finally {$child.Dispose()}
   }
  }
  Assert-RuntimeRefusal $setup 'installer'
  Assert-RuntimeRefusal (Join-Path $installed 'unins000.exe') 'uninstaller'
+ if($proof.PSObject.Properties.Name -contains 'islandExeSha256'){
+  if($proof.islandAutoStarted -ne $false -or @($proof.islandFeatures).Count -ne 1 -or $proof.islandFeatures[0] -cne 'gsmtc-media' -or $proof.islandExeSha256 -ceq $proof.hostSha256 -or $proof.islandLockSha256 -cnotmatch '^[a-f0-9]{64}
+ # Exact installed managed image while no Host exists and the normal Studio
+ # mutex is not acquired. This inert, pre-apply fixture verifies the installer's
+ # process identity rule, not a physical orphaned desktop/decoder lifecycle.
+ function Assert-AppImageRefusal([string]$program,[string]$kind){
+  CheckNoRuntime
+  $si=[Diagnostics.ProcessStartInfo]::new()
+  $si.FileName=$rcExe;$si.Arguments='--qa-priority-fixture'
+  $si.UseShellExecute=$false;$si.RedirectStandardInput=$true;$si.RedirectStandardOutput=$true;$si.CreateNoWindow=$true
+  $child=[Diagnostics.Process]::Start($si)
+  try {
+   $generation=$child.StartTime.ToUniversalTime().ToFileTimeUtc().ToString()
+   function NextLine {
+    $pending=$child.StandardOutput.ReadLineAsync()
+    if (!$pending.Wait(5000)){throw 'Installed owned app image readiness timed out.'}
+    $pending.Result
+   }
+   if ((NextLine) -notmatch '^fixture_baseline [0-9]+ 32$' -or (NextLine) -cne 'ready'){throw 'Expected exact inert managed image, not Studio or a running game.'}
+   $log=Join-Path $Evidence ('app-image-block-'+$kind+'.log')
+   $argsLine=if ($kind -eq 'installer') {'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /DIR="{0}" /LOG="{1}"' -f $installed,$log} else {'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="{0}"' -f $log}
+   $guard=Start-Process -FilePath $program -ArgumentList $argsLine -PassThru
+   try {
+    if (!$guard.WaitForExit(7000)){throw 'Refusal was not observed in the fixture readiness window.'}
+    # Inno's process exit alone is not the refusal contract: require its exact
+    # logged decision, same live child and complete byte-identical installation.
+    $guardExit=$guard.ExitCode
+   } finally {$guard.Dispose()}
+   if ($child.HasExited -or !(Select-String -Quiet -SimpleMatch -LiteralPath $log -Pattern ('NEXORA runtime check blocked '+$kind+'.'))){throw 'App image was not protected before modification.'}
+   $receipt['appImageNoHost'+$kind]=[ordered]@{pid=$child.Id;generationFileTime=$generation;imageSha256=(Get-Digest $rcExe);liveAfterRefusal=$true;guardExit=$guardExit;mode='installed image, no Studio mutex or Host; not a desktop execution test'}
+  } finally {
+   # Close without ever sending APPLY. The exact child returns documented refusal.
+   try {$child.StandardInput.Close();if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 2){throw 'Owned image did not exit naturally before apply.'}} finally {$child.Dispose()}
+  }
+  AssertOwnedRegistration
+  if (!(Test-RcExactMap (Get-RcProfileDigests $profile) $before) -or (ShortcutTarget) -ine $rcExe){throw 'Refused operation changed the install or configuration.'}
+ }
+ Assert-AppImageRefusal $setup 'installer'
+ Assert-AppImageRefusal (Join-Path $installed 'unins000.exe') 'uninstaller'
+ $afterSlot=@(Get-ChildItem -LiteralPath $slot -Recurse -File)
+ if ($afterSlot.Count -ne @($proof.files.PSObject.Properties).Count){throw 'Refusal changed installed file count.'}
+ foreach ($file in $afterSlot) {
+  $rel=$file.FullName.Substring($slot.Length+1).Replace('\','/')
+  $expected=$proof.files.PSObject.Properties[$rel]
+  if (!$expected -or (Get-Digest $file.FullName) -cne $expected.Value){throw 'Refusal changed installed payload.'}
+ }
+ # The existing installed tray protocol validates a registered owned icon and reconnects
+ # to exactly the same host. It does not claim that a person saw the menu.
+ RunOwned $rcExe '--qa-native-v15-session-tray' 'installed-native-tray'
+ CheckNoRuntime;Record-Step 'native-tray-and-live-host-install-uninstall-guards'
+
+ # Nonempty modern profile, including duplicated widget type; this is a byte retention test, not a claim about UI acceptance.
+ [IO.File]::Copy($layout,(Join-Path $profile 'desktop-widgets-v19-rollback.json'),$false)
+ [IO.File]::WriteAllText($layout,'[{"Kind":"clock","Display":"test-QHD","X":11,"Y":47,"Slot":1,"Panel":2,"Font":1},{"Kind":"clock","Display":"test-QHD","X":35,"Y":14,"Slot":2}]')
+ $modern=Get-RcProfileDigests $profile
+ Install-One $setup '04-reinstall'
+ if (!(Test-RcExactMap (Get-RcProfileDigests $profile) $modern)){throw 'Reinstall changed modern data.'}
+ Remove-Owned '05-uninstall';CheckNoRuntime;Record-Step 'reinstall-and-uninstall-preserved-modern'
+ Install-One $baseline '06-restore-baseline-installer'
+ if ((Get-Digest $legacy) -cne $legacyHash -or (ShortcutTarget) -ine $legacy){throw 'Rollback did not restore the original installed exe.'}
+ $kept=Join-Path $local ('NEXORA-retained-synthetic-'+[guid]::NewGuid().ToString('N'))
+ Restore-RcFixtureWithoutLoss $profile $saved $kept $before $modern
+ Smoke (ShortcutTarget) 'restored-wpf-smoke';Remove-Owned '07-uninstall-restored';CheckNoRuntime
+ if (!(Test-RcExactMap (Get-RcProfileDigests $profile) $before) -or !(Test-RcExactMap (Get-RcProfileDigests $kept) $modern)){throw 'Original or modern user bytes changed.'}
+ Record-Step 'prior-exe-and-original-layout-restored-modern-bytes-retained'
+ # No recursive deletion of active paths. Preserve evidence and both synthetic states in the disposable account.
+ $receipt.result='PASSED_ISOLATED_INSTALLER_SEQUENCE';Record-Step 'completed'
+} catch {$receipt.result='FAILED';Record-Step 'failed';throw}
+ -or (Get-Digest (Join-Path $slot 'island/nexora-host.exe')) -cne $proof.islandExeSha256 -or (Get-Digest (Join-Path $slot 'notices/island-media/LOCKED_MEDIA_DEPENDENCIES.json')) -cne $proof.islandNoticesSha256){throw 'Installed Island identity mismatch.'}
+  CheckNoRuntime
+  Assert-RuntimeRefusal $setup 'installer' 'island/nexora-host.exe' 'island'
+  Assert-RuntimeRefusal (Join-Path $installed 'unins000.exe') 'uninstaller' 'island/nexora-host.exe' 'island'
+  CheckNoRuntime;Record-Step 'island-exact-installed-image-no-autostart-and-live-install-uninstall-refusal'
+ }
  # Exact installed managed image while no Host exists and the normal Studio
  # mutex is not acquired. This inert, pre-apply fixture verifies the installer's
  # process identity rule, not a physical orphaned desktop/decoder lifecycle.

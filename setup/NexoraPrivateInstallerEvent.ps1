@@ -9,7 +9,7 @@ function Test-NexoraPrivateInstallerEventShape {
         if($Event.repository.full_name -cne 'Forz1k/NEXORA' -or ($Event.repository.private -isnot [bool]) -or $Event.repository.private -ne $true -or
             $Sha -cnotmatch '^[a-f0-9]{40}$'){return $false}
         if($EventName -ceq 'push'){
-            return $Ref -ceq 'refs/heads/feature/v22-installer-validation' -and $Event.ref -ceq $Ref -and
+            return ($Ref -cin @('refs/heads/feature/v22-installer-validation','refs/heads/feature/island2-private-installer')) -and $Event.ref -ceq $Ref -and
                 $Event.after -ceq $Sha -and $Event.deleted -is [bool] -and $Event.deleted -eq $false
         }
         if($EventName -ceq 'pull_request'){
