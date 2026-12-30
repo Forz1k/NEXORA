@@ -179,6 +179,16 @@ fn parent(identity:&str,negative:bool)->u8{
     assert_eq!(unsafe{WaitForSingleObject(c.as_raw_handle(),10000)},0);
     assert_eq!(c.try_wait().unwrap().and_then(|s|s.code()),Some(0));0
 }
+fn real_worker_parent(identity:&str)->u8{
+    let exe=std::env::current_exe().unwrap();let native=exe.parent().unwrap().join("native-runtime").join("nexora-host.exe");
+    let status=Command::new(&native).arg("--owned-clipboard-worker-v1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x08000000).status().unwrap();
+    assert_eq!(status.code(),Some(2));note("actual_product_direct_worker_flag_rejected");
+    let mut c=Command::new(native).arg("--qa-clipboard-package-worker").arg(std::process::id().to_string()).arg(identity).stdin(Stdio::piped()).spawn().unwrap();
+    let Some(job)=Job::assigned(&mut c,2)else{let _=c.kill();panic!("launcher job")};
+    let _job=job; c.stdin.take().unwrap().write_all(b"NXPKGQA1").unwrap();
+    assert_eq!(unsafe{WaitForSingleObject(c.as_raw_handle(),15000)},0);
+    assert_eq!(c.try_wait().unwrap().and_then(|s|s.code()),Some(0));note("actual_product_host_package_worker_exit");0
+}
 pub fn run()->u8{
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(),Ok("true"));
     assert_eq!(std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref(),Ok("1"));
@@ -186,6 +196,7 @@ pub fn run()->u8{
     match a.as_slice(){
         [_,flag]if flag=="--owned-clipboard-probe-v1"=>probe_child(),
         [_,flag,identity,mode]if flag=="--fixture-package-parent"&&matches!(mode.as_str(),"positive"|"negative")=>parent(identity,mode=="negative"),
+        [_,flag,identity]if flag=="--fixture-real-worker-parent"=>real_worker_parent(identity),
         [_,flag,pid,identity,mode]if flag=="--fixture-validated-launcher"&&matches!(mode.as_str(),"positive"|"negative")=>launcher(pid.parse().unwrap(),identity,mode=="negative"),
         _=>2
     }

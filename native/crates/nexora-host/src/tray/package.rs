@@ -131,7 +131,7 @@ impl Drop for Hash {
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
-fn parent_pid() -> io::Result<u32> {
+pub(super) fn parent_pid() -> io::Result<u32> {
     // SAFETY: TH32CS_SNAPPROCESS observes process identities only; ownership is transferred to Kernel.
     let snapshot = Kernel::checked(unsafe { CreateToolhelp32Snapshot(2, 0) })?;
     let mut entry = ProcessEntry {
@@ -195,9 +195,19 @@ pub(super) struct StudioPackage {
     // Preserve the verified exact file generation and ancestor paths until the Host exits.
     _pinned: Vec<File>,
     app_local: Option<BTreeSet<String>>,
+    identity: String,
 }
 impl StudioPackage {
     pub(super) fn from_parent(pid: u32, hex: &str) -> io::Result<Self> {
+        Self::verify_parent(pid,hex,false)
+    }
+    /// Native clipboard child must have the exact app-local native host as
+    /// actual OS parent, and independently revalidate the full manifest.
+    pub(super) fn from_native_parent(pid:u32,hex:&str)->io::Result<Self>{
+        Self::verify_parent(pid,hex,true)
+    }
+    pub(super) fn identity(&self)->&str{&self.identity}
+    fn verify_parent(pid: u32, hex: &str, native:bool) -> io::Result<Self> {
         if pid == 0
             || hex.len() != 64
             || !hex
@@ -231,7 +241,7 @@ impl StudioPackage {
         let parent = Kernel::checked(unsafe { OpenProcess(0x0010_1000, 0, pid) })?;
         if !running_parent_image(&parent)?
             .to_string_lossy()
-            .eq_ignore_ascii_case(&exe.to_string_lossy())
+            .eq_ignore_ascii_case(&if native {tool.to_string_lossy()}else{exe.to_string_lossy()})
         {
             return Err(invalid());
         }
@@ -296,12 +306,8 @@ impl StudioPackage {
         let app_local = manifest
             .map(|bytes| pin_app_local(&folder, &sha, &bytes, &mut pins))
             .transpose()?;
-        Ok(Self {
-            exe,
-            folder,
-            _pinned: pins,
-            app_local,
-        })
+        if native && app_local.is_none(){return Err(invalid());}
+        Ok(Self { exe, folder, _pinned: pins, app_local, identity:hex.to_owned() })
     }
 
     pub(super) fn open_studio(&self, persistent: bool, isolated: bool) -> io::Result<Child> {
@@ -347,9 +353,14 @@ impl StudioPackage {
     /// validator and fixed launcher with a harmless handshake-only child.
     #[allow(dead_code)]
     pub(super) fn clipboard_native_probe(
-        &self,
-        permit: &crate::island_model::clipboard::LaunchPermit<'_>,
-    ) -> io::Result<Child> {
+        &self, permit:&crate::island_model::clipboard::LaunchPermit<'_>
+    )->io::Result<Child>{ self.clipboard_native_launch(permit,false) }
+    pub(super) fn clipboard_worker(
+        &self,permit:&crate::island_model::clipboard::LaunchPermit<'_>
+    )->io::Result<Child>{ self.clipboard_native_launch(permit,true) }
+    fn clipboard_native_launch(
+        &self,permit:&crate::island_model::clipboard::LaunchPermit<'_>, worker:bool
+    )->io::Result<Child>{
         let expected = self.app_local.as_ref().ok_or_else(invalid)?;
         if !expected.contains("native-runtime/nexora-host.exe")
             || permit.epoch() == 0 || permit.allow().is_empty()
@@ -367,7 +378,7 @@ impl StudioPackage {
         // caller must retain this package through the whole owned worker life.
         let mut command = Command::new(image);
         command.current_dir(&self.folder)
-            .arg("--owned-clipboard-probe-v1")
+            .arg(if worker {"--owned-clipboard-worker-v1"} else {"--owned-clipboard-probe-v1"})
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .creation_flags(0x0800_0000);
         for (name, _) in std::env::vars_os() {

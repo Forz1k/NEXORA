@@ -125,6 +125,25 @@ fn read_unicode()->Option<String>{
     if end==0||end>MAX_UTF16{return None}
     String::from_utf16(&units[..end]).ok()
 }
+/// Read one explicit event sequence in the owned clipboard worker. Never
+/// invoked on the renderer; no listener registration, retry or polling here.
+pub(crate) struct Candidate {pub(crate) path:String,pub(crate) text:String}
+pub(crate) fn capture_sequence(history:&History,seq:u32)->Result<Candidate,Reject>{
+    if !history.active(){return Err(Reject::Disabled)}
+    if seq==0||unsafe{GetClipboardSequenceNumber()}!=seq{return Err(Reject::Unsupported)}
+    let Some(_guard)=Open::try_open(null_mut())else{return Err(Reject::Unsupported)};
+    if unsafe{GetClipboardSequenceNumber()}!=seq{return Err(Reject::Unsupported)}
+    #[cfg(test)]
+    if !qa::test_owner_allowed(){return Err(Reject::Source)}
+    let Some(source)=Attribution::current()else{return Err(Reject::Source)};
+    if !history.accepts_source(&source.source()){return Err(Reject::Source)}
+    let privacy=Privacy::register().ok_or(Reject::Unsupported)?;
+    match privacy.formats(){Formats::Confidential=>return Err(Reject::Private),Formats::Unsupported=>return Err(Reject::Unsupported),Formats::Plain=>{}}
+    let text=read_unicode().ok_or(Reject::Size)?;
+    if unsafe{GetClipboardSequenceNumber()}!=seq||!source.unchanged()||privacy.formats()!=Formats::Plain{return Err(Reject::Source)}
+    history.validate(&source.source(),Formats::Plain,&text)?;
+    Ok(Candidate{path:source.path.clone(),text})
+}
 /// HWND-bound, thread-affine listener; drop before DestroyWindow.
 /// The type intentionally provides no public constructor other than explicit
 /// start when core is opt-in. Merely registering doesn't read clipboard bytes.
@@ -214,3 +233,15 @@ pub(crate) unsafe fn copy_from_history(window:Raw,h:&mut History,id:u64,now:Inst
 #[cfg(test)]
 #[path="clipboard_qa.rs"]
 mod qa;
+
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_publish(window:Raw,private:bool)->Option<u32>{
+    if std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true")||std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1"){return None}
+    let _g=Open::try_open(window)?;if unsafe{EmptyClipboard()}==0||unsafe{GetClipboardOwner()}!=window{return None}
+    if private{let privacy=Privacy::register()?;if !OwnedGlobal::bytes(&[0;4])?.transfer(privacy.history){return None}}
+    let bytes:Vec<u8>="NEXORA synthetic clipboard fixture words".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    if !OwnedGlobal::bytes(&bytes)?.transfer(CF_UNICODETEXT){return None}
+    drop(_g);Some(unsafe{GetClipboardSequenceNumber()})
+}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_clear(window:Raw){if let Some(_g)=Open::try_open(window){if unsafe{GetClipboardOwner()}==window{unsafe{EmptyClipboard();}}}}

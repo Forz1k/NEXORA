@@ -132,19 +132,17 @@ impl History {
         self.prune(now); self.rows.iter().filter_map(|v|v.at.checked_add(self.ttl)).min()
     }
     pub(crate) fn clear(&mut self) { self.rows.clear(); self.epoch = self.epoch.saturating_add(1); }
+    pub(crate) fn validate(&self,source:&Source<'_>,formats:Formats,text:&str)->Result<Kind,Reject>{
+        if !self.active(){return Err(Reject::Disabled)}
+        if !self.accepts_source(source){return Err(Reject::Source)}
+        match formats{Formats::Confidential=>return Err(Reject::Private),Formats::Unsupported=>return Err(Reject::Unsupported),Formats::Plain=>{}}
+        if text.is_empty()||text.len()>MAX_TEXT_BYTES||text.encode_utf16().count()>MAX_UTF16||text.trim().is_empty(){return Err(Reject::Size)}
+        classify(text).ok_or(Reject::Sensitive)
+    }
     pub(crate) fn capture(&mut self, source: Source<'_>, formats: Formats, text: String,
                          now: Instant) -> Capture {
         self.prune(now);
-        if !self.active() { return Capture::Rejected(Reject::Disabled); }
-        if !self.accepts_source(&source) { return Capture::Rejected(Reject::Source); }
-        match formats {
-            Formats::Confidential => return Capture::Rejected(Reject::Private),
-            Formats::Unsupported => return Capture::Rejected(Reject::Unsupported),
-            Formats::Plain => {}
-        }
-        if text.is_empty() || text.len()>MAX_TEXT_BYTES || text.encode_utf16().count()>MAX_UTF16
-            || text.trim().is_empty() { return Capture::Rejected(Reject::Size); }
-        let Some(kind) = classify(&text) else { return Capture::Rejected(Reject::Sensitive); };
+        let kind=match self.validate(&source,formats,&text){Ok(k)=>k,Err(e)=>return Capture::Rejected(e)};
         if let Some(i)=self.rows.iter().position(|v|v.text==text && equal_app(&v.app, source.executable)) {
             let Some(mut v)=self.rows.remove(i) else { return Capture::Rejected(Reject::Full); };
             v.at=now; let id=v.id; self.rows.push_front(v);

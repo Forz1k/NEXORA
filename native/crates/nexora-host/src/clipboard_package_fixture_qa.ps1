@@ -34,4 +34,36 @@ if ($LASTEXITCODE -ne 0) { throw "wrong package identity not rejected $LASTEXITC
 [IO.File]::WriteAllText((Join-Path $root 'unexpected-fixture.txt'),'synthetic extra')
 & (Join-Path $root 'Nexora.exe') --fixture-package-parent $identity negative
 if ($LASTEXITCODE -ne 0) { throw "open package tree not rejected $LASTEXITCODE" }
+# Compile the actual native nexora-host crate with one test-only launcher.
+# The real fixed --owned-clipboard-worker-v1 endpoint is unchanged between
+# this QA build and regular builds (test-only launcher is cfg excluded).
+$env:CARGO_TARGET_DIR = Join-Path $base 'real-target'
+$oldRustFlags = $env:RUSTFLAGS
+$env:RUSTFLAGS = '--cfg nexora_clipboard_hosted_qa'
+cargo build --offline --manifest-path native/Cargo.toml -p nexora-host
+if ($LASTEXITCODE -ne 0) { throw 'actual native host build failed' }
+$env:RUSTFLAGS = $oldRustFlags
+$nativeReal = Join-Path $env:CARGO_TARGET_DIR 'debug/nexora-host.exe'
+$actualRoot = Join-Path $base 'actual-native-package'
+New-Item -ItemType Directory -Path (Join-Path $actualRoot 'native-runtime') -Force | Out-Null
+Copy-Item $fixture (Join-Path $actualRoot 'Nexora.exe')
+Copy-Item $nativeReal (Join-Path $actualRoot 'native-runtime/nexora-host.exe')
+foreach ($name in ($baseFiles + $leaves)) {
+    $file = Join-Path $actualRoot $name
+    if (-not (Test-Path $file)) { [IO.File]::WriteAllBytes($file, [byte[]](20,21,22)) }
+}
+$rows = @('NEXORA-APP-LOCAL-V1')
+foreach ($name in $leaves) {
+    $hex = (Get-FileHash -Algorithm SHA256 (Join-Path $actualRoot $name)).Hash.ToLowerInvariant()
+    $rows += "$hex  $name"
+}
+[IO.File]::WriteAllText((Join-Path $actualRoot 'nexora-app-local.sha256'), (($rows -join "`n")+"`n"), [Text.UTF8Encoding]::new($false))
+$identityBytes = [Collections.Generic.List[byte]]::new()
+foreach ($name in ($baseFiles + @('nexora-app-local.sha256'))) {
+    $hex = (Get-FileHash -Algorithm SHA256 (Join-Path $actualRoot $name)).Hash
+    $identityBytes.AddRange([Convert]::FromHexString($hex))
+}
+$realIdentity = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($identityBytes.ToArray())).ToLowerInvariant()
+& (Join-Path $actualRoot 'Nexora.exe') --fixture-real-worker-parent $realIdentity
+if ($LASTEXITCODE -ne 0) { throw "actual native product worker path failure $LASTEXITCODE" }
 Remove-Item -LiteralPath $base -Recurse -Force

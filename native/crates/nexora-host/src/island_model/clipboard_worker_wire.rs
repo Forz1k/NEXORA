@@ -11,7 +11,7 @@ const READ:u8=1;
 const RESPONSE:u8=0x81;
 const LIMIT:Duration=Duration::from_millis(500);
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-struct Identity {generation:u64,epoch:u64,sequence:u32,id:u64}
+pub(crate) struct Identity {pub(crate) generation:u64,pub(crate) epoch:u64,pub(crate) sequence:u32,pub(crate) id:u64}
 impl Identity {
     fn header(self,op:u8,result:u8,len:usize)->[u8;HEADER]{
         let mut h=[0;HEADER];h[..4].copy_from_slice(b"NXCB");h[4]=1;h[5]=op;h[6]=result;
@@ -27,6 +27,18 @@ pub(crate) enum RejectCode {Source=1,Private=2,Unsupported=3,Busy=4,Size=5,Sensi
 fn rejected(code:u8)->Option<RejectCode>{
     Some(match code{1=>RejectCode::Source,2=>RejectCode::Private,3=>RejectCode::Unsupported,
         4=>RejectCode::Busy,5=>RejectCode::Size,6=>RejectCode::Sensitive,_=>return None})
+}
+pub(crate) fn parse_read(frame:&[u8;HEADER],generation:u64,epoch:u64,next:u64)->Option<Identity>{
+    let id=Identity{generation,epoch,sequence:u32::from_le_bytes(frame[24..28].try_into().ok()?),id:next};
+    (generation!=0&&epoch!=0&&id.sequence!=0&&next!=0&&*frame==id.header(READ,0,0)).then_some(id)
+}
+pub(crate) fn rejection_frame(id:Identity,why:RejectCode)->Vec<u8>{id.header(RESPONSE,why as u8,0).to_vec()}
+pub(crate) fn accepted_frame(id:Identity,path:&str,text:&str)->Option<Vec<u8>>{
+    if path.is_empty()||path.len()>MAX_PATH||path.contains('\0')||text.is_empty()||text.len()>MAX_TEXT
+        ||text.contains('\0')||text.encode_utf16().count()>4096{return None}
+    let len=2+path.len()+text.len();let mut b=Vec::with_capacity(HEADER+len);
+    b.extend(id.header(RESPONSE,0,len));b.extend((path.len() as u16).to_le_bytes());b.extend(path.as_bytes());b.extend(text.as_bytes());
+    Some(b)
 }
 /// Intentionally lacks Debug; accepted text must not enter diagnostics.
 /// Parent still revalidates text, current epoch, source/path policy, and

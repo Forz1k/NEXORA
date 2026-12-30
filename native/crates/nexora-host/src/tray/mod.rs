@@ -1,6 +1,10 @@
 //! Optional native Windows tray for an already-known, pinned Studio package.
 //! Its tray and explicit Island act on the same launcher. The named protocol remains read-only.
 mod desktop;
+mod clipboard_worker;
+pub(crate) fn run_clipboard_worker()->u8{clipboard_worker::child_main()}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(crate) fn qa_clipboard_worker(owner:u32,identity:&str)->u8{clipboard_worker::hosted_qa(owner,identity)}
 mod island;
 pub(crate) fn run_island_session() -> u8 {
     island::standalone()

@@ -139,6 +139,17 @@ fn main() -> ExitCode {
     {
         return ExitCode::from(tray::run_island_session());
     }
+    // Child-only fixed endpoint; it rejects ambient/direct invocation
+    // before capture unless the true pipe origin and verified package match.
+    #[cfg(windows)]
+    if let [flag] = &argv[..] && flag == "--owned-clipboard-worker-v1" {
+        return ExitCode::from(tray::run_clipboard_worker());
+    }
+    #[cfg(all(windows,nexora_clipboard_hosted_qa))]
+    if let [flag,owner,identity] = &argv[..] && flag == "--qa-clipboard-package-worker" {
+        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
+            .map_or(2,|(p,i)|tray::qa_clipboard_worker(p,i)));
+    }
     if argv.first().is_some_and(|s| s == "--care-scan-v20") {
         return ExitCode::from(match &argv[..] {
             [_] => care_worker::run(None),
