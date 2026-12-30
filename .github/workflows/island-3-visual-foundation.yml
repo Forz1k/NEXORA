@@ -1,7 +1,7 @@
 name: Island 3 Visual Foundation focused Windows QA
 on:
   push:
-    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass]
+    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass, design/island-3-1-2-studio-typography]
 permissions:
   contents: read
 concurrency:
@@ -87,7 +87,7 @@ jobs:
           Write-Host 'ISLAND3_OWNER_ARTISTIC_APPROVAL=NOT_RUN PHYSICAL=NOT_RUN MICROPHONE_ACTUAL=NOT_RUN INSTALLER=NOT_RUN'
 
   studio:
-    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && (github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' || github.ref == 'refs/heads/design/island-3-1-2-studio-typography') && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:

@@ -25,6 +25,9 @@
     <Resource Include="Assets/Island3/*.png" />
     <Resource Include="../../docs/island3-expanded-preview-provenance.json" Link="Assets/Island3/snapshot-manifest.json" />
     <!-- Visual QA / constructor shares the native geometry and original icon bytes. No runtime downloads. -->
+    <!-- Same original OFL Inter static assets as the native Island; WPF pack resources,
+         no machine font installation. Full OFL text in embedded ThirdPartyRegister. -->
+    <Resource Include="../../native/crates/nexora-host/assets/fonts/inter-4.1/*.ttf" Link="Assets/Fonts/Inter/%(Filename)%(Extension)" />
     <Resource Include="../../native/crates/nexora-host/assets/island3-visual.tokens" Link="Assets/Island3/geometry.tokens" />
     <Resource Include="../../native/crates/nexora-host/assets/nexora-mark-64.bgra" Link="Assets/Island3/nexora-mark-64.bgra" />
     <Resource Include="../../native/crates/nexora-host/assets/island3-fixtures/discord-64.bgra" Link="Assets/Island3/discord-64.bgra" />

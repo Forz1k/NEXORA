@@ -466,6 +466,7 @@ public partial class MainWindow : Window
 
     private void ApplyTheme()
     {
+        StudioThemeResources["StudioTextFamily"] = StudioTypography.Current;
         var scene = CurrentScene;
         var rendered = RenderedStudioAppearance;
         bool light = rendered.Theme != "Dark" && (rendered.Theme == "Light" || WindowsIntegration.IsLight());
@@ -639,6 +640,9 @@ public partial class MainWindow : Window
 
     private void VerifyIsland3ConstructorWindow()
     {
+        if (!SystemParameters.HighContrast &&
+            (!StudioTypography.PackagedFacesSelected || !FontFamily.Source.Contains("#Inter",StringComparison.Ordinal)))
+            throw new InvalidOperationException("Studio packaged typography is not selected.");
         // Actual Studio window render in the safe synthetic smoke profile.
         // No native Host activation, preference changes or device queries.
         var original=islandFrame;var theme=islandLook;

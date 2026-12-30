@@ -459,8 +459,8 @@ public partial class MainWindow
         {
             string detail=Island3CompactPreview.IsCompact(islandFrame)
                 ? "Интерактивный визуальный пример · тестовые события, общая геометрия с нативным островом."
-                : islandFrame=="home" ? "Нативный снимок выбранной темы · тестовый стенд, не текущие показатели."
-                : "Нативный снимок темы Aurora · тестовые данные; остальные темы можно сравнить на Главной.";
+                : islandFrame=="home" ? "Эталонный снимок прежней сборки · не текущий рендер."
+                : "Эталонный снимок прежней сборки, Aurora · тестовые данные.";
             islandPreviewNote.Text=TranslateStudio(detail)+" · "+Math.Round(fit*100).ToString(CultureInfo.CurrentCulture)+"%";
         }
     }

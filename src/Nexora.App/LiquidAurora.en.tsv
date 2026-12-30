@@ -1970,3 +1970,6 @@ QR и код	QR and code
 Не удалось запустить остров.	Could not start Island.
 Остров на экране: вверху по центру. Правая кнопка мыши открывает его меню.	Island is on screen, top centre. The right mouse button opens its menu.
 С треком	With a track
+
+Эталонный снимок прежней сборки · не текущий рендер.	Earlier reference-build capture · not the current render.
+Эталонный снимок прежней сборки, Aurora · тестовые данные.	Earlier Aurora reference-build capture · synthetic data.
