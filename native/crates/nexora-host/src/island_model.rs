@@ -379,6 +379,7 @@ mod tests {
 
 #[cfg(any(test, all(windows, feature = "gsmtc-media")))]
 pub(crate) mod media {
+    use crate::island_media_center::{Seek, Timeline};
     /// A snapshot generation identifies the exact locally displayed session, not a process ID.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum Action {
@@ -471,6 +472,9 @@ pub(crate) mod media {
         pub generation: u64,
         pub title: String,
         pub artist: String,
+        pub album:String,
+        pub timeline:Option<Timeline>,
+        pub track_revision:u64,
         pub source: String,
         pub state: &'static str,
         pub actions: u8,
@@ -482,6 +486,10 @@ pub(crate) mod media {
         pub current_unmapped: bool,
     }
     impl Snapshot {
+        pub(crate) fn accepts_seek(&self, req:Seek)->bool {
+            self.generation!=0 && self.generation==req.generation && self.track_revision!=0 && self.mode!=Mode::ChooseAgain
+                && (!self.title.is_empty() || !self.artist.is_empty()) && self.timeline.is_some_and(|t|t.seek_ticks(req.elapsed_ms).is_some())
+        }
         pub(crate) fn accepts_selection(&self, req: Select) -> bool {
             self.generation != 0
                 && self.generation == req.generation
@@ -518,6 +526,15 @@ pub(crate) mod media {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn bounded_seek_only_for_current_known_track(){
+            let mut view=Snapshot{generation:2,track_revision:5,title:"test".into(),timeline:Timeline::from_ticks(0,100_000,0,Some((0,100_000))),..Snapshot::default()};
+            let q=Seek{generation:2,elapsed_ms:3}; assert!(view.accepts_seek(q));
+            assert!(!view.accepts_seek(Seek{generation:3,..q}));
+            assert!(!view.accepts_seek(Seek{elapsed_ms:11,..q}));
+            view.track_revision=0; assert!(!view.accepts_seek(q));
+            view.track_revision=3; view.mode=Mode::ChooseAgain; assert!(!view.accepts_seek(q));
+        }
         #[test]
         fn exact_current_generation_and_capability_only() {
             let s = Snapshot {

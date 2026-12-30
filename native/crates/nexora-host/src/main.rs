@@ -2,6 +2,8 @@
 //! One owned child with inherited stdin/stdout only. No listener or autostart.
 
 mod care_worker;
+#[cfg(any(test, all(windows, feature = "gsmtc-media")))]
+pub mod island_media_center;
 #[cfg(any(windows, test))]
 mod island_model;
 #[cfg(any(windows, test))]
