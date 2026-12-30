@@ -95,6 +95,14 @@ fn process_path(window:Raw)->String{
 }
 fn added(c:Capture)->u64{if let Capture::Added(id)=c{id}else{panic!("expected new retained row, got {c:?}")}}
 fn note(label:&str){println!("CLIPBOARD_SYNTHETIC_PASS {label}")}
+fn owned_marker_dword(format:u32)->u32{
+    assert!(test_owner_allowed());
+    let h=unsafe{GetClipboardData(format)};assert!(!h.is_null());
+    assert!(unsafe{GlobalSize(h)}>=4);
+    let p=unsafe{GlobalLock(h)};assert!(!p.is_null());let _guard=Lock(h);
+    // Only four bytes of our known synthetic privacy marker.
+    u32::from_le_bytes(unsafe{std::ptr::read_unaligned(p.cast::<[u8;4]>())})
+}
 #[test]
 #[ignore="only run explicitly in isolated GitHub-hosted Windows runner"]
 fn isolated_hosted_owned_hwnd(){
@@ -131,9 +139,16 @@ fn isolated_hosted_owned_hwnd(){
             fix.put_text("A harmless synthetic sentence",None);assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
             assert_eq!(listener.on_update(&mut model,n),Capture::Duplicate(id));
             assert_eq!(model.find("SYNTHETIC",Some(Kind::Text),n).len(),1);note("actual_dedup_search");
+            // Invalid surrogate and oversize HGLOBAL: model should stay unchanged.
+            for payload in [vec![0xd800,0],vec![u16::from(b'a');MAX_UTF16+8]]{
+                fix.put(&payload,None);assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
+                assert_eq!(listener.on_update(&mut model,n),Capture::Rejected(Reject::Size));
+                assert_eq!(model.find("",None,n).len(),1);
+            }
+            note("actual_malformed_and_size_rejected");
         }
     }else{println!("CLIPBOARD_SYNTHETIC_NOT_RUN foreground attribution unavailable");}
-    let sensitive=[(privacy.exclude,&[1u8][..]),(privacy.history,&[0u8;4][..]),(privacy.cloud,&[1u8;4][..])];
+    let sensitive=[(privacy.exclude,&[1u8][..]),(privacy.history,&[0u8;4][..]),(privacy.cloud,&[1u8;4][..]),(privacy.history,&[1u8][..])];
     for (marker,value) in sensitive{
         fix.put_text("Synthetic marked text",Some((marker,value)));
         assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
@@ -148,6 +163,18 @@ fn isolated_hosted_owned_hwnd(){
     assert!(fix.next_update(Duration::from_secs(2)));fix.drain();assert_eq!(fix.observe_formats(&privacy),Formats::Unsupported);
     let before=reads();assert!(matches!(listener.on_update(&mut model,n),Capture::Rejected(Reject::Unsupported|Reject::Source)));
     assert_eq!(reads(),before);note("unknown_format_before_read");
+
+    // Explicitly excluded own executable must reject before payload access.
+    drop(listener);fix.drain();
+    assert!(model.opt_in(vec![path.clone()],vec![path.clone()],4,Duration::from_secs(30)));
+    let mut listener=unsafe{Listener::start(fix.0,&model)}.unwrap();
+    let before=reads();fix.put_text("Excluded app synthetic fixture",None);
+    assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
+    assert_eq!(listener.on_update(&mut model,n),Capture::Rejected(Reject::Source));assert_eq!(reads(),before);
+    assert!(model.find("",None,n).is_empty());note("excluded_source_before_read");
+    drop(listener);fix.drain();
+    assert!(model.opt_in(vec![path.clone()],vec![],4,Duration::from_secs(30)));
+    let mut listener=unsafe{Listener::start(fix.0,&model)}.unwrap();
 
     // Independent owned process thread holds clipboard open, without reads
     // or edits. The update must drop rather than block/retry; afterwards the
@@ -175,7 +202,8 @@ fn isolated_hosted_owned_hwnd(){
     assert_eq!(result,CopyResult::Copied);
     assert_eq!(transfers(),vec![privacy.exclude,privacy.history,privacy.cloud,CF_UNICODETEXT]);
     assert_eq!(fix.observe_formats(&privacy),Formats::Confidential);
-    {let _o=Open::try_open(fix.0).unwrap();assert!(test_owner_allowed());assert_eq!(read_unicode().as_deref(),Some("Explicit synthetic copy"));}
+    {let _o=Open::try_open(fix.0).unwrap();assert!(test_owner_allowed());assert_eq!(read_unicode().as_deref(),Some("Explicit synthetic copy"));
+        assert_eq!(owned_marker_dword(privacy.history),0);assert_eq!(owned_marker_dword(privacy.cloud),0);}
     note("explicit_copy_optout_first");
     assert!(fix.next_update(Duration::from_secs(2)));fix.drain();
     let before=reads();assert!(matches!(listener.on_update(&mut model,n),Capture::Rejected(Reject::Private|Reject::Source)));
@@ -187,6 +215,12 @@ fn isolated_hosted_owned_hwnd(){
     assert_eq!(transfers(),vec![privacy.exclude,privacy.history,privacy.cloud]);
     {let _o=Open::try_open(fix.0).unwrap();assert!(test_owner_allowed());assert_eq!(unsafe{EnumClipboardFormats(0)},0);}
     note("injected_marker_failure_no_payload");
+    reset_transfers();FAIL_FORMAT.with(|v|v.set(Some(CF_UNICODETEXT)));
+    assert_eq!(unsafe{copy_from_history(fix.0,&mut model,id,n)},CopyResult::ClipboardClearedAfterFailure);
+    FAIL_FORMAT.with(|v|v.set(None));
+    assert_eq!(transfers(),vec![privacy.exclude,privacy.history,privacy.cloud,CF_UNICODETEXT]);
+    {let _o=Open::try_open(fix.0).unwrap();assert!(test_owner_allowed());assert_eq!(unsafe{EnumClipboardFormats(0)},0);}
+    note("injected_text_transfer_failure_cleared");
     assert!(model.text_for_explicit_copy(id,n+Duration::from_secs(30)).is_none());
     assert_eq!(unsafe{copy_from_history(fix.0,&mut model,id,n+Duration::from_secs(30))},CopyResult::Unavailable);note("pinned_ttl_explicit_copy_rejected");
     if first.is_none(){println!("CLIPBOARD_SYNTHETIC_NOT_RUN native capture/dedup exact source gate");}
