@@ -207,6 +207,14 @@ internal static partial class NamedRuntimePilot
     }
     private static Task<ulong[]> Snapshot(Channel pipe, CancellationToken token) => pipe.ReadSnapshot(token);
 
+    internal static bool HasIslandPortableAnchor => PortableRuntimeHash is not null;
+    internal static string IslandLaunchIdentity()
+    {
+        if (!IsPackaged || PortableRuntimeHash is not { Length: 64 })
+            throw new InvalidDataException("Verified app-local Island package unavailable.");
+        return CurrentStudioIdentity();
+    }
+
     private static string CurrentStudioIdentity()
     {
         string directory = Path.GetFullPath(AppContext.BaseDirectory);

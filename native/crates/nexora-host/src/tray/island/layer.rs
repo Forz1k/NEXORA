@@ -221,6 +221,7 @@ impl Data {
         }
         // Own the Vecs locally across UpdateLayeredWindow, which can pump window messages.
         // A reentrant input/visibility update increments the epoch and prevents restoration.
+        let mut private_clipboard=self.page.get()==scene::Page::Clipboard;
         let epoch=self.border_cache_epoch.get();
         let mut cache=self.border_cache.borrow_mut().take();
         if border_only && (!self.border_motion() || !cache.as_ref().is_some_and(|c|c.matches(self,r))) {
@@ -264,13 +265,18 @@ impl Data {
                     { cut(&mut expected,r.r,&shapes);if smoke { smoke_panel(&mut expected,r.r,shape.area); }
                         assert!(pixels.iter().zip(&expected).all(|(a,b)|a==b),"actual contour-only pixels differ from full alpha conversion"); }
                 } else {
-                    let cache_enabled=place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
+                    private_clipboard|=self.page.get()==scene::Page::Clipboard;
+                    let cache_enabled=!private_clipboard && place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
                         && self.border_motion() && cache_fits((r.r,r.b));
                     if cache_enabled {
                         paint::draw_scene_base(dc,r,self);
                         unsafe { GdiFlush() };
                         let pixels=unsafe { std::slice::from_raw_parts_mut(ptr,len) };
-                        if let Some(raw)=copy_pixels(pixels) {
+                        private_clipboard|=self.page.get()==scene::Page::Clipboard;
+                        // Reentrant page changes can invalidate a frame between
+                        // paint and cache capture. Never duplicate a stale/private scene.
+                        let capture_allowed=!private_clipboard && epoch==self.border_cache_epoch.get() && self.border_cache_safe_scene();
+                        if capture_allowed && let Some(raw)=copy_pixels(pixels) {
                             cut(pixels,r.r,&shapes);
                             if smoke { smoke_panel(pixels,r.r,shape.area); }
                             let composed=copy_pixels(pixels);
@@ -282,7 +288,7 @@ impl Data {
                             }
                         }
                         // A bounded allocation failure leaves the static full frame in charge.
-                        if cache.is_none() {
+                        if capture_allowed && cache.is_none() {
                             self.border_cache_blocked.set(true);
                             self.sync_border();
                         }
@@ -291,6 +297,7 @@ impl Data {
                         paint::draw_scene(dc,r,self);
                     }
                     unsafe { GdiFlush() };
+                    private_clipboard|=self.page.get()==scene::Page::Clipboard;
                     let pixels=unsafe { std::slice::from_raw_parts_mut(ptr,len) };
                     if let Some(base)=cache.as_ref() {
                         #[cfg(test)]
@@ -318,9 +325,15 @@ impl Data {
                     .as_ref()
                     .map_or(null(), |(at, _, _)| at as *const super::Point);
                 let blend = [0, 0, self.look.get().alpha(), 1];
+                if !private_clipboard || epoch==self.border_cache_epoch.get(){
                 ok = unsafe {
                     UpdateLayeredWindow(w, null_mut(), at, &size, dc, &origin, 0, &blend, 2)
                 } != 0;
+                }
+                // Clipboard is never RGB cached. Clear its temporary local
+                // DIB after the compositor call (best-effort local pixels,
+                // not a guarantee about OS compositor or allocator memory).
+                if private_clipboard { unsafe{std::slice::from_raw_parts_mut(ptr,len)}.fill(0); }
                 unsafe { SelectObject(dc, old) };
             }
         }

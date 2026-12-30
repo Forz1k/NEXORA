@@ -10,7 +10,7 @@ namespace Nexora.App;
 
 public partial class App
 {
-    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false,bool pairWorkerOnly=false,bool auroraWorkflowOnly=false,bool auroraWorkflowCross=false,bool referenceOnly=false,bool homeOnly=false)
+    private void StartLocalFeaturesQa(string supplied, bool hosted, bool audioOnly = false, bool scenesOnly = false, bool staticImportOnly = false, bool monthWidgetOnly = false, bool auroraProposalOnly = false, bool noteWidgetOnly = false, bool auroraAppearanceOnly = false, bool auroraAppearanceCross = false, bool connectLaunchOnly = false, bool smartModesOnly = false, bool gifWorkerOnly = false, bool localWorkflowOnly = false, bool playlistWorkerOnly = false, bool localWorkflowReopen=false,bool pairWorkerOnly=false,bool auroraWorkflowOnly=false,bool auroraWorkflowCross=false,bool referenceOnly=false,bool homeOnly=false,bool clipboardIslandOnly=false)
     {
         if (hosted ? Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
@@ -36,8 +36,13 @@ public partial class App
             Environment.GetEnvironmentVariable("GITHUB_SHA") is not {Length:40} refSha || !refSha.All(char.IsAsciiHexDigit)))
         {Stop(2);return;}
 
+        if(clipboardIslandOnly && (!hosted || Environment.GetEnvironmentVariable("NEXORA_ISOLATED_CLIPBOARD_QA")!="1" ||
+            Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/island-clipboard-foundation" or "refs/heads/feature/island-clipboard-ui-v1" or "refs/heads/feature/island-clipboard-copy-v1" or "refs/heads/integration/dynamic-island-2-p4-p5")))
+        {Stop(2);return;}
+
         if(homeOnly && (!hosted || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/liquid-aurora-reference-reconstruction" or "refs/heads/design/island-expressive-v1" or "refs/heads/design/island-glass-v2" or "refs/heads/design/dynamic-island-2" or "refs/heads/feature/island-media-ui-v2" or "refs/heads/feature/island-system-ui-v1")))
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/liquid-aurora-reference-reconstruction" or "refs/heads/design/island-expressive-v1" or "refs/heads/design/island-glass-v2" or "refs/heads/design/dynamic-island-2" or "refs/heads/feature/island-media-ui-v2" or "refs/heads/feature/island-system-ui-v1" or "refs/heads/integration/dynamic-island-2-p4-p5")))
         {Stop(2);return;}
 
         LocalLog? log = null;
@@ -46,7 +51,7 @@ public partial class App
         {
             string target = Path.GetFullPath(supplied);
             string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string prefix = homeOnly ? "NEXORA-reference-home-" : referenceOnly ? "NEXORA-liquid-reference-" : auroraWorkflowOnly ? "NEXORA-aurora-workflow-" : pairWorkerOnly ? "NEXORA-independent-pair-" : playlistWorkerOnly ? "NEXORA-independent-playlist-" : localWorkflowOnly ? "NEXORA-local-workflow-" : gifWorkerOnly ? "NEXORA-independent-gif-" : connectLaunchOnly ? "NEXORA-connect-launch-" : smartModesOnly ? "NEXORA-smart-modes-" : auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
+            string prefix = clipboardIslandOnly ? "NEXORA-clipboard-island-" : homeOnly ? "NEXORA-reference-home-" : referenceOnly ? "NEXORA-liquid-reference-" : auroraWorkflowOnly ? "NEXORA-aurora-workflow-" : pairWorkerOnly ? "NEXORA-independent-pair-" : playlistWorkerOnly ? "NEXORA-independent-playlist-" : localWorkflowOnly ? "NEXORA-local-workflow-" : gifWorkerOnly ? "NEXORA-independent-gif-" : connectLaunchOnly ? "NEXORA-connect-launch-" : smartModesOnly ? "NEXORA-smart-modes-" : auroraAppearanceOnly ? "NEXORA-aurora-appearance-" : noteWidgetOnly ? "NEXORA-note-widget-" : auroraProposalOnly ? "NEXORA-aurora-proposal-" : monthWidgetOnly ? "NEXORA-month-widget-" : staticImportOnly ? "NEXORA-static-import-" : scenesOnly ? "NEXORA-studio-scenes-" : audioOnly ? "NEXORA-audio-secondary-" : "NEXORA-local-features-";
             string name = Path.GetFileName(target);
             if (!string.Equals(Path.GetDirectoryName(target), temp, StringComparison.OrdinalIgnoreCase) ||
                 !name.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -70,7 +75,7 @@ public partial class App
                 if(!hosted||!localWorkflowOnly||!Nexora.App.MainWindow.IsOwnedWorkflowReopen(new SettingsStore(target))){Stop(2);return;}
             }
             else Directory.CreateDirectory(target);
-            if(hosted && (homeOnly || referenceOnly || scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly)) hostedFixture=target;
+            if(hosted && (clipboardIslandOnly || homeOnly || referenceOnly || scenesOnly || staticImportOnly || monthWidgetOnly || auroraProposalOnly || noteWidgetOnly || auroraAppearanceOnly || connectLaunchOnly || smartModesOnly || gifWorkerOnly || localWorkflowOnly || playlistWorkerOnly || pairWorkerOnly || auroraWorkflowOnly)) hostedFixture=target;
             var store = new SettingsStore(target);
             log = new LocalLog(target);
             var proof = log;
@@ -99,6 +104,14 @@ public partial class App
                 try
                 {
                     if (!guard()) throw new InvalidOperationException();
+                    if(clipboardIslandOnly)
+                    {
+                        phase="clipboard-island-package-launch";
+                        await window.VerifyClipboardIslandLaunchHostedAsync(target);
+                        if(!guard())throw new InvalidOperationException("Owned Island package fixture changed.");
+                        proof.Write("clipboard_island_package_hosted_verified");
+                        Stop(0);return;
+                    }
                     if(pairWorkerOnly)
                     {
                         phase="independent-pair-worker";

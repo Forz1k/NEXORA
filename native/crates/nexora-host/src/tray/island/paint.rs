@@ -236,12 +236,12 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
     };
     let buffered = !old.is_null() && old as isize != -1;
     let surface = if buffered { mem } else { dc };
+    let private_clipboard=d.page.get()==Page::Clipboard;
     draw_scene(surface, r, d);
     if buffered {
-        unsafe {
-            BitBlt(dc, 0, 0, r.r, r.b, mem, 0, 0, 0x00CC0020);
-            SelectObject(mem, old)
-        };
+        unsafe { BitBlt(dc,0,0,r.r,r.b,mem,0,0,0x00CC0020); }
+        if private_clipboard||d.page.get()==Page::Clipboard { fill(mem,r,0); }
+        unsafe { SelectObject(mem,old) };
     }
     if !bm.is_null() {
         unsafe { DeleteObject(bm) };
@@ -808,6 +808,47 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt("Локальный диалог через Studio", left, 184, w - 28, 214, 17, 500, ink);
                 txt(status, left, 220, w - 28, 254, 13, 500, low);
             }
+        }
+        Page::Clipboard => {
+            let view=d.clipboard.borrow();
+            use super::super::clipboard_session::SessionState;
+            let state=view.state();
+            let stop=matches!(state,SessionState::Starting|SessionState::Active);
+            let right=if stop{w-182}else{w-18};
+            txt("История буфера",18,105,right,132,if w<550{15}else{20},650,ink);
+            let status=if state==SessionState::Active&&w<550{"Активно · 1 приложение"}else{view.status()};
+            txt(status,18,132,right,150,if w<550{11}else{13},500,low);
+            if state==SessionState::Active {
+                txt(&format!("Записей: {} · совпадений: {}",view.count(),view.matched()),if view.has_query(){140}else{18},194,w-18,222,12,500,low);
+                for (i,row) in view.rows().enumerate(){
+                    let y=238+i as i32*51;
+                    box_(rect(18,y,w-18,y+45),10,card,edge);
+                    let kind=match row.kind{crate::island_model::clipboard::Kind::Text=>"Текст",crate::island_model::clipboard::Kind::Link=>"Ссылка"};
+                    let seconds=row.expires_at.saturating_duration_since(Instant::now()).as_secs();
+                    let generic=format!("{} · {} мин{}",kind,seconds.div_ceil(60),if row.pinned{" · закреплено"}else{""});
+                    let text=view.preview(row).map_or(generic,|p|p.replace(['\r','\n']," "));
+                    txt(&text,28,y+5,super::clipboard_ui::View::row_text_right(w,view.can_copy(row)),y+39,13,500,ink);
+                }
+                let shown=view.rows().count();
+                if shown==0{
+                    box_(rect(18,238,w-18,334),14,card,edge);
+                    txt("История пока пуста",32,252,w-32,278,16,650,ink);
+                    txt("Скопируй текст в выбранном приложении",32,280,w-32,312,12,500,low);
+                }else if shown<3{
+                    let y=238+shown as i32*51+10;
+                    txt("Текст скрыт по умолчанию; ссылки не открываются",24,y,w-24,y+24,12,400,low);
+                }
+            } else {
+                box_(rect(18,225,w-18,461),17,card,edge);
+                txt("Приватность по умолчанию",34,240,w-34,270,17,650,ink);
+                txt("01  Только выбранное приложение",34,282,w-34,306,14,600,accent);
+                txt(if w<550{"Точный путь подтверждается отдельно"}else{"Открой нужное приложение, затем подтверди его точный путь."},34,307,w-34,335,12,400,low);
+                txt("02  До 20 записей · 10 минут",34,342,w-34,366,14,600,accent);
+                txt("Только память; без файла истории и облака",34,367,w-34,397,12,400,low);
+                txt("03  Согласие можно отозвать",34,404,w-34,428,14,600,accent);
+                txt(if w<550{"Стоп, блокировка и закрытие очищают историю"}else{"Стоп, блокировка Windows и закрытие острова очищают историю."},34,429,w-34,451,12,400,low);
+            }
+            txt(view.notice(),18,482,w-18,505,12,400,low);
         }
         Page::Tools => {
             let active = d

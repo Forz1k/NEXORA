@@ -1,0 +1,349 @@
+//! User-controlled, memory-only Clipboard page. No direct clipboard read/write.
+//! The only content ingress is an authenticated, revocable Session broker.
+//! Keep this page out of presentation/RGB caches; never log or serialize strings.
+use super::{Raw, Rect, Data, Page, Target, scene::{self, Button}};
+use super::super::{clipboard_session::{self, AppCandidate, Session, SessionState},
+    clipboard_broker::{CopyOutcome,Event, Row}};
+use crate::island_model::clipboard::Kind;
+use std::{ptr::null_mut, time::{Duration, Instant}};
+const TTL: Duration = Duration::from_secs(600);
+const REVEAL: Duration = Duration::from_secs(12);
+const PAGE_ROWS: usize = 4;
+pub(super) const TICK: usize = 0x4921;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Action {
+    Enable, Stop, Search, ResetSearch, ToggleFilter, Reveal, Hide, Scroll(i32), Pin(u64,bool), Delete(u64), Copy(u64),
+}
+#[link(name="user32")]
+unsafe extern "system" {
+    fn GetForegroundWindow() -> Raw;
+    fn MessageBoxW(owner:Raw,text:*const u16,title:*const u16,flags:u32)->i32;
+    fn DialogBoxIndirectParamW(instance:Raw,template:*const u32,owner:Raw,
+        proc:Option<unsafe extern "system" fn(Raw,u32,usize,isize)->isize>, param:isize)->isize;
+    fn EndDialog(window:Raw,result:isize)->i32;
+    fn SetWindowLongPtrW(window:Raw,index:i32,value:isize)->isize;
+    fn GetWindowLongPtrW(window:Raw,index:i32)->isize;
+    fn GetDlgItem(window:Raw,id:i32)->Raw;
+    fn GetDlgItemTextW(window:Raw,id:i32,buf:*mut u16,max:i32)->u32;
+    fn SendMessageW(window:Raw,msg:u32,a:usize,b:isize)->isize;
+}
+#[link(name="kernel32")]
+unsafe extern "system" { fn GetModuleHandleW(name:*const u16)->Raw; }
+#[link(name="wtsapi32")]
+unsafe extern "system" {
+    fn WTSRegisterSessionNotification(window:Raw,flags:u32)->i32;
+    fn WTSUnRegisterSessionNotification(window:Raw)->i32;
+}
+fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
+
+pub(super) struct View {
+    session:Session, rows:Vec<Row>, query:String, filter:Option<Kind>, offset:usize,
+    count:usize, matched:usize, reveal_until:Option<Instant>,
+    request:u64, pending:Option<(u64,Instant)>, pending_copy:Option<u64>, dirty:bool, registered:bool,
+    notice:&'static str,
+}
+impl View {
+    pub(super) fn new()->Self {
+        Self{session:Session::new(clipboard_session::current_factory()),rows:Vec::new(),query:String::new(),filter:None,
+            offset:0,count:0,matched:0,reveal_until:None,request:0,pending:None,pending_copy:None,dirty:false,registered:false,
+            notice:"Только текст и ссылки · память, без облака"}
+    }
+    pub(super) fn state(&self)->SessionState{self.session.state()}
+    pub(super) fn needs_tick(&self)->bool{matches!(self.state(),SessionState::Starting|SessionState::Active|SessionState::Retiring)}
+    pub(super) fn status(&self)->&str{match self.state(){
+        SessionState::Unavailable=>"Захват недоступен · нужен проверенный пакет Studio",
+        SessionState::Off=>"Выключено · выбери приложение",
+        SessionState::Starting=>"Запуск защищённого сеанса…",
+        SessionState::Active=>"Активно · только выбранное приложение",
+        SessionState::Retiring=>"Остановка защищённого сеанса…",
+        SessionState::Blocked=>"Остановка не подтверждена · захват заблокирован",
+    }}
+    pub(super) fn notice(&self)->&str{self.notice}
+    pub(super) fn count(&self)->usize{self.count}
+    pub(super) fn matched(&self)->usize{self.matched}
+    pub(super) fn has_query(&self)->bool{!self.query.is_empty()}
+    pub(super) fn row_text_right(w:i32,copy:bool)->i32{
+        match (w<550,copy){(true,true)=>w-225,(true,false)=>w-164,(false,true)=>w-320,(false,false)=>w-218}
+    }
+    pub(super) fn can_copy(&self,row:&Row)->bool{self.pending_copy.is_none()&&self.preview(row).is_some()}
+    pub(super) fn rows(&self)->impl Iterator<Item=&Row>{
+        let now=Instant::now();
+        self.rows.iter().skip(self.offset).take(PAGE_ROWS).filter(move|r| now<r.expires_at)
+    }
+    pub(super) fn preview<'a>(&self,r:&'a Row)->Option<&'a str>{
+        (self.reveal_until.is_some_and(|until|Instant::now()<until) && self.state()==SessionState::Active)
+            .then_some(r.preview.as_deref()).flatten()
+    }
+    fn hide(&mut self)->bool{
+        let changed=self.reveal_until.take().is_some();
+        for row in &mut self.rows {row.preview=None;}
+        if changed {self.dirty=true;self.pending=None;}
+        changed
+    }
+    pub(super) fn enter_page(&mut self){self.dirty=true;self.pending=None;}
+    pub(super) fn hide_for_modal(&mut self){self.hide();}
+    pub(super) fn no_source(&mut self){self.notice="Открой нужное приложение и повтори";}
+    pub(super) fn leave_page(&mut self){self.hide();self.rows.clear();self.matched=0;self.query.clear();self.filter=None;self.offset=0;self.dirty=true;self.pending=None;}
+    fn reset(&mut self){
+        self.rows.clear();self.query.clear();self.filter=None;self.offset=0;self.count=0;self.matched=0;
+        self.reveal_until=None;self.pending=None;self.pending_copy=None;self.dirty=false;
+    }
+    pub(super) fn register_consent(&mut self,w:Raw)->bool{
+        if self.state()!=SessionState::Off||self.registered||w.is_null(){return false}
+        self.registered=unsafe{WTSRegisterSessionNotification(w,0)}!=0;
+        if !self.registered {self.notice="Не удалось включить защиту блокировки Windows";}
+        self.registered
+    }
+    pub(super) fn cancel_consent(&mut self,w:Raw){
+        if self.registered && self.state()==SessionState::Off{
+            unsafe {WTSUnRegisterSessionNotification(w)};self.registered=false;
+        }
+    }
+    pub(super) fn activate(&mut self,w:Raw,choice:AppCandidate,yes:bool)->bool{
+        if !yes||!self.registered||self.state()!=SessionState::Off {
+            self.cancel_consent(w);return false;
+        }
+        self.reset();
+        let ok=self.session.opt_in(true,&[choice],&[],20,TTL);
+        if !ok {self.cancel_consent(w);self.notice="Не удалось подтвердить источник или запустить сеанс";return false;}
+        self.notice="Остальные приложения исключены · 20 записей, 10 мин";
+        self.dirty=true;true
+    }
+    pub(super) fn revoke(&mut self,w:Raw){
+        if !self.registered && !self.needs_tick(){return;}
+        let pending=self.pending_copy.is_some();
+        self.reset();
+        self.session.revoke();
+        if self.registered {unsafe{WTSUnRegisterSessionNotification(w)};self.registered=false;}
+        self.notice=if pending{"История очищена · буфер мог измениться до остановки"}else{"История очищена · для включения нужно новое согласие"};
+    }
+    pub(super) fn on_sequence(&mut self,msg:u32)->bool{
+        // WndProc passes sequence metadata only; broker owns worker I/O.
+        self.session.on_message(msg)
+    }
+    pub(super) fn tick(&mut self,w:Raw,visible:bool)->bool{
+        let before=self.state();
+        let mut changed=false;
+        if let Some(note)=self.session.copy_notice() && self.pending_copy==Some(note.request){
+            self.pending_copy=None;
+            self.notice=match note.outcome{
+                CopyOutcome::Copied=>"Скопировано · без повторного добавления в историю",
+                CopyOutcome::NotCopied=>"Не скопировано · повторять автоматически нельзя",
+                CopyOutcome::Cleared=>"Ошибка копирования · предыдущий буфер очищен",
+                CopyOutcome::Unconfirmed=>"Результат не подтверждён · буфер мог измениться",
+            };
+            changed=true;
+        }
+        self.session.reap();
+        if self.state()==SessionState::Starting {self.session.attach_ready(w);}
+        changed|=self.state()!=before;
+        if !matches!(self.state(),SessionState::Active|SessionState::Starting){
+            changed|=!self.rows.is_empty()||self.count!=0;
+            if self.pending_copy.is_some(){self.notice="Результат копирования не подтверждён · буфер мог измениться";}
+            self.reset();
+            if self.registered {unsafe{WTSUnRegisterSessionNotification(w)};self.registered=false;}
+            return changed;
+        }
+        if self.state()!=SessionState::Active{return changed}
+        let now=Instant::now();
+        if !visible||self.reveal_until.is_some_and(|until|now>=until){changed|=self.hide();}
+        let old=self.rows.len();
+        self.rows.retain(|r|now<r.expires_at);
+        changed|=old!=self.rows.len();
+        if old!=self.rows.len(){self.dirty=true;}
+        if let Some(event)=self.session.event(){
+            match event {
+                Event::Changed{count,..}=>{changed|=self.count!=count;self.count=count;self.dirty=true;}
+                Event::Snapshot{request,mut rows,total,..} if self.pending.is_some_and(|(id,_)|id==request)=>{
+                    if !visible||!self.reveal_until.is_some_and(|until|now<until){
+                        for row in &mut rows {row.preview=None;}
+                    }
+                    self.rows=rows;self.matched=total;
+                    if self.offset>=self.rows.len(){self.offset=0;}
+                    self.pending=None;changed=true;
+                }
+                _=>{}
+            }
+        }
+        if self.pending.is_some_and(|(_,at)|now.duration_since(at)>=Duration::from_secs(1)){
+            self.pending=None;self.dirty=true;
+        }
+        if visible && self.pending.is_none() && self.dirty {
+            let Some(request)=self.request.checked_add(1)else{self.revoke(w);return true};
+            self.request=request;
+            let reveal=self.reveal_until.is_some_and(|until|now<until);
+            if self.session.query(request,&self.query,self.filter,reveal){
+                self.pending=Some((request,now));self.dirty=false;
+            }
+        }
+        changed
+    }
+    fn refresh(&mut self){
+        self.dirty=true;self.pending=None;
+    }
+    pub(super) fn apply_search(&mut self,query:String){
+        if self.state()!=SessionState::Active||query.len()>256{return;}
+        self.hide();self.query=query;self.offset=0;self.rows.clear();self.refresh();
+    }
+    pub(super) fn action(&mut self,w:Raw,a:Action){
+        if a==Action::Stop{self.revoke(w);return;}
+        if self.state()!=SessionState::Active{return;}
+        match a{
+            Action::Reveal=>{self.reveal_until=Some(Instant::now()+REVEAL);self.refresh();}
+            Action::Hide=>{self.hide();}
+            Action::ToggleFilter=>{
+                self.hide();self.filter=match self.filter{None=>Some(Kind::Text),Some(Kind::Text)=>Some(Kind::Link),Some(Kind::Link)=>None};
+                self.offset=0;self.rows.clear();self.refresh();
+            }
+            Action::ResetSearch=>self.apply_search(String::new()),
+            Action::Scroll(delta)=>{
+                self.offset=if delta<0{self.offset.saturating_sub(PAGE_ROWS)}else{(self.offset+PAGE_ROWS).min(self.rows.len().saturating_sub(1)/PAGE_ROWS*PAGE_ROWS)};
+            }
+            Action::Pin(id,on) if self.rows().any(|r|r.id==id&&r.pinned!=on)=>{
+                if self.session.pin(id,on){self.refresh();}else{self.notice="Сеанс занят · повтори действие";}
+            }
+            Action::Delete(id) if self.rows().any(|r|r.id==id)=>{
+                if self.session.delete(id){self.rows.retain(|r|r.id!=id);self.refresh();}else{self.notice="Сеанс занят · повтори действие";}
+            }
+            Action::Copy(id) if self.rows().any(|r|r.id==id&&self.can_copy(r))=>{
+                let Some(request)=self.request.checked_add(1)else{self.revoke(w);return};
+                self.request=request;
+                if self.session.copy(request,id){self.pending_copy=Some(request);self.notice="Копирование…";}
+                else{self.notice="Сеанс занят · копирование не начато";}
+            }
+            _=>{}
+        }
+    }
+    pub(super) fn buttons(&self,w:i32)->Vec<Button>{
+        let mut result=Vec::new();
+        let mut add=|area:Rect,action:Action,text:&str,primary:bool| result.push(Button{
+            area,target:Target::Clipboard(action),text:text.into(),icon:None,primary});
+        let r=scene::rect;
+        if self.state()==SessionState::Off{
+            add(r(18,174,(w-18).min(423),211),Action::Enable,if w<550{"Включить историю"}else{"Включить для текущего приложения"},true);
+        }
+        if self.state()==SessionState::Starting||self.state()==SessionState::Active{
+            add(r(w-176,109,w-18,142),Action::Stop,"Стоп и очистка",false);
+        }
+        if self.state()==SessionState::Active {
+            let span=(w-48)/3;
+            add(r(18,154,18+span,187),Action::Search,"Поиск",false);
+            add(r(24+span,154,24+2*span,187),Action::ToggleFilter,match self.filter{None=>"Все",Some(Kind::Text)=>"Текст",Some(Kind::Link)=>"Ссылки"},false);
+            add(r(30+2*span,154,w-18,187),if self.reveal_until.is_some(){Action::Hide}else{Action::Reveal},if self.reveal_until.is_some(){"Скрыть"}else if w<550{"Показать"}else{"Показать текст"},true);
+            if !self.query.is_empty(){ add(r(18,193,130,222),Action::ResetSearch,"Сброс поиска",false); }
+            for (i,row) in self.rows().enumerate(){
+                let y=238+i as i32*51;
+                if self.can_copy(row){
+                    if w<550{add(r(w-219,y+7,w-164,y+38),Action::Copy(row.id),"Копия",true);}
+                    else{add(r(w-314,y+7,w-216,y+38),Action::Copy(row.id),"Копировать",true);}
+                }
+                if w<550{
+                    add(r(w-158,y+7,w-86,y+38),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Фикс."},false);
+                    add(r(w-80,y+7,w-18,y+38),Action::Delete(row.id),"Удал.",false);
+                }else{
+                    add(r(w-210,y+7,w-113,y+38),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Закрепить"},false);
+                    add(r(w-107,y+7,w-18,y+38),Action::Delete(row.id),"Удалить",false);
+                }
+            }
+            if self.offset>0{add(r(18,447,110,477),Action::Scroll(-1),"Назад",false);}
+            if self.offset+PAGE_ROWS<self.rows.len(){add(r(w-110,447,w-18,477),Action::Scroll(1),"Далее",false);}
+        }
+        result
+    }
+}
+pub(super) fn foreground_candidate(owner:Raw)->Option<AppCandidate>{
+    let foreground=unsafe{GetForegroundWindow()};
+    if foreground.is_null()||foreground==owner{return None;}
+    AppCandidate::observe(foreground)
+}
+pub(super) fn consent(owner:Raw,app:&AppCandidate)->bool{
+    let prompt=format!("Собирать только новые текстовые записи из этого приложения до ручной остановки?\n\n{}\n\nДо 20 записей в памяти на 10 минут. Системные и неизвестные форматы отклоняются, но распознавание секретов не гарантировано. Другие приложения исключены. При блокировке, паузе и закрытии история удаляется.\n\nНикаких файлов истории, синхронизации или открытия ссылок.",app.path());
+    let title=wide("NEXORA · Разрешение на историю буфера");
+    (unsafe{MessageBoxW(owner,wide(&prompt).as_ptr(),title.as_ptr(),0x4|0x100|0x20)})==6
+}
+// A separate native modal edit, entered only on explicit Search. It does not
+// read the clipboard itself, persist the query, or send it to any other app.
+pub(super) fn search(owner:Raw)->Option<String>{
+    let template=search_template();
+    let mut answer:Option<String>=None;
+    let result=unsafe{DialogBoxIndirectParamW(GetModuleHandleW(null_mut()),template.as_ptr(),owner,Some(search_proc),(&mut answer as *mut Option<String>) as isize)};
+    if result==1{answer}else{None}
+}
+fn search_template()->Vec<u32>{
+    fn d(v:&mut Vec<u16>,x:u32){v.extend([x as u16,(x>>16) as u16]);}
+    fn z(v:&mut Vec<u16>,x:&str){v.extend(wide(x));}
+    fn item(v:&mut Vec<u16>,style:u32,geometry:[u16;4],id:u16,class:u16,title:&str){
+        if !v.len().is_multiple_of(2){v.push(0);}
+        d(v,style);d(v,0);v.extend(geometry);v.extend([id,0xffff,class]);z(v,title);v.push(0);
+    }
+    let mut v=Vec::new();
+    d(&mut v,0x80c808c0);d(&mut v,0);v.extend([4,0,0,220,75,0,0]);z(&mut v,"NEXORA · Поиск");v.push(9);z(&mut v,"Segoe UI");
+    item(&mut v,0x50000000,[8,7,204,12],0xffff,0x82,"Что найти в истории?");
+    item(&mut v,0x50810080,[8,22,204,14],100,0x81,"");
+    item(&mut v,0x50010001,[88,49,58,16],1,0x80,"Найти");
+    item(&mut v,0x50010000,[154,49,58,16],2,0x80,"Отмена");
+    if !v.len().is_multiple_of(2){v.push(0);}
+    v.as_chunks::<2>().0.iter().map(|x|u32::from(x[0])|(u32::from(x[1])<<16)).collect()
+}
+unsafe extern "system" fn search_proc(w:Raw,msg:u32,a:usize,b:isize)->isize{
+    match msg{
+        0x110=>{unsafe{SetWindowLongPtrW(w,16,b);SendMessageW(GetDlgItem(w,100),0xc5,256,0);}1}
+        0x111=>{
+            match a&0xffff{
+                1=>{
+                    let mut text=[0u16;257];
+                    let n=unsafe{GetDlgItemTextW(w,100,text.as_mut_ptr(),257)} as usize;
+                    if let Ok(query)=String::from_utf16(&text[..n.min(256)]) && query.len()<=256{
+                        let result=unsafe{GetWindowLongPtrW(w,16)} as *mut Option<String>;
+                        if !result.is_null(){unsafe{*result=Some(query);EndDialog(w,1);}return 1;}
+                    }
+                    1
+                }
+                2=>{unsafe{EndDialog(w,0);}1}
+                _=>0
+            }
+        }
+        0x10=>{unsafe{EndDialog(w,0);}1}
+        _=>0
+    }
+}
+/// No pixel cache or automatic preview on leaving the page; actual rendering
+/// is in the existing glass scene so styling, controls and click geometry agree.
+pub(super) fn is_visible(d:&Data)->bool{d.page.get()==Page::Clipboard&&d.pinned.get()&&!d.suppressed.get()&&!d.region_failed.get()&&!d.passthrough.get()}
+
+/// Hosted-only owned surface capture. No screen DC or personal desktop.
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn capture_owned(island:&super::Island,dir:&std::path::Path,name:&str){
+    use std::io::Write;
+    #[link(name="gdi32")]
+    unsafe extern "system"{
+        fn CreateCompatibleDC(dc:Raw)->Raw;
+        fn CreateDIBSection(dc:Raw,header:*const u8,usage:u32,bits:*mut Raw,section:Raw,offset:u32)->Raw;
+        fn SelectObject(dc:Raw,object:Raw)->Raw;
+        fn DeleteDC(dc:Raw)->i32;
+        fn GdiFlush()->i32;
+    }
+    let w=island.data.window.get();
+    let mut r=Rect::default();
+    let mut pid=0;
+    assert!(island.live());
+    assert_ne!(unsafe{super::super::GetWindowThreadProcessId(w,&mut pid)},0);
+    assert_eq!(pid,std::process::id());
+    assert_ne!(unsafe{super::GetClientRect(w,&mut r)},0);
+    assert!((48..=1200).contains(&r.r)&&(15..=1000).contains(&r.b));
+    let bytes=(4*r.r*r.b) as usize;
+    #[repr(C,align(4))]struct Header([u8;40]);
+    let mut header=Header([0;40]);let info=&mut header.0;
+    info[0..4].copy_from_slice(&40u32.to_le_bytes());info[4..8].copy_from_slice(&r.r.to_le_bytes());info[8..12].copy_from_slice(&(-r.b).to_le_bytes());
+    info[12..14].copy_from_slice(&1u16.to_le_bytes());info[14..16].copy_from_slice(&32u16.to_le_bytes());info[20..24].copy_from_slice(&(bytes as u32).to_le_bytes());
+    let mut bits=null_mut();let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
+    let bmp=unsafe{CreateDIBSection(dc,info.as_ptr(),0,&mut bits,null_mut(),0)};assert!(!bmp.is_null()&&!bits.is_null());
+    let old=unsafe{SelectObject(dc,bmp)};assert!(!old.is_null()&&old as isize!=-1);
+    unsafe{SendMessageW(w,0x318,dc as usize,4);GdiFlush();}
+    let pixels=unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.to_vec();
+    unsafe{SelectObject(dc,old);super::DeleteObject(bmp);DeleteDC(dc);}
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p|p[..3]!=pixels[..3]));
+    let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join(name)).unwrap();
+    file.write_all(b"BM").unwrap();file.write_all(&((54+bytes) as u32).to_le_bytes()).unwrap();
+    file.write_all(&[0;4]).unwrap();file.write_all(&54u32.to_le_bytes()).unwrap();file.write_all(info).unwrap();file.write_all(&pixels).unwrap();
+}

@@ -1,7 +1,7 @@
 name: Liquid Aurora reference home
 on:
   push:
-    branches: [feature/liquid-aurora-reference-reconstruction, design/island-expressive-v1, design/island-glass-v2, design/dynamic-island-2, feature/island-media-ui-v2, feature/island-system-ui-v1]
+    branches: [feature/liquid-aurora-reference-reconstruction, design/island-expressive-v1, design/island-glass-v2, design/dynamic-island-2, feature/island-media-ui-v2, feature/island-system-ui-v1, integration/dynamic-island-2-p4-p5]
 permissions:
   contents: read
 concurrency:
@@ -24,10 +24,10 @@ jobs:
           cargo build --locked --release --manifest-path native/media-experiment/Cargo.toml
           if($LASTEXITCODE){throw 'Island build'}
           $island=(Resolve-Path 'native/media-experiment/target/release/nexora-host.exe').Path
-          $sha=(Get-FileHash $island -Algorithm SHA256).Hash.ToLowerInvariant()
-          dotnet publish -c Release -r win-x64 --self-contained true "-p:NexoraIslandFile=$island" "-p:NexoraIslandSha256=$sha" src/Nexora.App/Nexora.App.csproj -o "$env:RUNNER_TEMP/portable"
-          if($LASTEXITCODE){throw 'publish'}
-          if((Get-FileHash "$env:RUNNER_TEMP/portable/island/nexora-host.exe").Hash.ToLowerInvariant() -cne $sha){throw 'Island copy'}
+          cargo build --locked --release --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native runtime build'}
+          $native=(Resolve-Path 'native/target/release/nexora-host.exe').Path
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island $island -Runtime $native -First "$env:RUNNER_TEMP/portable-unanchored" -Final "$env:RUNNER_TEMP/portable" -Manifest "$env:RUNNER_TEMP/island-app-local.sha256"
       - name: Play a labelled synthetic track in a browser media session
         shell: pwsh
         run: |

@@ -1,0 +1,134 @@
+name: Clipboard foundation (isolated synthetic QA)
+on:
+  push:
+    branches: [feature/island-clipboard-foundation, feature/island-clipboard-ui-v1, feature/island-clipboard-copy-v1, integration/dynamic-island-2-p4-p5]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  standalone:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustc --version
+      - name: Compile standalone model and (Windows) adapter
+        run: rustc --edition=2024 --test native/crates/nexora-host/src/island_clipboard_foundation_qa.rs -o clipboard-tests.exe
+      - name: Run synthetic model tests (Unix)
+        if: runner.os != 'Windows'
+        run: ./clipboard-tests.exe
+      - name: Run synthetic model tests (Windows)
+        if: runner.os == 'Windows'
+        run: ./clipboard-tests.exe
+      - name: Run explicitly gated owned-HWND clipboard fixture
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+        run: ./clipboard-tests.exe --ignored --test-threads=1 --nocapture
+      - name: Compile owned process containment fixture (not packaged)
+        if: runner.os == 'Windows'
+        run: rustc --edition=2024 native/crates/nexora-host/src/clipboard_worker_containment_qa.rs -o clipboard-containment-fixture.exe
+      - name: Owned process containment under actual delayed rendering
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+        run: ./clipboard-containment-fixture.exe
+      - name: Real StudioPackage verifier and fixed native probe path (synthetic package)
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+        run: ./native/crates/nexora-host/src/clipboard_package_fixture_qa.ps1
+      - name: Export owned synthetic Clipboard frames, never desktop screenshots
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $dir="$env:RUNNER_TEMP/nexora-clipboard-ui-owned-bmp"
+          $out=New-Item -ItemType Directory "$env:RUNNER_TEMP/nexora-clipboard-ui-owned-png"
+          foreach($f in Get-ChildItem $dir -Filter *.bmp){
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+          }
+          if(@(Get-ChildItem $out -Filter *.png).Count -ne 4){throw 'Expected exactly four synthetic own-window frames'}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Windows'
+        with:
+          name: clipboard-native-owned-synthetic-frames
+          path: ${{ runner.temp }}/nexora-clipboard-ui-owned-png/
+          retention-days: 7
+  studio-package:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build both exact native host roles
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path native/media-experiment/Cargo.toml
+          if($LASTEXITCODE){throw 'Island build'}
+          cargo build --locked --release --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native runtime build'}
+      - name: Publish actual WPF portable package in two passes
+        shell: pwsh
+        run: |
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island native/media-experiment/target/release/nexora-host.exe -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/clipboard-island-first" -Final "$env:RUNNER_TEMP/clipboard-island-final" -Manifest "$env:RUNNER_TEMP/clipboard-island.sha256"
+      - name: Open and close legacy and authenticated Island from the app-local WPF path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in 'first','final'){
+            $env:NEXORA_ISLAND_PACKAGE_EXPECT_AUTH=if($name -eq 'final'){'1'}else{'0'}
+            $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
+            $exe=(Resolve-Path "$env:RUNNER_TEMP/clipboard-island-$name/Nexora.exe").Path
+            $p=Start-Process -FilePath $exe -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+            if(!$p.WaitForExit(90000)){$p.Kill();$p.WaitForExit(5000)|Out-Null;throw 'Studio package timed out'}
+            Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -in '.txt','.log'} | ForEach-Object {Write-Host "--- $($_.Name)";Get-Content $_.FullName -Tail 60}
+            if($p.ExitCode -ne 0){throw "Studio package $name exited $($p.ExitCode)"}
+            $expected=if($name -eq 'final'){'AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED'}else{'LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED'}
+            if((Get-Content (Join-Path $dir 'clipboard-island-package-route.txt') -Raw) -cne $expected){throw "Missing exact $name proof"}
+            if((Get-Content (Join-Path $dir 'clipboard-island-close-identity.txt') -Raw) -cne 'UNKNOWN_AND_WRONG_GENERATION_CLOSE_REJECTED'){throw "Missing exact close identity proof"}
+          }
+      - name: Direct public authenticated CLI cannot start Island
+        shell: pwsh
+        run: |
+          $exe=(Resolve-Path "$env:RUNNER_TEMP/clipboard-island-final/island/nexora-host.exe").Path
+          $p=Start-Process $exe -ArgumentList @('--owned-island-session-v1',"$PID",('a'*64)) -PassThru -NoNewWindow
+          if(!$p.WaitForExit(3000)){$p.Kill();$p.WaitForExit(3000)|Out-Null;throw 'Unauthenticated CLI did not terminate'}
+          if($p.ExitCode -ne 2){throw "Expected direct launch rejection, got $($p.ExitCode)"}
+          Write-Host 'Direct public authenticated CLI rejected without starting Island'
+
+      - name: Tampered manifest rejects without downgrading to standalone
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:NEXORA_ISLAND_PACKAGE_EXPECT_AUTH='1'
+          $env:NEXORA_ISLAND_PACKAGE_EXPECT_REJECT='1'
+          $final="$env:RUNNER_TEMP/clipboard-island-final"
+          Add-Content -LiteralPath "$final/nexora-app-local.sha256" -Value 'synthetic manifest drift'
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
+          $p=Start-Process -FilePath "$final/Nexora.exe" -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          if(!$p.WaitForExit(90000)){$p.Kill();$p.WaitForExit(5000)|Out-Null;throw 'Tampered package timed out'}
+          Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -in '.txt','.log'} | ForEach-Object {Write-Host "--- $($_.Name)";Get-Content $_.FullName -Tail 60}
+          if($p.ExitCode -ne 0 -or (Get-Content (Join-Path $dir 'clipboard-island-package-route.txt') -Raw) -cne 'TAMPERED_ANCHORED_PACKAGE_REJECTED_NO_FALLBACK'){throw 'Expected exact tamper rejection'}
+
+      - name: Rust strict native and media host lint after package proof
+        shell: pwsh
+        run: |
+          cargo clippy --locked --manifest-path native/Cargo.toml -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Native strict lint'}
+          cargo clippy --locked --manifest-path native/media-experiment/Cargo.toml --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Media host strict lint'}
+      - name: Native regression including event-slot privacy fence
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native tests'}

@@ -1,7 +1,7 @@
 name: Island local status read-only QA
 on:
   push:
-    branches: [feature/island-system-ui-v1]
+    branches: [feature/island-system-ui-v1, integration/dynamic-island-2-p4-p5]
 permissions:
   contents: read
 concurrency:

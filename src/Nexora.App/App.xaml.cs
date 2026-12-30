@@ -242,6 +242,12 @@ public partial class App : Application
             StartLocalFeaturesQa(fixture,hosted:true,referenceOnly:true);
             return;
         }
+        if (e.Args.FirstOrDefault()=="--qa-clipboard-island-package-hosted")
+        {
+            if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
+            StartLocalFeaturesQa(fixture,hosted:true,clipboardIslandOnly:true);
+            return;
+        }
         if (e.Args.FirstOrDefault()=="--qa-reference-home-hosted")
         {
             if (e.Args is not [_, "--data-dir", var fixture] || !Path.IsPathFullyQualified(fixture)) { Stop(2); return; }
