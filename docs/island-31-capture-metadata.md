@@ -8,7 +8,11 @@ suspend or destruction revoke it. No automatic re-enable, preferences or name
 history. Opening the panel alone does not create the provider.
 
 **Observation, not a recording indicator.** The worker asks Windows for active
-capture-endpoint audio-session *metadata*. It never opens an audio client or
+capture-endpoint audio-session *metadata*. It reads only the standard read-only
+endpoint form-factor property: microphone, handset and headset on eCapture
+qualify; line-in/digital display/SPDIF do not. Unknown or missing classifications
+remain unqualified, rather than implying no microphone activity. This is a
+driver-reported form factor, not proof that hardware is a physical microphone. It never opens an audio client or
 capture stream, calculates levels, records audio or enables a device. It cannot
 assert that anyone is speaking or sending audio. It does not examine tabs,
 window titles, process memory or audio content. It never enumerates a global
@@ -17,7 +21,7 @@ capture session, then discarded after taking a validated basename. It is not
 logged, persisted or returned to the UI.
 
 **Boundaries and identity.** One MTA worker at a time; one coalescing wake slot,
-a bounded maximum of 8 endpoints and 64 concurrent session registrations, no
+a bounded maximum of 8 endpoints and 64 session visits per sweep, no
 unbounded callback queue. A session creation/change wakes reconciliation;
 endpoint topology also refreshes at most every two seconds absent events.
 Only an exact single-process S_OK, a still-active session, matching repeated PID,
@@ -33,7 +37,10 @@ The panel distinguishes disabled, unavailable/updating, no active sessions in
 the **observable** list, and positively observed activity (possibly incomplete).
 Two process-name groups appear at a time; «Следующие» cycles through the rest.
 No inference about background capture when a provider fails or returns a partial
-list. A confirmed observation on another endpoint survives a partial failure.
+list. In compact mode, an authorized but unavailable observer gets a neutral
+«Нет данных» indicator rather than an orange active light. Display counts are
+distinct basename groups (plus a possible unattributed group), not counts of
+sessions or distinct processes with identical basenames. A confirmed observation on another endpoint survives a partial failure.
 The right capsule keeps an independent timer hit area when both fit. Clipboard
 feedback and media are independent; private frames are not put into motion caches.
 
@@ -45,7 +52,7 @@ be forcibly cancelled, but expiration/revocation invalidates the view without
 waiting for it; while that worker is wedged it holds the sole slot, so no
 replacement loop is spawned. Releasing COM subscriptions may outlive the lease.
 
-Source semantics: [GetProcessId](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getprocessid),
+Source semantics: [Endpoint form factor](https://learn.microsoft.com/en-us/windows/win32/coreaudio/pkey-audioendpoint-formfactor), [GetProcessId](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getprocessid),
 [GetSessionEnumerator](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionmanager2-getsessionenumerator),
 [RegisterSessionNotification](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessionmanager2-registersessionnotification).
 

@@ -148,7 +148,7 @@ impl FrameGeometry{
     pub fn timer_icon(self,d:&Data)->(i32,i32,i32) {
         let start=self.row.activity.unwrap_or(self.row.core);
         let size=16+(12.*self.progress).round() as i32;
-        let origin=if (d.privacy_fixture()!=0 || d.observed_privacy()) && start.r-start.l>=175{start.r-44}else{start.l+11};
+        let origin=if (d.privacy_fixture()!=0 || d.has_privacy_pill()) && start.r-start.l>=175{start.r-44}else{start.l+11};
         let (x,y)=self.shared_icon(origin,(start.t+start.b)/2-8,18,d.fit_y(79),size,d.fit_y(67));
         (x,y,size)
     }

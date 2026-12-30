@@ -540,14 +540,14 @@ impl Data {
     }
     fn clipboard_feedback(&self)->Option<crate::island_model::clipboard::Kind>{
         let kind=self.clipboard.try_borrow().ok()?.feedback()?;
-        if self.focus.get()!=Focus::Idle||self.observed_privacy()||self.suppressed.get()||self.region_failed.get()||self.passthrough.get(){return None}
+        if self.focus.get()!=Focus::Idle||self.has_privacy_pill()||self.suppressed.get()||self.region_failed.get()||self.passthrough.get(){return None}
         #[cfg(feature="gsmtc-media")]
         if self.media_enabled.get()&&!self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty()){return None}
         Some(kind)
     }
     fn pill_width(&self) -> i32 { scene::COMPACT_ENVELOPE_W }
-    fn observed_privacy(&self)->bool {
-        #[cfg(feature="gsmtc-media")] { self.privacy.view().name().is_some() }
+    fn has_privacy_pill(&self)->bool {
+        #[cfg(feature="gsmtc-media")] { self.privacy.enabled() && matches!(self.privacy.view(),privacy::View::Active(..)|privacy::View::Unavailable) }
         #[cfg(not(feature="gsmtc-media"))] { false }
     }
     fn privacy_fixture(&self)->u8 {
@@ -559,7 +559,7 @@ impl Data {
         let media=if self.track_pill(){(100+8*self.media_view.borrow().title.chars().count().min(40) as i32).clamp(128,200)}else{0};
         #[cfg(not(feature="gsmtc-media"))]
         let media=0;
-        let right=if self.privacy_fixture()!=0||self.observed_privacy(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
+        let right=if self.privacy_fixture()!=0||self.has_privacy_pill(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
         (media,right)
     }
     fn compact_layout(&self,width:i32)->scene::CompactLayout {
@@ -1021,7 +1021,7 @@ impl Data {
             }
             if layout.activity.is_some_and(hit) && self.compact_activity_widths().1!=0 {
                 #[cfg(feature="gsmtc-media")]
-                if self.observed_privacy(){
+                if self.has_privacy_pill(){
                     let timer=self.focus.get()!=Focus::Idle && layout.activity.is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68));
                     self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(if timer{Page::Timer}else{Page::Privacy});self.target();return;
                 }
@@ -1594,7 +1594,7 @@ impl Data {
         self.origin.set(i);
         let page=match i {
             #[cfg(feature="gsmtc-media")] 0=>Page::Music,
-            #[cfg(feature="gsmtc-media")] 2 if self.observed_privacy() && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::Privacy,
+            #[cfg(feature="gsmtc-media")] 2 if self.has_privacy_pill() && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::Privacy,
             #[cfg(test)] 2 if self.privacy_fixture()!=0 && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::PrivacyFixture,
             2 if self.focus.get()!=Focus::Idle=>Page::Timer,
             _=>Page::Home,

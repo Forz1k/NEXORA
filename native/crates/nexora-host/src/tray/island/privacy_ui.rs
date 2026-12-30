@@ -59,20 +59,20 @@ mod tests{
     let cap=|name|{d.paint_layout(true);reference_qa::capture(&island,&dir,name);};
     cap("off.bmp");
     let inject=|v|{d.privacy.client.replace(Some(privacy::Client::fixture(v,Instant::now()+privacy::LEASE)));};
-    inject(privacy::View::Unavailable);cap("unavailable.bmp");assert!(!d.observed_privacy());
-    inject(privacy::View::Observed);cap("observed.bmp");assert!(!d.observed_privacy());
+    inject(privacy::View::Unavailable);cap("unavailable.bmp");assert!(d.has_privacy_pill());
+    inject(privacy::View::Observed);cap("observed.bmp");assert!(!d.has_privacy_pill());
     inject(privacy::View::Active(vec!["ExampleA.exe".into(),"ExampleB.exe".into(),"ExampleC.exe".into()],true));
-    assert!(d.observed_privacy());assert!(!d.border_cache_safe_scene());
+    assert!(d.has_privacy_pill());assert!(!d.border_cache_safe_scene());
     cap("active.bmp");
     unsafe{SendMessageW(w,0x202,0,d.test_point(Target::PrivacyMore));}
     assert_eq!(d.privacy.offset(3),2);cap("more.bmp");
     // A message to our HWND, not a workstation lock. All metadata is synthetic.
     #[link(name="user32")]unsafe extern "system"{fn SendMessageW(w:Raw,msg:u32,a:usize,b:isize)->isize;}
     unsafe{SendMessageW(w,0x02b1,7,0);}
-    assert!(!d.privacy.enabled()&&!d.observed_privacy());assert!(matches!(d.privacy.view(),privacy::View::Off));cap("revoked.bmp");
-    assert_eq!(std::fs::read(dir.join("off.bmp")).unwrap(),std::fs::read(dir.join("revoked.bmp")).unwrap());
+    assert!(!d.privacy.enabled()&&!d.has_privacy_pill());assert!(matches!(d.privacy.view(),privacy::View::Off));cap("revoked.bmp");
+    assert!(std::fs::read(dir.join("off.bmp")).unwrap()==std::fs::read(dir.join("revoked.bmp")).unwrap(),"Off and revoked must have identical visual output");
     for (a,b) in [("off","unavailable"),("observed","unavailable"),("active","more")]{
-      assert_ne!(std::fs::read(dir.join(format!("{a}.bmp"))).unwrap(),std::fs::read(dir.join(format!("{b}.bmp"))).unwrap());
+      assert!(std::fs::read(dir.join(format!("{a}.bmp"))).unwrap()!=std::fs::read(dir.join(format!("{b}.bmp"))).unwrap(),"States {a} and {b} must differ");
     }
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());

@@ -94,6 +94,19 @@ fn identity(signal:&Signal,c:&IAudioSessionControl,known:&mut HashMap<u64,Key>)-
  if !signal.allowed()||pid(&c2)!=Some(n)||c.GetState().ok()?!=AudioSessionStateActive||WaitForSingleObject(h.0,0)!=WAIT_TIMEOUT||!bind(known,id,key){return None}
  Some((key,label))
 }}
+// PKEY_AudioEndpoint_FormFactor is VT_UI4. eCapture by itself also includes
+// line-in, SPDIF and virtual inputs. Unknown classifications are not a mic.
+fn mic_form(n:u32)->Option<bool>{
+ match n{4..=6=>Some(true),1..=3|8|9=>Some(false),_=>None}
+}
+fn is_mic(device:&IMMDevice)->Option<bool>{unsafe{
+ use windows::Win32::System::{Com::{STGM_READ,StructuredStorage::PropVariantClear},Variant::VT_UI4};
+ let props=device.OpenPropertyStore(STGM_READ).ok()?;
+ let mut val=props.GetValue(&PKEY_AudioEndpoint_FormFactor).ok()?;
+ let raw=&val.Anonymous.Anonymous;
+ let result=if raw.vt==VT_UI4{mic_form(raw.Anonymous.ulVal)}else{None};
+ let _=PropVariantClear(&mut val);result
+}}
 struct Batch{view:View,_subscriptions:Registration}
 fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsafe{
  if !signal.allowed(){return None}
@@ -102,18 +115,21 @@ fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsa
  if count==0{return None}
  let created:IAudioSessionNotification=Watch(signal.clone()).into();let changed=created.cast().ok()?;
  let mut reg=Registration{managers:vec![],sessions:vec![],created,changed};
- let mut ids=HashMap::<Key,String>::new();let mut anonymous=false;let mut incomplete=count>MAX_ENDPOINTS;
+ let mut ids=HashMap::<Key,String>::new();let mut anonymous=false;let mut incomplete=count>MAX_ENDPOINTS;let mut microphone_seen=false;let mut visited=0usize;
  for i in 0..count.min(MAX_ENDPOINTS){
   if !signal.allowed(){return None}
   let Ok(dev)=devices.Item(i)else{incomplete=true;continue};
+  match is_mic(&dev){Some(true)=>microphone_seen=true,Some(false)=>continue,None=>{incomplete=true;continue}}
+  if !signal.allowed(){return None}
   let Ok(m)=dev.Activate::<IAudioSessionManager2>(CLSCTX_INPROC_SERVER,None)else{incomplete=true;continue};
   if m.RegisterSessionNotification(&reg.created).is_err(){incomplete=true;continue}
   reg.managers.push(m.clone());
   let Ok(list)=m.GetSessionEnumerator()else{incomplete=true;continue};
   let Ok(total)=list.GetCount()else{incomplete=true;continue};
   if total<0{incomplete=true;continue}
-  let budget=MAX_SESSIONS-reg.sessions.len();if total as usize>budget{incomplete=true}
-  for n in 0..total.min(budget as i32){
+  let budget=MAX_SESSIONS-visited;if total as usize>budget{incomplete=true}
+  let take=total.min(budget as i32);visited+=take as usize;
+  for n in 0..take{
    if !signal.allowed(){return None}
    let Ok(c)=list.GetSession(n)else{incomplete=true;continue};
    if c.RegisterAudioSessionNotification(&reg.changed).is_err(){incomplete=true;continue}
@@ -122,7 +138,7 @@ fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsa
     Ok(s) if s==AudioSessionStateInactive||s==AudioSessionStateExpired=>{},_=>incomplete=true}
   }
  }
- let view=observation(ids.into_values().collect(),anonymous,incomplete);
+ let view=observation(ids.into_values().collect(),anonymous,incomplete||!microphone_seen);
  Some(Batch{view,_subscriptions:reg})
 }}
 fn observation(mut names:Vec<String>,anonymous:bool,incomplete:bool)->View{
@@ -180,6 +196,11 @@ fn observe_loop<T>(s:&Signal,m:&Mail,rx:Receiver<()>,mut scan:impl FnMut()->(Vie
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn capture_inputs_do_not_all_mean_microphone(){
+   for n in [Microphone.0,Headset.0,Handset.0]{assert_eq!(mic_form(n as u32),Some(true));}
+   for n in [LineLevel.0,SPDIF.0,DigitalAudioDisplayDevice.0]{assert_eq!(mic_form(n as u32),Some(false));}
+   for n in [RemoteNetworkDevice.0,UnknownFormFactor.0,99]{assert_eq!(mic_form(n as u32),None);}
+ }
  #[test]fn session_scope_is_not_an_app_identity(){assert_eq!(exact_pid(0x0889000d,88),None);assert_eq!(exact_pid(-1,2),None);assert_eq!(exact_pid(0,0),None);assert_eq!(exact_pid(0,32),Some(32));}
  #[test]fn reuse_cannot_relabel_a_session(){let mut m=HashMap::new();assert!(bind(&mut m,8,Key(12,7)));assert!(!bind(&mut m,8,Key(12,9)));assert!(!bind(&mut m,8,Key(13,7)));for i in 9..9+MAX_BINDINGS as u64{let _=bind(&mut m,i,Key(i as u32,2));}assert_eq!(m.len(),MAX_BINDINGS);assert!(!bind(&mut m,10000,Key(3,2)));}
  #[test]fn paths_are_not_display_names(){let b=|s:&str|basename(&s.encode_utf16().collect::<Vec<_>>());assert_eq!(b(r"C:\private\demo.exe").as_deref(),Some("demo.exe"));assert!(b("bad\u{202e}exe.exe").is_none());assert!(b("x\n.exe").is_none());assert!(b("song.mp3").is_none());}

@@ -715,7 +715,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             #[cfg(feature="gsmtc-media")]
             let shown_privacy=shown_privacy || {
                 let view=d.privacy.view();
-                if let Some(first)=view.name(){
+                let unknown=d.privacy.enabled()&&matches!(view,super::privacy::View::Unavailable);
+                if let Some(first)=view.name().or(if unknown{Some("Нет данных")}else{None}){
                     let mut right=a.r;
                     if a.r-a.l>=175 && f!=Focus::Idle{
                         let sec=f.remaining(Instant::now()).unwrap_or_default();
@@ -724,9 +725,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         label_center(dc,&format!("{:02}:{:02}",sec/60,sec%60),band,dp(13),600,ink);right-=68;
                     }
                     icon(Icon::Shield,a.l+8,(a.t+a.b)/2-8,16,accent);
-                    rounded(dc,rect(right-13,a.t+13,right-5,a.t+21),dp(8),rgb(0xff9a4d));
+                    rounded(dc,rect(right-13,a.t+13,right-5,a.t+21),dp(8),if unknown{low}else{rgb(0xff9a4d)});
                     if right-a.l>=90{txt(first,a.l+29,a.t,right-17,a.t+19,12,600,ink);
-                        txt(&format!("Микрофон · {}",view.count()),a.l+29,a.t+16,right-14,a.b,10,400,low);}
+                        let detail=if unknown{"Источник недоступен".into()}else{format!("Микрофон · {}",view.count())};txt(&detail,a.l+29,a.t+16,right-14,a.b,10,400,low);}
                     true
                 }else{false}
             };
