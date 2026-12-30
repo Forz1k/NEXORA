@@ -262,8 +262,27 @@ pub(super) fn media_lyrics(w:i32,layout:crate::island_media_center::MediaLayout)
     }
 }
 #[cfg(feature = "gsmtc-media")]
+pub(super) fn media_wide_solo(w:i32,layout:crate::island_media_center::MediaLayout)->bool {
+    !narrow(w) && layout==crate::island_media_center::MediaLayout::CoverOnly
+}
+/// One shared cover destination for settled and travelling art. Nominal DIP,
+/// relative to the final page, before the caller's fit_y/DPI/page_origin mapping.
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn media_cover(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
+    if media_wide_solo(w,layout){return rect(32,160,224,352);}
+    let a=media_player(w,layout);
+    let side=if narrow(w){96}else{108};
+    rect(a.l+16,156,a.l+16+side,156+side)
+}
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn media_info(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
+    let a=media_player(w,layout);let cover=media_cover(w,layout);
+    if media_wide_solo(w,layout){rect(244,158,w-32,260)}
+    else{rect(cover.r+16,cover.t,a.r-14,cover.t+99)}
+}
+#[cfg(feature = "gsmtc-media")]
 pub(super) fn transport(w:i32,layout:crate::island_media_center::MediaLayout,act:Action)->Rect {
-    let area=media_player(w,layout);let middle=(area.l+area.r)/2;let y=331;
+    let area=media_player(w,layout);let middle=if media_wide_solo(w,layout){let info=media_info(w,layout);(info.l+info.r)/2}else{(area.l+area.r)/2};let y=331;
     let (x,half)=match act {
         Action::Previous=>(middle-70,19),
         Action::Play|Action::Pause=>(middle,26),
@@ -273,11 +292,13 @@ pub(super) fn transport(w:i32,layout:crate::island_media_center::MediaLayout,act
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_seek(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
+    if media_wide_solo(w,layout){let info=media_info(w,layout);return rect(info.l,271,info.r,293);}
     let a=media_player(w,layout);{let margin=if w>=700 && !media_split(w,layout){68}else{20};rect(a.l+margin,276,a.r-margin,298)}
 }
 /// V1 094: only the real Studio route remains, centered when the prototype's
 /// microphone/input controls are not implemented.
 pub(super) fn aurora_action(w: i32) -> Rect {
+    if !narrow(w){return rect(w/2-36,271,w-32,313);}
     rect(w / 2 - 80, 337, w / 2 + 80, 373)
 }
 /// The two real tools share the row. A missing capability leaves empty space,
@@ -427,14 +448,8 @@ pub(super) fn widget_preview(top: i32, bottom: i32, small: bool) -> Option<Widge
         value_size: value_size.min((value_band - 2).max(1)),
     })
 }
-/// Home, Reference 03: clock on the left, CPU and RAM beside it, a status strip below them.
+/// Narrow Home fallback; layout and route semantics unchanged.
 pub(super) fn home_cards(w: i32) -> [Rect; 4] {
-    if w >= 620 {
-        let split = 16 + (w - 42) * 55 / 100;
-        let mid = (16 + split) / 2;
-        return [rect(split + 12, 322, w - 16, 398), rect(16, 331, mid - 4, 417),
-            rect(mid + 6, 331, split, 417), rect(split + 12, 140, w - 16, 312)];
-    }
     let span = w - 32;
     let a = 16 + span * 30 / 100;
     let b = a + 10 + span * 27 / 100;
@@ -445,20 +460,37 @@ pub(super) fn home_cards(w: i32) -> [Rect; 4] {
         rect(a + 10, 216, w - 16, 280),
     ]
 }
+/// Flat, shared wide composition: genuine context on one surface, routes below.
+pub(super) struct HomeWide{
+    pub greeting:Rect,pub weather:Rect,pub context:Rect,pub split:i32,
+    pub media_cover:Rect,pub media_info:Rect,
+    #[cfg(feature="gsmtc-media")] pub media_action:Rect,
+    pub metric_left:i32,pub metric_right:i32,
+}
+pub(super) fn home_wide(w:i32)->HomeWide{
+    let split=16+(w-32)*58/100;
+    let weather_left=w*62/100;
+    HomeWide{
+        greeting:rect(24,105,weather_left-8,139),weather:rect(weather_left,105,w-24,139),
+        context:rect(16,146,w-16,306),split,
+        media_cover:rect(32,188,108,264),media_info:rect(124,187,split-16,253),
+        #[cfg(feature="gsmtc-media")] media_action:rect(124,265,split-16,296),
+        metric_left:split+16,metric_right:w-32,
+    }
+}
+pub(super) fn home_quick_label_size(w:i32)->i32{if w<640{11}else{12}}
 pub(super) const HOME_TILES_Y: i32 = 300;
 pub(super) fn is_home_tile(page: Page, target: Target) -> bool {
     page == Page::Home && matches!(target, Target::Settings(_) | Target::Tab(Page::Volume))
 }
 fn home_tile(w: i32, i: i32) -> Rect {
-    if w >= 620 {
-        let split = 16 + (w - 42) * 55 / 100;
-        let gap = 8;
-        let cell = (split - 32 - 2*gap) / 3;
-        let x = 24 + (i%3)*(cell+gap);
-        let y = 168 + (i/3)*69;
-        return rect(x,y,x+cell,y+65);
+    if !narrow(w) {
+        let gap=6;
+        let cell=(w-32-5*gap)/6;
+        let x=16+i*(cell+gap);
+        return rect(x,340,x+cell,402);
     }
-    let gap = if narrow(w) { 6 } else { 12 };
+    let gap = 6;
     let width = (w - 32 - gap * 5) / 6;
     let x = 16 + i * (width + gap);
     rect(x, HOME_TILES_Y, x + width, HOME_TILES_Y + 80)
@@ -483,19 +515,6 @@ fn home_action(w: i32, i: i32, count: i32) -> Rect {
     rect(x, 500, x + width, 538)
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
-    if !narrow(w) {
-        // CPU and RAM share the majority of the band. The two unavailable
-        // hardware counters are a compact diagnostic group; same data only.
-        let major = (w - 48) * 36 / 100;
-        let first = 16 + major + 8;
-        let right = first + major + 8;
-        return [
-            rect(16, 122, 16 + major, 228),
-            rect(right, 122, w - 16, 171),
-            rect(first, 122, first + major, 228),
-            rect(right, 179, w - 16, 228),
-        ];
-    }
     let width = (w - 40) / 2;
     std::array::from_fn(|i| {
         let i = i as i32;
@@ -504,11 +523,19 @@ pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
         rect(x, y, x + width, y + 78)
     })
 }
+pub(super) fn pc_metric_fields(w:i32)->[Rect;2] {
+    let mid=w/2;
+    [rect(30,132,mid-14,232),rect(mid+14,132,w-30,232)]
+}
 pub(super) fn pc_system_top(w: i32) -> i32 {
-    if narrow(w) { 296 } else { 238 }
+    if narrow(w) { 296 } else { 286 }
 }
 pub(super) fn pc_groups_top(w: i32) -> i32 {
-    if narrow(w) { 405 } else { 348 }
+    if narrow(w) { 405 } else { 370 }
+}
+pub(super) fn pc_group_actions(w:i32)->[Rect;2]{
+    let mid=w/2;let y=if narrow(w){pc_groups_top(w)+47}else{443};
+    [rect(28,y,mid-10,y+36),rect(mid+10,y,w-28,y+36)]
 }
 pub(super) fn buttons(d:&Data,w:i32)->Vec<Button>{buttons_with_clipboard(d,w,None)}
 pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboard_ui::ClipboardFrame>)->Vec<Button>{
@@ -696,18 +723,16 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             }
         }
         Page::Pc => {
-            let y = pc_groups_top(w);
-            let mid = w / 2;
-            let by = y + if narrow(w) { 47 } else { 95 };
+            let [power,volume]=pc_group_actions(w);
             add(
-                rect(28, by, mid - 10, by + 36),
+                power,
                 Target::Tab(Page::Power),
                 "Подробнее",
                 Some(Icon::Power),
                 false,
             );
             add(
-                rect(mid + 10, by, w - 28, by + 36),
+                volume,
                 Target::Tab(Page::Volume),
                 if narrow(w) {
                     "Открыть"
@@ -744,8 +769,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             }
             #[cfg(feature = "gsmtc-media")]
             if w >= 620 {
-                let [_,_,_,media] = home_cards(w);
-                add(rect(media.l+14,media.b-40,media.r-14,media.b-9), Target::Tab(Page::Music), "Открыть музыку", Some(Icon::Music), false);
+                add(home_wide(w).media_action, Target::Tab(Page::Music), "Открыть музыку", Some(Icon::Music), false);
             }
             let route = d.studio_route.is_some();
             let count = if route { 5 } else { 4 };
@@ -798,7 +822,8 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
             let area=media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 if !d.media_enabled.get() {
-                    add(rect(area.l+20,313,area.r-20,351),Target::EnableMedia,"Подключить медиа Windows",Some(Icon::Music),true);
+                    let consent=if media_wide_solo(w,layout){let i=media_info(w,layout);rect(i.l,313,i.r,351)}else{rect(area.l+20,313,area.r-20,351)};
+                    add(consent,Target::EnableMedia,"Подключить медиа Windows",Some(Icon::Music),true);
                 } else {
                     let view=d.media_view.borrow();
                     for act in view.actions(){
@@ -835,6 +860,49 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
 #[cfg(test)]
 mod liquid_compact_tests {
     use super::*;
+    #[test]
+    fn expanded_composition_keeps_real_route_geometry(){
+        let overlap=|a:Rect,b:Rect|a.l<b.r&&b.l<a.r&&a.t<b.b&&b.t<a.b;
+        let inside=|r:Rect,w:i32,h:i32|r.l>=0&&r.r<=w&&r.t>=0&&r.b<=h&&r.l<r.r&&r.t<r.b;
+        for w in [340,408,550,619,620,640,700,850]{
+            let mut routes=Vec::new();
+            for i in 0..6{
+                let r=home_tile(w,i);
+                assert!(inside(r,w,Page::Home.size().1));
+                assert!(routes.iter().all(|s|!overlap(*s,r)));
+                routes.push(r);
+            }
+            let actions=pc_group_actions(w);
+            assert!(actions.into_iter().all(|r|inside(r,w,Page::Pc.size().1)));
+            assert!(!overlap(actions[0],actions[1]));
+            let aurora=aurora_action(w);
+            assert!(inside(aurora,w,Page::Aurora.size().1));
+            if !narrow(w){
+                let a=home_wide(w);
+                assert!(!overlap(a.greeting,a.weather));
+                assert!(a.media_cover.r<a.media_info.l&&a.media_info.r<a.split&&a.metric_left>a.split);
+                assert!(!overlap(a.media_cover,a.media_info));
+                assert!(routes.iter().all(|r|!overlap(*r,a.context)&&r.t==340&&r.b==402));
+                let fields=pc_metric_fields(w);
+                assert!(!overlap(fields[0],fields[1])&&((fields[0].r-fields[0].l)-(fields[1].r-fields[1].l)).abs()<=1);
+                assert_eq!(actions[0].t,443);assert_eq!(actions[1].b,479);
+                assert_eq!(aurora,rect(w/2-36,271,w-32,313));
+                #[cfg(feature="gsmtc-media")]
+                {
+                    assert!(!overlap(a.media_cover,a.media_action)&&!overlap(a.media_info,a.media_action));
+                    assert!(inside(a.media_action,w,Page::Home.size().1));
+                    use crate::island_media_center::MediaLayout;
+                    let cover=media_cover(w,MediaLayout::CoverOnly);
+                    let info=media_info(w,MediaLayout::CoverOnly);
+                    assert_eq!(cover,rect(32,160,224,352));
+                    assert!(!overlap(cover,info));
+                }
+            }else{
+                assert!(routes.iter().all(|r|r.t==300&&r.b==380));
+                assert_eq!(aurora,rect(w/2-80,337,w/2+80,373));
+            }
+        }
+    }
     #[test]
     fn stable_core_and_nonintersecting_activity_rectangles() {
         for w in 1..=850 {

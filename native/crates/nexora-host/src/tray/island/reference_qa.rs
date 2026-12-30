@@ -742,7 +742,7 @@ fn native_pc_owned_reference() {
     ));
     d.paint_layout(true);
     capture(&island, &dir, "091-pc-synthetic.bmp");
-    for width in [340, 550, 620] {
+    for width in [340,408,550,620,640,850] {
         d.qa_width.set(Some(width));
         d.paint_layout(true);
         unsafe { UpdateWindow(w) };
@@ -1079,14 +1079,15 @@ fn native_aurora_page_owned_reference() {
     island.toggle_pin();
     d.to_page(Page::Aurora);
     capture(&island, &dir, "094-aurora-route.bmp");
-    for width in [340, 550, 850] {
+    for width in [340,408,550,620,640,850] {
         let controls = scene::buttons(d, width);
         let actions: Vec<_> = controls.iter().filter(|b| b.area.t != 65).collect();
         assert_eq!(actions.len(), 1, "no fake input/mic/model actions");
         let opener = actions[0];
         assert_eq!(opener.target, Target::Aurora);
-        assert_eq!(opener.area.r - opener.area.l, 160);
-        assert_eq!(opener.area.b - opener.area.t, 36);
+        let expected=if scene::narrow(width){scene::rect(width/2-80,337,width/2+80,373)}
+            else{scene::rect(width/2-36,271,width-32,313)};
+        assert_eq!(opener.area,expected,"exact visible Aurora CTA geometry");
         assert!(paint::button_text_fits(d, opener));
         for (i, b) in controls.iter().enumerate() {
             assert!(b.fits(width, Page::Aurora.size().1));
@@ -1358,5 +1359,101 @@ fn native_liquid_motion_v3_owned_visual_frames(){
         paint::assert_typography_key_fit(d);
     }
     d.set_look(look::Look::default());d.paint_layout(true);
+    use crate::island_media_center::{MediaLayout,Timeline};
+    let overlap=|a:Rect,b:Rect|a.l<b.r&&b.l<a.r&&a.t<b.b&&b.t<a.b;
+    // Real owned client/hit geometry. Display-only metadata, no native client,
+    // provider, action request, dynamic clipboard or external window.
+    d.pinned.set(true);d.target();d.to_page(Page::Home);
+    d.qa_width.set(Some(640));d.paint_layout(true);unsafe{UpdateWindow(w);}
+    let r=scene::home_wide(640).media_action;
+    let pt=((d.dip(d.fit_y((r.t+r.b)/2))as isize)<<16)|d.dip((r.l+r.r)/2)as isize;
+    unsafe{SendMessageW(w,0x201,1,pt);SendMessageW(w,0x202,0,pt);UpdateWindow(w);}
+    assert_eq!(d.page.get(),Page::Music);assert!(!d.media_enabled.get()&&d.media_client.borrow().is_none());
+    d.media_enabled.set(true);
+    *d.media_view.borrow_mut()=Snapshot{generation:1,track_revision:1,title:"Синтетический заголовок".into(),
+        artist:"NEXORA QA".into(),album:"Тестовый альбом".into(),source:"Локальный тест".into(),state:"На паузе",
+        actions:Action::Previous.bit()|Action::Play.bit()|Action::Next.bit(),
+        timeline:Timeline::from_ticks(0,900_000_000,210_000_000,Some((0,900_000_000))),..Snapshot::default()};
+    for width in [340,408,550,620,640,850] {
+        d.qa_width.set(Some(width));
+        for height in [360,450] {
+            d.qa_height.set(Some(height));
+            for layout in [MediaLayout::CoverOnly,MediaLayout::Split,MediaLayout::LyricsOnly] {
+                d.media_layout.set(layout);d.paint_layout(true);unsafe{UpdateWindow(w);}
+                let mut client=Rect::default();assert_ne!(unsafe{GetClientRect(w,&mut client)},0);
+                assert_eq!(d.logical(client.r),width);
+                assert!(d.can_paint_controls(w,client));
+                let buttons=scene::buttons(d,width);
+                for (i,b) in buttons.iter().enumerate(){
+                    assert!(b.fits(width,d.original_y(d.logical(client.b))));
+                    assert!(d.fit_y(b.area.b)>d.fit_y(b.area.t)&&buttons[..i].iter().all(|c|!overlap(c.area,b.area)));
+                }
+                if layout==MediaLayout::LyricsOnly {
+                    assert!(!buttons.iter().any(|b|matches!(b.target,Target::MediaSeek|Target::Transport(_))));
+                }else{
+                    let cover=scene::media_cover(width,layout);
+                    let info=scene::media_info(width,layout);
+                    assert!(!overlap(cover,info));
+                    for b in buttons.iter().filter(|b|matches!(b.target,Target::MediaSeek|Target::Transport(_))){
+                        assert!(!overlap(cover,b.area),"shared cover overlaps an actual target: width {width}, layout {layout:?}");
+                    }
+                }
+                assert!(d.seek_painted.get().is_none()&&d.media_client.borrow().is_none());
+                // Existing explicit layout button, not a playback or provider action.
+                let destination=if layout==MediaLayout::LyricsOnly{MediaLayout::CoverOnly}else{MediaLayout::LyricsOnly};
+                let point=d.test_point(Target::MediaLayout(destination));
+                unsafe{SendMessageW(w,0x201,1,point);SendMessageW(w,0x202,0,point);UpdateWindow(w);}
+                assert_eq!(d.media_layout.get(),destination);
+            }
+        }
+    }
+    d.media_enabled.set(false);d.qa_width.set(None);d.qa_height.set(None);
+    d.media_layout.set(MediaLayout::CoverOnly);d.to_page(Page::Home);
+    // Incoming accents consume this already existing guard only; verify all
+    // disabling paths with a synthetic tab clock, with no extra renderer timer.
+    if !high_contrast(){
+        let old_behavior=d.behavior.get();let old_living=d.living.get();let old_system=d.system_reduced.get();
+        d.behavior.set(behavior::Behavior{reduced:false,..old_behavior});
+        d.living.set(behavior::Living{micro:true,energy:false,..old_living});
+        d.system_reduced.set(false);d.no_motion.set(false);
+        let stamp=Instant::now();d.light_since.set(Some(stamp));d.tab_motion.set(Some(behavior::TabMotion::new(0.,2.,stamp)));
+        assert!(d.tab_position(stamp).is_some());
+        d.no_motion.set(true);assert!(d.tab_position(stamp).is_none());d.no_motion.set(false);
+        d.system_reduced.set(true);assert!(d.tab_position(stamp).is_none());d.system_reduced.set(false);
+        d.behavior.set(behavior::Behavior{reduced:true,..old_behavior});assert!(d.tab_position(stamp).is_none());
+        d.behavior.set(behavior::Behavior{reduced:false,..old_behavior});
+        d.living.set(behavior::Living{micro:true,energy:true,..old_living});assert!(d.tab_position(stamp).is_none());
+        d.living.set(behavior::Living{micro:false,energy:false,..old_living});assert!(d.tab_position(stamp).is_none());
+        // Actual owned surface evidence of the incoming hero accent, not just
+        // the clock. Freeze all ambient/cursor changes, seed one factual
+        // synthetic PC view directly (no acquisition), and compare the same
+        // hero ROI at three deterministic tab clock offsets.
+        d.living.set(behavior::Living{micro:true,energy:false,ambient:0,cursor:0,..old_living});
+        d.page.set(Page::Pc);d.qa_width.set(Some(640));
+        *d.pc_view.borrow_mut()=pc::View::Ready(pc::Reading::fixture(
+            crate::island_model::PcNumbers{cpu:Some(640),memory:None,logical:None,uptime_ms:None},
+            PowerView{source:"Тест",battery:"Нет данных",percent:None,summary:"Синтетический снимок".into()}));
+        d.paint_layout(true);
+        let hero=scene::rect(d.dip(24),d.dip(d.fit_y(128)),d.dip(616),d.dip(d.fit_y(235)));
+        let sample=|ms:u64|{
+            let start=Instant::now()-std::time::Duration::from_millis(ms);
+            d.light_since.set(Some(start));d.tab_motion.set(Some(behavior::TabMotion::new(1.,2.,start)));
+            super::liquid_qa::sample_owned_hero(d,hero)
+        };
+        let early=sample(10);let middle=sample(85);let settled=sample(190);let repeated=sample(190);
+        let difference=|a:&[u32],b:&[u32]|{
+            assert_eq!(a.len(),b.len());
+            a.iter().zip(b).map(|(x,y)|[0,8,16].into_iter().map(|shift|
+                u64::from(((x>>shift)&255).abs_diff((y>>shift)&255))).sum::<u64>()).sum::<u64>()
+        };
+        let first=difference(&early,&settled);let second=difference(&middle,&settled);
+        assert!(first>second&&second>0,"actual incoming hero accent must decay: {first} / {second}");
+        assert_eq!(settled,repeated,"settled hero must be pixel stable");
+        println!("NX312_COMPOSITION_INCOMING=PASS;owned_surface;pc_hero_roi;tab_10_85_190ms;rgb_delta={first},{second},0;no_old_cache_or_export");
+        d.behavior.set(old_behavior);d.living.set(old_living);d.system_reduced.set(old_system);d.no_motion.set(true);
+        d.light_since.set(None);d.tab_motion.set(None);d.qa_width.set(None);d.to_page(Page::Home);
+    }
+    d.dismiss_expansion();d.paint_layout(true);
+    println!("NX312_COMPOSITION_GEOMETRY=PASS;owned_hwnd;home_music_exact_cta;media_layout_widths_340_408_550_620_640_850;heights_360_450;no_provider_or_playback;no_overlap;existing_tab_guards;physical_NOT_RUN");
     println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=32;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
 }

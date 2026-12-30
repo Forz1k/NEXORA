@@ -78,15 +78,23 @@ pub(super) fn capture_art(d:&Data,dir:&std::path::Path,name:&str)->usize {
     assert!(d.present(d.window.get(),None),"owned layered window presentation failed");
     let mut selected=ART_FRAME.take().flatten().expect("actual owned HWND frame");
     selected.name=name.into();
-    let controls=ART_CONTROLS.take().unwrap();let mut red=0;
+    let controls=ART_CONTROLS.take().unwrap();let mut red=0;let mut landed_red=0;
+    let landing=(name=="player"&&d.page.get()==Page::Music).then(||{
+        let c=scene::media_cover(d.logical(selected.w),d.media_layout.get());
+        let x=d.dip(c.l+1);let y=d.dip(d.fit_y(c.t+1));
+        let side=d.dip(c.r-c.l-2).min(d.dip(d.fit_y(c.b-1)-d.fit_y(c.t+1))).max(1);
+        scene::rect(x,y,x+side,y+side)
+    });
     for(i,&pixel)in selected.bits.iter().enumerate(){
         let(r,g,b)=((pixel>>16)&255,(pixel>>8)&255,pixel&255);
         if r<=175 || !(43..85).contains(&g) || !(65..113).contains(&b) || r<=g*2{continue;}
         red+=1;
         let(x,y)=(i as i32%selected.w,i as i32/selected.w);
+        if landing.is_some_and(|r|x>=r.l&&x<r.r&&y>=r.t&&y<r.b){landed_red+=1;}
         assert!(!controls.iter().any(|(c,blocked)|!*blocked && x>=c.l && x<c.r && y>=c.t && y<c.b),
             "actual artwork pixels cross a painted control at {name}");
     }
+    if landing.is_some(){assert!(landed_red>200,"actual artwork must land in the shared resting cover bounds");}
     if name.starts_with("opening-"){
         let hidden=controls.iter().filter(|(_,blocked)|*blocked).count();
         let g=d.frame.get().unwrap();
@@ -95,6 +103,20 @@ pub(super) fn capture_art(d:&Data,dir:&std::path::Path,name:&str)->usize {
         println!("ISLAND_ART_PHASE={name} progress={:.3} red={red} visible_controls={} reserved={hidden} overlap=0",g.progress,controls.len()-hidden);
     }
     selected.write(dir);red
+}
+/// In-memory comparison of the actual owned presented hero pixels. No file,
+/// external HWND, old-page texture, screen DC or cached screenshot is involved.
+pub(super) fn sample_owned_hero(d:&Data,region:Rect)->Vec<u32>{
+    assert!(d.reference_scene()&&!d.flat.get()&&d.page.get()==Page::Pc&&!d.private_pixel_surface());
+    ART_FRAME.set(Some(None));
+    assert!(d.present(d.window.get(),None));
+    let frame=ART_FRAME.take().flatten().expect("actual owned hero frame");
+    assert!(region.l>=0&&region.t>=0&&region.r<=frame.w&&region.b<=frame.h&&region.r>region.l&&region.b>region.t);
+    let mut pixels=Vec::with_capacity(((region.r-region.l)*(region.b-region.t))as usize);
+    for y in region.t..region.b{
+        pixels.extend_from_slice(&frame.bits[(y*frame.w+region.l)as usize..(y*frame.w+region.r)as usize]);
+    }
+    pixels
 }
 pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
     ART_FRAME.with_borrow_mut(|f|{if let Some(entry)=f && entry.is_none(){*entry=Some(Selected{name:String::new(),w:r.r,h:r.b,bits:bits.to_vec()});}});

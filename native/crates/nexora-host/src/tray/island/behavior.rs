@@ -191,6 +191,19 @@ impl Behavior {
 mod tests {
     use super::*;
     #[test]
+    fn tab_motion_rapid_retarget_keeps_current_position_and_exact_end(){
+        let start=Instant::now();
+        let first=TabMotion::new(0.,4.,start);
+        let at=start+std::time::Duration::from_millis(85);
+        let (position,moving)=first.sample(at);
+        assert!(moving&&(position-2.).abs()<0.001);
+        let second=TabMotion::new(position,1.,at);
+        assert_eq!(second.sample(at),(position,true));
+        let (middle,moving)=second.sample(at+std::time::Duration::from_millis(85));
+        assert!(moving&&(middle-1.5).abs()<0.001);
+        assert_eq!(second.sample(at+std::time::Duration::from_millis(170)),(1.,false));
+    }
+    #[test]
     fn living_defaults_migrate_and_visibility_interpolates() {
         let l=Living::default();
         assert_eq!(Living::parse("nexora-island-living 1 0 68 48 55 85 35 1 0"),Some(l));
