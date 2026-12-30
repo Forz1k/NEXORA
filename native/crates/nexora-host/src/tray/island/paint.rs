@@ -252,6 +252,11 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     }
 }
 pub(super) fn render(dc: Raw,w:Raw,d:&Data){
+    // The OS desktop is outside our control; do not additionally service
+    // offscreen print requests with live capture-session names. Only a
+    // compile-time test fixture can set the synthetic reference clock.
+    #[cfg(feature="gsmtc-media")]
+    if d.privacy.enabled()&&!d.reference_scene(){return}
     // WM_PRINTCLIENT is offscreen evidence only. Never authorize a click.
     let capture=d.clipboard_paint_active.replace(false);
     render_actual(dc,w,d);
@@ -275,19 +280,20 @@ fn render_actual(dc:Raw,w:Raw,d:&Data)->bool{
     };
     let buffered = !old.is_null() && old as isize != -1;
     let surface = if buffered { mem } else { dc };
-    let private_clipboard=d.page.get()==Page::Clipboard;
+    let private_surface=d.private_pixel_surface();
+    let epoch=d.border_cache_epoch.get();
     draw_scene(surface, r, d);
     // Direct (unbuffered) fallback cannot prove that every GDI operation
     // reached the screen; never authorize a private row action in that case.
     let presented=if buffered {
-        let copied=unsafe { BitBlt(dc,0,0,r.r,r.b,mem,0,0,0x00CC0020) }!=0;
-        if private_clipboard||d.page.get()==Page::Clipboard {
+        let copied=(!private_surface||epoch==d.border_cache_epoch.get()) && unsafe { BitBlt(dc,0,0,r.r,r.b,mem,0,0,0x00CC0020) }!=0;
+        if private_surface||d.private_pixel_surface(){
             // Best-effort local bitmap clear; no cache or durable preview.
             fill(mem,r,0);
         }
         unsafe { SelectObject(mem,old) };
         copied
-    }else{d.page.get()!=Page::Clipboard};
+    }else{!private_surface};
     if !bm.is_null() {
         unsafe { DeleteObject(bm) };
     }
@@ -832,8 +838,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 for (i,label) in rows.iter().skip(offset).take(2).enumerate(){
                     let y=172+32*i as i32;
                     box_(rect(18,y,w-18,y+28),9,card,edge);
-                    icon(Icon::Shield,25,y+6,16,accent);
-                    txt(label,51,y,w-36,y+28,14,600,ink);
+                    let moving=d.frame.get().filter(|g|g.morph&&g.source==2&&i==0);
+                    let left=if let Some(g)=moving{
+                        let start=g.row.activity.unwrap_or(g.row.core);
+                        let (x,_)=g.shared_icon(start.l+8,(start.t+start.b)/2-8,25,d.fit_y(178),16,d.fit_y(172));
+                        g.caption_after(51,x,16,9)
+                    }else{icon(Icon::Shield,25,y+6,16,accent);51};
+                    txt(label,left,y,w-36,y+28,14,600,ink);
                     rounded(dc,rect(w-32,y+10,w-24,y+18),dp(8),rgb(0xff9a4d));
                 }
                 if rows.len()>2{txt(&format!("{}–{} из {}",offset+1,(offset+2).min(rows.len()),rows.len()),20,233,w-150,258,12,500,low);}
@@ -2204,6 +2215,11 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let x=(mix(start.l+11,g.target.l+66)-(arch*43.)as i32).max(r.l+5);
         let top=mix(start.t+10,190).min(r.b-size-4);
         stroke_icon(dc,Icon::Music,dp(x),dp(top),dp(size),blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
+    }
+    #[cfg(feature="gsmtc-media")]
+    if g.source==2 && d.page.get()==Page::Privacy && matches!(d.privacy.view(),super::privacy::View::Active(..)){
+        let (x,top)=g.shared_icon(start.l+8,(start.t+start.b)/2-8,25,d.fit_y(178),16,d.fit_y(172));
+        stroke_icon(dc,Icon::Shield,dp(x),dp(top),dp(16),rgb(d.look.get().tint(0xc7a4ff)));
     }
     #[cfg(test)]
     if g.source==2 && d.page.get()==Page::PrivacyFixture {

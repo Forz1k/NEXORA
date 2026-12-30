@@ -62,6 +62,8 @@ mod tests{
       reference_qa::capture(&island,&dir,name);
     };
     cap("off.bmp");
+    assert_eq!(scene::SettingsLink::MicrophonePrivacy.uri(),"ms-settings:privacy-microphone");
+    assert!(scene::buttons(d,d.logical(d.size.get().0)).iter().any(|b|b.target==Target::Settings(scene::SettingsLink::MicrophonePrivacy)));
     let inject=|v|{d.privacy.client.replace(Some(privacy::Client::fixture(v,Instant::now()+privacy::LEASE)));};
     inject(privacy::View::Unavailable);cap("unavailable.bmp");assert!(d.has_privacy_pill());
     inject(privacy::View::Observed);cap("observed.bmp");assert!(!d.has_privacy_pill());
@@ -78,8 +80,25 @@ mod tests{
     for (a,b) in [("off","unavailable"),("observed","unavailable"),("active","more")]{
       assert!(std::fs::read(dir.join(format!("{a}.bmp"))).unwrap()!=std::fs::read(dir.join(format!("{b}.bmp"))).unwrap(),"States {a} and {b} must differ");
     }
+    // Exercise both real click regions in a split compact pill, not just the
+    // model widths or the (different) branded visual design fixture.
+    d.dismiss_expansion();d.focus.set(Focus::Paused(std::time::Duration::from_secs(300)));
+    let compact=|name|{
+       d.paint_layout(true);d.redraw();unsafe{UpdateWindow(w);}
+       assert!(d.frame.get().unwrap().compact());
+       reference_qa::capture(&island,&dir,name);
+       d.compact_layout(d.logical(d.size.get().0)).activity.expect("right capsule")
+    };
+    inject(privacy::View::Unavailable);compact("compact-unavailable.bmp");
+    inject(privacy::View::Active(vec!["ExampleA.exe".into()],false));
+    let r=compact("compact-split.bmp");assert!(r.r-r.l>=175);
+    let hit=|x:i32|unsafe{SendMessageW(w,0x202,0,((d.dip(18) as isize)<<16)|d.dip(x) as isize);};
+    hit(r.r-28);assert_eq!(d.page.get(),Page::Timer);assert_eq!(d.curve.get().to,1.);
+    d.dismiss_expansion();d.paint_layout(true);let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();
+    hit(r.l+15);assert_eq!(d.page.get(),Page::Privacy);assert_eq!(d.curve.get().to,1.);
+    assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());
-    println!("NX31_PRIVACY_UI states=6 lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY");
+    println!("NX31_PRIVACY_UI states=8 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY");
  }
 }

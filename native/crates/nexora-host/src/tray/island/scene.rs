@@ -94,6 +94,7 @@ pub(super) enum SettingsLink {
     Wifi,
     Bluetooth,
     Security,
+    #[cfg(feature="gsmtc-media")] MicrophonePrivacy,
     Quiet,
     Display,
 }
@@ -104,6 +105,7 @@ impl SettingsLink {
             Self::Wifi => "ms-settings:network-wifi",
             Self::Bluetooth => "ms-settings:bluetooth",
             Self::Security => "ms-settings:windowsdefender",
+            #[cfg(feature="gsmtc-media")] Self::MicrophonePrivacy=>"ms-settings:privacy-microphone",
             Self::Quiet => "ms-settings:quiethours",
             Self::Display => "ms-settings:display",
         }
@@ -630,8 +632,10 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
     match page {
         #[cfg(feature="gsmtc-media")] Page::Privacy=>{
             if d.privacy.view().count()>2{add(rect(w-138,232,w-18,259),Target::PrivacyMore,"Следующие",None,false);}
-            add(rect(18,264,w-18,300),Target::PrivacyPermission,
-                if d.privacy.enabled(){"Остановить наблюдение"}else{"Разрешить метаданные на 10 минут…"},Some(Icon::Shield),true);
+            let split=w-136;
+            add(rect(18,264,split-5,300),Target::PrivacyPermission,
+                if d.privacy.enabled(){"Остановить"}else if w<420{"Включить на 10 мин…"}else{"Разрешить на 10 минут…"},Some(Icon::Shield),true);
+            add(rect(split,264,w-18,300),Target::Settings(SettingsLink::MicrophonePrivacy),"Windows",None,false);
         }
         #[cfg(test)] Page::PrivacyFixture => {},
         Page::Aurora => {

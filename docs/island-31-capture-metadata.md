@@ -43,6 +43,9 @@ distinct basename groups (plus a possible unattributed group), not counts of
 sessions or distinct processes with identical basenames. A confirmed observation on another endpoint survives a partial failure.
 The right capsule keeps an independent timer hit area when both fit. Clipboard
 feedback and media are independent; private frames are not put into motion caches.
+Live capture-session views are not exported via the Island’s offscreen print
+handler. Only test-compiled synthetic references can take that path. This does
+not claim control over screen capture by the OS or other software.
 
 **Freshness and limits.** Each callback invalidates the previous generation;
 data older than four seconds is not displayed. Windows exposes sessions rather

@@ -546,6 +546,10 @@ impl Data {
         Some(kind)
     }
     fn pill_width(&self) -> i32 { scene::COMPACT_ENVELOPE_W }
+    fn private_pixel_surface(&self)->bool {
+        #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return true}
+        self.page.get()==Page::Clipboard
+    }
     fn has_privacy_pill(&self)->bool {
         #[cfg(feature="gsmtc-media")] { self.privacy.enabled() && matches!(self.privacy.view(),privacy::View::Active(..)|privacy::View::Unavailable) }
         #[cfg(not(feature="gsmtc-media"))] { false }
