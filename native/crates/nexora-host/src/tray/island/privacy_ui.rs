@@ -112,7 +112,7 @@ mod tests{
     // A real owned Timer page must retain the privacy observation, even while
     // the independent timer owns the expanded panel. Sample the known marker
     // centre in the synthetic offscreen fixture; this is no desktop capture.
-    let active_pixel=|name:&str|{
+    let active_pixel=|name:&'static str|{
         cap(name);
         let bmp=std::fs::read(dir.join(name)).unwrap();
         let width=i32::from_le_bytes(bmp[18..22].try_into().unwrap());
