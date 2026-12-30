@@ -2029,7 +2029,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         dc,
                         &b.text,
                         rect(r.l + 1, r.t + 17, r.r - 1, r.b),
-                        dp(11),
+                        dp(tab_vertical_size(w)),
                         500,
                         c,
                     );
@@ -2152,8 +2152,15 @@ fn player_name(source: &str) -> &str {
 fn tab_block(text: &str) -> i32 {
     text.chars().count() as i32 * 9 + 27
 }
+fn tab_vertical_size(width:i32)->i32{
+    // At 340 DIP the six existing targets share 50 DIP; the narrower
+    // Inter label "Музыка" genuinely overflowed 11 DIP in hosted GDI.
+    if width<400{10}else{11}
+}
 fn tab_horizontal_size(width:i32)->i32{
-    match width{..=112=>11,113..=121=>12,122..=130=>13,_=>14}
+    // Keep the existing icon/gap/target geometry. Conservative text slots
+    // account for the same measured Inter face over owner-scale rounding.
+    match width{..=112=>10,113..=121=>11,122..=130=>12,_=>13}
 }
 
 #[cfg(all(test, feature = "gsmtc-media"))]
@@ -2275,7 +2282,7 @@ pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
 pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool {
     let r = b.area;
     if w < 700 {
-        text_fits_in(d, &b.text, 11, 500, r.l + 1, r.r - 1)
+        text_fits_in(d, &b.text, tab_vertical_size(w), 500, r.l + 1, r.r - 1)
     } else {
         let block = tab_block(&b.text).min(r.r - r.l - 4);
         let l = (r.l + r.r - block) / 2 + 26;

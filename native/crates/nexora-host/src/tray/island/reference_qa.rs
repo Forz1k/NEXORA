@@ -1246,6 +1246,9 @@ fn native_liquid_motion_v3_owned_visual_frames(){
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(name).as_deref(),Ok(value));
     }
+    // Log the actually selected GDI names and pinned table proofs in the
+    // explicit hosted fixture (normal successful test output is captured).
+    super::typography::verify_selected_faces();
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("island-v3-visual-bmp");
     std::fs::create_dir(&dir).unwrap();
     let island=Island::open(false).expect("owned native Island");

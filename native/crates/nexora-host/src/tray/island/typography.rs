@@ -114,8 +114,7 @@ pub(super) fn make_font(size:i32,weight:i32)->Raw {
 }
 
 #[cfg(test)]
-#[test]
-fn embedded_inter_exact_selected_faces(){
+pub(super) fn verify_selected_faces(){
     assert!(prepare(),"private Inter registration/selection failed; production falls back to Segoe UI");
     let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
     for f in &FACES{
@@ -123,5 +122,10 @@ fn embedded_inter_exact_selected_faces(){
         println!("NX_TYPOGRAPHY_ROLE={} selected_face={} tables=EXACT source=PINNED_INTER_4_1",f.weight,actual);
     }
     unsafe{DeleteDC(dc);}
+}
+#[cfg(test)]
+#[test]
+fn embedded_inter_exact_selected_faces(){
+    verify_selected_faces();
     assert_eq!([400,500,550,600,650,700].map(role),[0,1,1,2,2,3]);
 }
