@@ -23,9 +23,9 @@ $info=(& rustc "+$v" -Vv | Out-String).Trim()
 if($LASTEXITCODE -ne 0 -or $info -notmatch '(?m)^release: 1\.100\.1\s*$' -or $info -notmatch '(?m)^host: x86_64-pc-windows-msvc\s*$'){throw 'Unexpected media compiler.'}
 # Cargo fetch authenticates each locked archive; actual build/tests are offline.
 Checked cargo @("+$v",'fetch','--manifest-path',$manifest,'--target',$triple,'--locked')
-$home=if($env:CARGO_HOME){$env:CARGO_HOME}else{Join-Path $env:USERPROFILE '.cargo'}
+$cargoHome=if($env:CARGO_HOME){$env:CARGO_HOME}else{Join-Path $env:USERPROFILE '.cargo'}
 $notices=Join-Path $out 'notices'
-Checked python @('-B',(Join-Path $PSScriptRoot 'stage_island_media_notices.py'),$lock,(Join-Path $home 'registry/cache'),$notices)
+Checked python @('-B',(Join-Path $PSScriptRoot 'stage_island_media_notices.py'),$lock,(Join-Path $cargoHome 'registry/cache'),$notices)
 try {
  $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-C target-feature=+crt-static'
  $common=@('--manifest-path',$manifest,'--target-dir',$target,'--target',$triple,'--release','--offline','--locked','--no-default-features','--features','gsmtc-media','--bin','nexora-host')
