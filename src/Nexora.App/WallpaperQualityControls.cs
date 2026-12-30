@@ -95,6 +95,7 @@ public partial class MainWindow
     {
         if (!desktopNotificationsActive) return;
         desktopNotificationsActive = false;
+        StandbyBoundary();
         try
         {
             SystemEvents.SessionSwitch -= SystemWallpaperSessionChanged;
@@ -120,7 +121,10 @@ public partial class MainWindow
 
     private void SystemWallpaperSessionChanged(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) || Dispatcher.HasShutdownStarted) return;
+        if (Dispatcher.HasShutdownStarted) return;
+        if(e.Reason is SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteConnect)
+            _=Dispatcher.BeginInvoke((Action)StandbyBoundary);
+        if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)) return;
         _ = Dispatcher.BeginInvoke((Action)(() =>
         {
             if (desktopNotificationsActive) SetWallpaperSessionLocked(e.Reason == SessionSwitchReason.SessionLock);
@@ -196,6 +200,7 @@ public partial class MainWindow
 
     private void ApplyDesktopActivityHold()
     {
+        StandbyBoundary();
         var locked = desktopSessionLocked;if(locked){RevokeReferenceOperation();if(EffectRunning)RefreshEffects();}if(locked && SystemCarePage.IsVisible){DiscardCacheCarePlan();CancelDiskScan();}else if(SystemCarePage.IsVisible)SetDiskScanControls();
         RefreshSystemReferenceAccess();RefreshReferenceHubPrivacy();if(OverviewPage.IsVisible)SyncDashboardSubscription();
         UpdatePerformanceSampling();UpdateNetworkControls();if(locked)LeaveMonitorProcesses();

@@ -44,21 +44,21 @@ public partial class MainWindow
     {
         if(!LooksPage.IsVisible)return;
         appearancePickerScope=new();
-        bool themes=sender==AppearanceThemesTab, colors=sender==AppearanceColorsTab, browser=sender==AppearanceBrowserTab, windows=sender==AppearanceWindowsTab, sounds=sender==AppearanceSoundsTab;
-        if(!themes&&!colors&&!browser&&!windows&&!sounds)return;
+        bool themes=sender==AppearanceThemesTab, colors=sender==AppearanceColorsTab, browser=sender==AppearanceBrowserTab, windows=sender==AppearanceWindowsTab, sounds=sender==AppearanceSoundsTab, standby=sender==StandbyTab;
+        if(!themes&&!colors&&!browser&&!windows&&!sounds&&!standby)return;
         if(StudioMaterialDraftActive)ResetStudioMaterialDraft();
         AppearanceWindowsPane.Visibility=windows?Visibility.Visible:Visibility.Collapsed;AppearanceSoundsPane.Visibility=sounds?Visibility.Visible:Visibility.Collapsed;
         StudioWindowsResult.Text=StudioSoundsResult.Text="";RefreshSystemReferenceAccess();
         AppearanceThemesPane.Visibility=themes?Visibility.Visible:Visibility.Collapsed;
         AppearanceColorsPane.Visibility=colors?Visibility.Visible:Visibility.Collapsed;
-        AppearanceBrowserPane.Visibility=browser?Visibility.Visible:Visibility.Collapsed;MarkBrowserSection(browser);
+        AppearanceBrowserPane.Visibility=browser?Visibility.Visible:Visibility.Collapsed;MarkBrowserSection(browser);StandbyPane.Visibility=standby?Visibility.Visible:Visibility.Collapsed;
         if(!themes)stagedTheme=null;
-        foreach(var tab in new[]{AppearanceThemesTab,AppearanceColorsTab,AppearanceWindowsTab,AppearanceSoundsTab,AppearanceBrowserTab}){
+        foreach(var tab in new[]{AppearanceThemesTab,AppearanceColorsTab,AppearanceWindowsTab,AppearanceSoundsTab,AppearanceBrowserTab,StandbyTab}){
             tab.SetResourceReference(BorderBrushProperty,tab==sender?"Accent":"Ground");
             tab.SetResourceReference(ForegroundProperty,tab==sender?"Ink":"Muted");tab.FontWeight=tab==sender?FontWeights.SemiBold:FontWeights.Normal;
         }
-        PageTitle.Text=TranslateStudio(themes?"Оформление":colors?"Цвета и материалы":windows?"Оформление Windows":sounds?"Звуки интерфейса":"Связь с NEXORA Browser");
-        PageSubtitle.Text=TranslateStudio(themes?"Темы и палитра Studio.":colors?"Акцент, материал и скругление Studio.":windows?"Поддерживаемые страницы настроек Windows.":sounds?"Предпрослушивание отдельных сигналов.":"Локальный обмен профилем без передачи истории и аккаунтов.");
+        PageTitle.Text=TranslateStudio(themes?"Оформление":colors?"Цвета и материалы":windows?"Оформление Windows":sounds?"Звуки интерфейса":standby?"StandBy":"Связь с NEXORA Browser");
+        PageSubtitle.Text=TranslateStudio(themes?"Темы и палитра Studio.":colors?"Акцент, материал и скругление Studio.":windows?"Поддерживаемые страницы настроек Windows.":sounds?"Предпрослушивание отдельных сигналов.":standby?"Настрой экран ожидания.":"Локальный обмен профилем без передачи истории и аккаунтов.");
         AppearanceColorsPane.IsEnabled=!safeMode&&!readOnly;
         AppearanceModeTiles.IsEnabled=!safeMode&&!readOnly;
         if(themes)RefreshAppearanceSample();

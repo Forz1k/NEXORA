@@ -7,7 +7,7 @@ namespace Nexora.Core;
 
 // Closed-purpose internal transaction storage. No caller-supplied filename,
 // external import/export path, permission to act, or automatic recovery.
-internal enum CatalogPurpose { Appearance, Workflow }
+internal enum CatalogPurpose { Appearance, Workflow, Standby }
 internal sealed record CatalogVersion(string Scope,string? Stamp,WindowsCatalogFile.Identity? FileId);
 internal sealed record CatalogStoreResult<T>(CatalogOutcome Outcome,T? Snapshot=null,Guid? EntryId=null) where T:class;
 internal sealed record CatalogWrite(CatalogOutcome Status,byte[]? Bytes=null,Guid? EntryId=null);
@@ -49,6 +49,7 @@ internal sealed class FixedCatalogStore<T> where T:class
         {
             CatalogPurpose.Appearance=>(AppearanceSequenceCatalog.FileName,AppearanceSequenceCatalog.PendingName,AppearanceSequenceCatalog.BackupName,AppearanceSequenceCatalog.RecoveryName,AppearanceSequenceCatalog.MaximumBytes,"NEXORA.AppearanceCatalog.v1."),
             CatalogPurpose.Workflow=>(WorkflowCatalog.FileName,WorkflowCatalog.PendingName,WorkflowCatalog.BackupName,WorkflowCatalog.RecoveryName,WorkflowCatalog.MaximumBytes,"NEXORA.WorkflowCatalog.v1."),
+            CatalogPurpose.Standby=>(StandbyStore.FileName,StandbyStore.PendingName,StandbyStore.BackupName,StandbyStore.RecoveryName,StandbyStore.MaximumBytes,"NEXORA.Standby.v1."),
             _=>throw new ArgumentOutOfRangeException(nameof(purpose))
         };
         root=Path.TrimEndingDirectorySeparator(profile.DirectoryPath);
@@ -81,7 +82,7 @@ internal sealed class FixedCatalogStore<T> where T:class
     private T Empty()=>decode(new(scope,null,null),null);
     private WorkflowProfilePins? PinProfile(bool create)
     {
-        if(purpose!=CatalogPurpose.Workflow)return null;
+        if(purpose==CatalogPurpose.Appearance)return null;
         return new WorkflowProfilePins(root,create);
     }
 
@@ -118,7 +119,7 @@ internal sealed class FixedCatalogStore<T> where T:class
                 using var writePin = PinProfile(create:true);
                 WallpaperLibrary.RequireLocal(path, requireLeaf: false);
                 if (HasRecoveryArtifacts()) return new(CatalogOutcome.RecoveryRequired);
-                if (purpose==CatalogPurpose.Workflow&&!SameLive(current,ReadLive()))return new(CatalogOutcome.Conflict);
+                if (purpose!=CatalogPurpose.Appearance&&!SameLive(current,ReadLive()))return new(CatalogOutcome.Conflict);
                 var staged = CreateFile(pending, data, () => started = true);
                 var rechecked = ReadLive();
                 if (!SameLive(current, rechecked))
@@ -195,10 +196,10 @@ internal sealed class FixedCatalogStore<T> where T:class
     private LocalFile CreateFile(string file, byte[] data, Action created)
     {
         WallpaperLibrary.RequireLocal(file, requireLeaf: false);
-        using var stream = purpose==CatalogPurpose.Workflow&&OperatingSystem.IsWindows()?WindowsCatalogFile.CreateOwnedStage(file):
+        using var stream = purpose!=CatalogPurpose.Appearance&&OperatingSystem.IsWindows()?WindowsCatalogFile.CreateOwnedStage(file):
             new FileStream(file, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         created();
-        var id = WindowsCatalogFile.ReadIdentity(stream,file,purpose==CatalogPurpose.Workflow);
+        var id = WindowsCatalogFile.ReadIdentity(stream,file,purpose!=CatalogPurpose.Appearance);
         stream.Write(data);
         stream.Flush(flushToDisk: true);
         return new(data, id);
@@ -210,11 +211,11 @@ internal sealed class FixedCatalogStore<T> where T:class
         if ((File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device | FileAttributes.Offline)) != 0)
             throw new InvalidDataException("Not an ordinary catalog file.");
         FileStream stream = deleting && OperatingSystem.IsWindows() ? WindowsCatalogFile.OpenForDelete(file) :
-            purpose==CatalogPurpose.Workflow && OperatingSystem.IsWindows()?WindowsCatalogFile.OpenOwnedRead(file):
+            purpose!=CatalogPurpose.Appearance && OperatingSystem.IsWindows()?WindowsCatalogFile.OpenOwnedRead(file):
             new(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            var id = WindowsCatalogFile.ReadIdentity(stream,file,purpose==CatalogPurpose.Workflow);
+            var id = WindowsCatalogFile.ReadIdentity(stream,file,purpose!=CatalogPurpose.Appearance);
             if (stream.Length is < 2 || stream.Length > maximumBytes) throw new InvalidDataException("Catalog size.");
             byte[] bytes = new byte[(int)stream.Length];
             stream.ReadExactly(bytes);

@@ -7,6 +7,9 @@ if(args is ["--qa-v16-game-recovery",var fixtureId,var phase])return GameProfile
 
 var tests = new (string Name, Action<string> Run)[]
 {
+    ("StandBy layout presets, bounded schema, reserved centre and independent monitors", StandbyChecks.Layout),
+    ("StandBy fixed sidecar persistence, conflict and recovery without legacy writes", StandbyChecks.Persistence),
+    ("StandBy idle admission, wraparound, input and permission retirement", StandbyChecks.Admission),
     ("Classic wallpaper attachment fails closed for ambiguous, foreign or occupied layers", _ =>
     {
         Check(WallpaperLayerPolicy.Select([], out int chosen) == WallpaperLayerState.NoLowerWorkerW && chosen == -1, "no layer allowed attachment");

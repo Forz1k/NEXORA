@@ -294,6 +294,8 @@ public partial class MainWindow
             HomeWeatherDetail.Text = TranslateStudio(DescribeWeather(code));
             HomeWeatherValue.Visibility = HomeWeatherDetail.Visibility = Visibility.Visible;
             DrawWeather(code, day);
+            standbyWeather=(HomeWeatherValue.Text,HomeWeatherDetail.Text+" · сохранённые данные");
+            standbyWeatherEpoch=epoch;standbyWeatherAt=DateTime.UtcNow;
             ShareWeatherWithIsland(string.Create(CultureInfo.InvariantCulture, $"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()} {rounded} {code} {(day ? 1 : 0)} {homeSources.City}"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)

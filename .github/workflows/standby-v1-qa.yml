@@ -1,0 +1,107 @@
+name: StandBy V1 focused synthetic Windows QA
+
+on:
+  push:
+    branches: [feature/standby-v1-qa]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standby-v1-focused-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  focused:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/feature/standby-v1-qa' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Strict build and exact source identity
+        run: |
+          $ErrorActionPreference='Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+              $env:RUNNER_OS -ne 'Windows' -or $env:GITHUB_REPOSITORY -ne 'Forz1k/NEXORA' -or
+              $env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REF -ne 'refs/heads/feature/standby-v1-qa') {
+            throw 'Not the focused hosted Windows branch'
+          }
+          $commit=(git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) { throw 'Candidate commit drift' }
+          git merge-base --is-ancestor 967bbff8bd3f9a3e367cf0eeb9ac0b1fa5fc7ab6 HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate is not based on the exact accepted source' }
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -notmatch '^[a-f0-9]{40}$') { throw 'Missing tree identity' }
+          Write-Host "STANDBY_SOURCE commit=$commit tree=$tree"
+          dotnet --info
+          if ($LASTEXITCODE -ne 0) { throw 'SDK unavailable' }
+          $version=(dotnet --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^10\.0\.4\d\d$') { throw 'Expected global.json-compatible stable .NET SDK' }
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if ($LASTEXITCODE -ne 0) { throw "Strict WPF build failed: $LASTEXITCODE" }
+
+      - name: Full existing Foundation and StandBy suites
+        run: |
+          $ErrorActionPreference='Stop'
+          $log=Join-Path $env:RUNNER_TEMP ('nexora-standby-foundation-'+[guid]::NewGuid().ToString('N')+'.txt')
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw "Foundation failed: $LASTEXITCODE" }
+          $summary=Get-Content -LiteralPath $log | Where-Object { $_ -match '^([0-9]+)/([0-9]+) foundation checks passed\.$' } | Select-Object -Last 1
+          if ($summary -notmatch '^([0-9]+)/([0-9]+) foundation checks passed\.$' -or [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[2] -lt 315) { throw 'Incomplete regression receipt' }
+          foreach($name in @(
+            'PASS StandBy layout presets, bounded schema, reserved centre and independent monitors',
+            'PASS StandBy fixed sidecar persistence, conflict and recovery without legacy writes',
+            'PASS StandBy idle admission, wraparound, input and permission retirement')) {
+            if (!(Select-String -Quiet -LiteralPath $log -SimpleMatch -Pattern $name)) { throw "Missing $name" }
+          }
+
+      - name: Actual isolated WPF smoke and four preview receipts
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-smoke-standby-'+[guid]::NewGuid().ToString('N'))
+          if (Test-Path -LiteralPath $dir) { throw 'Fresh synthetic profile required' }
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $assembly=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.dll').Path
+          $apphash=(Get-FileHash -LiteralPath $app).Hash
+          $assemblyhash=(Get-FileHash -LiteralPath $assembly).Hash
+          $proc=Start-Process -FilePath $app -ArgumentList @('--smoke-test','--data-dir',('"'+$dir+'"')) -PassThru
+          try {
+            if (!$proc.WaitForExit(120000)) { throw 'Owned synthetic Studio smoke timed out' }
+            if ($proc.ExitCode -ne 0) { throw "Owned Studio smoke exited $($proc.ExitCode)" }
+            if ((Get-FileHash -LiteralPath $app).Hash -ne $apphash -or
+                (Get-FileHash -LiteralPath $assembly).Hash -ne $assemblyhash -or
+                (git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'Candidate identity drift' }
+            if (!(Select-String -Quiet -LiteralPath (Join-Path $dir 'nexora.log') -Pattern ' smoke_passed$')) { throw 'No terminal Studio smoke receipt' }
+            if (Test-Path -LiteralPath (Join-Path $dir 'standby-layout-v1.json')) { throw 'Read-only preview persisted configuration' }
+            $files=@(Get-ChildItem -LiteralPath $dir -File -Filter 'smoke-standby-*.png')
+            if ($files.Count -ne 4) { throw 'Expected four independent WPF preview renders' }
+            Add-Type -AssemblyName System.Drawing
+            $digests=@()
+            foreach ($preset in @('liquid-aurora','oled-night','minimal','sakura')) {
+              $file=Get-Item -LiteralPath (Join-Path $dir ("smoke-standby-$preset.png"))
+              if ($file.Length -lt 1024 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Preview missing or unsafe' }
+              $bmp=[System.Drawing.Bitmap]::new($file.FullName)
+              try {
+                if ($bmp.Width -ne 1440 -or $bmp.Height -ne 810 -or $bmp.RawFormat.Guid -ne [System.Drawing.Imaging.ImageFormat]::Png.Guid) { throw 'Unexpected PNG format' }
+                [void]$bmp.GetPixel(720,405)
+              } finally { $bmp.Dispose() }
+              $digest=(Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+              $digests+=$digest
+              Write-Host "STANDBY_PREVIEW preset=$preset width=1440 height=810 bytes=$($file.Length) sha256=$digest"
+            }
+            if (@($digests | Sort-Object -Unique).Count -ne 4) { throw 'Duplicate preview images' }
+            Write-Host "STANDBY_WPF_SYNTHETIC_PREVIEW=PASS pid=$($proc.Id) exit=0 tests=tab,expand,collapse,keyboard-move,safe-mode-denial renders=4 app=$apphash assembly=$assemblyhash"
+            Write-Host "STANDBY_LIVE_PHYSICAL=NOT_RUN STANDBY_INSTALLER=NOT_RUN STANDBY_NOTIFICATION_LISTENER=NOT_RUN"
+          } finally {
+            if (!$proc.HasExited) { $proc.Kill(); [void]$proc.WaitForExit(5000) } # exact owned synthetic process only
+          }
+          # This focused new workflow writes no artifacts. It does not replace
+          # Windows Foundation's existing installer/migration/release gate.

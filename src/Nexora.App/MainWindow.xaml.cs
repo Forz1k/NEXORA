@@ -122,6 +122,7 @@ public partial class MainWindow : Window
         ResizeLayout();
         SystemEvents.DisplaySettingsChanged += SystemDisplaysChanged;
         RegisterWallpaperSessionNotifications();
+        InitializeStandby();
         InitializeDesktopWidgetShellNotifications();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
     }
@@ -212,6 +213,7 @@ public partial class MainWindow : Window
     private void SystemDisplaysChanged(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke((Action)(() =>
         {
+            StandbyBoundary();
             if(mapDrag is not null){InvalidateMapDrag();RenderWidgetMap();}
             FitToWorkArea(center: false);
             RefreshMonitors();
@@ -652,6 +654,7 @@ public partial class MainWindow : Window
         CaptureWindow(Path.Combine(store.DirectoryPath, "smoke-window.png"));
         LooksNav.IsChecked = true;
         if (LooksPage.Visibility != Visibility.Visible || StartupCheck.IsEnabled) throw new InvalidOperationException("Appearance failed.");
+        VerifyStandbyPreviewSmoke();
         LightTheme.IsChecked = true;
         if (prefs.Theme != "Light") throw new InvalidOperationException("Theme failed.");
         SmokeWallpaper(store.DirectoryPath);

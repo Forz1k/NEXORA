@@ -1,4 +1,8 @@
 ## Liquid Aurora WDP1 · direct desktop clock placement (first scoped candidate)
+
+### StandBy V1 (private source candidate)
+- Added separate editable StandBy screen, bounded independent layout, low-frequency composition, explicit session-only admission and preview-only synthetic notification grouping. Windows live/physical and notification capability remain unqualified.
+
 - Studio opens practical desktop controls first: choose and configure clocks, explicitly permit a move or lock the last committed placement, and leave the existing map as an optional canvas.
 - The independent desktop renderer keeps its ordinary cards click-through. An explicitly permitted clock receives a small verified no-activate grip; only its own captured pointer can preview position and a successful release persists one exact revision. Lock/revoke/hold, lost capture, stale topology or authority cancel without a write. Running equivalent boards re-read explicit permission/lock on the existing geometry cadence; new layouts still use the existing explicit Runtime start/reload path.
 - A dedicated position-only file binds the exact NTFS base and marker identities, display token, generation and revision. Cooperating Studio writers preserve the latest committed position and freeze before changes. No private board position grant, new desktop attachment mechanism, global input hook, automatic start, or cross-display migration.
