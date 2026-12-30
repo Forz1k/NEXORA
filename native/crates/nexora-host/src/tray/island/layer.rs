@@ -112,8 +112,11 @@ pub(super) fn blend_pixel(src:u32,body:u32,alpha:u32)->u32{
     let rb=(((src&0xff00ff)*alpha+(body&0xff00ff)*(256-alpha))>>8)&0xff00ff;
     rb|((((src&0xff00)*alpha+(body&0xff00)*(256-alpha))>>8)&0xff00)
 }
+const SMOKE_ALPHA: u32 = 244; // 95.7%: keep dark glass dark on light windows.
+fn morph_smoke_alpha(progress:f32)->u32{
+    255-((255-SMOKE_ALPHA)as f32*progress.clamp(0.,1.)).round()as u32
+}
 fn smoke_pixel(p: &mut u32) {
-    const SMOKE_ALPHA: u32 = 244; // 95.7%: keep dark glass dark on light windows.
     *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
         acc | ((((*p >> s) & 255) * SMOKE_ALPHA / 255) << s)
     });
@@ -392,7 +395,7 @@ impl Data {
                         }
                         if smoke {
                             if let Some(g)=self.frame.get().filter(|g|g.morph) {
-                                let level=255-(29.*g.progress)as u32;
+                                let level=morph_smoke_alpha(g.progress);
                                 for p in pixels{
                                     *p=[24,16,8,0].into_iter().fold(0,|acc,s|acc|((((*p>>s)&255)*level/255)<<s));
                                 }
@@ -480,6 +483,18 @@ mod tests {
         }
     }
     #[test]
+    fn smoke_alpha_reaches_the_exact_settled_material_without_a_jump(){
+        assert_eq!(morph_smoke_alpha(0.),255);
+        assert_eq!(morph_smoke_alpha(1.),SMOKE_ALPHA);
+        let mut previous=255;
+        for step in 1..=100 {
+            let now=morph_smoke_alpha(step as f32/100.);
+            assert!(now<=previous && previous-now<=1);
+            previous=now;
+        }
+        assert_eq!(morph_smoke_alpha(0.999),SMOKE_ALPHA);
+    }
+    #[test]
     fn smoked_glass_composites_over_two_backgrounds_without_leaking_the_gap() {
         let panel = Shape { area: scene::rect(0, 30, 100, 80), radius: 12. };
         let pill = Shape { area: scene::rect(20, 0, 80, 20), radius: 10. };
@@ -487,7 +502,7 @@ mod tests {
         cut(&mut pixels, 100, &[pill, panel]);
         smoke_panel(&mut pixels, 100, panel.area);
         let body = pixels[50 * 100 + 50];
-        assert_eq!(body >> 24, 244);
+        assert_eq!(body >> 24, SMOKE_ALPHA);
         assert_eq!(pixels[25 * 100 + 50], 0);
         assert_eq!(pixels[10 * 100 + 50] >> 24, 255);
         for shift in [0, 8, 16] {
@@ -505,7 +520,7 @@ mod tests {
             }).sum()
         };
         for bg in [0, 255] {
-            let composite = |rgb: [u32; 3]| rgb.map(|c| (c * 244 + bg * 11) / 255);
+            let composite = |rgb: [u32; 3]| rgb.map(|c| (c * SMOKE_ALPHA + bg * (255-SMOKE_ALPHA)) / 255);
             let ink = luminance(composite([211, 200, 245]));
             let panel = luminance(composite([78, 52, 130]));
             assert!((ink + 0.05) / (panel + 0.05) >= 4.5);

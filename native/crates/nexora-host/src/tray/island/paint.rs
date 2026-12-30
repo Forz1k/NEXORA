@@ -249,12 +249,37 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     }
 }
 pub(super) fn render(dc: Raw,w:Raw,d:&Data){
-    // The OS desktop is outside our control; do not additionally service
-    // offscreen print requests with live capture-session names. Only a
-    // compile-time test fixture can set the synthetic reference clock.
+    // Neither a reveal on the owner's screen nor consent to clipboard access
+    // grants an external print DC access. Refuse the whole page in ALL states,
+    // including during teardown, in every build. Never change the caller's DC.
+    if d.page.get()==Page::Clipboard{return}
     #[cfg(feature="gsmtc-media")]
     if d.privacy.enabled()&&!d.reference_scene(){return}
-    // WM_PRINTCLIENT is offscreen evidence only. Never authorize a click.
+    render_without_action_authority(dc,w,d);
+}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn render_synthetic_clipboard(dc:Raw,w:Raw,d:&Data){
+    // The disposable, package-verified synthetic harness calls this function
+    // directly. No Windows message, CLI switch or product build exposes it.
+    assert_eq!(d.page.get(),Page::Clipboard);
+    assert!(!dc.is_null() && !w.is_null() && w==d.window.get());
+    render_without_action_authority(dc,w,d);
+}
+#[cfg(all(test,feature="gsmtc-media"))]
+pub(super) fn render_synthetic_clipboard_off(dc:Raw,w:Raw,d:&Data){
+    use super::super::clipboard_session::SessionState;
+    // The public print routes remain universally denied. This callable only
+    // in unit-test builds draws the inert, explicitly synthetic off page.
+    assert!(d.reference_scene()&&d.page.get()==Page::Clipboard);
+    assert!(!dc.is_null()&&!w.is_null()&&w==d.window.get());
+    assert!(!d.privacy.enabled());
+    {let c=d.clipboard.borrow();assert!(matches!(c.state(),SessionState::Off|SessionState::Unavailable)&&c.count()==0&&!c.has_raw_preview());}
+    let prior=(d.drawn.get(),d.clipboard_painted.borrow().is_some());
+    render_without_action_authority(dc,w,d);
+    assert_eq!(prior,(d.drawn.get(),d.clipboard_painted.borrow().is_some()));
+}
+fn render_without_action_authority(dc:Raw,w:Raw,d:&Data){
+    // Offscreen QA evidence is never an authorization to act on a row.
     let capture=d.clipboard_paint_active.replace(false);
     render_actual(dc,w,d);
     d.clipboard_paint_active.set(capture);

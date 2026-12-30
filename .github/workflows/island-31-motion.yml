@@ -85,6 +85,7 @@ jobs:
           $code=$LASTEXITCODE;$log | Out-Host
           if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
           if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -and ($log -join "`n") -notmatch 'NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT'){throw 'New native safety evidence missing'}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish' -and ($log -join "`n") -notmatch 'NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT\|WM_PRINT_OTHER\|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED'){throw 'Clipboard print denial proof missing'}
           Add-Type -AssemblyName System.Drawing
           foreach($name in 'off','unavailable','observed','active','more','revoked','compact-unavailable','compact-split','mixed-active','mixed-unknown','mixed-off'){
             $f=Get-Item -LiteralPath (Join-Path $raw ($name+'.bmp'))

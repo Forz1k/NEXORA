@@ -56,6 +56,13 @@ pub(super) fn capture(island: &Island, dir: &Path, name: &str) {
     capture_on(island,dir,name,None)
 }
 fn capture_on(island:&Island,dir:&Path,name:&str,background:Option<u32>) {
+    capture_or_verify(island,Some((dir,name,background)));
+}
+pub(super) fn verify_clipboard_print_denied(island:&Island){
+    assert_eq!(island.data.page.get(),Page::Clipboard);
+    capture_or_verify(island,None);
+}
+fn capture_or_verify(island:&Island,output:Option<(&Path,&str,Option<u32>)>) {
     let w = island.data.window.get();
     let mut pid = 0;
     let mut r = Rect::default();
@@ -115,6 +122,14 @@ fn capture_on(island:&Island,dir:&Path,name:&str,background:Option<u32>) {
     assert!(!old.is_null() && old as isize != -1);
     // WM_PRINTCLIENT is only delivered to the verified process-owned window. Its handler uses
     // paint::render, the exact scene also used by WM_PAINT. Not a physical screenshot.
+    let Some((dir,name,background))=output else{
+        for (message,flags) in [(0x317,4),(0x317,0x32),(0x318,4)]{
+            unsafe{GdiFlush();std::ptr::write_bytes(bits.cast::<u8>(),0xa5,bytes);SendMessageW(w,message,dc as usize,flags);GdiFlush();}
+            assert!(unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.iter().all(|p|*p==0xa5),"private clipboard page touched caller DC");
+        }
+        unsafe{SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);}
+        return; // Denial produces no pixel artifact.
+    };
     if island.data.privacy.enabled() {
         // Only a test-injected metadata Client exists; do not open any source.
         // Before exporting the synthetic view below, exercise an offscreen print
@@ -126,7 +141,14 @@ fn capture_on(island:&Island,dir:&Path,name:&str,background:Option<u32>) {
         island.data.reference_clock.set(clock);
         assert!(unchanged,"live-mode WM_PRINTCLIENT must not draw or clear the caller's DC");
     }
-    unsafe { SendMessageW(w, 0x318, dc as usize, 4) };
+    if island.data.page.get()==Page::Clipboard {
+        for (message,flags) in [(0x317,4),(0x317,0x32),(0x318,4)]{
+            unsafe{GdiFlush();std::ptr::write_bytes(bits.cast::<u8>(),0xa5,bytes);SendMessageW(w,message,dc as usize,flags);GdiFlush();}
+            assert!(unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.iter().all(|p|*p==0xa5));
+        }
+        unsafe{std::ptr::write_bytes(bits.cast::<u8>(),0,bytes);}
+        super::paint::render_synthetic_clipboard_off(dc,w,&island.data);
+    }else{unsafe{SendMessageW(w,0x318,dc as usize,4)};}
     unsafe { GdiFlush() };
     let mut pixels = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) }.to_vec();
     unsafe {

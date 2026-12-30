@@ -408,7 +408,18 @@ pub(super) fn capture_owned(island:&super::Island,dir:&std::path::Path,name:&str
     let mut bits=null_mut();let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
     let bmp=unsafe{CreateDIBSection(dc,info.as_ptr(),0,&mut bits,null_mut(),0)};assert!(!bmp.is_null()&&!bits.is_null());
     let old=unsafe{SelectObject(dc,bmp)};assert!(!old.is_null()&&old as isize!=-1);
-    unsafe{SendMessageW(w,0x318,dc as usize,4);GdiFlush();}
+    if island.data.page.get()==Page::Clipboard{
+        // This exact private build owns the synthetic copy producer and HWND.
+        // Both public routes must leave every sentinel byte intact, even during
+        // the explicit synthetic reveal. Neither negative check writes an image.
+        for (message,flags) in [(0x317,4),(0x317,0x32),(0x318,4)] {
+            unsafe{GdiFlush();std::ptr::write_bytes(bits.cast::<u8>(),0xa5,bytes);SendMessageW(w,message,dc as usize,flags);GdiFlush();}
+            assert!(unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.iter().all(|p|*p==0xa5),"Clipboard print must leave caller DC unchanged");
+        }
+        unsafe{std::ptr::write_bytes(bits.cast::<u8>(),0,bytes);}
+        super::paint::render_synthetic_clipboard(dc,w,&island.data);
+    }else{unsafe{SendMessageW(w,0x318,dc as usize,4);}}
+    unsafe{GdiFlush();}
     let pixels=unsafe{std::slice::from_raw_parts(bits.cast::<u8>(),bytes)}.to_vec();
     unsafe{SelectObject(dc,old);super::DeleteObject(bmp);DeleteDC(dc);}
     assert!(pixels.as_chunks::<4>().0.iter().any(|p|p[..3]!=pixels[..3]));

@@ -114,6 +114,11 @@ mod tests{
     assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());
+    // Default/off Clipboard page with synthetic clock, no clipboard registration.
+    // Its production message boundary does NOT depend on reveal or on a test clock.
+    d.to_page(Page::Clipboard);unsafe{UpdateWindow(w);}
+    reference_qa::verify_clipboard_print_denied(&island);
+    println!("NX311_CLIPBOARD_PRINT denied=WM_PRINT_CLIENT|WM_PRINT_OTHER|WM_PRINTCLIENT own_window=YES desktop=NOT_CAPTURED");
     // Same synthetic two-capsule HWND; no SendInput, system setting, capture or foreign app.
     // Fail the clear-before-morph, then the restore-before-flat path. Both must hide.
     d.dismiss_expansion();d.paint_layout(true);assert!(!d.loose.get());

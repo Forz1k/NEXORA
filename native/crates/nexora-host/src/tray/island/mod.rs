@@ -2358,6 +2358,9 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 paint::paint_window(w, d);
                 Some(0)
             }
+            // Refuse both print messages before WM_PRINT flag dispatch; do not
+            // fall through to default nonclient/owned printing for a private page.
+            0x317 | 0x318 if d.page.get()==Page::Clipboard => Some(0),
             0x317 if b & 4 != 0 => {
                 if a != 0 {
                     paint::render(a as Raw, w, d);
