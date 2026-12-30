@@ -22,6 +22,8 @@
     <Resource Include="Assets/StudioScenes/*.jpg" />
     <Resource Include="Assets/Aurora/*.png" />
     <Resource Include="Assets/Island/*.png" />
+    <Resource Include="Assets/Island3/*.png" />
+    <Resource Include="../../docs/island3-expanded-preview-provenance.json" Link="Assets/Island3/snapshot-manifest.json" />
     <!-- Visual QA / constructor shares the native geometry and original icon bytes. No runtime downloads. -->
     <Resource Include="../../native/crates/nexora-host/assets/island3-visual.tokens" Link="Assets/Island3/geometry.tokens" />
     <Resource Include="../../native/crates/nexora-host/assets/nexora-mark-64.bgra" Link="Assets/Island3/nexora-mark-64.bgra" />

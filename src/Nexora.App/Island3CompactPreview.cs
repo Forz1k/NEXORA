@@ -101,8 +101,31 @@ internal static class Island3CompactPreview
         }
         group.Freeze();var image=new DrawingImage(group);image.Freeze();return image;
     }
+    private static void VerifyExpandedAssets()
+    {
+        using var manifest=Resource("snapshot-manifest.json");
+        using var metadata=System.Text.Json.JsonDocument.Parse(manifest);
+        var root=metadata.RootElement;
+        if(root.GetProperty("commit").GetString()!="6980932ff173b03a43608720ce888f0a56f15377")
+            throw new InvalidDataException("Unexpected expanded snapshot source.");
+        var seen=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        foreach(var entry in root.GetProperty("images").EnumerateArray()){
+            string asset=entry.GetProperty("asset").GetString()??throw new InvalidDataException("Missing snapshot name.");
+            if(!seen.Add(asset)||!asset.EndsWith(".png",StringComparison.Ordinal)||asset.IndexOfAny(new[]{'/','\\'})>=0)
+                throw new InvalidDataException("Unsafe snapshot name.");
+            using var stream=Resource(asset);using var bytes=new MemoryStream();stream.CopyTo(bytes);
+            if(!Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray())).Equals(entry.GetProperty("sha256").GetString(),StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Expanded snapshot digest differs.");
+            bytes.Position=0;
+            var decoded=BitmapDecoder.Create(bytes,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+            if(decoded.Frames.Count!=1||decoded.Frames[0].PixelWidth!=entry.GetProperty("width").GetInt32()||decoded.Frames[0].PixelHeight!=entry.GetProperty("height").GetInt32())
+                throw new InvalidDataException("Expanded snapshot dimensions differ.");
+        }
+        if(seen.Count!=14)throw new InvalidDataException("Incomplete native sample set.");
+    }
     internal static void VerifyAndCapture(string directory)
     {
+        VerifyExpandedAssets();
         var tokens=Design.Value;
         for(int width=1;width<=850;width++){
             var core=Layout(tokens,width,false,false).Core;

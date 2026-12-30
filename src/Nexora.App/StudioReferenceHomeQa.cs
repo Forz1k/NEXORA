@@ -140,13 +140,13 @@ public partial class MainWindow
                 string originalFrame=islandFrame;islandFrame="home";ShowIslandLook();
                 if (before.Theme == 0 && before.Opacity == 100 && islandFrame == "home")
                 {
-                    string expected = SystemParameters.HighContrast ? "home-aurora.png" : "home-aurora-smoked.png";
+                    const string expected = "Island3/home-0.png";
                     if (islandPreview?.Source is not BitmapImage preview || !preview.UriSource.ToString().EndsWith(expected, StringComparison.Ordinal) || islandPreview.Opacity != 1)
                         problems.Add("island nominal preview alpha variant");
                 }
                 ChangeIslandLook(before with { Theme = 3, Scale = 115, Opacity = 90, Edge = true, Click = true });
                 await Task.Delay(400); await Idle(); Save("page-island-sakura", 1);
-                if (islandFrame == "home" && (islandPreview?.Source is not BitmapImage custom || !custom.UriSource.ToString().EndsWith("home-sakura.png", StringComparison.Ordinal) || Math.Abs(islandPreview.Opacity - .9) > .001))
+                if (islandFrame == "home" && (islandPreview?.Source is not BitmapImage custom || !custom.UriSource.ToString().EndsWith("Island3/home-3.png", StringComparison.Ordinal) || Math.Abs(islandPreview.Opacity - .9) > .001))
                     problems.Add("island custom opacity preview double attenuation");
                 if (ReadIslandLook() != islandLook) problems.Add("island look was not stored");
                 var beforeBehavior = islandBehavior;

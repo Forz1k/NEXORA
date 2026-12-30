@@ -177,14 +177,14 @@ public partial class MainWindow
         var scene = new Border { CornerRadius = new CornerRadius(12), Child = islandStage };
         scene.SetResourceReference(Border.BackgroundProperty, "SceneHeroCover");
         var frames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
-        foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная · V2"), ("music", "Плеер · V2"), ("timer", "Таймер · V2"), ("pc", "ПК · V2"), ("widgets", "Виджеты · V2"), ("sound", "Звук · V2") })
+        foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная"), ("music", "Плеер"), ("timer", "Таймер · раскрытый"), ("pc", "ПК · демо"), ("widgets", "Виджеты"), ("sound", "Звук · демо"), ("aurora", "Аврора"), ("tools", "Инструменты"), ("privacy", "Микрофон · демо") })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(3, 0, 3, 0) };
             pill.Click += (_, _) => { islandFrame = id; ShowIslandLook(); };
             islandFramePills.Add(pill);
             frames.Children.Add(pill);
         }
-        var note = Say("Компактные сценарии V3 используют общую нативную геометрию и тестовые данные. Раскрытые кадры V2 — архивные, до новой приёмки.", 12, false, "HomeBannerInk", true);
+        var note = Say("Компактные сценарии V3 используют общую нативную геометрию и тестовые данные. Раскрытые примеры — реальные статические снимки нативного V3 на тестовом стенде. Значения демонстрационные, не текущие данные. Темы раскрытого острова показаны на Главной.", 12, false, "HomeBannerInk", true);
         note.HorizontalAlignment = HorizontalAlignment.Center; note.TextAlignment = TextAlignment.Center; note.Margin = new Thickness(0, 9, 0, 0);
         var left = new StackPanel();
         left.Children.Add(scene); left.Children.Add(frames); left.Children.Add(note);
@@ -357,11 +357,10 @@ public partial class MainWindow
         }
         else
         {
-            // These explicitly labelled historical V2 frames will be replaced only
-            // after exact native V3 capture, never by a falsely claimed screenshot.
-            var frame=islandFrame=="home"?"home-"+IslandThemes[islandLook.Theme].Id:islandFrame;
-            bool smoked=islandLook.Opacity==100&&!SystemParameters.HighContrast&&frame is not "home-pure";
-            var picture=IslandPicture("Island/"+frame+(smoked?"-smoked":"")+".png");
+            // Exact byte-for-byte hosted native V3.0 E snapshots. Expanded
+            // states are read-only samples, not a second source of live data.
+            var frame = islandFrame=="home" ? "home-"+islandLook.Theme : islandFrame;
+            var picture=IslandPicture("Island3/"+frame+".png");
             islandPreview.Source=picture;islandPreview.Width=picture.PixelWidth;islandPreview.Height=picture.PixelHeight;
         }
         FitIslandPreview();

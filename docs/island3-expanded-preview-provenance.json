@@ -1,0 +1,108 @@
+{
+  "commit": "6980932ff173b03a43608720ce888f0a56f15377",
+  "tree": "37989de0f68952b6fc3a1979678acdd54b2c764a",
+  "run": 52821317681,
+  "artifact": 18268409343,
+  "artifact_sha256": "e143b3eac80db79b97ac4650563c6c6dccec9a614518cfefa9ec79995170ea98",
+  "kind": "owned native test capture, static example only; hosted synthetic/test values, not owner data",
+  "images": [
+    {
+      "asset": "home-0.png",
+      "source": "13-home-theme-0.png",
+      "sha256": "e4de43679da8a971c205bfa66504974d1ff8ce50e4c7171aa43ff4731f39e775",
+      "width": 640,
+      "height": 552
+    },
+    {
+      "asset": "home-1.png",
+      "source": "13-home-theme-1.png",
+      "sha256": "c7b63a517f11a1f38af841e36038cebaaf47ae515bd2b27daddad75f85141fd8",
+      "width": 640,
+      "height": 552
+    },
+    {
+      "asset": "home-2.png",
+      "source": "13-home-theme-2.png",
+      "sha256": "6a739f848f0a200ade3bfa8389dc3d380030a734817a9785b18e502c952732ad",
+      "width": 640,
+      "height": 552
+    },
+    {
+      "asset": "home-3.png",
+      "source": "13-home-theme-3.png",
+      "sha256": "7c172beb8a0673f9542b9c33226c4803e7b676c92896ace5aae548999e7ab4dd",
+      "width": 640,
+      "height": 552
+    },
+    {
+      "asset": "home-4.png",
+      "source": "13-home-theme-4.png",
+      "sha256": "fa91748706fbfff217c936db9f86d15fe5b053e9b4a381bc7c65f1220a4fb567",
+      "width": 640,
+      "height": 552
+    },
+    {
+      "asset": "music.png",
+      "source": "09-music-expanded.png",
+      "sha256": "6f4013cf382d28430c36d3b3aa7a5071b390385fb070ba992f454101a809e9d7",
+      "width": 640,
+      "height": 450
+    },
+    {
+      "asset": "timer.png",
+      "source": "18-timer.png",
+      "sha256": "9367235b7903fb09810cddeb45c6ede0296969f1610c1c07cfc7c4135f9b42a3",
+      "width": 408,
+      "height": 132
+    },
+    {
+      "asset": "pc.png",
+      "source": "14-pc-synthetic.png",
+      "sha256": "019f6a44c71f1d141324325736f8e8318b28e758aa189d74d110208f6062ef22",
+      "width": 640,
+      "height": 540
+    },
+    {
+      "asset": "pc-unavailable.png",
+      "source": "15-pc-unavailable.png",
+      "sha256": "9193afc8c8f27525a10bfb2334b977c4b85f982ead6314b490cb5fe777458d57",
+      "width": 640,
+      "height": 540
+    },
+    {
+      "asset": "widgets.png",
+      "source": "17-widgets.png",
+      "sha256": "cfd91255c46e1fe0421227c913069614b5c9fb4ea2efaa2f20eb6473ee3a3574",
+      "width": 640,
+      "height": 566
+    },
+    {
+      "asset": "sound.png",
+      "source": "19-volume-demo.png",
+      "sha256": "f9d608efe6cfe5df982444008d4e95f64f63171f9078efeeff32429b2838586b",
+      "width": 550,
+      "height": 230
+    },
+    {
+      "asset": "aurora.png",
+      "source": "11-aurora-expanded.png",
+      "sha256": "d3ef271995f6abbdda843b00ba0c4c5bac9abc2ba71af869611c8bf2dadc08cc",
+      "width": 640,
+      "height": 400
+    },
+    {
+      "asset": "tools.png",
+      "source": "16-tools.png",
+      "sha256": "d6395febd0395fc8bb9d217d57b83809d89109757c676372f93d55fb80e294e9",
+      "width": 640,
+      "height": 307
+    },
+    {
+      "asset": "privacy.png",
+      "source": "08-microphone-privacy-demo.png",
+      "sha256": "d0f02e03a48c17fbd55f66f3b778c1d9e914d298f0f9ba188c9469fc597a683e",
+      "width": 530,
+      "height": 287
+    }
+  ]
+}
