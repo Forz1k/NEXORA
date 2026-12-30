@@ -28,3 +28,12 @@ jobs:
         env:
           NEXORA_ISOLATED_CLIPBOARD_QA: '1'
         run: ./clipboard-tests.exe --ignored --test-threads=1 --nocapture
+      - name: Compile owned process containment fixture (not packaged)
+        if: runner.os == 'Windows'
+        run: rustc --edition=2024 native/crates/nexora-host/src/clipboard_worker_containment_qa.rs -o clipboard-containment-fixture.exe
+      - name: Owned process containment under actual delayed rendering
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+        run: ./clipboard-containment-fixture.exe
