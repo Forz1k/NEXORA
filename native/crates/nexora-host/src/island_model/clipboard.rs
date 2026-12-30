@@ -77,7 +77,22 @@ fn full_executable(path: &str) -> bool {
 }
 fn equal_app(a:&str,b:&str)->bool { a.eq_ignore_ascii_case(b) }
 
+/// Borrowed immutable live policy; cannot survive a mutating revoke/pause on
+/// the same History in trusted parent code. No serialization or external input
+/// path creates this permit; call only after an explicit UI opt-in.
+pub(crate) struct LaunchPermit<'a> { history: &'a History }
+impl LaunchPermit<'_> {
+    pub(crate) fn epoch(&self)->u64{self.history.epoch()}
+    pub(crate) fn allow(&self)->&[String]{&self.history.allowed}
+    pub(crate) fn exclude(&self)->&[String]{&self.history.excluded}
+    pub(crate) fn limit(&self)->usize{self.history.limit}
+    pub(crate) fn ttl(&self)->Duration{self.history.ttl}
+}
 impl History {
+    pub(crate) fn launch_permit(&self)->Option<LaunchPermit<'_>>{
+        (self.active()&&!self.allowed.is_empty()).then_some(LaunchPermit{history:self})
+    }
+
     /// Explicit UI action with exact executable allow-list. Configuration changes
     /// discard all history (including pins), preventing old policy bypass.
     pub(crate) fn opt_in(&mut self, allowed: Vec<String>, excluded: Vec<String>,
@@ -227,6 +242,7 @@ fn add(h:&mut History,s:&str,at:Instant)->Capture{h.capture(source(),Formats::Pl
 #[test] fn exact_dedupe_pin_limits_and_search(){let mut h=model(2);let n=Instant::now();let Capture::Added(id)=add(&mut h,"Обычный текст",n)else{panic!()};assert_eq!(add(&mut h,"Обычный текст",n),Capture::Duplicate(id));assert!(h.pin(id,true,n));let Capture::Added(other)=add(&mut h,"https://github.com/Forz1k/NEXORA",n)else{panic!()};assert_eq!(h.find("GITHUB",Some(Kind::Link),n).len(),1);assert!(h.pin(other,true,n));assert_eq!(add(&mut h,"третий",n),Capture::Rejected(Reject::Full));assert!(h.pin(other,false,n));assert!(matches!(add(&mut h,"третий",n),Capture::Added(_)));assert_eq!(h.text_for_explicit_copy(id,n),Some("Обычный текст"));assert!(h.delete(id,n));assert!(h.text_for_explicit_copy(id,n).is_none());}
 #[test] fn ttl_applies_to_pins_and_pause_clears(){let mut h=model(2);let n=Instant::now();let Capture::Added(id)=add(&mut h,"hello world",n)else{panic!()};assert!(h.pin(id,true,n));let deadline=n+Duration::from_secs(30);assert_eq!(h.next_expiry(n),Some(deadline));assert!(h.text_for_explicit_copy(id,deadline).is_none());add(&mut h,"another",deadline);h.pause(true);assert!(h.find("",None,deadline).is_empty());assert_eq!(add(&mut h,"hello",deadline),Capture::Rejected(Reject::Disabled));h.pause(false);assert!(h.find("",None,deadline).is_empty());h.disable();assert!(!h.active())}
 #[test] fn stale_clock_and_clear(){let mut h=model(2);let n=Instant::now();add(&mut h,"hello world",n);assert!(h.find("",None,n-Duration::from_millis(1)).is_empty());add(&mut h,"hello world",n);h.clear();assert_eq!(h.next_expiry(n),None)}
+#[test] fn launch_permit_requires_live_consent(){let mut h=History::default();assert!(h.launch_permit().is_none());h=model(3);let p=h.launch_permit().unwrap();assert_eq!(p.allow(),&[APP.to_owned()]);assert!(p.exclude().is_empty());assert_eq!(p.epoch(),h.epoch());assert_eq!(p.limit(),3);assert_eq!(p.ttl(),Duration::from_secs(30));h.pause(true);assert!(h.launch_permit().is_none());h.disable();assert!(h.launch_permit().is_none());}
 #[test] fn clearing_privacy_revokes_listener_epoch(){let mut h=model(2);let e=h.epoch();h.clear();assert_ne!(e,h.epoch());let e=h.epoch();h.pause(true);h.pause(false);assert_ne!(e,h.epoch());assert!(!h.opt_in(vec!["bad path".into()],vec![],2,Duration::from_secs(30)));assert!(!h.active());}
 #[test] fn exact_source_paths(){for p in [r"C:\Tools\..\Editor.exe",r"C:\Tools\*\Editor.exe",r"C:\Tools\Editor.exe:stream",r"\\server\file.exe",r"C:\Tools\Editor.exe ",r"C:\Tools\Редактор.exe"] {assert!(!full_executable(p));}assert!(full_executable(APP))}
 }

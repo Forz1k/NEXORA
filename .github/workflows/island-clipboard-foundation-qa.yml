@@ -37,3 +37,9 @@ jobs:
         env:
           NEXORA_ISOLATED_CLIPBOARD_QA: '1'
         run: ./clipboard-containment-fixture.exe
+      - name: Real StudioPackage verifier and fixed native probe path (synthetic package)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        env:
+          NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+        run: ./native/crates/nexora-host/src/clipboard_package_fixture_qa.ps1

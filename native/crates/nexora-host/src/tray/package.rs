@@ -338,6 +338,51 @@ impl StudioPackage {
         }))
     }
 
+    /// Dormant clipboard child launch boundary. Only the immutable borrow
+    /// obtained from an explicitly opted-in, active History can reach this
+    /// fixed-path probe launcher; no public Runtime route calls it.
+    ///
+    /// This probe does NOT capture. Product main has no handler for the fixed
+    /// probe flag yet; the hosted package fixture exercises the exact package
+    /// validator and fixed launcher with a harmless handshake-only child.
+    #[allow(dead_code)]
+    pub(super) fn clipboard_native_probe(
+        &self,
+        permit: &crate::island_model::clipboard::LaunchPermit<'_>,
+    ) -> io::Result<Child> {
+        let expected = self.app_local.as_ref().ok_or_else(invalid)?;
+        if !expected.contains("native-runtime/nexora-host.exe")
+            || permit.epoch() == 0 || permit.allow().is_empty()
+        {
+            return Err(invalid());
+        }
+        verify_app_local_tree(&self.folder, expected)?;
+        let image = self.folder.join("native-runtime").join("nexora-host.exe");
+        if !std::env::current_exe()?.to_string_lossy()
+            .eq_ignore_ascii_case(&image.to_string_lossy())
+        {
+            return Err(invalid());
+        }
+        // The exact manifest leaf and ancestors remain pinned by self; the
+        // caller must retain this package through the whole owned worker life.
+        let mut command = Command::new(image);
+        command.current_dir(&self.folder)
+            .arg("--owned-clipboard-probe-v1")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+            .creation_flags(0x0800_0000);
+        for (name, _) in std::env::vars_os() {
+            let n=name.to_string_lossy().to_ascii_uppercase();
+            if n.starts_with("DOTNET_") || n.starts_with("COREHOST_")
+                || n.starts_with("COMPLUS_") || n.starts_with("CORECLR_")
+                || n.starts_with("COR_") {
+                command.env_remove(name);
+            }
+        }
+        // MUST assign exact returned child to private owned job before sending
+        // any frame. It accepts only inherited stdio in the fixture, no payload.
+        command.spawn()
+    }
+
     fn open_exact(&self, reason: Option<&str>) -> io::Result<Child> {
         // No rehash needed: verified leaves stay held with sharing limited to readers.
         // Rechecking the closed tree prevents treating new unmanifested modules as part of the package.

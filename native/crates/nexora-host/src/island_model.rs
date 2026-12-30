@@ -806,3 +806,6 @@ pub(crate) mod volume {
         }
     }
 }
+
+// Default-disabled clipboard foundation; no listener registration.
+pub(crate) mod clipboard;
