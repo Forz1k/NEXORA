@@ -433,7 +433,7 @@ fn words(bytes: &[u8]) -> Vec<u32> {
         .map(|p| u32::from_le_bytes(*p))
         .collect()
 }
-fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: i32) -> bool {
+pub(super) fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: i32) -> bool {
     let Some(g) = Graphics::new(dc) else {
         return false;
     };

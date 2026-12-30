@@ -1,0 +1,58 @@
+name: Island 3.1 bounded media artwork
+on:
+  push:
+    branches: [design/island-31-media-art]
+permissions:
+  contents: read
+jobs:
+  media:
+    if: github.repository == 'Forz1k/NEXORA' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native
+    env:
+      NEXORA_ISLAND_HOSTED_HWND: '1'
+      NEXORA_ISLAND_ART_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Exact source, strict default and media builds
+        run: |
+          if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){ throw 'Unexpected source' }
+          Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'Toolchain'}
+          cargo +1.100.1 clippy --locked -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Default host'}
+          cargo +1.100.1 clippy --locked --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Optional media host'}
+          cargo +1.100.1 test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host
+          if($LASTEXITCODE){throw 'Host regressions'}
+      - name: Own PNG over WinRT and real layered window; stale artwork and missing covers
+        run: |
+          $args2=@('+1.100.1','test','--locked','--manifest-path','media-experiment/Cargo.toml','--bin','nexora-host')
+          $vis=cargo @args2 native_island_artwork_owned_frames -- --ignored --test-threads=1 --nocapture
+          $ret=$LASTEXITCODE; $vis|Write-Host
+          if($ret -or ($vis -join "`n") -notmatch 'ISLAND_ART_WINDOW_PASS='){throw 'Missing window evidence'}
+          $os=cargo @args2 native_media_owned_fixture -- --ignored --test-threads=1 --nocapture
+          $ret=$LASTEXITCODE; $os|Select-String 'ISLAND_(MEDIA|ART|SEEK|LYRICS|TIMELINE)_'
+          if($ret -or ($os -join "`n") -notmatch 'ISLAND_(ART_GSMTC_PASS|MEDIA_NOT_RUN)='){throw 'No explicit OS result'}
+      - name: Original synthetic frames only
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $out=Join-Path $env:RUNNER_TEMP 'nx31-art-png'
+          New-Item -ItemType Directory $out|Out-Null
+          foreach($name in @('compact','player','changed-track-no-cover')){
+            $src=Join-Path $env:RUNNER_TEMP "nx31-art-frames/$name.bmp"
+            $im=[Drawing.Image]::FromFile($src)
+            try{$im.Save((Join-Path $out "$name.png"),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island31-media-art-owned
+          path: ${{ runner.temp }}/nx31-art-png/
+          retention-days: 1
+          if-no-files-found: error

@@ -65,7 +65,22 @@ impl Selected {
         }
     }
 }
+// One-shot in-process, explicitly armed only by the synthetic artwork test.
+thread_local!{static ART_FRAME:RefCell<Option<Option<Selected>>>=const{RefCell::new(None)};}
+pub(super) fn capture_art(d:&Data,dir:&std::path::Path,name:&str)->usize {
+    assert!(d.reference_scene() && !d.flat.get() && d.page.get()!=Page::Clipboard);
+    ART_FRAME.set(Some(None));
+    assert!(d.present(d.window.get(),None),"owned layered window presentation failed");
+    let mut selected=ART_FRAME.take().flatten().expect("actual owned HWND frame");
+    selected.name=name.into();
+    let red=selected.bits.iter().filter(|&&p|{
+        let(r,g,b)=((p>>16)&255,(p>>8)&255,p&255);
+        r>175 && (43..85).contains(&g) && (65..113).contains(&b) && r>g*2
+    }).count();
+    selected.write(dir);red
+}
 pub(super) fn presented(d:&Data,r:Rect,bits:&[u32]){
+    ART_FRAME.with_borrow_mut(|f|{if let Some(entry)=f && entry.is_none(){*entry=Some(Selected{name:String::new(),w:r.r,h:r.b,bits:bits.to_vec()});}});
     TAPE.with_borrow_mut(|slot|{
         let Some(t)=slot else{return};
         let g=d.frame.get().unwrap();

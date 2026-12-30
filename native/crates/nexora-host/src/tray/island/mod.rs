@@ -547,7 +547,7 @@ impl Data {
     }
     fn compact_activity_widths(&self)->(i32,i32) {
         #[cfg(feature="gsmtc-media")]
-        let media=if self.track_pill(){(100+8*self.media_view.borrow().title.chars().count().min(40) as i32).clamp(128,200)}else{0};
+        let media=if self.track_pill(){200}else{0}; // same activity lane for short and long track titles
         #[cfg(not(feature="gsmtc-media"))]
         let media=0;
         let right=if self.privacy_fixture()!=0{if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};

@@ -566,6 +566,14 @@ pub(super) fn draw_neighbour_borders(dc:Raw,d:&Data,g:super::liquid::FrameGeomet
         }
     }
 }
+/// Resolve only the thumbnail belonging to this currently displayed live track. Nothing
+/// in paint opens a provider, decodes a stream, caches a last track, or authorizes playback.
+#[cfg(feature="gsmtc-media")]
+fn track_art(d:&Data)->Option<std::sync::Arc<super::media::artwork::Art>> {
+    if !d.media_enabled.get() || d.suppressed.get(){return None;}
+    let v=d.media_view.try_borrow().ok()?;
+    d.media_client.try_borrow().ok()?.as_ref()?.art(v.generation,v.track_revision)
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -664,7 +672,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if let Some(m)=layout.media && d.track_pill() {
             let v=d.media_view.borrow();
             let mw=m.r-m.l;
-            icon(Icon::Music,m.l+11,(m.t+m.b)/2-8,16,theme(0xb5a2ff,8));
+            if hc || !track_art(d).is_some_and(|a|a.draw(dc,dp(m.l+11),dp(d.fit_y((m.t+m.b)/2-8)),dp(16))) {
+                icon(Icon::Music,m.l+11,(m.t+m.b)/2-8,16,theme(0xb5a2ff,8));
+            }
             let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause));
             let show_wave=mw>=190 && d.playing();
             let reserve=if show_wave{58}else if mw>=104{35}else{7};
@@ -1408,7 +1418,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 #[cfg(feature = "gsmtc-media")]
                 {
                     let v = d.media_view.borrow();
-                    // A real media-source icon, intentionally not an album-cover placeholder.
+                    // Display genuine current artwork, otherwise the neutral music glyph.
                     let x=strip.l+15; let y=strip.t+39;
                     let icon_bg=blend(card,accent,23);
                     {
@@ -1417,7 +1427,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let cover=super::morph_text::group(dc,rect(x-1,y-1,x+61,y+61));
                         if cover.visible {
                             box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
-                            icon(Icon::Music,x+17,y+17,26,accent);
+                            if hc || !track_art(d).is_some_and(|a|a.draw(dc,dp(x+1),dp(d.fit_y(y+1)),dp(58).min(dp(d.fit_y(y+59)-d.fit_y(y+1))))) {
+                                icon(Icon::Music,x+17,y+17,26,accent);
+                            }
                         }
                     }
                     let left=x+72;
@@ -1646,9 +1658,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 wash(a,18,card,panel);
                 let solo=w>=700 && layout==MediaLayout::CoverOnly;let cover=if solo{112}else if scene::narrow(w){96}else{108};let l=a.l+if solo{68}else{16};let top=156;let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
-                wash(art,13,blend(tile,accent,35),panel);
+                let art_image=(!hc).then(||track_art(d)).flatten();
+                let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
+                wash(art,13,blend(tile,art_accent,35),panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
-                    let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
+                    let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));
+                    if !art_image.is_some_and(|a|a.draw(dc,dp(l+1),dp(d.fit_y(top+1)),sz)) {
+                        let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
+                    }
                 }
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
                 txt(title,info,top,a.r-14,top+28,if solo{24}else{20},650,ink);
@@ -2157,7 +2174,18 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let arch=(p*std::f32::consts::PI).sin();
         let x=(mix(start.l+11,g.target.l+66)-(arch*43.)as i32).max(r.l+5);
         let top=mix(start.t+10,190).min(r.b-size-4);
-        stroke_icon(dc,Icon::Music,dp(x),dp(top),dp(size),blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
+        let drawn=!high_contrast() && track_art(d).is_some_and(|art|{
+            let w=g.target.r-g.target.l;
+            let solo=w>=700 && d.media_layout.get()==crate::island_media_center::MediaLayout::CoverOnly;
+            let side=if solo{112}else if scene::narrow(w){96}else{108};
+            let left=g.target.l+16+if solo{68}else{16};
+            let end_size=(side-2).min(d.fit_y(156+side-1)-d.fit_y(157));
+            let size=mix(16,end_size);
+            let x=(mix(start.l+11,left+1)-(arch*43.)as i32).max(r.l+1);
+            let y=mix((start.t+start.b)/2-8,d.fit_y(157)).min(r.b-size-1);
+            art.draw(dc,dp(x),dp(y),dp(size))
+        });
+        if !drawn{stroke_icon(dc,Icon::Music,dp(x),dp(top),dp(size),blend(rgb(0xb5a2ff),ink,(p*100.)as u32));}
     }
     #[cfg(test)]
     if g.source==2 && d.page.get()==Page::PrivacyFixture {
