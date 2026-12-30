@@ -148,6 +148,14 @@ public partial class MainWindow
                 if (islandFrame == "home" && (islandPreview?.Source is not BitmapImage custom || !custom.UriSource.ToString().EndsWith("home-sakura.png", StringComparison.Ordinal) || Math.Abs(islandPreview.Opacity - .9) > .001))
                     problems.Add("island custom opacity preview double attenuation");
                 if (ReadIslandLook() != islandLook) problems.Add("island look was not stored");
+                var beforeBehavior = islandBehavior;
+                if (beforeBehavior != new IslandBehavior()) problems.Add("island behavior default" );
+                ChangeIslandBehavior(beforeBehavior with { Border = 5, Speed = 150, Brightness = 80, Glow = 60, Thickness = 2, Reverse = true, AutoLeave = true, KeepOpen = true, Reduced = true });
+                await Task.Delay(400); await Idle();
+                if (ReadIslandBehavior() != islandBehavior || ReadIslandLook() != islandLook) problems.Add("island behavior was not stored separately");
+                PageScroll.ScrollToVerticalOffset(350); await Idle(); Save("page-island-rgb", 1); PageScroll.ScrollToTop();
+                ChangeIslandBehavior(beforeBehavior); await Task.Delay(400); await Idle();
+                if (ReadIslandBehavior() != beforeBehavior) problems.Add("island behavior restore");
                 if (IslandDigest is null) problems.Add("no bundled island");
                 else
                 {

@@ -161,19 +161,60 @@ fn native_reference_owned_frames() {
     let id = d.window.get();
     // Exercise 100 real owned HWND geometry cycles without moving the user's cursor.
     for _ in 0..100 {
-        island.toggle_pin();
+        let x=d.size.get().0/2; let y=d.dip(20);
+        unsafe { SendMessageW(w, 0x202, 0, ((y as isize)<<16)|x as isize); }
         assert_eq!(d.curve.get().to, 1.);
         assert_eq!(d.window.get(), id);
         assert_eq!(d.shapes(d.size.get().0, d.size.get().1).len(), 1);
         unsafe { SendMessageW(w, 0x2a3, 0, 0); }
         assert_eq!(d.curve.get().to, 1., "leave is not close");
-        island.toggle_pin();
+        let close=scene::close_area(d.logical(d.size.get().0));
+        let x=d.dip((close.l+close.r)/2); let y=d.dip((close.t+close.b)/2);
+        unsafe { SendMessageW(w, 0x202, 0, ((y as isize)<<16)|x as isize); }
         assert_eq!(d.curve.get().to, 0.);
         assert_eq!(d.window.get(), id);
+        unsafe { SendMessageW(w, 0x200, 0, 0); }
+        assert!(!d.hover.get(), "explicit collapse gates hover until leave");
         assert_eq!(d.logical(d.size.get().1), scene::COMPACT_H);
     }
     println!("NEXORA_ISLAND_SINGLE_SURFACE=PASS;cycles=100;owned_hwnd;same_window;leave_does_not_close;independent_duplicate=NOT_CREATED");
     capture(&island, &dir, "086-compact.bmp");
+    // Reverse an in-flight geometry transition using actual owned-window click dispatch.
+    // Inject elapsed time for reproducibility, not a claim of host frame rate.
+    let old_reduced = d.system_reduced.replace(false);
+    if !high_contrast() {
+        d.no_motion.set(false);
+        let click_header = || unsafe { SendMessageW(w,0x202,0,((d.dip(20) as isize)<<16)|(d.size.get().0/2) as isize); };
+        click_header();
+        let opened = d.curve.get(); assert!(opened.animating(Instant::now()));
+        let mut sample = opened; sample.start = Instant::now()-std::time::Duration::from_millis(110);
+        d.curve.set(sample);
+        unsafe { SendMessageW(w,0x113,MOTION_TICK,0); }
+        click_header();
+        let reverse = d.curve.get(); assert_eq!(reverse.to,0.);
+        assert!(reverse.from > 0. && reverse.from <= 1.);
+        click_header(); assert_eq!(d.curve.get().to,1.);
+        d.no_motion.set(true);
+        d.dismiss_expansion();
+        assert_eq!(d.curve.get().to,0.);
+        println!("NEXORA_ISLAND_REVERSE=PASS;actual_owned_WM_LBUTTONUP;elapsed_injected;no_fps_claim");
+    }
+    d.system_reduced.set(old_reduced);
+    d.no_motion.set(true);
+    // Use a synthetic hover-intent fixture and actual leave/timer messages. Explicit use
+    // is never subject to this opt-in expiry. Pin independently defeats the timer.
+    d.hover.set(true); d.pinned.set(false); d.target();
+    d.set_behavior(behavior::Behavior { auto_leave: true, keep_open: true, ..Default::default() });
+    unsafe { SendMessageW(w,0x2a3,0,0); }
+    assert!(d.auto_leave_since.get().is_none()); assert_eq!(d.curve.get().to,1.);
+    d.set_behavior(behavior::Behavior { auto_leave: true, ..Default::default() });
+    unsafe { SendMessageW(w,0x2a3,0,0); }
+    assert!(d.auto_leave_since.get().is_some());
+    d.auto_leave_since.set(Some(Instant::now()-std::time::Duration::from_millis(800)));
+    unsafe { SendMessageW(w,0x113,AUTO_LEAVE_TICK,0); }
+    assert_eq!(d.curve.get().to,0.); assert!(d.auto_leave_since.get().is_none());
+    d.set_behavior(behavior::Behavior::default());
+    println!("NEXORA_ISLAND_AUTO_LEAVE=PASS;opt_in;pin_prevents;owned_leave_timer;elapsed_injected");
     island.toggle_pin();
     capture(&island, &dir, "088-expanded.bmp");
     unsafe { UpdateWindow(w) };
@@ -350,6 +391,31 @@ fn native_reference_owned_frames() {
     unsafe { SendMessageW(w, 0x200, 0, 0) };
     assert!(!d.hover.get(), "click-only Island must ignore hover");
     d.set_look(look::Look::default());
+    // Config is strict and opt-in; actual native timer is armed only when visible and allowed.
+    let reduced = d.system_reduced.replace(false);
+    d.no_motion.set(false);
+    if !high_contrast() {
+        d.set_behavior(behavior::Behavior { border: 1, ..Default::default() });
+        assert!(d.border_timer.get());
+        capture(&island, &dir, "dynamic-contour-a.bmp");
+        d.set_behavior(behavior::Behavior { border: 2, reverse: true, ..Default::default() });
+        capture(&island, &dir, "dynamic-contour-b.bmp");
+        d.set_behavior(behavior::Behavior { border: 5, reduced: true, ..Default::default() });
+        assert!(!d.border_timer.get());
+        assert_eq!(d.border_phase(Instant::now()), 0.);
+        unsafe { UpdateWindow(w); SendMessageW(w, 0x113, BORDER_TICK, 0); }
+        assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
+        d.set_behavior(behavior::Behavior { border: 5, ..Default::default() });
+        assert!(d.border_timer.get());
+        d.suppressed.set(true);
+        unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
+        assert!(!d.border_timer.get());
+        d.suppressed.set(false);
+        println!("NEXORA_ISLAND_RGB=PASS;owned_HWND;timer_enabled;reduced_stops;hidden_stops;queued_tick_no_invalidation");
+    }
+    d.set_behavior(behavior::Behavior::default());
+    d.no_motion.set(true);
+    d.system_reduced.set(reduced);
     d.seed_weather(None);
     d.media_enabled.set(false);
     assert!(d.media_client.borrow().is_none());

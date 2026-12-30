@@ -342,6 +342,12 @@ pub(super) fn widget_preview(top: i32, bottom: i32, small: bool) -> Option<Widge
 }
 /// Home, Reference 03: clock on the left, CPU and RAM beside it, a status strip below them.
 pub(super) fn home_cards(w: i32) -> [Rect; 4] {
+    if w >= 700 {
+        let split = 16 + (w - 42) * 55 / 100;
+        let mid = (16 + split) / 2;
+        return [rect(split + 12, 185, w - 16, 327), rect(16, 263, mid - 4, 349),
+            rect(mid + 6, 263, split, 349), rect(split + 12, 116, w - 16, 175)];
+    }
     let span = w - 32;
     let a = 16 + span * 30 / 100;
     let b = a + 10 + span * 27 / 100;
@@ -353,7 +359,18 @@ pub(super) fn home_cards(w: i32) -> [Rect; 4] {
     ]
 }
 pub(super) const HOME_TILES_Y: i32 = 274;
+pub(super) fn is_home_tile(page: Page, target: Target) -> bool {
+    page == Page::Home && matches!(target, Target::Settings(_) | Target::Tab(Page::Volume))
+}
 fn home_tile(w: i32, i: i32) -> Rect {
+    if w >= 700 {
+        let split = 16 + (w - 42) * 55 / 100;
+        let gap = 8;
+        let cell = (split - 16 - 2*gap) / 3;
+        let x = 16 + (i%3)*(cell+gap);
+        let y = 128 + (i/3)*65;
+        return rect(x,y,x+cell,y+61);
+    }
     let gap = if narrow(w) { 6 } else { 12 };
     let width = (w - 32 - gap * 5) / 6;
     let x = 16 + i * (width + gap);

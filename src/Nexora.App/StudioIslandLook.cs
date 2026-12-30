@@ -18,6 +18,15 @@ namespace Nexora.App;
 public partial class MainWindow
 {
     private sealed record IslandLook(int Theme = 0, int Scale = 100, int Opacity = 100, bool Edge = false, bool Click = false);
+    private sealed record IslandBehavior(bool AutoLeave = false, bool KeepOpen = false, int Border = 0, int Speed = 100,
+        int Brightness = 75, int Glow = 40, int Thickness = 1, bool Reverse = false, bool Compact = true, bool Expanded = true, bool Reduced = false);
+    private const string IslandBehaviorHead = "nexora-island-behavior 1";
+    private IslandBehavior islandBehavior = new();
+    private System.Windows.Threading.DispatcherTimer? islandBehaviorSave;
+    private readonly List<Button> islandBorderModes = new(), islandBehaviorToggles = new();
+    private Slider? islandBorderSpeed, islandBorderBrightness, islandBorderGlow, islandBorderThickness;
+    private TextBlock? islandBorderSpeedText, islandBorderBrightnessText, islandBorderGlowText, islandBorderThicknessText;
+    private string IslandBehaviorPath => Path.Combine(store.DirectoryPath, "island-behavior.txt");
     private static readonly (string Id, string Name)[] IslandThemes = { ("aurora", "Aurora"), ("obsidian", "Obsidian"), ("ocean", "Ocean"), ("sakura", "Sakura"), ("pure", "Pure") };
     private const string IslandLookHead = "nexora-island-look 1";
 
@@ -53,6 +62,59 @@ public partial class MainWindow
             return ok ? new(part[0], part[1], part[2], part[3] == 1, part[4] == 1) : new();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    private IslandBehavior ReadIslandBehavior()
+    {
+        try
+        {
+            var file = new FileInfo(IslandBehaviorPath);
+            if (!file.Exists || file.Length is < 2 or > 128 || (file.Attributes & FileAttributes.ReparsePoint) != 0) return new();
+            string text = File.ReadAllText(file.FullName).Trim();
+            if (!text.StartsWith(IslandBehaviorHead + " ", StringComparison.Ordinal)) return new();
+            var p = text[IslandBehaviorHead.Length..].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Select(v => int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1).ToArray();
+            bool ok = p.Length == 11 && new[] { 0, 1, 7, 8, 9, 10 }.All(i => p[i] is 0 or 1)
+                && p[2] is >= 0 and <= 8 && p[3] is >= 25 and <= 200 && p[4] is >= 0 and <= 100
+                && p[5] is >= 0 and <= 100 && p[6] is >= 1 and <= 3;
+            return ok ? new(p[0] == 1, p[1] == 1, p[2], p[3], p[4], p[5], p[6], p[7] == 1,
+                p[8] == 1, p[9] == 1, p[10] == 1) : new();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    private void SaveIslandBehavior()
+    {
+        islandBehaviorSave?.Stop();
+        if (safeMode || readOnly) return;
+        string pending = IslandBehaviorPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(store.DirectoryPath);
+            var b = islandBehavior;
+            File.WriteAllText(pending, string.Create(CultureInfo.InvariantCulture,
+                $"{IslandBehaviorHead} {(b.AutoLeave ? 1 : 0)} {(b.KeepOpen ? 1 : 0)} {b.Border} {b.Speed} {b.Brightness} {b.Glow} {b.Thickness} {(b.Reverse ? 1 : 0)} {(b.Compact ? 1 : 0)} {(b.Expanded ? 1 : 0)} {(b.Reduced ? 1 : 0)}\n"));
+            File.Move(pending, IslandBehaviorPath, overwrite: true);
+            uint message = RegisterIslandLookMessage("NEXORA.Island.Look.v1");
+            if (message != 0) PostIslandLookMessage(new IntPtr(0xffff), message, IntPtr.Zero, IntPtr.Zero);
+            if (islandLookState is not null) islandLookState.Text = TranslateStudio("Поведение сохранено. Рамка обновится на запущенном острове.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { if (islandLookState is not null) islandLookState.Text = TranslateStudio("Не удалось сохранить поведение острова."); }
+        finally
+        {
+            try { File.Delete(pending); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private void ChangeIslandBehavior(IslandBehavior next)
+    {
+        if (islandLookFilling || next == islandBehavior) return;
+        islandBehavior = next;
+        ShowIslandLook();
+        islandBehaviorSave ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(220), System.Windows.Threading.DispatcherPriority.Background, (_, _) => SaveIslandBehavior(), Dispatcher);
+        islandBehaviorSave.Stop(); islandBehaviorSave.Start();
     }
 
     private void SaveIslandLook()
@@ -152,7 +214,7 @@ public partial class MainWindow
             var row = new DockPanel();
             value = Say("", 13); value.Width = 52; value.TextAlignment = TextAlignment.Right; value.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(value, Dock.Right);
-            var slider = new Slider { Minimum = low, Maximum = high, SmallChange = 1, LargeChange = 5, TickFrequency = 5, IsSnapToTickEnabled = true, Style = (Style)FindResource("StudioSlider") };
+            var slider = new Slider { Minimum = low, Maximum = high, SmallChange = 1, LargeChange = 5, TickFrequency = high <= 3 ? 1 : 5, IsSnapToTickEnabled = true, Style = (Style)FindResource("StudioSlider") };
             AutomationProperties.SetName(slider, caption);
             slider.ValueChanged += (_, e) => change((int)Math.Round(e.NewValue));
             row.Children.Add(value); row.Children.Add(slider);
@@ -193,6 +255,42 @@ public partial class MainWindow
             openings.Children.Add(pill);
         }
         right.Children.Add(openings);
+        right.Children.Add(Caption("Поведение", 14));
+        var behaviorButtons = new WrapPanel();
+        void Toggle(string name, int id, Func<IslandBehavior, IslandBehavior> change)
+        {
+            var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(0, 0, 6, 5) };
+            pill.Click += (_, _) => ChangeIslandBehavior(change(islandBehavior));
+            islandBehaviorToggles.Add(pill); behaviorButtons.Children.Add(pill);
+        }
+        Toggle("Закрывать при уходе мыши", 0, b => b with { AutoLeave = !b.AutoLeave });
+        Toggle("Закрепить", 1, b => b with { KeepOpen = !b.KeepOpen });
+        Toggle("Уменьшить движение", 2, b => b with { Reduced = !b.Reduced });
+        right.Children.Add(behaviorButtons);
+        right.Children.Add(Say("Автозакрытие действует только после наведения; нажатие на элемент закрепляет текущую панель до явного сворачивания.", 11, false, "HomeBannerInk", true));
+        right.Children.Add(Caption("RGB · рамка острова", 16));
+        var modes = new WrapPanel();
+        foreach (var (name, id) in new[] { ("Нет", 0), ("Aurora", 1), ("Sunset", 2), ("Ocean", 3),
+            ("Neon", 4), ("Rainbow", 5), ("NEXORA Signature", 6), ("Breathing", 7), ("Comet", 8) })
+        {
+            var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(0, 0, 6, 5) };
+            pill.Click += (_, _) => ChangeIslandBehavior(islandBehavior with { Border = id });
+            islandBorderModes.Add(pill); modes.Children.Add(pill);
+        }
+        right.Children.Add(modes);
+        islandLookFilling = true;
+        islandBorderSpeed = Ruler("Скорость переливания", 25, out islandBorderSpeedText, 200, v => ChangeIslandBehavior(islandBehavior with { Speed = v }));
+        islandBorderBrightness = Ruler("Яркость рамки", 0, out islandBorderBrightnessText, 100, v => ChangeIslandBehavior(islandBehavior with { Brightness = v }));
+        islandBorderGlow = Ruler("Свечение рамки", 0, out islandBorderGlowText, 100, v => ChangeIslandBehavior(islandBehavior with { Glow = v }));
+        islandBorderThickness = Ruler("Толщина рамки", 1, out islandBorderThicknessText, 3, v => ChangeIslandBehavior(islandBehavior with { Thickness = v }));
+        islandLookFilling = false;
+        // Reuse the toggle host, now appended after the RGB settings as a separate row.
+        behaviorButtons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        Toggle("Обратное направление", 3, b => b with { Reverse = !b.Reverse });
+        Toggle("Компактный", 4, b => b with { Compact = !b.Compact });
+        Toggle("Раскрытый", 5, b => b with { Expanded = !b.Expanded });
+        right.Children.Add(behaviorButtons);
+        right.Children.Add(Say("Предпросмотр RGB в самом запущенном острове. При скрытии, игровом режиме и уменьшенном движении переливание останавливается.", 11, false, "HomeBannerInk", true));
         islandLookState = Say("", 12, false, "HomeBannerInk", true); islandLookState.Margin = new Thickness(0, 10, 0, 0);
         AutomationProperties.SetLiveSetting(islandLookState, AutomationLiveSetting.Polite);
         right.Children.Add(islandLookState);
@@ -207,6 +305,7 @@ public partial class MainWindow
         IslandReferencePage.Children.Insert(0, islandColumns);
         IslandReferencePage.Children.Insert(0, BuildIslandRun());
         islandLook = safeMode ? new() : ReadIslandLook();
+        islandBehavior = safeMode ? new() : ReadIslandBehavior();
         ShowIslandLook();
         LayoutIslandLook();
     }
@@ -265,6 +364,13 @@ public partial class MainWindow
         islandPreview.Margin = new Thickness(0, islandLook.Edge ? 0 : 14, 0, 0);
         islandLookFilling = true;
         islandScale.Value = islandLook.Scale; islandOpacity.Value = islandLook.Opacity;
+        if (islandBorderSpeed is not null && islandBorderBrightness is not null && islandBorderGlow is not null && islandBorderThickness is not null)
+        {
+            islandBorderSpeed.Value = islandBehavior.Speed; islandBorderBrightness.Value = islandBehavior.Brightness;
+            islandBorderGlow.Value = islandBehavior.Glow; islandBorderThickness.Value = islandBehavior.Thickness;
+            islandBorderSpeedText!.Text = islandBehavior.Speed + "%"; islandBorderBrightnessText!.Text = islandBehavior.Brightness + "%";
+            islandBorderGlowText!.Text = islandBehavior.Glow + "%"; islandBorderThicknessText!.Text = islandBehavior.Thickness + " px";
+        }
         islandLookFilling = false;
         islandScaleText.Text = islandLook.Scale + "%"; islandOpacityText.Text = islandLook.Opacity + "%";
         void Mark(Button item, bool on) { StudioNavSelection.SetIsCurrent(item, on); item.SetResourceReference(BorderBrushProperty, on ? "Accent" : "Ground"); AutomationProperties.SetItemStatus(item, on ? TranslateStudio("Выбрано") : ""); }
@@ -273,5 +379,8 @@ public partial class MainWindow
         for (int i = 0; i < islandThemeTiles.Count; i++) Edge(islandThemeTiles[i], i == islandLook.Theme);
         foreach (var item in islandPlacements) Edge(item, Equals(item.DataContext, islandLook.Edge));
         foreach (var item in islandOpenings) Mark(item, Equals(item.DataContext, islandLook.Click));
+        foreach (var item in islandBorderModes) Mark(item, Equals(item.Tag, islandBehavior.Border));
+        bool[] states = { islandBehavior.AutoLeave, islandBehavior.KeepOpen, islandBehavior.Reduced, islandBehavior.Reverse, islandBehavior.Compact, islandBehavior.Expanded };
+        foreach (var item in islandBehaviorToggles) if (item.Tag is int i && i >= 0 && i < states.Length) Mark(item, states[i]);
     }
 }

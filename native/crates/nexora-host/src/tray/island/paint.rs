@@ -471,7 +471,7 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
 }
 /// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
 pub(super) fn panel_color(d: &Data) -> u32 {
-    d.look.get().tint(0x151226)
+    if d.look.get().theme == 4 { d.look.get().tint(0x151025) } else { 0x111216 }
 }
 /// Colours are COLORREF; `part` is a percentage of `b`.
 fn blend(a: u32, b: u32, part: u32) -> u32 {
@@ -501,17 +501,20 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             rgb(look.tint(v))
         }
     };
-    let ground = theme(0x080a13, 5);
-    let panel = theme(0x151025, 5);
-    let card = theme(0x25223a, 5);
-    let rail = theme(0x37364b, 5);
-    let tile = theme(0x28243d, 5);
-    let edge = theme(0x514c68, 8);
-    let outer = theme(0x8f77b2, 8);
-    let ink = theme(0xfcfbff, 8);
-    let low = theme(0xd3c8f5, 8);
+    // Keep the material neutral even in Sakura; accent only interaction and local reflection.
+    // Pure still uses its existing light color transformation, high contrast uses OS colors.
+    let surface = |dark, pure, system| if look.theme == 4 || hc { theme(pure, system) } else { rgb(dark) };
+    let ground = surface(0x08090b, 0x080a13, 5);
+    let panel = surface(0x111216, 0x151025, 5);
+    let card = surface(0x202126, 0x25223a, 5);
+    let rail = surface(0x383a40, 0x37364b, 5);
+    let tile = surface(0x24252a, 0x28243d, 5);
+    let edge = surface(0x494b54, 0x514c68, 8);
+    let outer = surface(0x656974, 0x8f77b2, 8);
+    let ink = surface(0xf8f9fc, 0xfcfbff, 8);
+    let low = surface(0xc6c9d1, 0xd3c8f5, 8);
     let accent = theme(0xd2a8ff, 8);
-    let active = theme(0x65429b, 5);
+    let active = blend(card, theme(0x65429b, 5), 40);
     let box_ = |r: Rect, radius: i32, color, line| {
         let px = dp(1).max(1) as f32;
         if !hc && glass::panel(dc, r, dp(radius) as f32, color, line, px) {
@@ -538,16 +541,20 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     // Outside the shapes only the smooth edge survives, so it starts from the rim colour.
     fill(dc, area, if hc || d.flat.get() { ground } else { outer });
     let open = h > scene::COMPACT_H + 3;
-    let pill = scene::pill(w, if open { d.pill_width().min(w - 80) } else { d.pill_width() });
+    let pill = scene::pill(w, if open { d.pill_width().min((w - 80).max(1)) } else { d.pill_width() });
     // One surface at every frame, including the expanding header. No second pill-shaped fill.
-    box_(rect(0, 0, w, h), 20.min(h / 2), if open { panel } else { theme(0x151226, 5) }, blend(outer, panel, 24));
+    box_(rect(0, 0, w, h), 20.min(h / 2), if open { panel } else { surface(0x121318,0x151226,5) }, blend(outer, panel, 24));
     let page = d.page.get();
     let (curve, now) = (d.curve.get(), Instant::now());
     if open && !hc && look.theme != 4 {
-        glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 112);
-        glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 77);
+        glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 52);
+        glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 37);
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
+    }
+    let border = d.behavior.get();
+    if !hc && border.enabled(open) {
+        glass::contour(dc, area, dp(20) as f32, dp(1).max(1) as f32, border, d.border_phase(now));
     }
     let time = d.clock();
     let f = d.focus.get();
@@ -1075,9 +1082,12 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let [clock, cpu, ram, strip] = scene::home_cards(w);
             let small = scene::narrow(w);
             let radius = 14;
+            if w >= 700 {
+                txt("НАСТРОЙКИ WINDOWS", 22, 105, cpu.r, 125, 10, 600, low);
+            }
             // One featured weather/clock scene, a shared telemetry field, a quiet
             // status rail. No action targets change or disappear.
-            let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 38 });
+            let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 23 });
             wash(rect(clock.l, clock.t, clock.r, clock.b), 19, sky, panel);
             if !hc && look.theme != 4 {
                 glass::ambient(dc, rect(clock.l + 5, clock.t + 5, clock.r - 5, clock.b - 5), theme(0x468bd9, 8), 92);
@@ -1099,6 +1109,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 blend(rail, low, 18),
             );
             wash(rect(strip.l, strip.t, strip.r, strip.b), 12, card, panel);
+            if w >= 700 { txt("МЕДИА", strip.l + 14, strip.t + 2, strip.r - 10, strip.t + 21, 10, 500, low); }
             if let Some(now) = d.home_weather() {
                 // Reference 03: sky, temperature and city. The clock stays on the pill above.
                 let cloudy = now.code > 1;
@@ -1243,15 +1254,18 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     header.clone()
                 },
             );
-            icon(glyph, strip.l + 16, strip.t + 14, 18, accent);
+            icon(glyph, strip.l + 16, strip.t + if w >= 700 { 25 } else { 14 }, 18, accent);
             let power = d.power.borrow();
-            let cut = if small {
+            if w >= 700 {
+                txt(&power.summary, clock.l + 12, 329, clock.r - 12, 349, 11, 500, low);
+            }
+            let cut = if small || w >= 700 {
                 strip.r - 10
             } else {
                 strip.l + (strip.r - strip.l) * 56 / 100
             };
-            txt(&line, strip.l + 44, strip.t, cut, strip.b, 13, 600, ink);
-            if !small {
+            txt(&line, strip.l + 44, strip.t + if w >= 700 { 20 } else { 0 }, cut, strip.b, 13, 600, ink);
+            if !small && w < 700 {
                 icon(Icon::Power, cut + 12, strip.t + 14, 18, accent);
                 txt(
                     &power.summary,
@@ -1531,7 +1545,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 // Inactive controls still have a clear filled hit surface. Save bright
                 // borders for focus, interaction and the primary action.
                 let color = match page {
-                    Page::Home if r.t == scene::HOME_TILES_Y => match b.icon {
+                    Page::Home if scene::is_home_tile(page, b.target) => match b.icon {
                         Some(Icon::Network | Icon::Bluetooth) => blend(tile, theme(0x45a6ff, 8), 13),
                         Some(Icon::Moon) => blend(tile, accent, 16),
                         _ => blend(tile, low, 8),
@@ -1539,7 +1553,14 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     Page::Tools if r.t == 118 => blend(card, accent, 20),
                     _ => card,
                 };
-                wash(area, if page == Page::Home { 15 } else { 12 }, color, panel);
+                if w >= 700 && scene::is_home_tile(page, b.target) {
+                    // An icon with a neutral/colored local halo, not six glossy rectangular tiles.
+                    let cx = (r.l + r.r) / 2;
+                    let circle = rect(cx - 19, r.t + 1, cx + 19, r.t + 39);
+                    box_(circle, 19, color, blend(color, edge, 25));
+                } else {
+                    wash(area, if page == Page::Home { 12 } else { 12 }, color, panel);
+                }
             } else {
             if !hc && look.theme != 4 && b.primary {
                 glass::ambient(dc, rect(r.l - out - 5, r.t - 6, r.r + out + 5, r.b + 6), accent, 85);
@@ -1548,7 +1569,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 area,
                 if tab {
                     12
-                } else if page == Page::Home && r.t == scene::HOME_TILES_Y {
+                } else if scene::is_home_tile(page, b.target) {
                     15
                 } else {
                     12
@@ -1638,7 +1659,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             txt(detail, left, r.t + 36, r.r - 8, r.b - 7, 11, 400, low);
             continue;
         }
-        let quick = page == Page::Home && r.t == scene::HOME_TILES_Y;
+        let quick = scene::is_home_tile(page, b.target);
         let stack = quick;
         let text_top = if quick && b.text.is_empty() {
             r.b

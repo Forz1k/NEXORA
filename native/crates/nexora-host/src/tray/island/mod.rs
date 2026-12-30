@@ -1,5 +1,6 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
+mod behavior;
 mod glass;
 mod layer;
 mod load;
@@ -38,6 +39,8 @@ const MOTION_TICK: usize = 0x4911;
 const FOCUS_TICK: usize = 0x4912;
 const CLOCK_TICK: usize = 0x4913;
 const PC_RESULT_TICK: usize = 0x4915;
+const BORDER_TICK: usize = 0x4916;
+const AUTO_LEAVE_TICK: usize = 0x4914;
 const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
 const PMV2: isize = -4;
 const REPOSITION: u32 = 0x0010 | 0x0040; // SWP_NOACTIVATE | SHOWWINDOW
@@ -356,6 +359,10 @@ struct Data {
     pinned: Cell<bool>,
     hover: Cell<bool>,
     hover_blocked: Cell<bool>,
+    auto_leave_since: Cell<Option<Instant>>,
+    behavior: Cell<behavior::Behavior>,
+    border_epoch: Instant,
+    border_timer: Cell<bool>,
     content_height: Cell<i32>,
     region_failed: Cell<bool>,
     #[cfg(all(test, feature = "gsmtc-media"))]
@@ -511,13 +518,13 @@ impl Data {
     // Short interaction-only reflection. The existing window timer services it
     // and stops at the exact endpoint; no idle animation or new timer source.
     fn light_phase(&self, now: Instant) -> f32 {
-        if self.no_motion.get() || self.system_reduced.get() || high_contrast() || self.suppressed.get() || self.region_failed.get() {
+        if self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
             return 1.;
         }
         self.light_since.get().map_or(1., |start| light_progress(now.saturating_duration_since(start)))
     }
     fn start_light(&self) {
-        if self.no_motion.get() || self.system_reduced.get() || high_contrast() || self.suppressed.get() || self.region_failed.get() {
+        if self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
             self.light_since.set(None);
             return;
         }
@@ -748,7 +755,7 @@ impl Data {
             self.dismiss_expansion();
             return;
         }
-        let pill = scene::pill(lw, if open { self.pill_width().min(lw - 80) } else { self.pill_width() });
+        let pill = scene::pill(lw, if open { self.pill_width().min((lw - 80).max(1)) } else { self.pill_width() });
         #[cfg(feature = "gsmtc-media")]
         if self.track_pill() && hit(scene::pill_action(pill)) {
             let generation = self.media_presented.get();
@@ -781,6 +788,10 @@ impl Data {
         else {
             return;
         };
+        // Explicit use of a real control ends hover-preview expiry before any modal action.
+        self.cancel_auto_leave();
+        self.pinned.set(true);
+        self.hover.set(false);
         match b.target {
             Target::Tab(p) => {
                 self.pinned.set(true);
@@ -1043,6 +1054,8 @@ impl Data {
         self.cancel_pc();
         self.clear_notes_fence();
         self.region_failed.set(true);
+        self.cancel_auto_leave();
+        self.sync_border();
         self.drawn.set(None);
         self.aurora_presented.set(false);
         self.hover_blocked.set(false);
@@ -1143,6 +1156,7 @@ impl Data {
             let recovered = self.region_failed.replace(false);
             unsafe { ShowWindow(w, 4) }; // SW_SHOWNOACTIVATE
             if recovered {
+                self.sync_border();
                 self.focus.set(self.focus.get().tick(Instant::now()));
                 self.arm_timer();
                 self.schedule_clock();
@@ -1152,6 +1166,40 @@ impl Data {
             }
             self.redraw();
         }
+    }
+    fn cancel_auto_leave(&self) {
+        self.auto_leave_since.set(None);
+        unsafe { KillTimer(self.window.get(), AUTO_LEAVE_TICK) };
+    }
+    fn can_auto_leave(&self) -> bool {
+        let b = self.behavior.get();
+        b.auto_leave && !b.keep_open && self.hover.get() && !self.pinned.get()
+            && !self.suppressed.get() && !self.region_failed.get() && !self.passthrough.get()
+    }
+    fn set_behavior(&self, next: behavior::Behavior) {
+        if self.behavior.replace(next) != next {
+            self.cancel_auto_leave();
+            self.target();
+            self.redraw();
+        }
+    }
+    fn border_motion(&self) -> bool {
+        let b = self.behavior.get();
+        b.enabled(self.curve.get().to == 1.) && !b.reduced && !self.no_motion.get()
+            && !self.system_reduced.get() && !high_contrast() && !self.suppressed.get()
+            && !self.region_failed.get() && !self.window.get().is_null()
+    }
+    fn sync_border(&self) {
+        let w = self.window.get();
+        let run = self.border_motion();
+        if run && !self.border_timer.get() {
+            self.border_timer.set(unsafe { SetTimer(w, BORDER_TICK, 40, null_mut()) } != 0);
+        } else if !run && self.border_timer.replace(false) {
+            unsafe { KillTimer(w, BORDER_TICK) };
+        }
+    }
+    fn border_phase(&self, now: Instant) -> f32 {
+        if self.border_motion() { self.behavior.get().phase(now.saturating_duration_since(self.border_epoch)) } else { 0. }
     }
     fn toggle_expansion(&self) {
         if self.pinned.get() || self.hover.get() || self.curve.get().to == 1. {
@@ -1165,6 +1213,7 @@ impl Data {
         }
     }
     fn dismiss_expansion(&self) {
+        self.cancel_auto_leave();
         self.pinned.set(false);
         self.hover.set(false);
         self.hover_blocked.set(true);
@@ -1175,7 +1224,7 @@ impl Data {
         let c = self.curve.get().retarget(
             now,
             self.pinned.get() || self.hover.get(),
-            self.no_motion.get() || self.system_reduced.get(),
+            self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced,
         );
         self.curve.set(c);
         if c.to != 1. {
@@ -1193,6 +1242,7 @@ impl Data {
             unsafe { KillTimer(w, MOTION_TICK) };
         }
         self.paint_layout(false);
+        self.sync_border();
         self.redraw();
     }
     fn arm_timer(&self) {
@@ -1309,6 +1359,8 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.cancel_auto_leave();
+            self.sync_border();
             self.cancel_pc();
             self.clear_notes_fence();
             self.volume_read.set(None);
@@ -1467,6 +1519,10 @@ impl Island {
             pinned: Cell::new(false),
             hover: Cell::new(false),
             hover_blocked: Cell::new(false),
+            auto_leave_since: Cell::new(None),
+            behavior: Cell::new(behavior::Behavior::load()),
+            border_epoch: Instant::now(),
+            border_timer: Cell::new(false),
             content_height: Cell::new(Page::Home.size().1),
             region_failed: Cell::new(false),
             #[cfg(all(test, feature = "gsmtc-media"))]
@@ -1658,6 +1714,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
         match m {
             m if m != 0 && m == look::message() => {
                 d.set_look(look::Look::load());
+                d.set_behavior(behavior::Behavior::load());
                 Some(0)
             }
             0x21 => Some(3), // WM_MOUSEACTIVATE: do not activate or discard the click
@@ -1682,6 +1739,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if d.suppressed.get() || d.region_failed.get() {
                     return Some(0);
                 }
+                d.cancel_auto_leave();
                 if !d.passthrough.get() {
                     let mut t = Track {
                         size: size_of::<Track>() as _,
@@ -1704,8 +1762,31 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if d.hot.replace(None).is_some() {
                     d.redraw();
                 }
-                // Leave is not a dismissal. It only rearms deliberate hover after a close.
+                // Leaving does not dismiss by default. Opt-in hover-preview expiry only;
+                // any explicit panel action promotes the preview to an intentional open state.
                 d.hover_blocked.set(false);
+                if d.can_auto_leave() && d.auto_leave_since.get().is_none() {
+                    if unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0 {
+                        d.auto_leave_since.set(Some(Instant::now()));
+                    }
+                }
+                Some(0)
+            }
+            0x113 if a == AUTO_LEAVE_TICK => {
+                if let Some(since) = d.auto_leave_since.get() {
+                    if since.elapsed() >= std::time::Duration::from_millis(700) {
+                        d.cancel_auto_leave();
+                        if d.can_auto_leave() { d.dismiss_expansion(); d.hover_blocked.set(false); }
+                    }
+                }
+                Some(0)
+            }
+            0x113 if a == BORDER_TICK => {
+                if !d.border_timer.get() || !d.border_motion() {
+                    d.sync_border();
+                } else if !d.curve.get().animating(Instant::now()) {
+                    d.redraw();
+                }
                 Some(0)
             }
             0x100 if a == 0x1b && unsafe { GetForegroundWindow() } == w => {
@@ -1729,6 +1810,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x205 => {
+                d.cancel_auto_leave();
+                if d.curve.get().to == 1. { d.pinned.set(true); d.hover.set(false); }
                 popup(w, d);
                 Some(0)
             }
@@ -1817,6 +1900,9 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x82 => {
+                d.cancel_auto_leave();
+                unsafe { KillTimer(w, BORDER_TICK); KillTimer(w, MOTION_TICK); }
+                d.border_timer.set(false);
                 d.cancel_pc();
                 d.clear_notes_fence();
                 unsafe {

@@ -55,6 +55,7 @@ unsafe extern "system" {
     fn GdipFillPath(graphics: Raw, brush: Raw, path: Raw) -> i32;
     fn GdipCreatePen1(color: u32, width: f32, unit: i32, pen: *mut Raw) -> i32;
     fn GdipCreatePen2(brush: Raw, width: f32, unit: i32, pen: *mut Raw) -> i32;
+    fn GdipSetPenColor(pen: Raw, color: u32) -> i32;
     fn GdipSetPenLineCap197819(pen: Raw, start: i32, end: i32, dash: i32) -> i32;
     fn GdipSetPenLineJoin(pen: Raw, join: i32) -> i32;
     fn GdipDeletePen(pen: Raw) -> i32;
@@ -471,4 +472,76 @@ pub(super) fn avatar(dc: Raw, x: i32, y: i32, size: i32) -> bool {
     let pixels =
         PIXELS.get_or_init(|| words(include_bytes!("../../../assets/aurora-avatar-176.bgra")));
     picture(dc, pixels, 176, x, y, size)
+}
+
+/// A continuous clockwise rounded contour parameterized by real arc length; phase is not reset
+/// when the body changes geometry. Subdivide corners independently of straight edges.
+fn contour_points(r: Rect, radius: f32, inset: f32) -> Vec<(PointF, f32)> {
+    let l = r.l as f32 + inset; let t = r.t as f32 + inset;
+    let right = r.r as f32 - inset; let b = r.b as f32 - inset;
+    if right <= l || b <= t { return Vec::new(); }
+    let a = (radius - inset).max(0.5).min((right-l)/2.).min((b-t)/2.);
+    let (x, y) = ((right-l-2.*a).max(0.), (b-t-2.*a).max(0.));
+    let arc = a * std::f32::consts::FRAC_PI_2;
+    let total = 2.*(x+y)+4.*arc;
+    let mut points = Vec::with_capacity(97);
+    let mut len = 0.;
+    let point = |x,y| PointF{x,y};
+    let mut add = |p: PointF, distance: f32| points.push((p,(distance/total).clamp(0.,1.)));
+    add(point(l+a,t),0.);
+    for (from,to,cx,cy,start,dist) in [
+        (point(l+a,t),point(right-a,t),right-a,t+a,-90.,x),
+        (point(right,t+a),point(right,b-a),right-a,b-a,0.,y),
+        (point(right-a,b),point(l+a,b),l+a,b-a,90.,x),
+        (point(l,b-a),point(l,t+a),l+a,t+a,180.,y)
+    ] {
+        let steps = (dist/total*64.).ceil().max(1.) as u32;
+        for i in 1..=steps {
+            let f=i as f32/steps as f32;
+            add(point(from.x+(to.x-from.x)*f,from.y+(to.y-from.y)*f),len+dist*f);
+        }
+        len+=dist;
+        for i in 1..=8 {
+            let f=i as f32/8.;
+            let angle=(start+90.*f).to_radians();
+            add(point(cx+a*angle.cos(),cy+a*angle.sin()),len+arc*f);
+        }
+        len+=arc;
+    }
+    points
+}
+/// Reuse one graphics context and two pens while drawing the bounded segmented path.
+pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::behavior::Behavior, phase: f32) {
+    let Some(graphics) = Graphics::new(dc) else { return };
+    let width = behavior.thickness as f32 * px;
+    let points = contour_points(r, radius, (width/2.+px).max(1.));
+    if points.len() < 2 { return; }
+    for (stroke, strength) in [(width + 3.*px, behavior.glow as f32 / 100. * 0.24), (width,1.)] {
+        if strength <= 0. { continue; }
+        let mut pen = null_mut();
+        if unsafe {GdipCreatePen1(0xff00_0000,stroke,2,&mut pen)} != 0 || pen.is_null() { continue; }
+        unsafe { GdipSetPenLineCap197819(pen,2,2,0); GdipSetPenLineJoin(pen,2); }
+        for edge in points.windows(2) {
+            let (rgb,opacity) = behavior.color((edge[0].1+edge[1].1)/2.,phase);
+            let color = ((opacity as f32*strength).round() as u32)<<24 | rgb;
+            let segment=[edge[0].0,edge[1].0];
+            unsafe {
+                if GdipSetPenColor(pen,color)==0 { GdipDrawLines(graphics.0,pen,segment.as_ptr(),2); }
+            }
+        }
+        unsafe { GdipDeletePen(pen); }
+    }
+}
+#[cfg(test)]
+#[test]
+fn contour_geometry_closes_without_corner_gaps() {
+    for (w,h) in [(232,40),(850,408),(380,70),(340,132)] {
+        let p=contour_points(super::scene::rect(0,0,w,h),20.,2.);
+        assert!((p.first().unwrap().0.x-p.last().unwrap().0.x).abs()<0.01);
+        assert!((p.first().unwrap().0.y-p.last().unwrap().0.y).abs()<0.01);
+        assert!(p.windows(2).all(|p|p[0].1<=p[1].1));
+        assert!(p.iter().all(|(p,_)|p.x>=1.99 && p.y>=1.99 && p.x<=w as f32-1.99 && p.y<=h as f32-1.99));
+        assert_eq!(p.first().unwrap().1,0.);
+        assert!((p.last().unwrap().1-1.).abs()<0.001);
+    }
 }
