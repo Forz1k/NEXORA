@@ -1,7 +1,7 @@
 //! Opt-in Windows GSMTC adapter. All WinRT calls and subscription removal run on
 //! a single bounded MTA worker; the tray never queries COM or waits on shutdown.
-use crate::island_media_center::{Seek, Timeline};
 use super::{PostMessageW, Raw};
+use crate::island_media_center::{Seek, Timeline};
 use crate::island_model::media::{
     Action, Choice, Listed, MAX_SESSIONS, Mode, Request, Select, Snapshot, display_text,
 };
@@ -53,6 +53,7 @@ impl Mailbox {
 struct Signal {
     stop: AtomicBool,
     dirty: AtomicBool,
+    timeline_dirty: AtomicBool,
     // Distinct from ordinary playback, metadata and current-session notifications.
     topology: AtomicU64,
     track_revision: AtomicU64,
@@ -63,9 +64,17 @@ impl Signal {
         self.dirty.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
     }
+    fn mark_timeline(&self) {
+        self.timeline_dirty.store(true, Ordering::Release);
+        let _ = self.wake.try_send(());
+    }
     fn changed_track(&self) {
-        if self.track_revision.try_update(Ordering::AcqRel, Ordering::Acquire, |v|v.checked_add(1)).is_err() {
-            self.stop.store(true,Ordering::Release);
+        if self
+            .track_revision
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_add(1))
+            .is_err()
+        {
+            self.stop.store(true, Ordering::Release);
         }
         self.mark();
     }
@@ -106,6 +115,7 @@ impl Client {
         let signal = Arc::new(Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(true),
+            timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
             wake: tx,
@@ -171,7 +181,10 @@ impl Client {
         self.submit(Intent::Command(req))
     }
     // Narrow integration point for the owner-drawn player's seek control.
-    #[allow(dead_code, reason="the separate renderer integration must bind only the visible generation")]
+    #[allow(
+        dead_code,
+        reason = "the separate renderer integration must bind only the visible generation"
+    )]
     pub(super) fn seek(&self, req: Seek) -> bool {
         self.submit(Intent::Seek(req))
     }
@@ -281,7 +294,9 @@ impl Drop for SessionWatch {
         if let Some(t) = self.playback {
             let _ = self.session.RemovePlaybackInfoChanged(t);
         }
-        if let Some(t) = self.timeline { let _ = self.session.RemoveTimelinePropertiesChanged(t); }
+        if let Some(t) = self.timeline {
+            let _ = self.session.RemoveTimelinePropertiesChanged(t);
+        }
         if let Some(t) = self.properties {
             let _ = self.session.RemoveMediaPropertiesChanged(t);
         }
@@ -314,9 +329,13 @@ fn watch_session(session: Session, signal: &Arc<Signal>) -> Option<SessionWatch>
     );
     let s = signal.clone();
     // Optional: sources without timeline events retain normal play/pause and metadata.
-    w.timeline = w.session.TimelinePropertiesChanged(&TypedEventHandler::new(move |_,_| {
-        s.mark(); Ok(())
-    })).ok();
+    w.timeline = w
+        .session
+        .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            s.mark_timeline();
+            Ok(())
+        }))
+        .ok();
     Some(w)
 }
 fn current(manager: &Manager) -> windows::core::Result<Option<Session>> {
@@ -383,14 +402,31 @@ fn playback(session: &Session) -> Option<(&'static str, u8)> {
     }
     Some((state, bits))
 }
-fn read_timeline(session:&Session)->Option<Timeline>{
-    let t=session.GetTimelineProperties().ok()?;
-    let info=session.GetPlaybackInfo().ok()?;
-    let window=if matches!(info.PlaybackStatus().ok(),Some(Status::Playing | Status::Paused | Status::Stopped | Status::Opened))
-        && info.Controls().and_then(|x| x.IsPlaybackPositionEnabled()).ok()==Some(true) {
-        t.MinSeekTime().ok().zip(t.MaxSeekTime().ok()).map(|(a,b)|(a.Duration,b.Duration))
-    }else{None};
-    Timeline::from_ticks(t.StartTime().ok()?.Duration,t.EndTime().ok()?.Duration,t.Position().ok()?.Duration,window)
+fn read_timeline(session: &Session) -> Option<Timeline> {
+    let t = session.GetTimelineProperties().ok()?;
+    let info = session.GetPlaybackInfo().ok()?;
+    let window = if matches!(
+        info.PlaybackStatus().ok(),
+        Some(Status::Playing | Status::Paused | Status::Stopped | Status::Opened)
+    ) && info
+        .Controls()
+        .and_then(|x| x.IsPlaybackPositionEnabled())
+        .ok()
+        == Some(true)
+    {
+        t.MinSeekTime()
+            .ok()
+            .zip(t.MaxSeekTime().ok())
+            .map(|(a, b)| (a.Duration, b.Duration))
+    } else {
+        None
+    };
+    Timeline::from_ticks(
+        t.StartTime().ok()?.Duration,
+        t.EndTime().ok()?.Duration,
+        t.Position().ok()?.Duration,
+        window,
+    )
 }
 fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> {
     let p = bounded(session.TryGetMediaPropertiesAsync().ok()?, s)?;
@@ -405,9 +441,12 @@ fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> 
         generation,
         title,
         artist,
-        album:p.AlbumTitle().ok().map_or_else(String::new,|v|display_text(&v)),
-        timeline:read_timeline(session),
-        track_revision:s.track_revision.load(Ordering::Acquire),
+        album: p
+            .AlbumTitle()
+            .ok()
+            .map_or_else(String::new, |v| display_text(&v)),
+        timeline: read_timeline(session),
+        track_revision: s.track_revision.load(Ordering::Acquire),
         source: display_text(&session.SourceAppUserModelId().ok()?),
         state,
         actions,
@@ -478,26 +517,62 @@ fn execute(
     op.ok().and_then(|op| bounded(op, s)) == Some(true)
 }
 fn execute_seek(
-    manager:&Manager, selected:&Session, req:Seek, visible:&Snapshot, pinned_epoch:Option<u64>, s:&Signal
-)->bool {
-    let fresh=|| !s.stopped() && !s.dirty.load(Ordering::Acquire)
-        && s.track_revision.load(Ordering::Acquire)==visible.track_revision
-        && match visible.mode {
-            Mode::FollowWindows=>current(manager).ok().flatten().as_ref()==Some(selected),
-            Mode::Fixed=>pinned_epoch==Some(s.epoch()),
-            Mode::ChooseAgain=>false,
-        };
-    if !visible.accepts_seek(req) || !fresh(){return false}
+    manager: &Manager,
+    selected: &Session,
+    req: Seek,
+    visible: &Snapshot,
+    pinned_epoch: Option<u64>,
+    s: &Signal,
+) -> bool {
+    let fresh = || {
+        !s.stopped()
+            && !s.dirty.load(Ordering::Acquire)
+            && s.track_revision.load(Ordering::Acquire) == visible.track_revision
+            && match visible.mode {
+                Mode::FollowWindows => current(manager).ok().flatten().as_ref() == Some(selected),
+                Mode::Fixed => pinned_epoch == Some(s.epoch()),
+                Mode::ChooseAgain => false,
+            }
+    };
+    if !visible.accepts_seek(req) || !fresh() {
+        return false;
+    }
     // Re-read from that very COM object. Never retarget by display name or app ID.
-    let Some(now)=describe(selected,s,visible.generation) else{return false};
-    if (now.title.as_str(),now.artist.as_str(),now.album.as_str(),now.source.as_str()) !=
-       (visible.title.as_str(),visible.artist.as_str(),visible.album.as_str(),visible.source.as_str()){return false}
-    let Some(ticks)=now.timeline.and_then(|timeline|{
-        if !visible.timeline.is_some_and(|old|old.same_item_extent(&timeline)){return None}
+    let Some(now) = describe(selected, s, visible.generation) else {
+        return false;
+    };
+    if (
+        now.title.as_str(),
+        now.artist.as_str(),
+        now.album.as_str(),
+        now.source.as_str(),
+    ) != (
+        visible.title.as_str(),
+        visible.artist.as_str(),
+        visible.album.as_str(),
+        visible.source.as_str(),
+    ) {
+        return false;
+    }
+    let Some(ticks) = now.timeline.and_then(|timeline| {
+        if !visible
+            .timeline
+            .is_some_and(|old| old.same_item_extent(&timeline))
+        {
+            return None;
+        }
         timeline.seek_ticks(req.elapsed_ms)
-    }) else {return false};
-    if !fresh(){return false}
-    selected.TryChangePlaybackPositionAsync(ticks).ok().and_then(|op|bounded(op,s))==Some(true)
+    }) else {
+        return false;
+    };
+    if !fresh() {
+        return false;
+    }
+    selected
+        .TryChangePlaybackPositionAsync(ticks)
+        .ok()
+        .and_then(|op| bounded(op, s))
+        == Some(true)
 }
 fn worker(
     s: &Arc<Signal>,
@@ -540,6 +615,7 @@ fn worker(
     let mut truncated = false;
     let mut generation = 0u64;
     let mut result = "";
+    let mut next_timeline_sample = Instant::now();
     loop {
         if s.stopped() {
             return Some(());
@@ -675,10 +751,23 @@ fn worker(
                     }
                 }
                 Intent::Seek(req) => {
-                    if watched.as_ref().is_some_and(|w| execute_seek(&mw.manager,&w.session,req,&view,
-                        pinned.as_ref().filter(|(p,_)|p==&w.session).map(|(_,rev)| *rev),s)) {
+                    if watched.as_ref().is_some_and(|w| {
+                        execute_seek(
+                            &mw.manager,
+                            &w.session,
+                            req,
+                            &view,
+                            pinned
+                                .as_ref()
+                                .filter(|(p, _)| p == &w.session)
+                                .map(|(_, rev)| *rev),
+                            s,
+                        )
+                    }) {
                         "Перемотка принята"
-                    } else { "Перемотка недоступна" }
+                    } else {
+                        "Перемотка недоступна"
+                    }
                 }
                 Intent::Select(req) => {
                     let choice = if !view.accepts_selection(req)
@@ -715,7 +804,39 @@ fn worker(
             s.mark();
             q.busy = false;
         }
-        if !s.dirty.load(Ordering::Acquire) && !s.stopped() {
+        // Timeline events can be frequent. Coalesce independently; don't re-query all
+        // metadata, rotate command generations or starve/retarget commands on every tick.
+        if !s.dirty.load(Ordering::Acquire)
+            && !s.stopped()
+            && s.timeline_dirty.load(Ordering::Acquire)
+        {
+            let now = Instant::now();
+            if now < next_timeline_sample {
+                let _ = rx.recv_timeout(next_timeline_sample - now);
+                continue;
+            }
+            s.timeline_dirty.store(false, Ordering::Release);
+            next_timeline_sample = now + COALESCE;
+            if let Some(w) = &watched {
+                let timeline = read_timeline(&w.session);
+                let mut mailbox = m.lock().unwrap_or_else(|e| e.into_inner());
+                if !s.stopped()
+                    && !s.dirty.load(Ordering::Acquire)
+                    && mailbox.hwnd != 0
+                    && mailbox.snapshot.track_revision != 0
+                    && mailbox.snapshot.track_revision == s.track_revision.load(Ordering::Acquire)
+                    && mailbox.snapshot.generation == generation
+                    && mailbox.snapshot.timeline != timeline
+                {
+                    mailbox.snapshot.timeline = timeline;
+                    mailbox.notify();
+                }
+            }
+        }
+        if !s.dirty.load(Ordering::Acquire)
+            && !s.stopped()
+            && !s.timeline_dirty.load(Ordering::Acquire)
+        {
             rx.recv().ok()?;
         }
     }
@@ -804,6 +925,7 @@ mod hosted {
         let signal = Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
             wake,
@@ -991,45 +1113,79 @@ mod hosted {
         // does not advertise seek may still report duration; do not call transport in that case.
         {
             use windows::Foundation::TimeSpan;
-            use windows::Media::{PlaybackPositionChangeRequestedEventArgs, SystemMediaTransportControlsTimelineProperties};
-            let span=|seconds:i64|TimeSpan{Duration:seconds*10_000_000};
-            let timeline=SystemMediaTransportControlsTimelineProperties::new().expect("synthetic timeline");
+            use windows::Media::{
+                PlaybackPositionChangeRequestedEventArgs,
+                SystemMediaTransportControlsTimelineProperties,
+            };
+            let span = |seconds: i64| TimeSpan {
+                Duration: seconds * 10_000_000,
+            };
+            let timeline =
+                SystemMediaTransportControlsTimelineProperties::new().expect("synthetic timeline");
             timeline.SetStartTime(span(0)).unwrap();
             timeline.SetEndTime(span(90)).unwrap();
             timeline.SetMinSeekTime(span(0)).unwrap();
             timeline.SetMaxSeekTime(span(90)).unwrap();
             timeline.SetPosition(span(21)).unwrap();
-            let (send,events)=mpsc::sync_channel(2);
-            let token=fixture.0.PlaybackPositionChangeRequested(
-                &TypedEventHandler::<Smtc,PlaybackPositionChangeRequestedEventArgs>::new(move|_,args|{
-                    if let Some(ticks)=args.as_ref().and_then(|a|a.RequestedPlaybackPosition().ok()){
-                        let _=send.try_send(ticks.Duration);
+            let (send, events) = mpsc::sync_channel(2);
+            let token = fixture
+                .0
+                .PlaybackPositionChangeRequested(&TypedEventHandler::<
+                    Smtc,
+                    PlaybackPositionChangeRequestedEventArgs,
+                >::new(move |_, args| {
+                    if let Some(ticks) = args
+                        .as_ref()
+                        .and_then(|a| a.RequestedPlaybackPosition().ok())
+                    {
+                        let _ = send.try_send(ticks.Duration);
                     }
                     Ok(())
-                })
-            ).expect("owned seek callback");
+                }))
+                .expect("owned seek callback");
             fixture.0.UpdateTimelineProperties(&timeline).unwrap();
             // Explicit refresh also supports sources which omit timeline events.
             d.media_client.borrow().as_ref().unwrap().refresh();
-            assert!(until(|| {
-                let v=d.media_view.borrow();
-                v.source==app_id && v.album=="NEXORA silent album" &&
-                v.timeline.is_some_and(|t|t.duration_ms()==90_000 && (21_000..25_000).contains(&t.elapsed_ms()))
-            }), "verified synthetic timeline after update");
-            let view=d.media_view.borrow().clone();
-            let req=Seek{generation:view.generation,elapsed_ms:42_000};
-            assert!(!d.media_client.borrow().as_ref().unwrap().seek(Seek{generation:0,..req}));
-            assert!(!d.media_client.borrow().as_ref().unwrap().seek(Seek{elapsed_ms:90_001,..req}));
+            assert!(
+                until(|| {
+                    let v = d.media_view.borrow();
+                    v.source == app_id
+                        && v.album == "NEXORA silent album"
+                        && v.timeline.is_some_and(|t| {
+                            t.duration_ms() == 90_000 && (21_000..25_000).contains(&t.elapsed_ms())
+                        })
+                }),
+                "verified synthetic timeline after update"
+            );
+            let view = d.media_view.borrow().clone();
+            let req = Seek {
+                generation: view.generation,
+                elapsed_ms: 42_000,
+            };
+            assert!(!d.media_client.borrow().as_ref().unwrap().seek(Seek {
+                generation: 0,
+                ..req
+            }));
+            assert!(!d.media_client.borrow().as_ref().unwrap().seek(Seek {
+                elapsed_ms: 90_001,
+                ..req
+            }));
             assert!(events.try_recv().is_err());
-            if view.accepts_seek(req){
+            if view.accepts_seek(req) {
                 assert!(d.media_client.borrow().as_ref().unwrap().seek(req));
-                assert!(until(||events.try_recv()==Ok(42*10_000_000)), "actual owned callback");
-                assert!(until(||d.media_view.borrow().generation!=view.generation));
+                assert!(
+                    until(|| events.try_recv() == Ok(42 * 10_000_000)),
+                    "actual owned callback"
+                );
+                assert!(until(|| d.media_view.borrow().generation != view.generation));
                 println!("ISLAND_SEEK_PASS=owned_callback_42s;old_and_outside_refused");
-            }else{
+            } else {
                 println!("ISLAND_SEEK_NOT_RUN=synthetic_provider_did_not_expose_seek_capability");
             }
-            fixture.0.RemovePlaybackPositionChangeRequested(token).unwrap();
+            fixture
+                .0
+                .RemovePlaybackPositionChangeRequested(token)
+                .unwrap();
             println!("ISLAND_TIMELINE_PASS=synthetic_album_duration_90s_elapsed_21s");
         }
         let generation = island.data.media_view.borrow().generation;
@@ -1281,6 +1437,7 @@ mod hosted {
         let signal = Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
             track_revision: AtomicU64::new(1),
             wake,

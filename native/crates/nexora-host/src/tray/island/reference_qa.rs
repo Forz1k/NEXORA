@@ -24,7 +24,7 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn GetWindowRgn(w: Raw, r: Raw) -> i32;
     fn UpdateWindow(w: Raw) -> i32;
-    fn GetUpdateRect(w: Raw, rect: Raw, erase: i32) -> i32;
+    fn GetUpdateRect(w: Raw, rect: *mut super::Rect, erase: i32) -> i32;
     fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 
