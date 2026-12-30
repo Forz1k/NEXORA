@@ -192,7 +192,10 @@ pub(super) fn aurora_action(w: i32) -> Rect {
 }
 /// The two real tools share the row. A missing capability leaves empty space,
 /// not a painted or clickable mock control.
-pub(super) fn tool_card(w: i32, index: i32) -> Rect {
+pub(super) fn tool_card(w: i32, index: i32, notes_available: bool) -> Rect {
+    if !notes_available {
+        return rect(18, 118, w - 18, 190);
+    }
     let small = narrow(w);
     let (cols, gap) = if small { (2, 6) } else { (2, 12) };
     let width = (w - 36 - gap * (cols - 1)) / cols;
@@ -360,14 +363,25 @@ fn home_action(w: i32, i: i32, count: i32) -> Rect {
     rect(x, 354, x + width, 392)
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
-    let narrow = narrow(w);
-    let cols = if narrow { 2 } else { 4 };
-    let width = (w - 32 - (cols - 1) * 8) / cols;
+    if !narrow(w) {
+        // CPU and RAM share the majority of the band. The two unavailable
+        // hardware counters are a compact diagnostic group; same data only.
+        let major = (w - 48) * 36 / 100;
+        let first = 16 + major + 8;
+        let right = first + major + 8;
+        return [
+            rect(16, 122, 16 + major, 228),
+            rect(right, 122, w - 16, 171),
+            rect(first, 122, first + major, 228),
+            rect(right, 179, w - 16, 228),
+        ];
+    }
+    let width = (w - 40) / 2;
     std::array::from_fn(|i| {
         let i = i as i32;
-        let x = 16 + (i % cols) * (width + 8);
-        let y = 122 + (i / cols) * 86;
-        rect(x, y, x + width, y + if narrow { 78 } else { 106 })
+        let x = 16 + (i % 2) * (width + 8);
+        let y = 122 + (i / 2) * 86;
+        rect(x, y, x + width, y + 78)
     })
 }
 pub(super) fn pc_system_top(w: i32) -> i32 {
@@ -514,20 +528,20 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             }
         }
         Page::Tools => {
+            let notes_available = d.notes_fence
+                .borrow()
+                .as_ref()
+                .is_some_and(super::NotesFence::alive);
             add(
-                tool_card(w, 0),
+                tool_card(w, 0, notes_available),
                 Target::Tab(Page::Timer),
                 "Таймер",
                 Some(Icon::Clock),
                 false,
             );
-            if d.notes_fence
-                .borrow()
-                .as_ref()
-                .is_some_and(super::NotesFence::alive)
-            {
+            if notes_available {
                 add(
-                    tool_card(w, 1),
+                    tool_card(w, 1, notes_available),
                     Target::NotesLanding,
                     "Заметки",
                     Some(Icon::Note),

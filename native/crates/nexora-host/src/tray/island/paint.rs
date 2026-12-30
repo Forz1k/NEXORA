@@ -600,7 +600,12 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let x = r - (i as i32 + 1) * 5;
             // The oldest third fades out, as in the reference.
             let fade = (i * 130 / count.max(1)).saturating_sub(55) as u32;
-            let color = blend(theme(0xd07cff, 8), theme(0x110e28, 5), fade.min(70));
+            let lead = if look.theme == 4 || hc {
+                accent
+            } else {
+                blend(theme(0xd07cff, 8), theme(0x72b5ff, 8), (i * 40 / count.max(1)) as u32)
+            };
+            let color = blend(lead, panel, fade.min(70));
             rounded(
                 dc,
                 Rect {
@@ -816,7 +821,14 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                             dp((r.l + r.r - group.icon_size) / 2),
                             dp(group.icon_top),
                             dp(group.icon_size),
-                            accent,
+                            if !hc && look.theme == 4 { accent } else { match glyph {
+                                Icon::Calendar | Icon::Clock => theme(0x82aaff, 8),
+                                Icon::Pc | Icon::Disk => theme(0x65dfd2, 8),
+                                Icon::Note | Icon::Check => theme(0xffd287, 8),
+                                Icon::Network => theme(0x45a6ff, 8),
+                                Icon::Photo => theme(0xffa4dd, 8),
+                                _ => accent,
+                            } },
                         );
                     }
                     label_center(
@@ -918,6 +930,12 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 // This is a snapshot indicator, not an invented history chart.
                 let top = if measured { blend(card, metric, 18) } else { panel };
                 wash(rect(r.l, r.t, r.r, r.b), 15, top, card);
+                if r.b - r.t < 60 {
+                    txt(title, r.l + 14, r.t + 5, r.r - 40, r.t + 25, 13, 600, low);
+                    label_right(dc, &value, rect(r.r - 40, r.t + 4, r.r - 12, r.t + 25), dp(16), 600, low);
+                    txt("Нет измерения", r.l + 14, r.t + 26, r.r - 10, r.b - 4, 11, 400, low);
+                    continue;
+                }
                 txt(title, r.l + 14, r.t + 9, r.r - 10, r.t + 29, 13, 500, low);
                 txt(
                     &value,
@@ -925,7 +943,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     r.t + 30,
                     r.r - 9,
                     r.t + 56,
-                    if scene::narrow(w) { 14 } else { 20 },
+                    if scene::narrow(w) { 14 } else { 25 },
                     650,
                     if measured { ink } else { low },
                 );
@@ -933,15 +951,26 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     let l = r.l + 14;
                     let right = r.r - 14;
                     let y = r.b - 18;
-                    rounded(dc, rect(l, y, right, y + 6), dp(6), rail);
-                    let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
-                    if pos > l {
-                        rounded(
-                            dc,
-                            rect(l, y, pos, y + 6),
-                            dp(6),
-                            theme(color, 8),
-                        );
+                    if scene::narrow(w) {
+                        rounded(dc, rect(l, y, right, y + 6), dp(6), rail);
+                        let pos = l + ((right - l) as i64 * bp as i64 / 10_000) as i32;
+                        if pos > l {
+                            rounded(dc, rect(l, y, pos, y + 6), dp(6), metric);
+                        }
+                    } else {
+                        // Bounded 12-segment instantaneous gauge; the partial final
+                        // segment reflects the reading, not simulated activity.
+                        let span = right - l;
+                        let pos = l + (span as i64 * bp as i64 / 10_000) as i32;
+                        for i in 0..12 {
+                            let a = l + span * i / 12;
+                            let b = l + span * (i + 1) / 12 - 3;
+                            rounded(dc, rect(a, y - 5, b, y + 6), dp(4), rail);
+                            let end = b.min(pos);
+                            if end > a {
+                                rounded(dc, rect(a, y - 5, end, y + 6), dp(4), metric);
+                            }
+                        }
                     }
                 } else {
                     txt(
@@ -961,7 +990,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let gy = scene::pc_groups_top(w);
             let mid = w / 2;
             let quiet = |value: &str| if value == "—" { low } else { ink };
-            wash(rect(16, sy, w - 16, gy - 8), 16, tile, panel);
+            rounded(dc, rect(30, sy + 1, w - 30, sy + 3), dp(2), rail);
             txt("Система", 30, sy + 8, w - 28, sy + 32, 15, 600, ink);
             let logical = n.logical.map_or_else(|| "—".to_owned(), |v| v.to_string());
             let uptime = n.uptime_ms.map_or_else(
@@ -980,7 +1009,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 (16, mid - 4, "Питание", power),
                 (mid + 4, w - 16, "Звук", "Громкость вывода"),
             ] {
-                wash(rect(l, gy, r, 491), 14, card, panel);
+                rounded(dc, rect(l + 14, gy + 1, r - 12, gy + 3), dp(2), rail);
                 let (top, step) = if narrow { (4, 22) } else { (14, 26) };
                 txt(name, l + 14, gy + top, r - 12, gy + top + 22, 15, 600, ink);
                 txt(
@@ -1034,8 +1063,12 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let radius = 14;
             // One featured weather/clock scene, a shared telemetry field, a quiet
             // status rail. No action targets change or disappear.
-            let sky = blend(tile, theme(0x429fcf, 8), 18);
+            let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 32 });
             wash(rect(clock.l, clock.t, clock.r, clock.b), 19, sky, panel);
+            if !hc {
+                let hi = rect(clock.l + 18, clock.t + 5, clock.r - 18, clock.t + 7);
+                wash(hi, 1, blend(accent, sky, 28), sky);
+            }
             wash(
                 rect(cpu.l, cpu.t, ram.r, ram.b),
                 radius,
@@ -1445,7 +1478,11 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         let tab = r.t == 65;
         let hot = d.hot.get() == Some(b.target);
         let strong = b.primary && !tab;
-        let face = if strong {
+        let face = if !hc && look.theme == 4 && b.primary {
+            // Pure is a light palette. Keep dark ink on a light selected surface,
+            // not the darker saturated control face used in the other themes.
+            blend(panel, accent, 16)
+        } else if strong {
             theme(0x8a3fee, 13)
         } else if b.primary {
             active
@@ -1454,7 +1491,9 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         } else {
             tile
         };
-        let fore = if strong {
+        let fore = if !hc && look.theme == 4 && b.primary {
+            ink
+        } else if strong {
             theme(0xffffff, 14)
         } else if b.primary {
             accent
@@ -1479,6 +1518,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                         Some(Icon::Moon) => blend(tile, accent, 16),
                         _ => blend(tile, low, 8),
                     },
+                    Page::Tools if r.t == 118 => blend(card, accent, 20),
                     _ => card,
                 };
                 wash(area, if page == Page::Home { 15 } else { 12 }, color, panel);
@@ -1554,8 +1594,31 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             continue;
         }
 
+        if page == Page::Tools && r.t == 118 {
+            let timer = b.target == Target::Tab(Page::Timer);
+            let detail = if timer {
+                match f {
+                    Focus::Running(_) => "В работе",
+                    Focus::Paused(_) => "Пауза",
+                    Focus::Done => "Завершён",
+                    Focus::Idle => "Готов к запуску",
+                }
+            } else {
+                "Локальный редактор"
+            };
+            let size = (d.fit_y(r.b) - d.fit_y(r.t) - 8).clamp(12, 32);
+            let x = r.l + 12;
+            let y = (d.fit_y(r.t) + d.fit_y(r.b) - size) / 2;
+            if let Some(ic) = b.icon {
+                stroke_icon(dc, ic, dp(x), dp(y), dp(size), accent);
+            }
+            let left = x + size + 8;
+            txt(&b.text, left, r.t + 8, r.r - 8, r.t + 36, 16, 600, ink);
+            txt(detail, left, r.t + 36, r.r - 8, r.b - 7, 11, 400, low);
+            continue;
+        }
         let quick = page == Page::Home && r.t == scene::HOME_TILES_Y;
-        let stack = quick || (page == Page::Tools && r.t == 118);
+        let stack = quick;
         let text_top = if quick && b.text.is_empty() {
             r.b
         } else {

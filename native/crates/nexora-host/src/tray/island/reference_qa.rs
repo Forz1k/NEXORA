@@ -637,7 +637,11 @@ fn native_tools_owned_reference() {
     let only_tiles: Vec<_> = only.iter().filter(|b| b.area.t == 118).collect();
     assert_eq!(only_tiles.len(), 1);
     assert_eq!(only_tiles[0].target, Target::Tab(Page::Timer));
-    assert_eq!(only_tiles[0].area.r - only_tiles[0].area.l, 149);
+    // A single real timer occupies the whole available width, not an empty second slot.
+    assert_eq!(only_tiles[0].area.l, 18);
+    assert_eq!(only_tiles[0].area.r, 322);
+    assert_eq!(only_tiles[0].area.r - only_tiles[0].area.l, 304);
+    assert!(only_tiles[0].fits(340, Page::Tools.size().1));
     assert_eq!(only_tiles[0].area.b - only_tiles[0].area.t, 72);
     *router.held.borrow_mut() = Some(Rc::new(()));
     d.qa_width.set(None);
@@ -685,7 +689,7 @@ fn native_tools_owned_reference() {
     assert_eq!(pc::acquisition_count(), before);
     drop(island);
     println!(
-        "NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;grid_4wide_2narrow;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
+        "NEXORA_ISLAND_TOOLS_REFERENCE=PASS;frames=2;fixed_clock=YES;held_or_unheld_SYNTHETIC;only_real_timer_and_gated_notes;single_timer_full_width_or_two_real_tools;no_auto_start;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
     );
 }
 
