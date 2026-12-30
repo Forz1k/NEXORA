@@ -217,36 +217,77 @@ fn reader_child(){
     let result=unsafe{GetClipboardData(13)};let _=result;
     emit(6,g,source_pid,hwnd); // any return in stalled case is failure in parent
 }
+fn ui_tick(window:Raw)->bool{
+    assert_ne!(unsafe{PostMessageW(window,WM_APP_TEST,0,0)},0);
+    let mut m=std::mem::MaybeUninit::<Msg>::zeroed();
+    if unsafe{PeekMessageW(m.as_mut_ptr(),window,WM_APP_TEST,WM_APP_TEST,1)}!=0{
+        assert_eq!(unsafe{m.assume_init()}.msg,WM_APP_TEST);true
+    }else{false}
+}
 fn pump_ui_proxy(window:Raw,deadline:Instant,reader:&Peer)->usize{
     let mut ticks=0;
     while Instant::now()<deadline{
         assert!(reader.nonblocking_idle(),"stalled reader unexpectedly returned/disconnected");
-        assert_ne!(unsafe{PostMessageW(window,WM_APP_TEST,0,0)},0);
-        let mut m=std::mem::MaybeUninit::<Msg>::zeroed();
-        if unsafe{PeekMessageW(m.as_mut_ptr(),window,WM_APP_TEST,WM_APP_TEST,1)}!=0{
-            assert_eq!(unsafe{m.assume_init()}.msg,WM_APP_TEST);ticks+=1;
-        }
+        if ui_tick(window){ticks+=1;}
         thread::sleep(Duration::from_millis(10));
     }
     ticks
+}
+fn retire_async(window:Raw,peer:Peer)->(Duration,usize){
+    // The UI proxy never waits on the exact process handle or joins a live
+    // pipe thread. A bounded supervisor owns private job closure + exit proof.
+    let (tx,rx)=mpsc::sync_channel(1);
+    let start=Instant::now();
+    let reaper=thread::spawn(move||{peer.retire();let _=tx.try_send(());});
+    let mut ticks=0;
+    loop{
+        if ui_tick(window){ticks+=1;}
+        match rx.try_recv(){
+            Ok(())=>break,
+            Err(mpsc::TryRecvError::Disconnected)=>panic!("owned child reaper failed"),
+            Err(mpsc::TryRecvError::Empty)=>{}
+        }
+        assert!(start.elapsed()<Duration::from_secs(7),"reaper deadline; fixture unavailable");
+        thread::sleep(Duration::from_millis(5));
+    }
+    while !reaper.is_finished(){
+        assert!(start.elapsed()<Duration::from_secs(7));if ui_tick(window){ticks+=1;}
+        thread::sleep(Duration::from_millis(5));
+    }
+    reaper.join().unwrap();(start.elapsed(),ticks)
 }
 fn parent(){
     let exe=std::env::current_exe().unwrap();
     let _image_pin:File=OpenOptions::new().read(true).share_mode(1).open(&exe).expect("pin exact current fixture image");
     let ui=Window::new();
     let mut src=Peer::launch(&exe,"--fixture-delayed-owner");
-    assert!(src.nonblocking_idle());note("source_no_action_before_job_and_start");
+    let before=Instant::now();
+    while before.elapsed()<Duration::from_millis(80){
+        assert!(src.nonblocking_idle());assert_ne!(pid(unsafe{GetClipboardOwner()}),Some(src.child.id()));assert!(ui_tick(ui.0));
+        thread::sleep(Duration::from_millis(5));
+    }
+    note("source_no_action_before_job_and_start");
     src.submit(1,0,0);let (source_pid,w)=src.reply(2,TIMEOUT);assert_eq!(source_pid,src.child.id());
     assert_eq!(pid(w as Raw),Some(source_pid));note("exact_delayed_owner_started");
-    let reader=Peer::launch(&exe,"--fixture-reader");assert!(reader.nonblocking_idle());
+    let reader=Peer::launch(&exe,"--fixture-reader");
+    let before=Instant::now();
+    while before.elapsed()<Duration::from_millis(80){
+        assert!(reader.nonblocking_idle());assert!(src.nonblocking_idle());assert!(ui_tick(ui.0));thread::sleep(Duration::from_millis(5));
+    }
+    note("reader_no_render_before_start");
     reader.submit(3,source_pid,w);assert_eq!(reader.reply(5,TIMEOUT),(source_pid,w));
     assert_eq!(src.reply(4,TIMEOUT),(source_pid,w));note("actual_foreign_wm_renderformat_entered");
     let begin=Instant::now();let ticks=pump_ui_proxy(ui.0,begin+RENDER_TIMEOUT,&reader);
     assert!(ticks>=12);note("ui_message_proxy_remained_responsive");
-    let kill_start=Instant::now();reader.retire();assert!(kill_start.elapsed()<Duration::from_secs(6));note("timed_out_exact_reader_exit_and_pipe_eof");
+    println!("CLIPBOARD_WORKER_MEASURE stall_window_ms={} ui_messages={ticks}",begin.elapsed().as_millis());
+    let (elapsed,retire_ticks)=retire_async(ui.0,reader);assert!(elapsed<Duration::from_secs(7));assert!(retire_ticks>=1);
+    println!("CLIPBOARD_WORKER_MEASURE reader_retire_ms={} ui_messages={retire_ticks}",elapsed.as_millis());
+    note("timed_out_exact_reader_exit_and_pipe_eof");note("ui_proxy_during_async_retire");
     // Source still deliberately blocked. Kill only our own other job,
     // never touch Windows clipboard content unless it belongs to our fixture.
-    assert_eq!(src.child.try_wait().unwrap(),None);src.retire();note("exact_synthetic_source_exit");
+    assert_eq!(src.child.try_wait().unwrap(),None);let (elapsed,retire_ticks)=retire_async(ui.0,src);
+    println!("CLIPBOARD_WORKER_MEASURE source_retire_ms={} ui_messages={retire_ticks}",elapsed.as_millis());
+    assert!(retire_ticks>=1);note("exact_synthetic_source_exit");
     let until=Instant::now()+TIMEOUT;loop{if let Some(_guard)=Clip::open(ui.0){break}
         assert!(Instant::now()<until,"clipboard lock stranded after fixture exits");
         thread::sleep(Duration::from_millis(10));}
