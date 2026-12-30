@@ -1,7 +1,7 @@
 name: Island local status read-only QA
 on:
   push:
-    branches: [feature/island-system-ui-v1]
+    branches: [feature/island-system-ui-v1, feature/island-output-peak-v1]
 permissions:
   contents: read
 concurrency:

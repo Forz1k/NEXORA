@@ -36,6 +36,7 @@ fn render_ref() -> &'static str {
     const DYNAMIC: &str = "refs/heads/design/dynamic-island-2";
     const MEDIA: &str = "refs/heads/feature/island-media-ui-v2";
     const SYSTEM: &str = "refs/heads/feature/island-system-ui-v1";
+    const PEAK: &str = "refs/heads/feature/island-output-peak-v1";
     match std::env::var("GITHUB_REF").as_deref() {
         Ok(HOME) => HOME,
         Ok(EXPRESSIVE) => EXPRESSIVE,
@@ -43,6 +44,7 @@ fn render_ref() -> &'static str {
         Ok(DYNAMIC) => DYNAMIC,
         Ok(MEDIA) => MEDIA,
         Ok(SYSTEM) => SYSTEM,
+        Ok(PEAK) => PEAK,
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -329,15 +331,8 @@ fn native_reference_owned_frames() {
         });
         capture(&island, &dir, &format!("look-{name}.bmp"));
     }
-    // The resting pill and the Music page with a playing track and a seeded loudness history.
-    let peaks: Vec<f32> = (0..wave::BARS)
-        .map(|i| {
-            let x = i as f32;
-            ((x * 0.55).sin() * 0.5 + 0.5) * ((x * 0.17).cos() * 0.35 + 0.45)
-        })
-        .collect();
+    // The default Music page does not request any peak samples.
     d.set_look(look::Look::default());
-    d.seed_wave(&peaks);
     d.to_page(Page::Music);
     capture(&island, &dir, "089-playing.bmp");
     d.to_page(Page::Home);
@@ -1021,7 +1016,7 @@ fn native_media_center_owned_frames(){
     for (name,value) in [
         ("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),("GITHUB_REF",render_ref()),("NEXORA_ISLAND_HOSTED_HWND","1")
     ] { assert_eq!(std::env::var(name).as_deref(),Ok(value)); }
-    assert!(matches!(render_ref(),"refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"));
+    assert!(matches!(render_ref(),"refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/feature/island-output-peak-v1"));
     use crate::island_media_center::{Timeline,MediaLayout};
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("media-center-bmp");
     std::fs::create_dir(&dir).unwrap();
@@ -1057,9 +1052,57 @@ fn native_media_center_owned_frames(){
 }
 
 #[test]
+#[ignore="disposable hosted owned synthetic peak UI; no audio acquisition"]
+fn native_output_peak_owned_frames(){
+    assert_eq!(render_ref(),"refs/heads/feature/island-output-peak-v1");
+    for (name,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF",render_ref()),("NEXORA_ISLAND_HOSTED_HWND","1"),("NEXORA_ISLAND_HOSTED_PEAK","1")]{
+        assert_eq!(std::env::var(name).as_deref(),Ok(value));
+    }
+    use crate::island_media_center::{Timeline,MediaLayout};
+    use super::wave::Status;
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("island-output-peak-bmp");
+    std::fs::create_dir(&dir).unwrap();
+    let island=Island::open(false).unwrap();let d=&island.data;let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,0,27,3,12,0,0]));d.no_motion.set(true);
+    d.media_enabled.set(true);
+    *d.media_view.borrow_mut()=Snapshot{generation:1,track_revision:1,title:"Локальная проверка".into(),artist:"NEXORA QA".into(),album:"Тестовый альбом".into(),source:"Синтетический плеер".into(),state:"На паузе",actions:Action::Play.bit()|Action::Next.bit(),
+        timeline:Timeline::from_ticks(0,900_000_000,210_000_000,Some((0,900_000_000))),..Snapshot::default()};
+    d.pinned.set(true);d.target();d.to_page(Page::Music);d.paint_layout(true);unsafe{UpdateWindow(w)};
+    assert!(d.wave_permitted());assert!(!d.wave.borrow().enabled());assert!(!d.wave_timer.get());
+    capture(&island,&dir,"peak-off.bmp");
+    let press=|t|unsafe{UpdateWindow(w);SendMessageW(w,0x202,0,d.test_point(t));UpdateWindow(w);};
+    press(Target::WaveToggle);assert!(d.wave.borrow().enabled());assert!(!d.wave_timer.get());
+    assert_eq!(d.wave.borrow().view(Instant::now()),Status::Waiting);
+    d.wave.borrow_mut().synthetic_unavailable();d.redraw();capture(&island,&dir,"peak-unavailable.bmp");
+    d.wave.borrow_mut().synthetic(&[0]);d.redraw();capture(&island,&dir,"peak-zero.bmp");
+    assert_eq!(d.wave.borrow().view(Instant::now()),Status::Peak(0));
+    // Only fixture-provided numeric receipts, never a generated production signal.
+    d.no_motion.set(false);d.system_reduced.set(false);
+    d.wave.borrow_mut().synthetic(&[18,27,58,42,65,28,7,35,70,45,12,0,23,62,39,72]);
+    d.redraw();capture(&island,&dir,"peak-synthetic-split.bmp");
+    press(Target::MediaLayout(MediaLayout::CoverOnly));
+    capture(&island,&dir,"peak-synthetic-player.bmp");
+    press(Target::MediaLayout(MediaLayout::LyricsOnly));
+    assert!(!d.wave.borrow().enabled());assert!(!d.wave_timer.get());
+    assert!(!scene::buttons(d,850).iter().any(|b|b.target==Target::WaveToggle));
+    press(Target::MediaLayout(MediaLayout::CoverOnly));press(Target::WaveToggle);
+    assert!(d.wave.borrow().enabled());press(Target::WaveToggle);assert!(!d.wave.borrow().enabled());
+    press(Target::WaveToggle);assert!(d.wave.borrow().enabled());
+    press(Target::Tab(Page::Home));assert!(!d.wave.borrow().enabled());
+    d.to_page(Page::Music);d.paint_layout(true);unsafe{UpdateWindow(w)};
+    press(Target::WaveToggle);assert!(d.wave.borrow().enabled());
+    d.dismiss_expansion();assert!(!d.wave.borrow().enabled());assert!(!d.wave_timer.get());
+    d.no_motion.set(true);d.pinned.set(true);d.target();d.paint_layout(true);unsafe{UpdateWindow(w)};
+    press(Target::WaveToggle);assert!(d.wave.borrow().enabled());d.close_media();
+    assert!(!d.wave.borrow().enabled());assert_eq!(d.wave.borrow().view(Instant::now()),Status::Off);
+    println!("ISLAND_PEAK_UI=PASS;five_owned_frames;explicit_off_on_click;zero_distinct;synthetic_peaks_labelled_in_QA;layout_page_collapse_close_revoke;no_live_audio");
+}
+
+#[test]
 #[ignore="disposable hosted own window; read-only aggregate, no user devices"]
 fn native_system_status_owned_home(){
-    for (name,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/feature/island-system-ui-v1"),("NEXORA_ISLAND_HOSTED_HWND","1"),("NEXORA_ISLAND_HOSTED_STATUS","1")]{
+    assert!(matches!(render_ref(),"refs/heads/feature/island-system-ui-v1"|"refs/heads/feature/island-output-peak-v1"));
+    for (name,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF",render_ref()),("NEXORA_ISLAND_HOSTED_HWND","1"),("NEXORA_ISLAND_HOSTED_STATUS","1")]{
         assert_eq!(std::env::var(name).as_deref(),Ok(value));
     }
     use crate::island_system_status::{BluetoothAdapter,CaptureEndpoint,OutputEndpoint,SystemStatus};

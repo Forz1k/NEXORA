@@ -175,6 +175,8 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
+        #[cfg(feature = "gsmtc-media")]
+        let wave_fence=d.wave.borrow().fence();
         if d.flat.get() {
             render(dc, w, d);
         } else if !d.present(w, None) {
@@ -196,6 +198,11 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
                 b.target == Target::Aurora && b.fits(d.logical(r.r), d.original_y(d.logical(r.b)))
             });
         d.aurora_presented.set(aurora_painted);
+        #[cfg(feature = "gsmtc-media")]
+        d.wave_painted.set((ok&&d.wave_permitted()&&d.wave.borrow().fence()==wave_fence
+            && scene::buttons(d,d.logical(r.r)).iter().any(|b|b.target==Target::WaveToggle&&b.fits(d.logical(r.r),d.original_y(d.logical(r.b)))))
+            .then_some(wave_fence));
+
         #[cfg(feature = "gsmtc-media")]
         d.media_presented.set(
             if d.media_enabled.get()
@@ -509,7 +516,6 @@ pub(super) fn draw_border(dc: Raw, area: Rect, d: &Data, now: Instant) {
     }
 }
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
-    d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
     let dp = |v: i32| (v * dpi + 48) / 96;
     let w = d.logical(area.r);
@@ -636,38 +642,6 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             glass::polygon(dc, &shape, color);
         }
     };
-    #[cfg(feature = "gsmtc-media")]
-    let wave = |l: i32, r: i32, middle: i32, tall: i32| {
-        let values = d.wave_values();
-        let count = ((r - l) / 5).max(0) as usize;
-        for i in 0..count {
-            let value = values.get(i).copied().unwrap_or(0.).sqrt();
-            let half = ((tall as f32 * value) as i32 / 2).max(1);
-            let x = r - (i as i32 + 1) * 5;
-            // The oldest third fades out, as in the reference.
-            let fade = (i * 130 / count.max(1)).saturating_sub(55) as u32;
-            let lead = if look.theme == 4 || hc {
-                accent
-            } else {
-                blend(theme(0xd07cff, 8), theme(0x72b5ff, 8), (i * 40 / count.max(1)) as u32)
-            };
-            let color = blend(lead, panel, fade.min(70));
-            rounded(
-                dc,
-                Rect {
-                    l: dp(x),
-                    t: dp(d.fit_y(middle)) - dp(half),
-                    r: dp(x) + dp(3),
-                    b: dp(d.fit_y(middle)) + dp(half),
-                },
-                dp(3),
-                color,
-            );
-        }
-        if d.playing() {
-            d.arm_wave();
-        }
-    };
     if d.track_pill() && !open {
         #[cfg(feature = "gsmtc-media")]
         {
@@ -687,11 +661,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             } else {
                 format!("{} — {}", v.title, v.artist)
             };
-            let end = pill.r - if d.playing() { 142 } else { 50 };
+            let end = pill.r - 50;
             txt(&line, pill.l + 46, 0, end, 40, 13, 600, ink);
-            if d.playing() {
-                wave(pill.r - 132, pill.r - 52, 20, 22);
-            }
             let play = scene::pill_action(pill);
             rounded(
                 dc,
@@ -1549,6 +1520,32 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     txt(if v.result.is_empty(){v.state}else{v.result},a.l+16,359,a.r-12,375,12,500,low);
                     let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
                     txt(mode,a.l+16,375,a.r-12,389,11,400,low);
+                    if d.content_height.get()>=500 {
+                        use super::wave::Status;
+                        let now=Instant::now(); let peak=d.wave.borrow(); let state=peak.view(now);
+                        let peak_area=rect(a.l+12,391,a.r-12,446);
+                        box_(peak_area,9,blend(card,panel,45),edge);
+                        txt("Общий выход Windows",a.l+20,393,a.r-113,410,12,600,ink);
+                        let caption=match state{
+                            Status::Off=>"Пики не считываются".to_owned(),
+                            Status::Waiting=>"Ожидание источника".to_owned(),
+                            Status::Unavailable=>"Пик недоступен".to_owned(),
+                            Status::Peak(p)=>format!("Пик {p}%"),
+                        };
+                        txt(&caption,a.l+20,411,a.r-113,431,11,400,low);
+                        if matches!(state,Status::Peak(_))&&!d.no_motion.get()&&!d.system_reduced.get()&&!d.behavior.get().reduced {
+                            let left=a.l+20;let right=a.r-19;let count=((right-left)/5) as usize;
+                            for (i,value) in peak.history(now).take(count).enumerate(){
+                                let height=(i32::from(value)*12/100).max(1);
+                                let x=right-(i as i32+1)*5;
+                                if x>=left{
+                                    rounded(dc,rect(x,443-height,x+3,443),dp(2),accent);
+                                }
+                            }
+                        }
+                    }else {
+                        txt("Нет места для пиков",a.l+16,410,a.r-16,435,11,400,low);
+                    }
                 }else{
                     txt("Отображение данных медиасессии только после согласия.",a.l+16,275,a.r-16,306,12,400,low);
                 }

@@ -1,7 +1,7 @@
 name: Island media center capability gate
 on:
   push:
-    branches: [feature/island-media-ui-v2, feature/island-system-ui-v1]
+    branches: [feature/island-media-ui-v2, feature/island-system-ui-v1, feature/island-output-peak-v1]
     paths: ['native/**', '.github/workflows/island-media-center.yml']
 permissions:
   contents: read
@@ -67,5 +67,36 @@ jobs:
         with:
           name: island-media-ui-owned
           path: ${{ runner.temp }}/media-center-png
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Explicit output peak owned QA and read-only endpoint observation
+        if: github.ref == 'refs/heads/feature/island-output-peak-v1'
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+          NEXORA_ISLAND_HOSTED_PEAK: '1'
+        run: |
+          $log=Join-Path $env:RUNNER_TEMP 'island-output-peak.txt'
+          cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host hosted_render_peak_read_only -- --ignored --test-threads=1 --nocapture 2>&1 | Tee-Object -FilePath $log
+          if($LASTEXITCODE -or !(Select-String -Path $log -SimpleMatch 'ISLAND_PEAK_WORKER=PASS')){throw 'Actual output endpoint probe/worker retirement failed'}
+          if(!(Select-String -Path $log -Pattern 'ISLAND_PEAK_ACTUAL=(OBSERVED|UNAVAILABLE)')){throw 'Missing honest endpoint status'}
+          $ui=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_output_peak_owned_frames -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE
+          $ui | Tee-Object -FilePath $log -Append | Write-Host
+          if($code -or ($ui -join "`n") -notmatch 'ISLAND_PEAK_UI=PASS'){throw 'Owned peak UI/consent/revocation failed'}
+          Add-Type -AssemblyName System.Drawing
+          $out=New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'island-output-peak-png')
+          $frames=@(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'island-output-peak-bmp') -Filter '*.bmp')
+          if($frames.Count -ne 5){throw 'Expected 5 independent owned peak frames'}
+          foreach($f in $frames){$im=[Drawing.Image]::FromFile($f.FullName);try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/feature/island-output-peak-v1'
+        with:
+          name: island-output-peak-owned
+          path: |
+            ${{ runner.temp }}/island-output-peak-png
+            ${{ runner.temp }}/island-output-peak.txt
           retention-days: 1
           if-no-files-found: error

@@ -97,17 +97,21 @@ const IID_METER: Guid = Guid(
     0x4b5b,
     [0x9d, 0x00, 0xd0, 0x08, 0xe7, 0x3e, 0x00, 0x64],
 );
-/// Read-only peak meter of the output that was the default one when it was opened.
+/// Read-only aggregate render peak, fenced to the exact current default endpoint.
 #[cfg(feature = "gsmtc-media")]
 pub(super) struct Meter {
     meter: Com<MeterVtbl>,
+    enumerator: Com<EnumeratorVtbl>,
+    id: Box<[u16]>,
     _apartment: Apartment,
 }
 #[cfg(feature = "gsmtc-media")]
 impl Meter {
     pub(super) fn open() -> Option<Self> {
         let apartment = Apartment::open()?;
-        let device = Com::<EnumeratorVtbl>::new()?.default_render()?;
+        let enumerator = Com::<EnumeratorVtbl>::new()?;
+        let device = enumerator.default_render()?;
+        let id = device.id()?;
         let mut p = null_mut();
         let hr = unsafe {
             (device.table().activate)(
@@ -120,13 +124,16 @@ impl Meter {
         };
         Some(Self {
             meter: Com::exact(hr, p)?,
+            enumerator,id,
             _apartment: apartment,
         })
     }
+    fn still_default(&self)->bool{self.enumerator.default_render().and_then(|dev|dev.id()).is_some_and(|id|id==self.id)}
     pub(super) fn peak(&self) -> Option<f32> {
+        if !self.still_default(){return None}
         let mut value = f32::NAN;
         let hr = unsafe { (self.meter.table().peak)(self.meter.raw(), &mut value) };
-        (hr >= 0 && value.is_finite()).then(|| value.clamp(0., 1.))
+        (hr >= 0 && value.is_finite() && (0. ..=1.).contains(&value) && self.still_default()).then_some(value)
     }
 }
 struct Apartment;

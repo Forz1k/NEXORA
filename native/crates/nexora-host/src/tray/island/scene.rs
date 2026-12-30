@@ -28,7 +28,7 @@ impl Page {
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
-            Self::Music => (850, 450),
+            Self::Music => (850, 510),
         }
     }
     pub(super) fn nav(self) -> (&'static str, Icon) {
@@ -128,6 +128,8 @@ pub(super) enum Target {
     #[cfg(feature = "gsmtc-media")]
     MediaSeek,
     #[cfg(feature = "gsmtc-media")]
+    WaveToggle,
+    #[cfg(feature = "gsmtc-media")]
     LyricImport,
     #[cfg(feature = "gsmtc-media")]
     LyricScroll(i32),
@@ -183,14 +185,14 @@ pub(super) fn media_split(w:i32,layout:crate::island_media_center::MediaLayout)-
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_player(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
-    rect(16,143,if media_split(w,layout){(w*54/100)-7}else{w-16},436)
+    rect(16,143,if media_split(w,layout){(w*54/100)-7}else{w-16},496)
 }
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn media_lyrics(w:i32,layout:crate::island_media_center::MediaLayout)->Option<Rect> {
     use crate::island_media_center::MediaLayout;
     match layout {
-        MediaLayout::Split if media_split(w,layout)=>Some(rect(w*54/100+5,143,w-16,436)),
-        MediaLayout::LyricsOnly=>Some(rect(16,143,w-16,436)),
+        MediaLayout::Split if media_split(w,layout)=>Some(rect(w*54/100+5,143,w-16,496)),
+        MediaLayout::LyricsOnly=>Some(rect(16,143,w-16,496)),
         _=>None,
     }
 }
@@ -725,10 +727,14 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                     if view.timeline.is_some_and(|t|t.seek_window_ms().is_some()) && view.track_revision!=0 {
                         add(media_seek(w,layout),Target::MediaSeek,"",None,false);
                     }
-                    if view.generation!=0 {
-                        add(rect(area.r-154,391,area.r-12,426),Target::Players,"Источник",Some(Icon::Options),false);
+                    if d.content_height.get()>=500 {
+                        let enabled=d.wave.borrow().enabled();
+                        add(rect(area.r-109,393,area.r-12,421),Target::WaveToggle,if enabled{"Выключить"}else{"Включить"},None,enabled);
                     }
-                    add(rect(area.l+12,391,area.l+145,426),Target::Tab(Page::Volume),"Громкость",Some(Icon::Sound),false);
+                    if view.generation!=0 {
+                        add(rect(area.r-154,451,area.r-12,486),Target::Players,"Источник",Some(Icon::Options),false);
+                    }
+                    add(rect(area.l+12,451,area.l+145,486),Target::Tab(Page::Volume),"Громкость",Some(Icon::Sound),false);
                 }
             }
             if let Some(a)=media_lyrics(w,layout){

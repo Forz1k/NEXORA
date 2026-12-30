@@ -419,8 +419,10 @@ struct Data {
     flat: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
     wave: RefCell<wave::Wave>,
-    /// The last painted frame contained the wave.
-    wave_shown: Cell<bool>,
+    #[cfg(feature = "gsmtc-media")]
+    wave_timer: Cell<bool>,
+    #[cfg(feature = "gsmtc-media")]
+    wave_painted: Cell<Option<(u64,bool)>>,
     weather: RefCell<weather::Cache>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
@@ -780,6 +782,8 @@ impl Data {
         #[cfg(feature = "gsmtc-media")]
         self.seek_painted.set(None);
         if p!=Page::Home{self.stop_home_system();}
+        #[cfg(feature = "gsmtc-media")]
+        if p!=Page::Music{self.stop_wave();}
         let changed = self.page.replace(p) != p;
         if changed { self.start_light(); }
         if p == Page::Widgets {
@@ -794,7 +798,10 @@ impl Data {
         } else if p == Page::Tools {
             self.explicit_tools_open()
         }
-        self.sync_home_system();self.redraw()
+        self.sync_home_system();
+        #[cfg(feature = "gsmtc-media")]
+        self.sync_wave();
+        self.redraw()
     }
     fn logical(&self, v: i32) -> i32 {
         (v * 96 + self.dpi() as i32 / 2) / self.dpi() as i32
@@ -989,10 +996,14 @@ impl Data {
             #[cfg(feature = "gsmtc-media")]
             Target::MediaLayout(layout) => {
                 self.media_layout.set(layout);
+                if layout==crate::island_media_center::MediaLayout::LyricsOnly{self.stop_wave();}
+                self.sync_wave();
                 self.seek_painted.set(None);
                 self.drawn.set(None);
                 self.redraw();
             }
+            #[cfg(feature = "gsmtc-media")]
+            Target::WaveToggle => self.toggle_wave(),
             #[cfg(feature = "gsmtc-media")]
             Target::MediaSeek => {
                 use crate::island_media_center::Seek;
@@ -1106,6 +1117,7 @@ impl Data {
     }
     #[cfg(feature = "gsmtc-media")]
     fn close_media(&self) {
+        self.stop_wave();
         self.revoke_lyrics();
         self.media_client.borrow_mut().take();
         *self.media_view.borrow_mut() = Snapshot::default();
@@ -1248,6 +1260,8 @@ impl Data {
         self.clear_notes_fence();
         self.region_failed.set(true);
         self.stop_home_system();
+        #[cfg(feature = "gsmtc-media")]
+        self.stop_wave();
         self.cancel_auto_leave();
         self.sync_border();
         self.drawn.set(None);
@@ -1363,6 +1377,8 @@ impl Data {
             self.redraw();
         }
         self.sync_home_system();
+        #[cfg(feature = "gsmtc-media")]
+        self.sync_wave();
     }
     fn cancel_auto_leave(&self) {
         self.auto_leave_since.set(None);
@@ -1475,6 +1491,8 @@ impl Data {
         self.curve.set(c);
         if c.to != 1. {
             self.stop_home_system();
+            #[cfg(feature = "gsmtc-media")]
+            self.stop_wave();
             self.cancel_pc();
             self.clear_notes_fence();
             self.drawn.set(None);
@@ -1492,6 +1510,8 @@ impl Data {
         self.paint_layout(false);
         self.sync_border();
         self.sync_home_system();
+        #[cfg(feature = "gsmtc-media")]
+        self.sync_wave();
         // The motion timer owns moving frames; a successful layered presentation
         // already drew the geometry. Do not force a redundant full WM_PAINT here.
         if !moving || !self.loose.get() || self.flat.get() { self.redraw(); }
@@ -1611,6 +1631,8 @@ impl Data {
         }
         if hide {
             self.stop_home_system();
+            #[cfg(feature = "gsmtc-media")]
+            self.stop_wave();
             self.cancel_auto_leave();
             self.sync_border();
             self.cancel_pc();
@@ -1825,7 +1847,10 @@ impl Island {
             flat: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             wave: RefCell::new(wave::Wave::default()),
-            wave_shown: Cell::new(false),
+            #[cfg(feature = "gsmtc-media")]
+            wave_timer: Cell::new(false),
+            #[cfg(feature = "gsmtc-media")]
+            wave_painted: Cell::new(None),
             weather: RefCell::new(weather::Cache::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
@@ -2114,6 +2139,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 d.paint_layout(false);
                 d.sync_home_system();
+                #[cfg(feature = "gsmtc-media")]
+                d.sync_wave();
                 if light_was_active && !c.animating(now) { d.redraw(); }
                 Some(0)
             }
