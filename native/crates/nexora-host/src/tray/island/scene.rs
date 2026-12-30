@@ -8,6 +8,7 @@ pub(super) enum Page {
     Home,
     #[cfg(feature = "gsmtc-media")]
     Music,
+    #[cfg(feature="gsmtc-media")] Privacy,
     Pc,
     Tools,
     Clipboard,
@@ -23,6 +24,7 @@ impl Page {
     pub(super) const fn size(self) -> (i32, i32) {
         match self {
             Self::Home => (640, 552),
+            #[cfg(feature="gsmtc-media")] Self::Privacy=>(530,310),
             Self::Volume => (550, 230),
             #[cfg(test)] Self::PrivacyFixture => (530, 287),
             Self::Pc => (640, 540),
@@ -39,6 +41,7 @@ impl Page {
     pub(super) fn nav(self) -> (&'static str, Icon) {
         match self {
             Self::Home => ("Главная", Icon::Home),
+            #[cfg(feature="gsmtc-media")] Self::Privacy=>("Микрофон",Icon::Shield),
             Self::Volume => ("Звук", Icon::Sound),
             #[cfg(test)] Self::PrivacyFixture => ("Микрофон · демо", Icon::Sound),
             Self::Pc => ("ПК", Icon::Pc),
@@ -133,6 +136,7 @@ pub(super) enum Target {
     Transport(Action),
     #[cfg(feature = "gsmtc-media")]
     EnableMedia,
+    #[cfg(feature="gsmtc-media")] PrivacyPermission,
     #[cfg(feature = "gsmtc-media")]
     MediaSeek,
     #[cfg(feature = "gsmtc-media")]
@@ -623,6 +627,10 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
         );
     }
     match page {
+        #[cfg(feature="gsmtc-media")] Page::Privacy=>{
+            add(rect(18,264,w-18,300),Target::PrivacyPermission,
+                if d.privacy.enabled(){"Остановить наблюдение"}else{"Разрешить метаданные на 10 минут…"},Some(Icon::Shield),true);
+        }
         #[cfg(test)] Page::PrivacyFixture => {},
         Page::Aurora => {
             // A live weak reference means the verified local route is offered,

@@ -21,6 +21,7 @@ dependencies = [
  "nexora-cleanup",
  "nexora-telemetry",
  "windows",
+ "windows-core",
  "windows-future",
 ]
 

@@ -1,6 +1,9 @@
 //! Optional, user-opened native Island. Runs on the tray thread; no listener, hooks into
 //! target processes, global hotkey, microphone access, shell change or persistent autostart.
 mod behavior;
+mod session_notice;
+#[cfg(feature="gsmtc-media")] mod privacy;
+#[cfg(feature="gsmtc-media")] mod privacy_ui;
 mod clipboard_ui;
 mod glass;
 mod layer;
@@ -455,6 +458,8 @@ struct Data {
     notes_fence: RefCell<Option<NotesFence>>,
     notes_result: Cell<RouteResult>,
     #[cfg(feature = "gsmtc-media")]
+    privacy:privacy_ui::State,
+    #[cfg(feature="gsmtc-media")]
     media_enabled: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
     media_follow_windows: Cell<bool>,
@@ -550,7 +555,7 @@ impl Data {
         let media=if self.track_pill(){(100+8*self.media_view.borrow().title.chars().count().min(40) as i32).clamp(128,200)}else{0};
         #[cfg(not(feature="gsmtc-media"))]
         let media=0;
-        let right=if self.privacy_fixture()!=0{if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
+        let right=if self.privacy_fixture()!=0||self.observed_privacy(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
         (media,right)
     }
     fn compact_layout(&self,width:i32)->scene::CompactLayout {
@@ -1011,6 +1016,11 @@ impl Data {
                 return;
             }
             if layout.activity.is_some_and(hit) && self.compact_activity_widths().1!=0 {
+                #[cfg(feature="gsmtc-media")]
+                if self.observed_privacy(){
+                    let timer=self.focus.get()!=Focus::Idle && layout.activity.is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68));
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(if timer{Page::Timer}else{Page::Privacy});self.target();return;
+                }
                 #[cfg(test)]
                 if self.privacy_fixture()!=0 {
                     self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);let timer=layout.activity.is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68)) && self.focus.get()!=Focus::Idle;
@@ -1064,6 +1074,7 @@ impl Data {
                 self.pinned.set(true);
                 self.to_page(p);
             }
+            #[cfg(feature="gsmtc-media")] Target::PrivacyPermission=>self.privacy.toggle(self,w),
             Target::Settings(link) => load::open_settings(link),
             Target::Focus => self.set_focus(self.focus.get().primary()),
             Target::Cancel => self.set_focus(FocusCommand::Cancel),
@@ -1420,6 +1431,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
+        #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
         self.revoke_clipboard(w);
         self.cancel_pc();
         self.clear_notes_fence();
@@ -1577,6 +1589,7 @@ impl Data {
         self.origin.set(i);
         let page=match i {
             #[cfg(feature="gsmtc-media")] 0=>Page::Music,
+            #[cfg(feature="gsmtc-media")] 2 if self.observed_privacy() && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::Privacy,
             #[cfg(test)] 2 if self.privacy_fixture()!=0 && !self.frame.get().and_then(|g|g.row.activity).is_some_and(|r|r.r-r.l>=175 && x>=self.dip(r.r-68))=>Page::PrivacyFixture,
             2 if self.focus.get()!=Focus::Idle=>Page::Timer,
             _=>Page::Home,
@@ -1605,6 +1618,7 @@ impl Data {
         }
     }
     fn border_cache_safe_scene(&self) -> bool {
+        #[cfg(feature="gsmtc-media")] if self.privacy.enabled() || self.page.get()==Page::Privacy{return false}
         if self.page.get()==Page::Clipboard||self.clipboard_feedback().is_some(){return false;}
         // Do not copy even our own potentially private text-bearing frames into the
         // animation cache. The static contour still renders on these scenes.
@@ -1620,7 +1634,7 @@ impl Data {
             Page::Aurora | Page::Clipboard => false,
             #[cfg(test)] Page::PrivacyFixture=>false,
             #[cfg(feature = "gsmtc-media")]
-            Page::Music => false,
+            Page::Music | Page::Privacy => false,
             Page::Home => {
                 #[cfg(feature = "gsmtc-media")]
                 { !self.media_enabled.get() }
@@ -1844,6 +1858,7 @@ impl Data {
             self.prepared.borrow_mut().take();
             self.sync_field(0);self.magnet.set(Default::default());self.dwell.set(None);
             self.stop_home_system();
+            #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
             self.revoke_clipboard(w);
             self.cancel_auto_leave();
             self.sync_border();
@@ -2083,6 +2098,8 @@ impl Island {
             notes_fence: RefCell::new(None),
             notes_result: Cell::new(RouteResult::Ready),
             #[cfg(feature = "gsmtc-media")]
+            privacy:Default::default(),
+            #[cfg(feature="gsmtc-media")]
             media_enabled: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             media_follow_windows: Cell::new(true),
@@ -2190,6 +2207,7 @@ impl Island {
             .set(unsafe { GetWindowLongPtrW(w, -20) } & 0x20 != 0);
         self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
+            #[cfg(feature="gsmtc-media")] self.data.privacy.stop(w);
             self.data.revoke_clipboard(w);
             self.data.cancel_pc();
             self.data.clear_notes_fence();
@@ -2260,6 +2278,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 Some(0)
             }
+            #[cfg(feature="gsmtc-media")] 0x113 if a==privacy::TICK=>{d.privacy.tick(d,w);Some(0)}
             0x113 if a==liquid::FIELD_TICK=>{d.field_tick();Some(0)}
             0x201 => {
                 d.dwell.set(None);
@@ -2349,7 +2368,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x02b1 => { // WTS session notifications; fail closed on any disconnect/lock/logoff
-                if matches!(a,2|4|6|7|9|10|11){d.revoke_clipboard(w);d.redraw();d.force_clipboard_privacy_paint(w);}
+                if matches!(a,2|4|6|7|9|10|11){#[cfg(feature="gsmtc-media")] d.privacy.stop(w);d.revoke_clipboard(w);d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
                 Some(0)
             }
             0x113 if a == clipboard_ui::TICK => {d.clipboard_tick(w);Some(0)}
@@ -2472,6 +2491,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x82 => {
                 d.stop_home_system();
+                #[cfg(feature="gsmtc-media")] d.privacy.stop(w);
                 d.revoke_clipboard(w);
                 unsafe{KillTimer(w,clipboard_ui::TICK);}
                 d.cancel_auto_leave();
@@ -2648,6 +2668,8 @@ fn popup(w: Raw, d: &Data) {
         (3, "Сменить положение"),
         (4, "Уменьшить движение"),
         (5, "Закрыть Island"),
+        #[cfg(feature="gsmtc-media")]
+        (8,"Индикатор сессий микрофона…"),
         #[cfg(feature = "gsmtc-media")]
         (
             6,
@@ -2710,6 +2732,8 @@ fn popup(w: Raw, d: &Data) {
         6 => d.toggle_media(),
         #[cfg(feature = "gsmtc-media")]
         7 => media_popup(w, d),
+        #[cfg(feature="gsmtc-media")]
+        8 => {d.pinned.set(true);d.hover.set(false);d.to_page(Page::Privacy);d.target();}
         id if (100..100 + Page::TABS.len() as u32).contains(&id) => {
             d.pinned.set(true);
             d.to_page(Page::TABS[(id - 100) as usize]);

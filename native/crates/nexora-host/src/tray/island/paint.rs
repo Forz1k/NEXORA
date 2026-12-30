@@ -712,6 +712,24 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }else{false};
             #[cfg(not(test))]
             let shown_privacy=false;
+            #[cfg(feature="gsmtc-media")]
+            let shown_privacy=shown_privacy || {
+                let view=d.privacy.view();
+                if let Some(first)=view.name(){
+                    let mut right=a.r;
+                    if a.r-a.l>=175 && f!=Focus::Idle{
+                        let sec=f.remaining(Instant::now()).unwrap_or_default();
+                        let band=rect(a.r-68,a.t+5,a.r-5,a.b-5);
+                        rounded(dc,band,dp(23),active);
+                        label_center(dc,&format!("{:02}:{:02}",sec/60,sec%60),band,dp(13),600,ink);right-=68;
+                    }
+                    icon(Icon::Shield,a.l+8,(a.t+a.b)/2-8,16,accent);
+                    rounded(dc,rect(right-13,a.t+13,right-5,a.t+21),dp(8),rgb(0xff9a4d));
+                    if right-a.l>=90{txt(first,a.l+29,a.t,right-17,a.t+19,12,600,ink);
+                        txt(&format!("Микрофон · {}",view.count()),a.l+29,a.t+16,right-14,a.b,10,400,low);}
+                    true
+                }else{false}
+            };
             if !shown_privacy {
                 let feedback=d.clipboard_feedback();
                 let (glyph,caption)=match f {
@@ -796,6 +814,32 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let clipboard_revision=d.clipboard_revision.get();
     let clipboard_frame=(page==Page::Clipboard).then(||d.clipboard.borrow().frame(w,now,true));
     match page {
+        #[cfg(feature="gsmtc-media")] Page::Privacy=>{
+            use super::privacy::View;
+            let view=d.privacy.view();
+            txt("Сессии микрофона",18,106,w-18,139,22,650,ink);
+            let text=match &view{
+                View::Off=>"Выключено · доступ не предоставлен",
+                View::Unavailable=>"Источник недоступен или ещё обновляется",
+                View::Observed=>"В доступном списке нет активных сессий",
+                View::Active(_,true)=>"Обнаружена активность · список неполный",
+                View::Active(_,false)=>"Обнаружена активная сессия захвата",
+            };
+            txt(text,18,140,w-18,168,14,550,ink);
+            if let View::Active(rows,_)=&view{
+                for (i,label) in rows.iter().take(2).enumerate(){
+                    let y=172+32*i as i32;
+                    box_(rect(18,y,w-18,y+28),9,card,edge);
+                    icon(Icon::Shield,25,y+6,16,accent);
+                    txt(label,51,y,w-36,y+28,14,600,ink);
+                    rounded(dc,rect(w-32,y+10,w-24,y+18),dp(8),rgb(0xff9a4d));
+                }
+                if rows.len()>2{txt(&format!("Ещё групп: {}",rows.len()-2),20,233,w-20,258,12,500,low);}
+            }else{
+                txt("Только метаданные Windows · звук не записывается",18,177,w-18,203,13,500,low);
+                txt("Активная сессия не означает разговор или передачу звука.",18,209,w-18,239,12,400,low);
+            }
+        }
         #[cfg(test)]
         Page::PrivacyFixture=>{
             // Compile-time synthetic reference only; never imply a real capture.

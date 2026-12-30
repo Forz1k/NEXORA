@@ -181,7 +181,7 @@ pub(super) struct Prepared {
 impl Data {
     fn can_prepare_home(&self)->bool{
         #[cfg(feature="gsmtc-media")]
-        if self.media_enabled.get(){return false;}
+        if self.media_enabled.get()||self.privacy.enabled(){return false;}
         self.page.get()==scene::Page::Home && self.clipboard_feedback().is_none() && self.border_memory_available()
     }
     pub(super) fn shapes(&self,width:i32,height:i32)->Vec<Shape>{

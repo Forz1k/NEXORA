@@ -30,11 +30,6 @@ unsafe extern "system" {
 }
 #[link(name="kernel32")]
 unsafe extern "system" { fn GetModuleHandleW(name:*const u16)->Raw; }
-#[link(name="wtsapi32")]
-unsafe extern "system" {
-    fn WTSRegisterSessionNotification(window:Raw,flags:u32)->i32;
-    fn WTSUnRegisterSessionNotification(window:Raw)->i32;
-}
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
 
 /// Single immutable drawing frame. Plaintext preview is a bounded ephemeral
@@ -155,13 +150,13 @@ impl View {
     }
     pub(super) fn register_consent(&mut self,w:Raw)->bool{
         if self.state()!=SessionState::Off||self.registered||w.is_null(){return false}
-        self.registered=unsafe{WTSRegisterSessionNotification(w,0)}!=0;
+        self.registered=super::session_notice::acquire(w);
         if !self.registered {self.notice="Не удалось включить защиту блокировки Windows";}
         self.registered
     }
     pub(super) fn cancel_consent(&mut self,w:Raw){
         if self.registered && self.state()==SessionState::Off{
-            unsafe {WTSUnRegisterSessionNotification(w)};self.registered=false;
+            super::session_notice::release(w);self.registered=false;
         }
     }
     pub(super) fn activate(&mut self,w:Raw,choice:AppCandidate,yes:bool)->bool{
@@ -179,7 +174,7 @@ impl View {
         let pending=self.pending_copy.is_some();
         self.reset();
         self.session.revoke();
-        if self.registered {unsafe{WTSUnRegisterSessionNotification(w)};self.registered=false;}
+        if self.registered {super::session_notice::release(w);self.registered=false;}
         self.notice=if pending{"История очищена · буфер мог измениться до остановки"}else{"История очищена · для включения нужно новое согласие"};
     }
     pub(super) fn on_sequence(&mut self,msg:u32)->bool{
@@ -206,7 +201,7 @@ impl View {
             changed|=!self.rows.is_empty()||self.count!=0;
             if self.pending_copy.is_some(){self.notice="Результат копирования не подтверждён · буфер мог измениться";}
             self.reset();
-            if self.registered {unsafe{WTSUnRegisterSessionNotification(w)};self.registered=false;}
+            if self.registered {super::session_notice::release(w);self.registered=false;}
             return changed;
         }
         if self.state()!=SessionState::Active{return changed}

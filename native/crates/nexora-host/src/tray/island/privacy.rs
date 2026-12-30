@@ -1,0 +1,167 @@
+//! Session-scoped observation of Windows capture *metadata*. No stream, samples,
+//! endpoint meter, volume changes, clipboard, shell, network, or process memory.
+//! The worker owns all COM interfaces; a wedged driver cannot spawn replacement
+//! workers. Disabling drops the receiver immediately, without blocking the HWND.
+use std::{collections::HashMap,hash::{DefaultHasher,Hash,Hasher},sync::{Arc,Mutex,
+    atomic::{AtomicBool,AtomicU64,Ordering},mpsc::{self,SyncSender,Receiver}},
+    time::{Duration,Instant}};
+use windows::{core::{Interface,GUID,PCWSTR,PWSTR,Ref,Result as WinResult,implement},
+    Win32::{Foundation::{CloseHandle,FILETIME,HANDLE,WAIT_TIMEOUT},Media::Audio::*,
+    System::{Com::{CoCreateInstance,CoInitializeEx,CoTaskMemFree,CoUninitialize,CLSCTX_INPROC_SERVER,COINIT_MULTITHREADED},
+    Threading::{GetProcessTimes,OpenProcess,QueryFullProcessImageNameW,WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION,PROCESS_SYNCHRONIZE,PROCESS_NAME_FORMAT}}}};
+pub(super) const TICK:usize=0x4926;
+const MAX_ENDPOINTS:u32=8;const MAX_SESSIONS:usize=64;const MAX_BINDINGS:usize=256;
+const TTL:Duration=Duration::from_secs(4);
+pub(super) const LEASE:Duration=Duration::from_secs(600);
+static ACTIVE:AtomicBool=AtomicBool::new(false);
+#[derive(Clone,Default,PartialEq,Eq)]
+pub(super) enum View {
+    #[default] Off, Unavailable, Observed, Active(Vec<String>,bool)
+}
+impl View {
+    pub fn name(&self)->Option<&str>{if let Self::Active(rows,..)=self{rows.first().map(String::as_str)}else{None}}
+    pub fn count(&self)->usize{if let Self::Active(rows,..)=self{rows.len()}else{0}}
+}
+struct Signal{stop:AtomicBool,epoch:AtomicU64,wake:SyncSender<()>}
+impl Signal{
+ fn invalidate(&self){self.epoch.fetch_add(1,Ordering::AcqRel);let _=self.wake.try_send(());}
+}
+#[implement(IAudioSessionNotification,IAudioSessionEvents)]
+struct Watch(Arc<Signal>);
+impl IAudioSessionNotification_Impl for Watch_Impl{
+ fn OnSessionCreated(&self,_:Ref<'_,IAudioSessionControl>)->WinResult<()>{self.0.invalidate();Ok(())}
+}
+impl IAudioSessionEvents_Impl for Watch_Impl{
+ fn OnStateChanged(&self,_:AudioSessionState)->WinResult<()>{self.0.invalidate();Ok(())}
+ fn OnSessionDisconnected(&self,_:AudioSessionDisconnectReason)->WinResult<()>{self.0.invalidate();Ok(())}
+ // No app-provided names, icon paths, or volume data are consumed by callbacks.
+ fn OnDisplayNameChanged(&self,_:&PCWSTR,_:*const GUID)->WinResult<()>{Ok(())}
+ fn OnIconPathChanged(&self,_:&PCWSTR,_:*const GUID)->WinResult<()>{Ok(())}
+ fn OnSimpleVolumeChanged(&self,_:f32,_:windows::core::BOOL,_:*const GUID)->WinResult<()>{Ok(())}
+ fn OnChannelVolumeChanged(&self,_:u32,_:*const f32,_:u32,_:*const GUID)->WinResult<()>{Ok(())}
+ fn OnGroupingParamChanged(&self,_:*const GUID,_:*const GUID)->WinResult<()>{Ok(())}
+}
+struct Registration{managers:Vec<IAudioSessionManager2>,sessions:Vec<IAudioSessionControl>,created:IAudioSessionNotification,changed:IAudioSessionEvents}
+impl Drop for Registration {fn drop(&mut self){unsafe{
+ for s in &self.sessions{let _=s.UnregisterAudioSessionNotification(&self.changed);}
+ for m in &self.managers{let _=m.UnregisterSessionNotification(&self.created);}
+}}}
+struct Handle(HANDLE);
+impl Drop for Handle{fn drop(&mut self){unsafe{let _=CloseHandle(self.0);}}}
+struct ComMem(PWSTR);
+impl Drop for ComMem{fn drop(&mut self){unsafe{CoTaskMemFree(Some(self.0.0.cast()));}}}
+fn instance(c:&IAudioSessionControl2)->Option<u64>{unsafe{
+ let p=ComMem(c.GetSessionInstanceIdentifier().ok()?);if p.0.is_null(){return None}
+ let mut h=DefaultHasher::new();
+ // Only a bounded, opaque identifier hash survives this iteration.
+ for i in 0..1024{let ch=*p.0.0.add(i);if ch==0{return (i!=0).then(||h.finish())}ch.hash(&mut h);}
+ None
+}}
+fn pid(c:&IAudioSessionControl2)->Option<u32>{unsafe{
+ let mut n=0;let hr=(Interface::vtable(c).GetProcessId)(Interface::as_raw(c),&mut n);
+ // The generated Result<u32> accessor would normalize a *positive* HRESULT.
+ // AUDCLNT_S_NO_SINGLE_PROCESS is not an attributable PID.
+ exact_pid(hr.0,n)
+}}
+fn exact_pid(hr:i32,n:u32)->Option<u32>{(hr==0 && n!=0).then_some(n)}
+#[derive(Clone,Copy,PartialEq,Eq,Hash)]struct Key(u32,u64);
+fn bind(known:&mut HashMap<u64,Key>,instance:u64,k:Key)->bool{
+ if let Some(old)=known.get(&instance){return *old==k}
+ if known.len()>=MAX_BINDINGS{return false}known.insert(instance,k);true
+}
+fn basename(path:&[u16])->Option<String>{
+ let tail=path.rsplit(|x|*x==92 || *x==47).next()?;
+ if tail.is_empty()||tail.len()>64{return None}
+ let name=String::from_utf16(tail).ok()?;
+ // Display a process basename, never an asserted publisher or browser tab.
+ if !name.to_ascii_lowercase().ends_with(".exe") || !name.chars().all(|c|c.is_alphanumeric()||" ._-()".contains(c)){return None}
+ Some(name)
+}
+fn identity(c:&IAudioSessionControl,known:&mut HashMap<u64,Key>)->Option<(Key,String)>{unsafe{
+ let c2=c.cast::<IAudioSessionControl2>().ok()?;let n=pid(&c2)?;let id=instance(&c2)?;
+ let h=Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_SYNCHRONIZE,false,n).ok()?);
+ let(mut birth,mut exit,mut kernel,mut user)=(FILETIME::default(),FILETIME::default(),FILETIME::default(),FILETIME::default());
+ GetProcessTimes(h.0,&mut birth,&mut exit,&mut kernel,&mut user).ok()?;
+ let key=Key(n,(u64::from(birth.dwHighDateTime)<<32)|u64::from(birth.dwLowDateTime));if key.1==0{return None}
+ let mut buf=[0u16;1024];let mut len=buf.len()as u32;
+ QueryFullProcessImageNameW(h.0,PROCESS_NAME_FORMAT(0),PWSTR(buf.as_mut_ptr()),&mut len).ok()?;
+ let label=basename(buf.get(..len as usize)?)?;
+ if pid(&c2)!=Some(n)||c.GetState().ok()?!=AudioSessionStateActive||WaitForSingleObject(h.0,0)!=WAIT_TIMEOUT||!bind(known,id,key){return None}
+ Some((key,label))
+}}
+struct Batch{view:View,_subscriptions:Registration}
+fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsafe{
+ let e:IMMDeviceEnumerator=CoCreateInstance(&MMDeviceEnumerator,None,CLSCTX_INPROC_SERVER).ok()?;
+ let devices=e.EnumAudioEndpoints(eCapture,DEVICE_STATE_ACTIVE).ok()?;let count=devices.GetCount().ok()?;
+ if count==0||count>MAX_ENDPOINTS{return None}
+ let created:IAudioSessionNotification=Watch(signal.clone()).into();let changed=created.cast().ok()?;
+ let mut reg=Registration{managers:vec![],sessions:vec![],created,changed};
+ let mut ids=HashMap::<Key,String>::new();let mut anonymous=false;let mut incomplete=false;
+ for i in 0..count{
+  if signal.stop.load(Ordering::Acquire){return None}
+  let Ok(dev)=devices.Item(i)else{incomplete=true;continue};
+  let Ok(m)=dev.Activate::<IAudioSessionManager2>(CLSCTX_INPROC_SERVER,None)else{incomplete=true;continue};
+  if m.RegisterSessionNotification(&reg.created).is_err(){incomplete=true;continue}
+  reg.managers.push(m.clone());
+  let Ok(list)=m.GetSessionEnumerator()else{incomplete=true;continue};
+  let Ok(total)=list.GetCount()else{incomplete=true;continue};
+  if total<0||total as usize>MAX_SESSIONS-reg.sessions.len(){incomplete=true;break}
+  for n in 0..total{
+   if signal.stop.load(Ordering::Acquire){return None}
+   let Ok(c)=list.GetSession(n)else{incomplete=true;continue};
+   if c.RegisterAudioSessionNotification(&reg.changed).is_err(){incomplete=true;continue}
+   reg.sessions.push(c.clone());
+   match c.GetState(){Ok(s) if s==AudioSessionStateActive=>match identity(&c,known){Some((k,label))=>{ids.insert(k,label);},None=>anonymous=true},
+    Ok(s) if s==AudioSessionStateInactive||s==AudioSessionStateExpired=>{},_=>incomplete=true}
+  }
+ }
+ let mut names:Vec<_>=ids.into_values().collect();names.sort();names.dedup();
+ if anonymous{names.push("Источник не установлен".into());}
+ let view=if !names.is_empty(){View::Active(names,incomplete)}else if incomplete{View::Unavailable}else{View::Observed};
+ Some(Batch{view,_subscriptions:reg})
+}}
+type Mail=Arc<Mutex<Option<(Instant,u64,View)>>>;
+pub(super) struct Client{signal:Arc<Signal>,mail:Mail,until:Instant}
+impl Client{
+ pub fn open()->Option<Self>{
+  if ACTIVE.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err(){return None}
+  let(tx,rx)=mpsc::sync_channel(1);let signal=Arc::new(Signal{stop:AtomicBool::new(false),epoch:AtomicU64::new(0),wake:tx});
+  let mail:Mail=Default::default();let until=Instant::now()+LEASE;let (s,m)=(signal.clone(),mail.clone());
+  if std::thread::Builder::new().name("NexoraCaptureMetadata".into()).spawn(move||{
+   struct Release;impl Drop for Release{fn drop(&mut self){ACTIVE.store(false,Ordering::Release);}}
+   let _release=Release;worker(&s,&m,rx,until);
+  }).is_err(){ACTIVE.store(false,Ordering::Release);return None}
+  Some(Self{signal,mail,until})
+ }
+ pub fn expired(&self)->bool{Instant::now()>=self.until}
+ pub fn read(&self)->View{
+  let epoch=self.signal.epoch.load(Ordering::Acquire);
+  if self.expired()||self.signal.stop.load(Ordering::Acquire){return View::Off}
+  self.mail.try_lock().ok().and_then(|m|m.as_ref().filter(|(at,g,_)|*g==epoch&&at.elapsed()<=TTL).map(|(_,_,v)|v.clone())).unwrap_or(View::Unavailable)
+ }
+}
+impl Drop for Client{fn drop(&mut self){self.signal.stop.store(true,Ordering::Release);self.signal.invalidate();if let Ok(mut m)=self.mail.try_lock(){*m=None}}}
+fn worker(s:&Arc<Signal>,m:&Mail,rx:Receiver<()>,until:Instant){
+ if unsafe{CoInitializeEx(None,COINIT_MULTITHREADED)}.is_err(){return}
+ struct Com;impl Drop for Com{fn drop(&mut self){unsafe{CoUninitialize()}}}let _com=Com;
+ let mut known=HashMap::new();
+ while !s.stop.load(Ordering::Acquire)&&Instant::now()<until{
+  let started=Instant::now();let epoch=s.epoch.load(Ordering::Acquire);
+  let batch=snapshot(s,&mut known);
+  if !s.stop.load(Ordering::Acquire)&& s.epoch.load(Ordering::Acquire)==epoch && started.elapsed()<TTL &&
+     let Ok(mut slot)=m.lock(){*slot=Some((started,epoch,batch.as_ref().map_or(View::Unavailable,|b|b.view.clone())));}
+  // Reconcile topology (including endpoint/service changes) even with no
+  // callback. Coalesce bursty notifications and never queue more than one.
+  let _=rx.recv_timeout(Duration::from_secs(2).min(until.saturating_duration_since(Instant::now())));
+  drop(batch);
+  if !s.stop.load(Ordering::Acquire){std::thread::sleep(Duration::from_millis(160).saturating_sub(started.elapsed()));}
+ }
+}
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn session_scope_is_not_an_app_identity(){assert_eq!(exact_pid(0x0889000d,88),None);assert_eq!(exact_pid(-1,2),None);assert_eq!(exact_pid(0,0),None);assert_eq!(exact_pid(0,32),Some(32));}
+ #[test]fn reuse_cannot_relabel_a_session(){let mut m=HashMap::new();assert!(bind(&mut m,8,Key(12,7)));assert!(!bind(&mut m,8,Key(12,9)));assert!(!bind(&mut m,8,Key(13,7)));for i in 9..9+MAX_BINDINGS as u64{let _=bind(&mut m,i,Key(i as u32,2));}assert_eq!(m.len(),MAX_BINDINGS);assert!(!bind(&mut m,10000,Key(3,2)));}
+ #[test]fn paths_are_not_display_names(){let b=|s:&str|basename(&s.encode_utf16().collect::<Vec<_>>());assert_eq!(b(r"C:\private\demo.exe").as_deref(),Some("demo.exe"));assert!(b("bad\u{202e}exe.exe").is_none());assert!(b("x\n.exe").is_none());assert!(b("song.mp3").is_none());}
+ #[test]fn expired_or_invalidated_metadata_cannot_render(){let(tx,_)=mpsc::sync_channel(1);let s=Arc::new(Signal{stop:AtomicBool::new(false),epoch:AtomicU64::new(3),wake:tx});let c=Client{signal:s.clone(),mail:Arc::new(Mutex::new(Some((Instant::now(),3,View::Active(vec!["demo.exe".into()],false))))),until:Instant::now()+LEASE};assert_eq!(c.read().name(),Some("demo.exe"));s.invalidate();assert!(matches!(c.read(),View::Unavailable));c.mail.lock().unwrap().replace((Instant::now()-TTL-Duration::from_secs(1),4,View::Observed));assert!(matches!(c.read(),View::Unavailable));}
+}
