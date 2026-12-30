@@ -369,6 +369,16 @@ struct Data {
     behavior: Cell<behavior::Behavior>,
     border_epoch: Instant,
     border_timer: Cell<bool>,
+    border_cache: RefCell<Option<layer::BorderCache>>,
+    border_cache_epoch: Cell<u64>,
+    border_cache_blocked: Cell<bool>,
+    border_memory_probe: Cell<Option<(Instant,bool)>>,
+    #[cfg(test)]
+    force_cache_pressure: Cell<bool>,
+    #[cfg(test)]
+    border_cache_hits: Cell<u64>,
+    #[cfg(test)]
+    border_cache_misses: Cell<u64>,
     content_height: Cell<i32>,
     region_failed: Cell<bool>,
     #[cfg(all(test, feature = "gsmtc-media"))]
@@ -1142,6 +1152,8 @@ impl Data {
         if self.look.replace(look) == look {
             return;
         }
+        self.border_cache_blocked.set(false);
+        self.invalidate_border_cache();
         if self.flat.get() {
             unsafe { SetLayeredWindowAttributes(self.window.get(), 0, look.alpha(), 2) };
         }
@@ -1156,7 +1168,13 @@ impl Data {
     fn dip(&self, v: i32) -> i32 {
         (v * (self.dpi() as i32) + 48) / 96
     }
+    fn invalidate_border_cache(&self) {
+        self.border_cache_epoch.set(self.border_cache_epoch.get().wrapping_add(1));
+        self.border_cache.borrow_mut().take();
+    }
     fn redraw(&self) {
+        self.invalidate_border_cache();
+        self.sync_border();
         let w = self.window.get();
         if !w.is_null() {
             unsafe { InvalidateRect(w, null(), 0) };
@@ -1227,6 +1245,8 @@ impl Data {
             && !self.flat.get()
             && !self.region_failed.get();
         if force || pill_changed || self.size.get() != size || (self.loose.get() && !moving) {
+            if self.size.get() != size { self.border_cache_blocked.set(false); }
+            self.invalidate_border_cache();
             self.drawn.set(None);
             self.aurora_presented.set(false);
             self.size.set(size);
@@ -1290,24 +1310,64 @@ impl Data {
     }
     fn set_behavior(&self, next: behavior::Behavior) {
         if self.behavior.replace(next) != next {
+            self.border_cache_blocked.set(false);
+            self.border_memory_probe.set(None);
+            self.invalidate_border_cache();
             self.cancel_auto_leave();
             self.target();
             self.redraw();
         }
     }
+    fn border_cache_safe_scene(&self) -> bool {
+        // Do not copy even our own potentially private text-bearing frames into the
+        // animation cache. The static contour still renders on these scenes.
+        // Any future private Clipboard page or preview must explicitly opt out here.
+        if self.curve.get().to != 1. {
+            #[cfg(feature = "gsmtc-media")]
+            if self.media_enabled.get() && self.focus.get()==Focus::Idle {
+                return self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty());
+            }
+            return true;
+        }
+        match self.page.get() {
+            Page::Aurora => false,
+            #[cfg(feature = "gsmtc-media")]
+            Page::Music => false,
+            Page::Home => {
+                #[cfg(feature = "gsmtc-media")]
+                { !self.media_enabled.get() }
+                #[cfg(not(feature = "gsmtc-media"))]
+                true
+            }
+            Page::Pc | Page::Tools | Page::Widgets | Page::Power | Page::Timer | Page::Volume => true,
+        }
+    }
+    fn border_memory_available(&self) -> bool {
+        #[cfg(test)]
+        if self.force_cache_pressure.get() { return false; }
+        let now=Instant::now();
+        if let Some((at,ok))=self.border_memory_probe.get()
+            && now.duration_since(at)<std::time::Duration::from_secs(1) { return ok; }
+        let ok=load::cache_memory_available();
+        self.border_memory_probe.set(Some((now,ok)));
+        ok
+    }
     fn border_motion(&self) -> bool {
         let b = self.behavior.get();
         b.enabled(self.curve.get().to == 1.) && !b.reduced && !self.no_motion.get()
             && !self.system_reduced.get() && !high_contrast() && !self.suppressed.get()
-            && !self.region_failed.get() && !self.window.get().is_null()
+            && !self.region_failed.get() && !self.window.get().is_null() && !self.flat.get()
+            && unsafe { IsWindowVisible(self.window.get()) } != 0
+            && !self.border_cache_blocked.get() && self.border_cache_safe_scene() && layer::cache_fits(self.size.get()) && self.border_memory_available()
     }
     fn sync_border(&self) {
         let w = self.window.get();
         let run = self.border_motion();
         if run && !self.border_timer.get() {
             self.border_timer.set(unsafe { SetTimer(w, BORDER_TICK, 40, null_mut()) } != 0);
-        } else if !run && self.border_timer.replace(false) {
-            unsafe { KillTimer(w, BORDER_TICK) };
+        } else if !run {
+            if self.border_timer.replace(false) { unsafe { KillTimer(w, BORDER_TICK) }; }
+            self.invalidate_border_cache();
         }
     }
     fn border_phase(&self, now: Instant) -> f32 {
@@ -1647,6 +1707,16 @@ impl Island {
             behavior: Cell::new(behavior::Behavior::load()),
             border_epoch: Instant::now(),
             border_timer: Cell::new(false),
+            border_cache: RefCell::new(None),
+            border_cache_epoch: Cell::new(0),
+            border_cache_blocked: Cell::new(false),
+            border_memory_probe: Cell::new(None),
+            #[cfg(test)]
+            force_cache_pressure: Cell::new(false),
+            #[cfg(test)]
+            border_cache_hits: Cell::new(0),
+            #[cfg(test)]
+            border_cache_misses: Cell::new(0),
             content_height: Cell::new(Page::Home.size().1),
             region_failed: Cell::new(false),
             #[cfg(all(test, feature = "gsmtc-media"))]
@@ -1920,7 +1990,10 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             0x113 if a == BORDER_TICK => {
                 if !d.border_timer.get() || !d.border_motion() {
                     d.sync_border();
-                } else if !d.curve.get().animating(Instant::now()) {
+                } else if !d.curve.get().animating(Instant::now()) && d.light_since.get().is_none()
+                    && !d.present_cached_border(w) {
+                    // An ordinary content invalidation or compositor failure requires
+                    // one normal paint; never keep a stale base frame.
                     d.redraw();
                 }
                 Some(0)
@@ -2046,6 +2119,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.cancel_auto_leave();
                 unsafe { KillTimer(w, BORDER_TICK); KillTimer(w, MOTION_TICK); }
                 d.border_timer.set(false);
+                d.invalidate_border_cache();
                 d.cancel_pc();
                 d.clear_notes_fence();
                 unsafe {

@@ -407,9 +407,50 @@ fn native_reference_owned_frames() {
     // Config is strict and opt-in; actual native timer is armed only when visible and allowed.
     let reduced = d.system_reduced.replace(false);
     d.no_motion.set(false);
+    // A track title is private; cache qualification uses a utility scene with no
+    // active media metadata. Verify the private-scene opt-out separately below.
+    let had_media=d.media_enabled.replace(false);
+    // A disabled source must never paint or cache old metadata, even if a callback's
+    // previous snapshot is still present. Compare actual own-window BMPs, not strings.
+    let prior_media=d.media_view.borrow().clone();
+    *d.media_view.borrow_mut()=Snapshot { title:"PRIVATE_DISABLED_TITLE".into(),artist:"PRIVATE_DISABLED_ARTIST".into(),source:"PRIVATE_DISABLED_SOURCE".into(),state:"PRIVATE_DISABLED_STATE",..Snapshot::default() };
+    capture(&island,&dir,"disabled-media-stale.bmp");
+    *d.media_view.borrow_mut()=Snapshot::default();
+    capture(&island,&dir,"disabled-media-empty.bmp");
+    assert!(std::fs::read(dir.join("disabled-media-stale.bmp")).unwrap()==std::fs::read(dir.join("disabled-media-empty.bmp")).unwrap(),"disabled media stale metadata rendered");
+    // P3 also renders album and sampled timing. Exercise stale disabled player view
+    // with all those fields; no hidden metadata or lyric survives revocation.
+    d.to_page(Page::Music);
+    d.light_since.set(None);
+    *d.media_view.borrow_mut() = Snapshot {
+        generation:17,track_revision:11,title:"PRIVATE_STALE_TITLE".into(),artist:"PRIVATE_STALE_ARTIST".into(),album:"PRIVATE_STALE_ALBUM".into(),source:"PRIVATE_STALE_SOURCE".into(),
+        state:"PRIVATE_STALE_STATE",timeline:crate::island_media_center::Timeline::from_ticks(0,50000000,10000000,Some((0,50000000))),actions:Action::Play.bit(),..Snapshot::default()
+    };
+    capture(&island,&dir,"disabled-music-stale.bmp");
+    *d.media_view.borrow_mut()=Snapshot::default();
+    capture(&island,&dir,"disabled-music-empty.bmp");
+    assert_eq!(std::fs::read(dir.join("disabled-music-stale.bmp")).unwrap(),std::fs::read(dir.join("disabled-music-empty.bmp")).unwrap(),"disabled P3 player metadata rendered");
+    assert!(!d.border_timer.get()&&d.border_cache.borrow().is_none());
+    d.to_page(Page::Home);d.light_since.set(None);
+    *d.media_view.borrow_mut()=prior_media;
+    println!("NEXORA_ISLAND_P3_PRIVATE_DISABLED=PASS;home_and_music;title_artist_album_source_state_timeline;actual_frame_byte_identical;no_cache");
+    println!("NEXORA_ISLAND_PRIVATE_DISABLED=PASS;synthetic_seeded_title_artist_source_state;actual_frame_byte_exact_to_empty");
     if !high_contrast() {
         d.set_behavior(behavior::Behavior { border: 1, ..Default::default() });
         assert!(d.border_timer.get());
+        unsafe { UpdateWindow(w); }
+        assert!(d.border_cache.borrow().is_some(),"settled visible safe scene must create bounded cache");
+        let hits=d.border_cache_hits.get();
+        unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
+        assert_eq!(d.border_cache_hits.get(),hits+1);
+        assert_eq!(unsafe { GetUpdateRect(w,null_mut(),0) },0,"cache tick does not invalidate content");
+        d.redraw();
+        assert!(d.border_cache.borrow().is_none(),"content invalidation drops base before repaint");
+        let misses=d.border_cache_misses.get();
+        unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
+        assert_eq!(d.border_cache_misses.get(),misses+1);
+        unsafe { UpdateWindow(w); }
+        assert!(d.border_cache.borrow().is_some());
         capture(&island, &dir, "dynamic-contour-a.bmp");
         let phase = d.border_phase(Instant::now());
         std::thread::sleep(std::time::Duration::from_millis(180));
@@ -417,23 +458,59 @@ fn native_reference_owned_frames() {
         unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
         capture(&island, &dir, "dynamic-contour-a-later.bmp");
         d.set_behavior(behavior::Behavior { border: 2, reverse: true, ..Default::default() });
+        assert!(d.border_cache.borrow().is_none(),"palette change invalidates base");
+        unsafe { UpdateWindow(w); }
+        assert!(d.border_cache.borrow().is_some());
         capture(&island, &dir, "dynamic-contour-b.bmp");
         d.set_behavior(behavior::Behavior { border: 5, reduced: true, ..Default::default() });
         assert!(!d.border_timer.get());
+        assert!(d.border_cache.borrow().is_none());
         assert_eq!(d.border_phase(Instant::now()), 0.);
         unsafe { UpdateWindow(w); SendMessageW(w, 0x113, BORDER_TICK, 0); }
         assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
         d.set_behavior(behavior::Behavior { border: 5, ..Default::default() });
         assert!(d.border_timer.get());
         unsafe { UpdateWindow(w); }
+        assert!(d.border_cache.borrow().is_some());
+        d.force_cache_pressure.set(true);
+        unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
+        assert!(!d.border_timer.get() && d.border_cache.borrow().is_none(),"pressure releases cache and timer");
+        d.force_cache_pressure.set(false);
+        d.redraw();unsafe { UpdateWindow(w); }
+        assert!(d.border_timer.get() && d.border_cache.borrow().is_some());
+        d.to_page(Page::Music);
+        assert!(!d.border_timer.get() && d.border_cache.borrow().is_none(),"private lyric/media scene uses static contour");
+        d.to_page(Page::Home);d.light_since.set(None);unsafe { UpdateWindow(w); }
+        assert!(d.border_timer.get() && d.border_cache.borrow().is_some());
+        if had_media {
+            d.media_enabled.set(true);d.redraw();
+            assert!(!d.border_timer.get() && d.border_cache.borrow().is_none(),"private track metadata invalidation");
+            d.media_enabled.set(false);d.redraw();unsafe { UpdateWindow(w); }
+        }
+        d.qa_width.set(Some(700));d.paint_layout(true);
+        assert!(d.border_cache.borrow().is_none(),"resize invalidates before redraw");
+        unsafe { UpdateWindow(w); }
+        assert!(d.border_cache.borrow().is_some());
+        d.qa_width.set(None);d.paint_layout(true);unsafe { UpdateWindow(w); }
+        island.hide_for_game(true);
+        assert!(!d.border_timer.get() && d.border_cache.borrow().is_none());
+        assert_eq!(unsafe { IsWindowVisible(w) },0);
+        island.hide_for_game(false);unsafe { UpdateWindow(w); }
+        assert!(d.border_timer.get() && d.border_cache.borrow().is_some());
+        let point=d.test_point(Target::Tab(Page::Tools));
+        d.point_at(w,point as i16 as i32,(point>>16) as i16 as i32);
+        assert!(d.border_cache.borrow().is_none(),"hover invalidates before reflection");
+        d.light_since.set(None);d.hot.set(None);d.redraw();unsafe { UpdateWindow(w); }
         d.suppressed.set(true);
         unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
         assert!(!d.border_timer.get());
+        assert!(d.border_cache.borrow().is_none());
         assert_eq!(unsafe { GetUpdateRect(w,null_mut(),0) },0);
         d.suppressed.set(false);
-        println!("NEXORA_ISLAND_RGB=PASS;owned_HWND;timer_enabled;reduced_stops;hidden_stops;queued_tick_no_invalidation");
+        println!("NEXORA_ISLAND_RGB=PASS;owned_HWND;timer_enabled;reduced_stops;hidden_stops;queued_tick_no_invalidation;cache_hits={};cache_misses={};perimeter_full_alpha_exact;private_opt_out;memory_pressure_released;content_palette_resize_hover_game_invalidation",d.border_cache_hits.get(),d.border_cache_misses.get());
     }
     d.set_behavior(behavior::Behavior::default());
+    d.media_enabled.set(had_media);
     d.no_motion.set(true);
     d.system_reduced.set(reduced);
     d.seed_weather(None);

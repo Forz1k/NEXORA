@@ -180,6 +180,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         } else if !d.present(w, None) {
             // An older or restricted compositor: whole-window opacity and the flat region.
             d.flat.set(true);
+            d.sync_border(); // layered cache is unavailable; static flat fallback only
             unsafe { super::SetLayeredWindowAttributes(w, 0, d.look.get().alpha(), 2) };
             render(dc, w, d);
         }
@@ -494,6 +495,20 @@ fn blend(a: u32, b: u32, part: u32) -> u32 {
     })
 }
 pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
+    draw_scene_parts(dc, area, d, true);
+}
+pub(super) fn draw_scene_base(dc: Raw, area: Rect, d: &Data) {
+    draw_scene_parts(dc, area, d, false);
+}
+/// The same painter is used for a normal frame and the cached border-only path.
+pub(super) fn draw_border(dc: Raw, area: Rect, d: &Data, now: Instant) {
+    let border = d.behavior.get();
+    let open = d.logical(area.b) > scene::COMPACT_H + 3;
+    if !high_contrast() && border.enabled(open) {
+        glass::contour(dc, area, d.dip(20) as f32, d.dip(1).max(1) as f32, border, d.border_phase(now));
+    }
+}
+fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
     let dp = |v: i32| (v * dpi + 48) / 96;
@@ -575,10 +590,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
-    let border = d.behavior.get();
-    if !hc && border.enabled(open) {
-        glass::contour(dc, area, dp(20) as f32, dp(1).max(1) as f32, border, d.border_phase(now));
-    }
+    if draw_contour { draw_border(dc, area, d, now); }
     let time = d.clock();
     let f = d.focus.get();
     let at = |x: i32, y: i32| glass::PointF {
@@ -1287,10 +1299,10 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     icon(Icon::Music,x+17,y+17,26,accent);
                     let left=x+72;
                     let title=if !d.media_enabled.get() { "Музыка не подключена" } else if v.title.is_empty() { "Нет активного трека" } else { &v.title };
-                    let sub=if v.artist.is_empty() { v.state } else { v.artist.as_str() };
+                    let sub=if !d.media_enabled.get() { "" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
                     txt(title,left,y,strip.r-12,y+28,17,650,ink);
                     txt(sub,left,y+27,strip.r-12,y+48,13,400,low);
-                    if !v.source.is_empty() { txt(player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
+                    if d.media_enabled.get() && !v.source.is_empty() { txt(player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
                 }
                 #[cfg(not(feature = "gsmtc-media"))]
                 txt("Медиасессии недоступны в этой сборке",strip.l+14,strip.t+38,strip.r-14,strip.b-12,13,500,low);
@@ -1465,8 +1477,8 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
                 txt(title,info,top,a.r-14,top+28,if solo{24}else{20},650,ink);
-                txt(if v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info,top+30,a.r-14,top+52,if solo{16}else{14},500,low);
-                txt(if v.album.is_empty(){"Альбом недоступен"}else{&v.album},info,top+53,a.r-14,top+75,if solo{15}else{13},400,low);
+                txt(if !d.media_enabled.get()||v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info,top+30,a.r-14,top+52,if solo{16}else{14},500,low);
+                txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info,top+53,a.r-14,top+75,if solo{15}else{13},400,low);
                 txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info,top+76,a.r-14,top+99,if solo{14}else{13},400,low);
                 if d.media_enabled.get(){
                     let track=scene::media_seek(w,layout);
@@ -1525,7 +1537,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     }
                     _=>{
                         txt("Нет текста",r.l+16,r.t+87,r.r-16,r.t+120,25,650,ink);
-                        txt(if d.lyric_status.get().is_empty(){"Текст не загружен."}else{d.lyric_status.get()},r.l+16,r.t+123,r.r-16,r.t+145,13,400,low);
+                        txt(if !d.media_enabled.get()||d.lyric_status.get().is_empty(){"Текст не загружен."}else{d.lyric_status.get()},r.l+16,r.t+123,r.r-16,r.t+145,13,400,low);
                         txt("Автоматический поиск выключен.",r.l+16,r.t+149,r.r-16,r.t+171,13,400,low);
                     }
                 }
