@@ -42,6 +42,14 @@ unsafe extern "system" {
     ) -> Raw;
 }
 
+/// Decorative cache is optional. If physical memory is scarce or the OS cannot
+/// report it, use the static contour rather than retaining extra full-frame buffers.
+pub(super) fn cache_memory_available() -> bool {
+    let mut status = MemoryStatus { length: size_of::<MemoryStatus>() as u32, load: 0,
+        total: 0, available: 0, rest: [0;5] };
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0) && status.available <= status.total
+        && status.available >= 256*1024*1024 && status.load < 98
+}
 fn observe(before: HomeLoad) -> HomeLoad {
     let now = Instant::now();
     if before

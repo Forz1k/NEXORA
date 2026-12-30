@@ -78,6 +78,33 @@ try{
   Write-Host "ISLAND_RGB_LOAD=OBSERVED;hosted_synthetic;sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu=UNAVAILABLE;fps=NOT_MEASURED"
   @{scope='hosted_synthetic';sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu='UNAVAILABLE';fps='NOT_MEASURED'} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $Out 'island-rgb-load.json')
   Restore-Behavior;Pause-Live 450
+  # Separate actual-frame recording; strictly after both timed load samples and before
+  # subsequent music interaction. No interpolation, no claimed capture/frame rate.
+  $recordDir=New-Item -ItemType Directory -Path (Join-Path $Out 'island-motion-recording')
+  $recordClock=[Diagnostics.Stopwatch]::StartNew()
+  $recordFrames=[Collections.Generic.List[object]]::new();$recordEvents=[Collections.Generic.List[object]]::new()
+  function Record-Frame([string]$phase){
+    Assert-Owned;$r=Bounds;$name=('{0:D3}.jpg' -f $recordFrames.Count);$at=$recordClock.ElapsedMilliseconds
+    $b=New-Object Drawing.Bitmap 1010,640;$g=[Drawing.Graphics]::FromImage($b)
+    try{$g.CopyFromScreen(0,0,0,0,$b.Size);$b.Save((Join-Path $recordDir $name),[Drawing.Imaging.ImageFormat]::Jpeg)}finally{$g.Dispose();$b.Dispose()}
+    $recordFrames.Add(@{file=$name;phase=$phase;capture_ms=$at;save_completed_ms=$recordClock.ElapsedMilliseconds;width=$r.Rt-$r.L;height=$r.B-$r.T})
+  }
+  function Record-Span([string]$phase,[int]$duration){
+    $t=[Diagnostics.Stopwatch]::StartNew();$n=0
+    do{Record-Frame $phase;$n++;Pause-Live 30}while($t.ElapsedMilliseconds -lt $duration -and $n -lt 30)
+  }
+  $r=Bounds;Click (($r.Rt-$r.L)/2) 20;Pause-Live 500
+  Record-Frame 'compact';$r=Bounds;$recordEvents.Add(@{action='expand';ms=$recordClock.ElapsedMilliseconds});Click (($r.Rt-$r.L)/2) 20
+  Record-Span 'expand' 650
+  $r=Bounds;$recordEvents.Add(@{action='collapse';ms=$recordClock.ElapsedMilliseconds});Click (($r.Rt-$r.L)/2) 20
+  Record-Span 'collapse' 600
+  Set-Behavior "nexora-island-behavior 1 0 0 1 100 85 40 2 0 1 1 0`n";Pause-Live 150
+  Record-Span 'rgb-compact' 500
+  $r=Bounds;$recordEvents.Add(@{action='expand-rgb';ms=$recordClock.ElapsedMilliseconds});Click (($r.Rt-$r.L)/2) 20;Pause-Live 450
+  Record-Span 'rgb-expanded' 650
+  $recordStatus=if($recordFrames.Count -ge 12 -and ($recordFrames|Where-Object width -ge 800).Count -gt 0 -and ($recordFrames|Where-Object width -le 250).Count -gt 0){'CAPTURED'}else{'PARTIAL'}
+  @{scope='hosted_synthetic_owned_window_backdrop';status=$recordStatus;commit=$env:GITHUB_SHA;owned_pid=$p.Id;capture_fps='NOT_MEASURED';interpolated_frames=0;events=$recordEvents;frames=$recordFrames} | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $recordDir 'manifest.json')
+  Restore-Behavior;Pause-Live 450
   # The runner's browser plays a labelled synthetic track: opt in, look at the page, play or pause it from the Music transport, then collapse to the track pill.
   Click 218 82;Pause-Live 500;Click 300 237;Pause-Live 2500;Shot 'live-5-music'
   $musicBounds=Bounds;Click ($musicBounds.Rt-$musicBounds.L-142) 196;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
@@ -94,13 +121,13 @@ try{
   [void][Live]::PostMessageW($script:w,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
   if(!$p.WaitForExit(5000)){throw 'Island did not close.'}
   if($p.ExitCode -ne 0){throw "Island exited $($p.ExitCode)"}
-  $required=@('live-1-compact.png','live-3-open.png','live-rgb-1.png','live-rgb-2.png','live-5-music.png','live-6-toggled.png','live-7-track.png','live-4-look.png','island-opening-timing.json','island-rgb-load.json')
+  $required=@('live-1-compact.png','live-3-open.png','live-rgb-1.png','live-rgb-2.png','live-5-music.png','live-6-toggled.png','live-7-track.png','live-4-look.png','island-opening-timing.json','island-rgb-load.json','island-motion-recording/manifest.json')
   if($now){$required+='live-2-motion.png'}
   foreach($name in $required){
     $path=Join-Path $Out $name;if(!(Test-Path $path -PathType Leaf) -or (Get-Item $path).Length -le 0){throw "Missing live receipt: $name"}
     if($name.EndsWith('.png')){$image=[Drawing.Image]::FromFile($path);try{if($image.Width -ne 1010 -or $image.Height -ne 640){throw "Bad live frame: $name"}}finally{$image.Dispose()}}
   }
-  @{status='PASS';terminal='ISLAND_LIVE=PASS';commit=$env:GITHUB_SHA;scope='hosted_synthetic_backdrop';owned_pid=$p.Id;opening_distinct_widths=$steps.Count;opening_window_ms=420;opening_samples=$samples;client_animation=$now;compact=@{width=$a.Rt-$a.L;height=$a.B-$a.T};expanded=@{width=$b.Rt-$b.L;height=$b.B-$b.T};exit=$p.ExitCode;required_files=$required;rgb_load=@{off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;sample_seconds=5};fps='NOT_MEASURED';gpu='UNAVAILABLE'} | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Out 'island-live-result.json')
+  @{status='PASS';terminal='ISLAND_LIVE=PASS';commit=$env:GITHUB_SHA;scope='hosted_synthetic_backdrop';owned_pid=$p.Id;opening_distinct_widths=$steps.Count;opening_window_ms=420;opening_samples=$samples;client_animation=$now;compact=@{width=$a.Rt-$a.L;height=$a.B-$a.T};expanded=@{width=$b.Rt-$b.L;height=$b.B-$b.T};exit=$p.ExitCode;required_files=$required;recording_status=$recordStatus;recording_frames=$recordFrames.Count;rgb_load=@{off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;sample_seconds=5};fps='NOT_MEASURED';gpu='UNAVAILABLE'} | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Out 'island-live-result.json')
   Write-Host ("ISLAND_LIVE=PASS;compact={0}x{1};open={2}x{3};look={4}x{5};cpu_core_percent_compact={6};open_home={7};working_set_mb={8};gdi={9};exit={10};music_page={11};track_pill={12}x{13};track_pill_load={14}" -f ($a.Rt-$a.L),($a.B-$a.T),($b.Rt-$b.L),($b.B-$b.T),($c.Rt-$c.L),($c.B-$c.T),$compactLoad,$openLoad,$memory,$gdi,$p.ExitCode,$musicLoad,($d.Rt-$d.L),($d.B-$d.T),$pillLoad)
 }finally{
   if(!$p.HasExited){$p.Kill()}

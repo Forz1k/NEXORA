@@ -64,26 +64,26 @@ impl Shape {
         (edge.clamp(0., 1.) * 255.).round() as u32
     }
 }
+fn premultiply_pixel(p: &mut u32, a: u32) {
+    *p = match a {
+        0 => 0,
+        255 => *p | 0xff00_0000,
+        _ => {
+            let part = |shift: u32| (((*p >> shift) & 255) * a / 255) << shift;
+            (a << 24) | part(16) | part(8) | part(0)
+        }
+    };
+}
 /// Straight BGR from GDI becomes premultiplied BGRA inside the shapes and nothing outside them.
 /// Only the corners need arithmetic; everything between them is a plain fill.
 pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
-    let soft = |p: &mut u32, a: u32| {
-        *p = match a {
-            0 => 0,
-            255 => *p | 0xff00_0000,
-            _ => {
-                let part = |shift: u32| (((*p >> shift) & 255) * a / 255) << shift;
-                (a << 24) | part(16) | part(8) | part(0)
-            }
-        };
-    };
     for (y, row) in pixels.chunks_exact_mut(width as usize).enumerate() {
         let y = y as i32;
         let mut here = shapes.iter().filter(|s| y >= s.area.t && y < s.area.b);
         let (Some(shape), None) = (here.next(), here.next()) else {
             for (x, p) in row.iter_mut().enumerate() {
                 let covers = shapes.iter().map(|s| s.cover(x as i32, y));
-                soft(p, covers.max().unwrap_or(0));
+                premultiply_pixel(p, covers.max().unwrap_or(0));
             }
             continue;
         };
@@ -101,21 +101,24 @@ pub(super) fn cut(pixels: &mut [u32], width: i32, shapes: &[Shape]) {
             if inner.contains(&x) {
                 *p |= 0xff00_0000;
             } else {
-                soft(p, shape.cover(x, y));
+                premultiply_pixel(p, shape.cover(x, y));
             }
         }
     }
 }
 /// Slightly translucent smoked glass only at nominal 100% user opacity.
-fn smoke_panel(pixels: &mut [u32], width: i32, panel: Rect) {
+fn smoke_pixel(p: &mut u32) {
     const SMOKE_ALPHA: u32 = 226;
+    *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
+        acc | ((((*p >> s) & 255) * SMOKE_ALPHA / 255) << s)
+    });
+}
+fn smoke_panel(pixels: &mut [u32], width: i32, panel: Rect) {
     for y in panel.t.max(0)..panel.b {
         let row = y as usize * width as usize;
         for x in panel.l.max(0)..panel.r.min(width) {
             let Some(p) = pixels.get_mut(row + x as usize) else { return };
-            *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
-                acc | ((((*p >> s) & 255) * SMOKE_ALPHA / 255) << s)
-            });
+            smoke_pixel(p);
         }
     }
 }
@@ -140,6 +143,54 @@ fn veil(pixels: &mut [u32], width: i32, panel: Rect, inset: i32, body: u32, show
     }
 }
 
+/// Bound both base pixel vectors to at most 16 MiB total. Larger work areas retain the
+/// static compatible effect rather than allocating unbounded decorative caches.
+const MAX_CACHE_PIXELS: usize = 2_000_000;
+pub(super) fn cache_fits((w,h): (i32,i32)) -> bool {
+    w > 0 && h > 0 && (w as usize).checked_mul(h as usize).is_some_and(|len|len <= MAX_CACHE_PIXELS)
+}
+fn copy_pixels(pixels: &[u32]) -> Option<Vec<u32>> {
+    let mut out=Vec::new();
+    out.try_reserve_exact(pixels.len()).ok()?;
+    out.extend_from_slice(pixels);
+    Some(out)
+}
+/// No retained HDC, bitmap or shared resource: only the composited own-window bytes.
+/// The band is intentionally conservative: the contour and halo cannot leave radius+padding.
+pub(super) struct BorderCache {
+    size: (i32,i32),
+    shape: Shape,
+    smoke: bool,
+    band: i32,
+    look: super::look::Look,
+    behavior: super::behavior::Behavior,
+    raw: Vec<u32>,
+    composed: Vec<u32>,
+}
+impl BorderCache {
+    fn matches(&self, d:&Data, r:Rect) -> bool {
+        self.size == (r.r,r.b) && self.look == d.look.get() && self.behavior == d.behavior.get()
+    }
+    fn finish_band(&self, pixels:&mut [u32]) {
+        let (w,h)=self.size;
+        let band=self.band;
+        for (y,row) in pixels.chunks_exact_mut(w as usize).enumerate() {
+            let y=y as i32;
+            let (from,to)=if y >= band && y < h-band && 2*band < w {(band,w-band)}else{(0,0)};
+            if from < to {
+                let base=y as usize*w as usize;
+                row[from as usize..to as usize].copy_from_slice(&self.composed[base+from as usize..base+to as usize]);
+            }
+            let mut edge=|x:i32| {
+                let p=&mut row[x as usize];
+                premultiply_pixel(p,self.shape.cover(x,y));
+                if self.smoke { smoke_pixel(p); }
+            };
+            for x in 0..from { edge(x); }
+            for x in to..w { edge(x); }
+        }
+    }
+}
 /// Part of the opening movement after which the page contents start to arrive.
 pub(super) const REVEAL: f64 = 0.72;
 
@@ -153,6 +204,12 @@ impl Data {
     /// True when Windows accepted the frame. With `place` the position, the size and the picture
     /// change in one step, so a moving window never shows an old frame cut to a new outline.
     pub(super) fn present(&self, w: Raw, place: Option<(super::Point, i32, i32)>) -> bool {
+        self.present_frame(w, place, false)
+    }
+    pub(super) fn present_cached_border(&self, w: Raw) -> bool {
+        self.present_frame(w, None, true)
+    }
+    fn present_frame(&self, w: Raw, place: Option<(super::Point, i32, i32)>, border_only:bool) -> bool {
         let mut r = Rect::default();
         if let Some((_, width, height)) = place {
             (r.r, r.b) = (width, height);
@@ -162,6 +219,16 @@ impl Data {
         if r.r <= 0 || r.b <= 0 {
             return false;
         }
+        // Own the Vecs locally across UpdateLayeredWindow, which can pump window messages.
+        // A reentrant input/visibility update increments the epoch and prevents restoration.
+        let epoch=self.border_cache_epoch.get();
+        let mut cache=self.border_cache.borrow_mut().take();
+        if border_only && (!self.border_motion() || !cache.as_ref().is_some_and(|c|c.matches(self,r))) {
+            #[cfg(test)]
+            self.border_cache_misses.set(self.border_cache_misses.get()+1);
+            return false;
+        }
+        if !border_only { cache=None; }
         let dc = unsafe { CreateCompatibleDC(null_mut()) };
         if dc.is_null() {
             return false;
@@ -175,29 +242,75 @@ impl Data {
         if !bitmap.is_null() && !bits.is_null() {
             let old = unsafe { SelectObject(dc, bitmap) };
             if !old.is_null() && old as isize != -1 {
-                paint::draw_scene(dc, r, self);
-                unsafe { GdiFlush() };
-                // SAFETY: the section owns width*height 32-bit pixels until DeleteObject below.
-                let pixels = unsafe {
-                    std::slice::from_raw_parts_mut(bits.cast::<u32>(), r.r as usize * r.b as usize)
-                };
                 let shapes = self.shapes(r.r, r.b);
+                let shape=shapes[0];
                 let curve = self.curve.get();
                 let now = Instant::now();
-                // Before REVEAL draw_scene paints no body controls, so applying a
-                // full-buffer veil then would only erase expensive shell material.
-                if let (true, Some(panel)) = (curve.animating(now), shapes.first())
-                    && curve.value(now) >= REVEAL {
-                    let shown = ((curve.value(now) - REVEAL) / (1. - REVEAL)) as f32;
-                    let body = paint::panel_color(self);
-                    let content = scene::rect(panel.area.l, self.dip(scene::COMPACT_H), panel.area.r, panel.area.b);
-                    veil(pixels, r.r, content, self.dip(9), body, shown);
-                }
-                cut(pixels, r.r, &shapes);
-                if self.look.get().opacity == 100 && self.look.get().theme != 4 && !super::high_contrast()
-                    && self.logical(r.b) > scene::COMPACT_H + 3
-                    && let Some(panel) = shapes.first() {
-                    smoke_panel(pixels, r.r, panel.area);
+                let smoke=self.look.get().opacity == 100 && self.look.get().theme != 4 && !super::high_contrast()
+                    && self.logical(r.b) > scene::COMPACT_H + 3;
+                // SAFETY: the section owns width*height 32-bit pixels until DeleteObject below.
+                // Do not hold a Rust slice while GDI paints that same section.
+                let ptr=bits.cast::<u32>();
+                let len=r.r as usize*r.b as usize;
+                if let Some(base)=cache.as_ref() {
+                    unsafe { std::slice::from_raw_parts_mut(ptr,len) }.copy_from_slice(&base.raw);
+                    paint::draw_border(dc,r,self,now);
+                    unsafe { GdiFlush() };
+                    let pixels=unsafe { std::slice::from_raw_parts_mut(ptr,len) };
+                    #[cfg(test)]
+                    let mut expected=pixels.to_vec();
+                    base.finish_band(pixels);
+                    #[cfg(test)]
+                    { cut(&mut expected,r.r,&shapes);if smoke { smoke_panel(&mut expected,r.r,shape.area); }
+                        assert!(pixels.iter().zip(&expected).all(|(a,b)|a==b),"actual contour-only pixels differ from full alpha conversion"); }
+                } else {
+                    let cache_enabled=place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
+                        && self.border_motion() && cache_fits((r.r,r.b));
+                    if cache_enabled {
+                        paint::draw_scene_base(dc,r,self);
+                        unsafe { GdiFlush() };
+                        let pixels=unsafe { std::slice::from_raw_parts_mut(ptr,len) };
+                        if let Some(raw)=copy_pixels(pixels) {
+                            cut(pixels,r.r,&shapes);
+                            if smoke { smoke_panel(pixels,r.r,shape.area); }
+                            let composed=copy_pixels(pixels);
+                            pixels.copy_from_slice(&raw);
+                            if let Some(composed)=composed {
+                                let band=(shape.radius.ceil() as i32 + self.dip(9)).max(1);
+                                cache=Some(BorderCache { size:(r.r,r.b),shape,smoke,band,look:self.look.get(),
+                                    behavior:self.behavior.get(),raw,composed });
+                            }
+                        }
+                        // A bounded allocation failure leaves the static full frame in charge.
+                        if cache.is_none() {
+                            self.border_cache_blocked.set(true);
+                            self.sync_border();
+                        }
+                        paint::draw_border(dc,r,self,Instant::now());
+                    } else {
+                        paint::draw_scene(dc,r,self);
+                    }
+                    unsafe { GdiFlush() };
+                    let pixels=unsafe { std::slice::from_raw_parts_mut(ptr,len) };
+                    if let Some(base)=cache.as_ref() {
+                        #[cfg(test)]
+                        let mut expected=pixels.to_vec();
+                        base.finish_band(pixels);
+                        #[cfg(test)]
+                        { cut(&mut expected,r.r,&shapes);if smoke { smoke_panel(&mut expected,r.r,shape.area); }
+                            assert!(pixels.iter().zip(&expected).all(|(a,b)|a==b),"cached base initial contour differs from full alpha conversion"); }
+                    } else {
+                        // Before REVEAL draw_scene paints no body controls, so applying a
+                        // full-buffer veil then would only erase expensive shell material.
+                        if curve.animating(now) && curve.value(now) >= REVEAL {
+                            let shown=((curve.value(now)-REVEAL)/(1.-REVEAL)) as f32;
+                            let body=paint::panel_color(self);
+                            let content=scene::rect(shape.area.l,self.dip(scene::COMPACT_H),shape.area.r,shape.area.b);
+                            veil(pixels,r.r,content,self.dip(9),body,shown);
+                        }
+                        cut(pixels,r.r,&shapes);
+                        if smoke { smoke_panel(pixels,r.r,shape.area); }
+                    }
                 }
                 let size = Size { x: r.r, y: r.b };
                 let origin = super::Point::default();
@@ -217,6 +330,12 @@ impl Data {
             }
             DeleteDC(dc);
         }
+        if ok && epoch==self.border_cache_epoch.get() && self.border_motion() {
+            let mut slot=self.border_cache.borrow_mut();
+            if slot.is_none() { *slot=cache; }
+            #[cfg(test)]
+            if border_only { self.border_cache_hits.set(self.border_cache_hits.get()+1); }
+        }
         ok
     }
 }
@@ -224,6 +343,22 @@ impl Data {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn perimeter_cache_bound_and_alpha_equivalence() {
+        assert!(cache_fits((850,486)) && cache_fits((2000,1000)));
+        assert!(!cache_fits((2001,1000)) && !cache_fits((0,20)) && !cache_fits((-1,20)));
+        for (w,h,smoke) in [(232,40,false),(850,486,true),(340,132,true)] {
+            let shape=Shape { area:scene::rect(0,0,w,h),radius:20. };
+            let raw=(0..w*h).map(|i| ((i as u32).wrapping_mul(1234567))&0x00ff_ffff).collect::<Vec<_>>();
+            let mut composed=raw.clone();cut(&mut composed,w,&[shape]);if smoke {smoke_panel(&mut composed,w,shape.area);}
+            let cache=BorderCache {size:(w,h),shape,smoke,band:29,look:Default::default(),behavior:Default::default(),raw:raw.clone(),composed};
+            let mut overlay=raw;
+            for y in 0..h {for x in 0..w {if x<29 || x>=w-29 || y<29 || y>=h-29 {overlay[(y*w+x) as usize]^=0x0000_fefe;}}}
+            let mut expected=overlay.clone();cut(&mut expected,w,&[shape]);if smoke {smoke_panel(&mut expected,w,shape.area);}
+            cache.finish_band(&mut overlay);
+            assert!(overlay==expected,"perimeter and full conversion differ");
+        }
+    }
     #[test]
     fn the_fast_fill_matches_the_coverage_of_every_pixel() {
         for (radius, pill) in [(10., 20), (12.5, 25), (7.3, 31)] {

@@ -180,6 +180,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         } else if !d.present(w, None) {
             // An older or restricted compositor: whole-window opacity and the flat region.
             d.flat.set(true);
+            d.sync_border(); // layered cache is unavailable; static flat fallback only
             unsafe { super::SetLayeredWindowAttributes(w, 0, d.look.get().alpha(), 2) };
             render(dc, w, d);
         }
@@ -486,6 +487,20 @@ fn blend(a: u32, b: u32, part: u32) -> u32 {
     })
 }
 pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
+    draw_scene_parts(dc, area, d, true);
+}
+pub(super) fn draw_scene_base(dc: Raw, area: Rect, d: &Data) {
+    draw_scene_parts(dc, area, d, false);
+}
+/// The same painter is used for a normal frame and the cached border-only path.
+pub(super) fn draw_border(dc: Raw, area: Rect, d: &Data, now: Instant) {
+    let border = d.behavior.get();
+    let open = d.logical(area.b) > scene::COMPACT_H + 3;
+    if !high_contrast() && border.enabled(open) {
+        glass::contour(dc, area, d.dip(20) as f32, d.dip(1).max(1) as f32, border, d.border_phase(now));
+    }
+}
+fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
     let dp = |v: i32| (v * dpi + 48) / 96;
@@ -567,10 +582,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
-    let border = d.behavior.get();
-    if !hc && border.enabled(open) {
-        glass::contour(dc, area, dp(20) as f32, dp(1).max(1) as f32, border, d.border_phase(now));
-    }
+    if draw_contour { draw_border(dc, area, d, now); }
     let time = d.clock();
     let f = d.focus.get();
     let at = |x: i32, y: i32| glass::PointF {
