@@ -38,9 +38,9 @@ jobs:
           foreach($case in @('native_media_owned_fixture','native_media_selection_two_owned_sessions')){
             $log=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host $case -- --ignored --test-threads=1 --nocapture
             $code=$LASTEXITCODE
-            $log | Select-String 'ISLAND_(MEDIA|SEEK|TIMELINE)_'
+            $log | Select-String 'ISLAND_(MEDIA|SEEK|TIMELINE|LYRICS)_'
             if($code -or ($log -join "`n") -notmatch '1 passed; 0 failed'){throw "Owned session failed: $case"}
-            if(($log -join "`n") -notmatch 'ISLAND_(MEDIA|SEEK|TIMELINE)_.*(PASS|NOT_RUN)'){throw 'Missing explicit result'}
+            if(($log -join "`n") -notmatch 'ISLAND_(MEDIA|SEEK|TIMELINE|LYRICS)_.*(PASS|NOT_RUN)'){throw 'Missing explicit result'}
           }
 
       - name: Media UI owned captures and mode/input gates

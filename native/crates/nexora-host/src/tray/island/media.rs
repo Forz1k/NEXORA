@@ -1359,6 +1359,49 @@ mod hosted {
                 .unwrap();
             println!("ISLAND_TIMELINE_PASS=synthetic_album_duration_90s_elapsed_21s");
         }
+        {
+            use crate::tray::island::Target;
+            use std::io::Write;
+            let path = std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
+                .join(format!("nexora-island-lyrics-{}.lrc", std::process::id()));
+            struct Cleanup(std::path::PathBuf);
+            impl Drop for Cleanup {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_file(&self.0);
+                }
+            }
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .unwrap();
+            let _clean = Cleanup(path.clone());
+            f.write_all(b"[00:01]Local file test first line\n[00:20]Second QA marker\n[00:44]Third QA marker").unwrap();
+            drop(f);
+            let key = d.track_key().expect("owned track after seek");
+            d.lyric_pending.replace(Some(
+                crate::tray::island::lyrics_pick::own_fixture(key, &path)
+                    .expect("bounded own path load"),
+            ));
+            d.poll_lyrics();
+            let mut local = d.local_lyrics.borrow_mut();
+            assert_eq!(local.reconcile(Some(key)).unwrap().lines.len(), 3);
+            drop(local);
+            d.media_layout
+                .set(crate::island_media_center::MediaLayout::LyricsOnly);
+            d.redraw();
+            unsafe { UpdateWindow(w) };
+            assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_some());
+            unsafe { SendMessageW(w, 0x202, 0, d.test_point(Target::LyricOffset(250))) };
+            assert_eq!(d.lyric_offset.get(), 250);
+            d.media_layout
+                .set(crate::island_media_center::MediaLayout::Split);
+            d.revoke_lyrics();
+            assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_none());
+            println!(
+                "ISLAND_LYRICS_PASS=actual_owned_ntfs_loader;local_parser_and_attachment;offset_click;revocation;dialog_manual_NOT_RUN"
+            );
+        }
         if fixed_supported {
             island.hide_for_game(true);
             assert!(

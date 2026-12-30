@@ -128,6 +128,14 @@ pub(super) enum Target {
     #[cfg(feature = "gsmtc-media")]
     MediaSeek,
     #[cfg(feature = "gsmtc-media")]
+    LyricImport,
+    #[cfg(feature = "gsmtc-media")]
+    LyricScroll(i32),
+    #[cfg(feature = "gsmtc-media")]
+    LyricFollow,
+    #[cfg(feature = "gsmtc-media")]
+    LyricOffset(i32),
+    #[cfg(feature = "gsmtc-media")]
     MediaLayout(crate::island_media_center::MediaLayout),
 }
 pub(super) struct Button {
@@ -708,6 +716,19 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                         add(rect(area.r-154,361,area.r-12,396),Target::Players,"Источник",Some(Icon::Options),false);
                     }
                     add(rect(area.l+12,361,area.l+145,396),Target::Tab(Page::Volume),"Громкость",Some(Icon::Sound),false);
+                }
+            }
+            if let Some(a)=media_lyrics(w,layout){
+                let key=d.track_key();
+                if key.is_some()&&d.lyric_pending.borrow().is_none(){
+                    add(rect(a.l+12,a.t+42,a.r-12,a.t+72),Target::LyricImport,"Выбрать TXT / LRC",Some(Icon::Options),false);
+                }
+                if d.local_lyrics.borrow_mut().reconcile(key).is_some(){
+                    let count=5;let width=(a.r-a.l-24)/count;
+                    for(i,(target,title)) in [(Target::LyricScroll(-1),"↑"),(Target::LyricScroll(1),"↓"),(Target::LyricFollow,"К строке"),(Target::LyricOffset(-250),"−0,25"),(Target::LyricOffset(250),"+0,25")].into_iter().enumerate(){
+                        let left=a.l+12+i as i32*width;
+                        add(rect(left,a.b-35,left+width-3,a.b-8),target,title,None,false);
+                    }
                 }
             }
         }

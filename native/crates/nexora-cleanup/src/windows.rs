@@ -649,3 +649,85 @@ mod tests {
         assert_eq!(fs::read(sentinel).unwrap(), b"sentinel");
     }
 }
+
+// Called only after explicit owner selection. Retains ancestors with read and no
+// write/delete sharing, does not traverse junctions or follow reparse/offline files.
+pub fn read_selected_local_lyrics(
+    path: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<u8>, ScanError> {
+    use std::io::Read;
+    use std::sync::atomic::Ordering::Acquire;
+    const LIMIT: u64 = 64 * 1024;
+    let ext = path
+        .extension()
+        .and_then(|x| x.to_str())
+        .ok_or(ScanError::InvalidPath)?;
+    if !(ext.eq_ignore_ascii_case("txt") || ext.eq_ignore_ascii_case("lrc")) {
+        return Err(ScanError::InvalidPath);
+    }
+    let dos = canonical_dos(path)?;
+    let drive = [dos[0], 58, 92, 0];
+    if cancel.load(Acquire) || unsafe { GetDriveTypeW(drive.as_ptr()) } != FIXED_DRIVE {
+        return Err(ScanError::InvalidPath);
+    }
+    let mut names = vec![0u16; MAX_DOS_UNITS + 5];
+    let mut guards = Vec::new();
+    let mut volume = None;
+    // Include a real drive-root pin, then each directory, before acquiring the leaf.
+    for end in std::iter::once(3).chain((3..dos.len()).filter(|&i| dos[i] == 92)) {
+        if cancel.load(Acquire) {
+            return Err(ScanError::Inaccessible);
+        }
+        let p = extended(&dos[..end]);
+        let h = Handle::open(&p, FILE_READ_ATTRIBUTES | 1)?;
+        let i = h.info()?;
+        if i.attributes & (DIRECTORY | REPARSE_OR_OFFLINE) != DIRECTORY
+            || volume.is_some_and(|v| v != i.volume)
+            || !h.matches_path(&p, &mut names)
+            || !h.is_ntfs()?
+        {
+            return Err(ScanError::InvalidPath);
+        }
+        volume = Some(i.volume);
+        guards.push(h);
+    }
+    if cancel.load(Acquire) {
+        return Err(ScanError::Inaccessible);
+    }
+    let p = extended(&dos);
+    let h = Handle::open(&p, 0x8000_0000 | FILE_READ_ATTRIBUTES)?;
+    let before = h.info()?;
+    let valid = |i: &FileInfo| {
+        i.attributes & (DIRECTORY | REPARSE_OR_OFFLINE) == 0
+            && i.links == 1
+            && i.index != [0, 0]
+            && Some(i.volume) == volume
+            && i.size_high == 0
+            && u64::from(i.size_low) <= LIMIT
+    };
+    if !valid(&before) || !h.matches_path(&p, &mut names) {
+        return Err(ScanError::InvalidPath);
+    }
+    if cancel.load(Acquire) {
+        return Err(ScanError::Inaccessible);
+    }
+    let mut bytes = Vec::new();
+    let mut f = fs::File::from(h.0.try_clone().map_err(|_| ScanError::Inaccessible)?);
+    (&mut f)
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| ScanError::Inaccessible)?;
+    let after = h.info()?;
+    if cancel.load(Acquire)
+        || !valid(&after)
+        || after.index != before.index
+        || after.times[4..] != before.times[4..]
+        || before.size_low != after.size_low
+        || bytes.len() != before.size_low as usize
+        || !h.matches_path(&p, &mut names)
+    {
+        return Err(ScanError::InvalidPath);
+    }
+    Ok(bytes)
+}

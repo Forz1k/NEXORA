@@ -7,6 +7,8 @@ mod load;
 mod look;
 #[cfg(feature = "gsmtc-media")]
 mod media;
+#[cfg(feature = "gsmtc-media")]
+mod lyrics_pick;
 mod paint;
 mod pc;
 mod scene;
@@ -40,6 +42,8 @@ const FOCUS_TICK: usize = 0x4912;
 const CLOCK_TICK: usize = 0x4913;
 const PC_RESULT_TICK: usize = 0x4915;
 const BORDER_TICK: usize = 0x4916;
+#[cfg(feature = "gsmtc-media")]
+const LYRIC_TICK:usize=0x4917;
 const AUTO_LEAVE_TICK: usize = 0x4914;
 const CHECK_FOREGROUND: u32 = 0x8000 + 0x149;
 const PMV2: isize = -4;
@@ -426,6 +430,16 @@ struct Data {
     media_presented: Cell<u64>,
     #[cfg(feature = "gsmtc-media")]
     media_layout: Cell<crate::island_media_center::MediaLayout>,
+    #[cfg(feature = "gsmtc-media")]
+    local_lyrics: RefCell<crate::island_media_center::LocalLyrics>,
+    #[cfg(feature = "gsmtc-media")]
+    lyric_view: RefCell<crate::island_media_center::LyricViewport>,
+    #[cfg(feature = "gsmtc-media")]
+    lyric_pending:RefCell<Option<lyrics_pick::Pending>>,
+    #[cfg(feature = "gsmtc-media")]
+    lyric_offset:Cell<i64>,
+    #[cfg(feature = "gsmtc-media")]
+    lyric_status:Cell<&'static str>,
     #[cfg(feature = "gsmtc-media")]
     seek_painted: Cell<Option<(usize,u64,crate::island_media_center::Timeline)>>,
 }
@@ -878,6 +892,29 @@ impl Data {
                 }
             }
             #[cfg(feature = "gsmtc-media")]
+            Target::LyricImport => {
+                if let Some(key)=self.track_key() && self.lyric_pending.borrow().is_none(){
+                    if let Some(p)=lyrics_pick::open(key){
+                        self.lyric_pending.replace(Some(p));
+                        if unsafe{SetTimer(w,LYRIC_TICK,100,null_mut())}==0{self.lyric_pending.borrow_mut().take();}
+                        self.lyric_status.set("Выбор локального файла…");
+                    }else{self.lyric_status.set("Диалог уже открыт или недоступен");}
+                    self.redraw();
+                }
+            }
+            #[cfg(feature = "gsmtc-media")]
+            Target::LyricScroll(delta) => {
+                let key=self.track_key();let p=self.media_view.borrow().timeline.map(|t|t.elapsed_ms());
+                let mut local=self.local_lyrics.borrow_mut();
+                let doc=local.reconcile(key);
+                self.lyric_view.borrow_mut().scroll(key,doc,p,self.lyric_offset.get(),6,delta as isize);
+                self.redraw();
+            }
+            #[cfg(feature = "gsmtc-media")]
+            Target::LyricFollow => {self.lyric_view.borrow_mut().follow();self.redraw();}
+            #[cfg(feature = "gsmtc-media")]
+            Target::LyricOffset(delta) => {self.lyric_offset.set((self.lyric_offset.get()+delta as i64).clamp(-60_000,60_000));self.redraw();}
+            #[cfg(feature = "gsmtc-media")]
             Target::MediaLayout(layout) => {
                 self.media_layout.set(layout);
                 self.seek_painted.set(None);
@@ -965,7 +1002,39 @@ impl Data {
         self.seek_painted.set(None);
     }
     #[cfg(feature = "gsmtc-media")]
+    fn track_key(&self)->Option<crate::island_media_center::TrackKey>{
+        let v=self.media_view.borrow();
+        if !self.media_enabled.get()||v.track_revision==0||(v.title.is_empty()&&v.artist.is_empty()){return None}
+        self.media_client.borrow().as_ref().map(|c|crate::island_media_center::TrackKey{client_cookie:c.cookie,track_revision:v.track_revision})
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn revoke_lyrics(&self){
+        self.lyric_pending.borrow_mut().take();
+        self.local_lyrics.borrow_mut().reconcile(None);
+        self.lyric_offset.set(0);self.lyric_status.set("");
+        self.lyric_view.borrow_mut().follow();
+        let w=self.window.get();if !w.is_null(){unsafe{KillTimer(w,LYRIC_TICK)};}
+    }
+    #[cfg(feature = "gsmtc-media")]
+    fn poll_lyrics(&self){
+        let current=self.track_key();
+        if self.suppressed.get()||self.passthrough.get()||self.lyric_pending.borrow().as_ref().is_some_and(|p|Some(p.key)!=current){
+            self.revoke_lyrics();self.redraw();return
+        }
+        let result=self.lyric_pending.borrow().as_ref().and_then(|p|match p.receiver.try_recv(){
+            Ok(v)=>Some((p.key,v)),Err(std::sync::mpsc::TryRecvError::Disconnected)=>Some((p.key,None)),Err(_)=>None,
+        });
+        if let Some((key,doc))=result{
+            self.lyric_pending.borrow_mut().take();unsafe{KillTimer(self.window.get(),LYRIC_TICK)};
+            let attached=doc.is_some_and(|doc|self.local_lyrics.borrow_mut().attach(key,current,doc));
+            self.lyric_status.set(if attached{"Локальный текст"}else{"Отменено или файл недоступен"});
+            if attached{self.lyric_offset.set(0);self.lyric_view.borrow_mut().follow();}
+            self.redraw();
+        }
+    }
+    #[cfg(feature = "gsmtc-media")]
     fn close_media(&self) {
+        self.revoke_lyrics();
         self.media_client.borrow_mut().take();
         *self.media_view.borrow_mut() = Snapshot::default();
         self.media_presented.set(0);
@@ -1638,6 +1707,16 @@ impl Island {
             #[cfg(feature = "gsmtc-media")]
             media_layout: Cell::new(crate::island_media_center::MediaLayout::Split),
             #[cfg(feature = "gsmtc-media")]
+            local_lyrics:RefCell::new(Default::default()),
+            #[cfg(feature = "gsmtc-media")]
+            lyric_view:RefCell::new(Default::default()),
+            #[cfg(feature = "gsmtc-media")]
+            lyric_pending:RefCell::new(None),
+            #[cfg(feature = "gsmtc-media")]
+            lyric_offset:Cell::new(0),
+            #[cfg(feature = "gsmtc-media")]
+            lyric_status:Cell::new(""),
+            #[cfg(feature = "gsmtc-media")]
             seek_painted: Cell::new(None),
         });
         // HWND holds its own strong ref until WM_NCDESTROY. A failed DestroyWindow in
@@ -1897,6 +1976,8 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 d.wave_tick(w);
                 Some(0)
             }
+            #[cfg(feature = "gsmtc-media")]
+            0x113 if a==LYRIC_TICK=>{d.poll_lyrics();Some(0)}
             0x113 if a == PC_RESULT_TICK => {
                 d.poll_pc();
                 Some(0)
@@ -1920,7 +2001,11 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             #[cfg(feature = "gsmtc-media")]
             media::UPDATED => {
                 if let Some(c) = d.media_client.borrow().as_ref().filter(|c| c.cookie == a) {
+                    // Do not borrow the client RefCell again until the event's borrow ends.
+                    let old=d.media_view.borrow().track_revision;
                     *d.media_view.borrow_mut() = c.read();
+                    if d.media_view.borrow().track_revision!=old{d.revoke_lyrics();}
+
                     d.media_presented.set(0);
                     d.seek_painted.set(None);
                     d.paint_layout(false);

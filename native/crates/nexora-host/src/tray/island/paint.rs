@@ -1275,7 +1275,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     let sub=if v.artist.is_empty() { v.state } else { v.artist.as_str() };
                     txt(title,left,y,strip.r-12,y+28,17,650,ink);
                     txt(sub,left,y+27,strip.r-12,y+48,13,400,low);
-                    if !v.source.is_empty() { txt(&player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
+                    if !v.source.is_empty() { txt(player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
                 }
                 #[cfg(not(feature = "gsmtc-media"))]
                 txt("Медиасессии недоступны в этой сборке",strip.l+14,strip.t+38,strip.r-14,strip.b-12,13,500,low);
@@ -1490,9 +1490,30 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             if let Some(r)=scene::media_lyrics(w,layout){
                 wash(r,18,card,panel);
                 txt("ТЕКСТ КОМПОЗИЦИИ",r.l+16,r.t+16,r.r-16,r.t+38,12,600,low);
-                txt("Нет текста",r.l+16,r.t+87,r.r-16,r.t+120,25,650,ink);
-                txt("Текст не загружен.",r.l+16,r.t+123,r.r-16,r.t+145,13,400,low);
-                txt("Автоматический поиск выключен.",r.l+16,r.t+149,r.r-16,r.t+171,13,400,low);
+                let key=d.track_key();
+                let mut local=d.local_lyrics.borrow_mut();
+                let doc=local.reconcile(key);
+                let mut viewport=d.lyric_view.borrow_mut();
+                viewport.layout=layout;
+                let sample=v.timeline.map(|t|t.elapsed_ms());
+                match viewport.frame(key,doc,sample,d.lyric_offset.get(),6){
+                    crate::island_media_center::LyricFrame::Rows{range,active,following}=>{
+                        if let Some(doc)=doc{
+                            for (row,index) in range.enumerate(){
+                                let y=r.t+84+row as i32*20;
+                                let selected=active==Some(index);
+                                txt(&doc.lines[index].text,r.l+16,y,r.r-16,y+20,14,if selected{650}else{400},if selected{ink}else{low});
+                            }
+                            txt(&format!("{} · смещение {:+.2} с",if following{"Авто"}else{"Вручную"},d.lyric_offset.get() as f64/1000.),r.l+16,r.b-57,r.r-16,r.b-37,11,400,low);
+                        }
+                    }
+                    _=>{
+                        txt("Нет текста",r.l+16,r.t+87,r.r-16,r.t+120,25,650,ink);
+                        txt(if d.lyric_status.get().is_empty(){"Текст не загружен."}else{d.lyric_status.get()},r.l+16,r.t+123,r.r-16,r.t+145,13,400,low);
+                        txt("Автоматический поиск выключен.",r.l+16,r.t+149,r.r-16,r.t+171,13,400,low);
+                    }
+                }
+
             }
         }
     }

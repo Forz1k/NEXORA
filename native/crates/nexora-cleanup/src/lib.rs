@@ -21,6 +21,10 @@ pub use asset_format::{
     validate_completed_msi_log, validate_firefox_thumbnail_png,
 };
 pub use format::{Format, validate_format};
+// Separate, explicit read-only data import; this is not a cleanup category or scan.
+#[cfg(windows)]
+pub use windows::read_selected_local_lyrics;
+
 pub use preview_plan::{PREVIEW_NAME_LEN, PREVIEW_PLAN_BATCH, PlanRule, PreviewMeta, PreviewRow};
 use std::{path::Path, sync::atomic::AtomicBool};
 
