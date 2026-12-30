@@ -252,7 +252,12 @@ public partial class MainWindow
     {
         if (islandPreview is null || islandScale is null || islandOpacity is null || islandScaleText is null || islandOpacityText is null) return;
         // Only the Home frame was rendered in all five themes; the others are shown as Aurora draws them.
-        var picture = IslandPicture("Island/" + (islandFrame == "home" ? "home-" + IslandThemes[islandLook.Theme].Id : islandFrame) + ".png");
+        var frame = islandFrame == "home" ? "home-" + IslandThemes[islandLook.Theme].Id : islandFrame;
+        // Native dark panels use 226/255 per-pixel opacity only at nominal 100%.
+        // At a custom opacity the existing whole-image slider is the only attenuation.
+        bool smoked = islandLook.Opacity == 100 && !SystemParameters.HighContrast &&
+            frame is not ("compact" or "track" or "home-pure");
+        var picture = IslandPicture("Island/" + frame + (smoked ? "-smoked" : "") + ".png");
         islandPreview.Source = picture;
         islandPreview.Width = picture.PixelWidth; islandPreview.Height = picture.PixelHeight;
         FitIslandPreview();
