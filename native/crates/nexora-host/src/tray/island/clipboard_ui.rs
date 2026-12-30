@@ -224,9 +224,8 @@ impl View {
             match event {
                 Event::Changed{count,toast,..}=>{
                     changed|=self.count!=count;self.count=count;self.dirty=true;
-                    if let Some(toast)=toast{
-                        if !toast.expires(now)&&self.session.feedback_current(toast.stamp.sequence){self.feedback=Some(toast);changed=true;}
-                    }
+                    if let Some(toast)=toast
+                        && !toast.expires(now)&&self.session.feedback_current(toast.stamp.sequence){self.feedback=Some(toast);changed=true;}
                 }
                 Event::Snapshot{request,mut rows,total,..} if self.pending.is_some_and(|(id,_)|id==request)=>{
                     if !visible||!self.reveal_until.is_some_and(|until|now<until){

@@ -615,7 +615,7 @@ impl Data {
         #[cfg(not(feature="gsmtc-media"))]
         let media=0;
         let right=if self.privacy_fixture()!=0||self.has_privacy_pill(){if self.focus.get()==Focus::Idle{148}else{200}}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){
-            if self.clipboard.try_borrow().ok().is_some_and(|v|v.toast().is_some_and(|t|t.detailed)){200}else{128}
+            if self.clipboard.try_borrow().ok().is_some_and(|v|v.toast().is_some_and(|t|t.detailed)){200}else{148}
         }else{0};
         (media,right)
     }
@@ -3315,17 +3315,17 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool,publ
     enable(Action::EnableText);
     assert!(publish_toast(3));for _ in 0..170{pump();}
     assert!(d.clipboard_feedback().is_none()&&d.clipboard.borrow().count()==0);
-    assert!([320,360,420,480,604].into_iter().all(|w|scene::compact_layout_sized(w,0,200).activity.is_none_or(|r|r.r-r.l<=200&&r.r<=w)));
+    assert!([320,360,420,480,604].into_iter().all(|w|scene::compact_layout_sized(w,0,200).activity.is_none_or(|r|r.r-r.l<=200&&r.r<=w&&(w==604||r.r-r.l<paint::TOAST_DETAIL_LANE_MIN))));
     let mut width=None;let mut previous_pixels=None;
     for (variant,name)in [(0,"clipboard-toast-text.bmp"),(1,"clipboard-toast-long.bmp"),(2,"clipboard-toast-unicode.bmp")]{
         assert!(publish_toast(variant));
         until(&||d.clipboard_toast_painted.get().is_some_and(|s|s.kind==ToastKind::Text&&Some(s)==d.clipboard_feedback()),Duration::from_secs(5));
         {let v=d.clipboard.borrow();let t=v.toast().unwrap();let text=t.text.as_deref().unwrap();
             assert!(t.detailed&&t.thumbnail.is_none()&&text.encode_utf16().count()<=64&&!text.contains(['\r','\n']));
-            if variant==1{assert!(text.ends_with('…'));}if variant==2{assert!(text.contains("Синтетический")&&text.contains("😀"));}}
+            if variant==0{assert_eq!(text,"Готово, NEXORA!");}if variant==1{assert!(text.ends_with('…'));}if variant==2{assert!(text.contains("Пример")&&text.contains("😀"));}}
         assert!(d.private_pixel_surface()&&!d.border_cache_safe_scene()&&d.border_cache.borrow().is_none());
         let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();let nw=r.r-r.l;
-        assert!(nw<=200);if let Some(old)=width{assert_eq!(old,nw);}width=Some(nw);
+        assert!((paint::TOAST_DETAIL_LANE_MIN..=200).contains(&nw)&&paint::clipboard_title_fits(d,r),"complete fixed toast title must fit selected native font");if let Some(old)=width{assert_eq!(old,nw);}width=Some(nw);
         // Page::Home + compact raw toast: all external print DCs are denied;
         // capture only the private test harness' known own synthetic surface.
         clipboard_ui::capture_owned(&island,&images,name);

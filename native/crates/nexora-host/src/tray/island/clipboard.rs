@@ -346,9 +346,9 @@ pub(super) fn qa_publish_toast(window:Raw,variant:u8)->bool{
     let Some(_g)=Open::try_open(window)else{return false};
     if unsafe{EmptyClipboard()}==0||unsafe{GetClipboardOwner()}!=window{return false}
     if variant<3{
-        let text=match variant{0=>"NEXORA synthetic toast line".to_owned(),
+        let text=match variant{0=>"Готово, NEXORA!".to_owned(),
             1=>"A long synthetic clipboard sentence with many short words visible on one bounded line ".repeat(12),
-            _=>"Синтетический пример café e\u{301} 😀 中文\nвторая строка".to_owned()};
+            _=>"Пример e\u{301} 😀 中文\nда".to_owned()};
         let bytes:Vec<u8>=text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         return OwnedGlobal::bytes(&bytes).is_some_and(|mut m|m.transfer(CF_UNICODETEXT))
     }

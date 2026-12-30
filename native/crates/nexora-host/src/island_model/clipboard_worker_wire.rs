@@ -135,7 +135,7 @@ impl Fence {
             if !(1..=MAX_PATH).contains(&n)||data.len()<2+n{return Reply::Retire}
             let raw=&data[2..2+n];let thumbnail=&data[2+n..];
             if raw.contains(&0)||(!thumbnail.is_empty()&&thumbnail.len()!=super::clipboard::THUMB_BYTES){return Reply::Retire}
-            if thumbnail.chunks_exact(4).any(|p|p[3]!=255){return Reply::Retire}
+            if thumbnail.as_chunks::<4>().0.iter().any(|p|p[3]!=255){return Reply::Retire}
             return std::str::from_utf8(raw).map_or(Reply::Retire,|path|Reply::Image{path,thumbnail});
         }
         if f[..HEADER]!=id.header(RESPONSE,f[6],data.len()){return Reply::Retire}

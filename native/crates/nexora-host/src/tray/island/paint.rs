@@ -625,6 +625,9 @@ fn header_privacy_color(d:&Data)->Option<u32>{
     }
     None
 }
+pub(super) const TOAST_DETAIL_LANE_MIN:i32=198;
+const TOAST_TITLE:&str="Скопировано в буфер обмена:";
+
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -797,15 +800,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 // The right lane derives its size from a fixed visual token, never
                 // from clipboard content. Only an explicit current-session toast
                 // can carry text/thumbnail; earlier privacy and timer priorities win.
-                let detailed=if f==Focus::Idle&&a.r-a.l>=120&&a.b-a.t>=30{
+                let detailed=if f==Focus::Idle&&a.r-a.l>=TOAST_DETAIL_LANE_MIN&&a.b-a.t>=30{
                     if let Ok(v)=d.clipboard.try_borrow(){
                         if let Some(t)=v.toast().filter(|t|t.detailed&&Some(t.stamp)==feedback){
                             use crate::island_model::clipboard::{ToastKind,THUMB_SIDE};
                             let image_ok=!hc&&t.thumbnail.as_ref().is_some_and(|thumb|
                                 glass::picture(dc,thumb.pixels(),THUMB_SIDE as i32,dp(a.l+6),dp((a.t+a.b)/2-12),dp(24)));
-                            if !image_ok{icon(Icon::Note,a.l+10,(a.t+a.b)/2-8,16,accent);}
+                            if !image_ok{icon(Icon::Note,a.l+10,(a.t+a.b)/2-8,16,ink);}
                             let l=a.l+34;let r=a.r-7;
-                            txt("Скопировано в буфер обмена",l,a.t+1,r,a.t+16,9,600,low);
+                            txt(TOAST_TITLE,l,a.t+1,r,a.t+16,9,600,low);
                             let caption=match t.stamp.kind{ToastKind::Image=>"Изображение",ToastKind::Text=>t.text.as_deref().unwrap_or("Текст"),ToastKind::Link=>t.text.as_deref().unwrap_or("Ссылка")};
                             txt(caption,l,a.t+15,r,a.b-1,11,600,ink);
                             true
@@ -818,7 +821,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         Focus::Done=>(Icon::Clock,"Готово".into()),
                         Focus::Idle=>(Icon::Note,if feedback.is_some(){"Скопировано".into()}else{"".into()}),
                     };
-                    icon(glyph,a.l+11,(a.t+a.b)/2-8,16,if f!=Focus::Idle {theme(0xc4a1ff,8)} else {accent});
+                    icon(glyph,a.l+11,(a.t+a.b)/2-8,16,if f!=Focus::Idle {theme(0xc4a1ff,8)} else {ink});
                     if a.r-a.l>=72 {txt(&caption,a.l+34,a.t,a.r-9,a.b,12,600,ink);}
                 }
             }
@@ -2267,7 +2270,11 @@ pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool 
 fn text_fits_in(d: &Data, text: &str, points: i32, weight: i32, l: i32, r: i32) -> bool {
     text_fits_in_band(d, text, points, weight, l, r, None)
 }
-#[cfg(all(test, feature = "gsmtc-media"))]
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn clipboard_title_fits(d:&Data,r:Rect)->bool{
+    text_fits_in_band(d,TOAST_TITLE,9,600,r.l+34,r.r-7,Some(15))
+}
+#[cfg(any(nexora_clipboard_hosted_qa,all(test,feature="gsmtc-media")))]
 fn text_fits_in_band(
     d: &Data,
     text: &str,

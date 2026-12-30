@@ -35,7 +35,7 @@ impl Thumbnail{
     pub(crate) fn pixels(&self)->&[u32]{&self.0}
     pub(crate) fn from_wire(data:&[u8])->Option<Self>{
         if data.len()!=THUMB_BYTES{return None}
-        let words:Vec<u32>=data.chunks_exact(4).map(|b|u32::from_le_bytes(b.try_into().unwrap())).collect();
+        let words:Vec<u32>=data.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
         if words.iter().any(|p|p>>24!=255){return None}Some(Self(words.into_boxed_slice()))
     }
     pub(crate) fn from_dib(dib:&[u8])->Option<Self>{
