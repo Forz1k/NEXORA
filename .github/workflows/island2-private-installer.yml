@@ -21,7 +21,7 @@ jobs:
           foreach($name in @('New-NexoraPrivateRuntimeInstaller.ps1','Build-NexoraIslandInstallerHost.ps1','Test-NexoraRuntimeInstallerMigration.ps1','NexoraPrivateInstallerEvent.ps1')){
             $tokens=$null;$errors=$null
             [Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD "setup/$name"),[ref]$tokens,[ref]$errors)|Out-Null
-            if($errors.Count){throw ($errors|Out-String)}
+            if($errors.Count){throw ("$name parse errors: "+($errors|Out-String))}
           }
           ./setup/Test-NexoraPrivateInstallerEvent.ps1
           $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw|ConvertFrom-Json
