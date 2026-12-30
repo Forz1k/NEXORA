@@ -154,7 +154,6 @@ impl Data {
         self.redraw();
     }
     pub(super) fn sync_wave(&self){
-        #[cfg(test)]
         if self.reference_scene(){return}
         if !self.wave.borrow().enabled(){return}
         if !self.wave_permitted(){self.stop_wave();return}
