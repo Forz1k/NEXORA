@@ -37,6 +37,7 @@ fn render_ref() -> &'static str {
     const MEDIA: &str = "refs/heads/feature/island-media-ui-v2";
     const SYSTEM: &str = "refs/heads/feature/island-system-ui-v1";
     const COMBINED: &str = "refs/heads/integration/dynamic-island-2-p4-p5";
+    const TOAST: &str = "refs/heads/integration/dynamic-island-2-p4-p5-toast-qa";
     match std::env::var("GITHUB_REF").as_deref() {
         Ok(HOME) => HOME,
         Ok(EXPRESSIVE) => EXPRESSIVE,
@@ -45,6 +46,7 @@ fn render_ref() -> &'static str {
         Ok(MEDIA) => MEDIA,
         Ok(SYSTEM) => SYSTEM,
         Ok(COMBINED) => COMBINED,
+        Ok(TOAST) => TOAST,
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -1023,7 +1025,7 @@ fn native_media_center_owned_frames(){
     for (name,value) in [
         ("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),("GITHUB_REF",render_ref()),("NEXORA_ISLAND_HOSTED_HWND","1")
     ] { assert_eq!(std::env::var(name).as_deref(),Ok(value)); }
-    assert!(matches!(render_ref(),"refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"));
+    assert!(matches!(render_ref(),"refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"));
     use crate::island_media_center::{Timeline,MediaLayout};
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("media-center-bmp");
     std::fs::create_dir(&dir).unwrap();
@@ -1061,7 +1063,7 @@ fn native_media_center_owned_frames(){
 #[test]
 #[ignore="disposable hosted own window; read-only aggregate, no user devices"]
 fn native_system_status_owned_home(){
-    assert!(matches!(render_ref(),"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"));
+    assert!(matches!(render_ref(),"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"));
     for (name,value) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF",render_ref()),("NEXORA_ISLAND_HOSTED_HWND","1"),("NEXORA_ISLAND_HOSTED_STATUS","1")]{
         assert_eq!(std::env::var(name).as_deref(),Ok(value));
     }

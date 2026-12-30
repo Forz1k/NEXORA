@@ -4,6 +4,15 @@
 //! Synthetic delayed-rendering owner (source) blocks during WM_RENDERFORMAT;
 //! worker only asks for that exact fixture HWND's synthetic format.
 #![deny(unsafe_op_in_unsafe_fn)]
+#[cfg(windows)]
+fn qualified_hosted_fixture()->bool{
+    let is=|key:&str,value:&str|std::env::var(key).as_deref()==Ok(value);
+    is("GITHUB_ACTIONS","true")&&is("RUNNER_ENVIRONMENT","github-hosted")&&is("RUNNER_OS","Windows")&&
+    is("GITHUB_REPOSITORY","Forz1k/NEXORA")&&is("GITHUB_EVENT_NAME","push")&&is("NEXORA_ISOLATED_CLIPBOARD_QA","1")&&
+    matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-clipboard-foundation"|"refs/heads/feature/island-clipboard-ui-v1"|"refs/heads/feature/island-clipboard-copy-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"))&&
+    std::env::var("GITHUB_SHA").is_ok_and(|s|s.len()==40&&s.bytes().all(|c|c.is_ascii_hexdigit()))
+}
+
 #[cfg(not(windows))]
 fn main(){panic!("Windows fixture only")}
 #[cfg(windows)]
@@ -345,8 +354,7 @@ fn parent(){
     stale.retire();note("stale_generation_no_reader_action");
 }
 pub fn run(){
-    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(),Ok("true"));
-    assert_eq!(std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref(),Ok("1"));
+    assert!(super::qualified_hosted_fixture());
     let args:Vec<_>=std::env::args().collect();
     match args.get(1).map(String::as_str){
         None=>parent(),Some("--fixture-delayed-owner")if args.len()==2=>source_child(false),Some("--fixture-destroy-owner")if args.len()==2=>source_child(true),Some("--fixture-copy-writer")if args.len()==2=>copy_writer_child(),

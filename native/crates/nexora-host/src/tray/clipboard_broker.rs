@@ -78,7 +78,7 @@ impl EventSlot{
             // capture kind, never content or a domain. Non-capture updates
             // cannot overwrite a pending accepted-capture hint.
             let kind=match kind{Some(Kind::Text)=>1,Some(Kind::Link)=>2,None=>0};
-            let _=self.changed.fetch_update(Ordering::AcqRel,Ordering::Acquire,|old|
+            let _=self.changed.try_update(Ordering::AcqRel,Ordering::Acquire,|old|
                 Some((count as u64+1)|if kind==0{old&0xff00}else{kind<<8}));
             if cancel.revoked(){self.changed.store(0,Ordering::Release);}
             return

@@ -334,8 +334,7 @@ impl Drop for Worker<'_>{fn drop(&mut self){self.fence.retire();drop(self.send.t
 
 #[cfg(nexora_clipboard_hosted_qa)]
 pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
-    if std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true")||
-        std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1"){return 2}
+    if !capture::qualified_hosted_fixture(){return 2}
     let mut gate=[0u8;8];if io::stdin().read_exact(&mut gate).is_err()||gate!=*b"NXPKGQA1"{return 2}
     let Ok(package)=StudioPackage::from_parent(owner,identity)else{return 2};
     #[link(name="user32")]
@@ -480,5 +479,5 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     // Actual rendering and WM_LBUTTONUP paths, not a fake broker. The source
     // remains the owned and foreground synthetic HWND above.
     let factory=ClipboardFactory::authenticated(&package).unwrap();
-    super::clipboard_session::with_authenticated_island(factory,||super::island::clipboard_ui_hosted_qa(w,||capture::qa_publish(w,false).is_some()))
+    super::clipboard_session::with_authenticated_island(factory,||super::island::clipboard_ui_hosted_qa(w,|second|capture::qa_publish_variant(w,false,second).is_some()))
 }

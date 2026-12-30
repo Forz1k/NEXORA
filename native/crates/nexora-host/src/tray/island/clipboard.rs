@@ -11,6 +11,15 @@ use std::ptr::{null_mut, copy_nonoverlapping};
 use std::rc::Rc;
 use std::time::Instant;
 type Raw=*mut c_void;
+#[cfg(any(test,nexora_clipboard_hosted_qa))]
+pub(crate) fn qualified_hosted_fixture()->bool{
+    let is=|key:&str,value:&str|std::env::var(key).as_deref()==Ok(value);
+    is("GITHUB_ACTIONS","true")&&is("RUNNER_ENVIRONMENT","github-hosted")&&is("RUNNER_OS","Windows")&&
+    is("GITHUB_REPOSITORY","Forz1k/NEXORA")&&is("GITHUB_EVENT_NAME","push")&&is("NEXORA_ISOLATED_CLIPBOARD_QA","1")&&
+    matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-clipboard-foundation"|"refs/heads/feature/island-clipboard-ui-v1"|"refs/heads/feature/island-clipboard-copy-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"))&&
+    std::env::var("GITHUB_SHA").is_ok_and(|s|s.len()==40&&s.bytes().all(|c|c.is_ascii_hexdigit()))
+}
+
 pub(crate) const WM_CLIPBOARDUPDATE:u32=0x031D;
 const CF_UNICODETEXT:u32=13;
 const MAX_GLOBAL:usize=(MAX_UTF16+2)*2;
@@ -288,11 +297,13 @@ pub(super) fn qa_hold_clipboard<T>(window:Raw,call:impl FnOnce()->T)->Option<T>{
 mod qa;
 
 #[cfg(nexora_clipboard_hosted_qa)]
-pub(super) fn qa_publish(window:Raw,private:bool)->Option<u32>{
-    if std::env::var("GITHUB_ACTIONS").as_deref()!=Ok("true")||std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref()!=Ok("1"){return None}
+pub(super) fn qa_publish(window:Raw,private:bool)->Option<u32>{qa_publish_variant(window,private,false)}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_publish_variant(window:Raw,private:bool,second:bool)->Option<u32>{
+    if !qualified_hosted_fixture(){return None}
     let _g=Open::try_open(window)?;if unsafe{EmptyClipboard()}==0||unsafe{GetClipboardOwner()}!=window{return None}
     if private{let privacy=Privacy::register()?;if !OwnedGlobal::bytes(&[0;4])?.transfer(privacy.history){return None}}
-    let bytes:Vec<u8>="NEXORA synthetic clipboard fixture words".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    let bytes:Vec<u8>=(if second{"NEXORA synthetic second fixture words"}else{"NEXORA synthetic clipboard fixture words"}).encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
     if !OwnedGlobal::bytes(&bytes)?.transfer(CF_UNICODETEXT){return None}
     drop(_g);Some(unsafe{GetClipboardSequenceNumber()})
 }

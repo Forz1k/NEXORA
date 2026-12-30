@@ -162,7 +162,7 @@ pub(super) fn own_fixture(key: TrackKey, path: &std::path::Path) -> Option<Pendi
         std::env::var("RUNNER_ENVIRONMENT").as_deref(),
         Ok("github-hosted")
     );
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa")));
     let cancel = Arc::new(AtomicBool::new(false));
     let (tx, receiver) = mpsc::sync_channel(1);
     tx.try_send(load_path(path, &cancel)).ok()?;

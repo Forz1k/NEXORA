@@ -175,19 +175,22 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
-        if d.flat.get() {
-            render(dc, w, d);
+        d.begin_clipboard_paint();
+        let presented=if d.flat.get() {
+            render_actual(dc,w,d)
         } else if !d.present(w, None) {
+            d.discard_clipboard_pending();
             // An older or restricted compositor: whole-window opacity and the flat region.
             d.flat.set(true);
             d.sync_border(); // layered cache is unavailable; static flat fallback only
             unsafe { super::SetLayeredWindowAttributes(w, 0, d.look.get().alpha(), 2) };
-            render(dc, w, d);
-        }
+            render_actual(dc,w,d)
+        }else{true};
         let mut r = Rect::default();
-        let ok = unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
+        let ok = presented && unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
         d.drawn
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
+        d.finish_clipboard_paint(ok,d.logical(r.r),d.original_y(d.logical(r.b)));
         d.clipboard_toast_painted.set(if d.focus_pointer_available(w)&&r.r>=d.dip(scene::COMPACT_W){
             d.clipboard_feedback()
         }else{None});
@@ -221,10 +224,16 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         unsafe { EndPaint(w, &p) };
     }
 }
-pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
+pub(super) fn render(dc: Raw,w:Raw,d:&Data){
+    // WM_PRINTCLIENT is offscreen evidence only. Never authorize a click.
+    let capture=d.clipboard_paint_active.replace(false);
+    render_actual(dc,w,d);
+    d.clipboard_paint_active.set(capture);
+}
+fn render_actual(dc:Raw,w:Raw,d:&Data)->bool{
     let mut r = Rect::default();
     if unsafe { GetClientRect(w, &mut r) } == 0 || r.r <= 0 || r.b <= 0 {
-        return;
+        return false;
     }
     let mem = unsafe { CreateCompatibleDC(dc) };
     let bm = if !mem.is_null() {
@@ -241,20 +250,24 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
     let surface = if buffered { mem } else { dc };
     let private_clipboard=d.page.get()==Page::Clipboard;
     draw_scene(surface, r, d);
-    if buffered {
-        unsafe { BitBlt(dc,0,0,r.r,r.b,mem,0,0,0x00CC0020); }
+    // Direct (unbuffered) fallback cannot prove that every GDI operation
+    // reached the screen; never authorize a private row action in that case.
+    let presented=if buffered {
+        let copied=unsafe { BitBlt(dc,0,0,r.r,r.b,mem,0,0,0x00CC0020) }!=0;
         if private_clipboard||d.page.get()==Page::Clipboard {
             // Best-effort local bitmap clear; no cache or durable preview.
             fill(mem,r,0);
         }
         unsafe { SelectObject(mem,old) };
-    }
+        copied
+    }else{d.page.get()!=Page::Clipboard};
     if !bm.is_null() {
         unsafe { DeleteObject(bm) };
     }
     if !mem.is_null() {
         unsafe { DeleteDC(mem) };
     }
+    presented
 }
 
 #[link(name = "gdi32")]
@@ -767,6 +780,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     if h < 98 {
         return;
     }
+    let clipboard_revision=d.clipboard_revision.get();
+    let clipboard_frame=(page==Page::Clipboard).then(||d.clipboard.borrow().frame(w,now,true));
     match page {
         Page::Aurora => {
             let small = scene::narrow(w);
@@ -823,36 +838,36 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
         Page::Clipboard => {
-            let view=d.clipboard.borrow();
+            let frame=clipboard_frame.as_ref().expect("Clipboard frame");
             use super::super::clipboard_session::SessionState;
-            let state=view.state();
+            let state=frame.state;
             let stop=matches!(state,SessionState::Starting|SessionState::Active);
             let right=if stop{w-182}else{w-18};
             txt("История буфера",18,105,right,132,if w<550{15}else{20},650,ink);
-            let status=if state==SessionState::Active&&w<550{"Активно · 1 приложение"}else{view.status()};
+            let status=if state==SessionState::Active&&w<550{"Активно · 1 путь"}else{frame.status};
             txt(status,18,132,right,150,if w<550{11}else{13},500,low);
             if state==SessionState::Active {
-                let count=if let Some(kind)=view.feedback(){
-                    format!("Скопировано · {} · Записей {}",if kind==crate::island_model::clipboard::Kind::Text{"Текст"}else{"Ссылка"},view.count())
-                }else{format!("Записей: {} · совпадений: {}",view.count(),view.matched())};
-                txt(&count,if view.has_query(){140}else{18},194,w-18,222,12,500,low);
-                for (i,row) in view.rows().enumerate(){
+                let count=if let Some(kind)=frame.feedback{
+                    format!("Скопировано · {} · Записей {}",if kind==crate::island_model::clipboard::Kind::Text{"Текст"}else{"Ссылка"},frame.count)
+                }else{format!("Записей: {} · совпадений: {}",frame.count,frame.matched)};
+                txt(&count,if frame.has_query{140}else{18},194,w-18,222,12,500,low);
+                for (i,row) in frame.rows.iter().enumerate(){
                     let y=238+i as i32*51;
                     box_(rect(18,y,w-18,y+45),10,card,edge);
                     let kind=match row.kind{crate::island_model::clipboard::Kind::Text=>"Текст",crate::island_model::clipboard::Kind::Link=>"Ссылка"};
-                    let seconds=row.expires_at.saturating_duration_since(Instant::now()).as_secs();
+                    let seconds=row.expires_at.saturating_duration_since(now).as_secs();
                     let generic=format!("{} · {} мин{}",kind,seconds.div_ceil(60),if row.pinned{" · закреплено"}else{""});
-                    let text=view.preview(row).map_or(generic,|p|p.replace(['\r','\n']," "));
-                    txt(&text,28,y+5,super::clipboard_ui::View::row_text_right(w,view.can_copy(row)),y+39,13,500,ink);
+                    let text=row.preview.as_deref().map_or(generic,|p|p.replace(['\r','\n']," "));
+                    txt(&text,28,y+5,super::clipboard_ui::View::row_text_right(w,row.copy_eligible),y+39,13,500,ink);
                 }
-                let shown=view.rows().count();
+                let shown=frame.rows.len();
                 if shown==0{
                     box_(rect(18,238,w-18,334),14,card,edge);
                     txt("История пока пуста",32,252,w-32,278,16,650,ink);
                     txt("Скопируй текст в выбранном приложении",32,280,w-32,312,12,500,low);
                 }else if shown<3{
                     let y=238+shown as i32*51+10;
-                    txt("Текст скрыт по умолчанию; ссылки не открываются",24,y,w-24,y+24,12,400,low);
+                    txt(if frame.rows.iter().any(|r|r.copy_eligible){"Предпросмотр сокращён; «Весь текст» копирует запись полностью"}else{"Текст скрыт по умолчанию; ссылки не открываются"},24,y,w-24,y+24,12,400,low);
                 }
             } else {
                 box_(rect(18,225,w-18,461),17,card,edge);
@@ -864,7 +879,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt("03  Согласие можно отозвать",34,404,w-34,428,14,600,accent);
                 txt(if w<550{"Стоп, блокировка и закрытие очищают историю"}else{"Стоп, блокировка Windows и закрытие острова очищают историю."},34,429,w-34,451,12,400,low);
             }
-            txt(view.notice(),18,482,w-18,505,12,400,low);
+            txt(frame.notice,18,482,w-18,505,12,400,low);
         }
         Page::Tools => {
             let active = d
@@ -1641,7 +1656,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
         }
     }
-    for b in scene::buttons(d, w) {
+    for b in scene::buttons_with_clipboard(d,w,clipboard_frame.as_ref()) {
         let r = b.area;
         if !b.fits(w, h) {
             continue;
@@ -1861,6 +1876,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt(&b.text, l, r.t, r.r - 4, r.b, 13, 500, fore);
             }
         }
+    }
+    if let Some(frame)=clipboard_frame{
+        // Same immutable frame supplied labels and every action rectangle.
+        // The ephemeral preview drops here; pending state keeps metadata only.
+        d.stage_clipboard_paint(clipboard_revision,frame.stamp(w,h));
     }
 }
 

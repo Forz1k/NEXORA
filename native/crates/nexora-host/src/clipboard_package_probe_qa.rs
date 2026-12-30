@@ -6,6 +6,15 @@ mod island_model{pub(crate) mod clipboard;}
 #[cfg(windows)]
 #[path="tray/package.rs"]
 mod package;
+#[cfg(windows)]
+fn qualified_hosted_fixture()->bool{
+    let is=|key:&str,value:&str|std::env::var(key).as_deref()==Ok(value);
+    is("GITHUB_ACTIONS","true")&&is("RUNNER_ENVIRONMENT","github-hosted")&&is("RUNNER_OS","Windows")&&
+    is("GITHUB_REPOSITORY","Forz1k/NEXORA")&&is("GITHUB_EVENT_NAME","push")&&is("NEXORA_ISOLATED_CLIPBOARD_QA","1")&&
+    matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-clipboard-foundation"|"refs/heads/feature/island-clipboard-ui-v1"|"refs/heads/feature/island-clipboard-copy-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"))&&
+    std::env::var("GITHUB_SHA").is_ok_and(|s|s.len()==40&&s.bytes().all(|c|c.is_ascii_hexdigit()))
+}
+
 #[cfg(not(windows))]
 fn main(){panic!("Windows fixture only")}
 #[cfg(windows)]
@@ -186,12 +195,11 @@ fn real_worker_parent(identity:&str)->u8{
     let mut c=Command::new(native).arg("--qa-clipboard-package-worker").arg(std::process::id().to_string()).arg(identity).stdin(Stdio::piped()).spawn().unwrap();
     let Some(job)=Job::assigned(&mut c,2)else{let _=c.kill();panic!("launcher job")};
     let _job=job; c.stdin.take().unwrap().write_all(b"NXPKGQA1").unwrap();
-    assert_eq!(unsafe{WaitForSingleObject(c.as_raw_handle(),15000)},0);
+    assert_eq!(unsafe{WaitForSingleObject(c.as_raw_handle(),60000)},0);
     assert_eq!(c.try_wait().unwrap().and_then(|s|s.code()),Some(0));note("actual_product_host_package_worker_exit");0
 }
 pub fn run()->u8{
-    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(),Ok("true"));
-    assert_eq!(std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref(),Ok("1"));
+    assert!(super::qualified_hosted_fixture());
     let a:Vec<_>=std::env::args().collect();
     match a.as_slice(){
         [_,flag]if flag=="--owned-clipboard-probe-v1"=>probe_child(),

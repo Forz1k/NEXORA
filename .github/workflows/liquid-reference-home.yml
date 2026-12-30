@@ -1,7 +1,7 @@
 name: Liquid Aurora reference home
 on:
   push:
-    branches: [feature/liquid-aurora-reference-reconstruction, design/island-expressive-v1, design/island-glass-v2, design/dynamic-island-2, feature/island-media-ui-v2, feature/island-system-ui-v1, integration/dynamic-island-2-p4-p5]
+    branches: [feature/liquid-aurora-reference-reconstruction, design/island-expressive-v1, design/island-glass-v2, design/dynamic-island-2, feature/island-media-ui-v2, feature/island-system-ui-v1, integration/dynamic-island-2-p4-p5, integration/dynamic-island-2-p4-p5-toast-qa]
 permissions:
   contents: read
 concurrency:

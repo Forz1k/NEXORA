@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(),Ok("true"));
         assert_eq!(std::env::var("RUNNER_ENVIRONMENT").as_deref(),Ok("github-hosted"));
         assert_eq!(std::env::var("GITHUB_REPOSITORY").as_deref(),Ok("Forz1k/NEXORA"));
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-system-status-v1" | "refs/heads/feature/island-system-ui-v1" | "refs/heads/integration/dynamic-island-2-p4-p5")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-system-status-v1" | "refs/heads/feature/island-system-ui-v1" | "refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa")));
         assert_eq!(std::env::var("NEXORA_ISLAND_HOSTED_STATUS").as_deref(),Ok("1"));
         let started=Instant::now();let mut sampler=Sampler::default();
         let mut result=sampler.refresh(started,true);

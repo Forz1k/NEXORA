@@ -37,6 +37,50 @@ unsafe extern "system" {
 }
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
 
+/// Single immutable drawing frame. Plaintext preview is a bounded ephemeral
+/// copy held only while rendering this frame; the retained hit stamp below
+/// contains no text, query, path or preview strings.
+pub(super) struct FrameRow{
+    pub(super) id:u64,pub(super) kind:Kind,pub(super) pinned:bool,
+    pub(super) expires_at:Instant,pub(super) preview:Option<String>,pub(super) copy_eligible:bool,
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct RowStamp{id:u64,kind:Kind,pinned:bool,expires_at:Instant,copy_eligible:bool}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(super) struct ActionHit{pub(super) action:Action,rect:[i32;4]}
+impl ActionHit{
+    pub(super) fn area(&self)->Rect{scene::rect(self.rect[0],self.rect[1],self.rect[2],self.rect[3])}
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub(super) struct FrameStamp{
+    pub(super) width:i32,pub(super) height:i32,state:SessionState,offset:usize,reveal:bool,query:bool,filter:Option<Kind>,
+    count:usize,matched:usize,rows:Vec<RowStamp>,
+    pub(super) actions:Vec<ActionHit>,
+}
+pub(super) struct ClipboardFrame{
+    pub(super) state:SessionState,pub(super) status:&'static str,pub(super) notice:&'static str,
+    pub(super) count:usize,pub(super) matched:usize,pub(super) has_query:bool,
+    pub(super) feedback:Option<Kind>,pub(super) rows:Vec<FrameRow>,
+    pub(super) buttons:Vec<Button>,
+    offset:usize,reveal:bool,filter:Option<Kind>,
+}
+impl ClipboardFrame{
+    pub(super) fn stamp(&self,w:i32,h:i32)->FrameStamp{
+        FrameStamp{width:w,height:h,state:self.state,offset:self.offset,reveal:self.reveal,query:self.has_query,
+            filter:self.filter,count:self.count,matched:self.matched,
+            rows:self.rows.iter().map(|r|RowStamp{id:r.id,kind:r.kind,pinned:r.pinned,expires_at:r.expires_at,copy_eligible:r.copy_eligible}).collect(),
+            actions:self.buttons.iter().filter(|b|b.fits(w,h)).filter_map(|b|{
+                let Target::Clipboard(action)=b.target else{return None};
+                Some(ActionHit{action,rect:[b.area.l,b.area.t,b.area.r,b.area.b]})
+            }).collect()}
+    }
+}
+#[derive(Clone,Debug)]
+pub(super) struct PaintedFrame{pub(super) revision:u64,pub(super) stamp:FrameStamp}
+impl PaintedFrame{
+    pub(super) fn current(&self,revision:u64,fresh:&FrameStamp)->bool{self.revision==revision && &self.stamp==fresh}
+}
+
 pub(super) struct View {
     session:Session, rows:Vec<Row>, query:String, filter:Option<Kind>, offset:usize,
     count:usize, matched:usize, reveal_until:Option<Instant>, feedback:Option<(Kind,Instant)>,
@@ -51,15 +95,15 @@ impl View {
     }
     pub(super) fn state(&self)->SessionState{self.session.state()}
     pub(super) fn needs_tick(&self)->bool{matches!(self.state(),SessionState::Starting|SessionState::Active|SessionState::Retiring)}
-    pub(super) fn status(&self)->&str{match self.state(){
+    pub(super) fn status(&self)->&'static str{match self.state(){
         SessionState::Unavailable=>"Захват недоступен · нужен проверенный пакет Studio",
         SessionState::Off=>"Выключено · выбери приложение",
         SessionState::Starting=>"Запуск защищённого сеанса…",
-        SessionState::Active=>"Активно · только выбранное приложение",
+        SessionState::Active=>"Активно · выбранный путь",
         SessionState::Retiring=>"Остановка защищённого сеанса…",
         SessionState::Blocked=>"Остановка не подтверждена · захват заблокирован",
     }}
-    pub(super) fn notice(&self)->&str{self.notice}
+    pub(super) fn notice(&self)->&'static str{self.notice}
     pub(super) fn feedback(&self)->Option<Kind>{
         self.feedback.filter(|(_,until)|Instant::now()<*until&&self.state()==SessionState::Active).map(|(kind,_)|kind)
     }
@@ -71,13 +115,29 @@ impl View {
         match (w<550,copy){(true,true)=>w-225,(true,false)=>w-164,(false,true)=>w-320,(false,false)=>w-218}
     }
     pub(super) fn can_copy(&self,row:&Row)->bool{self.pending_copy.is_none()&&self.preview(row).is_some()}
-    pub(super) fn rows(&self)->impl Iterator<Item=&Row>{
-        let now=Instant::now();
+    fn rows_at(&self,now:Instant)->impl Iterator<Item=&Row>{
         self.rows.iter().skip(self.offset).take(PAGE_ROWS).filter(move|r| now<r.expires_at)
     }
-    pub(super) fn preview<'a>(&self,r:&'a Row)->Option<&'a str>{
-        (self.reveal_until.is_some_and(|until|Instant::now()<until) && self.state()==SessionState::Active)
+    pub(super) fn rows(&self)->impl Iterator<Item=&Row>{self.rows_at(Instant::now())}
+    fn preview_at<'a>(&self,r:&'a Row,now:Instant)->Option<&'a str>{
+        (self.reveal_until.is_some_and(|until|now<until)&&self.state()==SessionState::Active&&now<r.expires_at)
             .then_some(r.preview.as_deref()).flatten()
+    }
+    pub(super) fn preview<'a>(&self,r:&'a Row)->Option<&'a str>{self.preview_at(r,Instant::now())}
+    pub(super) fn has_raw_preview(&self)->bool{self.rows.iter().any(|r|r.preview.is_some())}
+    pub(super) fn frame(&self,w:i32,now:Instant,include_preview:bool)->ClipboardFrame{
+        let state=self.state();
+        let reveal=self.reveal_until.is_some_and(|until|now<until)&&state==SessionState::Active;
+        let rows:Vec<_>=self.rows_at(now).map(|r|{
+            let preview=self.preview_at(r,now);
+            FrameRow{id:r.id,kind:r.kind,pinned:r.pinned,expires_at:r.expires_at,
+                copy_eligible:preview.is_some()&&self.pending_copy.is_none(),
+                preview:if include_preview{preview.map(str::to_owned)}else{None}}
+        }).collect();
+        let buttons=self.buttons_for(w,state,reveal,&rows);
+        ClipboardFrame{state,status:self.status(),notice:self.notice,count:self.count(),matched:self.matched(),has_query:self.has_query(),
+            feedback:self.feedback.filter(|(_,until)|now<*until&&state==SessionState::Active).map(|(kind,_)|kind),
+            rows,buttons,offset:self.offset,reveal,filter:self.filter}
     }
     fn hide(&mut self)->bool{
         let changed=self.reveal_until.take().is_some();
@@ -111,7 +171,7 @@ impl View {
         self.reset();
         let ok=self.session.opt_in(true,&[choice],&[],20,TTL);
         if !ok {self.cancel_consent(w);self.notice="Не удалось подтвердить источник или запустить сеанс";return false;}
-        self.notice="Остальные приложения исключены · 20 записей, 10 мин";
+        self.notice="Только подтверждённый путь · 20 записей, 10 мин";
         self.dirty=true;true
     }
     pub(super) fn revoke(&mut self,w:Raw){
@@ -187,6 +247,10 @@ impl View {
         }
         changed
     }
+    #[cfg(nexora_clipboard_hosted_qa)]
+    pub(super) fn qa_expire_top(&mut self)->u64{let r=&mut self.rows[self.offset];r.expires_at=Instant::now();r.id}
+    #[cfg(nexora_clipboard_hosted_qa)]
+    pub(super) fn qa_refresh(&mut self){self.refresh();}
     fn refresh(&mut self){
         self.dirty=true;self.pending=None;
     }
@@ -223,28 +287,29 @@ impl View {
             _=>{}
         }
     }
-    pub(super) fn buttons(&self,w:i32)->Vec<Button>{
+    pub(super) fn buttons(&self,w:i32)->Vec<Button>{self.frame(w,Instant::now(),false).buttons}
+    fn buttons_for(&self,w:i32,state:SessionState,reveal:bool,rows:&[FrameRow])->Vec<Button>{
         let mut result=Vec::new();
         let mut add=|area:Rect,action:Action,text:&str,primary:bool| result.push(Button{
             area,target:Target::Clipboard(action),text:text.into(),icon:None,primary});
         let r=scene::rect;
-        if self.state()==SessionState::Off{
+        if state==SessionState::Off{
             add(r(18,174,(w-18).min(423),211),Action::Enable,if w<550{"Включить историю"}else{"Включить для текущего приложения"},true);
         }
-        if self.state()==SessionState::Starting||self.state()==SessionState::Active{
+        if state==SessionState::Starting||state==SessionState::Active{
             add(r(w-176,109,w-18,142),Action::Stop,"Стоп и очистка",false);
         }
-        if self.state()==SessionState::Active {
+        if state==SessionState::Active {
             let span=(w-48)/3;
             add(r(18,154,18+span,187),Action::Search,"Поиск",false);
             add(r(24+span,154,24+2*span,187),Action::ToggleFilter,match self.filter{None=>"Все",Some(Kind::Text)=>"Текст",Some(Kind::Link)=>"Ссылки"},false);
-            add(r(30+2*span,154,w-18,187),if self.reveal_until.is_some(){Action::Hide}else{Action::Reveal},if self.reveal_until.is_some(){"Скрыть"}else if w<550{"Показать"}else{"Показать текст"},true);
+            add(r(30+2*span,154,w-18,187),if reveal{Action::Hide}else{Action::Reveal},if reveal{"Скрыть"}else if w<550{"Показать"}else{"Показать текст"},true);
             if !self.query.is_empty(){ add(r(18,193,130,222),Action::ResetSearch,"Сброс поиска",false); }
-            for (i,row) in self.rows().enumerate(){
+            for (i,row) in rows.iter().enumerate(){
                 let y=238+i as i32*51;
-                if self.can_copy(row){
-                    if w<550{add(r(w-219,y+7,w-164,y+38),Action::Copy(row.id),"Копия",true);}
-                    else{add(r(w-314,y+7,w-216,y+38),Action::Copy(row.id),"Копировать",true);}
+                if row.copy_eligible{
+                    if w<550{add(r(w-219,y+7,w-164,y+38),Action::Copy(row.id),"Всё",true);}
+                    else{add(r(w-314,y+7,w-216,y+38),Action::Copy(row.id),"Весь текст",true);}
                 }
                 if w<550{
                     add(r(w-158,y+7,w-86,y+38),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Фикс."},false);
@@ -266,7 +331,7 @@ pub(super) fn foreground_candidate(owner:Raw)->Option<AppCandidate>{
     AppCandidate::observe(foreground)
 }
 pub(super) fn consent(owner:Raw,app:&AppCandidate)->bool{
-    let prompt=format!("Собирать только новые текстовые записи из этого приложения до ручной остановки?\n\n{}\n\nДо 20 записей в памяти на 10 минут. Системные и неизвестные форматы отклоняются, но распознавание секретов не гарантировано. Другие приложения исключены. При блокировке, паузе и закрытии история удаляется.\n\nНикаких файлов истории, синхронизации или открытия ссылок.",app.path());
+    let prompt=format!("Собирать только новые текстовые записи из всех экземпляров приложения по этому точному пути до ручной остановки?\n\n{}\n\nДо 20 записей в памяти на 10 минут. Системные и неизвестные форматы отклоняются, но распознавание секретов и проверка издателя не гарантированы. Другие пути исключены. При блокировке, паузе и закрытии история удаляется.\n\nНикаких файлов истории, синхронизации или открытия ссылок.",app.path());
     let title=wide("NEXORA · Разрешение на историю буфера");
     (unsafe{MessageBoxW(owner,wide(&prompt).as_ptr(),title.as_ptr(),0x4|0x100|0x20)})==6
 }
@@ -407,4 +472,21 @@ pub(super) fn modal_fixture(title:&'static str,button:u16,search:Option<&'static
             std::thread::sleep(Duration::from_millis(10));
         }
     })
+}
+
+#[cfg(test)]
+#[test]
+fn immutable_painted_actions_reject_expiry_remap_and_other_revisions(){
+    let now=Instant::now();let row=|id|RowStamp{id,kind:Kind::Text,pinned:false,expires_at:now+TTL,copy_eligible:true};
+    for action in [Action::Copy(1),Action::Pin(1,true),Action::Delete(1)]{
+        let mapped=match action{Action::Copy(_)=>Action::Copy(2),Action::Pin(_,b)=>Action::Pin(2,b),Action::Delete(_)=>Action::Delete(2),_=>unreachable!()};
+        let stamp=FrameStamp{width:620,height:500,state:SessionState::Active,offset:0,reveal:true,query:false,filter:None,count:2,matched:2,
+            rows:vec![row(1),row(2)],actions:vec![ActionHit{action,rect:[300,245,400,276]}]};
+        let painted=PaintedFrame{revision:5,stamp:stamp.clone()};
+        assert!(painted.current(5,&stamp));assert!(!painted.current(6,&stamp));
+        let mut fresh=stamp.clone();fresh.rows.remove(0);fresh.actions[0].action=mapped;
+        assert!(!painted.current(5,&fresh));let mut fresh=stamp.clone();fresh.reveal=false;assert!(!painted.current(5,&fresh));
+        let mut fresh=stamp.clone();fresh.filter=Some(Kind::Link);assert!(!painted.current(5,&fresh));
+        let mut fresh=stamp.clone();fresh.query=true;assert!(!painted.current(5,&fresh));
+    }
 }

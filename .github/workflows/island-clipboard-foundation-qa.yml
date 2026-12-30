@@ -2,7 +2,6 @@ name: Clipboard foundation (isolated synthetic QA)
 on:
   push:
     branches: [feature/island-clipboard-foundation, feature/island-clipboard-ui-v1, feature/island-clipboard-copy-v1, integration/dynamic-island-2-p4-p5, integration/dynamic-island-2-p4-p5-toast-qa]
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -12,7 +11,9 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - run: rustc --version
       - name: Compile standalone model and (Windows) adapter
         run: rustc --edition=2024 --test native/crates/nexora-host/src/island_clipboard_foundation_qa.rs -o clipboard-tests.exe
@@ -54,7 +55,7 @@ jobs:
             $im=[Drawing.Bitmap]::new($f.FullName)
             try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
           }
-          if(@(Get-ChildItem $out -Filter *.png).Count -ne 6){throw 'Expected exactly six synthetic own-window frames'}
+          if(@(Get-ChildItem $out -Filter *.png).Count -ne 10){throw 'Expected exactly ten synthetic own-window frames'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: runner.os == 'Windows'
         with:

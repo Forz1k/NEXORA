@@ -113,8 +113,7 @@ fn owned_marker_dword(format:u32)->u32{
 #[test]
 #[ignore="only run explicitly in isolated GitHub-hosted Windows runner"]
 fn isolated_hosted_owned_hwnd(){
-    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(),Ok("true"));
-    assert_eq!(std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref(),Ok("1"));
+    assert!(super::qualified_hosted_fixture());
     let Some(fix)=Fixture::own()else{println!("CLIPBOARD_SYNTHETIC_NOT_RUN owned HWND unavailable");return};
     EXPECTED_OWNER.with(|w|w.set(fix.0)); let path=process_path(fix.0);
     let mut model=History::default();let n=Instant::now();let privacy=Privacy::register().unwrap();

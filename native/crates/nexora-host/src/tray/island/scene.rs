@@ -142,6 +142,7 @@ pub(super) enum Target {
     #[cfg(feature = "gsmtc-media")]
     MediaLayout(crate::island_media_center::MediaLayout),
 }
+#[derive(Clone)]
 pub(super) struct Button {
     pub(super) area: Rect,
     pub(super) target: Target,
@@ -447,7 +448,8 @@ pub(super) fn pc_system_top(w: i32) -> i32 {
 pub(super) fn pc_groups_top(w: i32) -> i32 {
     if narrow(w) { 405 } else { 348 }
 }
-pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
+pub(super) fn buttons(d:&Data,w:i32)->Vec<Button>{buttons_with_clipboard(d,w,None)}
+pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboard_ui::ClipboardFrame>)->Vec<Button>{
     let mut v = Vec::with_capacity(16);
     let mut add = |area: Rect, target: Target, text: &str, icon: Option<Icon>, primary: bool| {
         v.push(Button {
@@ -585,7 +587,8 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
             }
         }
         Page::Clipboard => {
-            v.extend(d.clipboard.borrow().buttons(w));
+            if let Some(frame)=frame{v.extend(frame.buttons.iter().cloned());}
+            else{v.extend(d.clipboard.borrow().buttons(w));}
             return v;
         }
         Page::Tools => {

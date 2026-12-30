@@ -1,7 +1,7 @@
 name: Island media center capability gate
 on:
   push:
-    branches: [feature/island-media-ui-v2, feature/island-system-ui-v1, integration/dynamic-island-2-p4-p5]
+    branches: [feature/island-media-ui-v2, feature/island-system-ui-v1, integration/dynamic-island-2-p4-p5, integration/dynamic-island-2-p4-p5-toast-qa]
     paths: ['native/**', '.github/workflows/island-media-center.yml']
 permissions:
   contents: read

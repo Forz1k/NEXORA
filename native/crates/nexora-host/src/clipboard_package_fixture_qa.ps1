@@ -1,4 +1,9 @@
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+    $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or $env:GITHUB_EVENT_NAME -cne 'push' -or $env:NEXORA_ISOLATED_CLIPBOARD_QA -cne '1' -or
+    $env:GITHUB_SHA -cnotmatch '^[0-9a-fA-F]{40}$' -or $env:GITHUB_REF -cnotin @('refs/heads/feature/island-clipboard-foundation','refs/heads/feature/island-clipboard-ui-v1','refs/heads/feature/island-clipboard-copy-v1','refs/heads/integration/dynamic-island-2-p4-p5','refs/heads/integration/dynamic-island-2-p4-p5-toast-qa')){
+    throw 'Synthetic clipboard fixture requires the exact owned hosted Windows push context'
+}
 $base = Join-Path $env:RUNNER_TEMP ('NexoraClipboardPackageQA-' + [Guid]::NewGuid().ToString('N'))
 $root = Join-Path $base 'package'
 New-Item -ItemType Directory -Path (Join-Path $root 'native-runtime') -Force | Out-Null
