@@ -125,9 +125,9 @@ fn capture_on(island:&Island,dir:&Path,name:&str,background:Option<u32>) {
     }
     if let Some(bg)=background {
         assert!(!expanded,"synthetic background is only for compact native alpha QA");
-        let mut words:Vec<u32>=pixels.chunks_exact(4).map(|p|u32::from_le_bytes(p.try_into().unwrap())).collect();
+        let mut words:Vec<u32>=pixels.as_chunks::<4>().0.iter().map(|p|u32::from_le_bytes(*p)).collect();
         layer::cut(&mut words,r.r,&island.data.shapes(r.r,r.b));
-        for (p,x) in pixels.chunks_exact_mut(4).zip(words){
+        for (p,x) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(words){
             let a=x>>24;let mut v=0u32;
             for shift in [0,8,16] {let channel=((x>>shift)&255)+(((bg>>shift)&255)*(255-a)+127)/255;v|=channel.min(255)<<shift;}
             p.copy_from_slice(&v.to_le_bytes());

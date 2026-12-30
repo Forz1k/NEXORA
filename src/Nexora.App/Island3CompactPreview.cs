@@ -23,11 +23,11 @@ internal static class Island3CompactPreview
         }
     }
     internal readonly record struct Rects(Rect Core,Rect? Media,Rect? Activity);
-    internal static Rects Layout(Tokens t,int width,bool media,bool activity)
+    internal static Rects Layout(Tokens t,int width,bool media,bool activity,int? mediaWidth=null,int? activityWidth=null)
     {
         width=Math.Max(1,width);
         int core=Math.Min(width,t.Core),l=(width-core)/2,r=l+core;
-        int left=Math.Min(Math.Max(0,l-t.Gap),t.Left),right=Math.Min(Math.Max(0,width-r-t.Gap),t.Right);
+        int left=Math.Min(Math.Clamp(l-t.Gap,0,t.Left),mediaWidth??t.Left),right=Math.Min(Math.Clamp(width-r-t.Gap,0,t.Right),activityWidth??t.Right);
         return new(new Rect(l,0,core,t.Height),media&&left>=52?new Rect(l-t.Gap-left,0,left,t.Height):null,
             activity&&right>=44?new Rect(r+t.Gap,0,right,t.Height):null);
     }
@@ -53,7 +53,7 @@ internal static class Island3CompactPreview
         bool media=frame is "track" or "media-timer-demo" or "multi-demo";
         bool privacy=frame is "discord-demo" or "telegram-demo" or "multi-demo";
         bool timer=frame is "timer-demo" or "media-timer-demo" or "multi-demo";
-        var a=Layout(t,t.Envelope,media,timer||privacy);
+        var a=Layout(t,t.Envelope,media,timer||privacy,Math.Clamp(100+6*"Тихий космос".Length,128,200),privacy?148:86);
         bool pure=theme==4;
         var ground=new SolidColorBrush(pure?Color.FromRgb(240,240,246):Color.FromRgb(9,9,14));
         var ink=new SolidColorBrush(pure?Color.FromRgb(20,21,33):Color.FromRgb(243,242,250));

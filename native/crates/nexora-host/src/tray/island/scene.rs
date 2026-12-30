@@ -204,15 +204,19 @@ pub(super) struct CompactLayout {
     pub media: Option<Rect>,
     pub activity: Option<Rect>,
 }
-pub(super) fn compact_layout(width:i32, media:bool, activity:bool)->CompactLayout {
+pub(super) fn compact_layout_sized(width:i32,media_width:i32,activity_width:i32)->CompactLayout {
     let core=pill(width,COMPACT_W.min(width.max(1)));
-    let side=(core.l-COMPACT_GAP).clamp(0,COMPACT_TOKENS[4]);
-    let right=(width-core.r-COMPACT_GAP).clamp(0,COMPACT_TOKENS[5]);
+    let side=(core.l-COMPACT_GAP).clamp(0,COMPACT_TOKENS[4]).min(media_width.max(0));
+    let right=(width-core.r-COMPACT_GAP).clamp(0,COMPACT_TOKENS[5]).min(activity_width.max(0));
     CompactLayout {
         core,
-        media:(media && side>=52).then(||rect(core.l-COMPACT_GAP-side,0,core.l-COMPACT_GAP,COMPACT_H)),
-        activity:(activity && right>=44).then(||rect(core.r+COMPACT_GAP,0,core.r+COMPACT_GAP+right,COMPACT_H)),
+        media:(side>=52).then(||rect(core.l-COMPACT_GAP-side,0,core.l-COMPACT_GAP,COMPACT_H)),
+        activity:(right>=44).then(||rect(core.r+COMPACT_GAP,0,core.r+COMPACT_GAP+right,COMPACT_H)),
     }
+}
+#[cfg(test)]
+pub(super) fn compact_layout(width:i32,media:bool,activity:bool)->CompactLayout {
+    compact_layout_sized(width,if media{COMPACT_TOKENS[4]}else{0},if activity{COMPACT_TOKENS[5]}else{0})
 }
 impl CompactLayout {
     pub(super) fn rects(self)->impl Iterator<Item=Rect> {
@@ -831,5 +835,9 @@ mod liquid_compact_tests {
         let a=compact_layout(COMPACT_ENVELOPE_W,true,true);
         assert_eq!(a.rects().count(),3);
         assert_eq!(a.core.r-a.core.l,COMPACT_W);
+        let short=compact_layout_sized(COMPACT_ENVELOPE_W,128,86);
+        assert_eq!((short.core.l,short.core.r),(a.core.l,a.core.r));
+        let left=short.media.unwrap();let right=short.activity.unwrap();
+        assert_eq!(left.r-left.l,128);assert_eq!(right.r-right.l,86);
     }
 }

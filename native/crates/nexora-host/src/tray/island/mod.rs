@@ -541,11 +541,17 @@ impl Data {
         #[cfg(test)] { if self.reference_clock.get().is_some(){return self.reference_privacy.get().min(3);} }
         0
     }
-    fn right_activity(&self)->bool {
-        self.privacy_fixture()!=0 || self.focus.get()!=Focus::Idle || self.clipboard_feedback().is_some()
+    fn compact_activity_widths(&self)->(i32,i32) {
+        #[cfg(feature="gsmtc-media")]
+        let media=if self.track_pill(){(100+6*self.media_view.borrow().title.chars().count().min(40) as i32).clamp(128,200)}else{0};
+        #[cfg(not(feature="gsmtc-media"))]
+        let media=0;
+        let right=if self.privacy_fixture()!=0{148}else if self.focus.get()!=Focus::Idle{86}else if self.clipboard_feedback().is_some(){128}else{0};
+        (media,right)
     }
     fn compact_layout(&self,width:i32)->scene::CompactLayout {
-        scene::compact_layout(width,self.track_pill(),self.right_activity())
+        let (media,activity)=self.compact_activity_widths();
+        scene::compact_layout_sized(width,media,activity)
     }
     // Preserve the old single-region expanded path; compact uses exactly
     // the same per-capsule rectangles as alpha composition and hit-testing.
@@ -1458,7 +1464,8 @@ impl Data {
         let top = if self.look.get().edge { 0 } else { pad };
         let y = (area.t + top).min(area.b - height);
         let size = (width, height);
-        let signature=1+(self.track_pill() as i32)*2+(self.right_activity() as i32)*4+(self.privacy_fixture() as i32)*8;
+        let (media_width,right_width)=self.compact_activity_widths();
+        let signature=1+media_width+right_width*256+(self.privacy_fixture() as i32)*65536;
         let pill_changed = self.pill_seen.replace(signature) != signature;
         let moving = self.curve.get().animating(Instant::now())
             && !self.flat.get()

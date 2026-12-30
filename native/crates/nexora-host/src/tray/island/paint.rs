@@ -611,9 +611,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let mw=m.r-m.l;
             icon(Icon::Music,m.l+11,10,16,theme(0xb5a2ff,8));
             let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause));
-            let reserve=if mw>=176 && d.playing(){66}else if mw>=104{38}else{7};
+            let reserve=if mw>=160 && d.playing(){66}else if mw>=104{38}else{7};
             if mw>=85 {txt(&v.title,m.l+35,0,m.r-reserve,h,12,600,ink);}
-            if mw>=176 && d.playing() {
+            if mw>=160 && d.playing() {
                 let values=d.wave_values();
                 for i in 0..5 {
                     let half=((values.get(i).copied().unwrap_or(0.).clamp(0.,1.).sqrt()*9.) as i32).max(1);
