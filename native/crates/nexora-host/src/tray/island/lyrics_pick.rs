@@ -162,7 +162,15 @@ pub(super) fn own_fixture(key: TrackKey, path: &std::path::Path) -> Option<Pendi
         std::env::var("RUNNER_ENVIRONMENT").as_deref(),
         Ok("github-hosted")
     );
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa")));
+    // Additional private artwork regression branch: accept only this process's exact
+    // synthetic fixture in the hosted runner temp directory, never a user-picked file.
+    let art_fixture = std::env::var("GITHUB_REF").as_deref()==Ok("refs/heads/design/island-31-media-art")
+        && std::env::var("GITHUB_REPOSITORY").as_deref()==Ok("Forz1k/NEXORA")
+        && std::env::var("GITHUB_EVENT_NAME").as_deref()==Ok("push")
+        && std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1")
+        && std::env::var_os("RUNNER_TEMP").is_some_and(|v| std::path::PathBuf::from(v)
+            .join(format!("nexora-island-lyrics-{}.lrc",std::process::id()))==path);
+    assert!(art_fixture || matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-media-ui-v2"|"refs/heads/feature/island-system-ui-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa")));
     let cancel = Arc::new(AtomicBool::new(false));
     let (tx, receiver) = mpsc::sync_channel(1);
     tx.try_send(load_path(path, &cancel)).ok()?;

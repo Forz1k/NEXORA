@@ -970,12 +970,12 @@ mod hosted {
         d.no_motion.set(true);
         let hwnd=d.window.get();
         let (wake,_rx)=mpsc::sync_channel(1);
-        let signal=Arc::new(Signal{stop:AtomicBool::new(false),dirty:AtomicBool::new(false),
-            timeline_dirty:AtomicBool::new(false),topology:AtomicU64::new(1),track_revision:AtomicU64::new(9),art_window:Default::default(),wake});
         let snap=Snapshot{generation:2,track_revision:9,title:"О".into(),artist:"NEXORA QA".into(),
             source:"Локальный тест".into(),state:"На паузе",..Snapshot::default()};
         let mail=Arc::new(Mutex::new(Mailbox{hwnd:hwnd as usize,cookie:19,queued:false,snapshot:snap.clone(),
             request:None,busy:false,art:Some(image)}));
+        let signal=Arc::new(Signal{stop:AtomicBool::new(false),dirty:AtomicBool::new(false),
+            timeline_dirty:AtomicBool::new(false),topology:AtomicU64::new(1),track_revision:AtomicU64::new(9),art_window:Arc::downgrade(&mail),wake});
         *d.media_client.borrow_mut()=Some(Client{signal:signal.clone(),mailbox:mail.clone(),cookie:19});
         d.media_enabled.set(true);*d.media_view.borrow_mut()=snap;
         d.reference_privacy.set(3);d.focus.set(Focus::Paused(Duration::from_secs(300)));
@@ -1005,7 +1005,8 @@ mod hosted {
         assert!(!d.frame.get().unwrap().morph);
         let active=capture_art(d,&dir,"player");
         assert!(active>200,"signature occupies player artwork");
-        signal.changed_track();assert!(d.media_client.borrow().as_ref().unwrap().art(2,9).is_none());
+        signal.changed_track();assert!(mail.lock().unwrap().art.is_none(),"immediate revocation before new metadata arrives");
+        assert!(d.media_client.borrow().as_ref().unwrap().art(2,9).is_none());
         let stale=capture_art(d,&dir,"changed-track-no-cover");
         assert!(active>stale+200,"old art must disappear, including its palette");
         d.media_enabled.set(false);d.media_client.borrow_mut().take();
@@ -1169,9 +1170,12 @@ mod hosted {
         );
         let d = &island.data;
         if std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1") {
+            let expected=artwork::fixture_reference().unwrap().cast::<IRandomAccessStreamReference>().unwrap();
+            let expected=artwork::read(&expected,&||true).unwrap().tint;
             assert!(until(|| {
                 let v=d.media_view.borrow();
-                d.media_client.borrow().as_ref().and_then(|c|c.art(v.generation,v.track_revision)).is_some()
+                d.media_client.borrow().as_ref().and_then(|c|c.art(v.generation,v.track_revision)).is_some_and(|a| [0,8,16].into_iter().all(|shift|
+                    ((expected>>shift)&255u32).abs_diff((a.tint>>shift)&255u32)<=12))
             }),"real GSMTC synthetic thumbnail from our owned session");
             println!("ISLAND_ART_GSMTC_PASS=owned_silent_smtc_metadata_thumbnail");
         }
@@ -1572,8 +1576,23 @@ mod hosted {
                 .join("media-lyrics-loaded-bmp");
             std::fs::create_dir(&out).unwrap();
             // Only own synthetic SMTC + own synthetic file. No system media.
+            let capture_lyrics=|filename:&str|{
+                if std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1") {
+                    assert_eq!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-31-media-art"));
+                    // The V3.1 window uses per-pixel layered presentation rather than an HWND region.
+                    // Require the owned SMTC identity again and capture the real successful layered frame.
+                    assert_eq!(d.media_view.borrow().source,app_id);
+                    assert!(d.media_view.borrow().title.starts_with("NEXORA synthetic cue"));
+                    assert_eq!(d.page.get(),crate::tray::island::scene::Page::Music);
+                    let old=d.reference_clock.replace(Some([2026,12,0,30,22,48,0,0]));
+                    crate::tray::island::liquid_qa::capture_art(d,&out,filename.strip_suffix(".bmp").unwrap());
+                    d.reference_clock.set(old);
+                } else {
+                    crate::tray::island::reference_qa::capture(&island,&out,filename);
+                }
+            };
             unsafe { UpdateWindow(w) };
-            crate::tray::island::reference_qa::capture(&island, &out, "lyrics-loaded.bmp");
+            capture_lyrics("lyrics-loaded.bmp");
             // A provider whose timeline becomes unavailable retains its local lyric text
             // without a fake active line. Publish a real zero-length timeline.
             let unavailable = SystemMediaTransportControlsTimelineProperties::new().unwrap();
@@ -1582,7 +1601,7 @@ mod hosted {
             assert!(until(|| d.media_view.borrow().timeline.is_none()));
             assert!(d.local_lyrics.borrow_mut().reconcile(Some(key)).is_some());
             unsafe { UpdateWindow(w) };
-            crate::tray::island::reference_qa::capture(&island, &out, "lyrics-no-position.bmp");
+            capture_lyrics("lyrics-no-position.bmp");
             println!(
                 "ISLAND_LYRICS_ACTIVE_PASS=actual_windows_sample_21s;second_row_active;missing_position_no_highlight"
             );
