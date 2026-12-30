@@ -32,3 +32,8 @@ Hosted owned compositor evidence is synthetic, not a desktop capture or physical
 measurement. Exact target machine, microphone/provider and artistic owner review are separate.
 No user PC changes in this candidate. See the accompanying QA bundle for actual CI and
 frame verdicts; this document does not claim a pass before tests complete.
+
+Legacy rollback: the original v1 behavior reader accepts only modes 0–13. Before
+reverting to V3.1.1, select an existing mode (0–13) to retain the old behavior record;
+the new Living Glass sidecar can be ignored by older code. Mode 14 itself cannot be
+represented by the old binary. This is not a profile migration or installer claim.

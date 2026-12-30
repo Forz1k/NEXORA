@@ -361,14 +361,19 @@ fn living_glass_matrix(){
     d.set_behavior(behavior::Behavior::default());d.set_living(behavior::Living::default());
     d.pinned.set(true);d.target();render();d.no_motion.set(false);d.light_since.set(None);d.sync_border();
     assert!(d.border_timer.get()&&d.ambient_motion());
+    let sub=dir.join("flow-living");std::fs::create_dir(&sub).unwrap();
+    TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,selected:vec![],selected_bytes:0,stream:Stream::default()}));
+    let run=|ms:u64,step:u64|{let start=Instant::now();while start.elapsed()<Duration::from_millis(ms){
+        d.paint_layout(false);assert!(d.present(w,None));std::thread::sleep(Duration::from_millis(step));
+    }};
     let a=snap("ambient-00");
-    for t in [4,8,12]{std::thread::sleep(Duration::from_secs(4));let _=snap(&format!("ambient-{t:02}"));}
+    for t in [4,8,12]{run(4000,120);let _=snap(&format!("ambient-{t:02}"));}
     let end=snap("ambient-13");assert_ne!(a.bits,end.bits);
     d.cursor_retarget(Some((d.dip(65),d.dip(48))));
-    std::thread::sleep(Duration::from_millis(150));let a=snap("cursor-left");
+    run(150,25);let a=snap("cursor-left");
     d.cursor_retarget(Some((d.dip(550),d.dip(48))));
-    std::thread::sleep(Duration::from_millis(150));let b=snap("cursor-right");assert_ne!(a.bits,b.bits);
-    d.cursor_retarget(None);std::thread::sleep(Duration::from_millis(250));let _=snap("cursor-cleared");
+    run(150,25);let b=snap("cursor-right");assert_ne!(a.bits,b.bits);
+    d.cursor_retarget(None);run(250,25);let _=snap("cursor-cleared");
     d.set_living(behavior::Living{ambient:0,cursor:0,..Default::default()});
     d.to_page(Page::Widgets);
     let now=Instant::now();let idx=Page::TABS.iter().position(|p|*p==Page::Widgets).unwrap() as f32;
@@ -376,17 +381,36 @@ fn living_glass_matrix(){
     d.light_since.set(Some(now-Duration::from_millis(65)));
     assert!(d.tab_position(Instant::now()).is_some());
     let _=snap("tab-morph");
-    std::thread::sleep(Duration::from_millis(230));assert!(d.tab_position(Instant::now()).is_none());
+    run(230,25);assert!(d.tab_position(Instant::now()).is_none());
     let _=snap("tab-settled");
     let l=d.test_point(Target::Tab(Page::Widgets));
     unsafe{SendMessageW(w,0x201,1,l);}
     assert!(d.press_phase(Instant::now()).is_some());
-    let _=snap("press-ripple");
+    let _=snap("press-ripple");run(80,25);
     unsafe{SendMessageW(w,0x1f,0,0);}
-    std::thread::sleep(Duration::from_millis(230));assert!(d.press_phase(Instant::now()).is_none());
+    run(230,25);assert!(d.press_phase(Instant::now()).is_none());
     let _=snap("press-cleared");
     println!("NX312_MICRO tab=PASS press=PASS owned_only");
+    // Explicit synthetic inputs prove the real graph renderer without inventing
+    // machine observations or generating a history from unavailable values.
+    d.page.set(Page::Pc);
+    *d.pc_view.borrow_mut()=pc::View::Ready(pc::Reading::fixture(
+      crate::island_model::PcNumbers{cpu:Some(2700),memory:Some(nexora_telemetry::Memory{
+        physical_total_bytes:32*1_073_741_824,physical_available_bytes:18*1_073_741_824}),
+        logical:Some(24),uptime_ms:Some(9_000_000)},
+      PowerView{source:"Тестовый источник",battery:"Нет данных",percent:None,summary:"Синтетические данные QA".into()}));
+    for (cpu,ram)in [(110,408),(170,416),(150,422),(320,436),(290,438),(270,437)]{
+        d.load_history.borrow_mut().push(Some(cpu),Some(ram));
+    }
+    render();let _=snap("pc-history");run(400,80);
+    let t=TAPE.take().unwrap();
+    assert!(t.rows.len()>=60&&t.stream.count as usize==t.rows.len());
+    let mut out=std::fs::File::create(sub.join("frames.csv")).unwrap();
+    writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
+    for r in &t.rows{writeln!(out,"{r}").unwrap();}
+    t.stream.write(&sub);for f in &t.selected{f.write(&sub);}
+    println!("NX312_LIVING_DETAIL frames={} synthetic_pc_history=PASS",t.rows.len());
     d.set_behavior(behavior::Behavior{reduced:true,border:1,..Default::default()});
     assert!(!d.border_timer.get()&&!d.ambient_motion());
-    println!("NX312_LIVING_MATRIX modes=15 snapshots=117 flow_videos=4 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF");
+    println!("NX312_LIVING_MATRIX modes=15 snapshots=118 flow_videos=5 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF");
 }

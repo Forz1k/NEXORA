@@ -863,10 +863,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         };
         let (primary,secondary)=if l.preset==1{(0x566c9a,0x477ea5)}else{(primary,secondary)};
         let t=d.ambient_phase(now)*std::f32::consts::TAU;
-        let drift=(t.sin()*12.) as i32;let drift2=((t*2.).cos()*9.) as i32;
+        let drift=(t.sin()*25.) as i32;let drift2=((t*2.).cos()*17.) as i32;
         // Broad, feathered pools leave a genuinely neutral dark field between them.
-        let a=(l.ambient as f32*(0.86+0.08*t.sin())).round()as u32;
-        let b=(l.ambient as f32*(0.52+0.07*(t*2.).cos())).round()as u32;
+        // Privacy is deliberately quieter: the orange source indicator is the focal point.
+        let quiet=match page{
+            #[cfg(feature="gsmtc-media")] Page::Privacy=>0.65,
+            #[cfg(test)] Page::PrivacyFixture=>0.65,
+            Page::Clipboard=>0.65,
+            _=>1.,
+        };
+        let a=(quiet*l.ambient as f32*(1.04+0.14*t.sin())).round()as u32;
+        let b=(quiet*l.ambient as f32*(0.70+0.12*(t*2.).cos())).round()as u32;
         if l.ambient!=0{
             glass::ambient(dc,rect(2+drift.max(0),2,w*3/4+drift.min(0),h*3/5),theme(primary,8),a);
             glass::ambient(dc,rect(w*2/5, (h/3+drift2).max(3),w-2,h-3),theme(secondary,8),b);
@@ -874,9 +881,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         if !transforming && d.cursor_allowed(){
             let ((x,y,level),_)=d.cursor_glow.get().sample(now);
             if level>0.001{
-                let radius=dp(108);let cx=x.round()as i32;let cy=y.round()as i32;
+                let radius=dp(124);let cx=x.round()as i32;let cy=y.round()as i32;
                 let local=scene::rect((cx-radius).max(2),(cy-radius).max(2),(cx+radius).min(area.r-2),(cy+radius).min(area.b-2));
-                glass::ambient(dc,local,theme(primary,8),(level*l.cursor as f32*0.52).min(30.)as u32);
+                glass::ambient(dc,local,theme(primary,8),(quiet*level*l.cursor as f32*0.70).min(42.)as u32);
             }
         }
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
@@ -1245,9 +1252,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let live=if d.reference_clock.get().is_some(){None}else{Some(d.home_load())};
             #[cfg(not(test))]
             let live=Some(d.home_load());
-            let cpu_value=live.and_then(|sample|sample.cpu.map(|v|v*10)).or(n.cpu);
-            let memory_value=live.and_then(|sample|sample.memory).or(n.memory.map(|m|
-                (m.physical_total_bytes-m.physical_available_bytes,m.physical_total_bytes)));
+            let cpu_value=match live{Some(sample)=>sample.cpu.map(|v|v*10),None=>n.cpu};
+            let memory_value=match live{Some(sample)=>sample.memory,None=>n.memory.map(|m|
+                (m.physical_total_bytes-m.physical_available_bytes,m.physical_total_bytes))};
             let cpu = cpu_value
                 .map(|v| format!("{:.1}%", v as f64 / 100.).replace('.', ","))
                 .unwrap_or_else(|| "—".into());
@@ -1374,7 +1381,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     low,
                 );
             }
-            let status = match &*view {
+            let status = if live.is_some(){
+                if narrow{"CPU/RAM в реальном времени"}else{"CPU/RAM обновляются · остальное: снимок по запросу"}
+            }else{match &*view {
                 super::pc::View::Idle => "Снимок по запросу",
                 super::pc::View::Reading => "Чтение · окно CPU около 1 с",
                 super::pc::View::Busy => {
@@ -1392,7 +1401,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         "Разовый снимок. Обнови, чтобы увидеть новые данные"
                     }
                 }
-            };
+            }};
             txt(
                 status,
                 18,
@@ -1418,7 +1427,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 // The actual date and time remain in the permanent header, not repeated in a card.
                 label_center(dc,greeting,rect(w/2-112,103,w/2+112,133),dp(19),650,ink);
                 wash(rect(16,140,ram.r,321),15,blend(card,theme(0x7453de,8),14),panel);
-                if !hc&&look.theme!=4{glass::ambient(dc,rect(22,146,ram.r-6,315),theme(0x7453de,8),26);}
+                if !hc&&look.theme!=4{
+                    glass::ambient(dc,rect(22,146,ram.r-6,315),theme(0x7453de,8),40);
+                    glass::ambient(dc,rect(26,149,ram.r/2+24,232),theme(0x3387d4,8),23);
+                }
                 txt("Быстрые настройки", 28, 145, ram.r - 12, 165, 11, 600, low);
             }
             // One featured weather/clock scene, a shared telemetry field, a quiet

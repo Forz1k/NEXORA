@@ -113,7 +113,7 @@ jobs:
           Set-Location native
           $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::liquid_qa::living_glass_matrix -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log|Out-Host
-          if($code -or ($log -join "`n") -notmatch 'NX312_LIVING_MATRIX modes=15 snapshots=117 flow_videos=4 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Living Glass actual evidence missing'}
+          if($code -or ($log -join "`n") -notmatch 'NX312_LIVING_MATRIX modes=15 snapshots=118 flow_videos=5 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF'){throw 'Living Glass actual evidence missing'}
           Add-Type -AssemblyName System.Drawing
           $from=Join-Path $env:RUNNER_TEMP 'nx312-living';$out=Join-Path $env:RUNNER_TEMP 'nx312-living-reviewed'
           [void](New-Item -ItemType Directory -Path $out)
@@ -125,12 +125,12 @@ jobs:
             }finally{$im.Dispose()}
           }
           $items=@(Get-ChildItem -LiteralPath $from -File -Filter '*.bmp')
-          if($items.Count -ne 117){throw 'Incomplete matrix'}
+          if($items.Count -ne 118){throw 'Incomplete matrix'}
           foreach($f in $items){
-            if($f.Name -cnotmatch '^(mode-(0[0-9]|1[0-4])-(compact|hover|opening|expanded|expanded-later|closing|returned)|ambient-(00|04|08|12|13)|cursor-(left|right|cleared)|tab-(morph|settled)|press-(ripple|cleared))\.bmp$'){throw 'Unexpected source file'}
+            if($f.Name -cnotmatch '^(mode-(0[0-9]|1[0-4])-(compact|hover|opening|expanded|expanded-later|closing|returned)|ambient-(00|04|08|12|13)|cursor-(left|right|cleared)|tab-(morph|settled)|press-(ripple|cleared)|pc-history)\.bmp$'){throw 'Unexpected source file'}
             Export-OwnedBmp $f $out
           }
-          foreach($mode in '01','05','08','09'){
+          foreach($mode in '01','05','08','09','living'){
             $sub=Join-Path $from "flow-$mode";$dest=Join-Path $out "flow-$mode"
             [void](New-Item -ItemType Directory -Path $dest)
             foreach($name in 'frames.csv','motion.nxframes'){
@@ -143,7 +143,7 @@ jobs:
               Export-OwnedBmp $f $dest
             }
           }
-          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual own native layered HWND; synthetic metadata only; no desktop';matrix=113;flows=4;physical='NOT_RUN'}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
+          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='actual own native layered HWND; synthetic metadata only; no desktop';matrix=118;flows=5;physical='NOT_RUN'}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.ref == 'refs/heads/design/island-3-1-2-living-glass'
         with:

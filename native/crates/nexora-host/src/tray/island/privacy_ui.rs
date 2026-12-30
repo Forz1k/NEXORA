@@ -139,10 +139,11 @@ mod tests{
         d.set_behavior(behavior::Behavior{border:1,..Default::default()});
         d.light_since.set(None);d.redraw();unsafe{UpdateWindow(w);}
         assert!(d.border_timer.get()&&!d.border_cache_eligible()&&d.border_cache.borrow().is_none());
+        #[link(name="user32")]unsafe extern "system"{fn GetUpdateRect(w:Raw,r:*mut Rect,erase:i32)->i32;}
+        assert_eq!(unsafe{GetUpdateRect(w,null_mut(),0)},0,"initial owned paint drained");
         let phase=d.border_phase(Instant::now());
         std::thread::sleep(std::time::Duration::from_millis(100));
         unsafe{SendMessageW(w,0x113,BORDER_TICK,0);}
-        #[link(name="user32")]unsafe extern "system"{fn GetUpdateRect(w:Raw,r:*mut Rect,erase:i32)->i32;}
         assert_ne!(unsafe{GetUpdateRect(w,null_mut(),0)},0,"private decorated WM_PAINT requested");
         unsafe{UpdateWindow(w);}
         assert_ne!(phase,d.border_phase(Instant::now()));
