@@ -124,7 +124,7 @@ fn numeric_run(dc:Raw,s:&str)->Option<NumericRun>{
     let mut abc=[Abc::default();27]; // U+0020..=U+003A
     if unsafe{GetCharABCWidthsW(dc,32,58,abc.as_mut_ptr())}==0{return None;}
     let advance=|c:u8|{let m=abc[(c-32)as usize];(m.a+m.b as i32+m.c).max(m.b as i32).max(1)};
-    let digit=(b'0'..=b'9').map(|c|advance(c)).max()?;
+    let digit=(b'0'..=b'9').map(&advance).max()?;
     let mut result=NumericRun{cells:[0;16],width:0};
     for (i,c) in s.bytes().enumerate(){
         let w=if c.is_ascii_digit(){digit}else{advance(c)};
