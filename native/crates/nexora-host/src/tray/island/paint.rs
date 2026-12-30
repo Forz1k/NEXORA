@@ -622,6 +622,20 @@ fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
         .clamp(g.panel.t+3,(g.panel.b-side-3).max(g.panel.t+3));
     Some(scene::rect(d.dip(x),d.dip(y),d.dip(x)+d.dip(side),d.dip(y)+d.dip(side)))
 }
+// Preserve the privacy state when another lane expands. This is an indicator,
+// never a click target, provider request, app identity claim, or speech signal.
+fn header_privacy_color(d:&Data)->Option<u32>{
+    if d.privacy_fixture()!=0{return Some(rgb(0xff9a4d));}
+    #[cfg(feature="gsmtc-media")]
+    if d.privacy.enabled(){
+        return match d.privacy.view(){
+            super::privacy::View::Active(..)=>Some(rgb(0xff9a4d)),
+            super::privacy::View::Unavailable=>Some(rgb(d.look.get().tint(0xb3b1c3))),
+            _=>None,
+        };
+    }
+    None
+}
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     d.wave_shown.set(false); // set again below when this frame draws the wave
     let dpi = d.dpi() as i32;
@@ -861,6 +875,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     }
     if open && !transforming {
         let close = scene::close_area(w);
+        if let Some(c)=header_privacy_color(d){
+            rounded(dc,rect(w-54,16,w-46,24),dp(8),c);
+        }
         let (cx, cy) = ((close.l + close.r) / 2, (close.t + close.b) / 2);
         let lines = [vec![at(cx - 5, cy + 3), at(cx, cy - 2), at(cx + 5, cy + 3)]];
         if hc || !glass::lines(dc, &lines, dp(2) as f32 * 0.9, low) {
@@ -2323,6 +2340,14 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     if g.source==2 && d.page.get()==Page::Timer {
         let (x,y,size)=g.timer_icon(d);
         stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),rgb(d.look.get().tint(0xd2a8ff)));
+    }
+    // Until the neighboring privacy lane retires, it already shows the dot.
+    // Afterwards carry one marker inside the growing rim, away from clock ink.
+    if !g.sibling_visible(2) && let Some(c)=header_privacy_color(d){
+        let room=((r.r-r.l-220) as f32/100.).clamp(0.,1.);
+        let x=r.r-18-(32.*room).round() as i32;
+        let y=8+(12.*room).round() as i32;
+        rounded(dc,scene::rect(dp(x-4),dp(y-4),dp(x+4),dp(y+4)),dp(8),c);
     }
     if p>0.72 {
         let x=r.r-21;

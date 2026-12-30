@@ -109,6 +109,27 @@ mod tests{
     unsafe{SendMessageW(w,0x202,0,xy(r.r-28));}
     assert_eq!(d.curve.get().to,0.,"unpaired compact release must not act");
     hit(r.r-28);assert_eq!(d.page.get(),Page::Timer);assert_eq!(d.curve.get().to,1.);
+    // A real owned Timer page must retain the privacy observation, even while
+    // the independent timer owns the expanded panel. Sample the known marker
+    // centre in the synthetic offscreen fixture; this is no desktop capture.
+    let active_pixel=|name:&str|{
+        cap(name);
+        let bmp=std::fs::read(dir.join(name)).unwrap();
+        let width=i32::from_le_bytes(bmp[18..22].try_into().unwrap());
+        let x=d.logical(width)-50;let y=d.fit_y(20);
+        let at=54+4*(d.dip(y)*width+d.dip(x)) as usize;
+        [bmp[at],bmp[at+1],bmp[at+2]]
+    };
+    assert_eq!(active_pixel("timer-active.bmp"),[0x4d,0x9a,0xff]);
+    let neutral=d.look.get().tint(0xb3b1c3).to_le_bytes();
+    let neutral=[neutral[0],neutral[1],neutral[2]];
+    inject(privacy::View::Unavailable);
+    assert_eq!(active_pixel("timer-unknown.bmp"),neutral);
+    d.privacy.stop(w);
+    let off=active_pixel("timer-off.bmp");
+    assert_ne!(off,[0x4d,0x9a,0xff]);assert_ne!(off,neutral);
+    inject(privacy::View::Active(vec!["ExampleA.exe".into()],false));
+    println!("NX311_EXPANDED_PRIVACY active=ORANGE unavailable=NEUTRAL revoked=ABSENT desktop=NOT_CAPTURED");
     d.dismiss_expansion();d.paint_layout(true);let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();
     hit(r.l+15);assert_eq!(d.page.get(),Page::Privacy);assert_eq!(d.curve.get().to,1.);
     assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
