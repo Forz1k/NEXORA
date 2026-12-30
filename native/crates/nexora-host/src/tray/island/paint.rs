@@ -611,9 +611,13 @@ fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     let w=g.target.r-g.target.l;
     let cover=scene::media_cover(w,d.media_layout.get());
     let mix=|a:i32,b:i32|a+((b-a)as f32*g.progress).round()as i32;
-    let end_side=(cover.r-cover.l-2).min(d.fit_y(cover.b-1)-d.fit_y(cover.t+1)).max(1);
+    let end_side=(cover.r-cover.l-2).min(d.fit_y(cover.b-1)-d.fit_y(cover.t+1));
     let margin=8;
-    let side=mix(16,end_side).min((g.panel.r-g.panel.l-2*margin).max(1)).min((g.panel.b-g.panel.t-6).max(1));
+    let room_w=g.panel.r-g.panel.l-2*margin;
+    let room_h=g.panel.b-g.panel.t-6;
+    if end_side<=0||room_w<=0||room_h<=0{return None;}
+    let side=mix(16,end_side).min(room_w).min(room_h);
+    if d.dip(side)<=0{return None;}
     let x=mix(start.l+11,g.page_origin()+cover.l+1)
         .clamp(g.panel.l+margin,(g.panel.r-side-margin).max(g.panel.l+margin));
     let y=mix((start.t+start.b)/2-8,d.fit_y(cover.t+1))
@@ -1841,8 +1845,13 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
                 primary_crown(player,18,player_accent);
                 if solo{page_entry_accent(player,player_accent,art_image.is_some());}
-                wash(art,13,if art_image.is_some(){blend(tile,art_accent,35)}else{blend(tile,ink,4)},panel);
-                if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
+                // Only the actual layered moving-page pass has a later shared
+                // cover/header draw. Avoid a stationary second plate there;
+                // keep the complete resting fallback in all other paint paths.
+                let travelling=!draw_contour&&super::morph_text::active(dc)
+                    &&d.frame.get().and_then(|g|travelling_cover(d,g)).is_some();
+                if !travelling{
+                    wash(art,13,if art_image.is_some(){blend(tile,art_accent,35)}else{blend(tile,ink,4)},panel);
                     let sz=dp(cover.r-cover.l-2).min(dp(d.fit_y(cover.b-1)-d.fit_y(top+1))).max(1);
                     if !art_image.is_some_and(|a|a.draw(dc,dp(l+1),dp(d.fit_y(top+1)),sz)){
                         if solo{
