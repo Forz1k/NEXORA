@@ -96,6 +96,8 @@ unsafe extern "system" {
     fn GetWindowRect(w: Raw, r: *mut Rect) -> i32;
     fn GetClientRect(w: Raw, r: *mut Rect) -> i32;
     fn GetForegroundWindow() -> Raw;
+    fn SetForegroundWindow(w: Raw) -> i32;
+    fn SetFocus(w: Raw) -> Raw;
     fn GetClassNameW(w: Raw, buf: *mut u16, count: i32) -> i32;
     fn GetShellWindow() -> Raw;
     fn IsIconic(w: Raw) -> i32;
@@ -755,9 +757,9 @@ impl Data {
             self.dismiss_expansion();
             return;
         }
-        let pill = scene::pill(lw, if open { self.pill_width().min((lw - 80).max(1)) } else { self.pill_width() });
+        let pill = scene::pill(lw, if open { scene::COMPACT_W.min((lw - 80).max(1)) } else { self.pill_width() });
         #[cfg(feature = "gsmtc-media")]
-        if self.track_pill() && hit(scene::pill_action(pill)) {
+        if !open && self.track_pill() && hit(scene::pill_action(pill)) {
             let generation = self.media_presented.get();
             let action = self
                 .media_view
@@ -1200,6 +1202,15 @@ impl Data {
     }
     fn border_phase(&self, now: Instant) -> f32 {
         if self.border_motion() { self.behavior.get().phase(now.saturating_duration_since(self.border_epoch)) } else { 0. }
+    }
+    fn focus_keyboard(&self, w: Raw) -> bool {
+        if !self.focus_pointer_available(w) { return false; }
+        // Windows alone decides whether explicit activation is permitted; no background
+        // retry, foreground lock manipulation, or focus request to another process.
+        unsafe { SetForegroundWindow(w) };
+        if unsafe { GetForegroundWindow() } != w { return false; }
+        unsafe { SetFocus(w) };
+        true
     }
     fn toggle_expansion(&self) {
         if self.pinned.get() || self.hover.get() || self.curve.get().to == 1. {
@@ -2066,6 +2077,7 @@ fn popup(w: Raw, d: &Data) {
                 "Закрепить раскрытым"
             },
         ),
+        (2, "Фокус клавиатуры · Escape"),
         (3, "Сменить положение"),
         (4, "Уменьшить движение"),
         (5, "Закрыть Island"),
@@ -2110,6 +2122,11 @@ fn popup(w: Raw, d: &Data) {
     match cmd {
         1 => {
             d.toggle_expansion()
+        }
+        2 => {
+            // This action is explicitly selected from our own context menu. Ordinary hover,
+            // telemetry, and passive notifications never attempt to acquire focus.
+            d.focus_keyboard(w);
         }
         3 => {
             d.position.set((d.position.get() + 1) % 3);

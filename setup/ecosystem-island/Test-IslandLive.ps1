@@ -38,6 +38,18 @@ function Shot([string]$name){
 function Click([int]$x,[int]$y){[void][Live]::PostMessageW($script:w,0x202,[IntPtr]::Zero,[IntPtr](($y -shl 16) -bor $x))}
 function Load([Diagnostics.Process]$p){$p.Refresh();$a=$p.TotalProcessorTime;Pause-Live 5000;$p.Refresh();[Math]::Round(($p.TotalProcessorTime-$a).TotalMilliseconds/50,2)}
 $look=Join-Path $env:LOCALAPPDATA 'NEXORA\island-look.txt'
+$behavior=Join-Path $env:LOCALAPPDATA 'NEXORA\island-behavior.txt'
+$priorBehavior=if(Test-Path $behavior){[IO.File]::ReadAllBytes($behavior)}else{$null}
+function Set-Behavior([string]$text){
+  [void](New-Item -ItemType Directory -Force (Split-Path $behavior))
+  [IO.File]::WriteAllText($behavior,$text)
+  [void][Live]::PostMessageW([IntPtr]0xffff,[Live]::RegisterWindowMessageW('NEXORA.Island.Look.v1'),[IntPtr]::Zero,[IntPtr]::Zero)
+}
+function Restore-Behavior {
+  if($null -eq $priorBehavior){Remove-Item $behavior -ErrorAction SilentlyContinue}
+  else{[IO.File]::WriteAllBytes($behavior,$priorBehavior)}
+  [void][Live]::PostMessageW([IntPtr]0xffff,[Live]::RegisterWindowMessageW('NEXORA.Island.Look.v1'),[IntPtr]::Zero,[IntPtr]::Zero)
+}
 Remove-Item $look -ErrorAction SilentlyContinue
 $info=New-Object Diagnostics.ProcessStartInfo $Exe,'--island-session';$info.CreateNoWindow=$true;$info.UseShellExecute=$false
 $p=[Diagnostics.Process]::Start($info)
@@ -53,9 +65,16 @@ try{
   Pause-Live 1800;Shot 'live-3-open'
   $b=Bounds;if($b.Rt-$b.L -le $a.Rt-$a.L){throw 'Island did not open.'}
   $openLoad=Load $p
-  # The runner's browser plays a labelled synthetic track: opt in, look at the page, play or pause it from the pill.
+  $p.Refresh();$openMemory=[Math]::Round($p.WorkingSet64/1MB,1);$openGdi=[Live]::GetGuiResources($p.Handle,0)
+  # Same own window, same synthetic background and Home state; opt-in only. Restore exact prior file.
+  Set-Behavior "nexora-island-behavior 1 0 0 1 100 85 40 2 0 1 1 0`n"
+  Pause-Live 450;Shot 'live-rgb-1';Pause-Live 180;Shot 'live-rgb-2'
+  $rgbLoad=Load $p;$p.Refresh();$rgbMemory=[Math]::Round($p.WorkingSet64/1MB,1);$rgbGdi=[Live]::GetGuiResources($p.Handle,0)
+  Write-Host "ISLAND_RGB_LOAD=OBSERVED;hosted_synthetic;sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu=UNAVAILABLE;fps=NOT_MEASURED"
+  Restore-Behavior;Pause-Live 450
+  # The runner's browser plays a labelled synthetic track: opt in, look at the page, play or pause it from the Music transport, then collapse to the track pill.
   Click 218 82;Pause-Live 500;Click 300 237;Pause-Live 2500;Shot 'live-5-music'
-  Click 610 20;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
+  $musicBounds=Bounds;Click ($musicBounds.Rt-$musicBounds.L-142) 196;Pause-Live 1500;Shot 'live-6-toggled';$musicLoad=Load $p
   Click 80 82;Pause-Live 600;Click 380 20;Pause-Live 900;Shot 'live-7-track';$d=Bounds;$pillLoad=Load $p
   Click 60 20;Pause-Live 900
   [void](New-Item -ItemType Directory -Force (Split-Path $look))
@@ -71,5 +90,5 @@ try{
   Write-Host ("ISLAND_LIVE=PASS;compact={0}x{1};open={2}x{3};look={4}x{5};cpu_core_percent_compact={6};open_home={7};working_set_mb={8};gdi={9};exit={10};music_page={11};track_pill={12}x{13};track_pill_load={14}" -f ($a.Rt-$a.L),($a.B-$a.T),($b.Rt-$b.L),($b.B-$b.T),($c.Rt-$c.L),($c.B-$c.T),$compactLoad,$openLoad,$memory,$gdi,$p.ExitCode,$musicLoad,($d.Rt-$d.L),($d.B-$d.T),$pillLoad)
 }finally{
   if(!$p.HasExited){$p.Kill()}
-  Remove-Item $look -ErrorAction SilentlyContinue;$form.Close()
+  Restore-Behavior;Remove-Item $look -ErrorAction SilentlyContinue;$form.Close()
 }

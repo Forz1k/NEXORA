@@ -141,7 +141,8 @@ mod pc_tests {
     }
 }
 
-pub(crate) const MOTION: Duration = Duration::from_millis(240);
+pub(crate) const MOTION: Duration = Duration::from_millis(330);
+const COLLAPSE_MOTION: Duration = Duration::from_millis(260);
 // These are local menu IDs, not an IPC protocol or a public extension point.
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
 #[repr(u32)]
@@ -247,8 +248,11 @@ pub(crate) struct Transition {
     pub(crate) to: f64,
 }
 impl Transition {
+    fn duration(self) -> Duration {
+        if self.to == 1. { MOTION } else { COLLAPSE_MOTION }
+    }
     pub(crate) fn value(self, now: Instant) -> f64 {
-        let t = (now.saturating_duration_since(self.start).as_secs_f64() / MOTION.as_secs_f64())
+        let t = (now.saturating_duration_since(self.start).as_secs_f64() / self.duration().as_secs_f64())
             .min(1.0);
         self.from + (self.to - self.from) * (1.0 - (1.0 - t).powi(4))
     }
@@ -271,7 +275,7 @@ impl Transition {
         }
     }
     pub(crate) fn animating(self, now: Instant) -> bool {
-        self.from != self.to && now.saturating_duration_since(self.start) < MOTION
+        self.from != self.to && now.saturating_duration_since(self.start) < self.duration()
     }
 }
 
@@ -303,6 +307,8 @@ mod tests {
         let b = a.retarget(half, false, false);
         assert!(a.value(half) > 0.5 && a.value(half) < 1.);
         assert_eq!(b.value(half), a.value(half));
+        assert!(b.animating(half + COLLAPSE_MOTION - Duration::from_millis(1)));
+        assert_eq!(b.value(half + COLLAPSE_MOTION), 0.);
         assert_eq!(b.value(half + MOTION), 0.);
         assert!(!b.animating(half + MOTION));
     }

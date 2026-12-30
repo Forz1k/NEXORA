@@ -19,7 +19,7 @@ pub(super) enum Page {
 impl Page {
     pub(super) const fn size(self) -> (i32, i32) {
         match self {
-            Self::Home => (850, 408),
+            Self::Home => (850, 486),
             Self::Volume => (550, 230),
             Self::Pc => (850, 540),
             Self::Tools => (850, 254),
@@ -345,20 +345,20 @@ pub(super) fn home_cards(w: i32) -> [Rect; 4] {
     if w >= 700 {
         let split = 16 + (w - 42) * 55 / 100;
         let mid = (16 + split) / 2;
-        return [rect(split + 12, 185, w - 16, 327), rect(16, 263, mid - 4, 349),
-            rect(mid + 6, 263, split, 349), rect(split + 12, 116, w - 16, 175)];
+        return [rect(split + 12, 322, w - 16, 398), rect(16, 331, mid - 4, 417),
+            rect(mid + 6, 331, split, 417), rect(split + 12, 140, w - 16, 312)];
     }
     let span = w - 32;
     let a = 16 + span * 30 / 100;
     let b = a + 10 + span * 27 / 100;
     [
-        rect(16, 120, a, 262),
+        rect(16, 120, a, 280),
         rect(a + 10, 120, b, 206),
         rect(b + 10, 120, w - 16, 206),
-        rect(a + 10, 216, w - 16, 262),
+        rect(a + 10, 216, w - 16, 280),
     ]
 }
-pub(super) const HOME_TILES_Y: i32 = 274;
+pub(super) const HOME_TILES_Y: i32 = 300;
 pub(super) fn is_home_tile(page: Page, target: Target) -> bool {
     page == Page::Home && matches!(target, Target::Settings(_) | Target::Tab(Page::Volume))
 }
@@ -366,21 +366,21 @@ fn home_tile(w: i32, i: i32) -> Rect {
     if w >= 700 {
         let split = 16 + (w - 42) * 55 / 100;
         let gap = 8;
-        let cell = (split - 16 - 2*gap) / 3;
-        let x = 16 + (i%3)*(cell+gap);
-        let y = 128 + (i/3)*65;
-        return rect(x,y,x+cell,y+61);
+        let cell = (split - 32 - 2*gap) / 3;
+        let x = 24 + (i%3)*(cell+gap);
+        let y = 168 + (i/3)*69;
+        return rect(x,y,x+cell,y+65);
     }
     let gap = if narrow(w) { 6 } else { 12 };
     let width = (w - 32 - gap * 5) / 6;
     let x = 16 + i * (width + gap);
-    rect(x, HOME_TILES_Y, x + width, HOME_TILES_Y + 68)
+    rect(x, HOME_TILES_Y, x + width, HOME_TILES_Y + 80)
 }
 fn home_action(w: i32, i: i32, count: i32) -> Rect {
     let gap = if narrow(w) { 5 } else { 10 };
     let width = (w - 32 - gap * (count - 1)) / count;
     let x = 16 + i * (width + gap);
-    rect(x, 354, x + width, 392)
+    rect(x, 434, x + width, 472)
 }
 pub(super) fn pc_cards(w: i32) -> [Rect; 4] {
     if !narrow(w) {
@@ -626,6 +626,11 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
                     Some(icon),
                     false,
                 );
+            }
+            #[cfg(feature = "gsmtc-media")]
+            if w >= 700 {
+                let [_,_,_,media] = home_cards(w);
+                add(rect(media.l+14,media.b-40,media.r-14,media.b-9), Target::Tab(Page::Music), "Открыть музыку", Some(Icon::Music), false);
             }
             let route = d.studio_route.is_some();
             let count = if route { 5 } else { 4 };

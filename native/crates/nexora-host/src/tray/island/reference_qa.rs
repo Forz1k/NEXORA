@@ -217,6 +217,16 @@ fn native_reference_owned_frames() {
     d.set_behavior(behavior::Behavior::default());
     println!("NEXORA_ISLAND_AUTO_LEAVE=PASS;opt_in;pin_prevents;owned_leave_timer;elapsed_injected");
     island.toggle_pin();
+    if d.focus_keyboard(w) {
+        unsafe { SendMessageW(w,0x100,0x1b,0); }
+        assert_eq!(d.curve.get().to,0.);
+        println!("NEXORA_ISLAND_ESCAPE=PASS;explicit_owned_activation;actual_WM_KEYDOWN");
+    } else {
+        assert_eq!(d.curve.get().to,1.);
+        d.dismiss_expansion();
+        println!("NEXORA_ISLAND_ESCAPE=NOT_RUN;Windows_denied_explicit_activation");
+    }
+    island.toggle_pin();
     capture(&island, &dir, "088-expanded.bmp");
     unsafe { UpdateWindow(w) };
     let press = |target| unsafe {
@@ -399,6 +409,11 @@ fn native_reference_owned_frames() {
         d.set_behavior(behavior::Behavior { border: 1, ..Default::default() });
         assert!(d.border_timer.get());
         capture(&island, &dir, "dynamic-contour-a.bmp");
+        let phase = d.border_phase(Instant::now());
+        std::thread::sleep(std::time::Duration::from_millis(180));
+        assert_ne!(phase, d.border_phase(Instant::now()));
+        unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
+        capture(&island, &dir, "dynamic-contour-a-later.bmp");
         d.set_behavior(behavior::Behavior { border: 2, reverse: true, ..Default::default() });
         capture(&island, &dir, "dynamic-contour-b.bmp");
         d.set_behavior(behavior::Behavior { border: 5, reduced: true, ..Default::default() });
@@ -425,7 +440,7 @@ fn native_reference_owned_frames() {
     // Real HWND at the small-page boundaries. Do not query an endpoint, start a media
     // session, move the cursor, or include these diagnostic assertions as reference frames.
     d.to_page(Page::Home);
-    for width in [340, 400, 480, 550, 619, 620] {
+    for width in [340, 400, 480, 550, 619, 620, 700, 850] {
         d.qa_width.set(Some(width));
         d.paint_layout(true);
         unsafe { UpdateWindow(w) };
@@ -465,7 +480,7 @@ fn native_reference_owned_frames() {
     d.qa_width.set(None);
     d.paint_layout(true);
     println!(
-        "NEXORA_ISLAND_NARROW=PASS;widths=340,400,480,550,619,620;owned=1;geometry_failure=SEPARATE"
+        "NEXORA_ISLAND_NARROW=PASS;widths=340,400,480,550,619,620,700,850;owned=1;geometry_failure=SEPARATE"
     );
     // Fail after forming an HWND-owned candidate region but before transferring ownership.
     // Reject the whole scene; never keep old clickable coordinates on a stale shape.

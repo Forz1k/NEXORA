@@ -194,7 +194,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         d.media_presented.set(
             if d.media_enabled.get()
                 && (ok && d.page.get() == Page::Music
-                    || d.track_pill() && d.focus_pointer_available(w))
+                    || d.track_pill() && d.curve.get().to != 1. && d.focus_pointer_available(w))
             {
                 d.media_view.borrow().generation
             } else {
@@ -541,7 +541,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     // Outside the shapes only the smooth edge survives, so it starts from the rim colour.
     fill(dc, area, if hc || d.flat.get() { ground } else { outer });
     let open = h > scene::COMPACT_H + 3;
-    let pill = scene::pill(w, if open { d.pill_width().min((w - 80).max(1)) } else { d.pill_width() });
+    let pill = scene::pill(w, if open { scene::COMPACT_W.min((w - 80).max(1)) } else { d.pill_width() });
     // One surface at every frame, including the expanding header. No second pill-shaped fill.
     box_(rect(0, 0, w, h), 20.min(h / 2), if open { panel } else { surface(0x121318,0x151226,5) }, blend(outer, panel, 24));
     let page = d.page.get();
@@ -633,7 +633,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             d.arm_wave();
         }
     };
-    if d.track_pill() {
+    if d.track_pill() && !open {
         #[cfg(feature = "gsmtc-media")]
         {
             let v = d.media_view.borrow();
@@ -1083,7 +1083,11 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let small = scene::narrow(w);
             let radius = 14;
             if w >= 700 {
-                txt("НАСТРОЙКИ WINDOWS", 22, 105, cpu.r, 125, 10, 600, low);
+                let greeting = match time[4] { 5..=11 => "Доброе утро", 12..=17 => "Добрый день", 18..=22 => "Добрый вечер", _ => "Доброй ночи" };
+                txt(greeting, 18, 105, 180, 134, 18, 650, ink);
+                txt(&super::long_date(time, false), 185, 105, w - 18, 134, 12, 400, low);
+                wash(rect(16, 140, ram.r, 321), 15, card, panel);
+                txt("НАСТРОЙКИ WINDOWS", 28, 145, ram.r - 12, 165, 11, 600, low);
             }
             // One featured weather/clock scene, a shared telemetry field, a quiet
             // status rail. No action targets change or disappear.
@@ -1109,8 +1113,28 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 blend(rail, low, 18),
             );
             wash(rect(strip.l, strip.t, strip.r, strip.b), 12, card, panel);
-            if w >= 700 { txt("МЕДИА", strip.l + 14, strip.t + 2, strip.r - 10, strip.t + 21, 10, 500, low); }
-            if let Some(now) = d.home_weather() {
+            if w >= 700 {
+                txt("МЕДИА WINDOWS", strip.l + 14, strip.t + 5, strip.r - 10, strip.t + 29, 11, 600, low);
+            }
+            if w >= 700 {
+                if let Some(now) = d.home_weather() {
+                    let x=clock.l+15; let y=clock.t+18;
+                    let pale=theme(0xd9e4f2,8); let warm=theme(0xffd08a,8);
+                    if now.code > 1 {
+                        rounded(dc,rect(x,y+15,x+42,y+33),dp(18),pale);
+                        rounded(dc,rect(x+12,y+3,x+34,y+26),dp(18),pale);
+                    } else if now.day {
+                        rounded(dc,rect(x+4,y+2,x+37,y+35),dp(34),warm);
+                    } else { icon(Icon::Moon,x+4,y+3,30,pale); }
+                    txt(&now.temperature(),x+48,clock.t+5,clock.r-10,clock.t+40,24,500,ink);
+                    let weather_detail=format!("{} · {}",now.city,now.detail());
+                    txt(&weather_detail,x+48,clock.t+39,clock.r-10,clock.b-5,12,400,low);
+                } else {
+                    icon(Icon::Clock,clock.l+22,clock.t+22,27,accent);
+                    txt("Погода недоступна",clock.l+63,clock.t+15,clock.r-8,clock.t+40,15,600,ink);
+                    txt("Нет свежих данных",clock.l+63,clock.t+39,clock.r-8,clock.b-5,12,400,low);
+                }
+            } else if let Some(now) = d.home_weather() {
                 // Reference 03: sky, temperature and city. The clock stays on the pill above.
                 let cloudy = now.code > 1;
                 let pale = theme(0xd9d3f2, 8);
@@ -1227,6 +1251,27 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 .memory
                 .map(|(used, total)| (used as u128 * 1000 / total.max(1) as u128) as u32);
             meter(ram, "RAM", &memory, used, 0xa67bff);
+            if w >= 700 {
+                let power = d.power.borrow();
+                txt(&power.summary, clock.l + 12, 400, clock.r - 12, 420, 11, 500, low);
+                #[cfg(feature = "gsmtc-media")]
+                {
+                    let v = d.media_view.borrow();
+                    // A real media-source icon, intentionally not an album-cover placeholder.
+                    let x=strip.l+15; let y=strip.t+39;
+                    let icon_bg=blend(card,accent,23);
+                    box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
+                    icon(Icon::Music,x+17,y+17,26,accent);
+                    let left=x+72;
+                    let title=if !d.media_enabled.get() { "Музыка не подключена" } else if v.title.is_empty() { "Нет активного трека" } else { &v.title };
+                    let sub=if v.artist.is_empty() { v.state } else { v.artist.as_str() };
+                    txt(title,left,y,strip.r-12,y+28,17,650,ink);
+                    txt(sub,left,y+27,strip.r-12,y+48,13,400,low);
+                    if !v.source.is_empty() { txt(&player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
+                }
+                #[cfg(not(feature = "gsmtc-media"))]
+                txt("Медиасессии недоступны в этой сборке",strip.l+14,strip.t+38,strip.r-14,strip.b-12,13,500,low);
+            } else {
             #[cfg(feature = "gsmtc-media")]
             let (glyph, line) = {
                 let v = d.media_view.borrow();
@@ -1256,9 +1301,6 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             );
             icon(glyph, strip.l + 16, strip.t + if w >= 700 { 25 } else { 14 }, 18, accent);
             let power = d.power.borrow();
-            if w >= 700 {
-                txt(&power.summary, clock.l + 12, 329, clock.r - 12, 349, 11, 500, low);
-            }
             let cut = if small || w >= 700 {
                 strip.r - 10
             } else {
@@ -1277,6 +1319,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     500,
                     low,
                 );
+            }
             }
         }
         Page::Volume => {
