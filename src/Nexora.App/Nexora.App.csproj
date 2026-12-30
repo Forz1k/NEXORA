@@ -22,6 +22,11 @@
     <Resource Include="Assets/StudioScenes/*.jpg" />
     <Resource Include="Assets/Aurora/*.png" />
     <Resource Include="Assets/Island/*.png" />
+    <!-- Visual QA / constructor shares the native geometry and original icon bytes. No runtime downloads. -->
+    <Resource Include="../../native/crates/nexora-host/assets/island3-visual.tokens" Link="Assets/Island3/geometry.tokens" />
+    <Resource Include="../../native/crates/nexora-host/assets/nexora-mark-64.bgra" Link="Assets/Island3/nexora-mark-64.bgra" />
+    <Resource Include="../../native/crates/nexora-host/assets/island3-fixtures/discord-64.bgra" Link="Assets/Island3/discord-64.bgra" />
+    <Resource Include="../../native/crates/nexora-host/assets/island3-fixtures/telegram-64.bgra" Link="Assets/Island3/telegram-64.bgra" />
     <Resource Include="Assets/Character/*.png" />
     <Resource Include="Assets/liquid-aurora-wallpaper.png" />
     <Resource Include="Assets/RibbonWordmark_Refined.png" />

@@ -165,10 +165,32 @@ pub(super) const fn narrow(width: i32) -> bool {
 }
 // V3.0: a stable symmetric envelope anchors the permanent core independently
 // of activity membership. Empty slots are never painted or hit-testable.
-pub(super) const COMPACT_W: i32 = 188;
-pub(super) const COMPACT_ENVELOPE_W: i32 = 604;
-pub(super) const COMPACT_H: i32 = 36;
-pub(super) const COMPACT_GAP: i32 = 8;
+// Both the Rust scene and Studio's preview consume this same build-pinned token resource.
+const fn compact_tokens()->[i32;6] {
+    let bytes=include_bytes!("../../../assets/island3-visual.tokens");
+    let mut result=[0;6];let mut i=0;let mut pos=0;let mut seen=false;
+    while pos<bytes.len(){
+        let b=bytes[pos];
+        if b.is_ascii_digit(){
+            assert!(i<6);
+            result[i]=result[i]*10+(b-b'0') as i32;seen=true;
+        } else if matches!(b,b' '|b'\n'|b'\r') {
+            if seen {i+=1;seen=false;}
+        } else {panic!("bad Island token");}
+        pos+=1;
+    }
+    if seen{i+=1;}
+    assert!(i==6);
+    assert!(matches!(result[0],160..=220)&&result[1]>=result[0]&&result[1]<=650);
+    assert!(matches!(result[2],30..=38)&&matches!(result[3],6..=10));
+    assert!(matches!(result[4],52..=220)&&matches!(result[5],44..=180));
+    result
+}
+const COMPACT_TOKENS:[i32;6]=compact_tokens();
+pub(super) const COMPACT_W: i32 = COMPACT_TOKENS[0];
+pub(super) const COMPACT_ENVELOPE_W: i32 = COMPACT_TOKENS[1];
+pub(super) const COMPACT_H: i32 = COMPACT_TOKENS[2];
+pub(super) const COMPACT_GAP: i32 = COMPACT_TOKENS[3];
 pub(super) const fn rect(l: i32, t: i32, r: i32, b: i32) -> Rect {
     Rect { l, t, r, b }
 }
@@ -184,8 +206,8 @@ pub(super) struct CompactLayout {
 }
 pub(super) fn compact_layout(width:i32, media:bool, activity:bool)->CompactLayout {
     let core=pill(width,COMPACT_W.min(width.max(1)));
-    let side=(core.l-COMPACT_GAP).max(0).min(200);
-    let right=(width-core.r-COMPACT_GAP).max(0).min(148);
+    let side=(core.l-COMPACT_GAP).clamp(0,COMPACT_TOKENS[4]);
+    let right=(width-core.r-COMPACT_GAP).clamp(0,COMPACT_TOKENS[5]);
     CompactLayout {
         core,
         media:(media && side>=52).then(||rect(core.l-COMPACT_GAP-side,0,core.l-COMPACT_GAP,COMPACT_H)),

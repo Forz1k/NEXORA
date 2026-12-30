@@ -1,0 +1,131 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Nexora.App;
+
+// Isolated design preview, not a second real source of user activity. Native
+// geometry and its exact logo raster bytes are shared; OS APIs are never called.
+internal static class Island3CompactPreview
+{
+    internal readonly record struct Tokens(int Core,int Envelope,int Height,int Gap,int Left,int Right)
+    {
+        internal static Tokens Parse(string text)
+        {
+            var n=text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Select(x=>int.Parse(x,CultureInfo.InvariantCulture)).ToArray();
+            if(n.Length!=6||n[0] is <160 or >220||n[1]<n[0]||n[1]>650||n[2] is <30 or >38||n[3] is <6 or >10||n[4] is <52 or >220||n[5] is <44 or >180)
+                throw new InvalidDataException("Invalid Island preview geometry.");
+            return new(n[0],n[1],n[2],n[3],n[4],n[5]);
+        }
+    }
+    internal readonly record struct Rects(Rect Core,Rect? Media,Rect? Activity);
+    internal static Rects Layout(Tokens t,int width,bool media,bool activity)
+    {
+        width=Math.Max(1,width);
+        int core=Math.Min(width,t.Core),l=(width-core)/2,r=l+core;
+        int left=Math.Min(Math.Max(0,l-t.Gap),t.Left),right=Math.Min(Math.Max(0,width-r-t.Gap),t.Right);
+        return new(new Rect(l,0,core,t.Height),media&&left>=52?new Rect(l-t.Gap-left,0,left,t.Height):null,
+            activity&&right>=44?new Rect(r+t.Gap,0,right,t.Height):null);
+    }
+    private static Stream Resource(string name)=>
+        Application.GetResourceStream(new Uri("pack://application:,,,/Nexora;component/Assets/Island3/"+name))?.Stream??
+        throw new InvalidDataException("Island preview resource missing.");
+    private static readonly Lazy<Tokens> Design=new(()=>{
+        using var stream=Resource("geometry.tokens");using var text=new StreamReader(stream);return Tokens.Parse(text.ReadToEnd());
+    });
+    private static BitmapSource Icon(string name)
+    {
+        using var stream=Resource(name);var bytes=new byte[64*64*4];stream.ReadExactly(bytes);
+        if(stream.ReadByte()!=-1)throw new InvalidDataException("Invalid icon size.");
+        var img=BitmapSource.Create(64,64,96,96,PixelFormats.Bgra32,null,bytes,64*4);img.Freeze();return img;
+    }
+    private static readonly Lazy<BitmapSource> Brand=new(()=>Icon("nexora-mark-64.bgra"));
+    private static readonly Lazy<BitmapSource> Discord=new(()=>Icon("discord-64.bgra"));
+    private static readonly Lazy<BitmapSource> Telegram=new(()=>Icon("telegram-64.bgra"));
+    internal static bool IsCompact(string frame)=>frame is "compact" or "track" or "timer-demo" or "media-timer-demo" or "discord-demo" or "telegram-demo" or "multi-demo";
+    internal static DrawingImage Render(string frame,int theme)
+    {
+        var t=Design.Value;
+        bool media=frame is "track" or "media-timer-demo" or "multi-demo";
+        bool privacy=frame is "discord-demo" or "telegram-demo" or "multi-demo";
+        bool timer=frame is "timer-demo" or "media-timer-demo" or "multi-demo";
+        var a=Layout(t,t.Envelope,media,timer||privacy);
+        bool pure=theme==4;
+        var ground=new SolidColorBrush(pure?Color.FromRgb(240,240,246):Color.FromRgb(9,9,14));
+        var ink=new SolidColorBrush(pure?Color.FromRgb(20,21,33):Color.FromRgb(243,242,250));
+        var muted=new SolidColorBrush(pure?Color.FromRgb(78,82,105):Color.FromRgb(179,177,195));
+        Color accent=theme switch{1=>Color.FromRgb(174,164,195),2=>Color.FromRgb(105,217,229),3=>Color.FromRgb(238,143,202),4=>Color.FromRgb(94,80,145),_=>Color.FromRgb(148,117,239)};
+        var group=new DrawingGroup();using(var dc=group.Open()){
+            dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,t.Envelope,t.Height));
+            void Shell(Rect r){
+                dc.DrawRoundedRectangle(ground,new Pen(new SolidColorBrush(Color.FromArgb(116,accent.R,accent.G,accent.B)),1),r,t.Height/2.0,t.Height/2.0);
+                if(!pure)dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromArgb(46,accent.R,accent.G,accent.B),Colors.Transparent,90),null,
+                    new Rect(r.Left+3,r.Top+1,r.Width-6,Math.Min(12,r.Height-2)),t.Height/2.0,t.Height/2.0);
+            }
+            void Text(string value,Rect r,double size,Brush brush,bool bold=false){
+                if(r.Width<=0)return;
+                var f=new FormattedText(value,CultureInfo.GetCultureInfo("ru-RU"),FlowDirection.LeftToRight,new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1)
+                {MaxTextWidth=r.Width,MaxTextHeight=r.Height,Trimming=TextTrimming.CharacterEllipsis};
+                dc.DrawText(f,new Point(r.Left,r.Top+Math.Max(0,(r.Height-f.Height)/2)));
+            }
+            Shell(a.Core);
+            dc.DrawImage(Brand.Value,new Rect(a.Core.Left+12,8,20,20));
+            Text("Ср, 30 дек. · 22:48",new Rect(a.Core.Left+38,0,a.Core.Width-47,t.Height),13,ink,true);
+            if(a.Media is Rect left){
+                Shell(left);Text("♫",new Rect(left.Left+11,0,20,t.Height),16,new SolidColorBrush(accent),true);
+                Text("Тихий космос",new Rect(left.Left+35,0,left.Width-70,t.Height),12,ink,true);
+                Text("▶",new Rect(left.Right-25,0,19,t.Height),12,muted,true);
+            }
+            if(a.Activity is Rect right){
+                Shell(right);
+                if(privacy){
+                    bool tg=frame=="telegram-demo";
+                    var color=tg?Color.FromRgb(38,165,228):Color.FromRgb(88,101,242);
+                    dc.DrawRoundedRectangle(new SolidColorBrush(color),null,new Rect(right.Left+6,6,24,24),9,9);
+                    dc.DrawImage(tg?Telegram.Value:Discord.Value,new Rect(right.Left+10,10,16,16));
+                    dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(255,154,77)),null,new Point(right.Right-9,16),4,4);
+                    Text(tg?"Telegram":frame=="multi-demo"?"Discord +1":"Discord",new Rect(right.Left+37,2,right.Width-57,18),12,ink,true);
+                    Text(timer?"Демо · 05:00":"Демо · микрофон",new Rect(right.Left+37,18,right.Width-52,18),9,muted);
+                }else{
+                    Text("◷",new Rect(right.Left+11,0,18,t.Height),16,new SolidColorBrush(accent),true);
+                    Text("05:00",new Rect(right.Left+34,0,right.Width-43,t.Height),12,ink,true);
+                }
+            }
+        }
+        group.Freeze();var image=new DrawingImage(group);image.Freeze();return image;
+    }
+    internal static void VerifyAndCapture(string directory)
+    {
+        var tokens=Design.Value;
+        for(int width=1;width<=850;width++){
+            var core=Layout(tokens,width,false,false).Core;
+            foreach(bool media in new[]{false,true})foreach(bool activity in new[]{false,true}){
+                var layout=Layout(tokens,width,media,activity);
+                if(layout.Core!=core||Math.Abs(layout.Core.Left+layout.Core.Right-width)>1||
+                   layout.Media is Rect m&&(m.Left<0||m.Right+tokens.Gap>core.Left)||
+                   layout.Activity is Rect a&&(a.Right>width||core.Right+tokens.Gap>a.Left))
+                    throw new InvalidOperationException("Island 3 shared geometry invalid.");
+            }
+        }
+        var output=Path.Combine(directory,"island3-constructor-qa");
+        Directory.CreateDirectory(output);
+        foreach(var frame in new[]{"compact","track","timer-demo","media-timer-demo","discord-demo","telegram-demo","multi-demo"}){
+            var picture=Render(frame,0);
+            if(picture.Width<tokens.Envelope||picture.Height<tokens.Height||picture.Width>tokens.Envelope+2||picture.Height>tokens.Height+2)
+                throw new InvalidOperationException("Island 3 preview bounds invalid.");
+            var visual=new DrawingVisual();using(var dc=visual.RenderOpen()){
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(24,25,35)),null,new Rect(0,0,tokens.Envelope+40,86));
+                dc.DrawImage(picture,new Rect(20,24,tokens.Envelope,tokens.Height));
+            }
+            var bitmap=new RenderTargetBitmap(tokens.Envelope+40,86,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(visual);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream=new FileStream(Path.Combine(output,frame+".png"),FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            encoder.Save(stream);
+        }
+    }
+
+}

@@ -36,7 +36,7 @@ public partial class MainWindow
     private static extern bool PostIslandLookMessage(IntPtr window, uint message, IntPtr wide, IntPtr low);
 
     private IslandLook islandLook = new();
-    private string islandFrame = "home";
+    private string islandFrame = "compact";
     private Image? islandPreview;
     private Grid? islandStage;
     private Grid? islandColumns;
@@ -177,14 +177,14 @@ public partial class MainWindow
         var scene = new Border { CornerRadius = new CornerRadius(12), Child = islandStage };
         scene.SetResourceReference(Border.BackgroundProperty, "SceneHeroCover");
         var frames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
-        foreach (var (id, name) in new[] { ("compact", "Компактный"), ("track", "С треком"), ("home", "Главная"), ("music", "Музыка"), ("timer", "Таймер"), ("pc", "ПК"), ("widgets", "Виджеты"), ("sound", "Звук") })
+        foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная · V2"), ("music", "Плеер · V2"), ("timer", "Таймер · V2"), ("pc", "ПК · V2"), ("widgets", "Виджеты · V2"), ("sound", "Звук · V2") })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(3, 0, 3, 0) };
             pill.Click += (_, _) => { islandFrame = id; ShowIslandLook(); };
             islandFramePills.Add(pill);
             frames.Children.Add(pill);
         }
-        var note = Say("Снимки самого острова на тестовых данных. На рабочем столе он показывает твои.", 12, false, "HomeBannerInk", true);
+        var note = Say("Компактные сценарии V3 используют общую нативную геометрию и тестовые данные. Раскрытые кадры V2 — архивные, до новой приёмки.", 12, false, "HomeBannerInk", true);
         note.HorizontalAlignment = HorizontalAlignment.Center; note.TextAlignment = TextAlignment.Center; note.Margin = new Thickness(0, 9, 0, 0);
         var left = new StackPanel();
         left.Children.Add(scene); left.Children.Add(frames); left.Children.Add(note);
@@ -341,24 +341,29 @@ public partial class MainWindow
     private void FitIslandPreview()
     {
         if (islandPreview is null || islandStage is null || islandStage.ActualWidth < 1 || !(islandPreview.Width > 0)) return;
-        double fit = Math.Min((islandStage.ActualWidth - 16) / (850 * 1.2), (islandStage.ActualHeight - 24) / (islandPreview.Height * 1.2));
-        if (islandPreview.Height < 60) fit = 1;
-        fit = Math.Clamp(fit, .2, 1) * islandLook.Scale / 100;
+        double desired=islandLook.Scale/100.0;
+        double fit = Math.Min((islandStage.ActualWidth - 16) / islandPreview.Width, (islandStage.ActualHeight - 24) / islandPreview.Height);
+        fit = Math.Clamp(Math.Min(fit,desired),.15,1.2);
         islandPreview.LayoutTransform = new ScaleTransform(fit, fit);
     }
 
     private void ShowIslandLook()
     {
         if (islandPreview is null || islandScale is null || islandOpacity is null || islandScaleText is null || islandOpacityText is null) return;
-        // Only the Home frame was rendered in all five themes; the others are shown as Aurora draws them.
-        var frame = islandFrame == "home" ? "home-" + IslandThemes[islandLook.Theme].Id : islandFrame;
-        // Native dark panels use 226/255 per-pixel opacity only at nominal 100%.
-        // At a custom opacity the existing whole-image slider is the only attenuation.
-        bool smoked = islandLook.Opacity == 100 && !SystemParameters.HighContrast &&
-            frame is not ("compact" or "track" or "home-pure");
-        var picture = IslandPicture("Island/" + frame + (smoked ? "-smoked" : "") + ".png");
-        islandPreview.Source = picture;
-        islandPreview.Width = picture.PixelWidth; islandPreview.Height = picture.PixelHeight;
+        if(Island3CompactPreview.IsCompact(islandFrame))
+        {
+            var preview=Island3CompactPreview.Render(islandFrame,islandLook.Theme);
+            islandPreview.Source=preview;islandPreview.Width=preview.Width;islandPreview.Height=preview.Height;
+        }
+        else
+        {
+            // These explicitly labelled historical V2 frames will be replaced only
+            // after exact native V3 capture, never by a falsely claimed screenshot.
+            var frame=islandFrame=="home"?"home-"+IslandThemes[islandLook.Theme].Id:islandFrame;
+            bool smoked=islandLook.Opacity==100&&!SystemParameters.HighContrast&&frame is not "home-pure";
+            var picture=IslandPicture("Island/"+frame+(smoked?"-smoked":"")+".png");
+            islandPreview.Source=picture;islandPreview.Width=picture.PixelWidth;islandPreview.Height=picture.PixelHeight;
+        }
         FitIslandPreview();
         islandPreview.Opacity = islandLook.Opacity / 100.0;
         islandPreview.Margin = new Thickness(0, islandLook.Edge ? 0 : 14, 0, 0);

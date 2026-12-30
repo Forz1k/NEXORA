@@ -706,6 +706,8 @@ public partial class MainWindow : Window
         if (!ModesPage.IsVisible || EffectsPage.IsVisible || EffectRunning || WorkshopPage.IsVisible || OverviewPage.IsVisible || LooksPage.IsVisible || DiagnosticsPage.IsVisible)
             throw new InvalidOperationException("Modes did not occupy the registered integration route.");
         VerifyModesPreviewSmoke();
+        Island3CompactPreview.VerifyAndCapture(store.DirectoryPath);
+        log.Write("island3_constructor_synthetic_preview_passed");
         RgbNav.IsChecked = true;
         if (!RgbPage.IsVisible || ModesPage.IsVisible || RgbRefresh.IsEnabled || rgbRequest is not null)
             throw new InvalidOperationException("The private RGB route did not stay offline in protected mode.");

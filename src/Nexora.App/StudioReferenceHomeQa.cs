@@ -137,6 +137,7 @@ public partial class MainWindow
             if (link == IslandLink)
             {
                 var before = islandLook;
+                string originalFrame=islandFrame;islandFrame="home";ShowIslandLook();
                 if (before.Theme == 0 && before.Opacity == 100 && islandFrame == "home")
                 {
                     string expected = SystemParameters.HighContrast ? "home-aurora.png" : "home-aurora-smoked.png";
@@ -165,7 +166,7 @@ public partial class MainWindow
                     ToggleIsland(); for (int i = 0; i < 40 && IslandWindow != IntPtr.Zero; i++) await Task.Delay(100);
                     if (IslandWindow != IntPtr.Zero) problems.Add("island did not close from Studio");
                 }
-                ChangeIslandLook(before); await Task.Delay(400); await Idle();
+                islandFrame=originalFrame;ChangeIslandLook(before);ShowIslandLook();await Task.Delay(400);await Idle();
             }
             if (link == AuroraLink && auroraInput is not null)
             {

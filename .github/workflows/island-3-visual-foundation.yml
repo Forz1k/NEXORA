@@ -56,7 +56,7 @@ jobs:
           [void](New-Item -ItemType Directory -Path $out)
           $expected=@('01-core-light','02-core-dark','03-media-core','04-media-core-timer','05-discord-demo','06-telegram-demo','07-multiple-demo','08-microphone-privacy-demo','09-music-expanded','10-home-expanded','11-aurora-expanded','12-theme-0','12-theme-1','12-theme-2','12-theme-3','12-theme-4')
           $actual=@(Get-ChildItem -LiteralPath $bin -File -Filter '*.bmp')
-          if($actual.Count-ne16 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
+          if($actual.Count -ne 16 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
           $meta=@()
           foreach($name in $expected){
             $f=Get-Item -LiteralPath (Join-Path $bin ($name+'.bmp'))
@@ -83,3 +83,57 @@ jobs:
         run: |
           Write-Host "ISLAND3_VISUAL_ARTIFACT=${{ steps.visual.outcome }}"
           Write-Host 'ISLAND3_OWNER_ARTISTIC_APPROVAL=NOT_RUN PHYSICAL=NOT_RUN MICROPHONE_ACTUAL=NOT_RUN INSTALLER=NOT_RUN'
+
+  studio:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Strict WPF and Foundation
+        run: |
+          $ErrorActionPreference='Stop'
+          if((git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Exact hosted candidate required'}
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Strict Studio build failed'}
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true
+          if($LASTEXITCODE){throw 'Foundation failed'}
+      - name: Exact owned WPF constructor synthetic smoke
+        run: |
+          $ErrorActionPreference='Stop'
+          $profile=Join-Path $env:RUNNER_TEMP ('island3-studio-'+[guid]::NewGuid().ToString('N'))
+          $app=(Resolve-Path 'src/Nexora.App/bin/Release/net10.0-windows/Nexora.exe').Path
+          $proc=Start-Process -FilePath $app -ArgumentList @('--smoke-test','--data-dir',('"'+$profile+'"')) -PassThru
+          try{
+            if(!$proc.WaitForExit(120000) -or $proc.ExitCode -ne 0){throw 'Owned Studio smoke failed'}
+            $log=Join-Path $profile 'nexora.log'
+            foreach($marker in @(' island3_constructor_synthetic_preview_passed$',' smoke_passed$')){
+              if(!(Select-String -Quiet -LiteralPath $log -Pattern $marker)){throw "Missing $marker"}
+            }
+            $from=Join-Path $profile 'island3-constructor-qa'
+            $out=Join-Path $env:RUNNER_TEMP 'island3-constructor-png'
+            [void](New-Item -ItemType Directory -Path $out)
+            $expected=@('compact','track','timer-demo','media-timer-demo','discord-demo','telegram-demo','multi-demo')
+            $actual=@(Get-ChildItem -LiteralPath $from -File -Filter '*.png')
+            if($actual.Count -ne 7 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Unexpected constructor frames'}
+            $digests=@()
+            foreach($n in $expected){$f=Get-Item -LiteralPath (Join-Path $from ($n+'.png'));Copy-Item -LiteralPath $f.FullName -Destination $out;$sha=(Get-FileHash -LiteralPath $f.FullName).Hash;$digests+=$sha;Write-Host "ISLAND3_STUDIO_FRAME $n SHA256=$sha"}
+            if(@($digests|Sort-Object -Unique).Count -ne 7){throw 'Duplicate constructor state'}
+            Write-Host 'ISLAND3_CONSTRUCTOR_WPF=PASS shared_native_geometry;synthetic_only;frames=7;exit=0;actual_mic=NOT_RUN'
+          }finally{if(!$proc.HasExited){$proc.Kill();[void]$proc.WaitForExit(5000)};$proc.Dispose()}
+      - name: Small synthetic constructor evidence
+        id: constructor
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island3-studio-constructor-synthetic
+          path: ${{ runner.temp }}/island3-constructor-png/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Record evidence availability
+        run: Write-Host "ISLAND3_CONSTRUCTOR_ARTIFACT=${{ steps.constructor.outcome }}"
