@@ -126,7 +126,10 @@ internal static class Island3CompactPreview
         using var manifest=Resource("snapshot-manifest.json");
         using var metadata=System.Text.Json.JsonDocument.Parse(manifest);
         var root=metadata.RootElement;
-        if(root.GetProperty("commit").GetString()!="ba60eebaaa865f83ca550fd07b5024b6d1cc3a81")
+        if(root.GetProperty("commit").GetString()!="8ab8601cd7be1c83ddbcd227dfcfbb670dcbbeb5"||
+            root.GetProperty("tree").GetString()!="cc09ec49d927c19f2461294290bfb404287af7b0"||
+            root.GetProperty("run").GetInt64()!=52860466475L||root.GetProperty("artifact").GetInt64()!=18285023638L||
+            root.GetProperty("artifact_sha256").GetString()!="21b2197aada47287f274a426be39c8bd42c84891c3dbd7ff2a5c90383d180e5c")
             throw new InvalidDataException("Unexpected expanded snapshot source.");
         var seen=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         foreach(var entry in root.GetProperty("images").EnumerateArray()){

@@ -1,113 +1,113 @@
 {
-  "commit": "ba60eebaaa865f83ca550fd07b5024b6d1cc3a81",
-  "tree": "541e0be8124bd1861d96c814c254beb27888381e",
-  "run": 52823665136,
-  "artifact": 18270388090,
-  "artifact_sha256": "405304f69307c022cdf37e565102e9b121cadda5ad9c7c2975b0381f0f4c648d",
-  "kind": "owned native test capture, static example only; hosted synthetic/test values, not owner data",
+  "commit": "8ab8601cd7be1c83ddbcd227dfcfbb670dcbbeb5",
+  "tree": "cc09ec49d927c19f2461294290bfb404287af7b0",
+  "run": 52860466475,
+  "artifact": 18285023638,
+  "artifact_sha256": "21b2197aada47287f274a426be39c8bd42c84891c3dbd7ff2a5c90383d180e5c",
+  "kind": "exact owned native hosted test capture, static checked-build example only, synthetic metadata, not live or physical owner capture",
   "images": [
     {
       "asset": "home-0.png",
       "source": "13-home-theme-0.png",
-      "sha256": "32732b0f5b7fa14c88d0b5a924788f1de72ceada439400f1a89d86cbc8a40465",
+      "sha256": "b3f932a28fcd248c83a8d529b4338cc02a7c91f2fc64bd8dcac11174c2134f2e",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-1.png",
       "source": "13-home-theme-1.png",
-      "sha256": "7f4839d567621381d705be77384a207b98475c29724e05a74464fb0d4f730d22",
+      "sha256": "ee1c36a3cf84af54f2e98e13e58a3e1706c4b28f528486493261f76260898719",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-2.png",
       "source": "13-home-theme-2.png",
-      "sha256": "d322fe21039d995d19599acc62bcd35a04fec1e120a49143ad536e20f61147e1",
+      "sha256": "c7eeb1415fe9cbbb6a657020ba31bc1bc3309e8a74e97c27f1500cb33d18a5c1",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-3.png",
       "source": "13-home-theme-3.png",
-      "sha256": "9d96f7972e2452a4926be45565154a11af5e45070ca0d83c22e38f5726b4d355",
+      "sha256": "07970fe126cc2b4f90184fb75583e3c83d15b1521e9900bb9d4779323b5310d4",
       "width": 640,
       "height": 552
     },
     {
       "asset": "home-4.png",
       "source": "13-home-theme-4.png",
-      "sha256": "10403b0a11bb32fb3cb70e23fb000886c0ba2d3c2441e6905223db12de23e99b",
+      "sha256": "ccc92ed6fcb7bce0f88208f8ca6cb7ed3e1f890d44d8be811f89f188fa3fd60c",
       "width": 640,
       "height": 552
     },
     {
       "asset": "music.png",
       "source": "09-music-expanded.png",
-      "sha256": "6f4013cf382d28430c36d3b3aa7a5071b390385fb070ba992f454101a809e9d7",
+      "sha256": "56ab6341ef57e658569633276fae53995d32a2e6537b90d0f289278db47823aa",
       "width": 640,
       "height": 450
     },
     {
       "asset": "timer.png",
       "source": "18-timer.png",
-      "sha256": "9367235b7903fb09810cddeb45c6ede0296969f1610c1c07cfc7c4135f9b42a3",
+      "sha256": "0fdda697c058242e4642b3078761e6abec82194699141cb3a44704da35e8d8bf",
       "width": 408,
       "height": 132
     },
     {
       "asset": "pc.png",
       "source": "14-pc-synthetic.png",
-      "sha256": "019f6a44c71f1d141324325736f8e8318b28e758aa189d74d110208f6062ef22",
+      "sha256": "728940b13abaf16f799411e8d483b46c67a1cd5e2f693500abd1a31593db67f6",
       "width": 640,
       "height": 540
     },
     {
       "asset": "pc-unavailable.png",
       "source": "15-pc-unavailable.png",
-      "sha256": "9193afc8c8f27525a10bfb2334b977c4b85f982ead6314b490cb5fe777458d57",
+      "sha256": "5adbbc51b73081548f8b1b6a850307a435d258d3d668aeebe88a12b0a6e9948d",
       "width": 640,
       "height": 540
     },
     {
       "asset": "widgets.png",
       "source": "17-widgets.png",
-      "sha256": "cfd91255c46e1fe0421227c913069614b5c9fb4ea2efaa2f20eb6473ee3a3574",
+      "sha256": "bcb9ea2d4e53b9a06efd3d6434f26407cd96f4029061aaffaff74f017eda4478",
       "width": 640,
       "height": 566
     },
     {
       "asset": "sound.png",
       "source": "19-volume-demo.png",
-      "sha256": "f9d608efe6cfe5df982444008d4e95f64f63171f9078efeeff32429b2838586b",
+      "sha256": "db9dcb44bf11e29eac042d72819a1d6264eb2c55f33cae68211a03b4025b60c5",
       "width": 550,
       "height": 230
     },
     {
       "asset": "aurora.png",
       "source": "11-aurora-expanded.png",
-      "sha256": "9a6e8355a58073550df0b72d483d11bd20e07435af7d27c85c36f3824894d180",
+      "sha256": "93effe28dfb6d1043f30c34ff344d70d0402d6eadaee731aa5b19641f7c8707c",
       "width": 640,
       "height": 400
     },
     {
       "asset": "tools.png",
       "source": "16-tools.png",
-      "sha256": "d6395febd0395fc8bb9d217d57b83809d89109757c676372f93d55fb80e294e9",
+      "sha256": "84245290780c96413ed43c09f996f34b524363f09e15eab454b5b5f124798070",
       "width": 640,
       "height": 307
     },
     {
       "asset": "privacy.png",
       "source": "08-microphone-privacy-demo.png",
-      "sha256": "d0f02e03a48c17fbd55f66f3b778c1d9e914d298f0f9ba188c9469fc597a683e",
+      "sha256": "17493f12babc6f7b2ad3680d607b4c4f8fa55266df4be97220784de287ec1812",
       "width": 530,
       "height": 287
     },
     {
       "asset": "clipboard.png",
       "source": "23-clipboard-off.png",
-      "sha256": "8f86a218a422e055a11c89fdcfb7b4f8122107d33abb51448ec8b8895e07901b",
+      "sha256": "fa9881486af3bc8784d9a1b477bb08e617ad180821efcd80a1b95ba719d709e5",
       "width": 640,
       "height": 510
     }

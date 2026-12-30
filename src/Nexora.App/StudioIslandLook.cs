@@ -271,7 +271,7 @@ public partial class MainWindow
         TextBlock Caption(string text, double top) { var t = Say(text, 13.5, true); t.Margin = new Thickness(0, top, 0, 8); return t; }
         var right = new StackPanel();
         right.Children.Add(Say("Внешний вид", 18, true));
-        right.Children.Add(Caption("Тема острова · прежние снимки", 12));
+        right.Children.Add(Caption("Тема острова · проверенные снимки", 12));
         var themes = new UniformGrid { Columns = 5, Margin = new Thickness(-4, 0, -4, 0) };
         for (int i = 0; i < IslandThemes.Length; i++)
         {
@@ -459,8 +459,8 @@ public partial class MainWindow
         {
             string detail=Island3CompactPreview.IsCompact(islandFrame)
                 ? "Интерактивный визуальный пример · тестовые события, общая геометрия с нативным островом."
-                : islandFrame=="home" ? "Эталонный снимок прежней сборки · не текущий рендер."
-                : "Эталонный снимок прежней сборки, Aurora · тестовые данные.";
+                : islandFrame=="home" ? "Проверенный снимок нативной сборки · не живой экран."
+                : "Проверенный снимок нативной сборки Aurora · тестовые данные.";
             islandPreviewNote.Text=TranslateStudio(detail)+" · "+Math.Round(fit*100).ToString(CultureInfo.CurrentCulture)+"%";
         }
     }
@@ -474,7 +474,7 @@ public partial class MainWindow
         if(!Island3CompactPreview.IsCompact(islandFrame))actual.Clip=new RectangleGeometry(new Rect(0,0,w,h),20,20);
         var scroll=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=actual};
         scroll.SetResourceReference(BackgroundProperty,"SceneHeroCover");
-        var previewKind=TranslateStudio(Island3CompactPreview.IsCompact(islandFrame)?"Предпросмотр":"Эталон прежней сборки");
+        var previewKind=TranslateStudio(Island3CompactPreview.IsCompact(islandFrame)?"Предпросмотр":"Проверенный снимок сборки");
         var caption=Say(previewKind+" · "+w.ToString("0",CultureInfo.InvariantCulture)+" × "+h.ToString("0",CultureInfo.InvariantCulture)+" · "+TranslateStudio("Исходный размер"),13,true);
         caption.Margin=new Thickness(12,10,12,10);
         var panel=new DockPanel();DockPanel.SetDock(caption,Dock.Top);panel.Children.Add(caption);panel.Children.Add(scroll);
@@ -496,7 +496,7 @@ public partial class MainWindow
         }
         else
         {
-            // Exact byte-for-byte hosted native V3.0 I snapshots. Expanded
+            // Exact byte-for-byte pinned native hosted test snapshots. Expanded
             // states are read-only samples, not a second source of live data.
             var frame = islandFrame=="home" ? "home-"+islandLook.Theme : islandFrame;
             var picture=IslandPicture("Island3/"+frame+".png");
