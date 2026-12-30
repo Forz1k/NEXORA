@@ -331,233 +331,206 @@ unsafe extern "system" {
     fn CreatePen(style: i32, width: i32, color: u32) -> Raw;
     fn Polyline(dc: Raw, p: *const super::Point, n: i32) -> i32;
 }
-fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
-    // Segoe symbols differ on Server and client Windows. These paths draw the same simple
-    // line icons in both, independent of symbol fonts or off-screen Desktop content.
-    let segments: &[&[(i32, i32)]] = match icon {
+// NEXORA's own 24-unit icon grid. Simplified instrument glyphs, not a symbol
+// font or imported Apple artwork. All paths use one optical weight, a common
+// safe inset and round joins; function identity is conveyed by silhouette.
+fn icon_paths(icon: Icon) -> &'static [&'static [(f32, f32)]] {
+    match icon {
         Icon::Home => &[
-            &[(2, 11), (12, 3), (22, 11)],
-            &[
-                (5, 10),
-                (5, 21),
-                (10, 21),
-                (10, 15),
-                (14, 15),
-                (14, 21),
-                (19, 21),
-                (19, 10),
-            ],
+            &[(3.0, 10.5), (12.0, 3.0), (21.0, 10.5)],
+            &[(5.5, 9.0), (5.5, 20.0), (10.0, 20.0), (10.0, 14.0), (14.0, 14.0), (14.0, 20.0), (18.5, 20.0), (18.5, 9.0)],
         ],
         Icon::Clock => &[
-            &[
-                (12, 2),
-                (17, 3),
-                (21, 7),
-                (22, 12),
-                (21, 17),
-                (17, 21),
-                (12, 22),
-                (7, 21),
-                (3, 17),
-                (2, 12),
-                (3, 7),
-                (7, 3),
-                (12, 2),
-            ],
-            &[(12, 6), (12, 12), (16, 15)],
+            &[(12.0, 2.8), (14.8, 3.2), (17.4, 4.5), (19.5, 6.6), (20.8, 9.2), (21.2, 12.0), (20.8, 14.8),
+              (19.5, 17.4), (17.4, 19.5), (14.8, 20.8), (12.0, 21.2), (9.2, 20.8), (6.6, 19.5), (4.5, 17.4),
+              (3.2, 14.8), (2.8, 12.0), (3.2, 9.2), (4.5, 6.6), (6.6, 4.5), (9.2, 3.2), (12.0, 2.8)],
+            &[(12.0, 6.5), (12.0, 12.0), (16.0, 14.0)],
         ],
         Icon::Pc => &[
-            &[(3, 4), (21, 4), (21, 17), (3, 17), (3, 4)],
-            &[(12, 17), (12, 21)],
-            &[(7, 21), (17, 21)],
+            &[(5.0, 4.5), (19.0, 4.5), (20.5, 5.0), (21.0, 6.5), (21.0, 15.0), (20.5, 16.5), (19.0, 17.0),
+              (5.0, 17.0), (3.5, 16.5), (3.0, 15.0), (3.0, 6.5), (3.5, 5.0), (5.0, 4.5)],
+            &[(12.0, 17.0), (12.0, 20.5)],
+            &[(8.0, 20.5), (16.0, 20.5)],
         ],
         Icon::Power => &[
-            &[(3, 6), (18, 6), (18, 18), (3, 18), (3, 6)],
-            &[(20, 10), (20, 14)],
-            &[(7, 9), (7, 15)],
-            &[(11, 9), (11, 15)],
+            &[(9.0, 3.0), (9.0, 8.0)],
+            &[(15.0, 3.0), (15.0, 8.0)],
+            &[(6.0, 8.0), (18.0, 8.0), (18.0, 12.5), (16.5, 15.0), (14.0, 16.5),
+              (10.0, 16.5), (7.5, 15.0), (6.0, 12.5), (6.0, 8.0)],
+            &[(12.0, 16.5), (12.0, 21.0)],
         ],
         Icon::Sound => &[
-            &[
-                (2, 10),
-                (6, 10),
-                (12, 5),
-                (12, 19),
-                (6, 14),
-                (2, 14),
-                (2, 10),
-            ],
-            &[(15, 9), (17, 12), (15, 15)],
-            &[(18, 6), (21, 9), (22, 12), (21, 15), (18, 18)],
+            &[(3.0, 9.0), (7.0, 9.0), (12.0, 5.0), (12.0, 19.0), (7.0, 15.0), (3.0, 15.0), (3.0, 9.0)],
+            &[(15.2, 8.8), (16.5, 10.2), (17.0, 12.0), (16.5, 13.8), (15.2, 15.2)],
+            &[(18.0, 6.0), (20.0, 8.5), (21.0, 12.0), (20.0, 15.5), (18.0, 18.0)],
         ],
         Icon::Options => &[
-            &[(2, 7), (10, 7)],
-            &[(14, 7), (22, 7)],
-            &[(11, 4), (14, 4), (14, 10), (11, 10), (11, 4)],
-            &[(2, 17), (6, 17)],
-            &[(9, 17), (22, 17)],
-            &[(6, 14), (9, 14), (9, 20), (6, 20), (6, 14)],
+            &[(3.0, 6.0), (9.0, 6.0)],
+            &[(12.0, 6.0), (21.0, 6.0)],
+            &[(10.5, 3.5), (10.5, 8.5)],
+            &[(3.0, 12.0), (15.0, 12.0)],
+            &[(18.0, 12.0), (21.0, 12.0)],
+            &[(16.5, 9.5), (16.5, 14.5)],
+            &[(3.0, 18.0), (6.0, 18.0)],
+            &[(9.0, 18.0), (21.0, 18.0)],
+            &[(7.5, 15.5), (7.5, 20.5)],
         ],
-        Icon::Aurora => &[&[
-            (12, 2),
-            (15, 9),
-            (22, 12),
-            (15, 15),
-            (12, 22),
-            (9, 15),
-            (2, 12),
-            (9, 9),
-            (12, 2),
-        ]],
-        Icon::Back => &[&[(15, 4), (7, 12), (15, 20)]],
+        Icon::Aurora => &[
+            &[(12.0, 3.0), (13.2, 7.2), (14.8, 9.2), (16.8, 10.8), (21.0, 12.0), (16.8, 13.2), (14.8, 14.8),
+              (13.2, 16.8), (12.0, 21.0), (10.8, 16.8), (9.2, 14.8), (7.2, 13.2), (3.0, 12.0), (7.2, 10.8),
+              (9.2, 9.2), (10.8, 7.2), (12.0, 3.0)],
+        ],
+        Icon::Back => &[
+            &[(14.5, 5.0), (7.5, 12.0), (14.5, 19.0)],
+        ],
         Icon::Refresh => &[
-            &[
-                (19, 8),
-                (16, 5),
-                (12, 4),
-                (8, 5),
-                (5, 8),
-                (4, 12),
-                (5, 16),
-                (8, 19),
-                (12, 20),
-                (16, 19),
-                (19, 16),
-            ],
-            &[(19, 3), (19, 8), (14, 8)],
+            &[(19.5, 8.0), (17.5, 5.7), (14.7, 4.2), (11.6, 3.8), (8.5, 4.5), (5.9, 6.5), (4.3, 9.2), (4.0, 12.3),
+              (4.8, 15.4), (6.6, 18.0), (9.5, 19.6), (12.5, 20.1), (15.5, 19.4), (18.0, 17.5)],
+            &[(19.5, 3.8), (19.5, 8.0), (15.3, 8.0)],
         ],
         Icon::Widgets => &[
-            &[(3, 3), (10, 3), (10, 10), (3, 10), (3, 3)],
-            &[(14, 3), (21, 3), (21, 10), (14, 10), (14, 3)],
-            &[(3, 14), (10, 14), (10, 21), (3, 21), (3, 14)],
-            &[(14, 14), (21, 14), (21, 21), (14, 21), (14, 14)],
+            &[(4.0, 3.5), (9.0, 3.5), (10.0, 4.5), (10.0, 9.0), (9.0, 10.0), (4.0, 10.0), (3.0, 9.0), (3.0, 4.5), (4.0, 3.5)],
+            &[(15.0, 3.5), (20.0, 3.5), (21.0, 4.5), (21.0, 9.0), (20.0, 10.0), (15.0, 10.0), (14.0, 9.0),
+              (14.0, 4.5), (15.0, 3.5)],
+            &[(4.0, 14.0), (9.0, 14.0), (10.0, 15.0), (10.0, 19.5), (9.0, 20.5), (4.0, 20.5), (3.0, 19.5),
+              (3.0, 15.0), (4.0, 14.0)],
+            &[(15.0, 14.0), (20.0, 14.0), (21.0, 15.0), (21.0, 19.5), (20.0, 20.5), (15.0, 20.5), (14.0, 19.5),
+              (14.0, 15.0), (15.0, 14.0)],
         ],
         Icon::Calendar => &[
-            &[(3, 5), (21, 5), (21, 21), (3, 21), (3, 5)],
-            &[(3, 10), (21, 10)],
-            &[(7, 2), (7, 7)],
-            &[(17, 2), (17, 7)],
+            &[(5.0, 5.0), (19.0, 5.0), (20.5, 6.5), (20.5, 19.0), (19.0, 20.5), (5.0, 20.5), (3.5, 19.0),
+              (3.5, 6.5), (5.0, 5.0)],
+            &[(3.5, 10.0), (20.5, 10.0)],
+            &[(8.0, 3.0), (8.0, 7.0)],
+            &[(16.0, 3.0), (16.0, 7.0)],
         ],
         Icon::Note => &[
-            &[(5, 3), (15, 3), (20, 8), (20, 21), (5, 21), (5, 3)],
-            &[(15, 3), (15, 8), (20, 8)],
-            &[(8, 12), (17, 12)],
-            &[(8, 16), (15, 16)],
+            &[(5.5, 3.0), (14.5, 3.0), (19.0, 7.5), (19.0, 19.5), (17.5, 21.0), (5.5, 21.0), (4.5, 19.5),
+              (4.5, 4.5), (5.5, 3.0)],
+            &[(14.5, 3.0), (14.5, 7.5), (19.0, 7.5)],
+            &[(8.0, 12.0), (15.5, 12.0)],
+            &[(8.0, 16.0), (15.5, 16.0)],
         ],
-        Icon::Check => &[&[(4, 12), (9, 17), (20, 6)]],
+        Icon::Check => &[
+            &[(4.5, 12.0), (9.5, 17.0), (19.5, 7.0)],
+        ],
         Icon::Network => &[
-            &[(2, 8), (6, 5), (12, 3), (18, 5), (22, 8)],
-            &[(5, 12), (12, 8), (19, 12)],
-            &[(9, 16), (12, 14), (15, 16)],
-            &[(12, 20), (13, 20)],
+            &[(3.0, 8.2), (5.7, 6.3), (8.8, 5.1), (12.0, 4.7), (15.2, 5.1), (18.3, 6.3), (21.0, 8.2)],
+            &[(6.0, 12.0), (8.8, 10.3), (12.0, 9.8), (15.2, 10.3), (18.0, 12.0)],
+            &[(9.0, 15.6), (10.5, 14.7), (12.0, 14.5), (13.5, 14.7), (15.0, 15.6)],
+            &[(11.8, 19.0), (12.2, 19.0)],
         ],
-        Icon::Bluetooth => &[&[(6, 7), (18, 17), (12, 22), (12, 2), (18, 7), (6, 17)]],
+        Icon::Bluetooth => &[
+            &[(7.0, 7.0), (17.8, 16.8), (12.0, 21.0), (12.0, 3.0), (17.8, 7.2), (7.0, 17.0)],
+        ],
         Icon::Shield => &[
-            &[
-                (12, 2),
-                (20, 5),
-                (20, 11),
-                (18, 16),
-                (15, 20),
-                (12, 22),
-                (9, 20),
-                (6, 16),
-                (4, 11),
-                (4, 5),
-                (12, 2),
-            ],
-            &[(8, 12), (11, 15), (16, 9)],
+            &[(12.0, 3.0), (16.5, 5.0), (20.0, 6.0), (20.0, 11.0), (19.4, 14.2), (17.8, 17.0), (15.1, 19.4),
+              (12.0, 21.0), (8.9, 19.4), (6.2, 17.0), (4.6, 14.2), (4.0, 11.0), (4.0, 6.0), (7.5, 5.0),
+              (12.0, 3.0)],
         ],
-        Icon::Moon => &[&[
-            (20, 14),
-            (16, 15),
-            (12, 13),
-            (9, 9),
-            (9, 6),
-            (10, 3),
-            (6, 5),
-            (3, 9),
-            (3, 13),
-            (5, 18),
-            (9, 21),
-            (13, 21),
-            (17, 19),
-            (20, 14),
-        ]],
+        Icon::Moon => &[
+            &[(20.8, 14.6), (18.0, 15.4), (15.0, 15.2), (12.4, 14.0), (10.4, 11.9), (9.3, 9.2), (9.2, 6.4),
+              (10.0, 3.2), (7.0, 4.3), (4.8, 6.3), (3.4, 9.0), (3.1, 12.0), (3.7, 15.0), (5.5, 17.7), (8.2, 19.6),
+              (11.2, 20.7), (14.3, 20.6), (17.2, 19.3), (19.5, 17.2), (20.8, 14.6)],
+        ],
         Icon::Photo => &[
-            &[(3, 4), (21, 4), (21, 20), (3, 20), (3, 4)],
-            &[(4, 18), (10, 11), (14, 15), (18, 10), (21, 13)],
-            &[(7, 8), (8, 8)],
+            &[(5.0, 4.0), (19.0, 4.0), (20.5, 5.5), (20.5, 18.5), (19.0, 20.0), (5.0, 20.0), (3.5, 18.5),
+              (3.5, 5.5), (5.0, 4.0)],
+            &[(4.0, 17.0), (9.5, 11.5), (14.0, 16.0), (17.5, 12.5), (20.5, 15.5)],
+            &[(8.0, 7.8), (8.8, 8.1), (9.1, 8.9), (8.8, 9.7), (8.0, 10.0), (7.2, 9.7), (6.9, 8.9), (7.2, 8.1), (8.0, 7.8)],
         ],
         Icon::Disk => &[
-            &[
-                (6, 4),
-                (18, 4),
-                (22, 16),
-                (22, 20),
-                (2, 20),
-                (2, 16),
-                (6, 4),
-            ],
-            &[(2, 16), (22, 16)],
-            &[(17, 18), (19, 18)],
+            &[(6.0, 5.0), (18.0, 5.0), (21.0, 14.0), (21.0, 18.5), (19.5, 20.0), (4.5, 20.0), (3.0, 18.5),
+              (3.0, 14.0), (6.0, 5.0)],
+            &[(3.0, 14.0), (21.0, 14.0)],
+            &[(17.0, 17.0), (18.5, 17.0)],
+        ],
+        Icon::Sun => &[
+            &[(12.0, 6.5), (14.7, 7.2), (16.5, 9.2), (17.5, 12.0), (16.5, 14.8), (14.7, 16.8), (12.0, 17.5),
+              (9.3, 16.8), (7.5, 14.8), (6.5, 12.0), (7.5, 9.2), (9.3, 7.2), (12.0, 6.5)],
+            &[(12.0, 2.5), (12.0, 4.0)],
+            &[(12.0, 20.0), (12.0, 21.5)],
+            &[(2.5, 12.0), (4.0, 12.0)],
+            &[(20.0, 12.0), (21.5, 12.0)],
+            &[(5.3, 5.3), (6.4, 6.4)],
+            &[(17.6, 17.6), (18.7, 18.7)],
+            &[(5.3, 18.7), (6.4, 17.6)],
+            &[(17.6, 6.4), (18.7, 5.3)],
+        ],
+        Icon::Cloud => &[
+            &[(6.5, 18.5), (4.7, 18.0), (3.5, 16.6), (3.0, 14.8), (3.4, 12.9), (4.7, 11.4), (6.6, 10.9),
+              (7.2, 8.5), (9.1, 6.5), (11.5, 5.8), (14.0, 6.2), (16.0, 7.8), (17.1, 10.2), (19.1, 10.4),
+              (20.5, 11.8), (21.0, 13.8), (20.5, 16.0), (19.0, 17.7), (17.0, 18.5), (6.5, 18.5)],
         ],
         #[cfg(feature = "gsmtc-media")]
         Icon::Music => &[
-            &[(7, 17), (7, 6), (20, 3), (20, 15)],
-            &[(7, 9), (20, 6)],
-            &[
-                (7, 16),
-                (4, 16),
-                (2, 18),
-                (3, 20),
-                (6, 20),
-                (7, 18),
-                (7, 16),
-            ],
-            &[
-                (20, 14),
-                (17, 14),
-                (15, 16),
-                (16, 18),
-                (19, 18),
-                (20, 16),
-                (20, 14),
-            ],
+            &[(7.5, 17.0), (7.5, 6.3), (19.5, 3.8), (19.5, 15.0)],
+            &[(7.5, 9.5), (19.5, 7.0)],
+            &[(7.5, 16.5), (5.5, 16.2), (3.7, 17.2), (3.2, 18.8), (4.3, 20.0), (6.1, 19.9), (7.5, 18.6), (7.5, 16.5)],
+            &[(19.5, 14.5), (17.5, 14.2), (15.7, 15.2), (15.2, 16.8), (16.3, 18.0), (18.1, 17.9), (19.5, 16.6), (19.5, 14.5)],
         ],
-    };
-    let smooth: Vec<Vec<glass::PointF>> = segments
+    }
+}
+fn icon_weight(size: i32) -> f32 {
+    // 1.6 px at 24 px; slightly optically boosted below 18 px. Preserve a
+    // legible one-pixel fallback when antialiasing is unavailable.
+    (size.max(1) as f32 / 15.0).max(1.15)
+}
+fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
+    if size <= 0 { return; }
+    let smooth: Vec<Vec<glass::PointF>> = icon_paths(icon)
         .iter()
         .map(|path| {
             path.iter()
                 .map(|&(px, py)| glass::PointF {
-                    x: x as f32 + (px * size) as f32 / 24.,
-                    y: y as f32 + (py * size) as f32 / 24.,
+                    x: x as f32 + px * size as f32 / 24.,
+                    y: y as f32 + py * size as f32 / 24.,
                 })
                 .collect()
         })
         .collect();
-    if glass::lines(dc, &smooth, (size as f32 / 11.6).max(1.3), color) {
-        return;
-    }
-    let pen = unsafe { CreatePen(0, (size / 11).max(1), color) };
-    if pen.is_null() {
-        return;
-    }
+    let width = icon_weight(size);
+    if glass::lines(dc, &smooth, width, color) { return; }
+    let pen = unsafe { CreatePen(0, width.round().max(1.) as i32, color) };
+    if pen.is_null() { return; }
     let old = unsafe { SelectObject(dc, pen) };
     if !old.is_null() && old as isize != -1 {
-        let mut buf: [super::Point; 16] = std::array::from_fn(|_| super::Point::default());
-        for path in segments {
-            for (o, &(px, py)) in buf.iter_mut().zip(path.iter()) {
-                o.x = x + px * size / 24;
-                o.y = y + py * size / 24;
-            }
-            unsafe { Polyline(dc, buf.as_ptr(), path.len() as i32) };
+        // No fixed 16-point buffer: the authored smooth curves are longer.
+        for path in &smooth {
+            let points: Vec<super::Point> = path.iter().map(|p| super::Point {
+                x: p.x.round() as i32, y: p.y.round() as i32,
+            }).collect();
+            unsafe { Polyline(dc, points.as_ptr(), points.len() as i32) };
         }
         unsafe { SelectObject(dc, old) };
     }
     unsafe { DeleteObject(pen) };
 }
+
+#[cfg(test)]
+#[test]
+fn strict_icon_optical_grid() {
+    let icons = [Icon::Home, Icon::Clock, Icon::Pc, Icon::Power, Icon::Sound,
+        Icon::Options, Icon::Aurora, Icon::Back, Icon::Refresh, Icon::Widgets,
+        Icon::Calendar, Icon::Note, Icon::Check, Icon::Network, Icon::Bluetooth,
+        Icon::Shield, Icon::Moon, Icon::Photo, Icon::Disk, Icon::Sun, Icon::Cloud,
+        #[cfg(feature = "gsmtc-media")] Icon::Music];
+    for icon in icons {
+        let paths = icon_paths(icon);
+        assert!(!paths.is_empty());
+        for path in paths {
+            assert!((2..=32).contains(&path.len()), "{icon:?}");
+            for &(x,y) in *path {
+                assert!((2.5..=21.5).contains(&x) && (2.5..=21.5).contains(&y), "{icon:?}");
+            }
+            assert!(path.windows(2).all(|p| p[0]!=p[1]), "{icon:?}");
+        }
+    }
+    assert_eq!(icon_weight(14), 1.15);
+    assert!((icon_weight(24)-1.6).abs()<0.001);
+    assert!((icon_weight(28)-28./15.).abs()<0.001);
+}
+
 /// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
 pub(super) fn panel_color(d: &Data) -> u32 {
     if d.look.get().theme == 4 { d.look.get().tint(0x151025) } else { 0x11121a }
@@ -975,7 +948,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let start=g.row.activity.unwrap_or(g.row.core);
                         let (x,_)=g.shared_icon(start.l+8,(start.t+start.b)/2-8,25,d.fit_y(178),16,d.fit_y(172));
                         g.caption_after(51,x,16,9)
-                    }else{icon(Icon::Shield,25,y+6,16,accent);51};
+                    }else{icon(Icon::Shield,25,y+6,16,low);51};
                     txt(label,left,y,w-36,y+28,14,600,ink);
                     rounded(dc,rect(w-32,y+10,w-24,y+18),dp(8),rgb(0xff9a4d));
                 }
@@ -1183,14 +1156,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             dp((r.l + r.r - group.icon_size) / 2),
                             dp(group.icon_top),
                             dp(group.icon_size),
-                            if !hc && look.theme == 4 { accent } else { match glyph {
-                                Icon::Calendar | Icon::Clock => theme(0x82aaff, 8),
-                                Icon::Pc | Icon::Disk => theme(0x65dfd2, 8),
-                                Icon::Note | Icon::Check => theme(0xffd287, 8),
-                                Icon::Network => theme(0x45a6ff, 8),
-                                Icon::Photo => theme(0xffa4dd, 8),
-                                _ => accent,
-                            } },
+                            low, // type catalog; no live or active state implied
                         );
                     }
                     label_center(
@@ -1477,13 +1443,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if w >= 620 {
                 if let Some(now) = d.home_weather() {
                     let x=clock.l+15; let y=clock.t+18;
-                    let pale=theme(0xd9e4f2,8); let warm=theme(0xffd08a,8);
-                    if now.code > 1 {
-                        rounded(dc,rect(x,y+15,x+42,y+33),dp(18),pale);
-                        rounded(dc,rect(x+12,y+3,x+34,y+26),dp(18),pale);
-                    } else if now.day {
-                        rounded(dc,rect(x+4,y+2,x+37,y+35),dp(34),warm);
-                    } else { icon(Icon::Moon,x+4,y+3,30,pale); }
+                    let weather_icon=if now.code>1 {Icon::Cloud} else if now.day {Icon::Sun} else {Icon::Moon};
+                    icon(weather_icon,x+4,y+2,34,low);
                     txt(&now.temperature(),x+48,clock.t+5,clock.r-10,clock.t+40,24,500,ink);
                     let weather_detail=format!("{} · {}",now.city,now.detail());
                     txt(&weather_detail,x+48,clock.t+39,clock.r-10,clock.b-5,12,400,low);
@@ -1494,36 +1455,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 }
             } else if let Some(now) = d.home_weather() {
                 // Reference 03: sky, temperature and city. The clock stays on the pill above.
-                let cloudy = now.code > 1;
-                let pale = theme(0xd9d3f2, 8);
-                let warm = theme(0xffd08a, 8);
                 let size = if small { 30 } else { 60 };
                 let x = clock.l + if small { 6 } else { 24 };
                 let y = clock.t + if small { 28 } else { 24 };
-                if cloudy {
-                    let part = |l: i32, t: i32, r: i32, b: i32, round: i32| {
-                        let at = |v: i32| v * size / 60;
-                        let area = rect(x + at(l), y + at(t), x + at(r), y + at(b));
-                        if !glass::solid(dc, area, dp(at(round)) as f32, pale) {
-                            rounded(dc, area, dp(at(round) * 2), pale);
-                        }
-                    };
-                    part(2, 24, 58, 48, 12);
-                    part(14, 8, 44, 38, 15);
-                    part(4, 20, 28, 44, 12);
-                } else if now.day {
-                    let area = rect(
-                        x + size / 5,
-                        y + size / 10,
-                        x + size * 9 / 10,
-                        y + size * 8 / 10,
-                    );
-                    if !glass::solid(dc, area, dp(size * 7 / 20) as f32, warm) {
-                        rounded(dc, area, dp(size), warm);
-                    }
-                } else {
-                    icon(Icon::Moon, x + size / 8, y, size * 4 / 5, pale);
-                }
+                let weather_icon=if now.code>1 {Icon::Cloud} else if now.day {Icon::Sun} else {Icon::Moon};
+                icon(weather_icon,x+size/8,y,size*4/5,low);
                 let left = x + size + if small { 2 } else { 14 };
                 txt(
                     &now.temperature(),
@@ -1615,15 +1551,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let v = d.media_view.borrow();
                     // Display genuine current artwork, otherwise the neutral music glyph.
                     let x=strip.l+15; let y=strip.t+39;
-                    let icon_bg=blend(card,accent,23);
+                    let icon_bg=blend(card,ink,4);
                     {
                         // Reveal the whole tile, including the fallback symbol:
                         // a sliver of a cover should not precede the album card.
                         let cover=super::morph_text::group(dc,rect(x-1,y-1,x+61,y+61));
                         if cover.visible {
-                            box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
+                            box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,card,48));
                             if hc || !track_art(d).is_some_and(|a|a.draw(dc,dp(x+1),dp(d.fit_y(y+1)),dp(58).min(dp(d.fit_y(y+59)-d.fit_y(y+1))))) {
-                                icon(Icon::Music,x+17,y+17,26,accent);
+                                icon(Icon::Music,x+17,y+17,26,low);
                             }
                         }
                     }
@@ -1737,7 +1673,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
 
         }
         Page::Volume => {
-            icon(Icon::Sound, 20, 68, 24, accent);
+            icon(Icon::Sound, 20, 68, 24, ink);
             txt("Громкость", 56, 62, w - 190, 98, 19, 600, ink);
             let (l, right) = (22, w - 22);
             rounded(dc, rect(l, 122, right, 130), dp(8), rail);
@@ -1789,7 +1725,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         Page::Timer => {
             if !d.frame.get().is_some_and(|g|g.morph && g.source==2){
                 let group=super::morph_text::group(dc,rect(16,77,48,109));
-                if group.visible{icon(Icon::Clock, 18, 79, 28, accent);}
+                if group.visible{icon(Icon::Clock, 18, 79, 28, ink);}
             }
             let sec = f
                 .remaining(Instant::now())
@@ -1819,7 +1755,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             );
         }
         Page::Power => {
-            icon(Icon::Power, 20, 68, 24, accent);
+            icon(Icon::Power, 20, 68, 24, ink);
             txt("Питание", 56, 62, w - 60, 98, 19, 600, ink);
             let power = d.power.borrow();
             let mid = w / 2;
@@ -1866,11 +1802,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,(a.l+255).min(a.r-8),a.t+142),art_accent,70);
                     glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
                 primary_crown(player,18,player_accent);
-                wash(art,13,blend(tile,art_accent,35),panel);
+                wash(art,13,if art_image.is_some(){blend(tile,art_accent,35)}else{blend(tile,ink,4)},panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
                     let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));
                     if !art_image.is_some_and(|a|a.draw(dc,dp(l+1),dp(d.fit_y(top+1)),sz)) {
-                        let glyph=if solo{48}else{40};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,ink);
+                        let glyph=if solo{42}else{36};icon(Icon::Music,l+(cover-glyph)/2,top+(cover-glyph)/2,glyph,low);
                     }
                 }
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
@@ -1905,10 +1841,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         let hot=d.hot.get()==Some(Target::Transport(act));
                         let main=matches!(act,Action::Play|Action::Pause);
                         if main||hot {
-                            wash(r,26,blend(card,player_accent,30),panel);
-                            if main&&live{glass::ring(dc,r,dp(2).max(1) as f32,accent);}
+                            wash(r,26,blend(card,ink,if hot{12}else{5}),panel);
+                            if main&&live{glass::ring(dc,r,dp(1).max(1) as f32,blend(edge,ink,38));}
                         }
-                        symbol(act,(r.l+r.r)/2,(r.t+r.b)/2,if main{11}else{9},if live{ink}else{edge});
+                        symbol(act,(r.l+r.r)/2,(r.t+r.b)/2,if main{11}else{9},if live{ink}else{blend(edge,low,23)});
                     }
                     txt(if v.result.is_empty(){v.state}else{v.result},a.l+16,359,a.r-12,375,12,500,low);
                     let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
@@ -1984,6 +1920,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if blocked{continue;}
         }
         let hot = d.hot.get() == Some(b.target);
+        let quick = scene::is_home_tile(page, b.target);
         #[cfg(feature="gsmtc-media")]
         let media_segment=matches!(b.target,Target::MediaLayout(_));
         #[cfg(not(feature="gsmtc-media"))]
@@ -2012,7 +1949,17 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             ink
         };
         let face = lift(face, hot);
-        if !tab || (b.primary && tab_moving.is_none()) || (hot && tab_moving.is_none()) {
+        if quick && !hc {
+            // These are navigation routes, not stateful toggles. At full width
+            // the shared glass group is the surface; only hover reveals a
+            // quiet neutral button. Narrow icon-only routes retain a hit cue.
+            let area=rect(r.l,r.t,r.r,r.b);
+            if hot {
+                box_(area,12,blend(card,ink,8),blend(edge,ink,16));
+            } else if w<620 {
+                wash(area,12,tile,panel);
+            }
+        } else if !tab || (b.primary && tab_moving.is_none()) || (hot && tab_moving.is_none()) {
             // The longest label needs a little more room around it than its even share.
             let out = if tab && w >= 700 {
                 (tab_block(&b.text) + 16 - (r.r - r.l)).clamp(0, 10) / 2
@@ -2024,22 +1971,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 // Inactive controls still have a clear filled hit surface. Save bright
                 // borders for focus, interaction and the primary action.
                 let color = match page {
-                    Page::Home if scene::is_home_tile(page, b.target) => match b.icon {
-                        Some(Icon::Network | Icon::Bluetooth) => blend(tile, theme(0x45a6ff, 8), 13),
-                        Some(Icon::Moon) => blend(tile, accent, 16),
-                        _ => blend(tile, low, 8),
-                    },
                     Page::Tools if r.t == 118 => blend(card, accent, 20),
                     _ => card,
                 };
-                if w >= 620 && scene::is_home_tile(page, b.target) {
-                    // An icon with a neutral/colored local halo, not six glossy rectangular tiles.
-                    let cx = (r.l + r.r) / 2;
-                    let circle = rect(cx - 19, r.t + 1, cx + 19, r.t + 39);
-                    box_(circle, 19, color, blend(color, edge, 25));
-                } else {
-                    wash(area, 12, color, panel);
-                }
+                wash(area, 12, color, panel);
             } else {
             if !hc && look.theme != 4 && b.primary {
                 glass::ambient(dc, rect(r.l - out - 5, r.t - 6, r.r + out + 5, r.b + 6), accent, 85);
@@ -2072,7 +2007,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             && x>=r.l&&x<r.r&&y>=r.t&&y<r.b{
             let radius=(8.+42.*p)as i32;
             let a=rect((x-radius).max(r.l+1),(y-radius).max(r.t+1),(x+radius).min(r.r-1),(y+radius).min(r.b-1));
-            glass::ambient(dc,a,accent,(32.*(1.-p))as u32);
+            glass::ambient(dc,a,if quick{ink}else{accent},((if quick{20.}else{32.})*(1.-p))as u32);
         }
         let wide = r.r - r.l;
         if tab {
@@ -2092,28 +2027,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let block = tab_block(&b.text).min(wide - 4);
                     let x = (r.l + r.r - block) / 2;
                     let y = (r.t + r.b) / 2 - 9;
-                    if ic == Icon::Home && b.primary && !hc {
-                        let house = [
-                            (2, 11),
-                            (12, 3),
-                            (22, 11),
-                            (20, 12),
-                            (20, 21),
-                            (15, 21),
-                            (15, 15),
-                            (9, 15),
-                            (9, 21),
-                            (4, 21),
-                            (4, 12),
-                        ]
-                        .map(|(px, py)| glass::PointF {
-                            x: dp(x) as f32 + (dp(18) * px) as f32 / 24.,
-                            y: dp(d.fit_y(y)) as f32 + (dp(18) * py) as f32 / 24.,
-                        });
-                        glass::polygon(dc, &house, c);
-                    } else {
-                        icon(ic, x, y, 18, c);
-                    }
+                    // Same outline in all selection states and sizes. The
+                    // existing pill and text weight indicate selected page.
+                    icon(ic, x, y, 18, c);
                     let weight = if b.primary { 600 } else { 500 };
                     txt(&b.text, x + 26, r.t, r.r - 2, r.b, 14, weight, c);
                 }
@@ -2137,32 +2053,27 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let x = r.l + 12;
             let y = (d.fit_y(r.t) + d.fit_y(r.b) - size) / 2;
             if let Some(ic) = b.icon {
-                stroke_icon(dc, ic, dp(x), dp(y), dp(size), accent);
+                stroke_icon(dc, ic, dp(x), dp(y), dp(size), low);
             }
             let left = x + size + 8;
             txt(&b.text, left, r.t + 8, r.r - 8, r.t + 36, 16, 600, ink);
             txt(detail, left, r.t + 36, r.r - 8, r.b - 7, 11, 400, low);
             continue;
         }
-        let quick = scene::is_home_tile(page, b.target);
         let stack = quick;
         let text_top = if quick && b.text.is_empty() {
             r.b
         } else {
             r.t + if r.b - r.t < 60 { 25 } else { 41 }
         };
-        let fore = match b.icon {
-            Some(Icon::Network | Icon::Bluetooth) if quick => if look.theme==4&&!hc{rgb(0x15558f)}else{theme(0x45a6ff, 8)},
-            Some(Icon::Moon) if quick => theme(0xcf86ff, 8),
-            _ => fore,
-        };
+        let glyph_ink = if hc {fore} else if quick || hot || b.primary {ink} else {low};
         if let Some(ic) = b.icon {
             if stack {
                 // The logical content can compress vertically on shorter work areas.
                 // Reserve the actual painted caption band before sizing the graphic.
                 let top = d.fit_y(r.t);
                 let bottom = d.fit_y(text_top);
-                let desired = if r.b - r.t < 60 { 20 } else { 28 };
+                let desired = if r.b - r.t < 60 { 19 } else { 26 };
                 let sz = desired.min((bottom - top - 2).max(1));
                 stroke_icon(
                     dc,
@@ -2170,7 +2081,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     dp((r.l + r.r - sz) / 2),
                     dp((top + bottom - sz) / 2),
                     dp(sz),
-                    fore,
+                    glyph_ink,
                 );
             } else {
                 let x = if b.text.is_empty() {
@@ -2178,7 +2089,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 } else {
                     r.l + 10
                 };
-                icon(ic, x, (r.t + r.b) / 2 - 8, 16, fore);
+                icon(ic, x, (r.t + r.b) / 2 - 8, 16, glyph_ink);
             }
         }
         let l = if (b.icon.is_some() && !stack) || b.text.is_empty() {
@@ -2409,14 +2320,15 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
         let size=r.r-r.l;
         let drawn=!high_contrast() && track_art(d).is_some_and(|art|art.draw(dc,r.l,r.t,size));
         if !drawn{
-            let glyph=dp(mix(16,40)).min(size);
+            let solo=g.target.r-g.target.l>=620 && d.media_layout.get()==crate::island_media_center::MediaLayout::CoverOnly;
+            let glyph=dp(mix(16,if solo{42}else{36})).min(size);
             stroke_icon(dc,Icon::Music,r.l+(size-glyph)/2,r.t+(size-glyph)/2,glyph,blend(rgb(0xb5a2ff),ink,(p*100.)as u32));
         }
     }
     #[cfg(feature="gsmtc-media")]
     if g.source==2 && d.page.get()==Page::Privacy && matches!(d.privacy.view(),super::privacy::View::Active(..)){
         let (x,top)=g.shared_icon(start.l+8,(start.t+start.b)/2-8,25,d.fit_y(178),16,d.fit_y(172));
-        stroke_icon(dc,Icon::Shield,dp(x),dp(top),dp(16),rgb(d.look.get().tint(0xc7a4ff)));
+        stroke_icon(dc,Icon::Shield,dp(x),dp(top),dp(16),blend(rgb(d.look.get().tint(0xc7a4ff)),ink,(p*100.)as u32));
     }
     #[cfg(test)]
     if g.source==2 && d.page.get()==Page::PrivacyFixture {
@@ -2429,7 +2341,7 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     }
     if g.source==2 && d.page.get()==Page::Timer {
         let (x,y,size)=g.timer_icon(d);
-        stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),rgb(d.look.get().tint(0xd2a8ff)));
+        stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),blend(rgb(d.look.get().tint(0xd2a8ff)),ink,(p*100.)as u32));
     }
     // Until the neighboring privacy lane retires, it already shows the dot.
     // Afterwards carry one marker inside the growing rim, away from clock ink.

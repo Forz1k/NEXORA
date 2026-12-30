@@ -157,6 +157,54 @@ fn capture_or_verify(island:&Island,output:Option<(&Path,&str,Option<u32>)>) {
         DeleteObject(bmp);
         DeleteDC(dc);
     }
+    if !high_contrast() && island.data.look.get().theme == 0
+        && matches!(name,"10-home-expanded.bmp" | "17-widgets.bmp")
+    {
+        // The default neutral glyphs must really be present in owned HWND pixels.
+        // Do not confuse a route or catalogue type with a measured On status.
+        // Ignore the shell, labels, artwork and semantic LEDs: test only the glyph boxes.
+        let d=&island.data;
+        let width=d.logical(r.r);
+        let dp=|n|d.dip(n);
+        let mut checked=0;
+        let mut assert_neutral = |x:i32,y:i32,s:i32| {
+            let (l,t,size)=(dp(x),dp(y),dp(s));
+            assert!(l>=0 && t>=0 && size>0 && l+size<=r.r && t+size<=r.b);
+            let mut bright=0;
+            let mut saturated=0;
+            for yy in t..t+size { for xx in l..l+size {
+                let at=(4*(yy*r.r+xx)) as usize;
+                let p=&pixels[at..at+3]; // 32-bit top-down DIB: B,G,R
+                let lo=*p.iter().min().unwrap();
+                let hi=*p.iter().max().unwrap();
+                if hi>120 {
+                    bright+=1;
+                    if hi-lo>48 {saturated+=1;}
+                }
+            }}
+            assert!(bright>=12,"neutral glyph missing at ({x},{y})");
+            assert_eq!(saturated,0,"non-semantic bright color at ({x},{y})");
+            checked+=1;
+        };
+        if name=="10-home-expanded.bmp" {
+            for b in scene::buttons(d,width).iter().filter(|b|scene::is_home_tile(Page::Home,b.target)){
+                let top=d.fit_y(b.area.t);
+                let bottom=d.fit_y(if b.text.is_empty(){b.area.b}else{b.area.t+if b.area.b-b.area.t<60{25}else{41}});
+                let size=(if b.area.b-b.area.t<60{19}else{26}).min((bottom-top-2).max(1));
+                assert_neutral((b.area.l+b.area.r-size)/2,(top+bottom-size)/2,size);
+            }
+            assert_eq!(checked,6);
+        } else {
+            let small=scene::narrow(width);
+            for card in scene::widget_cards(width) {
+                let b=scene::widget_preview_bounds(card,small);
+                let group=scene::widget_preview(d.fit_y(b.t),d.fit_y(b.b),small).expect("catalogue glyph preview");
+                assert_neutral((card.l+card.r-group.icon_size)/2,group.icon_top,group.icon_size);
+            }
+            assert_eq!(checked,12);
+        }
+        println!("NEXORA_STRICT_GLYPHS=PASS;owned_hwnd;frame={name};regions={checked};bright_nonsemantic_color=0");
+    }
     if let Some(bg)=background {
         assert!(!expanded,"synthetic background is only for compact native alpha QA");
         let mut words:Vec<u32>=pixels.as_chunks::<4>().0.iter().map(|p|u32::from_le_bytes(*p)).collect();

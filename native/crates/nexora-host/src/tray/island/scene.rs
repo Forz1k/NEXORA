@@ -86,6 +86,8 @@ pub(super) enum Icon {
     Photo,
     Disk,
     Refresh,
+    Sun,
+    Cloud,
     #[cfg(feature = "gsmtc-media")]
     Music,
 }
