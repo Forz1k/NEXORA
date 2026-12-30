@@ -45,7 +45,7 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           $out=Join-Path $env:RUNNER_TEMP 'nx31-art-png'
           New-Item -ItemType Directory $out|Out-Null
-          foreach($name in @('compact','mixed-unknown','mixed-off','opening-early','opening-middle','opening-late','player','changed-track-no-cover')){
+          foreach($name in @('compact','opening-early','opening-middle','opening-late','player','changed-track-no-cover')){
             $src=Join-Path $env:RUNNER_TEMP "nx31-art-frames/$name.bmp"
             $im=[Drawing.Image]::FromFile($src)
             try{$im.Save((Join-Path $out "$name.png"),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}

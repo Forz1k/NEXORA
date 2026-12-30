@@ -82,9 +82,9 @@ jobs:
           Set-Location native
           $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::privacy_ui::tests::owned_metadata_ui -- --ignored --test-threads=1 --nocapture
           $code=$LASTEXITCODE;$log | Out-Host
-          if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=8 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
+          if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
           Add-Type -AssemblyName System.Drawing
-          foreach($name in 'off','unavailable','observed','active','more','revoked','compact-unavailable','compact-split'){
+          foreach($name in 'off','unavailable','observed','active','more','revoked','compact-unavailable','compact-split','mixed-active','mixed-unknown','mixed-off'){
             $f=Get-Item -LiteralPath (Join-Path $raw ($name+'.bmp'))
             if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Invalid synthetic output'}
             $im=[Drawing.Bitmap]::new($f.FullName)

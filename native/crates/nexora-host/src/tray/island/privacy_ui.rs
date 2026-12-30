@@ -93,6 +93,14 @@ mod tests{
     inject(privacy::View::Unavailable);compact("compact-unavailable.bmp");
     inject(privacy::View::Active(vec!["ExampleA.exe".into()],false));
     let r=compact("compact-split.bmp");assert!(r.r-r.l>=175);
+    // A synthetic named track with no art intentionally uses the real fallback.
+    // No media worker is created and no system media information is requested.
+    d.media_enabled.set(true);d.media_view.borrow_mut().title="Орбита".into();
+    assert_eq!(d.compact_activity_widths(),(200,200));compact("mixed-active.bmp");
+    inject(privacy::View::Unavailable);assert_eq!(d.compact_activity_widths(),(200,200));compact("mixed-unknown.bmp");
+    d.privacy.stop(w);assert_eq!(d.compact_activity_widths(),(200,86));compact("mixed-off.bmp");
+    d.media_enabled.set(false);d.media_view.borrow_mut().title.clear();
+    inject(privacy::View::Active(vec!["ExampleA.exe".into()],false));d.paint_layout(true);
     let hit=|x:i32|unsafe{SendMessageW(w,0x202,0,((d.dip(18) as isize)<<16)|d.dip(x) as isize);};
     hit(r.r-28);assert_eq!(d.page.get(),Page::Timer);assert_eq!(d.curve.get().to,1.);
     d.dismiss_expansion();d.paint_layout(true);let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();
@@ -100,6 +108,6 @@ mod tests{
     assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());
-    println!("NX31_PRIVACY_UI states=8 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED");
+    println!("NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED");
  }
 }

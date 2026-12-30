@@ -980,7 +980,7 @@ mod hosted {
         *d.media_client.borrow_mut()=Some(Client{signal:signal.clone(),mailbox:mail.clone(),cookie:19});
         d.media_enabled.set(true);*d.media_view.borrow_mut()=snap;
         use crate::tray::island::privacy::View;
-        d.privacy.inject_fixture(View::Active(vec!["ExampleA.exe".into()],false));
+        d.reference_privacy.set(3);
         d.focus.set(Focus::Paused(Duration::from_secs(300)));
         let compact_width=d.compact_activity_widths().0;
         assert_eq!(compact_width,200);
@@ -992,12 +992,18 @@ mod hosted {
             && second.activity.is_some_and(|a|a.l>=second.core.r));
         d.paint_layout(true);
         assert!(capture_art(d,&dir,"compact")>2,"synthetic red signature in compact art");
-        assert_eq!(d.compact_activity_widths(),(200,200));
-        d.privacy.inject_fixture(View::Unavailable);d.paint_layout(true);
-        assert_eq!(d.compact_activity_widths(),(200,200));assert!(capture_art(d,&dir,"mixed-unknown")>2);
-        d.privacy.stop(hwnd);d.paint_layout(true);
-        assert_eq!(d.compact_activity_widths(),(200,86));assert!(capture_art(d,&dir,"mixed-off")>2);
-        d.privacy.inject_fixture(View::Active(vec!["ExampleA.exe".into()],false));d.paint_layout(true);
+        // An actual metadata client, even when synthetic, is never exported
+        // through the native layer recording hook. Qualify layout and actual
+        // presentation here. Explicit owned WM_PRINTCLIENT views in the separate
+        // privacy fixture test the mixed panels and the live-mode denial.
+        d.reference_privacy.set(0);
+        for (v,activity) in [(View::Active(vec!["ExampleA.exe".into()],false),200),(View::Unavailable,200)] {
+            d.privacy.inject_fixture(v);d.paint_layout(true);
+            assert_eq!(d.compact_activity_widths(),(200,activity));
+            assert!(d.present(hwnd,None));
+        }
+        d.privacy.stop(hwnd);d.paint_layout(true);assert_eq!(d.compact_activity_widths(),(200,86));assert!(d.present(hwnd,None));
+        d.reference_privacy.set(3);d.paint_layout(true);
         d.no_motion.set(false);d.system_reduced.set(false);
         d.origin.set(0);d.pinned.set(true);d.to_page(Page::Music);d.target();
         // Sample the genuine production curve at deterministic points and independently
