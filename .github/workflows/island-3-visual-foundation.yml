@@ -51,12 +51,12 @@ jobs:
           $code=$LASTEXITCODE
           $text=$result -join "`n"
           $result|Out-Host
-          if($code -or $text -notmatch 'test result: ok\. 1 passed; 0 failed' -or $text -notmatch 'NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media\+timer;synthetic_privacy_priority;independent_routes;frames=16;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN'){throw 'Exact visual proof missing'}
+          if($code -or $text -notmatch 'test result: ok\. 1 passed; 0 failed' -or $text -notmatch 'NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media\+timer;synthetic_privacy_priority;independent_routes;frames=27;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN'){throw 'Exact visual proof missing'}
           Add-Type -AssemblyName System.Drawing
           [void](New-Item -ItemType Directory -Path $out)
-          $expected=@('01-core-light','02-core-dark','03-media-core','04-media-core-timer','05-discord-demo','06-telegram-demo','07-multiple-demo','08-microphone-privacy-demo','09-music-expanded','10-home-expanded','11-aurora-expanded','12-theme-0','12-theme-1','12-theme-2','12-theme-3','12-theme-4')
+          $expected=@('01-core-light','02-core-dark','03-media-core','04-media-core-timer','05-discord-demo','06-telegram-demo','07-multiple-demo','08-microphone-privacy-demo','09-music-expanded','10-home-expanded','11-aurora-expanded','12-theme-0','12-theme-1','12-theme-2','12-theme-3','12-theme-4','13-home-theme-0','13-home-theme-1','13-home-theme-2','13-home-theme-3','13-home-theme-4','14-pc-synthetic','15-pc-unavailable','16-tools','17-widgets','18-timer','19-volume-demo')
           $actual=@(Get-ChildItem -LiteralPath $bin -File -Filter '*.bmp')
-          if($actual.Count -ne 16 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
+          if( $actual.Count -ne 27 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
           $meta=@()
           foreach($name in $expected){
             $f=Get-Item -LiteralPath (Join-Path $bin ($name+'.bmp'))

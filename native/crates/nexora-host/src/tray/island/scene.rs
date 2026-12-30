@@ -24,7 +24,7 @@ impl Page {
         match self {
             Self::Home => (640, 552),
             Self::Volume => (550, 230),
-            #[cfg(test)] Self::PrivacyFixture => (530, 270),
+            #[cfg(test)] Self::PrivacyFixture => (530, 287),
             Self::Pc => (640, 540),
             Self::Tools => (640, 307),
             Self::Clipboard => (640, 510),
@@ -744,7 +744,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
                     Icon::Clock,
                 ),
                 (Target::Presets, "Интервал", Icon::Options),
-                (Target::Tab(Page::Timer), "Таймер", Icon::Clock),
+                (Target::Tab(Page::Timer), "Управление", Icon::Clock),
                 (Target::Tab(Page::Power), "Питание", Icon::Power),
             ];
             if route {

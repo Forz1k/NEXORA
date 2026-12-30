@@ -1206,7 +1206,32 @@ fn native_liquid_motion_v3_owned_visual_frames(){
     for (i,theme) in [0,1,2,3,4].into_iter().enumerate(){
         d.set_look(look::Look{theme,..Default::default()});d.paint_layout(true);
         capture_on(&island,&dir,&format!("12-theme-{i}.bmp"),Some(0x1a1d26));
+        d.to_page(Page::Home);
+        d.toggle_expansion();
+        capture(&island,&dir,&format!("13-home-theme-{i}.bmp"));
+        d.dismiss_expansion();
     }
+    d.set_look(look::Look::default());d.to_page(Page::Home);d.toggle_expansion();
+    let before=pc::acquisition_count();
+    // These views use only fixed synthetic values and never enter a real
+    // acquisition or control path, as in native_pc_owned_reference.
+    d.page.set(Page::Pc);
+    *d.pc_view.borrow_mut()=pc::View::Ready(pc::Reading::fixture(
+        crate::island_model::PcNumbers{
+            cpu:Some(640),memory:Some(nexora_telemetry::Memory{
+                physical_total_bytes:32*1_073_741_824,physical_available_bytes:18*1_073_741_824}),
+            logical:Some(24),uptime_ms:Some(9_000_000)},
+        PowerView{source:"Тестовый источник",battery:"Нет данных",percent:None,summary:"Электросеть · тестовый источник".into()}));
+    d.paint_layout(true);capture(&island,&dir,"14-pc-synthetic.bmp");
+    *d.pc_view.borrow_mut()=pc::View::Unavailable;d.paint_layout(true);capture(&island,&dir,"15-pc-unavailable.bmp");
+    assert_eq!(pc::acquisition_count(),before);
+    d.to_page(Page::Tools);capture(&island,&dir,"16-tools.bmp");
+    d.to_page(Page::Widgets);capture(&island,&dir,"17-widgets.bmp");
+    d.to_page(Page::Timer);capture(&island,&dir,"18-timer.bmp");
+    d.page.set(Page::Volume);
+    d.volume_read.set(crate::island_model::volume::State::new(0.7,false));
+    d.paint_layout(true);capture(&island,&dir,"19-volume-demo.bmp");
+    assert!(d.volume_outcome.get().is_none());
     d.reference_privacy.set(0);d.media_enabled.set(false);d.focus.set(Focus::Idle);
-    println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=16;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
+    println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=27;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
 }

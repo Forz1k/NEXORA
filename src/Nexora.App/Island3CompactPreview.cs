@@ -53,9 +53,9 @@ internal static class Island3CompactPreview
         bool media=frame is "track" or "media-timer-demo" or "multi-demo";
         bool privacy=frame is "discord-demo" or "telegram-demo" or "multi-demo";
         bool timer=frame is "timer-demo" or "media-timer-demo" or "multi-demo";
-        var a=Layout(t,t.Envelope,media,timer||privacy,Math.Clamp(100+6*"Тихий космос".Length,128,200),privacy?148:86);
+        var a=Layout(t,t.Envelope,media,timer||privacy,Math.Clamp(100+8*"Тихий космос".Length,128,200),privacy?148:86);
         bool pure=theme==4;
-        var ground=new SolidColorBrush(pure?Color.FromRgb(240,240,246):Color.FromRgb(9,9,14));
+        var ground=new SolidColorBrush(theme switch{1=>Color.FromRgb(16,16,20),2=>Color.FromRgb(9,21,27),3=>Color.FromRgb(27,16,25),4=>Color.FromRgb(240,240,246),_=>Color.FromRgb(9,9,14)});
         var ink=new SolidColorBrush(pure?Color.FromRgb(20,21,33):Color.FromRgb(243,242,250));
         var muted=new SolidColorBrush(pure?Color.FromRgb(78,82,105):Color.FromRgb(179,177,195));
         Color accent=theme switch{1=>Color.FromRgb(174,164,195),2=>Color.FromRgb(105,217,229),3=>Color.FromRgb(238,143,202),4=>Color.FromRgb(94,80,145),_=>Color.FromRgb(148,117,239)};
@@ -77,8 +77,11 @@ internal static class Island3CompactPreview
             Text("Ср, 30 дек. · 22:48",new Rect(a.Core.Left+38,0,a.Core.Width-47,t.Height),13,ink,true,true);
             if(a.Media is Rect left){
                 Shell(left);Text("♫",new Rect(left.Left+11,0,20,t.Height),16,new SolidColorBrush(accent),true);
-                Text("Тихий космос",new Rect(left.Left+35,0,left.Width-70,t.Height),12,ink,true);
-                Text("▶",new Rect(left.Right-25,0,19,t.Height),12,muted,true);
+                bool wave=left.Width>=190;
+                Text("Тихий космос",new Rect(left.Left+35,0,left.Width-(wave?93:70),t.Height),12,ink,true);
+                if(wave){int[] halves={4,6,8,4,6};for(int i=0;i<halves.Length;i++)
+                    dc.DrawRoundedRectangle(new SolidColorBrush(accent),null,new Rect(left.Right-36-4*i,18-halves[i],3,halves[i]*2),1.5,1.5);}
+                Text("Ⅱ",new Rect(left.Right-25,0,19,t.Height),12,ink,true);
             }
             if(a.Activity is Rect right){
                 Shell(right);

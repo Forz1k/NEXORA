@@ -550,7 +550,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     };
     // Keep the material neutral even in Sakura; accent only interaction and local reflection.
     // Pure still uses its existing light color transformation, high contrast uses OS colors.
-    let surface = |dark, pure, system| if look.theme == 4 || hc { theme(pure, system) } else { rgb(dark) };
+    let surface = |dark, pure, system| if look.theme == 4 || hc { theme(pure, system) } else {
+        // Keep text and status colors neutral; give the actual dark glass
+        // body a subtle, distinct material instead of changing only its edge.
+        if dark<=0x656974 {
+            match look.theme { 1=>blend(rgb(dark),rgb(0x18181c),25),2=>blend(rgb(dark),rgb(0x16343d),24),
+                3=>blend(rgb(dark),rgb(0x442134),24),_=>rgb(dark) }
+        }else{rgb(dark)}
+    };
     let ground = surface(0x09090e, 0x080a13, 5);
     let panel = surface(0x171620, 0x151025, 5);
     let card = surface(0x1b1926, 0x25223a, 5);
@@ -588,15 +595,18 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let open=h>scene::COMPACT_H+3;
     if !open {
         let layout=d.compact_layout(w);
-        let compact_ground=if hc || look.theme==4 {ground}else{rgb(0x09090e)};
-        let rim=if hc {ink}else{blend(outer,compact_ground,42)};
+        let compact_ground=if hc || look.theme==4 {ground}else{rgb(match look.theme{
+            1=>0x101014,2=>0x09151b,3=>0x1b1019,_=>0x09090e})};
+        let compact_accent=if hc{ink}else{rgb(match look.theme{
+            1=>0xaea4c3,2=>0x69d9e5,3=>0xee8fca,4=>0x5e5091,_=>0x9475ef})};
+        let rim=if hc {ink}else{blend(compact_accent,compact_ground,44)};
         fill(dc,area,compact_ground);
         for part in layout.rects() {
             let bounds=rect(part.l,0,part.r,h);
             box_(bounds,18,compact_ground,rim);
             if !hc && look.theme!=4 {
                 // A small, low-alpha reflection confined to the actual capsule.
-                glass::reflection(dc,bounds,dp(1).max(1) as f32,0.3,blend(accent,ink,48));
+                glass::reflection(dc,bounds,dp(1).max(1) as f32,0.3,blend(compact_accent,ink,25));
             }
         }
         let c=layout.core;
@@ -611,13 +621,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let mw=m.r-m.l;
             icon(Icon::Music,m.l+11,10,16,theme(0xb5a2ff,8));
             let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause));
-            let reserve=if mw>=160 && d.playing(){66}else if mw>=104{38}else{7};
+            let show_wave=mw>=190 && d.playing();
+            let reserve=if show_wave{58}else if mw>=104{35}else{7};
             if mw>=85 {txt(&v.title,m.l+35,0,m.r-reserve,h,12,600,ink);}
-            if mw>=160 && d.playing() {
+            if show_wave {
                 let values=d.wave_values();
                 for i in 0..5 {
                     let half=((values.get(i).copied().unwrap_or(0.).clamp(0.,1.).sqrt()*9.) as i32).max(1);
-                    let x=m.r-42-i as i32*5;
+                    let x=m.r-36-i as i32*4;
                     rounded(dc,rect(x,18-half,x+3,18+half),dp(3),blend(accent,ink,25));
                 }
                 d.arm_wave();
@@ -744,7 +755,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         #[cfg(test)]
         Page::PrivacyFixture=>{
             // Compile-time synthetic reference only; never imply a real capture.
-            txt("Микрофон используется",18,108,w-18,140,22,650,ink);
+            txt("Микрофон · демо",18,108,w-18,140,22,650,ink);
             txt("Демонстрационный сценарий · источник не опрошен",18,140,w-18,164,12,500,low);
             let entries=match d.privacy_fixture(){2=>vec![("Telegram",true)],3=>vec![("Discord",false),("Telegram",true)],_=>vec![("Discord",false)]};
             for (i,(name,telegram)) in entries.into_iter().enumerate() {
@@ -755,7 +766,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt(name,64,y,w-50,y+38,15,600,ink);
                 rounded(dc,rect(w-42,y+14,w-32,y+24),dp(10),rgb(0xff9a4d));
             }
-            if d.focus.get()!=Focus::Idle {txt("Также активен таймер",18,248,w-18,267,11,500,low);}
+            if d.focus.get()!=Focus::Idle {txt("Также активен таймер",18,248,w-18,270,11,500,low);}
         },
         Page::Aurora => {
             let small = scene::narrow(w);
@@ -764,7 +775,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let top = if small { 108 } else { 132 };
             // Character receives its own wash and halo, not another grid of cards.
             // Still picture: no voice capture, generated speech or activity implied.
-            wash(rect(16, 108, w - 16, 323), 20, blend(card, accent, 15), panel);
+            wash(rect(16, 108, w - 16, if small{323}else{384}), 20, blend(card, accent, 15), panel);
             if !hc && look.theme != 4 {
                 glass::ambient(dc, rect((center - size * 3 / 4).max(18), top - 18, (center + size * 3 / 4).min(w - 18), (top + size + 22).min(323)), accent, 111);
             }
@@ -774,7 +785,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             }
             // Exact approved original portrait. No animation or voice is implied.
             let rendered=if hc{false}else if small{glass::avatar(dc,dp(center-size/2),dp(d.fit_y(top)),dp(size))}
-                else{glass::portrait(dc,dp(center-82),dp(d.fit_y(112)),dp(164),dp(d.fit_y(328)-d.fit_y(112)))};
+                else{glass::portrait(dc,dp(center-94),dp(d.fit_y(112)),dp(188),dp(d.fit_y(361)-d.fit_y(112)))};
             if !rendered {
                 let y = top + size / 2;
                 box_(rect(center - 36, y - 36, center + 36, y + 36), 36, panel, ink);
@@ -811,6 +822,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 txt("Аврора", left, 141, w - 28, 183, 34, 650, ink);
                 txt("Локальный диалог через Studio", left, 184, w - 28, 214, 17, 500, ink);
                 txt(status, left, 220, w - 28, 254, 13, 500, low);
+                if !active {
+                    wash(rect(left,272,w-28,316),12,blend(card,low,6),panel);
+                    txt("Studio недоступна в этом сеансе",left+12,272,w-40,316,12,500,low);
+                }
             }
         }
         Page::Clipboard => {
@@ -1335,8 +1350,6 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 .map(|(used, total)| (used as u128 * 1000 / total.max(1) as u128) as u32);
             meter(ram, "RAM", &memory, used, 0xa67bff);
             if w >= 620 {
-                let power = d.power.borrow();
-                txt(&power.summary, clock.l + 12, 400, clock.r - 12, 420, 11, 500, low);
                 #[cfg(feature = "gsmtc-media")]
                 {
                     let v = d.media_view.borrow();
@@ -1346,9 +1359,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
                     icon(Icon::Music,x+17,y+17,26,accent);
                     let left=x+72;
-                    let title=if !d.media_enabled.get() { "Музыка не подключена" } else if v.title.is_empty() { "Нет активного трека" } else { &v.title };
-                    let sub=if !d.media_enabled.get() { "" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
-                    txt(title,left,y,strip.r-12,y+28,17,650,ink);
+                    let title=if !d.media_enabled.get() { "Нет подключения" } else if v.title.is_empty() { "Нет трека" } else { &v.title };
+                    let sub=if !d.media_enabled.get() { "Музыка выключена" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
+                    txt(title,left,y,strip.r-12,y+28,15,650,ink);
                     txt(sub,left,y+27,strip.r-12,y+48,13,400,low);
                     if d.media_enabled.get() && !v.source.is_empty() { txt(player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
                 }
@@ -1421,6 +1434,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let panel_top=if w>=620{420}else{394};
             wash(rect(16,panel_top,w-16,495),14,card,panel);
             txt("Состояние системы",28,panel_top+2,w-24,panel_top+20,11,600,low);
+            if w>=620 {
+                label_right(dc,&d.power.borrow().summary,rect(w/2,panel_top+2,w-28,panel_top+20),dp(11),500,low);
+            }
             if d.content_height.get()<490 {
                 txt("Недостаточно места для статуса",28,445,w-25,486,12,500,low);
             }else{for (r,(name,value)) in scene::home_status_cells(w).into_iter().zip(values){
@@ -1643,7 +1659,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }
         let tab = r.t == 65;
         let hot = d.hot.get() == Some(b.target);
-        let strong = b.primary && !tab;
+        #[cfg(feature="gsmtc-media")]
+        let media_segment=matches!(b.target,Target::MediaLayout(_));
+        #[cfg(not(feature="gsmtc-media"))]
+        let media_segment=false;
+        let strong = b.primary && !tab && !media_segment;
         let face = if !hc && look.theme == 4 && b.primary {
             // Pure is a light palette. Keep dark ink on a light selected surface,
             // not the darker saturated control face used in the other themes.
@@ -1733,7 +1753,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         dc,
                         &b.text,
                         rect(r.l + 1, r.t + 17, r.r - 1, r.b),
-                        dp(10),
+                        dp(11),
                         500,
                         c,
                     );
