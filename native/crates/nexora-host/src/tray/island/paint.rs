@@ -176,7 +176,9 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
         #[cfg(feature = "gsmtc-media")]
-        let wave_fence=d.wave.borrow().fence();
+        let wave_fence=d.wave_permitted().then(||(
+            d.wave.borrow().fence(),d.media_layout.get(),d.size.get(),d.content_height.get()
+        ));
         if d.flat.get() {
             render(dc, w, d);
         } else if !d.present(w, None) {
@@ -199,9 +201,11 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
             });
         d.aurora_presented.set(aurora_painted);
         #[cfg(feature = "gsmtc-media")]
-        d.wave_painted.set((ok&&d.wave_permitted()&&d.wave.borrow().fence()==wave_fence
-            && scene::buttons(d,d.logical(r.r)).iter().any(|b|b.target==Target::WaveToggle&&b.fits(d.logical(r.r),d.original_y(d.logical(r.b)))))
-            .then_some(wave_fence));
+        d.wave_painted.set(wave_fence.filter(|(fence,layout,size,height)|
+            ok&&d.wave_permitted()&&d.wave.borrow().fence()==*fence&&d.media_layout.get()==*layout
+            &&d.size.get()==*size&&d.content_height.get()==*height
+            &&scene::buttons(d,d.logical(r.r)).iter().any(|b|b.target==Target::WaveToggle&&b.fits(d.logical(r.r),d.original_y(d.logical(r.b))))
+        ).map(|(fence,_,_,_)|fence));
 
         #[cfg(feature = "gsmtc-media")]
         d.media_presented.set(

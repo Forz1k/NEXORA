@@ -140,7 +140,9 @@ impl Data {
     pub(super) fn stop_wave(&self){
         let w=self.window.get();
         if self.wave_timer.replace(false)&&!w.is_null(){unsafe{KillTimer(w,WAVE_TICK)};}
-        if self.wave.borrow().enabled(){self.wave.borrow_mut().revoke();self.drawn.set(None);}
+        let was_enabled=self.wave.borrow().enabled();
+        self.wave.borrow_mut().revoke();
+        if was_enabled{self.drawn.set(None);}
         self.wave_painted.set(None);
     }
     pub(super) fn toggle_wave(&self){

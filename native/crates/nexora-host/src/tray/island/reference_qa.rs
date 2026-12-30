@@ -1095,7 +1095,12 @@ fn native_output_peak_owned_frames(){
     d.no_motion.set(true);d.pinned.set(true);d.target();d.paint_layout(true);unsafe{UpdateWindow(w)};
     press(Target::WaveToggle);assert!(d.wave.borrow().enabled());d.close_media();
     assert!(!d.wave.borrow().enabled());assert_eq!(d.wave.borrow().view(Instant::now()),Status::Off);
-    println!("ISLAND_PEAK_UI=PASS;five_owned_frames;explicit_off_on_click;zero_distinct;synthetic_peaks_labelled_in_QA;layout_page_collapse_close_revoke;no_live_audio");
+    // An owned synthetic game hold hides the Island and revokes, without playing
+    // or changing any OS game state; do not resume actual media acquisition.
+    d.redraw();unsafe{UpdateWindow(w)};press(Target::WaveToggle);assert!(d.wave.borrow().enabled());
+    d.game.set(true);d.visibility();
+    assert!(!d.wave.borrow().enabled()&&!d.wave_timer.get());assert_eq!(d.wave.borrow().view(Instant::now()),Status::Off);
+    println!("ISLAND_PEAK_UI=PASS;five_owned_frames;explicit_off_on_click;zero_distinct;synthetic_peaks_labelled_in_QA;layout_page_collapse_close_game_hide_revoke;no_live_audio");
 }
 
 #[test]
