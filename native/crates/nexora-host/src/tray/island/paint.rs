@@ -1156,7 +1156,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                             dp((r.l + r.r - group.icon_size) / 2),
                             dp(group.icon_top),
                             dp(group.icon_size),
-                            low, // type catalog; no live or active state implied
+                            if hc {low}else{blend(low,ink,55)}, // neutral optical weight; no live state implied
                         );
                     }
                     label_center(
