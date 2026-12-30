@@ -37,7 +37,7 @@ public partial class App
         {Stop(2);return;}
 
         if(homeOnly && (!hosted || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/liquid-aurora-reference-reconstruction" or "refs/heads/design/island-expressive-v1" or "refs/heads/design/island-glass-v2" or "refs/heads/design/dynamic-island-2")))
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/liquid-aurora-reference-reconstruction" or "refs/heads/design/island-expressive-v1" or "refs/heads/design/island-glass-v2" or "refs/heads/design/dynamic-island-2" or "refs/heads/feature/island-media-ui-v2")))
         {Stop(2);return;}
 
         LocalLog? log = null;
