@@ -193,6 +193,18 @@ pub(super) fn solid(dc: Raw, r: Rect, radius: f32, color: u32) -> bool {
     unsafe { GdipFillPath(g.0, brush.0, path.0) == 0 }
 }
 
+/// Directional color wash without a perimeter stroke; quiet surfaces share the scene's rim.
+pub(super) fn wash(dc: Raw, r: Rect, radius: f32, top: u32, foot: u32) -> bool {
+    let (Some(graphics), Some(shape), Some(brush)) = (
+        Graphics::new(dc),
+        round_path(r, 0., radius),
+        gradient(r, argb(top), argb(foot)),
+    ) else {
+        return false;
+    };
+    unsafe { GdipFillPath(graphics.0, brush.0, shape.0) == 0 }
+}
+
 /// Reference 03 body: lighter top, deeper foot, a lit lavender edge and a soft glow inside it.
 pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
     let (body, edge) = (argb(color), argb(line));

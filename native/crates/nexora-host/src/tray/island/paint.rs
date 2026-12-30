@@ -520,6 +520,15 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         rounded(dc, r, dp(radius * 2), line);
         rounded(dc, inset(r, dp(1).max(1)), dp(radius * 2 - 2), color);
     };
+    // Only the shell and selected/hovered controls need an illuminated outline.
+    // Surfaces remain readable in Pure and High Contrast without relying on hue.
+    let wash = |r: Rect, radius: i32, top: u32, foot: u32| {
+        if hc {
+            box_(r, radius, top, ink);
+        } else if !glass::wash(dc, r, dp(radius) as f32, top, foot) {
+            rounded(dc, r, dp(radius * 2), foot);
+        }
+    };
     let txt = |s: &str, l, t, r, b, sz, bold, c| {
         if r > l && b > t {
             label(dc, s, rect(l, t, r, b), dp(sz), bold, c)
@@ -674,7 +683,8 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     if h <= scene::PANEL_Y + 3 || w < 340 {
         return;
     }
-    box_(rect(0, scene::PANEL_Y, w, h), 20, panel, outer);
+    // Keep the existing alpha boundary, easing and reduced-motion behavior.
+    box_(rect(0, scene::PANEL_Y, w, h), 20, panel, blend(outer, panel, 22));
     let page = d.page.get();
     let (curve, now) = (d.curve.get(), Instant::now());
     if curve.animating(now) {
@@ -691,7 +701,14 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     match page {
         Page::Aurora => {
             let mid = w / 2;
-            // The approved character, never a substitute. A still picture: no activity is implied.
+            // Character receives its own wash and halo, not another grid of cards.
+            // Still picture: no voice capture, generated speech or activity implied.
+            wash(rect(16, 108, w - 16, 323), 20, blend(card, accent, 15), panel);
+            let portrait_ring = rect(mid - 67, 103, mid + 67, 237);
+            if !hc {
+                glass::ring(dc, portrait_ring, dp(2) as f32, accent);
+            }
+            // The approved character, never a substitute.
             if hc || !glass::avatar(dc, dp(mid - 62), dp(d.fit_y(108)), dp(124)) {
                 box_(rect(mid - 36, 134, mid + 36, 206), 36, panel, ink);
                 icon(Icon::Aurora, mid - 15, 155, 30, ink);
@@ -779,7 +796,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let entries = scene::widget_catalog(&clock, &date);
             for (r, (glyph, value, title)) in scene::widget_cards(w).into_iter().zip(entries) {
                 // One surface per card. The value or the name leads, its kind follows quietly.
-                box_(rect(r.l, r.t, r.r, r.b), 14, tile, edge);
+                wash(rect(r.l, r.t, r.r, r.b), 14, card, panel);
                 let preview = scene::widget_preview_bounds(r, small);
                 // Center the icon/value group in the actual preview band. The
                 // informational cards may compress on a short work area; size
@@ -891,8 +908,12 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 ("VRAM", "—".into(), None, 0xffd287),
             ];
             for (r, (title, value, fraction, color)) in cards.into_iter().zip(values) {
-                box_(rect(r.l, r.t, r.r, r.b), 14, tile, edge);
                 let measured = fraction.is_some();
+                let metric = theme(color, 8);
+                // Emphasize available measurements, not unavailable hardware.
+                // This is a snapshot indicator, not an invented history chart.
+                let top = if measured { blend(card, metric, 18) } else { panel };
+                wash(rect(r.l, r.t, r.r, r.b), 15, top, card);
                 txt(title, r.l + 14, r.t + 9, r.r - 10, r.t + 29, 13, 500, low);
                 txt(
                     &value,
@@ -913,7 +934,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     if pos > l {
                         rounded(
                             dc,
-                            rect(l, y, pos.max(l + 6), y + 6),
+                            rect(l, y, pos, y + 6),
                             dp(6),
                             theme(color, 8),
                         );
@@ -936,7 +957,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let gy = scene::pc_groups_top(w);
             let mid = w / 2;
             let quiet = |value: &str| if value == "—" { low } else { ink };
-            box_(rect(16, sy, w - 16, gy - 8), 14, card, edge);
+            wash(rect(16, sy, w - 16, gy - 8), 16, tile, panel);
             txt("Система", 30, sy + 8, w - 28, sy + 32, 15, 600, ink);
             let logical = n.logical.map_or_else(|| "—".to_owned(), |v| v.to_string());
             let uptime = n.uptime_ms.map_or_else(
@@ -955,7 +976,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                 (16, mid - 4, "Питание", power),
                 (mid + 4, w - 16, "Звук", "Громкость вывода"),
             ] {
-                box_(rect(l, gy, r, 491), 14, card, edge);
+                wash(rect(l, gy, r, 491), 14, card, panel);
                 let (top, step) = if narrow { (4, 22) } else { (14, 26) };
                 txt(name, l + 14, gy + top, r - 12, gy + top + 22, 15, 600, ink);
                 txt(
@@ -1007,9 +1028,23 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let [clock, cpu, ram, strip] = scene::home_cards(w);
             let small = scene::narrow(w);
             let radius = 14;
-            for r in [clock, cpu, ram, strip] {
-                box_(rect(r.l, r.t, r.r, r.b), radius, card, edge);
-            }
+            // One featured weather/clock scene, a shared telemetry field, a quiet
+            // status rail. No action targets change or disappear.
+            let sky = blend(tile, theme(0x429fcf, 8), 18);
+            wash(rect(clock.l, clock.t, clock.r, clock.b), 19, sky, panel);
+            wash(
+                rect(cpu.l, cpu.t, ram.r, ram.b),
+                radius,
+                blend(card, accent, 9),
+                card,
+            );
+            rounded(
+                dc,
+                rect(cpu.r + 4, cpu.t + 15, cpu.r + 6, cpu.b - 14),
+                dp(2),
+                blend(rail, low, 18),
+            );
+            wash(rect(strip.l, strip.t, strip.r, strip.b), 12, card, panel);
             if let Some(now) = d.home_weather() {
                 // Reference 03: sky, temperature and city. The clock stays on the pill above.
                 let cloudy = now.code > 1;
@@ -1095,20 +1130,22 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let load = d.home_load();
             let meter = |r: Rect, name: &str, value: &str, part: Option<u32>, color: u32| {
                 let pad = if small { 10 } else { 18 };
-                txt(name, r.l + pad, r.t + 14, r.r - pad, r.t + 42, 14, 600, ink);
+                txt(name, r.l + pad, r.t + 10, r.r - pad, r.t + 34, 13, 500, low);
                 label_right(
                     dc,
                     value,
-                    rect(r.l + pad + 32, r.t + 14, r.r - pad, r.t + 42),
-                    dp(if small { 11 } else { 15 }),
+                    rect(r.l + pad, r.t + 30, r.r - pad, r.t + 53),
+                    dp(if small { 11 } else { 17 }),
                     600,
                     ink,
                 );
                 let (l, right, y) = (r.l + pad, r.r - pad, r.t + 57);
                 rounded(dc, rect(l, y, right, y + 10), dp(10), rail);
                 if let Some(part) = part.filter(|v| *v <= 1000) {
-                    let end = l + ((right - l) * part as i32 / 1000).max(10);
-                    rounded(dc, rect(l, y, end, y + 10), dp(10), theme(color, 13));
+                    let end = l + (right - l) * part as i32 / 1000;
+                    if end > l {
+                        rounded(dc, rect(l, y, end, y + 10), dp(10), theme(color, 13));
+                    }
                 }
             };
             let percent = load
@@ -1286,14 +1323,27 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             let small = scene::narrow(w);
             let cover = scene::cover_size(w);
             let start = 17 + cover + 20;
-            let note = if cover >= 155 { 60 } else { 38 };
-            // Island does not fetch artwork; the tile is a sign, not a missing cover.
-            box_(
-                rect(17, 119, 17 + cover, 119 + cover),
-                16,
-                theme(0x7c38e0, 5),
-                theme(0xc48cff, 8),
-            );
+            let note = if cover >= 155 { 54 } else { 34 };
+            // No media thumbnail enters this process: a deliberately graphic music
+            // medallion instead of fabricated album artwork. Actual wave stays live.
+            let tile_area = rect(17, 119, 17 + cover, 119 + cover);
+            let wash_top = blend(tile, accent, 36);
+            wash(tile_area, 20, wash_top, panel);
+            let mid = 17 + cover / 2;
+            let cy = 119 + cover / 2;
+            let disc = cover * 3 / 4;
+            if !hc {
+                let body = rect(mid - disc / 2, cy - disc / 2, mid + disc / 2, cy + disc / 2);
+                wash(body, disc / 2, panel, card);
+                glass::ring(dc, body, dp(1).max(1) as f32, blend(accent, panel, 35));
+                let inner = disc / 2;
+                glass::ring(
+                    dc,
+                    rect(mid - inner / 2, cy - inner / 2, mid + inner / 2, cy + inner / 2),
+                    dp(1).max(1) as f32,
+                    blend(accent, panel, 65),
+                );
+            }
             icon(
                 Icon::Music,
                 17 + (cover - note) / 2,
@@ -1351,7 +1401,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             }
             if d.media_enabled.get() {
                 let top = scene::media_bottom(w);
-                box_(rect(16, top, w - 16, 338), 14, card, edge);
+                wash(rect(16, top, w - 16, 338), 12, card, panel);
                 txt(
                     if v.source.is_empty() {
                         "Источник Windows"
@@ -1415,8 +1465,22 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             } else {
                 0
             };
+            let area = rect(r.l - out, r.t, r.r + out, r.b);
+            if !hc && !b.primary && !hot && !tab {
+                // Inactive controls still have a clear filled hit surface. Save bright
+                // borders for focus, interaction and the primary action.
+                let color = match page {
+                    Page::Home if r.t == scene::HOME_TILES_Y => match b.icon {
+                        Some(Icon::Network | Icon::Bluetooth) => blend(tile, theme(0x45a6ff, 8), 13),
+                        Some(Icon::Moon) => blend(tile, accent, 16),
+                        _ => blend(tile, low, 8),
+                    },
+                    _ => card,
+                };
+                wash(area, if page == Page::Home { 15 } else { 12 }, color, panel);
+            } else {
             box_(
-                rect(r.l - out, r.t, r.r + out, r.b),
+                area,
                 if tab {
                     12
                 } else if page == Page::Home && r.t == scene::HOME_TILES_Y {
@@ -1437,6 +1501,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     edge
                 },
             );
+            }
         }
         let wide = r.r - r.l;
         if tab {
