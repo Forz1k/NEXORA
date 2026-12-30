@@ -424,6 +424,10 @@ struct Data {
     media_view: RefCell<Snapshot>,
     #[cfg(feature = "gsmtc-media")]
     media_presented: Cell<u64>,
+    #[cfg(feature = "gsmtc-media")]
+    media_layout: Cell<crate::island_media_center::MediaLayout>,
+    #[cfg(feature = "gsmtc-media")]
+    seek_painted: Cell<Option<(usize,u64,crate::island_media_center::Timeline)>>,
 }
 struct Instance(Raw);
 impl Instance {
@@ -687,6 +691,8 @@ impl Data {
         self.aurora_presented.set(false);
         #[cfg(feature = "gsmtc-media")]
         self.media_presented.set(0);
+        #[cfg(feature = "gsmtc-media")]
+        self.seek_painted.set(None);
         let changed = self.page.replace(p) != p;
         if changed { self.start_light(); }
         if p == Page::Widgets {
@@ -872,6 +878,34 @@ impl Data {
                 }
             }
             #[cfg(feature = "gsmtc-media")]
+            Target::MediaLayout(layout) => {
+                self.media_layout.set(layout);
+                self.seek_painted.set(None);
+                self.drawn.set(None);
+                self.redraw();
+            }
+            #[cfg(feature = "gsmtc-media")]
+            Target::MediaSeek => {
+                use crate::island_media_center::Seek;
+                let Some((cookie,generation,timeline))=self.seek_painted.take() else{return};
+                let old=self.media_view.borrow().clone();
+                if generation!=self.media_presented.get() || old.generation!=generation || old.timeline!=Some(timeline) {return}
+                let seek=scene::media_seek(lw,self.media_layout.get());
+                let (left,right)=(self.dip(seek.l),self.dip(seek.r));
+                if right<=left{return}
+                let elapsed=timeline.duration_ms()*(x-left).clamp(0,right-left) as i64/(right-left) as i64;
+                let req=Seek{generation,elapsed_ms:elapsed};
+                let accepted=old.accepts_seek(req)&&self.media_client.borrow().as_ref().filter(|c|c.cookie==cookie).is_some_and(|c|c.seek(req));
+                let mut view=self.media_view.borrow_mut();
+                view.timeline=None;
+                view.actions=0;
+                view.result=if accepted{"Ожидание перемотки"}else{"Перемотка недоступна"};
+                drop(view);
+                if !accepted && let Some(c)=self.media_client.borrow().as_ref(){c.refresh()}
+                self.media_presented.set(0);
+                self.redraw();
+            }
+            #[cfg(feature = "gsmtc-media")]
             Target::Transport(action) => {
                 let generation = self.media_presented.get();
                 if generation != 0
@@ -927,12 +961,16 @@ impl Data {
             self.media_client.replace(c);
         }
         self.media_presented.set(0);
+        #[cfg(feature = "gsmtc-media")]
+        self.seek_painted.set(None);
     }
     #[cfg(feature = "gsmtc-media")]
     fn close_media(&self) {
         self.media_client.borrow_mut().take();
         *self.media_view.borrow_mut() = Snapshot::default();
         self.media_presented.set(0);
+        #[cfg(feature = "gsmtc-media")]
+        self.seek_painted.set(None);
     }
     #[cfg(feature = "gsmtc-media")]
     fn media_command(&self, generation: u64, action: Action) {
@@ -950,6 +988,8 @@ impl Data {
             view.actions = 0;
         }
         self.media_presented.set(0);
+        #[cfg(feature = "gsmtc-media")]
+        self.seek_painted.set(None);
         self.redraw();
     }
     #[cfg(feature = "gsmtc-media")]
@@ -981,6 +1021,8 @@ impl Data {
         };
         drop(v);
         self.media_presented.set(0);
+        #[cfg(feature = "gsmtc-media")]
+        self.seek_painted.set(None);
         self.redraw();
         accepted
     }
@@ -1593,6 +1635,10 @@ impl Island {
             media_view: RefCell::new(Snapshot::default()),
             #[cfg(feature = "gsmtc-media")]
             media_presented: Cell::new(0),
+            #[cfg(feature = "gsmtc-media")]
+            media_layout: Cell::new(crate::island_media_center::MediaLayout::Split),
+            #[cfg(feature = "gsmtc-media")]
+            seek_painted: Cell::new(None),
         });
         // HWND holds its own strong ref until WM_NCDESTROY. A failed DestroyWindow in
         // Island::drop must never turn GWLP_USERDATA into a dangling pointer.
@@ -1876,6 +1922,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if let Some(c) = d.media_client.borrow().as_ref().filter(|c| c.cookie == a) {
                     *d.media_view.borrow_mut() = c.read();
                     d.media_presented.set(0);
+                    d.seek_painted.set(None);
                     d.paint_layout(false);
                     d.redraw();
                 }

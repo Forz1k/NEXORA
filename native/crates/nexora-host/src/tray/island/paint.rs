@@ -201,6 +201,14 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
                 0
             },
         );
+        #[cfg(feature = "gsmtc-media")]
+        d.seek_painted.set(if ok && d.page.get()==Page::Music && d.media_layout.get()!=crate::island_media_center::MediaLayout::LyricsOnly {
+            let v=d.media_view.borrow();
+            let target=scene::media_seek(d.logical(r.r),d.media_layout.get());
+            v.timeline.filter(|t|t.seek_window_ms().is_some() && v.track_revision!=0)
+             .filter(|_|target.b<=d.original_y(d.logical(r.b)) && d.media_presented.get()==v.generation && v.generation!=0)
+             .and_then(|t|d.media_client.borrow().as_ref().map(|c|(c.cookie,v.generation,t)))
+        }else{None});
         unsafe { EndPaint(w, &p) };
     }
 }
@@ -1431,113 +1439,60 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
         }
         #[cfg(feature = "gsmtc-media")]
         Page::Music => {
-            let v = d.media_view.borrow();
-            let small = scene::narrow(w);
-            let cover = scene::cover_size(w);
-            let start = 17 + cover + 20;
-            let note = if cover >= 155 { 54 } else { 34 };
-            // No media thumbnail enters this process: a deliberately graphic music
-            // medallion instead of fabricated album artwork. Actual wave stays live.
-            let tile_area = rect(17, 119, 17 + cover, 119 + cover);
-            let wash_top = blend(tile, accent, 36);
-            wash(tile_area, 20, wash_top, panel);
-            let mid = 17 + cover / 2;
-            let cy = 119 + cover / 2;
-            let disc = cover * 3 / 4;
-            if !hc {
-                let body = rect(mid - disc / 2, cy - disc / 2, mid + disc / 2, cy + disc / 2);
-                wash(body, disc / 2, panel, card);
-                glass::ring(dc, body, dp(1).max(1) as f32, blend(accent, panel, 35));
-                let inner = disc / 2;
-                glass::ring(
-                    dc,
-                    rect(mid - inner / 2, cy - inner / 2, mid + inner / 2, cy + inner / 2),
-                    dp(1).max(1) as f32,
-                    blend(accent, panel, 65),
-                );
-            }
-            icon(
-                Icon::Music,
-                17 + (cover - note) / 2,
-                119 + (cover - note) / 2,
-                note,
-                ink,
-            );
-            let end = if small { w - 20 } else { w - 250 };
-            let title = if !d.media_enabled.get() {
-                "Музыка не подключена"
-            } else if !v.title.is_empty() {
-                &v.title
-            } else {
-                "Сейчас ничего не играет"
-            };
-            let state = if d.media_enabled.get() {
-                v.state
-            } else {
-                "Название и кнопки плеера Windows"
-            };
-            txt(state, start, 122, end, 142, 13, 500, low);
-            let size = if small { 18 } else { 25 };
-            txt(title, start, 143, end, 180, size, 650, ink);
-            txt(&v.artist, start, 180, end, 204, 15, 400, low);
-            if d.media_enabled.get() && !v.title.is_empty() {
-                if !small {
-                    wave(start, end - 10, 244, 40);
-                }
-                // An action the player does not offer stays visible but dim.
-                for act in [
-                    Action::Previous,
-                    if d.playing() {
-                        Action::Pause
-                    } else {
-                        Action::Play
-                    },
-                    Action::Next,
-                ] {
-                    let r = scene::transport(w, act);
-                    let live = v.actions & act.bit() != 0;
-                    let hot = d.hot.get() == Some(Target::Transport(act));
-                    let (cx, cy) = ((r.l + r.r) / 2, (r.t + r.b) / 2);
-                    let main = matches!(act, Action::Play | Action::Pause);
-                    let round = rect(r.l, r.t, r.r, r.b);
-                    if main || hot {
-                        let face = theme(if main { 0x2c2350 } else { 0x231f40 }, 5);
-                        rounded(dc, round, dp(r.r - r.l), lift(face, hot));
+            use crate::island_media_center::MediaLayout;
+            let layout=d.media_layout.get();let v=d.media_view.borrow();
+            let a=scene::media_player(w,layout);
+            if layout!=MediaLayout::LyricsOnly {
+                wash(a,18,card,panel);
+                let cover=78;let l=a.l+16;let top=158;let info=l+cover+13;
+                let art=rect(l,top,l+cover,top+cover);
+                wash(art,13,blend(tile,accent,35),panel);
+                icon(Icon::Music,l+23,top+23,32,ink);
+                let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
+                txt(title,info,top,a.r-14,top+25,18,650,ink);
+                txt(if v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info,top+26,a.r-14,top+43,12,500,low);
+                txt(if v.album.is_empty(){"Альбом недоступен"}else{&v.album},info,top+44,a.r-14,top+61,12,400,low);
+                txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info,top+62,a.r-14,top+79,12,400,low);
+                if d.media_enabled.get(){
+                    let track=scene::media_seek(w,layout);
+                    let mid=(track.t+track.b)/2;
+                    if let Some(t)=v.timeline {
+                        let format=|ms:i64|format!("{}:{:02}",ms/60_000,(ms/1000)%60);
+                        let base=rect(track.l,mid-2,track.r,mid+2);
+                        rounded(dc,base,dp(4),edge);
+                        let end=t.duration_ms(); if end>0 {
+                            let x=track.l+((track.r-track.l) as i64*t.elapsed_ms()/end) as i32;
+                            if x>track.l{rounded(dc,rect(track.l,mid-2,x,mid+2),dp(4),accent);}
+                            if t.seek_window_ms().is_some(){rounded(dc,rect(x-5,mid-5,x+5,mid+5),dp(10),ink);}
+                        }
+                        txt(&format(t.elapsed_ms()),track.l,266,track.l+65,280,11,500,ink);
+                        txt(&format!("-{} / {}",format(t.remaining_ms()),format(t.duration_ms())),track.r-110,266,track.r,280,11,400,low);
+                        txt("По данным источника",track.l+70,266,track.r-112,280,10,400,low);
+                    }else{txt("Позиция и длительность недоступны",track.l,247,track.r,271,12,400,low);}
+                    for act in [Action::Previous,if d.playing(){Action::Pause}else{Action::Play},Action::Next]{
+                        let r=scene::transport(w,layout,act);
+                        let live=v.actions&act.bit()!=0;
+                        let hot=d.hot.get()==Some(Target::Transport(act));
+                        let main=matches!(act,Action::Play|Action::Pause);
+                        if main||hot {
+                            wash(r,26,blend(card,accent,30),panel);
+                            if main&&live{glass::ring(dc,r,dp(2).max(1) as f32,accent);}
+                        }
+                        symbol(act,(r.l+r.r)/2,(r.t+r.b)/2,if main{11}else{9},if live{ink}else{edge});
                     }
-                    if main {
-                        glass::ring(dc, round, dp(2) as f32 * 1.2, theme(0xcf7cff, 8));
-                    }
-                    let half = if main { 11 } else { 9 };
-                    symbol(act, cx, cy, half, if live { ink } else { edge });
+                    txt(if v.result.is_empty(){v.state}else{v.result},a.l+16,333,a.r-12,349,12,500,low);
+                    let mode=match v.mode{ Mode::Fixed=>"Выбран вручную",Mode::ChooseAgain=>"Выбери плеер",Mode::FollowWindows=>"Текущая сессия Windows"};
+                    txt(mode,a.l+16,347,a.r-12,360,11,400,low);
+                }else{
+                    txt("Отображение данных медиасессии только после согласия.",a.l+16,248,a.r-16,278,12,400,low);
                 }
             }
-            if d.media_enabled.get() {
-                let top = scene::media_bottom(w);
-                wash(rect(16, top, w - 16, 338), 12, card, panel);
-                txt(
-                    if v.source.is_empty() {
-                        "Источник Windows"
-                    } else {
-                        player_name(&v.source)
-                    },
-                    30,
-                    top + 5,
-                    w - 195,
-                    top + 27,
-                    13,
-                    600,
-                    ink,
-                );
-                let detail = if !v.result.is_empty() {
-                    v.result
-                } else {
-                    match v.mode {
-                        Mode::Fixed => "Выбран вручную",
-                        Mode::ChooseAgain => "Выбери плеер",
-                        Mode::FollowWindows => "Текущая сессия Windows",
-                    }
-                };
-                txt(detail, 30, top + 26, w - 190, top + 46, 12, 400, low);
+            if let Some(r)=scene::media_lyrics(w,layout){
+                wash(r,18,card,panel);
+                txt("ТЕКСТ КОМПОЗИЦИИ",r.l+16,r.t+16,r.r-16,r.t+38,12,600,low);
+                txt("Нет текста",r.l+16,r.t+87,r.r-16,r.t+120,25,650,ink);
+                txt("Текст не загружен.",r.l+16,r.t+123,r.r-16,r.t+145,13,400,low);
+                txt("Автоматический поиск выключен.",r.l+16,r.t+149,r.r-16,r.t+171,13,400,low);
             }
         }
     }
@@ -1547,7 +1502,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
             continue;
         }
         #[cfg(feature = "gsmtc-media")]
-        if matches!(b.target, Target::Transport(_)) {
+        if matches!(b.target, Target::Transport(_) | Target::MediaSeek) {
             continue; // drawn with the page as round symbols
         }
         let tab = r.t == 65;

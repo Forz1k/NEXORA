@@ -1,6 +1,7 @@
 //! Opt-in Windows GSMTC adapter. All WinRT calls and subscription removal run on
 //! a single bounded MTA worker; the tray never queries COM or waits on shutdown.
 use super::{PostMessageW, Raw};
+use crate::island_media_center::{Seek, Timeline};
 use crate::island_model::media::{
     Action, Choice, Listed, MAX_SESSIONS, Mode, Request, Select, Snapshot, display_text,
 };
@@ -32,6 +33,7 @@ const COALESCE: Duration = Duration::from_millis(200);
 enum Intent {
     Command(Request),
     Select(Select),
+    Seek(Seek),
 }
 struct Mailbox {
     hwnd: usize,
@@ -51,14 +53,30 @@ impl Mailbox {
 struct Signal {
     stop: AtomicBool,
     dirty: AtomicBool,
+    timeline_dirty: AtomicBool,
     // Distinct from ordinary playback, metadata and current-session notifications.
     topology: AtomicU64,
+    track_revision: AtomicU64,
     wake: SyncSender<()>,
 }
 impl Signal {
     fn mark(&self) {
         self.dirty.store(true, Ordering::Release);
         let _ = self.wake.try_send(());
+    }
+    fn mark_timeline(&self) {
+        self.timeline_dirty.store(true, Ordering::Release);
+        let _ = self.wake.try_send(());
+    }
+    fn changed_track(&self) {
+        if self
+            .track_revision
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_add(1))
+            .is_err()
+        {
+            self.stop.store(true, Ordering::Release);
+        }
+        self.mark();
     }
     fn changed_sessions(&self) {
         if self
@@ -68,7 +86,7 @@ impl Signal {
         {
             self.stop.store(true, Ordering::Release);
         }
-        self.mark();
+        self.changed_track();
     }
     fn epoch(&self) -> u64 {
         self.topology.load(Ordering::Acquire)
@@ -97,7 +115,9 @@ impl Client {
         let signal = Arc::new(Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(true),
+            timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
+            track_revision: AtomicU64::new(1),
             wake: tx,
         });
         let mailbox = Arc::new(Mutex::new(Mailbox {
@@ -160,6 +180,14 @@ impl Client {
     pub(super) fn command(&self, req: Request) -> bool {
         self.submit(Intent::Command(req))
     }
+    // Narrow integration point for the owner-drawn player's seek control.
+    #[allow(
+        dead_code,
+        reason = "the separate renderer integration must bind only the visible generation"
+    )]
+    pub(super) fn seek(&self, req: Seek) -> bool {
+        self.submit(Intent::Seek(req))
+    }
     pub(super) fn select(&self, req: Select) -> bool {
         self.submit(Intent::Select(req))
     }
@@ -174,6 +202,7 @@ impl Client {
             || m.busy
             || !match req {
                 Intent::Command(r) => m.snapshot.accepts(r),
+                Intent::Seek(r) => m.snapshot.accepts_seek(r),
                 Intent::Select(r) => m.snapshot.accepts_selection(r),
             }
         {
@@ -258,11 +287,15 @@ struct SessionWatch {
     session: Session,
     playback: Option<i64>,
     properties: Option<i64>,
+    timeline: Option<i64>,
 }
 impl Drop for SessionWatch {
     fn drop(&mut self) {
         if let Some(t) = self.playback {
             let _ = self.session.RemovePlaybackInfoChanged(t);
+        }
+        if let Some(t) = self.timeline {
+            let _ = self.session.RemoveTimelinePropertiesChanged(t);
         }
         if let Some(t) = self.properties {
             let _ = self.session.RemoveMediaPropertiesChanged(t);
@@ -275,6 +308,7 @@ fn watch_session(session: Session, signal: &Arc<Signal>) -> Option<SessionWatch>
         session,
         playback: None,
         properties: None,
+        timeline: None,
     };
     w.playback = Some(
         w.session
@@ -288,11 +322,20 @@ fn watch_session(session: Session, signal: &Arc<Signal>) -> Option<SessionWatch>
     w.properties = Some(
         w.session
             .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
-                s.mark();
+                s.changed_track();
                 Ok(())
             }))
             .ok()?,
     );
+    let s = signal.clone();
+    // Optional: sources without timeline events retain normal play/pause and metadata.
+    w.timeline = w
+        .session
+        .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            s.mark_timeline();
+            Ok(())
+        }))
+        .ok();
     Some(w)
 }
 fn current(manager: &Manager) -> windows::core::Result<Option<Session>> {
@@ -359,6 +402,32 @@ fn playback(session: &Session) -> Option<(&'static str, u8)> {
     }
     Some((state, bits))
 }
+fn read_timeline(session: &Session) -> Option<Timeline> {
+    let t = session.GetTimelineProperties().ok()?;
+    let info = session.GetPlaybackInfo().ok()?;
+    let window = if matches!(
+        info.PlaybackStatus().ok(),
+        Some(Status::Playing | Status::Paused | Status::Stopped | Status::Opened)
+    ) && info
+        .Controls()
+        .and_then(|x| x.IsPlaybackPositionEnabled())
+        .ok()
+        == Some(true)
+    {
+        t.MinSeekTime()
+            .ok()
+            .zip(t.MaxSeekTime().ok())
+            .map(|(a, b)| (a.Duration, b.Duration))
+    } else {
+        None
+    };
+    Timeline::from_ticks(
+        t.StartTime().ok()?.Duration,
+        t.EndTime().ok()?.Duration,
+        t.Position().ok()?.Duration,
+        window,
+    )
+}
 fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> {
     let p = bounded(session.TryGetMediaPropertiesAsync().ok()?, s)?;
     let title = display_text(&p.Title().ok()?);
@@ -372,6 +441,12 @@ fn describe(session: &Session, s: &Signal, generation: u64) -> Option<Snapshot> 
         generation,
         title,
         artist,
+        album: p
+            .AlbumTitle()
+            .ok()
+            .map_or_else(String::new, |v| display_text(&v)),
+        timeline: read_timeline(session),
+        track_revision: s.track_revision.load(Ordering::Acquire),
         source: display_text(&session.SourceAppUserModelId().ok()?),
         state,
         actions,
@@ -441,6 +516,64 @@ fn execute(
     };
     op.ok().and_then(|op| bounded(op, s)) == Some(true)
 }
+fn execute_seek(
+    manager: &Manager,
+    selected: &Session,
+    req: Seek,
+    visible: &Snapshot,
+    pinned_epoch: Option<u64>,
+    s: &Signal,
+) -> bool {
+    let fresh = || {
+        !s.stopped()
+            && !s.dirty.load(Ordering::Acquire)
+            && s.track_revision.load(Ordering::Acquire) == visible.track_revision
+            && match visible.mode {
+                Mode::FollowWindows => current(manager).ok().flatten().as_ref() == Some(selected),
+                Mode::Fixed => pinned_epoch == Some(s.epoch()),
+                Mode::ChooseAgain => false,
+            }
+    };
+    if !visible.accepts_seek(req) || !fresh() {
+        return false;
+    }
+    // Re-read from that very COM object. Never retarget by display name or app ID.
+    let Some(now) = describe(selected, s, visible.generation) else {
+        return false;
+    };
+    if (
+        now.title.as_str(),
+        now.artist.as_str(),
+        now.album.as_str(),
+        now.source.as_str(),
+    ) != (
+        visible.title.as_str(),
+        visible.artist.as_str(),
+        visible.album.as_str(),
+        visible.source.as_str(),
+    ) {
+        return false;
+    }
+    let Some(ticks) = now.timeline.and_then(|timeline| {
+        if !visible
+            .timeline
+            .is_some_and(|old| old.same_item_extent(&timeline))
+        {
+            return None;
+        }
+        timeline.seek_ticks(req.elapsed_ms)
+    }) else {
+        return false;
+    };
+    if !fresh() {
+        return false;
+    }
+    selected
+        .TryChangePlaybackPositionAsync(ticks)
+        .ok()
+        .and_then(|op| bounded(op, s))
+        == Some(true)
+}
 fn worker(
     s: &Arc<Signal>,
     m: &Mutex<Mailbox>,
@@ -458,7 +591,7 @@ fn worker(
     mw.current = Some(
         mw.manager
             .CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
-                signal.mark();
+                signal.changed_track();
                 Ok(())
             }))
             .ok()?,
@@ -482,6 +615,7 @@ fn worker(
     let mut truncated = false;
     let mut generation = 0u64;
     let mut result = "";
+    let mut next_timeline_sample = Instant::now();
     loop {
         if s.stopped() {
             return Some(());
@@ -583,6 +717,8 @@ fn worker(
             // chosen session, this generation cannot authorize either selection or control.
             if s.dirty.load(Ordering::Acquire) || s.epoch() != epoch {
                 view.actions = 0;
+                view.track_revision = 0;
+                view.timeline = None;
                 view.list_known = false;
                 view.listed.clear();
             }
@@ -614,6 +750,25 @@ fn worker(
                         "Команда недоступна или отклонена"
                     }
                 }
+                Intent::Seek(req) => {
+                    if watched.as_ref().is_some_and(|w| {
+                        execute_seek(
+                            &mw.manager,
+                            &w.session,
+                            req,
+                            &view,
+                            pinned
+                                .as_ref()
+                                .filter(|(p, _)| p == &w.session)
+                                .map(|(_, rev)| *rev),
+                            s,
+                        )
+                    }) {
+                        "Перемотка принята"
+                    } else {
+                        "Перемотка недоступна"
+                    }
+                }
                 Intent::Select(req) => {
                     let choice = if !view.accepts_selection(req)
                         || s.stopped()
@@ -638,6 +793,7 @@ fn worker(
                     }) {
                         follow_windows = choice.is_none();
                         pinned = choice;
+                        s.changed_track();
                         "Выбор медиасессии принят"
                     } else {
                         "Список изменился. Выберите снова"
@@ -648,7 +804,39 @@ fn worker(
             s.mark();
             q.busy = false;
         }
-        if !s.dirty.load(Ordering::Acquire) && !s.stopped() {
+        // Timeline events can be frequent. Coalesce independently; don't re-query all
+        // metadata, rotate command generations or starve/retarget commands on every tick.
+        if !s.dirty.load(Ordering::Acquire)
+            && !s.stopped()
+            && s.timeline_dirty.load(Ordering::Acquire)
+        {
+            let now = Instant::now();
+            if now < next_timeline_sample {
+                let _ = rx.recv_timeout(next_timeline_sample - now);
+                continue;
+            }
+            s.timeline_dirty.store(false, Ordering::Release);
+            next_timeline_sample = now + COALESCE;
+            if let Some(w) = &watched {
+                let timeline = read_timeline(&w.session);
+                let mut mailbox = m.lock().unwrap_or_else(|e| e.into_inner());
+                if !s.stopped()
+                    && !s.dirty.load(Ordering::Acquire)
+                    && mailbox.hwnd != 0
+                    && mailbox.snapshot.track_revision != 0
+                    && mailbox.snapshot.track_revision == s.track_revision.load(Ordering::Acquire)
+                    && mailbox.snapshot.generation == generation
+                    && mailbox.snapshot.timeline != timeline
+                {
+                    mailbox.snapshot.timeline = timeline;
+                    mailbox.notify();
+                }
+            }
+        }
+        if !s.dirty.load(Ordering::Acquire)
+            && !s.stopped()
+            && !s.timeline_dirty.load(Ordering::Acquire)
+        {
             rx.recv().ok()?;
         }
     }
@@ -737,7 +925,9 @@ mod hosted {
         let signal = Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
+            track_revision: AtomicU64::new(1),
             wake,
         };
         let initial = Manager::RequestAsync()
@@ -789,6 +979,7 @@ mod hosted {
             let p = d.MusicProperties()?;
             p.SetTitle(&HSTRING::from("NEXORA synthetic cue (silent)"))?;
             p.SetArtist(&HSTRING::from("Synthetic QA"))?;
+            p.SetAlbumTitle(&HSTRING::from("NEXORA silent album"))?;
             d.Update()?;
             f.0.SetIsEnabled(true)?;
             Ok(f)
@@ -847,6 +1038,7 @@ mod hosted {
                 let v = island.data.media_view.borrow();
                 v.title == "NEXORA synthetic cue (silent)"
                     && v.artist == "Synthetic QA"
+                    && v.album == "NEXORA silent album"
                     && v.source == app_id
                     && v.state == "Воспроизводится"
                     && v.actions == Action::Pause.bit()
@@ -947,7 +1139,17 @@ mod hosted {
                         generation: d.media_presented.get(),
                         action,
                     };
-                    if v.source == app_id
+                    let client = d.media_client.borrow();
+                    let c = client.as_ref().unwrap();
+                    let mailbox = c.mailbox.lock().unwrap_or_else(|e| e.into_inner());
+                    let input_ready = !mailbox.busy
+                        && !c.signal.dirty.load(Ordering::Acquire)
+                        && mailbox.snapshot.generation == d.media_presented.get()
+                        && d.drawn
+                            .get()
+                            .is_some_and(|(p, _, _)| p == crate::tray::island::Page::Music);
+                    if input_ready
+                        && v.source == app_id
                         && matches!(
                             v.title.as_str(),
                             "NEXORA synthetic cue (silent)" | "NEXORA synthetic cue 2"
@@ -981,6 +1183,12 @@ mod hosted {
                 );
             }
 
+            println!(
+                "ISLAND_MEDIA_INPUT=action_{action:?};ack_{};mode_{:?};generation_{}",
+                d.media_view.borrow().result,
+                d.media_view.borrow().mode,
+                shown
+            );
             let mut received = None;
             assert!(
                 until(|| match rx.try_recv() {
@@ -1038,6 +1246,119 @@ mod hosted {
         );
         press(Action::Previous, Button::Previous);
         press(Action::Next, Button::Next);
+        // A real owner-created timeline; no audio and no OS-wide input. A provider which
+        // does not advertise seek may still report duration; do not call transport in that case.
+        {
+            use windows::Foundation::TimeSpan;
+            use windows::Media::{
+                PlaybackPositionChangeRequestedEventArgs,
+                SystemMediaTransportControlsTimelineProperties,
+            };
+            let span = |seconds: i64| TimeSpan {
+                Duration: seconds * 10_000_000,
+            };
+            let timeline =
+                SystemMediaTransportControlsTimelineProperties::new().expect("synthetic timeline");
+            timeline.SetStartTime(span(0)).unwrap();
+            timeline.SetEndTime(span(90)).unwrap();
+            timeline.SetMinSeekTime(span(0)).unwrap();
+            timeline.SetMaxSeekTime(span(90)).unwrap();
+            timeline.SetPosition(span(21)).unwrap();
+            let (send, events) = mpsc::sync_channel(2);
+            let token = fixture
+                .0
+                .PlaybackPositionChangeRequested(&TypedEventHandler::<
+                    Smtc,
+                    PlaybackPositionChangeRequestedEventArgs,
+                >::new(move |_, args| {
+                    if let Some(ticks) = args
+                        .as_ref()
+                        .and_then(|a| a.RequestedPlaybackPosition().ok())
+                    {
+                        let _ = send.try_send(ticks.Duration);
+                    }
+                    Ok(())
+                }))
+                .expect("owned seek callback");
+            fixture.0.UpdateTimelineProperties(&timeline).unwrap();
+            // Explicit refresh also supports sources which omit timeline events.
+            d.media_client.borrow().as_ref().unwrap().refresh();
+            assert!(
+                until(|| {
+                    let v = d.media_view.borrow();
+                    v.source == app_id
+                        && v.album == "NEXORA silent album"
+                        && v.timeline.is_some_and(|t| {
+                            t.duration_ms() == 90_000 && (21_000..25_000).contains(&t.elapsed_ms())
+                        })
+                }),
+                "verified synthetic timeline after update"
+            );
+            let view = d.media_view.borrow().clone();
+            let req = Seek {
+                generation: view.generation,
+                elapsed_ms: 42_000,
+            };
+            assert!(!d.media_client.borrow().as_ref().unwrap().seek(Seek {
+                generation: 0,
+                ..req
+            }));
+            assert!(!d.media_client.borrow().as_ref().unwrap().seek(Seek {
+                elapsed_ms: 90_001,
+                ..req
+            }));
+            assert!(events.try_recv().is_err());
+            if view.accepts_seek(req) {
+                assert!(
+                    until(|| {
+                        unsafe { UpdateWindow(w) };
+                        d.seek_painted.get().is_some()
+                    }),
+                    "exact seek control painted"
+                );
+                use crate::tray::island::{Target, scene};
+                // Stale client cookie must not send a request, even on an otherwise valid frame.
+                let (cookie, generation, old_t) = d.seek_painted.get().unwrap();
+                d.seek_painted
+                    .set(Some((cookie.wrapping_add(1), generation, old_t)));
+                let point = d.test_point(Target::MediaSeek);
+                unsafe {
+                    SendMessageW(w, 0x202, 0, point);
+                }
+                assert!(events.try_recv().is_err(), "stale cookie sent nothing");
+                assert!(until(|| {
+                    unsafe { UpdateWindow(w) };
+                    d.seek_painted.get().is_some()
+                }));
+                let t = d.seek_painted.get().unwrap().2;
+                let seek = scene::media_seek(d.logical(d.size.get().0), d.media_layout.get());
+                let target_x = d.dip((seek.l + seek.r) / 2);
+                let left = d.dip(seek.l);
+                let right = d.dip(seek.r);
+                let expected = t
+                    .seek_ticks(t.duration_ms() * (target_x - left) as i64 / (right - left) as i64)
+                    .unwrap();
+                let point = d.test_point(Target::MediaSeek);
+                unsafe {
+                    SendMessageW(w, 0x202, 0, point);
+                }
+                assert!(
+                    until(|| events.try_recv() == Ok(expected)),
+                    "actual owned seek callback with precise clicked fraction"
+                );
+                assert!(until(|| d.media_view.borrow().generation != generation));
+                println!(
+                    "ISLAND_SEEK_PASS=owned_rendered_click_callback;stale_cookie_and_old_generation_and_outside_refused"
+                );
+            } else {
+                println!("ISLAND_SEEK_NOT_RUN=synthetic_provider_did_not_expose_seek_capability");
+            }
+            fixture
+                .0
+                .RemovePlaybackPositionChangeRequested(token)
+                .unwrap();
+            println!("ISLAND_TIMELINE_PASS=synthetic_album_duration_90s_elapsed_21s");
+        }
         if fixed_supported {
             island.hide_for_game(true);
             assert!(
@@ -1166,7 +1487,9 @@ mod hosted {
         let signal = Signal {
             stop: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            timeline_dirty: AtomicBool::new(false),
             topology: AtomicU64::new(1),
+            track_revision: AtomicU64::new(1),
             wake,
         };
         let Some(manager) = Manager::RequestAsync()

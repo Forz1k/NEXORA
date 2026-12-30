@@ -1,0 +1,70 @@
+name: Island media center capability gate
+on:
+  push:
+    branches: [feature/island-media-ui-v2]
+    paths: ['native/**', '.github/workflows/island-media-center.yml']
+permissions:
+  contents: read
+jobs:
+  media:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Pure timing and bounded UTF-8 source tests
+        working-directory: native
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host island_media_center::tests -- --nocapture
+          if($LASTEXITCODE){throw 'Pure media checks failed'}
+          cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host bounded_seek_only_for_current_known_track
+          if($LASTEXITCODE){throw 'Generation/capability model failed'}
+      - name: Strict native and optional adapter builds
+        working-directory: native
+        shell: pwsh
+        run: |
+          cargo clippy --locked -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Ordinary host'}
+          cargo clippy --locked --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'GSMTC host'}
+      - name: Owned silent SMTC session; report actual facts separately from NOT_RUN
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          foreach($case in @('native_media_owned_fixture','native_media_selection_two_owned_sessions')){
+            $log=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host $case -- --ignored --test-threads=1 --nocapture
+            $code=$LASTEXITCODE
+            $log | Select-String 'ISLAND_(MEDIA|SEEK|TIMELINE)_'
+            if($code -or ($log -join "`n") -notmatch '1 passed; 0 failed'){throw "Owned session failed: $case"}
+            if(($log -join "`n") -notmatch 'ISLAND_(MEDIA|SEEK|TIMELINE)_.*(PASS|NOT_RUN)'){throw 'Missing explicit result'}
+          }
+
+      - name: Media UI owned captures and mode/input gates
+        working-directory: native
+        shell: pwsh
+        env:
+          NEXORA_ISLAND_HOSTED_HWND: '1'
+        run: |
+          $log=cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_media_center_owned_frames -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE
+          $log | Write-Host
+          if($code -or ($log -join "`n") -notmatch 'ISLAND_MEDIA_VISUAL_PASS=owned_five_frames'){throw 'Visual fixture failed'}
+          Add-Type -AssemblyName System.Drawing
+          $out=Join-Path $env:RUNNER_TEMP 'media-center-png'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $frames=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'media-center-bmp') -Filter '*.bmp')
+          if($frames.Count -ne 5){throw 'Expected five own-surface captures'}
+          foreach($f in $frames){
+            $im=[Drawing.Image]::FromFile($f.FullName)
+            try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island-media-ui-owned
+          path: \${{ runner.temp }}/media-center-png
+          retention-days: 1
+          if-no-files-found: error

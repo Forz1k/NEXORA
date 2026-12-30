@@ -24,7 +24,7 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn GetWindowRgn(w: Raw, r: Raw) -> i32;
     fn UpdateWindow(w: Raw) -> i32;
-    fn GetUpdateRect(w: Raw, rect: Raw, erase: i32) -> i32;
+    fn GetUpdateRect(w: Raw, rect: *mut super::Rect, erase: i32) -> i32;
     fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 
@@ -34,11 +34,13 @@ fn render_ref() -> &'static str {
     const EXPRESSIVE: &str = "refs/heads/design/island-expressive-v1";
     const GLASS: &str = "refs/heads/design/island-glass-v2";
     const DYNAMIC: &str = "refs/heads/design/dynamic-island-2";
+    const MEDIA: &str = "refs/heads/feature/island-media-ui-v2";
     match std::env::var("GITHUB_REF").as_deref() {
         Ok(HOME) => HOME,
         Ok(EXPRESSIVE) => EXPRESSIVE,
         Ok(GLASS) => GLASS,
         Ok(DYNAMIC) => DYNAMIC,
+        Ok(MEDIA) => MEDIA,
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -931,4 +933,45 @@ fn native_aurora_page_owned_reference() {
     println!(
         "NEXORA_ISLAND_AURORA_REFERENCE=PASS;frames=2;fixed_clock=YES;route_available_or_absent_SYNTHETIC;static_orb;one_real_open_or_no_action;tab_widths_340_550_850;acquisitions=0;launch=NOT_RUN;no_input_mic_model_reply;gdi=OWNED_WM_PRINTCLIENT;desktop=NOT_CAPTURED;physical=NOT_RUN"
     );
+}
+
+// Specific media center capture, no real sessions or content acquisition.
+#[test]
+#[ignore = "isolated hosted-owned synthetic app surface"]
+fn native_media_center_owned_frames(){
+    for (name,value) in [
+        ("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),("GITHUB_REF","refs/heads/feature/island-media-ui-v2"),("NEXORA_ISLAND_HOSTED_HWND","1")
+    ] { assert_eq!(std::env::var(name).as_deref(),Ok(value)); }
+    use crate::island_media_center::{Timeline,MediaLayout};
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("media-center-bmp");
+    std::fs::create_dir(&dir).unwrap();
+    let island=Island::open(false).unwrap();
+    let d=&island.data;
+    let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,0,27,3,12,0,0]));
+    d.no_motion.set(true);
+    d.pinned.set(true);d.target();
+    d.media_enabled.set(true);
+    *d.media_view.borrow_mut()=Snapshot{
+        generation:1,track_revision:1,title:"Локальная проверка".into(),artist:"NEXORA QA".into(),album:"Тестовый альбом".into(),source:"Синтетический плеер".into(),state:"На паузе",actions:Action::Previous.bit()|Action::Play.bit()|Action::Next.bit(),
+        timeline:Timeline::from_ticks(0,900_000_000,210_000_000,Some((0,900_000_000))),..Snapshot::default()
+    };
+    d.to_page(Page::Music);
+    d.paint_layout(true);unsafe{UpdateWindow(w)};
+    capture(&island,&dir,"split.bmp");
+    // No live Client: even seeded metadata cannot authorize OS transport.
+    assert!(d.seek_painted.get().is_none());
+    for (layout,name) in [(MediaLayout::CoverOnly,"player.bmp"),(MediaLayout::LyricsOnly,"lyrics.bmp"),(MediaLayout::Split,"split-return.bmp")]{
+        let b=d.test_point(Target::MediaLayout(layout));unsafe{SendMessageW(w,0x202,0,b);UpdateWindow(w);}
+        assert_eq!(d.media_layout.get(),layout);
+        capture(&island,&dir,name);
+    }
+    d.media_view.borrow_mut().timeline=None;
+    d.media_view.borrow_mut().album.clear();
+    d.media_view.borrow_mut().actions=0;
+    d.redraw();unsafe{UpdateWindow(w)};
+    assert!(!scene::buttons(d,d.logical(d.size.get().0)).iter().any(|b|b.target==Target::MediaSeek));
+    capture(&island,&dir,"unavailable.bmp");
+    assert!(d.media_client.borrow().is_none());
+    println!("ISLAND_MEDIA_VISUAL_PASS=owned_five_frames;three_layouts;no_real_media;unavailable_seek_absent;fixture=display_only");
 }

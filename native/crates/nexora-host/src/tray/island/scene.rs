@@ -28,7 +28,7 @@ impl Page {
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
-            Self::Music => (850, 352),
+            Self::Music => (850, 420),
         }
     }
     pub(super) fn nav(self) -> (&'static str, Icon) {
@@ -125,6 +125,10 @@ pub(super) enum Target {
     Transport(Action),
     #[cfg(feature = "gsmtc-media")]
     EnableMedia,
+    #[cfg(feature = "gsmtc-media")]
+    MediaSeek,
+    #[cfg(feature = "gsmtc-media")]
+    MediaLayout(crate::island_media_center::MediaLayout),
 }
 pub(super) struct Button {
     pub(super) area: Rect,
@@ -166,27 +170,35 @@ pub(super) fn timer_cut(width: i32) -> i32 {
     (width - 244).max(104)
 }
 #[cfg(feature = "gsmtc-media")]
-pub(super) fn cover_size(width: i32) -> i32 {
-    if narrow(width) { 92 } else { 155 }
-}
-/// Reference 01: previous, a larger ringed play or pause, next.
-#[cfg(feature = "gsmtc-media")]
-pub(super) fn transport(w: i32, act: Action) -> Rect {
-    let (middle, y) = if narrow(w) {
-        (w / 2, 240)
-    } else {
-        (w - 142, 196)
-    };
-    let (x, half) = match act {
-        Action::Previous => (middle - 66, 21),
-        Action::Play | Action::Pause => (middle, if narrow(w) { 25 } else { 32 }),
-        Action::Next => (middle + 66, 21),
-    };
-    rect(x - half, y - half, x + half, y + half)
+pub(super) fn media_split(w:i32,layout:crate::island_media_center::MediaLayout)->bool {
+    !narrow(w) && layout==crate::island_media_center::MediaLayout::Split
 }
 #[cfg(feature = "gsmtc-media")]
-pub(super) fn media_bottom(width: i32) -> i32 {
-    if narrow(width) { 272 } else { 286 }
+pub(super) fn media_player(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
+    rect(16,143,if media_split(w,layout){(w*54/100)-7}else{w-16},406)
+}
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn media_lyrics(w:i32,layout:crate::island_media_center::MediaLayout)->Option<Rect> {
+    use crate::island_media_center::MediaLayout;
+    match layout {
+        MediaLayout::Split if media_split(w,layout)=>Some(rect(w*54/100+5,143,w-16,406)),
+        MediaLayout::LyricsOnly=>Some(rect(16,143,w-16,406)),
+        _=>None,
+    }
+}
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn transport(w:i32,layout:crate::island_media_center::MediaLayout,act:Action)->Rect {
+    let area=media_player(w,layout);let middle=(area.l+area.r)/2;let y=306;
+    let (x,half)=match act {
+        Action::Previous=>(middle-70,19),
+        Action::Play|Action::Pause=>(middle,26),
+        Action::Next=>(middle+70,19),
+    };
+    rect(x-half,y-half,x+half,y+half)
+}
+#[cfg(feature = "gsmtc-media")]
+pub(super) fn media_seek(w:i32,layout:crate::island_media_center::MediaLayout)->Rect {
+    let a=media_player(w,layout);rect(a.l+20,245,a.r-20,267)
 }
 /// V1 094: only the real Studio route remains, centered when the prototype's
 /// microphone/input controls are not implemented.
@@ -671,37 +683,31 @@ pub(super) fn buttons(d: &Data, w: i32) -> Vec<Button> {
         }
         #[cfg(feature = "gsmtc-media")]
         Page::Music => {
-            if !d.media_enabled.get() {
-                add(
-                    if narrow(w) {
-                        rect(28, 229, 262, 267)
-                    } else {
-                        rect(190, 219, 430, 256)
-                    },
-                    Target::EnableMedia,
-                    "Показывать медиа Windows",
-                    Some(Icon::Music),
-                    true,
-                );
-            } else {
-                let view = d.media_view.borrow();
-                for act in view.actions() {
-                    add(
-                        transport(w, act),
-                        Target::Transport(act),
-                        act.label(),
-                        None,
-                        matches!(act, Action::Play | Action::Pause),
-                    );
-                }
-                if view.generation != 0 {
-                    add(
-                        rect(w - 187, media_bottom(w) + 5, w - 26, media_bottom(w) + 41),
-                        Target::Players,
-                        "Выбрать плеер",
-                        Some(Icon::Options),
-                        false,
-                    );
+            use crate::island_media_center::MediaLayout;
+            let layout=d.media_layout.get();
+            let mut modes=vec![(MediaLayout::CoverOnly,"Плеер"),(MediaLayout::LyricsOnly,"Текст")];
+            if !narrow(w){modes.insert(1,(MediaLayout::Split,"Вместе"));}
+            let count=modes.len() as i32;
+            for (i,(mode,label)) in modes.into_iter().enumerate(){
+                let x=16+(w-32)*i as i32/count;
+                add(rect(x,106,x+(w-38)/count,134),Target::MediaLayout(mode),label,None,mode==layout);
+            }
+            let area=media_player(w,layout);
+            if layout!=MediaLayout::LyricsOnly {
+                if !d.media_enabled.get() {
+                    add(rect(area.l+20,284,area.r-20,322),Target::EnableMedia,"Подключить медиа Windows",Some(Icon::Music),true);
+                } else {
+                    let view=d.media_view.borrow();
+                    for act in view.actions(){
+                        add(transport(w,layout,act),Target::Transport(act),act.label(),None,matches!(act,Action::Play|Action::Pause));
+                    }
+                    if view.timeline.is_some_and(|t|t.seek_window_ms().is_some()) && view.track_revision!=0 {
+                        add(media_seek(w,layout),Target::MediaSeek,"",None,false);
+                    }
+                    if view.generation!=0 {
+                        add(rect(area.r-154,361,area.r-12,396),Target::Players,"Источник",Some(Icon::Options),false);
+                    }
+                    add(rect(area.l+12,361,area.l+145,396),Target::Tab(Page::Volume),"Громкость",Some(Icon::Sound),false);
                 }
             }
         }
