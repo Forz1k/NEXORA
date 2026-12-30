@@ -700,28 +700,23 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     }
     match page {
         Page::Aurora => {
-            let mid = w / 2;
+            let small = scene::narrow(w);
+            let center = if small { w / 2 } else { w / 4 };
+            let size = if small { 124 } else { 166 };
+            let top = if small { 108 } else { 132 };
             // Character receives its own wash and halo, not another grid of cards.
             // Still picture: no voice capture, generated speech or activity implied.
             wash(rect(16, 108, w - 16, 323), 20, blend(card, accent, 15), panel);
-            let portrait_ring = rect(mid - 67, 103, mid + 67, 237);
             if !hc {
-                glass::ring(dc, portrait_ring, dp(2) as f32, accent);
+                let halo = size / 2 + 5;
+                box_(rect(center - halo, top - 5, center + halo, top + size + 5), halo, panel, accent);
             }
             // The approved character, never a substitute.
-            if hc || !glass::avatar(dc, dp(mid - 62), dp(d.fit_y(108)), dp(124)) {
-                box_(rect(mid - 36, 134, mid + 36, 206), 36, panel, ink);
-                icon(Icon::Aurora, mid - 15, 155, 30, ink);
+            if hc || !glass::avatar(dc, dp(center - size / 2), dp(d.fit_y(top)), dp(size)) {
+                let y = top + size / 2;
+                box_(rect(center - 36, y - 36, center + 36, y + 36), 36, panel, ink);
+                icon(Icon::Aurora, center - 15, y - 15, 30, ink);
             }
-            label_center(dc, "Аврора", rect(18, 232, w - 18, 262), dp(23), 650, ink);
-            label_center(
-                dc,
-                "Локальный диалог через Studio",
-                rect(18, 263, w - 18, 285),
-                dp(if w < 550 { 13 } else { 15 }),
-                400,
-                low,
-            );
             let active = d
                 .studio_route
                 .as_ref()
@@ -737,14 +732,23 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     super::RouteResult::Wait => "Повтори чуть позже",
                 }
             };
-            label_center(
-                dc,
-                status,
-                rect(18, 291, w - 18, 313),
-                dp(if w < 550 { 11 } else { 13 }),
-                400,
-                low,
-            );
+            if small {
+                label_center(dc, "Аврора", rect(18, 232, w - 18, 262), dp(23), 650, ink);
+                label_center(
+                    dc,
+                    "Локальный диалог через Studio",
+                    rect(18, 263, w - 18, 285),
+                    dp(13),
+                    400,
+                    low,
+                );
+                label_center(dc, status, rect(18, 291, w - 18, 313), dp(11), 400, low);
+            } else {
+                let left = w / 2 - 12;
+                txt("Аврора", left, 141, w - 28, 183, 34, 650, ink);
+                txt("Локальный диалог через Studio", left, 184, w - 28, 214, 17, 500, ink);
+                txt(status, left, 220, w - 28, 254, 13, 500, low);
+            }
         }
         Page::Tools => {
             let active = d
