@@ -660,6 +660,11 @@ public partial class MainWindow : Window
             if(islandPreview.Source is not BitmapImage privacy||!privacy.UriSource.ToString().EndsWith("Island3/privacy.png",StringComparison.Ordinal))
                 throw new InvalidOperationException("Privacy sample not visible.");
             CaptureWindow(Path.Combine(dir,"settings-privacy-demo.png"));
+            if(islandColumns is null||islandColumns.Children.Count<2)throw new InvalidOperationException("Appearance controls missing.");
+            var settings=(FrameworkElement)islandColumns.Children[1];
+            var offset=PageScroll.VerticalOffset+settings.TranslatePoint(new Point(0,0),PageScroll).Y;
+            PageScroll.ScrollToVerticalOffset(Math.Max(0,offset-12));UpdateLayout();
+            CaptureWindow(Path.Combine(dir,"settings-appearance.png"));
         }finally{
             islandFrame=original;islandLook=theme;ShowIslandLook();LeaveIslandReference();ModesNav.IsChecked=true;UpdateLayout();
         }

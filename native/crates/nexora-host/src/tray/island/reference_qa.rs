@@ -1190,6 +1190,16 @@ fn native_liquid_motion_v3_owned_visual_frames(){
     check(false,true);capture_on(&island,&dir,"06-telegram-demo.bmp",Some(0x1a1d26));
     d.reference_privacy.set(3);d.media_enabled.set(true);d.focus.set(Focus::Running(Instant::now()+std::time::Duration::from_secs(300)));d.paint_layout(false);
     check(true,true);capture_on(&island,&dir,"07-multiple-demo.bmp",Some(0xf3f4f6));
+    // Explicit combinations, all using only the local synthetic fixture.
+    d.reference_privacy.set(1);d.focus.set(Focus::Idle);d.paint_layout(false);
+    check(true,true);capture_on(&island,&dir,"20-mic-media-demo.bmp",Some(0x1a1d26));
+    d.media_enabled.set(false);d.focus.set(Focus::Running(Instant::now()+std::time::Duration::from_secs(300)));d.paint_layout(false);
+    check(false,true);capture_on(&island,&dir,"21-mic-timer-demo.bmp",Some(0xf3f4f6));
+    d.reference_privacy.set(0);d.focus.set(Focus::Idle);d.media_enabled.set(true);
+    d.media_view.borrow_mut().title="Видео • демо".into();d.paint_layout(false);
+    check(true,false);capture_on(&island,&dir,"22-video-title-demo.bmp",Some(0xf3f4f6));
+    d.media_view.borrow_mut().title="Тихий космос".into();
+    d.reference_privacy.set(3);d.focus.set(Focus::Running(Instant::now()+std::time::Duration::from_secs(300)));d.paint_layout(false);
     let activity=d.compact_layout(d.logical(origin)).activity.unwrap();
     let click=|r:Rect|{let x=d.dip((r.l+r.r)/2);let y=d.dip(18);unsafe{SendMessageW(w,0x202,0,((y as isize)<<16)|x as isize);}};
     click(activity);assert_eq!(d.page.get(),Page::PrivacyFixture);assert_eq!(d.curve.get().to,1.);
@@ -1233,5 +1243,11 @@ fn native_liquid_motion_v3_owned_visual_frames(){
     d.paint_layout(true);capture(&island,&dir,"19-volume-demo.bmp");
     assert!(d.volume_outcome.get().is_none());
     d.reference_privacy.set(0);d.media_enabled.set(false);d.focus.set(Focus::Idle);
-    println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=27;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
+    let clipboard_state=d.clipboard.borrow().state();
+    assert!(matches!(clipboard_state,super::super::clipboard_session::SessionState::Off|super::super::clipboard_session::SessionState::Unavailable));
+    d.to_page(Page::Clipboard);capture(&island,&dir,"23-clipboard-off.bmp");
+    assert_eq!(d.clipboard.borrow().state(),clipboard_state);
+    d.dismiss_expansion();d.paint_layout(true);
+    check(false,false);capture_on(&island,&dir,"24-core-bright-synthetic.bmp",Some(0x66d7f4));
+    println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=32;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
 }

@@ -51,12 +51,12 @@ jobs:
           $code=$LASTEXITCODE
           $text=$result -join "`n"
           $result|Out-Host
-          if($code -or $text -notmatch 'test result: ok\. 1 passed; 0 failed' -or $text -notmatch 'NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media\+timer;synthetic_privacy_priority;independent_routes;frames=27;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN'){throw 'Exact visual proof missing'}
+          if($code -or $text -notmatch 'test result: ok\. 1 passed; 0 failed' -or $text -notmatch 'NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media\+timer;synthetic_privacy_priority;independent_routes;frames=32;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN'){throw 'Exact visual proof missing'}
           Add-Type -AssemblyName System.Drawing
           [void](New-Item -ItemType Directory -Path $out)
-          $expected=@('01-core-light','02-core-dark','03-media-core','04-media-core-timer','05-discord-demo','06-telegram-demo','07-multiple-demo','08-microphone-privacy-demo','09-music-expanded','10-home-expanded','11-aurora-expanded','12-theme-0','12-theme-1','12-theme-2','12-theme-3','12-theme-4','13-home-theme-0','13-home-theme-1','13-home-theme-2','13-home-theme-3','13-home-theme-4','14-pc-synthetic','15-pc-unavailable','16-tools','17-widgets','18-timer','19-volume-demo')
+          $expected=@('01-core-light','02-core-dark','03-media-core','04-media-core-timer','05-discord-demo','06-telegram-demo','07-multiple-demo','08-microphone-privacy-demo','09-music-expanded','10-home-expanded','11-aurora-expanded','12-theme-0','12-theme-1','12-theme-2','12-theme-3','12-theme-4','13-home-theme-0','13-home-theme-1','13-home-theme-2','13-home-theme-3','13-home-theme-4','14-pc-synthetic','15-pc-unavailable','16-tools','17-widgets','18-timer','19-volume-demo','20-mic-media-demo','21-mic-timer-demo','22-video-title-demo','23-clipboard-off','24-core-bright-synthetic')
           $actual=@(Get-ChildItem -LiteralPath $bin -File -Filter '*.bmp')
-          if( $actual.Count -ne 27 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
+          if( $actual.Count -ne 32 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
           $meta=@()
           foreach($name in $expected){
             $f=Get-Item -LiteralPath (Join-Path $bin ($name+'.bmp'))
@@ -125,11 +125,11 @@ jobs:
             foreach($n in $expected){$f=Get-Item -LiteralPath (Join-Path $from ($n+'.png'));Copy-Item -LiteralPath $f.FullName -Destination $out;$sha=(Get-FileHash -LiteralPath $f.FullName).Hash;$digests+=$sha;Write-Host "ISLAND3_STUDIO_FRAME $n SHA256=$sha"}
             if(@($digests|Sort-Object -Unique).Count -ne 7){throw 'Duplicate constructor state'}
             $settings=Join-Path $profile 'island3-settings-qa'
-            $screens=@('settings-multi-demo','settings-home','settings-privacy-demo')
+            $screens=@('settings-multi-demo','settings-home','settings-privacy-demo','settings-appearance')
             $files=@(Get-ChildItem -LiteralPath $settings -File -Filter '*.png')
-            if($files.Count -ne 3 -or @(Compare-Object ($screens|Sort-Object) ($files.BaseName|Sort-Object)).Count){throw 'Missing settings route frames'}
+            if($files.Count -ne 4 -or @(Compare-Object ($screens|Sort-Object) ($files.BaseName|Sort-Object)).Count){throw 'Missing settings route frames'}
             foreach($n in $screens){$f=Get-Item -LiteralPath (Join-Path $settings ($n+'.png'));Copy-Item -LiteralPath $f.FullName -Destination $out;Write-Host "ISLAND3_STUDIO_FRAME $n SHA256=$((Get-FileHash -LiteralPath $f.FullName).Hash)"}
-            Write-Host 'ISLAND3_SETTINGS_WINDOW=PASS;safe_profile;actual_WPF_tree;frames=3'
+            Write-Host 'ISLAND3_SETTINGS_WINDOW=PASS;safe_profile;actual_WPF_tree;frames=4'
             Write-Host 'ISLAND3_CONSTRUCTOR_WPF=PASS shared_native_geometry;synthetic_only;frames=7;exit=0;actual_mic=NOT_RUN'
           }finally{if(!$proc.HasExited){$proc.Kill();[void]$proc.WaitForExit(5000)};$proc.Dispose()}
       - name: Small synthetic constructor evidence

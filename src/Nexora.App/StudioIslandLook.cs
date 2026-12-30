@@ -39,6 +39,8 @@ public partial class MainWindow
     private string islandFrame = "compact";
     private Image? islandPreview;
     private Grid? islandStage;
+    private WrapPanel? islandCompactFrames, islandExpandedFrames;
+    private Button? islandCompactCategory, islandExpandedCategory;
     private Grid? islandColumns;
     private readonly List<Button> islandFramePills = new(), islandThemeTiles = new(), islandPlacements = new(), islandOpenings = new();
     private Slider? islandScale, islandOpacity;
@@ -176,8 +178,9 @@ public partial class MainWindow
         islandStage.Children.Add(islandPreview);
         var scene = new Border { CornerRadius = new CornerRadius(12), Child = islandStage };
         scene.SetResourceReference(Border.BackgroundProperty, "SceneHeroCover");
-        var compactFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0) };
-        var expandedFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 3, 0, 0) };
+        var compactFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+        var expandedFrames = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+        islandCompactFrames=compactFrames;islandExpandedFrames=expandedFrames;
         foreach (var (id, name) in new[] { ("compact", "Часы"), ("track", "Музыка"), ("timer-demo", "Таймер"), ("media-timer-demo", "Музыка + таймер"), ("discord-demo", "Discord · демо"), ("telegram-demo", "Telegram · демо"), ("multi-demo", "Несколько событий"), ("home", "Главная"), ("music", "Плеер"), ("timer", "Таймер · раскрытый"), ("pc", "ПК · демо"), ("widgets", "Виджеты"), ("sound", "Звук · демо"), ("aurora", "Аврора"), ("tools", "Инструменты"), ("privacy", "Микрофон · демо") })
         {
             var pill = new Button { Content = name, Tag = id, Style = (Style)FindResource("StudioTab"), Margin = new Thickness(3, 0, 3, 0) };
@@ -189,12 +192,15 @@ public partial class MainWindow
         islandPreviewNote.Margin = new Thickness(0, 9, 0, 0);
         var left = new StackPanel();
         left.Children.Add(Say("Предпросмотр острова", 18, true));
+        var category = new WrapPanel { Margin = new Thickness(0,10,0,4) };
+        islandCompactCategory=new Button { Content="Компактный",Style=(Style)FindResource("StudioTab"),Margin=new Thickness(0,0,6,0) };
+        islandExpandedCategory=new Button { Content="Раскрытый · снимки",Style=(Style)FindResource("StudioTab") };
+        islandCompactCategory.Click+=(_,_)=>{islandFrame="compact";ShowIslandLook();};
+        islandExpandedCategory.Click+=(_,_)=>{islandFrame="home";ShowIslandLook();};
+        category.Children.Add(islandCompactCategory);category.Children.Add(islandExpandedCategory);
+        left.Children.Add(category);left.Children.Add(compactFrames);left.Children.Add(expandedFrames);
         scene.Margin = new Thickness(0, 12, 0, 0);
         left.Children.Add(scene); left.Children.Add(islandPreviewNote);
-        var compactTitle=Say("Компактные активности",13,true);compactTitle.Margin=new Thickness(0,14,0,4);
-        left.Children.Add(compactTitle);left.Children.Add(compactFrames);
-        var expandedTitle=Say("Раскрытые панели · снимки",13,true);expandedTitle.Margin=new Thickness(0,12,0,4);
-        left.Children.Add(expandedTitle);left.Children.Add(expandedFrames);
 
         // ---- settings
         TextBlock Caption(string text, double top) { var t = Say(text, 13.5, true); t.Margin = new Thickness(0, top, 0, 8); return t; }
@@ -341,7 +347,7 @@ public partial class MainWindow
         Grid.SetColumn(settings, wide ? 1 : 0); Grid.SetRow(settings, wide ? 0 : 1);
         preview.Margin = new Thickness(0, 0, wide ? 7 : 0, 0);
         settings.Margin = wide ? new Thickness(7, 0, 0, 0) : new Thickness(0, 14, 0, 0);
-        if (islandStage is not null) islandStage.Height = wide ? 372 : 300;
+        if (islandStage is not null) islandStage.Height = Island3CompactPreview.IsCompact(islandFrame) ? 175 : (wide ? 420 : 390);
     }
 
     // The stage keeps room for the largest size, so moving the slider shows the real proportion.
@@ -360,7 +366,7 @@ public partial class MainWindow
         if(Island3CompactPreview.IsCompact(islandFrame))
         {
             var preview=Island3CompactPreview.Render(islandFrame,islandLook.Theme);
-            islandPreview.Source=preview;islandPreview.Width=preview.Width;islandPreview.Height=preview.Height;
+            islandPreview.Source=preview;islandPreview.Width=preview.Width;islandPreview.Height=preview.Height;islandPreview.Clip=null;
         }
         else
         {
@@ -369,11 +375,20 @@ public partial class MainWindow
             var frame = islandFrame=="home" ? "home-"+islandLook.Theme : islandFrame;
             var picture=IslandPicture("Island3/"+frame+".png");
             islandPreview.Source=picture;islandPreview.Width=picture.PixelWidth;islandPreview.Height=picture.PixelHeight;
+            // Captured original PNG remains untouched; only the preview uses the
+            // native rounded outer surface, instead of displaying its rectangular buffer.
+            islandPreview.Clip=new RectangleGeometry(new Rect(0,0,picture.PixelWidth,picture.PixelHeight),20,20);
         }
         if(islandPreviewNote is not null) islandPreviewNote.Text=TranslateStudio(Island3CompactPreview.IsCompact(islandFrame)
             ? "Интерактивный визуальный пример · тестовые события, общая геометрия с нативным островом."
             : islandFrame=="home" ? "Нативный снимок выбранной темы · тестовый стенд, не текущие показатели."
             : "Нативный снимок темы Aurora · тестовые данные; остальные темы можно сравнить на Главной.");
+        bool compact=Island3CompactPreview.IsCompact(islandFrame);
+        if(islandCompactFrames is not null)islandCompactFrames.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+        if(islandExpandedFrames is not null)islandExpandedFrames.Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+        if(islandCompactCategory is not null)StudioNavSelection.SetIsCurrent(islandCompactCategory,compact);
+        if(islandExpandedCategory is not null)StudioNavSelection.SetIsCurrent(islandExpandedCategory,!compact);
+        LayoutIslandLook();
         FitIslandPreview();
         islandPreview.Opacity = islandLook.Opacity / 100.0;
         islandPreview.Margin = new Thickness(0, islandLook.Edge ? 0 : 14, 0, 0);

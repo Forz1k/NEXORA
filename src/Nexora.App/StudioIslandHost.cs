@@ -72,7 +72,7 @@ public partial class MainWindow
         if (!Equals(islandRun.Content, action)) islandRun.Content = action;
         islandRun.IsEnabled = !islandStarting && (on ? own : here && !safeMode);
         string state = TranslateStudio(problem ?? (on ? own ? "Остров на экране: вверху по центру. Правая кнопка мыши открывает его меню." : "Другой экземпляр острова. Закрой его через собственное меню."
-            : here ? "Остров не запущен." : "В этой сборке нет острова."));
+            : safeMode ? "Безопасный профиль: запуск недоступен, предпросмотр работает отдельно." : here ? "Остров не запущен." : "Нативный модуль не входит в эту сборку. Предпросмотр доступен."));
         if (islandRunState.Text != state) islandRunState.Text = state;
     }
 
