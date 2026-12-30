@@ -90,7 +90,7 @@ public partial class MainWindow
             finally { islandStarting = false; ShowIslandRun(problem); }
             if(problem is not null)return;
         }
-        Dispatcher.BeginInvoke(() => ShowIslandRun(), DispatcherPriority.Background);
+        _ = Dispatcher.BeginInvoke(() => ShowIslandRun(), DispatcherPriority.Background);
     }
 
     private readonly record struct IslandStartResult(string? Problem, int Pid, long Generation, bool Authenticated);
@@ -149,7 +149,7 @@ public partial class MainWindow
                 byte[] nonce = RandomNumberGenerator.GetBytes(16);
                 var hello = IslandHello(1,(uint)Environment.ProcessId,
                     (ulong)parent.StartTime.ToFileTimeUtc(),(ulong)created,nonce);
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
                 await launched.StandardInput.BaseStream.WriteAsync(hello.AsMemory(), timeout.Token).AsTask().WaitAsync(timeout.Token).ConfigureAwait(false);
                 await launched.StandardInput.BaseStream.FlushAsync(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
                 byte[] reply = new byte[48];
