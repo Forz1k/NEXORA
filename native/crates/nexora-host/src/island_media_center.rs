@@ -275,6 +275,88 @@ impl LocalLyrics {
         self.attached.as_ref().map(|(_, l)| l)
     }
 }
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum MediaLayout {
+    CoverOnly,
+    #[default]
+    Split,
+    LyricsOnly,
+}
+#[derive(Debug, Default)]
+pub struct LyricViewport {
+    key: Option<TrackKey>,
+    first_manual: Option<usize>,
+    pub layout: MediaLayout,
+}
+#[derive(Debug, Eq, PartialEq)]
+pub enum LyricFrame {
+    Hidden,
+    NoSource,
+    Rows {
+        range: std::ops::Range<usize>,
+        active: Option<usize>,
+        following: bool,
+    },
+}
+impl LyricViewport {
+    /// New track / consent revocation discards the participant's former scroll position.
+    fn check_key(&mut self, key: Option<TrackKey>) {
+        if self.key != key {
+            self.key = key;
+            self.first_manual = None;
+        }
+    }
+    pub fn follow(&mut self) {
+        self.first_manual = None;
+    }
+    pub fn frame(
+        &mut self,
+        key: Option<TrackKey>,
+        doc: Option<&Lyrics>,
+        elapsed_ms: Option<i64>,
+        offset_ms: i64,
+        rows: usize,
+    ) -> LyricFrame {
+        self.check_key(key);
+        if self.layout == MediaLayout::CoverOnly {
+            return LyricFrame::Hidden;
+        }
+        let Some(doc) = doc.filter(|d| key.is_some() && !d.lines.is_empty()) else {
+            self.first_manual = None;
+            return LyricFrame::NoSource;
+        };
+        let rows = rows.clamp(1, 24).min(doc.lines.len());
+        let active = elapsed_ms.and_then(|p| doc.active_line(p, offset_ms));
+        let anchor = self
+            .first_manual
+            .unwrap_or_else(|| active.unwrap_or(0).saturating_sub(rows / 2));
+        let first = anchor.min(doc.lines.len() - rows);
+        LyricFrame::Rows {
+            range: first..first + rows,
+            active,
+            following: self.first_manual.is_none(),
+        }
+    }
+    /// A native wheel/keyboard event moves only this viewport; no seek, audio or provider actions.
+    pub fn scroll(
+        &mut self,
+        key: Option<TrackKey>,
+        doc: Option<&Lyrics>,
+        elapsed_ms: Option<i64>,
+        offset_ms: i64,
+        rows: usize,
+        delta: isize,
+    ) {
+        if delta == 0 {
+            return;
+        }
+        if let LyricFrame::Rows { range, .. } = self.frame(key, doc, elapsed_ms, offset_ms, rows) {
+            let max = doc.map_or(0, |d| d.lines.len().saturating_sub(range.len()));
+            self.first_manual = Some(range.start.saturating_add_signed(delta).min(max));
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,5 +445,60 @@ mod tests {
         }
         assert!(Lyrics::parse(("a".repeat(385)).as_bytes(), Format::Plain).is_err());
         assert!(Lyrics::parse("[00:01]".repeat(17).as_bytes(), Format::Lrc).is_err());
+    }
+
+    #[test]
+    fn lyric_window_follows_manually_scrolls_returns_and_resets() {
+        let track = Some(TrackKey {
+            client_cookie: 1,
+            track_revision: 4,
+        });
+        let doc = Lyrics::parse(
+            b"[00:01]a\n[00:02]b\n[00:03]c\n[00:04]d\n[00:05]e",
+            Format::Lrc,
+        )
+        .unwrap();
+        let mut view = LyricViewport::default();
+        assert_eq!(
+            view.frame(track, Some(&doc), Some(4000), 0, 3),
+            LyricFrame::Rows {
+                range: 2..5,
+                active: Some(3),
+                following: true
+            }
+        );
+        view.scroll(track, Some(&doc), Some(4000), 0, 3, -9);
+        assert_eq!(
+            view.frame(track, Some(&doc), Some(5000), 0, 3),
+            LyricFrame::Rows {
+                range: 0..3,
+                active: Some(4),
+                following: false
+            }
+        );
+        view.follow();
+        assert_eq!(
+            view.frame(track, Some(&doc), Some(5000), 0, 3),
+            LyricFrame::Rows {
+                range: 2..5,
+                active: Some(4),
+                following: true
+            }
+        );
+        view.layout = MediaLayout::CoverOnly;
+        assert_eq!(
+            view.frame(track, Some(&doc), None, 0, 3),
+            LyricFrame::Hidden
+        );
+        view.layout = MediaLayout::LyricsOnly;
+        assert_eq!(view.frame(None, None, None, 0, 3), LyricFrame::NoSource);
+        assert_eq!(
+            view.frame(track, Some(&doc), None, 0, 3),
+            LyricFrame::Rows {
+                range: 0..3,
+                active: None,
+                following: true
+            }
+        );
     }
 }

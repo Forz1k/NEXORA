@@ -1109,6 +1109,143 @@ mod hosted {
                 "ISLAND_MEDIA_SELECTION_SINGLE_NOT_RUN=fixture_absent_from_independently_qualified_bounded_list"
             );
         }
+        let generation = island.data.media_view.borrow().generation;
+        unsafe { UpdateWindow(w) };
+        assert_eq!(
+            d.media_presented.get(),
+            generation,
+            "actual owned WM_PAINT presented generation"
+        );
+        assert!(!d.media_client.borrow().as_ref().unwrap().command(Request {
+            generation: generation.wrapping_add(1),
+            action: Action::Pause
+        }));
+        assert!(!d.media_client.borrow().as_ref().unwrap().command(Request {
+            generation,
+            action: Action::Next
+        }));
+        assert!(
+            rx.try_recv().is_err(),
+            "no unsolicited or unsupported controls"
+        );
+        // Click exact owned controls through production WndProc, never global input.
+        let press = |action: Action, button: Button| {
+            let mut shown = 0;
+            assert!(
+                until(|| {
+                    unsafe { UpdateWindow(w) };
+                    let v = d.media_view.borrow();
+                    let req = Request {
+                        generation: d.media_presented.get(),
+                        action,
+                    };
+                    let client = d.media_client.borrow();
+                    let c = client.as_ref().unwrap();
+                    let mailbox = c.mailbox.lock().unwrap_or_else(|e| e.into_inner());
+                    let input_ready = !mailbox.busy
+                        && !c.signal.dirty.load(Ordering::Acquire)
+                        && mailbox.snapshot.generation == d.media_presented.get()
+                        && d.drawn
+                            .get()
+                            .is_some_and(|(p, _, _)| p == crate::tray::island::Page::Music);
+                    if input_ready
+                        && v.source == app_id
+                        && matches!(
+                            v.title.as_str(),
+                            "NEXORA synthetic cue (silent)" | "NEXORA synthetic cue 2"
+                        )
+                        && v.accepts(req)
+                    {
+                        shown = v.generation;
+                        true
+                    } else {
+                        false
+                    }
+                }),
+                "supported fixture control must be presented"
+            );
+            // Synchronous same-thread message to this test-owned HWND. Do not pump an
+            // unrelated new snapshot between fixture identity qualification and command.
+            assert!(current(&manager).ok().flatten().is_some_and(|session| {
+                session
+                    .SourceAppUserModelId()
+                    .ok()
+                    .is_some_and(|v| v.to_string_lossy() == app_id)
+            }));
+            assert_eq!(d.media_presented.get(), shown);
+            assert_eq!(d.media_view.borrow().source, app_id);
+            unsafe {
+                SendMessageW(
+                    w,
+                    0x202,
+                    0,
+                    d.test_point(crate::tray::island::Target::Transport(action)),
+                );
+            }
+
+            println!(
+                "ISLAND_MEDIA_INPUT=action_{action:?};ack_{};mode_{:?};generation_{}",
+                d.media_view.borrow().result,
+                d.media_view.borrow().mode,
+                shown
+            );
+            let mut received = None;
+            assert!(
+                until(|| match rx.try_recv() {
+                    Ok(actual) => {
+                        received = Some(actual);
+                        true
+                    }
+                    Err(_) => false,
+                }),
+                "own fixture control event missing"
+            );
+            assert_eq!(
+                received,
+                Some(button),
+                "no unexpected command instead of explicit action"
+            );
+            assert!(
+                until(|| d.media_view.borrow().generation != shown),
+                "actual session refreshed after command"
+            );
+            assert!(rx.try_recv().is_err(), "no extra fixture control events");
+        };
+        press(Action::Pause, Button::Pause);
+        fixture.0.SetPlaybackStatus(LocalStatus::Paused).unwrap();
+        assert!(
+            until(|| d.media_view.borrow().state == "На паузе"
+                && d.media_view.borrow().actions == Action::Play.bit()),
+            "actual playback-change event"
+        );
+        let p = fixture.0.DisplayUpdater().unwrap();
+        p.MusicProperties()
+            .unwrap()
+            .SetTitle(&HSTRING::from("NEXORA synthetic cue 2"))
+            .unwrap();
+        p.Update().unwrap();
+        assert!(
+            until(|| d.media_view.borrow().title == "NEXORA synthetic cue 2"),
+            "metadata-change event"
+        );
+        unsafe { UpdateWindow(w) };
+        assert!(!d.media_client.borrow().as_ref().unwrap().command(Request {
+            generation,
+            action: Action::Pause
+        }));
+        press(Action::Play, Button::Play);
+        fixture.0.SetPlaybackStatus(LocalStatus::Playing).unwrap();
+        // Start with Next/Previous disabled, then change advertised capability in our fixture.
+        fixture.0.SetIsPreviousEnabled(true).unwrap();
+        fixture.0.SetIsNextEnabled(true).unwrap();
+        assert!(
+            until(|| d.media_view.borrow().state == "Воспроизводится"
+                && d.media_view.borrow().actions
+                    == (Action::Previous.bit() | Action::Pause.bit() | Action::Next.bit())),
+            "real changed capability set"
+        );
+        press(Action::Previous, Button::Previous);
+        press(Action::Next, Button::Next);
         // A real owner-created timeline; no audio and no OS-wide input. A provider which
         // does not advertise seek may still report duration; do not call transport in that case.
         {
@@ -1188,127 +1325,6 @@ mod hosted {
                 .unwrap();
             println!("ISLAND_TIMELINE_PASS=synthetic_album_duration_90s_elapsed_21s");
         }
-        let generation = island.data.media_view.borrow().generation;
-        unsafe { UpdateWindow(w) };
-        assert_eq!(
-            d.media_presented.get(),
-            generation,
-            "actual owned WM_PAINT presented generation"
-        );
-        assert!(!d.media_client.borrow().as_ref().unwrap().command(Request {
-            generation: generation.wrapping_add(1),
-            action: Action::Pause
-        }));
-        assert!(!d.media_client.borrow().as_ref().unwrap().command(Request {
-            generation,
-            action: Action::Next
-        }));
-        assert!(
-            rx.try_recv().is_err(),
-            "no unsolicited or unsupported controls"
-        );
-        // Click exact owned controls through production WndProc, never global input.
-        let press = |action: Action, button: Button| {
-            let mut shown = 0;
-            assert!(
-                until(|| {
-                    unsafe { UpdateWindow(w) };
-                    let v = d.media_view.borrow();
-                    let req = Request {
-                        generation: d.media_presented.get(),
-                        action,
-                    };
-                    if v.source == app_id
-                        && matches!(
-                            v.title.as_str(),
-                            "NEXORA synthetic cue (silent)" | "NEXORA synthetic cue 2"
-                        )
-                        && v.accepts(req)
-                    {
-                        shown = v.generation;
-                        true
-                    } else {
-                        false
-                    }
-                }),
-                "supported fixture control must be presented"
-            );
-            // Synchronous same-thread message to this test-owned HWND. Do not pump an
-            // unrelated new snapshot between fixture identity qualification and command.
-            assert!(current(&manager).ok().flatten().is_some_and(|session| {
-                session
-                    .SourceAppUserModelId()
-                    .ok()
-                    .is_some_and(|v| v.to_string_lossy() == app_id)
-            }));
-            assert_eq!(d.media_presented.get(), shown);
-            assert_eq!(d.media_view.borrow().source, app_id);
-            unsafe {
-                SendMessageW(
-                    w,
-                    0x202,
-                    0,
-                    d.test_point(crate::tray::island::Target::Transport(action)),
-                );
-            }
-
-            let mut received = None;
-            assert!(
-                until(|| match rx.try_recv() {
-                    Ok(actual) => {
-                        received = Some(actual);
-                        true
-                    }
-                    Err(_) => false,
-                }),
-                "own fixture control event missing"
-            );
-            assert_eq!(
-                received,
-                Some(button),
-                "no unexpected command instead of explicit action"
-            );
-            assert!(
-                until(|| d.media_view.borrow().generation != shown),
-                "actual session refreshed after command"
-            );
-            assert!(rx.try_recv().is_err(), "no extra fixture control events");
-        };
-        press(Action::Pause, Button::Pause);
-        fixture.0.SetPlaybackStatus(LocalStatus::Paused).unwrap();
-        assert!(
-            until(|| d.media_view.borrow().state == "На паузе"
-                && d.media_view.borrow().actions == Action::Play.bit()),
-            "actual playback-change event"
-        );
-        let p = fixture.0.DisplayUpdater().unwrap();
-        p.MusicProperties()
-            .unwrap()
-            .SetTitle(&HSTRING::from("NEXORA synthetic cue 2"))
-            .unwrap();
-        p.Update().unwrap();
-        assert!(
-            until(|| d.media_view.borrow().title == "NEXORA synthetic cue 2"),
-            "metadata-change event"
-        );
-        unsafe { UpdateWindow(w) };
-        assert!(!d.media_client.borrow().as_ref().unwrap().command(Request {
-            generation,
-            action: Action::Pause
-        }));
-        press(Action::Play, Button::Play);
-        fixture.0.SetPlaybackStatus(LocalStatus::Playing).unwrap();
-        // Start with Next/Previous disabled, then change advertised capability in our fixture.
-        fixture.0.SetIsPreviousEnabled(true).unwrap();
-        fixture.0.SetIsNextEnabled(true).unwrap();
-        assert!(
-            until(|| d.media_view.borrow().state == "Воспроизводится"
-                && d.media_view.borrow().actions
-                    == (Action::Previous.bit() | Action::Pause.bit() | Action::Next.bit())),
-            "real changed capability set"
-        );
-        press(Action::Previous, Button::Previous);
-        press(Action::Next, Button::Next);
         if fixed_supported {
             island.hide_for_game(true);
             assert!(
