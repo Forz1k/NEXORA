@@ -38,7 +38,7 @@ public partial class App
 
         if(clipboardIslandOnly && (!hosted || Environment.GetEnvironmentVariable("NEXORA_ISOLATED_CLIPBOARD_QA")!="1" ||
             Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||
-            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/island-clipboard-foundation" or "refs/heads/feature/island-clipboard-ui-v1")))
+            Environment.GetEnvironmentVariable("GITHUB_REF") is not ("refs/heads/feature/island-clipboard-foundation" or "refs/heads/feature/island-clipboard-ui-v1" or "refs/heads/feature/island-clipboard-copy-v1")))
         {Stop(2);return;}
 
         if(homeOnly && (!hosted || Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="Forz1k/NEXORA" ||

@@ -1,7 +1,7 @@
 name: Clipboard foundation (isolated synthetic QA)
 on:
   push:
-    branches: [feature/island-clipboard-foundation, feature/island-clipboard-ui-v1]
+    branches: [feature/island-clipboard-foundation, feature/island-clipboard-ui-v1, feature/island-clipboard-copy-v1]
   workflow_dispatch:
 permissions:
   contents: read

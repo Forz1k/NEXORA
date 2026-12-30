@@ -815,7 +815,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     let seconds=row.expires_at.saturating_duration_since(Instant::now()).as_secs();
                     let generic=format!("{} · {} мин{}",kind,seconds.div_ceil(60),if row.pinned{" · закреплено"}else{""});
                     let text=view.preview(row).map_or(generic,|p|p.replace(['\r','\n']," "));
-                    txt(&text,28,y+5,super::clipboard_ui::View::row_text_right(w),y+39,13,500,ink);
+                    txt(&text,28,y+5,super::clipboard_ui::View::row_text_right(w,view.can_copy(row)),y+39,13,500,ink);
                 }
                 let shown=view.rows().count();
                 if shown==0{

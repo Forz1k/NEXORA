@@ -2,13 +2,14 @@
 //! all launch, read, process exit verification, pruning and filtering run on
 //! private broker. No product renderer, hotkey or setup command invokes this yet.
 #![allow(dead_code)]
-use super::{clipboard_worker::{self,Cancel,Worker,WorkerResult},package::StudioPackage};
+use super::{clipboard_worker::{self,Cancel,Worker,WorkerResult,WorkerCopy},package::StudioPackage};
+use crate::island_model::clipboard_worker_wire::CopyStatus;
 use crate::island_model::clipboard::{History,Kind};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::{Arc,Mutex,TryLockError,mpsc::{self,Receiver,SyncSender,RecvTimeoutError}};
-use std::sync::atomic::{AtomicU8,AtomicU64,Ordering};
+use std::sync::atomic::{AtomicBool,AtomicU8,AtomicU64,Ordering};
 use std::thread;
 use std::time::Instant;
 type Raw=*mut c_void;
@@ -34,10 +35,29 @@ pub(crate) struct Row{pub(crate) id:u64,pub(crate) kind:Kind,pub(crate) pinned:b
 pub(crate) enum Event{
     Changed{token:Token,count:usize},
     Snapshot{token:Token,request:u64,rows:Vec<Row>,total:usize},
-    FullText{token:Token,request:u64,id:u64,text:Option<String>,expires_at:Option<Instant>},
-    CopyUnavailable{token:Token,request:u64}
+    FullText{token:Token,request:u64,id:u64,text:Option<String>,expires_at:Option<Instant>}
 }
-impl Event{pub(crate) fn token(&self)->Token{match self{Self::Changed{token,..}|Self::Snapshot{token,..}|Self::FullText{token,..}|Self::CopyUnavailable{token,..}=>*token}}}
+impl Event{pub(crate) fn token(&self)->Token{match self{Self::Changed{token,..}|Self::Snapshot{token,..}|Self::FullText{token,..}=>*token}}}
+/// Outcome is metadata only and remains observable after a transport failure.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum CopyOutcome{Copied,NotCopied,Cleared,Unconfirmed}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct CopyNotice{pub(crate) token:Token,pub(crate) request:u64,pub(crate) outcome:CopyOutcome}
+#[derive(Default)]struct CopySlot{result:Mutex<Option<CopyNotice>>,ui_revoked:AtomicBool}
+impl CopySlot{
+    fn publish(&self,notice:CopyNotice){
+        if let Ok(mut slot)=self.result.lock()&&!self.ui_revoked.load(Ordering::Acquire){*slot=Some(notice);}
+    }
+    fn take(&self)->Option<CopyNotice>{
+        if self.ui_revoked.load(Ordering::Acquire){return None}
+        let notice=self.result.try_lock().ok()?.take()?;
+        (!self.ui_revoked.load(Ordering::Acquire)).then_some(notice)
+    }
+    fn clear_ui(&self){
+        self.ui_revoked.store(true,Ordering::Release);
+        if let Ok(mut slot)=self.result.try_lock(){*slot=None;}
+    }
+}
 enum Command{
     Sequence{token:Token,sequence:u32},
     Snapshot{token:Token,request:u64,query:String,kind:Option<Kind>,reveal:bool},
@@ -76,8 +96,9 @@ impl EventSlot{
         drop(self.payload.lock().unwrap_or_else(|e|e.into_inner()).take());
     }
 }
+struct Outputs{events:Arc<EventSlot>,copies:Arc<CopySlot>}
 pub(crate) struct Broker{
-    token:Token,send:Option<SyncSender<Command>>,events:Arc<EventSlot>,
+    token:Token,send:Option<SyncSender<Command>>,events:Arc<EventSlot>,copies:Arc<CopySlot>,
     cancel:Cancel,status:Arc<AtomicU8>,thread:Option<thread::JoinHandle<()>>
 }
 impl Broker{
@@ -92,11 +113,11 @@ impl Broker{
         let session=NEXT_SESSION.try_update(Ordering::AcqRel,Ordering::Acquire,|x|x.checked_add(1)).map_err(|_|std::io::ErrorKind::InvalidData)?;
         let token=Token{session,epoch:history.epoch()};
         let cancel=Cancel::new();let status=Arc::new(AtomicU8::new(STARTING));
-        let (send,queue)=mpsc::sync_channel(1);let events=Arc::new(EventSlot::default());
-        let c=cancel.clone();let s=status.clone();let out=events.clone();
+        let (send,queue)=mpsc::sync_channel(1);let events=Arc::new(EventSlot::default());let copies=Arc::new(CopySlot::default());
+        let c=cancel.clone();let s=status.clone();let out=events.clone();let copy_out=copies.clone();
         let thread=thread::Builder::new().name("clipboard-private-broker".into())
-            .spawn(move||run(package,history,token,c,s,queue,out))?;
-        Ok(Self{token,send:Some(send),events,cancel,status,thread:Some(thread)})
+            .spawn(move||run(package,history,token,c,s,queue,Outputs{events:out,copies:copy_out}))?;
+        Ok(Self{token,send:Some(send),events,copies,cancel,status,thread:Some(thread)})
     }
     pub(crate) fn token(&self)->Token{self.token}
     pub(crate) fn state(&self)->State{state(self.status.load(Ordering::Acquire))}
@@ -111,9 +132,13 @@ impl Broker{
     }
     pub(crate) fn pin(&self,id:u64,on:bool)->bool{id!=0&&self.put(Command::Pin{token:self.token,id,on})}
     pub(crate) fn delete(&self,id:u64)->bool{id!=0&&self.put(Command::Delete{token:self.token,id})}
-    /// Intentionally unavailable until explicit recopy is process-contained.
+    /// Explicit scoped recopy only; never from a capture notification.
     pub(crate) fn copy_explicit(&self,request:u64,id:u64)->bool{
         request!=0&&id!=0&&self.put(Command::Copy{token:self.token,request,id})
+    }
+    pub(crate) fn copy_notice(&self)->Option<CopyNotice>{
+        let notice=self.copies.take()?;
+        (notice.token==self.token).then_some(notice)
     }
     pub(crate) fn try_event(&self)->Option<Event>{
         if !self.active(){return None}
@@ -132,7 +157,7 @@ impl Broker{
     pub(crate) fn revoke(&mut self){
         self.cancel.revoke();let _=self.status.compare_exchange(READY,REVOKED,Ordering::AcqRel,Ordering::Acquire);
         let _=self.status.compare_exchange(STARTING,REVOKED,Ordering::AcqRel,Ordering::Acquire);
-        self.events.clear_ui();drop(self.send.take());
+        self.events.clear_ui();self.copies.clear_ui();drop(self.send.take());
     }
     /// Nonblocking terminal observation. Do not join a running broker.
     pub(crate) fn stopped(&self)->bool{self.thread.as_ref().is_none_or(|t|t.is_finished())}
@@ -142,7 +167,8 @@ fn send_event(cancel:&Cancel,tx:&EventSlot,event:Event){tx.publish(cancel,event)
 fn changed(h:&mut History,token:Token,c:&Cancel,tx:&EventSlot){
     let count=h.find("",None,Instant::now()).len();send_event(c,tx,Event::Changed{token,count});
 }
-fn run(package:Arc<StudioPackage>,mut history:History,token:Token,cancel:Cancel,status:Arc<AtomicU8>,queue:Receiver<Command>,events:Arc<EventSlot>){
+fn run(package:Arc<StudioPackage>,mut history:History,token:Token,cancel:Cancel,status:Arc<AtomicU8>,queue:Receiver<Command>,outputs:Outputs){
+    let Outputs{events,copies}=outputs;
     let Some(permit)=history.launch_permit()else{status.store(UNAVAILABLE,Ordering::Release);return};
     let mut worker=match Worker::start_cancellable(&package,&permit,cancel.clone()){
         Ok(w)=>w, Err(e)=>{
@@ -191,7 +217,17 @@ fn run(package:Arc<StudioPackage>,mut history:History,token:Token,cancel:Cancel,
             }
             Command::Pin{id,on,..}=>{history.pin(id,on,Instant::now());changed(&mut history,token,&cancel,&events);}
             Command::Delete{id,..}=>{history.delete(id,Instant::now());changed(&mut history,token,&cancel,&events);}
-            Command::Copy{request,id,..}=>{let _=id;send_event(&cancel,&events,Event::CopyUnavailable{token,request});}
+            Command::Copy{request,id,..}=>{
+                let (outcome,stop)=match worker.copy(&mut history,id){
+                    WorkerCopy::Known(CopyStatus::Copied)=>(CopyOutcome::Copied,false),
+                    WorkerCopy::Known(CopyStatus::Unavailable)=>(CopyOutcome::NotCopied,false),
+                    WorkerCopy::Known(CopyStatus::ClearedAfterFailure)=>(CopyOutcome::Cleared,false),
+                    WorkerCopy::NotStarted{..}=>(CopyOutcome::NotCopied,true),
+                    WorkerCopy::Unconfirmed{..}=>(CopyOutcome::Unconfirmed,true),
+                };
+                copies.publish(CopyNotice{token,request,outcome});
+                if stop{unavailable=true;break}
+            }
         }
     }
     history.disable();
@@ -233,5 +269,12 @@ mod event_slot_tests{
         assert!(matches!(slot.take(token),Some(Event::Changed{count:3,..})));
         cancel.revoke();slot.clear_ui();slot.publish(&cancel,Event::Changed{token,count:99});
         assert!(slot.take(token).is_none());
+    }
+    #[test]
+    fn terminal_copy_metadata_is_one_shot_and_ui_revocation_discards_it(){
+        let slot=CopySlot::default();let token=Token{session:9,epoch:3};
+        let n=CopyNotice{token,request:4,outcome:CopyOutcome::Unconfirmed};
+        slot.publish(n);assert_eq!(slot.take(),Some(n));assert_eq!(slot.take(),None);
+        slot.publish(n);slot.clear_ui();slot.publish(n);assert_eq!(slot.take(),None);
     }
 }

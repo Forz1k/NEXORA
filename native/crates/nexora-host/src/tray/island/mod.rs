@@ -2534,6 +2534,10 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
     println!("CLIPBOARD_UI_PASS actual_owned_wm_lbuttonup_explicit_reveal");
     {let v=d.clipboard.borrow();assert_eq!(v.rows().count(),1);assert!(v.rows().all(|r|v.preview(r)==Some("NEXORA synthetic clipboard fixture words")));}
     clipboard_ui::capture_owned(&island,&images,"clipboard-revealed-synthetic.bmp");
+    press(Target::Clipboard(Action::Copy(first)));
+    until(&||d.clipboard.borrow().notice().starts_with("Скопировано"),Duration::from_secs(5));
+    assert_eq!(d.clipboard.borrow().count(),1);
+    println!("CLIPBOARD_UI_PASS actual_owned_copy_button_and_confirmed_outcome");
     until(&||{let v=d.clipboard.borrow();v.rows().next().is_some()&&v.rows().all(|r|v.preview(r).is_none()&&r.preview.is_none())},Duration::from_secs(14));
     assert!(d.clipboard.borrow().rows().all(|r|r.preview.is_none()));
     println!("CLIPBOARD_UI_PASS real_twelve_second_reveal_expiry");
@@ -2564,7 +2568,7 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn()->bool)->u8{
     assert!(d.window.get().is_null());assert_eq!(d.clipboard.borrow().count(),0);
     until(&||d.clipboard.borrow().state()==SessionState::Off,Duration::from_secs(8));
     println!("CLIPBOARD_UI_PASS actual_hwnd_close_revokes_and_retires");
-    println!("CLIPBOARD_UI_LIMITATION modal_consent_and_search_keyboard_NOT_RUN;no_desktop_capture;copy_disabled");
+    println!("CLIPBOARD_UI_LIMITATION modal_consent_and_search_keyboard_NOT_RUN;no_desktop_capture;copy_explicit_qualified_synthetic_only");
     0
 }
 

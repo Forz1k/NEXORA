@@ -181,6 +181,13 @@ impl History {
     }
 }
 
+/// Child-side independent validation of text authorized by an explicit
+/// History entry copy gesture. This is not a guarantee of secret detection.
+pub(crate) fn valid_explicit_copy_text(text:&str)->bool {
+    !text.is_empty()&&text.len()<=MAX_TEXT_BYTES&&text.encode_utf16().count()<=MAX_UTF16&&
+        !text.trim().is_empty()&&classify(text).is_some()
+}
+
 fn classify(text: &str) -> Option<Kind> {
     // Fail closed for bidi/control characters used for deceptive previews.
     if text.chars().any(|c| (c.is_control() && !matches!(c,'\t'|'\r'|'\n'))

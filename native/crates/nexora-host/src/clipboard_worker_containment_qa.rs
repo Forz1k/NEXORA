@@ -102,7 +102,7 @@ impl Job{
 struct Peer{child:Child,send:SyncSender<[u8;LEN]>,replies:Receiver<[u8;LEN]>,job:Option<Job>,generation:u64,writer:Option<thread::JoinHandle<()>>,reader:Option<thread::JoinHandle<()>>}
 impl Peer{
     fn launch(exe:&Path,role:&str)->Self{
-        assert!(matches!(role,"--fixture-delayed-owner"|"--fixture-reader"));
+        assert!(matches!(role,"--fixture-delayed-owner"|"--fixture-reader"|"--fixture-destroy-owner"|"--fixture-copy-writer"));
         let job=Job::new();
         let mut c=Command::new(exe).arg(role).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x08000000).spawn().expect("spawn exact pinned fixture");
         if !job.assign(&c){
@@ -161,9 +161,10 @@ fn same_fixture_process(pid:u32)->Option<OwnedHandle>{
 struct Clip;
 impl Clip{fn open(w:Raw)->Option<Self>{(unsafe{OpenClipboard(w)}!=0).then(||Self)}}
 impl Drop for Clip{fn drop(&mut self){unsafe{CloseClipboard();}}}
-thread_local!{static OWNER_GENERATION:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};}
+thread_local!{static OWNER_GENERATION:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};static DESTROY_BLOCK:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
 unsafe extern "system" fn window_proc(w:Raw,msg:u32,a:usize,b:isize)->isize{
-    if msg==WM_RENDERFORMAT&&a==13{
+    let destroy=DESTROY_BLOCK.with(|x|x.get());
+    if (!destroy&&msg==WM_RENDERFORMAT&&a==13)||(destroy&&msg==0x0307){
         let g=OWNER_GENERATION.with(|x|x.get());
         if g!=0 {
             emit(4,g,std::process::id(),w.addr() as u64);
@@ -185,9 +186,9 @@ impl Window{
     }
 }
 impl Drop for Window{fn drop(&mut self){unsafe{DestroyWindow(self.0);}}}
-fn source_child(){
+fn source_child(destroy:bool){
     let Some((g,p,w))=receive(1)else{return};if p!=0||w!=0{return}
-    let window=Window::new();OWNER_GENERATION.with(|x|x.set(g));
+    let window=Window::new();OWNER_GENERATION.with(|x|x.set(g));DESTROY_BLOCK.with(|x|x.set(destroy));
     let Some(_guard)=Clip::open(window.0)else{return};assert_ne!(unsafe{EmptyClipboard()},0);
     assert_eq!(unsafe{GetClipboardOwner()},window.0);
     // Delayed data is intentionally NULL. GetClipboardData must ask this
@@ -216,6 +217,22 @@ fn reader_child(){
     // No conversion or inspection of returned payload, even unexpected success.
     let result=unsafe{GetClipboardData(13)};let _=result;
     emit(6,g,source_pid,hwnd); // any return in stalled case is failure in parent
+}
+fn copy_writer_child(){
+    let Some((g,source_pid,hwnd))=receive(3)else{return};
+    if source_pid==0||hwnd==0{return}
+    let expected=hwnd as Raw;
+    let Some(_pin)=same_fixture_process(source_pid)else{return};
+    let mut class=[0u16;128];let n=unsafe{GetClassNameW(expected,class.as_mut_ptr(),128)};
+    if n<=0||String::from_utf16_lossy(&class[..n as usize])!=CLASS||pid(expected)!=Some(source_pid){return}
+    let own=Window::new();
+    let Some(_guard)=Clip::open(own.0)else{return};
+    // The only allowed target is the exact synthetic owner while clipboard
+    // is locked. Exercise only EmptyClipboard's destroy callback, no text.
+    if unsafe{GetClipboardOwner()}!=expected||pid(expected)!=Some(source_pid){return}
+    emit(5,g,source_pid,hwnd);
+    unsafe{EmptyClipboard();}
+    emit(6,g,source_pid,hwnd);
 }
 fn ui_tick(window:Raw)->bool{
     assert_ne!(unsafe{PostMessageW(window,WM_APP_TEST,0,0)},0);
@@ -292,6 +309,25 @@ fn parent(){
         assert!(Instant::now()<until,"clipboard lock stranded after fixture exits");
         thread::sleep(Duration::from_millis(10));}
     note("no_stranded_clipboard_lock");
+    // Independent copy-side containment. EmptyClipboard can enter foreign
+    // WM_DESTROYCLIPBOARD; prove it with only exact synthetic owned processes.
+    let mut destroy_src=Peer::launch(&exe,"--fixture-destroy-owner");
+    destroy_src.submit(1,0,0);let (copy_source,copy_hwnd)=destroy_src.reply(2,TIMEOUT);
+    assert_eq!(copy_source,destroy_src.child.id());assert_eq!(pid(copy_hwnd as Raw),Some(copy_source));
+    let writer=Peer::launch(&exe,"--fixture-copy-writer");
+    writer.submit(3,copy_source,copy_hwnd);assert_eq!(writer.reply(5,TIMEOUT),(copy_source,copy_hwnd));
+    assert_eq!(destroy_src.reply(4,TIMEOUT),(copy_source,copy_hwnd));
+    note("actual_foreign_wm_destroyclipboard_entered");
+    let begin=Instant::now();let ticks=pump_ui_proxy(ui.0,begin+RENDER_TIMEOUT,&writer);assert!(ticks>=12);
+    println!("CLIPBOARD_WORKER_MEASURE copy_stall_window_ms={} ui_messages={ticks}",begin.elapsed().as_millis());
+    let (elapsed,retire_ticks)=retire_async(ui.0,writer);assert!(retire_ticks>=1);
+    println!("CLIPBOARD_WORKER_MEASURE writer_retire_ms={} ui_messages={retire_ticks}",elapsed.as_millis());
+    note("timed_out_exact_copy_writer_exit_and_ui_responsive");
+    assert_eq!(destroy_src.child.try_wait().unwrap(),None);
+    let (_,ticks)=retire_async(ui.0,destroy_src);assert!(ticks>=1);
+    let end=Instant::now()+TIMEOUT;loop{if let Some(_guard)=Clip::open(ui.0){break}
+        assert!(Instant::now()<end);thread::sleep(Duration::from_millis(10));}
+    note("copy_stall_no_stranded_clipboard_lock");
     // Third exact child receives malformed request. No source is still alive;
     // child must exit on invalid frame without reader entry.
     let mut rejected=Peer::launch(&exe,"--fixture-reader");
@@ -313,7 +349,7 @@ pub fn run(){
     assert_eq!(std::env::var("NEXORA_ISOLATED_CLIPBOARD_QA").as_deref(),Ok("1"));
     let args:Vec<_>=std::env::args().collect();
     match args.get(1).map(String::as_str){
-        None=>parent(),Some("--fixture-delayed-owner")if args.len()==2=>source_child(),
+        None=>parent(),Some("--fixture-delayed-owner")if args.len()==2=>source_child(false),Some("--fixture-destroy-owner")if args.len()==2=>source_child(true),Some("--fixture-copy-writer")if args.len()==2=>copy_writer_child(),
         Some("--fixture-reader")if args.len()==2=>reader_child(),_=>panic!("fixed synthetic roles only")
     }
 }

@@ -27,6 +27,8 @@ fn GetWindowThreadProcessId(w:Raw,pid:*mut u32)->u32;
 fn EnumClipboardFormats(prev:u32)->u32;
 fn RegisterClipboardFormatW(s:*const u16)->u32;
 fn GetClipboardData(fmt:u32)->Raw;
+#[cfg(nexora_clipboard_hosted_qa)]
+fn IsClipboardFormatAvailable(format:u32)->i32;
 fn EmptyClipboard()->i32;
 fn SetClipboardData(fmt:u32,data:Raw)->Raw;
 }
@@ -215,6 +217,12 @@ pub(crate) enum CopyResult { Copied, Unavailable, ClipboardClearedAfterFailure }
 pub(crate) unsafe fn copy_from_history(window:Raw,h:&mut History,id:u64,now:Instant)->CopyResult{
     if window.is_null(){return CopyResult::Unavailable}
     let Some(text)=h.text_for_explicit_copy(id,now)else{return CopyResult::Unavailable};
+    unsafe{copy_text(window,text)}
+}
+/// Private worker-only sink, called after exact protocol copy frame and
+/// independently validated text; never by WndProc or arbitrary CLI.
+unsafe fn copy_text(window:Raw,text:&str)->CopyResult{
+    if window.is_null()||!crate::island_model::clipboard::valid_explicit_copy_text(text){return CopyResult::Unavailable}
     let Some(privacy)=Privacy::register()else{return CopyResult::Unavailable};
     let bytes:Vec<u8>=text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
     let (Some(mut ex),Some(mut hist),Some(mut cloud),Some(mut payload))=
@@ -228,6 +236,47 @@ pub(crate) unsafe fn copy_from_history(window:Raw,h:&mut History,id:u64,now:Inst
         return CopyResult::ClipboardClearedAfterFailure;
     }
     CopyResult::Copied
+}
+
+/// Execute on the already authenticated, job-contained native worker's
+/// own synchronous thread. The hidden owner exists only for this single copy;
+/// destroy it before ACK so no persistent owner can block foreign clipboard
+/// clients. A failed destruction is unconfirmed and must retire the child.
+pub(crate) fn copy_owned_worker(text:&str)->std::io::Result<CopyResult>{
+    #[link(name="user32")]
+    unsafe extern "system"{
+        fn CreateWindowExW(ex:u32,class:*const u16,title:*const u16,style:u32,x:i32,y:i32,w:i32,h:i32,parent:Raw,menu:Raw,instance:Raw,param:Raw)->Raw;
+        fn DestroyWindow(w:Raw)->i32;
+    }
+    if !crate::island_model::clipboard::valid_explicit_copy_text(text){return Ok(CopyResult::Unavailable)}
+    let w=unsafe{CreateWindowExW(0,wide("STATIC").as_ptr(),wide("NEXORA Clipboard Output").as_ptr(),0x80000000,0,0,1,1,null_mut(),null_mut(),null_mut(),null_mut())};
+    if w.is_null(){return Ok(CopyResult::Unavailable)}
+    let result=unsafe{copy_text(w,text)};
+    if unsafe{DestroyWindow(w)}==0{return Err(std::io::Error::last_os_error())}
+    Ok(result)
+}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_verify_worker_copy(expected:&str)->Option<u32>{
+    let _guard=Open::try_open(null_mut())?;
+    let privacy=Privacy::register()?;
+    let seq=unsafe{GetClipboardSequenceNumber()};
+    // Synthetic fixture only: verify exact privacy marker presence before
+    // examining the known test payload. Never run against owner clipboard.
+    if privacy.formats()!=Formats::Confidential{return None}
+    let flags=[privacy.exclude,privacy.history,privacy.cloud].iter().all(|fmt|unsafe{IsClipboardFormatAvailable(*fmt)}!=0);
+    fn zero_dword(fmt:u32)->bool{
+        let h=unsafe{GetClipboardData(fmt)};
+        if h.is_null()||unsafe{GlobalSize(h)}<4{return false}
+        let p=unsafe{GlobalLock(h)};if p.is_null(){return false}
+        let _lock=Lock(h);unsafe{std::ptr::read_unaligned(p.cast::<u32>())==0}
+    }
+    if !flags||!zero_dword(privacy.history)||!zero_dword(privacy.cloud)||
+        read_unicode().as_deref()!=Some(expected)||unsafe{GetClipboardSequenceNumber()}!=seq{return None}
+    Some(seq)
+}
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_hold_clipboard<T>(window:Raw,call:impl FnOnce()->T)->Option<T>{
+    let _guard=Open::try_open(window)?;Some(call())
 }
 
 #[cfg(test)]

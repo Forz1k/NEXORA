@@ -8,7 +8,9 @@ pub(crate) const MAX_PATH:usize=1024;
 pub(crate) const MAX_TEXT:usize=4096*3;
 pub(crate) const MAX_REPLY:usize=HEADER+2+MAX_PATH+MAX_TEXT;
 const READ:u8=1;
+const COPY:u8=2;
 const RESPONSE:u8=0x81;
+const COPY_RESPONSE:u8=0x82;
 const LIMIT:Duration=Duration::from_millis(500);
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Identity {pub(crate) generation:u64,pub(crate) epoch:u64,pub(crate) sequence:u32,pub(crate) id:u64}
@@ -40,12 +42,27 @@ pub(crate) fn accepted_frame(id:Identity,path:&str,text:&str)->Option<Vec<u8>>{
     b.extend(id.header(RESPONSE,0,len));b.extend((path.len() as u16).to_le_bytes());b.extend(path.as_bytes());b.extend(text.as_bytes());
     Some(b)
 }
+/// Separate exact op; no clipboard write can be interpreted as a read.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum CopyStatus{Copied=1,Unavailable=2,ClearedAfterFailure=3}
+pub(crate) fn parse_copy_header(frame:&[u8;HEADER],generation:u64,epoch:u64,next:u64)->Option<(Identity,usize)>{
+    let len=u32::from_le_bytes(frame[36..40].try_into().ok()?) as usize;
+    let id=Identity{generation,epoch,sequence:0,id:next};
+    (generation!=0&&epoch!=0&&next!=0&&(9..=8+MAX_TEXT).contains(&len)&&*frame==id.header(COPY,0,len)).then_some((id,len))
+}
+pub(crate) fn copy_payload(data:&[u8])->Option<(u64,&str)>{
+    if !(9..=8+MAX_TEXT).contains(&data.len()){return None}
+    let entry=u64::from_le_bytes(data[..8].try_into().ok()?);
+    let text=std::str::from_utf8(&data[8..]).ok()?;
+    (entry!=0&&!text.contains('\0')&&super::clipboard::valid_explicit_copy_text(text)).then_some((entry,text))
+}
+pub(crate) fn copy_response(id:Identity,status:CopyStatus)->[u8;HEADER]{id.header(COPY_RESPONSE,status as u8,0)}
 /// Intentionally lacks Debug; accepted text must not enter diagnostics.
 /// Parent still revalidates text, current epoch, source/path policy, and
 /// original event age before the History model receives it.
 pub(crate) enum Reply<'a>{Accepted{path:&'a str,text:&'a str},Rejected(RejectCode),Retire}
 #[derive(Clone,Copy)]
-struct Pending{id:Identity,start:Instant}
+struct Pending{id:Identity,start:Instant,copy:bool}
 pub(crate) struct Fence {generation:u64,epoch:u64,next:u64,pending:Option<Pending>,retired:bool}
 impl Fence {
     /// Must be bound to an already assigned owned Job + exact process creation identity.
@@ -64,7 +81,26 @@ impl Fence {
         let Some(next)=self.next.checked_add(1)else{self.retire();return None};
         if now.checked_add(LIMIT).is_none(){self.retire();return None}
         let id=Identity{generation:self.generation,epoch,sequence,id:self.next};
-        self.next=next;self.pending=Some(Pending{id,start:now});Some(id.header(READ,0,0))
+        self.next=next;self.pending=Some(Pending{id,start:now,copy:false});Some(id.header(READ,0,0))
+    }
+    pub(crate) fn issue_copy(&mut self,epoch:u64,entry:u64,text:&str,now:Instant)->Option<Vec<u8>>{
+        if self.retired{return None}
+        if epoch!=self.epoch||entry==0||!super::clipboard::valid_explicit_copy_text(text){self.retire();return None}
+        if self.pending.is_some(){self.expire(epoch,now);return None}
+        let Some(next)=self.next.checked_add(1)else{self.retire();return None};
+        if now.checked_add(LIMIT).is_none(){self.retire();return None}
+        let id=Identity{generation:self.generation,epoch,sequence:0,id:self.next};
+        self.next=next;self.pending=Some(Pending{id,start:now,copy:true});
+        let mut data=id.header(COPY,0,8+text.len()).to_vec();
+        data.extend(entry.to_le_bytes());data.extend(text.as_bytes());Some(data)
+    }
+    pub(crate) fn accept_copy(&mut self,epoch:u64,now:Instant,frame:&[u8])->Option<CopyStatus>{
+        if self.expire(epoch,now){return None}
+        let Some(p)=self.pending.take()else{self.retire();return None};
+        let status=match frame.get(6){Some(1)=>CopyStatus::Copied,Some(2)=>CopyStatus::Unavailable,
+            Some(3)=>CopyStatus::ClearedAfterFailure,_=>{self.retire();return None}};
+        if !p.copy||frame!=copy_response(p.id,status){self.retire();return None}
+        Some(status)
     }
     pub(crate) fn expire(&mut self,epoch:u64,now:Instant)->bool{
         if epoch!=self.epoch||self.pending.is_some_and(|p|now.checked_duration_since(p.start).is_none_or(|age|age>=LIMIT)){self.retire()}
@@ -73,6 +109,7 @@ impl Fence {
     pub(crate) fn accept<'a>(&mut self,epoch:u64,now:Instant,frame:&'a[u8])->Reply<'a>{
         if self.expire(epoch,now){return Reply::Retire}
         let Some(p)=self.pending.take()else{self.retire();return Reply::Retire};
+        if p.copy{self.retire();return Reply::Retire}
         let result=Self::validate(p.id,frame);
         if matches!(result,Reply::Retire){self.retire()}
         result
@@ -145,5 +182,31 @@ mod tests {
         let mut f=fixture();let req=f.issue(7,9,n).unwrap();let r=reply(req,0,&vec![0;MAX_REPLY]);
         assert!(matches!(f.accept(7,n,&r),Reply::Retire));
         let mut f=fixture();let req=f.issue(7,9,n).unwrap();assert!(matches!(f.accept(7,n-Duration::from_millis(1),&reply(req,1,&[])),Reply::Retire));
+    }
+
+    #[test] fn copy_op_uses_one_exact_entry_and_never_accepts_read_reply(){
+        let now=Instant::now();let mut f=fixture();
+        let req=f.issue_copy(7,42,"NEXORA synthetic copy words",now).unwrap();
+        let header=req[..HEADER].try_into().unwrap();
+        let (id,len)=parse_copy_header(header,123,7,1).unwrap();
+        assert_eq!(len,req.len()-HEADER);
+        assert_eq!(copy_payload(&req[HEADER..]),Some((42,"NEXORA synthetic copy words")));
+        assert!(parse_read(header,123,7,1).is_none());
+        assert!(f.issue(7,9,now).is_none());
+        assert_eq!(f.accept_copy(7,now,&copy_response(id,CopyStatus::Copied)),Some(CopyStatus::Copied));
+        assert!(f.accept_copy(7,now,&copy_response(id,CopyStatus::Copied)).is_none());
+        assert!(f.retired());
+    }
+    #[test] fn copy_malformed_sensitive_epoch_and_timeout_fail_closed(){
+        let now=Instant::now();let mut f=fixture();
+        assert!(f.issue_copy(7,1,"password=secret",now).is_none());assert!(f.retired());
+        let mut f=fixture();let req=f.issue_copy(7,42,"safe synthetic text",now).unwrap();
+        let (id,_)=parse_copy_header(req[..HEADER].try_into().unwrap(),123,7,1).unwrap();
+        assert_eq!(f.accept_copy(7,now+LIMIT,&copy_response(id,CopyStatus::Copied)),None);
+        let mut f=fixture();let req=f.issue_copy(7,4,"safe synthetic text",now).unwrap();
+        let (id,_)=parse_copy_header(req[..HEADER].try_into().unwrap(),123,7,1).unwrap();
+        assert!(f.accept_copy(8,now,&copy_response(id,CopyStatus::Copied)).is_none());
+        for bytes in [vec![0;9],vec![255;12],vec![1,2,3]]{assert!(copy_payload(&bytes).is_none());}
+        assert!(parse_copy_header(req[..HEADER].try_into().unwrap(),456,7,1).is_none());
     }
 }

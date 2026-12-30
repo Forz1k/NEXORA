@@ -2,7 +2,7 @@
 //! provide a verified package factory before WndProc; standalone always none.
 //! No actual renderer route invokes this module yet.
 #![allow(dead_code)]
-use super::{clipboard_broker::{Broker,Event,SequenceListener,State,WM_CLIPBOARDUPDATE},package::StudioPackage};
+use super::{clipboard_broker::{Broker,CopyNotice,Event,SequenceListener,State,WM_CLIPBOARDUPDATE},package::StudioPackage};
 use crate::island_model::clipboard::{History,Kind};
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle,FromRawHandle,OwnedHandle};
@@ -118,6 +118,8 @@ impl Session{
     pub(crate) fn pin(&self,id:u64,on:bool)->bool{self.state()==SessionState::Active&&self.broker.as_ref().is_some_and(|b|b.pin(id,on))}
     pub(crate) fn delete(&self,id:u64)->bool{self.state()==SessionState::Active&&self.broker.as_ref().is_some_and(|b|b.delete(id))}
     pub(crate) fn copy(&self,request:u64,id:u64)->bool{self.state()==SessionState::Active&&self.broker.as_ref().is_some_and(|b|b.copy_explicit(request,id))}
+    /// Metadata only, including a failed transport outcome, never old text.
+    pub(crate) fn copy_notice(&self)->Option<CopyNotice>{self.broker.as_ref()?.copy_notice()}
     pub(crate) fn event(&self)->Option<Event>{if self.state()!=SessionState::Active{None}else{self.broker.as_ref()?.try_event()}}
     /// Caller must clear all cached rendered content synchronously on any
     /// revoke (pause, clear, lock, game suppression, suspend, close).

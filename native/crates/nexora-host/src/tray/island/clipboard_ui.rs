@@ -3,7 +3,7 @@
 //! Keep this page out of presentation/RGB caches; never log or serialize strings.
 use super::{Raw, Rect, Data, Page, Target, scene::{self, Button}};
 use super::super::{clipboard_session::{self, AppCandidate, Session, SessionState},
-    clipboard_broker::{Event, Row}};
+    clipboard_broker::{CopyOutcome,Event, Row}};
 use crate::island_model::clipboard::Kind;
 use std::{ptr::null_mut, time::{Duration, Instant}};
 const TTL: Duration = Duration::from_secs(600);
@@ -12,7 +12,7 @@ const PAGE_ROWS: usize = 4;
 pub(super) const TICK: usize = 0x4921;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Action {
-    Enable, Stop, Search, ResetSearch, ToggleFilter, Reveal, Hide, Scroll(i32), Pin(u64,bool), Delete(u64),
+    Enable, Stop, Search, ResetSearch, ToggleFilter, Reveal, Hide, Scroll(i32), Pin(u64,bool), Delete(u64), Copy(u64),
 }
 #[link(name="user32")]
 unsafe extern "system" {
@@ -39,13 +39,13 @@ fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
 pub(super) struct View {
     session:Session, rows:Vec<Row>, query:String, filter:Option<Kind>, offset:usize,
     count:usize, matched:usize, reveal_until:Option<Instant>,
-    request:u64, pending:Option<(u64,Instant)>, dirty:bool, registered:bool,
+    request:u64, pending:Option<(u64,Instant)>, pending_copy:Option<u64>, dirty:bool, registered:bool,
     notice:&'static str,
 }
 impl View {
     pub(super) fn new()->Self {
         Self{session:Session::new(clipboard_session::current_factory()),rows:Vec::new(),query:String::new(),filter:None,
-            offset:0,count:0,matched:0,reveal_until:None,request:0,pending:None,dirty:false,registered:false,
+            offset:0,count:0,matched:0,reveal_until:None,request:0,pending:None,pending_copy:None,dirty:false,registered:false,
             notice:"Только текст и ссылки · память, без облака"}
     }
     pub(super) fn state(&self)->SessionState{self.session.state()}
@@ -62,7 +62,10 @@ impl View {
     pub(super) fn count(&self)->usize{self.count}
     pub(super) fn matched(&self)->usize{self.matched}
     pub(super) fn has_query(&self)->bool{!self.query.is_empty()}
-    pub(super) fn row_text_right(w:i32)->i32{if w<550{w-164}else{w-218}}
+    pub(super) fn row_text_right(w:i32,copy:bool)->i32{
+        match (w<550,copy){(true,true)=>w-225,(true,false)=>w-164,(false,true)=>w-320,(false,false)=>w-218}
+    }
+    pub(super) fn can_copy(&self,row:&Row)->bool{self.pending_copy.is_none()&&self.preview(row).is_some()}
     pub(super) fn rows(&self)->impl Iterator<Item=&Row>{
         let now=Instant::now();
         self.rows.iter().skip(self.offset).take(PAGE_ROWS).filter(move|r| now<r.expires_at)
@@ -83,7 +86,7 @@ impl View {
     pub(super) fn leave_page(&mut self){self.hide();self.rows.clear();self.matched=0;self.query.clear();self.filter=None;self.offset=0;self.dirty=true;self.pending=None;}
     fn reset(&mut self){
         self.rows.clear();self.query.clear();self.filter=None;self.offset=0;self.count=0;self.matched=0;
-        self.reveal_until=None;self.pending=None;self.dirty=false;
+        self.reveal_until=None;self.pending=None;self.pending_copy=None;self.dirty=false;
     }
     pub(super) fn register_consent(&mut self,w:Raw)->bool{
         if self.state()!=SessionState::Off||self.registered||w.is_null(){return false}
@@ -108,10 +111,11 @@ impl View {
     }
     pub(super) fn revoke(&mut self,w:Raw){
         if !self.registered && !self.needs_tick(){return;}
+        let pending=self.pending_copy.is_some();
         self.reset();
         self.session.revoke();
         if self.registered {unsafe{WTSUnRegisterSessionNotification(w)};self.registered=false;}
-        self.notice="История очищена · для включения нужно новое согласие";
+        self.notice=if pending{"История очищена · буфер мог измениться до остановки"}else{"История очищена · для включения нужно новое согласие"};
     }
     pub(super) fn on_sequence(&mut self,msg:u32)->bool{
         // WndProc passes sequence metadata only; broker owns worker I/O.
@@ -119,11 +123,23 @@ impl View {
     }
     pub(super) fn tick(&mut self,w:Raw,visible:bool)->bool{
         let before=self.state();
+        let mut changed=false;
+        if let Some(note)=self.session.copy_notice() && self.pending_copy==Some(note.request){
+            self.pending_copy=None;
+            self.notice=match note.outcome{
+                CopyOutcome::Copied=>"Скопировано · без повторного добавления в историю",
+                CopyOutcome::NotCopied=>"Не скопировано · повторять автоматически нельзя",
+                CopyOutcome::Cleared=>"Ошибка копирования · предыдущий буфер очищен",
+                CopyOutcome::Unconfirmed=>"Результат не подтверждён · буфер мог измениться",
+            };
+            changed=true;
+        }
         self.session.reap();
         if self.state()==SessionState::Starting {self.session.attach_ready(w);}
-        let mut changed=self.state()!=before;
+        changed|=self.state()!=before;
         if !matches!(self.state(),SessionState::Active|SessionState::Starting){
             changed|=!self.rows.is_empty()||self.count!=0;
+            if self.pending_copy.is_some(){self.notice="Результат копирования не подтверждён · буфер мог измениться";}
             self.reset();
             if self.registered {unsafe{WTSUnRegisterSessionNotification(w)};self.registered=false;}
             return changed;
@@ -189,6 +205,12 @@ impl View {
             Action::Delete(id) if self.rows().any(|r|r.id==id)=>{
                 if self.session.delete(id){self.rows.retain(|r|r.id!=id);self.refresh();}else{self.notice="Сеанс занят · повтори действие";}
             }
+            Action::Copy(id) if self.rows().any(|r|r.id==id&&self.can_copy(r))=>{
+                let Some(request)=self.request.checked_add(1)else{self.revoke(w);return};
+                self.request=request;
+                if self.session.copy(request,id){self.pending_copy=Some(request);self.notice="Копирование…";}
+                else{self.notice="Сеанс занят · копирование не начато";}
+            }
             _=>{}
         }
     }
@@ -211,6 +233,10 @@ impl View {
             if !self.query.is_empty(){ add(r(18,193,130,222),Action::ResetSearch,"Сброс поиска",false); }
             for (i,row) in self.rows().enumerate(){
                 let y=238+i as i32*51;
+                if self.can_copy(row){
+                    if w<550{add(r(w-219,y+7,w-164,y+38),Action::Copy(row.id),"Копия",true);}
+                    else{add(r(w-314,y+7,w-216,y+38),Action::Copy(row.id),"Копировать",true);}
+                }
                 if w<550{
                     add(r(w-158,y+7,w-86,y+38),Action::Pin(row.id,!row.pinned),if row.pinned{"Снять"}else{"Фикс."},false);
                     add(r(w-80,y+7,w-18,y+38),Action::Delete(row.id),"Удал.",false);
