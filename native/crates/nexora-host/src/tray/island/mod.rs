@@ -525,10 +525,6 @@ impl Data {
     fn track_pill(&self) -> bool {
         self.media_enabled.get() && !self.media_view.borrow().title.is_empty()
     }
-    #[cfg(not(feature = "gsmtc-media"))]
-    fn track_pill(&self) -> bool {
-        false
-    }
     fn clipboard_feedback(&self)->Option<crate::island_model::clipboard::Kind>{
         let kind=self.clipboard.try_borrow().ok()?.feedback()?;
         if self.focus.get()!=Focus::Idle||self.suppressed.get()||self.region_failed.get()||self.passthrough.get(){return None}

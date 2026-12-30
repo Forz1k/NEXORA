@@ -640,7 +640,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 rounded(dc,rect(a.r-13,12,a.r-5,20),dp(8),rgb(0xff9a4d));
                 if a.r-a.l>=100 {
                     txt(identity,a.l+37,2,a.r-20,19,12,600,ink);
-                    let detail=if let Some(t)=f.remaining(Instant::now()){format!("Демо · {:02}:{:02}",t/60,t%60)}else{"Демо · микрофон".to_owned()};
+                    let detail=if let Some(t)=f.remaining(Instant::now()){format!("Демо · микр. {:02}:{:02}",t/60,t%60)}else{"Демо · микрофон".to_owned()};
                     txt(&detail,a.l+37,18,a.r-15,h,9,400,low);
                 }
                 true

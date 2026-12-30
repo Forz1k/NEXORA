@@ -66,15 +66,15 @@ internal static class Island3CompactPreview
                 if(!pure)dc.DrawRoundedRectangle(new LinearGradientBrush(Color.FromArgb(46,accent.R,accent.G,accent.B),Colors.Transparent,90),null,
                     new Rect(r.Left+3,r.Top+1,r.Width-6,Math.Min(12,r.Height-2)),t.Height/2.0,t.Height/2.0);
             }
-            void Text(string value,Rect r,double size,Brush brush,bool bold=false){
+            void Text(string value,Rect r,double size,Brush brush,bool bold=false,bool center=false){
                 if(r.Width<=0)return;
                 var f=new FormattedText(value,CultureInfo.GetCultureInfo("ru-RU"),FlowDirection.LeftToRight,new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal),size,brush,1)
-                {MaxTextWidth=r.Width,MaxTextHeight=r.Height,Trimming=TextTrimming.CharacterEllipsis};
+                {MaxTextWidth=r.Width,MaxTextHeight=r.Height,Trimming=TextTrimming.CharacterEllipsis,TextAlignment=center?TextAlignment.Center:TextAlignment.Left};
                 dc.DrawText(f,new Point(r.Left,r.Top+Math.Max(0,(r.Height-f.Height)/2)));
             }
             Shell(a.Core);
             dc.DrawImage(Brand.Value,new Rect(a.Core.Left+12,8,20,20));
-            Text("Ср, 30 дек. · 22:48",new Rect(a.Core.Left+38,0,a.Core.Width-47,t.Height),13,ink,true);
+            Text("Ср, 30 дек. · 22:48",new Rect(a.Core.Left+38,0,a.Core.Width-47,t.Height),13,ink,true,true);
             if(a.Media is Rect left){
                 Shell(left);Text("♫",new Rect(left.Left+11,0,20,t.Height),16,new SolidColorBrush(accent),true);
                 Text("Тихий космос",new Rect(left.Left+35,0,left.Width-70,t.Height),12,ink,true);
@@ -89,10 +89,10 @@ internal static class Island3CompactPreview
                     dc.DrawImage(tg?Telegram.Value:Discord.Value,new Rect(right.Left+10,10,16,16));
                     dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(255,154,77)),null,new Point(right.Right-9,16),4,4);
                     Text(tg?"Telegram":frame=="multi-demo"?"Discord +1":"Discord",new Rect(right.Left+37,2,right.Width-57,18),12,ink,true);
-                    Text(timer?"Демо · 05:00":"Демо · микрофон",new Rect(right.Left+37,18,right.Width-52,18),9,muted);
+                    Text(timer?"Демо · микр. 05:00":"Демо · микрофон",new Rect(right.Left+37,18,right.Width-52,18),9,muted);
                 }else{
                     Text("◷",new Rect(right.Left+11,0,18,t.Height),16,new SolidColorBrush(accent),true);
-                    Text("05:00",new Rect(right.Left+34,0,right.Width-43,t.Height),12,ink,true);
+                    Text("05:00",new Rect(right.Left+34,0,right.Width-43,t.Height),12,ink,true,true);
                 }
             }
         }
