@@ -139,6 +139,11 @@ fn main() -> ExitCode {
     {
         return ExitCode::from(tray::run_island_session());
     }
+    #[cfg(windows)]
+    if let [flag,owner,identity]=&argv[..] && flag=="--owned-island-session-v1" {
+        return ExitCode::from(owner.to_str().and_then(|p|p.parse::<u32>().ok()).zip(identity.to_str())
+            .map_or(2,|(p,i)|tray::run_verified_island_session(p,i)));
+    }
     // Child-only fixed endpoint; it rejects ambient/direct invocation
     // before capture unless the true pipe origin and verified package match.
     #[cfg(windows)]

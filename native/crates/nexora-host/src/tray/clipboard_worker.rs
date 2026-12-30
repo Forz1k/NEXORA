@@ -49,7 +49,7 @@ fn unavailable()->io::Error{io::ErrorKind::NotConnected.into()}
 fn owned(h:Raw)->io::Result<OwnedHandle>{
     if h.is_null()||h.addr()==usize::MAX{Err(unavailable())}else{Ok(unsafe{OwnedHandle::from_raw_handle(h)})}
 }
-fn generation(h:Raw)->io::Result<u64>{
+pub(super) fn generation(h:Raw)->io::Result<u64>{
     let (mut c,mut e,mut k,mut u)=([0;2],[0;2],[0;2],[0;2]);
     if unsafe{GetProcessTimes(h,&mut c,&mut e,&mut k,&mut u)}==0{return Err(unavailable())}
     let g=(u64::from(c[1])<<32)|u64::from(c[0]);if g==0{Err(invalid())}else{Ok(g)}
@@ -136,7 +136,7 @@ impl Hello{
         Ok(r)
     }
 }
-fn pipe_origin(parent:u32)->bool{
+pub(super) fn pipe_origin(parent:u32)->bool{
     for which in [-10i32,-11i32]{
         let pipe=unsafe{GetStdHandle(which as u32)};let mut server=0;let mut client=0;
         if unsafe{GetFileType(pipe)}!=3||unsafe{GetNamedPipeServerProcessId(pipe,&mut server)}==0||

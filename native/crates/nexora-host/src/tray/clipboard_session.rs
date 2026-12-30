@@ -134,3 +134,19 @@ impl Session{
     }
 }
 impl Drop for Session{fn drop(&mut self){self.revoke();}}
+
+thread_local!{
+    static AUTHENTICATED_ISLAND:std::cell::RefCell<Option<ClipboardFactory>>=const{std::cell::RefCell::new(None)};
+}
+/// Only verified WPF Island launch route can install this factory. Old
+/// standalone route has no entry, even if running from a package directory.
+pub(super) fn with_authenticated_island(factory:ClipboardFactory,run:impl FnOnce()->u8)->u8{
+    struct Reset;impl Drop for Reset{fn drop(&mut self){AUTHENTICATED_ISLAND.with(|s|{s.borrow_mut().take();});}}
+    if !factory.available(){return 2}
+    if AUTHENTICATED_ISLAND.with(|s|s.borrow().is_some()){return 2}
+    AUTHENTICATED_ISLAND.with(|s|*s.borrow_mut()=Some(factory));
+    let _guard=Reset;run()
+}
+pub(crate) fn current_factory()->ClipboardFactory{
+    AUTHENTICATED_ISLAND.with(|s|s.borrow().clone().unwrap_or_else(ClipboardFactory::standalone))
+}

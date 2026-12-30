@@ -43,3 +43,60 @@ jobs:
         env:
           NEXORA_ISOLATED_CLIPBOARD_QA: '1'
         run: ./native/crates/nexora-host/src/clipboard_package_fixture_qa.ps1
+  studio-package:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      NEXORA_ISOLATED_CLIPBOARD_QA: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build both exact native host roles
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path native/media-experiment/Cargo.toml
+          if($LASTEXITCODE){throw 'Island build'}
+          cargo build --locked --release --manifest-path native/Cargo.toml -p nexora-host
+          if($LASTEXITCODE){throw 'Native runtime build'}
+      - name: Publish actual WPF portable package in two passes
+        shell: pwsh
+        run: |
+          ./setup/ecosystem-island/Publish-IslandAppLocal.ps1 -Island native/media-experiment/target/release/nexora-host.exe -Runtime native/target/release/nexora-host.exe -First "$env:RUNNER_TEMP/clipboard-island-first" -Final "$env:RUNNER_TEMP/clipboard-island-final" -Manifest "$env:RUNNER_TEMP/clipboard-island.sha256"
+      - name: Open and close legacy and authenticated Island from the app-local WPF path
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in 'first','final'){
+            $env:NEXORA_ISLAND_PACKAGE_EXPECT_AUTH=if($name -eq 'final'){'1'}else{'0'}
+            $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
+            $exe=(Resolve-Path "$env:RUNNER_TEMP/clipboard-island-$name/Nexora.exe").Path
+            $p=Start-Process -FilePath $exe -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+            if(!$p.WaitForExit(90000)){$p.Kill();$p.WaitForExit(5000)|Out-Null;throw 'Studio package timed out'}
+            Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -in '.txt','.log'} | ForEach-Object {Write-Host "--- $($_.Name)";Get-Content $_.FullName -Tail 60}
+            if($p.ExitCode -ne 0){throw "Studio package $name exited $($p.ExitCode)"}
+            $expected=if($name -eq 'final'){'AUTHENTICATED_PACKAGE_ISLAND_STARTED_AND_CLOSED'}else{'LEGACY_UNAUTHENTICATED_ISLAND_STARTED_AND_CLOSED'}
+            if((Get-Content (Join-Path $dir 'clipboard-island-package-route.txt') -Raw) -cne $expected){throw "Missing exact $name proof"}
+          }
+      - name: Direct public authenticated CLI cannot start Island
+        shell: pwsh
+        run: |
+          $exe=(Resolve-Path "$env:RUNNER_TEMP/clipboard-island-final/island/nexora-host.exe").Path
+          $p=Start-Process $exe -ArgumentList @('--owned-island-session-v1',"$PID",('a'*64)) -PassThru -NoNewWindow
+          if(!$p.WaitForExit(3000)){$p.Kill();$p.WaitForExit(3000)|Out-Null;throw 'Unauthenticated CLI did not terminate'}
+          if($p.ExitCode -ne 2){throw "Expected direct launch rejection, got $($p.ExitCode)"}
+          Write-Host 'Direct public authenticated CLI rejected without starting Island'
+
+      - name: Tampered manifest rejects without downgrading to standalone
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:NEXORA_ISLAND_PACKAGE_EXPECT_AUTH='1'
+          $env:NEXORA_ISLAND_PACKAGE_EXPECT_REJECT='1'
+          $final="$env:RUNNER_TEMP/clipboard-island-final"
+          Add-Content -LiteralPath "$final/nexora-app-local.sha256" -Value 'synthetic manifest drift'
+          $dir=Join-Path ([IO.Path]::GetTempPath()) ('NEXORA-clipboard-island-'+[Guid]::NewGuid().ToString('N'))
+          $p=Start-Process -FilePath "$final/Nexora.exe" -ArgumentList @('--qa-clipboard-island-package-hosted','--data-dir',('"'+$dir+'"')) -PassThru
+          if(!$p.WaitForExit(90000)){$p.Kill();$p.WaitForExit(5000)|Out-Null;throw 'Tampered package timed out'}
+          Get-ChildItem $dir -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -in '.txt','.log'} | ForEach-Object {Write-Host "--- $($_.Name)";Get-Content $_.FullName -Tail 60}
+          if($p.ExitCode -ne 0 -or (Get-Content (Join-Path $dir 'clipboard-island-package-route.txt') -Raw) -cne 'TAMPERED_ANCHORED_PACKAGE_REJECTED_NO_FALLBACK'){throw 'Expected exact tamper rejection'}

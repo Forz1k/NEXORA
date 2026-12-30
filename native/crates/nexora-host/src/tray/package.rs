@@ -196,15 +196,19 @@ pub(super) struct StudioPackage {
     _pinned: Vec<File>,
     app_local: Option<BTreeSet<String>>,
     identity: String,
+    native_leaf: &'static str,
 }
 impl StudioPackage {
     pub(super) fn from_parent(pid: u32, hex: &str) -> io::Result<Self> {
-        Self::verify_parent(pid,hex,false)
+        Self::verify_parent(pid,hex,false,false)
     }
     /// Native clipboard child must have the exact app-local native host as
     /// actual OS parent, and independently revalidate the full manifest.
     pub(super) fn from_native_parent(pid:u32,hex:&str)->io::Result<Self>{
-        Self::verify_parent(pid,hex,true)
+        Self::verify_parent(pid,hex,true,false)
+    }
+    pub(super) fn from_island_parent(pid:u32,hex:&str)->io::Result<Self>{
+        Self::verify_parent(pid,hex,false,true)
     }
     pub(super) fn identity(&self)->&str{&self.identity}
     /// Duplicate existing verified File handles, preserving original pins;
@@ -212,9 +216,9 @@ impl StudioPackage {
     pub(super) fn clipboard_broker_package(&self)->io::Result<Self>{
         if self.app_local.is_none(){return Err(invalid())}
         let pins=self._pinned.iter().map(File::try_clone).collect::<io::Result<Vec<_>>>()?;
-        Ok(Self{exe:self.exe.clone(),folder:self.folder.clone(),_pinned:pins,app_local:self.app_local.clone(),identity:self.identity.clone()})
+        Ok(Self{exe:self.exe.clone(),folder:self.folder.clone(),_pinned:pins,app_local:self.app_local.clone(),identity:self.identity.clone(),native_leaf:self.native_leaf})
     }
-    fn verify_parent(pid: u32, hex: &str, native:bool) -> io::Result<Self> {
+    fn verify_parent(pid: u32, hex: &str, native:bool,island:bool) -> io::Result<Self> {
         if pid == 0
             || hex.len() != 64
             || !hex
@@ -224,16 +228,13 @@ impl StudioPackage {
             return Err(invalid());
         }
         let tool = std::env::current_exe()?;
-        let folder = tool
-            .parent()
-            .filter(|p| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.eq_ignore_ascii_case("native-runtime"))
-            })
-            .and_then(Path::parent)
-            .ok_or_else(invalid)?
-            .to_owned();
+        let role=tool.parent().and_then(Path::file_name).and_then(|n|n.to_str()).ok_or_else(invalid)?;
+        let native_leaf=if role.eq_ignore_ascii_case("island")&&(native||island){
+            "island/nexora-host.exe"
+        }else if role.eq_ignore_ascii_case("native-runtime")&&!island{
+            "native-runtime/nexora-host.exe"
+        }else{return Err(invalid())};
+        let folder=tool.parent().and_then(Path::parent).ok_or_else(invalid)?.to_owned();
         if !tool
             .file_name()
             .and_then(|x| x.to_str())
@@ -313,8 +314,8 @@ impl StudioPackage {
         let app_local = manifest
             .map(|bytes| pin_app_local(&folder, &sha, &bytes, &mut pins))
             .transpose()?;
-        if native && app_local.is_none(){return Err(invalid());}
-        Ok(Self { exe, folder, _pinned: pins, app_local, identity:hex.to_owned() })
+        if (native||island)&&!app_local.as_ref().is_some_and(|leaves|leaves.contains(native_leaf)){return Err(invalid());}
+        Ok(Self { exe, folder, _pinned: pins, app_local, identity:hex.to_owned(), native_leaf })
     }
 
     pub(super) fn open_studio(&self, persistent: bool, isolated: bool) -> io::Result<Child> {
@@ -369,13 +370,13 @@ impl StudioPackage {
         &self,permit:&crate::island_model::clipboard::LaunchPermit<'_>, worker:bool
     )->io::Result<Child>{
         let expected = self.app_local.as_ref().ok_or_else(invalid)?;
-        if !expected.contains("native-runtime/nexora-host.exe")
+        if !expected.contains(self.native_leaf)
             || permit.epoch() == 0 || permit.allow().is_empty()
         {
             return Err(invalid());
         }
         verify_app_local_tree(&self.folder, expected)?;
-        let image = self.folder.join("native-runtime").join("nexora-host.exe");
+        let image = self.folder.join(self.native_leaf);
         if !std::env::current_exe()?.to_string_lossy()
             .eq_ignore_ascii_case(&image.to_string_lossy())
         {
