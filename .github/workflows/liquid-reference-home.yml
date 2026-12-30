@@ -82,76 +82,7 @@ jobs:
           foreach($name in $expected){$path=Join-Path $env:RUNNER_TEMP "reference-home/$name";if($result.required_files -notcontains $name -or !(Test-Path $path -PathType Leaf) -or (Get-Item $path).Length -le 0){throw "Missing required live receipt: $name"}}
           $record=Get-Content (Join-Path $env:RUNNER_TEMP 'reference-home/island-motion-recording/manifest.json') -Raw|ConvertFrom-Json
           if($record.commit -cne $env:GITHUB_SHA -or $record.owned_pid -ne $result.owned_pid -or $record.interpolated_frames -ne 0 -or $record.frames.Count -ne $result.recording_frames -or $record.status -cne $result.recording_status){throw 'Invalid motion recording manifest'}
-          foreach($f in $record.frames){if($f.file -cnotmatch '^\d{3}\.jpg (Join-Path $env:RUNNER_TEMP 'reference-home/island-rgb-load.json') -Raw|ConvertFrom-Json
-          if($rgb.scope -cne 'hosted_synthetic' -or $rgb.sample_seconds -ne 5 -or $rgb.fps -cne 'NOT_MEASURED' -or $rgb.gpu -cne 'UNAVAILABLE'){throw 'Invalid independent RGB measurement receipt'}
-          foreach($metric in 'off_cpu_core_percent','on_cpu_core_percent','off_working_set_mib','on_working_set_mib','off_gdi','on_gdi'){if($null -eq $rgb.$metric -or $rgb.$metric -lt 0 -or $rgb.$metric -ne $result.rgb_load.$metric){throw "Inconsistent RGB receipt: $metric"}}
-      - name: Compact review copies in the log
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          $codec=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|Where-Object MimeType -eq 'image/jpeg'
-          $quality=New-Object Drawing.Imaging.EncoderParameters 1
-          $quality.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]90)
-          foreach($f in Get-ChildItem (Join-Path $env:RUNNER_TEMP 'reference-home') -Filter *.png -ErrorAction SilentlyContinue){
-            $im=[Drawing.Image]::FromFile($f.FullName);$ms=New-Object IO.MemoryStream
-            $im.Save($ms,$codec,$quality);$im.Dispose();$b=[Convert]::ToBase64String($ms.ToArray())
-            for($i=0;$i -lt $b.Length;$i+=8000){Write-Host "FRAME|$($f.BaseName)|$($b.Substring($i,[Math]::Min(8000,$b.Length-$i)))"}
-          }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: reference-home-screens
-          path: ${{ runner.temp }}/reference-home/
-          retention-days: 14
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: nexora-reference-home-portable
-          path: ${{ runner.temp }}/portable/
-          retention-days: 7
-      - name: Foundation regression
-        run: dotnet run -c Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj
-  island:
-    runs-on: windows-2025
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Lint and test the native Host
-        shell: pwsh
-        working-directory: native
-        env:
-          NEXORA_ISLAND_HOSTED_HWND: '1'
-        run: |
-          cargo clippy --locked -p nexora-host --all-targets -- -D warnings
-          if($LASTEXITCODE){throw 'clippy'}
-          cargo test --locked -p nexora-host
-          if($LASTEXITCODE){throw 'tests'}
-      - name: Render synthetic Island states on an owned window
-        shell: pwsh
-        working-directory: native
-        env:
-          NEXORA_ISLAND_HOSTED_HWND: '1'
-        run: |
-          foreach($case in 'native_reference_owned_frames','native_pc_owned_reference','native_widget_catalog_owned_reference','native_tools_owned_reference','native_aurora_page_owned_reference'){
-            cargo test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host $case -- --ignored --test-threads=1 --nocapture
-            if($LASTEXITCODE){throw "render $case"}
-          }
-          Add-Type -AssemblyName System.Drawing
-          $out=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'island-screens')
-          foreach($f in Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'island-*-bmp'|Get-ChildItem -Filter *.bmp){
-            $im=[Drawing.Bitmap]::new($f.FullName);$to=Join-Path $out ($f.BaseName+'.png');$im.Save($to,[Drawing.Imaging.ImageFormat]::Png);$im.Dispose()
-            $b=[Convert]::ToBase64String([IO.File]::ReadAllBytes($to))
-            for($i=0;$i -lt $b.Length;$i+=8000){Write-Host "FRAME|island-$($f.BaseName)|$($b.Substring($i,[Math]::Min(8000,$b.Length-$i)))"}
-          }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: island-screens
-          path: ${{ runner.temp }}/island-screens/
-          retention-days: 14
- -or !(Test-Path (Join-Path $env:RUNNER_TEMP "reference-home/island-motion-recording/$($f.file)") -PathType Leaf)){throw 'Missing actual recording frame'}}
+          foreach($f in $record.frames){if($f.file -cnotmatch '^\d{3}\.jpg$' -or !(Test-Path (Join-Path $env:RUNNER_TEMP "reference-home/island-motion-recording/$($f.file)") -PathType Leaf)){throw 'Missing actual recording frame'}}
           $rgb=Get-Content (Join-Path $env:RUNNER_TEMP 'reference-home/island-rgb-load.json') -Raw|ConvertFrom-Json
           if($rgb.scope -cne 'hosted_synthetic' -or $rgb.sample_seconds -ne 5 -or $rgb.fps -cne 'NOT_MEASURED' -or $rgb.gpu -cne 'UNAVAILABLE'){throw 'Invalid independent RGB measurement receipt'}
           foreach($metric in 'off_cpu_core_percent','on_cpu_core_percent','off_working_set_mib','on_working_set_mib','off_gdi','on_gdi'){if($null -eq $rgb.$metric -or $rgb.$metric -lt 0 -or $rgb.$metric -ne $result.rgb_load.$metric){throw "Inconsistent RGB receipt: $metric"}}
