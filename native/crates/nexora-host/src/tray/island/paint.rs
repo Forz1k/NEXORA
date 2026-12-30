@@ -188,6 +188,9 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         let ok = unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
         d.drawn
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
+        d.clipboard_toast_painted.set(if d.focus_pointer_available(w)&&r.r>=d.dip(scene::COMPACT_W){
+            d.clipboard_feedback()
+        }else{None});
         // A route must actually be painted in this exact owned client's scene;
         // never dispatch an Aurora button after a hidden/clipped/page change.
         let aurora_painted = ok
@@ -240,7 +243,10 @@ pub(super) fn render(dc: Raw, w: Raw, d: &Data) {
     draw_scene(surface, r, d);
     if buffered {
         unsafe { BitBlt(dc,0,0,r.r,r.b,mem,0,0,0x00CC0020); }
-        if private_clipboard||d.page.get()==Page::Clipboard { fill(mem,r,0); }
+        if private_clipboard||d.page.get()==Page::Clipboard {
+            // Best-effort local bitmap clear; no cache or durable preview.
+            fill(mem,r,0);
+        }
         unsafe { SelectObject(mem,old) };
     }
     if !bm.is_null() {
@@ -598,7 +604,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         y: dp(d.fit_y(y)) as f32,
     };
     let lift = |c: u32, on: bool| if on && !hc { blend(c, ink, 5 + (d.light_phase(Instant::now()) * 10.) as u32) } else { c };
+    let feedback=d.clipboard_feedback();
     let mut header = super::clock_caption(time);
+    if let Some(kind)=feedback{
+        header=match kind{crate::island_model::clipboard::Kind::Text=>"Скопировано · Текст",
+            crate::island_model::clipboard::Kind::Link=>"Скопировано · Ссылка"}.into();
+    }
     if f != Focus::Idle {
         header = match f {
             Focus::Running(_) | Focus::Paused(_) => {
@@ -713,7 +724,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }
     } else {
         // The approved mark identifies the resting Island; a running session keeps its clock.
-        if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 13), dp(d.fit_y(8)), dp(24)) {
+        if feedback.is_some(){
+            icon(Icon::Note,pill.l+16,11,18,accent);
+        }else if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 13), dp(d.fit_y(8)), dp(24)) {
             icon(Icon::Clock, pill.l + 16, 11, 18, theme(0xd2a8ff, 8));
         }
         label_center(
@@ -819,7 +832,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let status=if state==SessionState::Active&&w<550{"Активно · 1 приложение"}else{view.status()};
             txt(status,18,132,right,150,if w<550{11}else{13},500,low);
             if state==SessionState::Active {
-                txt(&format!("Записей: {} · совпадений: {}",view.count(),view.matched()),if view.has_query(){140}else{18},194,w-18,222,12,500,low);
+                let count=if let Some(kind)=view.feedback(){
+                    format!("Скопировано · {} · Записей {}",if kind==crate::island_model::clipboard::Kind::Text{"Текст"}else{"Ссылка"},view.count())
+                }else{format!("Записей: {} · совпадений: {}",view.count(),view.matched())};
+                txt(&count,if view.has_query(){140}else{18},194,w-18,222,12,500,low);
                 for (i,row) in view.rows().enumerate(){
                     let y=238+i as i32*51;
                     box_(rect(18,y,w-18,y+45),10,card,edge);

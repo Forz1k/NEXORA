@@ -8,6 +8,7 @@ use crate::island_model::clipboard::Kind;
 use std::{ptr::null_mut, time::{Duration, Instant}};
 const TTL: Duration = Duration::from_secs(600);
 const REVEAL: Duration = Duration::from_secs(12);
+const FEEDBACK: Duration = Duration::from_secs(4);
 const PAGE_ROWS: usize = 4;
 pub(super) const TICK: usize = 0x4921;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,14 +39,14 @@ fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
 
 pub(super) struct View {
     session:Session, rows:Vec<Row>, query:String, filter:Option<Kind>, offset:usize,
-    count:usize, matched:usize, reveal_until:Option<Instant>,
+    count:usize, matched:usize, reveal_until:Option<Instant>, feedback:Option<(Kind,Instant)>,
     request:u64, pending:Option<(u64,Instant)>, pending_copy:Option<u64>, dirty:bool, registered:bool,
     notice:&'static str,
 }
 impl View {
     pub(super) fn new()->Self {
         Self{session:Session::new(clipboard_session::current_factory()),rows:Vec::new(),query:String::new(),filter:None,
-            offset:0,count:0,matched:0,reveal_until:None,request:0,pending:None,pending_copy:None,dirty:false,registered:false,
+            offset:0,count:0,matched:0,reveal_until:None,feedback:None,request:0,pending:None,pending_copy:None,dirty:false,registered:false,
             notice:"Только текст и ссылки · память, без облака"}
     }
     pub(super) fn state(&self)->SessionState{self.session.state()}
@@ -59,6 +60,10 @@ impl View {
         SessionState::Blocked=>"Остановка не подтверждена · захват заблокирован",
     }}
     pub(super) fn notice(&self)->&str{self.notice}
+    pub(super) fn feedback(&self)->Option<Kind>{
+        self.feedback.filter(|(_,until)|Instant::now()<*until&&self.state()==SessionState::Active).map(|(kind,_)|kind)
+    }
+    pub(super) fn discard_feedback(&mut self){self.feedback=None;}
     pub(super) fn count(&self)->usize{self.count}
     pub(super) fn matched(&self)->usize{self.matched}
     pub(super) fn has_query(&self)->bool{!self.query.is_empty()}
@@ -83,10 +88,10 @@ impl View {
     pub(super) fn enter_page(&mut self){self.dirty=true;self.pending=None;}
     pub(super) fn hide_for_modal(&mut self){self.hide();}
     pub(super) fn no_source(&mut self){self.notice="Открой нужное приложение и повтори";}
-    pub(super) fn leave_page(&mut self){self.hide();self.rows.clear();self.matched=0;self.query.clear();self.filter=None;self.offset=0;self.dirty=true;self.pending=None;}
+    pub(super) fn leave_page(&mut self){self.hide();self.discard_feedback();self.rows.clear();self.matched=0;self.query.clear();self.filter=None;self.offset=0;self.dirty=true;self.pending=None;}
     fn reset(&mut self){
         self.rows.clear();self.query.clear();self.filter=None;self.offset=0;self.count=0;self.matched=0;
-        self.reveal_until=None;self.pending=None;self.pending_copy=None;self.dirty=false;
+        self.reveal_until=None;self.discard_feedback();self.pending=None;self.pending_copy=None;self.dirty=false;
     }
     pub(super) fn register_consent(&mut self,w:Raw)->bool{
         if self.state()!=SessionState::Off||self.registered||w.is_null(){return false}
@@ -146,6 +151,7 @@ impl View {
         }
         if self.state()!=SessionState::Active{return changed}
         let now=Instant::now();
+        if self.feedback.is_some_and(|(_,until)|now>=until){self.discard_feedback();changed=true;}
         if !visible||self.reveal_until.is_some_and(|until|now>=until){changed|=self.hide();}
         let old=self.rows.len();
         self.rows.retain(|r|now<r.expires_at);
@@ -153,7 +159,10 @@ impl View {
         if old!=self.rows.len(){self.dirty=true;}
         if let Some(event)=self.session.event(){
             match event {
-                Event::Changed{count,..}=>{changed|=self.count!=count;self.count=count;self.dirty=true;}
+                Event::Changed{count,kind,..}=>{
+                    changed|=self.count!=count;self.count=count;self.dirty=true;
+                    if let Some(kind)=kind{self.feedback=Some((kind,now+FEEDBACK));changed=true;}
+                }
                 Event::Snapshot{request,mut rows,total,..} if self.pending.is_some_and(|(id,_)|id==request)=>{
                     if !visible||!self.reveal_until.is_some_and(|until|now<until){
                         for row in &mut rows {row.preview=None;}
@@ -346,4 +355,56 @@ pub(super) fn capture_owned(island:&super::Island,dir:&std::path::Path,name:&str
     let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join(name)).unwrap();
     file.write_all(b"BM").unwrap();file.write_all(&((54+bytes) as u32).to_le_bytes()).unwrap();
     file.write_all(&[0;4]).unwrap();file.write_all(&54u32.to_le_bytes()).unwrap();file.write_all(info).unwrap();file.write_all(&pixels).unwrap();
+}
+
+/// Hosted-only exact own-thread modal driver. No arbitrary window, user
+/// desktop, or clipboard read; actual native button/edit messages only.
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn modal_fixture(title:&'static str,button:u16,search:Option<&'static str>)->std::thread::JoinHandle<bool>{
+    #[link(name="kernel32")]
+    unsafe extern "system"{fn GetCurrentThreadId()->u32;}
+    #[link(name="user32")]
+    unsafe extern "system"{
+        fn EnumThreadWindows(thread:u32,callback:Option<unsafe extern "system" fn(Raw,isize)->i32>,param:isize)->i32;
+        fn GetWindowTextW(w:Raw,text:*mut u16,max:i32)->i32;
+        fn GetClassNameW(w:Raw,text:*mut u16,max:i32)->i32;
+        fn GetWindowThreadProcessId(w:Raw,pid:*mut u32)->u32;
+        fn PostMessageW(w:Raw,msg:u32,a:usize,b:isize)->i32;
+        fn SendMessageTimeoutW(w:Raw,msg:u32,a:usize,b:isize,flags:u32,ms:u32,result:*mut usize)->isize;
+    }
+    struct Pick{title:&'static str,thread:u32,found:Raw}
+    unsafe extern "system" fn choose(w:Raw,data:isize)->i32{
+        let pick=unsafe{&mut *(data as *mut Pick)};
+        let mut pid=0;let thread=unsafe{GetWindowThreadProcessId(w,&mut pid)};
+        if thread!=pick.thread||pid!=std::process::id(){return 1}
+        let mut class=[0u16;64];let n=unsafe{GetClassNameW(w,class.as_mut_ptr(),64)};
+        if n<=0||String::from_utf16_lossy(&class[..n as usize])!="#32770"{return 1}
+        let mut text=[0u16;256];let n=unsafe{GetWindowTextW(w,text.as_mut_ptr(),256)};
+        if n>0&&String::from_utf16_lossy(&text[..n as usize])==pick.title{pick.found=w;0}else{1}
+    }
+    let thread=unsafe{GetCurrentThreadId()};
+    std::thread::spawn(move||{
+        let end=Instant::now()+Duration::from_secs(4);
+        let mut pick=Pick{title,thread,found:null_mut()};
+        loop{
+            unsafe{EnumThreadWindows(thread,Some(choose),(&mut pick as *mut Pick) as isize);}
+            if !pick.found.is_null(){
+                let dialog=pick.found;let mut pid=0;
+                if unsafe{GetWindowThreadProcessId(dialog,&mut pid)}!=thread||pid!=std::process::id(){return false}
+                let control=unsafe{GetDlgItem(dialog,i32::from(button))};
+                if control.is_null(){unsafe{PostMessageW(dialog,0x10,0,0);}return false}
+                if let Some(text)=search{
+                    let edit=unsafe{GetDlgItem(dialog,100)};
+                    if edit.is_null(){unsafe{PostMessageW(dialog,0x10,0,0);}return false}
+                    let value=wide(text);let mut accepted=0;
+                    if unsafe{SendMessageTimeoutW(edit,0x0c,0,value.as_ptr() as isize,3,1000,&mut accepted)}==0||accepted==0{
+                        unsafe{PostMessageW(dialog,0x10,0,0);}return false
+                    }
+                }
+                return unsafe{PostMessageW(dialog,0x111,usize::from(button),control as isize)}!=0
+            }
+            if Instant::now()>=end{return false}
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    })
 }
