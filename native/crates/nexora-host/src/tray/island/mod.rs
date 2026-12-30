@@ -540,12 +540,16 @@ impl Data {
     }
     fn clipboard_feedback(&self)->Option<crate::island_model::clipboard::Kind>{
         let kind=self.clipboard.try_borrow().ok()?.feedback()?;
-        if self.focus.get()!=Focus::Idle||self.suppressed.get()||self.region_failed.get()||self.passthrough.get(){return None}
+        if self.focus.get()!=Focus::Idle||self.observed_privacy()||self.suppressed.get()||self.region_failed.get()||self.passthrough.get(){return None}
         #[cfg(feature="gsmtc-media")]
         if self.media_enabled.get()&&!self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty()){return None}
         Some(kind)
     }
     fn pill_width(&self) -> i32 { scene::COMPACT_ENVELOPE_W }
+    fn observed_privacy(&self)->bool {
+        #[cfg(feature="gsmtc-media")] { self.privacy.view().name().is_some() }
+        #[cfg(not(feature="gsmtc-media"))] { false }
+    }
     fn privacy_fixture(&self)->u8 {
         #[cfg(test)] { if self.reference_clock.get().is_some(){return self.reference_privacy.get().min(3);} }
         0
