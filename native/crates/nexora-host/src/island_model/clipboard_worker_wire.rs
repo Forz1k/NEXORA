@@ -11,6 +11,7 @@ const READ:u8=1;
 const COPY:u8=2;
 const RESPONSE:u8=0x81;
 const COPY_RESPONSE:u8=0x82;
+const IMAGE_RESPONSE:u8=0x83;
 const LIMIT:Duration=Duration::from_millis(500);
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) struct Identity {pub(crate) generation:u64,pub(crate) epoch:u64,pub(crate) sequence:u32,pub(crate) id:u64}
@@ -42,6 +43,17 @@ pub(crate) fn accepted_frame(id:Identity,path:&str,text:&str)->Option<Vec<u8>>{
     b.extend(id.header(RESPONSE,0,len));b.extend((path.len() as u16).to_le_bytes());b.extend(path.as_bytes());b.extend(text.as_bytes());
     Some(b)
 }
+/// A bounded image result is never an accepted history text result. Exact
+/// private read-response operation, same request identity, no image filename.
+pub(crate) fn image_frame(id:Identity,path:&str,thumbnail:Option<&super::clipboard::Thumbnail>)->Option<Vec<u8>>{
+    if path.is_empty()||path.len()>MAX_PATH||path.contains('\0'){return None}
+    let bytes=thumbnail.map_or(0,|_|super::clipboard::THUMB_BYTES);
+    let len=2+path.len()+bytes;
+    let mut out=id.header(IMAGE_RESPONSE,0,len).to_vec();
+    out.extend((path.len() as u16).to_le_bytes());out.extend(path.as_bytes());
+    if let Some(t)=thumbnail{for pixel in t.pixels(){out.extend(pixel.to_le_bytes());}}
+    Some(out)
+}
 /// Separate exact op; no clipboard write can be interpreted as a read.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum CopyStatus{Copied=1,Unavailable=2,ClearedAfterFailure=3}
@@ -60,7 +72,7 @@ pub(crate) fn copy_response(id:Identity,status:CopyStatus)->[u8;HEADER]{id.heade
 /// Intentionally lacks Debug; accepted text must not enter diagnostics.
 /// Parent still revalidates text, current epoch, source/path policy, and
 /// original event age before the History model receives it.
-pub(crate) enum Reply<'a>{Accepted{path:&'a str,text:&'a str},Rejected(RejectCode),Retire}
+pub(crate) enum Reply<'a>{Accepted{path:&'a str,text:&'a str}, Image{path:&'a str,thumbnail:&'a[u8]},Rejected(RejectCode),Retire}
 #[derive(Clone,Copy)]
 struct Pending{id:Identity,start:Instant,copy:bool}
 pub(crate) struct Fence {generation:u64,epoch:u64,next:u64,pending:Option<Pending>,retired:bool}
@@ -117,6 +129,15 @@ impl Fence {
     fn validate(id:Identity,f:&[u8])->Reply<'_>{
         if !(HEADER..=MAX_REPLY).contains(&f.len()){return Reply::Retire}
         let data=&f[HEADER..];
+        if f[5]==IMAGE_RESPONSE{
+            if f[..HEADER]!=id.header(IMAGE_RESPONSE,0,data.len())||data.len()<3{return Reply::Retire}
+            let n=u16::from_le_bytes([data[0],data[1]]) as usize;
+            if !(1..=MAX_PATH).contains(&n)||data.len()<2+n{return Reply::Retire}
+            let raw=&data[2..2+n];let thumbnail=&data[2+n..];
+            if raw.contains(&0)||(!thumbnail.is_empty()&&thumbnail.len()!=super::clipboard::THUMB_BYTES){return Reply::Retire}
+            if thumbnail.chunks_exact(4).any(|p|p[3]!=255){return Reply::Retire}
+            return std::str::from_utf8(raw).map_or(Reply::Retire,|path|Reply::Image{path,thumbnail});
+        }
         if f[..HEADER]!=id.header(RESPONSE,f[6],data.len()){return Reply::Retire}
         if f[6]!=0{
             if !data.is_empty(){return Reply::Retire}
@@ -184,6 +205,22 @@ mod tests {
         let mut f=fixture();let req=f.issue(7,9,n).unwrap();assert!(matches!(f.accept(7,n-Duration::from_millis(1),&reply(req,1,&[])),Reply::Retire));
     }
 
+    #[test] fn bounded_image_reply_has_exact_request_and_separate_operation(){
+        use super::super::clipboard::{Thumbnail,THUMB_BYTES};
+        let n=Instant::now();let mut f=fixture();let request=f.issue(7,9,n).unwrap();
+        let id=parse_read(&request,123,7,1).unwrap();
+        let t=Thumbnail::from_wire(&vec![0xff;THUMB_BYTES]).unwrap();
+        let bytes=image_frame(id,r"C:\Tools\Editor.exe",Some(&t)).unwrap();
+        assert!(matches!(f.accept(7,n,&bytes),Reply::Image{path:r"C:\Tools\Editor.exe",thumbnail} if thumbnail.len()==THUMB_BYTES));
+        assert!(matches!(f.accept(7,n,&bytes),Reply::Retire));
+        let mut f=fixture();let req=f.issue(7,9,n).unwrap();let id=parse_read(&req,123,7,1).unwrap();
+        let label=image_frame(id,r"C:\Tools\Editor.exe",None).unwrap();
+        assert!(matches!(f.accept(7,n,&label),Reply::Image{thumbnail,..} if thumbnail.is_empty()));
+        let mut f=fixture();let req=f.issue(7,9,n).unwrap();let id=parse_read(&req,123,7,1).unwrap();
+        let mut invalid=image_frame(id,"x",Some(&t)).unwrap();*invalid.last_mut().unwrap()=0;
+        assert!(matches!(f.accept(7,n,&invalid),Reply::Retire));
+        let mut f=fixture();let _=f.issue(7,10,n).unwrap();assert!(matches!(f.accept(7,n,&bytes),Reply::Retire));
+    }
     #[test] fn copy_op_uses_one_exact_entry_and_never_accepts_read_reply(){
         let now=Instant::now();let mut f=fixture();
         let req=f.issue_copy(7,42,"NEXORA synthetic copy words",now).unwrap();

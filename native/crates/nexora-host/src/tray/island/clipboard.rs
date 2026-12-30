@@ -4,7 +4,7 @@
 //! a rendering/message UI thread: delayed-rendering GetClipboardData can block.
 //! A caller must drop pending results after epoch/policy/window/suspend changes.
 #![allow(dead_code)]
-use crate::island_model::clipboard::{Capture, Formats, History, MAX_UTF16, Reject, Source};
+use crate::island_model::clipboard::{Capture, Formats, History, MAX_UTF16, MAX_DIB_BYTES, Thumbnail, Reject, Source};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr::{null_mut, copy_nonoverlapping};
@@ -16,12 +16,13 @@ pub(crate) fn qualified_hosted_fixture()->bool{
     let is=|key:&str,value:&str|std::env::var(key).as_deref()==Ok(value);
     is("GITHUB_ACTIONS","true")&&is("RUNNER_ENVIRONMENT","github-hosted")&&is("RUNNER_OS","Windows")&&
     is("GITHUB_REPOSITORY","Forz1k/NEXORA")&&is("GITHUB_EVENT_NAME","push")&&is("NEXORA_ISOLATED_CLIPBOARD_QA","1")&&
-    matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-clipboard-foundation"|"refs/heads/feature/island-clipboard-ui-v1"|"refs/heads/feature/island-clipboard-copy-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"))&&
+    matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/feature/island-clipboard-foundation"|"refs/heads/feature/island-clipboard-ui-v1"|"refs/heads/feature/island-clipboard-copy-v1"|"refs/heads/integration/dynamic-island-2-p4-p5"|"refs/heads/integration/dynamic-island-2-p4-p5-toast-qa"|"refs/heads/design/island-3-1-2-clipboard-toast"))&&
     std::env::var("GITHUB_SHA").is_ok_and(|s|s.len()==40&&s.bytes().all(|c|c.is_ascii_hexdigit()))
 }
 
 pub(crate) const WM_CLIPBOARDUPDATE:u32=0x031D;
 const CF_UNICODETEXT:u32=13;
+const CF_DIB:u32=8;
 const MAX_GLOBAL:usize=(MAX_UTF16+2)*2;
 #[link(name="user32")]
 unsafe extern "system" {
@@ -36,7 +37,6 @@ fn GetWindowThreadProcessId(w:Raw,pid:*mut u32)->u32;
 fn EnumClipboardFormats(prev:u32)->u32;
 fn RegisterClipboardFormatW(s:*const u16)->u32;
 fn GetClipboardData(fmt:u32)->Raw;
-#[cfg(nexora_clipboard_hosted_qa)]
 fn IsClipboardFormatAvailable(format:u32)->i32;
 fn EmptyClipboard()->i32;
 fn SetClipboardData(fmt:u32,data:Raw)->Raw;
@@ -99,14 +99,14 @@ impl Privacy {
         (result.exclude!=0&&result.history!=0&&result.cloud!=0).then_some(result)
     }
     fn formats(&self)->Formats{
-        let mut prev=0;let mut count=0;let mut text=false;let mut unsupported=false;
+        let mut prev=0;let mut count=0;let mut text=false;let mut text_family=false;let mut image=false;let mut palette=false;let mut unsupported=false;
         loop {
             // OpenClipboard RAII is held by caller; check native enumeration error.
             unsafe{SetLastError(0);}
             let f=unsafe{EnumClipboardFormats(prev)};
             if f==0{
-                if unsafe{GetLastError()}!=0 || count==0 || unsupported ||!text {return Formats::Unsupported}
-                return Formats::Plain
+                if unsafe{GetLastError()}!=0||count==0||unsupported||(text_family&&(image||palette)){return Formats::Unsupported}
+                return if image {Formats::Image}else if text{Formats::Plain}else{Formats::Unsupported}
             }
             count+=1;
             if count>32 || f==prev {return Formats::Unsupported}
@@ -114,7 +114,8 @@ impl Privacy {
             // and every other registered/unknown format (password-manager markers,
             // RDP/clipboard broker/HTML and file/image data etc.) without reading it.
             if [self.exclude,self.history,self.cloud].contains(&f){return Formats::Confidential}
-            match f {CF_UNICODETEXT=>text=true,1|7|16=>{},_=>unsupported=true}
+            match f {CF_UNICODETEXT=>{text=true;text_family=true},1|7|16=>text_family=true,
+                2|8|17=>image=true,9=>palette=true,_=>unsupported=true}
             prev=f;
         }
     }
@@ -138,7 +139,22 @@ fn read_unicode()->Option<String>{
 }
 /// Read one explicit event sequence in the owned clipboard worker. Never
 /// invoked on the renderer; no listener registration, retry or polling here.
-pub(crate) struct Candidate {pub(crate) path:String,pub(crate) text:String}
+pub(crate) enum Candidate {Text{path:String,text:String},Image{path:String,thumbnail:Option<Thumbnail>}}
+/// One bounded raw view, no original image copied into child-managed buffers.
+/// A missing/unsupported DIB gives a label-only toast after attribution checks.
+fn read_thumbnail()->Option<Thumbnail>{
+    if unsafe{IsClipboardFormatAvailable(CF_DIB)}==0{return None}
+    #[cfg(test)]
+    qa::note_read();
+    let h=unsafe{GetClipboardData(CF_DIB)};
+    if h.is_null(){return None}
+    let size=unsafe{GlobalSize(h)};
+    if !(40..=MAX_DIB_BYTES).contains(&size){return None}
+    let p=unsafe{GlobalLock(h)};
+    if p.is_null(){return None}
+    let _lock=Lock(h);
+    Thumbnail::from_dib(unsafe{std::slice::from_raw_parts(p.cast::<u8>(),size)})
+}
 pub(crate) fn capture_sequence(history:&History,seq:u32)->Result<Candidate,Reject>{
     if !history.active(){return Err(Reject::Disabled)}
     if seq==0||unsafe{GetClipboardSequenceNumber()}!=seq{return Err(Reject::Unsupported)}
@@ -149,11 +165,23 @@ pub(crate) fn capture_sequence(history:&History,seq:u32)->Result<Candidate,Rejec
     let Some(source)=Attribution::current()else{return Err(Reject::Source)};
     if !history.accepts_source(&source.source()){return Err(Reject::Source)}
     let privacy=Privacy::register().ok_or(Reject::Unsupported)?;
-    match privacy.formats(){Formats::Confidential=>return Err(Reject::Private),Formats::Unsupported=>return Err(Reject::Unsupported),Formats::Plain=>{}}
-    let text=read_unicode().ok_or(Reject::Size)?;
-    if unsafe{GetClipboardSequenceNumber()}!=seq||!source.unchanged()||privacy.formats()!=Formats::Plain{return Err(Reject::Source)}
-    history.validate(&source.source(),Formats::Plain,&text)?;
-    Ok(Candidate{path:source.path.clone(),text})
+    match privacy.formats(){
+        Formats::Confidential=>Err(Reject::Private),Formats::Unsupported=>Err(Reject::Unsupported),
+        Formats::Plain=>{
+            let text=read_unicode().ok_or(Reject::Size)?;
+            if unsafe{GetClipboardSequenceNumber()}!=seq||!source.unchanged()||privacy.formats()!=Formats::Plain{return Err(Reject::Source)}
+            history.validate(&source.source(),Formats::Plain,&text)?;
+            Ok(Candidate::Text{path:source.path.clone(),text})
+        }
+        Formats::Image=>{
+            if !history.toast_mode().images(){return Err(Reject::Unsupported)}
+            let thumbnail=read_thumbnail();
+            if unsafe{GetClipboardSequenceNumber()}!=seq||!source.unchanged()||privacy.formats()!=Formats::Image||!history.accepts_source(&source.source()){
+                return Err(Reject::Source)
+            }
+            Ok(Candidate::Image{path:source.path.clone(),thumbnail})
+        }
+    }
 }
 /// HWND-bound, thread-affine listener; drop before DestroyWindow.
 /// The type intentionally provides no public constructor other than explicit
@@ -187,7 +215,7 @@ impl Listener {
         if !history.accepts_source(&source.source()){return Capture::Rejected(Reject::Source)}
         match self.privacy.formats(){
             Formats::Confidential=>return Capture::Rejected(Reject::Private),
-            Formats::Unsupported=>return Capture::Rejected(Reject::Unsupported),
+            Formats::Unsupported|Formats::Image=>return Capture::Rejected(Reject::Unsupported),
             Formats::Plain=>{}
         }
         let Some(text)=read_unicode()else{return Capture::Rejected(Reject::Size)};
@@ -309,3 +337,34 @@ pub(super) fn qa_publish_variant(window:Raw,private:bool,second:bool)->Option<u3
 }
 #[cfg(nexora_clipboard_hosted_qa)]
 pub(super) fn qa_clear(window:Raw){if let Some(_g)=Open::try_open(window)&&unsafe{GetClipboardOwner()}==window{unsafe{EmptyClipboard();}}}
+
+/// Exact hosted fixture producer. All payloads authored here; never read or
+/// substitute clipboard data from another process.
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn qa_publish_toast(window:Raw,variant:u8)->bool{
+    if !qualified_hosted_fixture()||pid(window)!=Some(std::process::id()){return false}
+    let Some(_g)=Open::try_open(window)else{return false};
+    if unsafe{EmptyClipboard()}==0||unsafe{GetClipboardOwner()}!=window{return false}
+    if variant<3{
+        let text=match variant{0=>"NEXORA synthetic toast line".to_owned(),
+            1=>"A long synthetic clipboard sentence with many short words visible on one bounded line ".repeat(12),
+            _=>"Синтетический пример café e\u{301} 😀 中文\nвторая строка".to_owned()};
+        let bytes:Vec<u8>=text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        return OwnedGlobal::bytes(&bytes).is_some_and(|mut m|m.transfer(CF_UNICODETEXT))
+    }
+    if variant==5{
+        let Some(privacy)=Privacy::register()else{return false};
+        if !OwnedGlobal::bytes(&[0;4]).is_some_and(|mut m|m.transfer(privacy.history)){return false}
+    }
+    if variant==6{
+        let unknown=unsafe{RegisterClipboardFormatW(wide("NEXORA_TEST_UNKNOWN_IMAGE").as_ptr())};
+        if unknown==0||!OwnedGlobal::bytes(&[1,2,3]).is_some_and(|mut m|m.transfer(unknown)){return false}
+    }
+    let mut dib=vec![0u8;40+64*48*3];
+    for (i,n) in [(0,40u32),(4,64),(8,48),(20,64*48*3)]{dib[i..i+4].copy_from_slice(&n.to_le_bytes())}
+    dib[12..14].copy_from_slice(&1u16.to_le_bytes());dib[14..16].copy_from_slice(&24u16.to_le_bytes());
+    for y in 0..48{for x in 0..64{let i=40+(y*64+x)*3;
+        dib[i..i+3].copy_from_slice(if (x/16+y/12)%2==0{&[0x50,0xd8,0x68]}else{&[0xdc,0x54,0xed]});}}
+    if variant==4{dib[16..20].copy_from_slice(&1u32.to_le_bytes());} // unsupported compression, label only
+    OwnedGlobal::bytes(&dib).is_some_and(|mut m|m.transfer(CF_DIB))
+}

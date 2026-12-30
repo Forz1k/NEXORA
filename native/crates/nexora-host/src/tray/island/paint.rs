@@ -202,6 +202,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
     let mut p: Paint = unsafe { zeroed() };
     let dc = unsafe { BeginPaint(w, &mut p) };
     if !dc.is_null() {
+        let toast=d.clipboard_feedback();let toast_revision=d.clipboard_revision.get();
         d.begin_clipboard_paint();
         let presented=if d.flat.get() {
             render_actual(dc,w,d)
@@ -216,7 +217,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
         d.finish_clipboard_paint(ok,d.logical(r.r),d.original_y(d.logical(r.b)));
         d.clipboard_toast_painted.set(if presented&&d.focus_pointer_available(w)&&d.frame.get().is_some_and(|g|g.compact())&&d.compact_layout(d.logical(r.r)).activity.is_some(){
-            d.clipboard_feedback()
+            if toast==d.clipboard_feedback()&&toast_revision==d.clipboard_revision.get(){toast}else{None}
         }else{None});
         // A route must actually be painted in this exact owned client's scene;
         // never dispatch an Aurora button after a hidden/clipped/page change.
@@ -252,7 +253,7 @@ pub(super) fn render(dc: Raw,w:Raw,d:&Data){
     // Neither a reveal on the owner's screen nor consent to clipboard access
     // grants an external print DC access. Refuse the whole page in ALL states,
     // including during teardown, in every build. Never change the caller's DC.
-    if d.page.get()==Page::Clipboard{return}
+    if d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload(){return}
     #[cfg(feature="gsmtc-media")]
     if d.privacy.enabled()&&!d.reference_scene(){return}
     render_without_action_authority(dc,w,d);
@@ -261,7 +262,7 @@ pub(super) fn render(dc: Raw,w:Raw,d:&Data){
 pub(super) fn render_synthetic_clipboard(dc:Raw,w:Raw,d:&Data){
     // The disposable, package-verified synthetic harness calls this function
     // directly. No Windows message, CLI switch or product build exposes it.
-    assert_eq!(d.page.get(),Page::Clipboard);
+    assert!(d.page.get()==Page::Clipboard||d.has_clipboard_toast_payload());
     assert!(!dc.is_null() && !w.is_null() && w==d.window.get());
     render_without_action_authority(dc,w,d);
 }
@@ -793,13 +794,33 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             };
             if !shown_privacy {
                 let feedback=d.clipboard_feedback();
-                let (glyph,caption)=match f {
-                    Focus::Running(_)|Focus::Paused(_)=>{let t=f.remaining(Instant::now()).unwrap_or_default();(Icon::Clock,format!("{:02}:{:02}",t/60,t%60))},
-                    Focus::Done=>(Icon::Clock,"Готово".into()),
-                    Focus::Idle=>(Icon::Note,if feedback.is_some(){"Скопировано".into()}else{"".into()}),
-                };
-                icon(glyph,a.l+11,(a.t+a.b)/2-8,16,if f!=Focus::Idle {theme(0xc4a1ff,8)} else {accent});
-                if a.r-a.l>=72 {txt(&caption,a.l+34,a.t,a.r-9,a.b,12,600,ink);}
+                // The right lane derives its size from a fixed visual token, never
+                // from clipboard content. Only an explicit current-session toast
+                // can carry text/thumbnail; earlier privacy and timer priorities win.
+                let detailed=if f==Focus::Idle&&a.r-a.l>=120&&a.b-a.t>=30{
+                    if let Ok(v)=d.clipboard.try_borrow(){
+                        if let Some(t)=v.toast().filter(|t|t.detailed&&Some(t.stamp)==feedback){
+                            use crate::island_model::clipboard::{ToastKind,THUMB_SIDE};
+                            let image_ok=!hc&&t.thumbnail.as_ref().is_some_and(|thumb|
+                                glass::picture(dc,thumb.pixels(),THUMB_SIDE as i32,dp(a.l+6),dp((a.t+a.b)/2-12),dp(24)));
+                            if !image_ok{icon(Icon::Note,a.l+10,(a.t+a.b)/2-8,16,accent);}
+                            let l=a.l+34;let r=a.r-7;
+                            txt("Скопировано в буфер обмена",l,a.t+1,r,a.t+16,9,600,low);
+                            let caption=match t.stamp.kind{ToastKind::Image=>"Изображение",ToastKind::Text=>t.text.as_deref().unwrap_or("Текст"),ToastKind::Link=>t.text.as_deref().unwrap_or("Ссылка")};
+                            txt(caption,l,a.t+15,r,a.b-1,11,600,ink);
+                            true
+                        }else{false}
+                    }else{false}
+                }else{false};
+                if !detailed{
+                    let (glyph,caption)=match f {
+                        Focus::Running(_)|Focus::Paused(_)=>{let t=f.remaining(Instant::now()).unwrap_or_default();(Icon::Clock,format!("{:02}:{:02}",t/60,t%60))},
+                        Focus::Done=>(Icon::Clock,"Готово".into()),
+                        Focus::Idle=>(Icon::Note,if feedback.is_some(){"Скопировано".into()}else{"".into()}),
+                    };
+                    icon(glyph,a.l+11,(a.t+a.b)/2-8,16,if f!=Focus::Idle {theme(0xc4a1ff,8)} else {accent});
+                    if a.r-a.l>=72 {txt(&caption,a.l+34,a.t,a.r-9,a.b,12,600,ink);}
+                }
             }
         }
         if draw_contour { draw_border(dc,area,d,Instant::now()); }
@@ -1057,7 +1078,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             txt(status,18,132,right,150,if w<550{11}else{13},500,low);
             if state==SessionState::Active {
                 let count=if let Some(kind)=frame.feedback{
-                    format!("Скопировано · {} · Записей {}",if kind==crate::island_model::clipboard::Kind::Text{"Текст"}else{"Ссылка"},frame.count)
+                    format!("Скопировано · {} · Записей {}",match kind{crate::island_model::clipboard::ToastKind::Text=>"Текст",crate::island_model::clipboard::ToastKind::Link=>"Ссылка",crate::island_model::clipboard::ToastKind::Image=>"Изображение (без истории)"},frame.count)
                 }else{format!("Записей: {} · совпадений: {}",frame.count,frame.matched)};
                 txt(&count,if frame.has_query{140}else{18},194,w-18,222,12,500,low);
                 for (i,row) in frame.rows.iter().enumerate(){
@@ -1081,6 +1102,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             } else {
                 box_(rect(18,225,w-18,461),17,card,edge);
                 txt("Приватность по умолчанию",34,240,w-34,270,17,650,ink);
+                txt("Превью в пилюле — отдельный выбор",34,268,w-34,284,11,400,low);
                 txt("01  Только выбранное приложение",34,282,w-34,306,14,600,accent);
                 txt(if w<550{"Точный путь подтверждается отдельно"}else{"Открой нужное приложение, затем подтверди его точный путь."},34,307,w-34,335,12,400,low);
                 txt("02  До 20 записей · 10 минут",34,342,w-34,366,14,600,accent);

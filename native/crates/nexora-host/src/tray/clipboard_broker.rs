@@ -4,14 +4,14 @@
 #![allow(dead_code)]
 use super::{clipboard_worker::{self,Cancel,Worker,WorkerResult,WorkerCopy},package::StudioPackage};
 use crate::island_model::clipboard_worker_wire::CopyStatus;
-use crate::island_model::clipboard::{Capture,History,Kind};
+use crate::island_model::clipboard::{Capture,History,Kind,Toast,ToastKind,ToastStamp,toast_text};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::{Arc,Mutex,TryLockError,mpsc::{self,Receiver,SyncSender,RecvTimeoutError}};
 use std::sync::atomic::{AtomicBool,AtomicU8,AtomicU64,Ordering};
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant,Duration};
 type Raw=*mut c_void;
 const MAX_ROWS:usize=20;
 const MAX_PREVIEW_CHARS:usize=120;
@@ -33,7 +33,7 @@ fn state(v:u8)->State{match v{STARTING=>State::Starting,READY=>State::Ready,REVO
 /// explicitly requested and bounded. UI must drop them immediately on revoke.
 pub(crate) struct Row{pub(crate) id:u64,pub(crate) kind:Kind,pub(crate) pinned:bool,pub(crate) preview:Option<String>,pub(crate) expires_at:Instant}
 pub(crate) enum Event{
-    Changed{token:Token,count:usize,kind:Option<Kind>},
+    Changed{token:Token,count:usize,toast:Option<Toast>},
     Snapshot{token:Token,request:u64,rows:Vec<Row>,total:usize},
     FullText{token:Token,request:u64,id:u64,text:Option<String>,expires_at:Option<Instant>}
 }
@@ -66,40 +66,37 @@ enum Command{
     Copy{token:Token,request:u64,id:u64}
 }
 impl Command{fn token(&self)->Token{match self{Self::Sequence{token,..}|Self::Snapshot{token,..}|Self::FullText{token,..}|Self::Pin{token,..}|Self::Delete{token,..}|Self::Copy{token,..}=>*token}}}
-// One bounded payload response plus one coalesced metadata-only count.
-// A count notification cannot displace an explicit reveal/search response,
-// and a busy response slot cannot lose the latest generic count.
-#[derive(Default)]struct EventSlot{payload:Mutex<Option<Event>>,changed:AtomicU64}
+// Independent bounded slots: one explicit data response and one newest accepted
+// toast (+latest row count). Renderer UI only try-locks; broker never waits on UI
+// rendering (takes the slot briefly). No toast queue, disk or logging.
+#[derive(Default)]struct EventSlot{payload:Mutex<Option<Event>>,changed:Mutex<Option<(usize,Option<Toast>)>>}
 impl EventSlot{
     fn publish(&self,cancel:&Cancel,event:Event){
         if cancel.revoked(){return}
-        if let Event::Changed{count,kind,..}=event{
-            // One metadata slot: latest count + at most one actual accepted
-            // capture kind, never content or a domain. Non-capture updates
-            // cannot overwrite a pending accepted-capture hint.
-            let kind=match kind{Some(Kind::Text)=>1,Some(Kind::Link)=>2,None=>0};
-            let _=self.changed.try_update(Ordering::AcqRel,Ordering::Acquire,|old|
-                Some((count as u64+1)|if kind==0{old&0xff00}else{kind<<8}));
-            if cancel.revoked(){self.changed.store(0,Ordering::Release);}
+        if let Event::Changed{count,toast,..}=event{
+            if let Ok(mut slot)=self.changed.lock(){
+                if cancel.revoked(){slot.take();return}
+                let previous=slot.take().and_then(|(_,toast)|toast);
+                *slot=Some((count,toast.or(previous)));
+                if cancel.revoked(){slot.take();}
+            }
             return
         }
         if let Ok(mut slot)=self.payload.try_lock()&&!cancel.revoked()&&slot.is_none(){*slot=Some(event)}
     }
     fn take(&self,token:Token)->Option<Event>{
         if let Ok(mut slot)=self.payload.try_lock()&&slot.is_some(){return slot.take()}
-        let value=self.changed.swap(0,Ordering::AcqRel);
-        let count=value&0xff;
-        let kind=match value>>8{1=>Some(Kind::Text),2=>Some(Kind::Link),_=>None};
-        (count>0).then(||Event::Changed{token,count:(count-1) as usize,kind})
+        let (count,toast)=self.changed.try_lock().ok()?.take()?;
+        Some(Event::Changed{token,count,toast})
     }
     fn clear_ui(&self){
-        self.changed.store(0,Ordering::Release);
+        if let Ok(mut slot)=self.changed.try_lock(){slot.take();}
         match self.payload.try_lock(){Ok(mut slot)=>{drop(slot.take());},
             Err(TryLockError::Poisoned(e))=>{drop(e.into_inner().take());},
             Err(TryLockError::WouldBlock)=>{}}
     }
     fn clear_broker(&self){
-        self.changed.store(0,Ordering::Release);
+        drop(self.changed.lock().unwrap_or_else(|e|e.into_inner()).take());
         drop(self.payload.lock().unwrap_or_else(|e|e.into_inner()).take());
     }
 }
@@ -152,6 +149,7 @@ impl Broker{
         let mut event=self.events.take(self.token)?;
         let now=Instant::now();
         match &mut event{
+            Event::Changed{toast,..} if toast.as_ref().is_some_and(|t|t.expires(now))=>*toast=None,
             Event::Snapshot{rows,..}=>rows.retain(|r|now<r.expires_at),
             Event::FullText{text,expires_at,..} if expires_at.is_none_or(|at|now>=at)=>*text=None,
             _=>{}
@@ -171,8 +169,8 @@ impl Broker{
 }
 impl Drop for Broker{fn drop(&mut self){self.revoke();}}
 fn send_event(cancel:&Cancel,tx:&EventSlot,event:Event){tx.publish(cancel,event);}
-fn changed(h:&mut History,token:Token,c:&Cancel,tx:&EventSlot,kind:Option<Kind>){
-    let count=h.find("",None,Instant::now()).len();send_event(c,tx,Event::Changed{token,count,kind});
+fn changed(h:&mut History,token:Token,c:&Cancel,tx:&EventSlot,toast:Option<Toast>){
+    let count=h.find("",None,Instant::now()).len();send_event(c,tx,Event::Changed{token,count,toast});
 }
 fn run(package:Arc<StudioPackage>,mut history:History,token:Token,cancel:Cancel,status:Arc<AtomicU8>,queue:Receiver<Command>,outputs:Outputs){
     let Outputs{events,copies}=outputs;
@@ -202,11 +200,21 @@ fn run(package:Arc<StudioPackage>,mut history:History,token:Token,cancel:Cancel,
         if cancel.revoked()||next.token()!=token{break}
         match next{
             Command::Sequence{sequence,..}=>{
+                let now=Instant::now();let until=now+Duration::from_secs(4);
                 match worker.read(&mut history,sequence){
                     WorkerResult::Captured(Capture::Added(id)|Capture::Duplicate(id))=>{
                         if !cancel.revoked(){
-                            let kind=history.find("",None,Instant::now()).into_iter().find(|row|row.id()==id).map(|row|row.kind());
-                            if kind.is_some(){changed(&mut history,token,&cancel,&events,kind);}
+                            let detailed=history.toast_mode().text();
+                            let toast=history.find("",None,Instant::now()).into_iter().find(|row|row.id()==id).map(|r|Toast{
+                                stamp:ToastStamp{sequence,kind:r.kind().into()},until,
+                                text:if detailed{toast_text(r.text())}else{None},thumbnail:None,detailed});
+                            if toast.is_some(){changed(&mut history,token,&cancel,&events,toast);}
+                        }
+                    }
+                    WorkerResult::Image=>{
+                        let thumbnail=worker.take_thumbnail();
+                        if !cancel.revoked()&&history.toast_mode().images(){
+                            changed(&mut history,token,&cancel,&events,Some(Toast{stamp:ToastStamp{sequence,kind:ToastKind::Image},until,text:None,thumbnail,detailed:true}));
                         }
                     }
                     WorkerResult::Captured(Capture::Rejected(_))=>{}
@@ -259,6 +267,9 @@ impl SequenceListener{
         let v=Self{window,sequence,token:broker.token(),_thread:PhantomData};
         (sequence!=0).then_some(v)
     }
+    pub(crate) fn current(&self,sequence:u32)->bool{
+        sequence!=0&&sequence==self.sequence&&unsafe{GetClipboardSequenceNumber()}==sequence
+    }
     pub(crate) fn on_update(&mut self,broker:&Broker)->bool{
         if !broker.active()||broker.token()!=self.token{return false}
         let sequence=unsafe{GetClipboardSequenceNumber()};
@@ -275,12 +286,12 @@ mod event_slot_tests{
     #[test]
     fn latest_generic_count_does_not_displace_bounded_response(){
         let slot=EventSlot::default();let cancel=Cancel::new();let token=Token{session:1,epoch:2};
-        slot.publish(&cancel,Event::Changed{token,count:1,kind:Some(Kind::Text)});
+        slot.publish(&cancel,Event::Changed{token,count:1,toast:Some(Toast{stamp:ToastStamp{sequence:7,kind:ToastKind::Text},until:Instant::now()+Duration::from_secs(4),text:None,thumbnail:None,detailed:false})});
         slot.publish(&cancel,Event::Snapshot{token,request:7,rows:Vec::new(),total:1});
-        slot.publish(&cancel,Event::Changed{token,count:3,kind:None});
+        slot.publish(&cancel,Event::Changed{token,count:3,toast:None});
         assert!(matches!(slot.take(token),Some(Event::Snapshot{request:7,..})));
-        assert!(matches!(slot.take(token),Some(Event::Changed{count:3,kind:Some(Kind::Text),..})));
-        cancel.revoke();slot.clear_ui();slot.publish(&cancel,Event::Changed{token,count:99,kind:None});
+        assert!(matches!(slot.take(token),Some(Event::Changed{count:3,toast:Some(Toast{stamp:ToastStamp{kind:ToastKind::Text,..},..}),..})));
+        cancel.revoke();slot.clear_ui();slot.publish(&cancel,Event::Changed{token,count:99,toast:None});
         assert!(slot.take(token).is_none());
     }
     #[test]

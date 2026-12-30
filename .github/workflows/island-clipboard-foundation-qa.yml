@@ -1,7 +1,7 @@
 name: Clipboard foundation (isolated synthetic QA)
 on:
   push:
-    branches: [feature/island-clipboard-foundation, feature/island-clipboard-ui-v1, feature/island-clipboard-copy-v1, integration/dynamic-island-2-p4-p5, integration/dynamic-island-2-p4-p5-toast-qa]
+    branches: [feature/island-clipboard-foundation, feature/island-clipboard-ui-v1, feature/island-clipboard-copy-v1, integration/dynamic-island-2-p4-p5, integration/dynamic-island-2-p4-p5-toast-qa, design/island-3-1-2-clipboard-toast]
 permissions:
   contents: read
 jobs:
@@ -51,17 +51,23 @@ jobs:
           Add-Type -AssemblyName System.Drawing
           $dir="$env:RUNNER_TEMP/nexora-clipboard-ui-owned-bmp"
           $out=New-Item -ItemType Directory "$env:RUNNER_TEMP/nexora-clipboard-ui-owned-png"
-          foreach($f in Get-ChildItem $dir -Filter *.bmp){
+          $names=@('clipboard-off','clipboard-generic','clipboard-generic-narrow','clipboard-toast-compact','clipboard-revealed-synthetic','clipboard-revealed-narrow-synthetic','clipboard-after-expiry','clipboard-after-leave','clipboard-after-stop','clipboard-after-lock')
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-clipboard-toast'){$names+=@('clipboard-toast-text','clipboard-toast-long','clipboard-toast-unicode','clipboard-toast-image','clipboard-toast-image-label')}
+          if(@(Get-ChildItem -LiteralPath $dir -File -Filter *.bmp).Count -ne $names.Count){throw 'Unexpected synthetic frame count'}
+          foreach($name in $names){
+            $f=Get-Item -LiteralPath (Join-Path $dir ($name+'.bmp'))
+            if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Invalid owned synthetic bitmap'}
             $im=[Drawing.Bitmap]::new($f.FullName)
-            try{$im.Save((Join-Path $out ($f.BaseName+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+            try{if($im.Width -notin (48..1200) -or $im.Height -notin (15..1000)){throw 'Unexpected synthetic dimensions'}
+                $im.Save((Join-Path $out ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
           }
-          if(@(Get-ChildItem $out -Filter *.png).Count -ne 10){throw 'Expected exactly ten synthetic own-window frames'}
+          @{commit=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();frames=$names.Count;source='synthetic own HWND only; no desktop capture, no real clipboard';physical='NOT_RUN'}|ConvertTo-Json|Set-Content -Encoding utf8 (Join-Path $out 'manifest.json')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: runner.os == 'Windows'
         with:
           name: clipboard-native-owned-synthetic-frames
           path: ${{ runner.temp }}/nexora-clipboard-ui-owned-png/
-          retention-days: 7
+          retention-days: 1
   studio-package:
     runs-on: windows-2025
     timeout-minutes: 25

@@ -2,7 +2,7 @@
 //! Only trusted UI may supply a live immutable permit to the broker launcher.
 //! All potentially blocking methods run on a dedicated broker, never WndProc.
 #![allow(dead_code)]
-use crate::island_model::{clipboard::{Capture,Formats,History,LaunchPermit,Reject,Source},clipboard_worker_wire as wire};
+use crate::island_model::{clipboard::{Capture,Formats,History,LaunchPermit,Reject,Source,Thumbnail,ToastMode},clipboard_worker_wire as wire};
 use super::package::{self,StudioPackage};
 #[path="island/clipboard.rs"]
 mod capture;
@@ -98,7 +98,7 @@ impl Cancel{
 fn scope_bytes(permit:&LaunchPermit<'_>)->io::Result<Vec<u8>>{
     let a=permit.allow();let x=permit.exclude();
     if a.is_empty()||a.len()>32||x.len()>32{return Err(invalid())}
-    let mut v=vec![a.len() as u8,x.len() as u8,permit.limit() as u8,0];
+    let mut v=vec![a.len() as u8,x.len() as u8,permit.limit() as u8,permit.toast_mode() as u8];
     v.extend((permit.ttl().as_secs() as u32).to_le_bytes());
     for p in a.iter().chain(x){
         if p.is_empty()||p.len()>1024||v.len()+2+p.len()>MAX_SCOPE{return Err(invalid())}
@@ -107,7 +107,7 @@ fn scope_bytes(permit:&LaunchPermit<'_>)->io::Result<Vec<u8>>{
     Ok(v)
 }
 fn scope_read(buf:&[u8])->io::Result<History>{
-    if !(8..=MAX_SCOPE).contains(&buf.len())||buf[3]!=0||buf[0]==0||buf[0]>32||buf[1]>32{return Err(invalid())}
+    if !(8..=MAX_SCOPE).contains(&buf.len())||ToastMode::from_wire(buf[3]).is_none()||buf[0]==0||buf[0]>32||buf[1]>32{return Err(invalid())}
     let mut a=Vec::new();let mut x=Vec::new();let mut pos=8;
     for i in 0..usize::from(buf[0])+usize::from(buf[1]){
         let len=usize::from(u16::from_le_bytes(buf.get(pos..pos+2).ok_or_else(invalid)?.try_into().unwrap()));pos+=2;
@@ -117,7 +117,7 @@ fn scope_read(buf:&[u8])->io::Result<History>{
     }
     if pos!=buf.len(){return Err(invalid())}
     let ttl=Duration::from_secs(u32::from_le_bytes(buf[4..8].try_into().unwrap()) as u64);
-    let mut h=History::default();if !h.opt_in(a,x,usize::from(buf[2]),ttl){return Err(invalid())}Ok(h)
+    let mut h=History::default();if !h.opt_in_with_toast(a,x,usize::from(buf[2]),ttl,ToastMode::from_wire(buf[3]).ok_or_else(invalid)?){return Err(invalid())}Ok(h)
 }
 #[derive(Clone,Copy)]
 struct Hello{parent:u32,pg:u64,cg:u64,epoch:u64,nonce:[u8;16],identity:[u8;64],scope:u32}
@@ -186,7 +186,8 @@ fn run_child()->io::Result<()>{
         if req.sequence==sequence||unsafe{WaitForSingleObject(parent_handle.as_raw_handle(),0)}!=258||!pipe_origin(parent){return Err(invalid())}
         sequence=req.sequence;next=next.checked_add(1).ok_or_else(invalid)?;
         let bytes=match capture::capture_sequence(&history,sequence){
-            Ok(c)=>wire::accepted_frame(req,&c.path,&c.text).ok_or_else(invalid)?,
+            Ok(capture::Candidate::Text{path,text})=>wire::accepted_frame(req,&path,&text).ok_or_else(invalid)?,
+            Ok(capture::Candidate::Image{path,thumbnail})=>wire::image_frame(req,&path,thumbnail.as_ref()).ok_or_else(invalid)?,
             Err(e)=>wire::rejection_frame(req,match e{
                 Reject::Source|Reject::Disabled=>wire::RejectCode::Source,Reject::Private=>wire::RejectCode::Private,
                 Reject::Size=>wire::RejectCode::Size,Reject::Sensitive=>wire::RejectCode::Sensitive,
@@ -200,10 +201,10 @@ fn run_child()->io::Result<()>{
 type PipeSetup=(SyncSender<Vec<u8>>,Receiver<io::Result<Vec<u8>>>,wire::Fence);
 pub(crate) struct Worker<'a>{
     _package:&'a StudioPackage,child:Child,cancel:Cancel,send:Option<SyncSender<Vec<u8>>>,writer:Option<thread::JoinHandle<()>>,reader:Option<thread::JoinHandle<()>>,
-    receive:Receiver<io::Result<Vec<u8>>>,fence:wire::Fence,scope:Vec<u8>,epoch:u64
+    receive:Receiver<io::Result<Vec<u8>>>,fence:wire::Fence,scope:Vec<u8>,epoch:u64,thumbnail:Option<Thumbnail>
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) enum WorkerResult{Captured(Capture),Rejected(wire::RejectCode),Unavailable,RetirementUnproven}
+pub(crate) enum WorkerResult{Captured(Capture),Image,Rejected(wire::RejectCode),Unavailable,RetirementUnproven}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum WorkerCopy{
     Known(wire::CopyStatus),
@@ -257,7 +258,7 @@ impl<'a> Worker<'a>{
         Ok((send,receive,wire::Fence::new(cg,permit.epoch()).ok_or_else(invalid)?))
         })();
         match result{
-            Ok((send,receive,fence))=>Ok(Self{_package:package,child,cancel,send:Some(send),writer,reader,receive,fence,scope,epoch:permit.epoch()}),
+            Ok((send,receive,fence))=>Ok(Self{_package:package,child,cancel,send:Some(send),writer,reader,receive,fence,scope,epoch:permit.epoch(),thumbnail:None}),
             Err(e)=>{
                 cancel.close_on_broker();
                 let exited=(unsafe{WaitForSingleObject(child.as_raw_handle(),3000)})==0;
@@ -268,7 +269,9 @@ impl<'a> Worker<'a>{
     }
     /// Broker only. Revokes job on timeout/protocol error. Parent re-checks
     /// privacy and source policy before retention even with an authentic reply.
+    pub(crate) fn take_thumbnail(&mut self)->Option<Thumbnail>{self.thumbnail.take()}
     pub(crate) fn read(&mut self,history:&mut History,sequence:u32)->WorkerResult{
+        self.thumbnail.take();
         let valid=history.launch_permit().is_some_and(|p|p.epoch()==self.epoch&&scope_bytes(&p).ok().as_ref()==Some(&self.scope));
         if !valid||self.cancel.revoked(){return self.fail()}
         let now=Instant::now();let Some(req)=self.fence.issue(history.epoch(),sequence,now)else{return self.fail()};
@@ -277,6 +280,13 @@ impl<'a> Worker<'a>{
         if self.cancel.revoked(){return self.fail()}
         match self.fence.accept(history.epoch(),Instant::now(),&bytes){
             wire::Reply::Accepted{path,text}=>WorkerResult::Captured(history.capture(Source{executable:path,owner_foreground_match:true},Formats::Plain,text.into(),now)),
+            wire::Reply::Image{path,thumbnail}=>{
+                if !history.toast_mode().images()||!history.accepts_source(&Source{executable:path,owner_foreground_match:true}){return self.fail()}
+                if !thumbnail.is_empty(){
+                    let Some(t)=Thumbnail::from_wire(thumbnail)else{return self.fail()};self.thumbnail=Some(t);
+                }
+                WorkerResult::Image
+            }
             wire::Reply::Rejected(e)=>WorkerResult::Rejected(e),
             wire::Reply::Retire=>self.fail()
         }
@@ -305,6 +315,7 @@ impl<'a> Worker<'a>{
         if self.retire(){WorkerResult::Unavailable}else{WorkerResult::RetirementUnproven}
     }
     pub(crate) fn retire(&mut self)->bool{
+        self.thumbnail.take();
         self.fence.retire();drop(self.send.take());self.receive=mpsc::sync_channel(0).1;self.scope.clear();self.cancel.close_on_broker();
         // Only on broker. Bounded exact owned-child exit verification. Cannot
         // reopen or accept replies after this. No unrelated process operations.
@@ -479,5 +490,5 @@ pub(super) fn hosted_qa(owner:u32,identity:&str)->u8{
     // Actual rendering and WM_LBUTTONUP paths, not a fake broker. The source
     // remains the owned and foreground synthetic HWND above.
     let factory=ClipboardFactory::authenticated(&package).unwrap();
-    super::clipboard_session::with_authenticated_island(factory,||super::island::clipboard_ui_hosted_qa(w,|second|capture::qa_publish_variant(w,false,second).is_some()))
+    super::clipboard_session::with_authenticated_island(factory,||super::island::clipboard_ui_hosted_qa(w,|second|capture::qa_publish_variant(w,false,second).is_some(),|variant|capture::qa_publish_toast(w,variant)))
 }

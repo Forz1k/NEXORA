@@ -4,16 +4,15 @@
 use super::{Raw, Rect, Data, Page, Target, scene::{self, Button}};
 use super::super::{clipboard_session::{self, AppCandidate, Session, SessionState},
     clipboard_broker::{CopyOutcome,Event, Row}};
-use crate::island_model::clipboard::Kind;
+use crate::island_model::clipboard::{Kind,Toast,ToastKind,ToastMode,ToastStamp};
 use std::{ptr::null_mut, time::{Duration, Instant}};
 const TTL: Duration = Duration::from_secs(600);
 const REVEAL: Duration = Duration::from_secs(12);
-const FEEDBACK: Duration = Duration::from_secs(4);
 const PAGE_ROWS: usize = 4;
 pub(super) const TICK: usize = 0x4921;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Action {
-    Enable, Stop, Search, ResetSearch, ToggleFilter, Reveal, Hide, Scroll(i32), Pin(u64,bool), Delete(u64), Copy(u64),
+    Enable, EnableText, EnableImages, Stop, Search, ResetSearch, ToggleFilter, Reveal, Hide, Scroll(i32), Pin(u64,bool), Delete(u64), Copy(u64),
 }
 #[link(name="user32")]
 unsafe extern "system" {
@@ -55,7 +54,7 @@ pub(super) struct FrameStamp{
 pub(super) struct ClipboardFrame{
     pub(super) state:SessionState,pub(super) status:&'static str,pub(super) notice:&'static str,
     pub(super) count:usize,pub(super) matched:usize,pub(super) has_query:bool,
-    pub(super) feedback:Option<Kind>,pub(super) rows:Vec<FrameRow>,
+    pub(super) feedback:Option<ToastKind>,pub(super) rows:Vec<FrameRow>,
     pub(super) buttons:Vec<Button>,
     offset:usize,reveal:bool,filter:Option<Kind>,
 }
@@ -78,7 +77,7 @@ impl PaintedFrame{
 
 pub(super) struct View {
     session:Session, rows:Vec<Row>, query:String, filter:Option<Kind>, offset:usize,
-    count:usize, matched:usize, reveal_until:Option<Instant>, feedback:Option<(Kind,Instant)>,
+    count:usize, matched:usize, reveal_until:Option<Instant>, feedback:Option<Toast>,
     request:u64, pending:Option<(u64,Instant)>, pending_copy:Option<u64>, dirty:bool, registered:bool,
     notice:&'static str,
 }
@@ -99,9 +98,13 @@ impl View {
         SessionState::Blocked=>"Остановка не подтверждена · захват заблокирован",
     }}
     pub(super) fn notice(&self)->&'static str{self.notice}
-    pub(super) fn feedback(&self)->Option<Kind>{
-        self.feedback.filter(|(_,until)|Instant::now()<*until&&self.state()==SessionState::Active).map(|(kind,_)|kind)
+    pub(super) fn toast(&self)->Option<&Toast>{
+        self.feedback.as_ref().filter(|t|!t.expires(Instant::now())&&self.session.feedback_current(t.stamp.sequence))
     }
+    pub(super) fn feedback(&self)->Option<ToastStamp>{self.toast().map(|t|t.stamp)}
+    /// Check retained data, not merely a currently visible lane. A transition,
+    /// expiry or competing capsule cannot turn its pixels into a public cache.
+    pub(super) fn has_toast_payload(&self)->bool{self.feedback.as_ref().is_some_and(Toast::private_pixels)}
     pub(super) fn discard_feedback(&mut self){self.feedback=None;}
     pub(super) fn count(&self)->usize{self.count}
     pub(super) fn matched(&self)->usize{self.matched}
@@ -131,7 +134,7 @@ impl View {
         }).collect();
         let buttons=self.buttons_for(w,state,reveal,&rows);
         ClipboardFrame{state,status:self.status(),notice:self.notice(),count:self.count(),matched:self.matched(),has_query:self.has_query(),
-            feedback:self.feedback.filter(|(_,until)|now<*until&&state==SessionState::Active).map(|(kind,_)|kind),
+            feedback:self.toast().map(|t|t.stamp.kind),
             rows,buttons,offset:self.offset,reveal,filter:self.filter}
     }
     fn hide(&mut self)->bool{
@@ -141,7 +144,7 @@ impl View {
         changed
     }
     pub(super) fn enter_page(&mut self){self.dirty=true;self.pending=None;}
-    pub(super) fn hide_for_modal(&mut self){self.hide();}
+    pub(super) fn hide_for_modal(&mut self){self.hide();self.discard_feedback();}
     pub(super) fn no_source(&mut self){self.notice="Открой нужное приложение и повтори";}
     pub(super) fn leave_page(&mut self){self.hide();self.discard_feedback();self.rows.clear();self.matched=0;self.query.clear();self.filter=None;self.offset=0;self.dirty=true;self.pending=None;}
     fn reset(&mut self){
@@ -159,14 +162,16 @@ impl View {
             super::session_notice::release(w);self.registered=false;
         }
     }
-    pub(super) fn activate(&mut self,w:Raw,choice:AppCandidate,yes:bool)->bool{
+    pub(super) fn activate(&mut self,w:Raw,choice:AppCandidate,yes:bool,mode:ToastMode)->bool{
         if !yes||!self.registered||self.state()!=SessionState::Off {
             self.cancel_consent(w);return false;
         }
         self.reset();
-        let ok=self.session.opt_in(true,&[choice],&[],20,TTL);
+        let ok=self.session.opt_in_with_toast(true,&[choice],&[],20,TTL,mode);
         if !ok {self.cancel_consent(w);self.notice="Не удалось подтвердить источник или запустить сеанс";return false;}
-        self.notice="Только подтверждённый путь · 20 записей, 10 мин";
+        self.notice=match mode{ToastMode::Generic=>"Только подтверждённый путь · 20 записей, 10 мин",
+            ToastMode::Text=>"Текст в пилюле · до 4 с · подтверждённый путь",
+            ToastMode::Images=>"Текст и миниатюры · до 4 с · изображения без истории"};
         self.dirty=true;true
     }
     pub(super) fn revoke(&mut self,w:Raw){
@@ -179,7 +184,10 @@ impl View {
     }
     pub(super) fn on_sequence(&mut self,msg:u32)->bool{
         // WndProc passes sequence metadata only; broker owns worker I/O.
-        self.session.on_message(msg)
+        self.session.on_message(msg);
+        // Even a rejected/busy newer clipboard sequence invalidates the old
+        // toast. No stale payload can be shown as if it were the new copy.
+        if self.feedback.is_some()&&self.toast().is_none(){self.discard_feedback();true}else{false}
     }
     pub(super) fn tick(&mut self,w:Raw,visible:bool)->bool{
         let before=self.state();
@@ -198,7 +206,7 @@ impl View {
         if self.state()==SessionState::Starting {self.session.attach_ready(w);}
         changed|=self.state()!=before;
         if !matches!(self.state(),SessionState::Active|SessionState::Starting){
-            changed|=!self.rows.is_empty()||self.count!=0;
+            changed|=!self.rows.is_empty()||self.count!=0||self.feedback.is_some();
             if self.pending_copy.is_some(){self.notice="Результат копирования не подтверждён · буфер мог измениться";}
             self.reset();
             if self.registered {super::session_notice::release(w);self.registered=false;}
@@ -206,7 +214,7 @@ impl View {
         }
         if self.state()!=SessionState::Active{return changed}
         let now=Instant::now();
-        if self.feedback.is_some_and(|(_,until)|now>=until){self.discard_feedback();changed=true;}
+        if self.feedback.is_some()&&self.toast().is_none(){self.discard_feedback();changed=true;}
         if !visible||self.reveal_until.is_some_and(|until|now>=until){changed|=self.hide();}
         let old=self.rows.len();
         self.rows.retain(|r|now<r.expires_at);
@@ -214,9 +222,11 @@ impl View {
         if old!=self.rows.len(){self.dirty=true;}
         if let Some(event)=self.session.event(){
             match event {
-                Event::Changed{count,kind,..}=>{
+                Event::Changed{count,toast,..}=>{
                     changed|=self.count!=count;self.count=count;self.dirty=true;
-                    if let Some(kind)=kind{self.feedback=Some((kind,now+FEEDBACK));changed=true;}
+                    if let Some(toast)=toast{
+                        if !toast.expires(now)&&self.session.feedback_current(toast.stamp.sequence){self.feedback=Some(toast);changed=true;}
+                    }
                 }
                 Event::Snapshot{request,mut rows,total,..} if self.pending.is_some_and(|(id,_)|id==request)=>{
                     if !visible||!self.reveal_until.is_some_and(|until|now<until){
@@ -289,7 +299,10 @@ impl View {
             area,target:Target::Clipboard(action),text:text.into(),icon:None,primary});
         let r=scene::rect;
         if state==SessionState::Off{
-            add(r(18,174,(w-18).min(423),211),Action::Enable,if w<550{"Включить историю"}else{"Включить для текущего приложения"},true);
+            let span=(w-48)/3;
+            add(r(18,174,18+span,211),Action::Enable,if w<550{"История"}else{"Без превью"},true);
+            add(r(24+span,174,24+span*2,211),Action::EnableText,if w<550{"Текст"}else{"Текст в пилюле"},false);
+            add(r(30+span*2,174,w-18,211),Action::EnableImages,if w<550{"Текст + фото"}else{"Текст + миниатюры"},false);
         }
         if state==SessionState::Starting||state==SessionState::Active{
             add(r(w-176,109,w-18,142),Action::Stop,"Стоп и очистка",false);
@@ -325,8 +338,13 @@ pub(super) fn foreground_candidate(owner:Raw)->Option<AppCandidate>{
     if foreground.is_null()||foreground==owner{return None;}
     AppCandidate::observe(foreground)
 }
-pub(super) fn consent(owner:Raw,app:&AppCandidate)->bool{
-    let prompt=format!("Собирать только новые текстовые записи из всех экземпляров приложения по этому точному пути до ручной остановки?\n\n{}\n\nДо 20 записей в памяти на 10 минут. Системные и неизвестные форматы отклоняются, но распознавание секретов и проверка издателя не гарантированы. Другие пути исключены. При блокировке, паузе и закрытии история удаляется.\n\nНикаких файлов истории, синхронизации или открытия ссылок.",app.path());
+pub(super) fn consent(owner:Raw,app:&AppCandidate,mode:ToastMode)->bool{
+    let mut prompt=format!("Собирать только новые текстовые записи из всех экземпляров приложения по этому точному пути до ручной остановки?\n\n{}\n\nДо 20 записей в памяти на 10 минут. Системные и неизвестные форматы отклоняются, но распознавание секретов и проверка издателя не гарантированы. Другие пути исключены. При блокировке, паузе и закрытии история удаляется.\n\nНикаких файлов истории, синхронизации или открытия ссылок.",app.path());
+    match mode{
+        ToastMode::Generic=>prompt.push_str("\n\nВ пилюле только факт копирования, без содержимого."),
+        ToastMode::Text=>prompt.push_str("\n\nПоказывать короткий текст каждого принятого копирования в пилюле до 4 секунд? Его могут увидеть рядом или при записи экрана. NEXORA не экспортирует его через WM_PRINT; это не блокировка записи экрана."),
+        ToastMode::Images=>prompt.push_str("\n\nПоказывать короткий текст И миниатюру изображения в пилюле до 4 секунд? Их могут увидеть рядом или при записи экрана. Только тот же разрешённый путь, известные форматы; изображения не добавляются в историю и не сохраняются. Неподдерживаемые изображения — только подпись."),
+    }
     let title=wide("NEXORA · Разрешение на историю буфера");
     (unsafe{MessageBoxW(owner,wide(&prompt).as_ptr(),title.as_ptr(),0x4|0x100|0x20)})==6
 }
@@ -408,7 +426,7 @@ pub(super) fn capture_owned(island:&super::Island,dir:&std::path::Path,name:&str
     let mut bits=null_mut();let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
     let bmp=unsafe{CreateDIBSection(dc,info.as_ptr(),0,&mut bits,null_mut(),0)};assert!(!bmp.is_null()&&!bits.is_null());
     let old=unsafe{SelectObject(dc,bmp)};assert!(!old.is_null()&&old as isize!=-1);
-    if island.data.page.get()==Page::Clipboard{
+    if island.data.page.get()==Page::Clipboard||island.data.has_clipboard_toast_payload(){
         // This exact private build owns the synthetic copy producer and HWND.
         // Both public routes must leave every sentinel byte intact, even during
         // the explicit synthetic reveal. Neither negative check writes an image.
@@ -426,6 +444,40 @@ pub(super) fn capture_owned(island:&super::Island,dir:&std::path::Path,name:&str
     let mut file=std::fs::OpenOptions::new().create_new(true).write(true).open(dir.join(name)).unwrap();
     file.write_all(b"BM").unwrap();file.write_all(&((54+bytes) as u32).to_le_bytes()).unwrap();
     file.write_all(&[0;4]).unwrap();file.write_all(&54u32.to_le_bytes()).unwrap();file.write_all(info).unwrap();file.write_all(&pixels).unwrap();
+}
+
+/// Inspect only the already exported known own-window synthetic bitmap.
+/// Title/second-line ink must actually exist in the bounded activity lane;
+/// image marker hues must be in its 24-DIP miniature, not elsewhere on screen.
+#[cfg(nexora_clipboard_hosted_qa)]
+pub(super) fn verify_toast_pixels(d:&Data,path:&std::path::Path,expect_image:bool)->Vec<u8>{
+    let bmp=std::fs::read(path).unwrap();
+    assert!(bmp.len()>=54&&&bmp[..2]==b"BM");
+    let w=i32::from_le_bytes(bmp[18..22].try_into().unwrap());
+    let h=-i32::from_le_bytes(bmp[22..26].try_into().unwrap());
+    assert!(w>0&&h>0&&bmp.len()==54+4*w as usize*h as usize);
+    let a=d.compact_layout(d.logical(w)).activity.unwrap();
+    assert!(a.r-a.l>=120&&a.r-a.l<=200);
+    let pixel=|x:i32,y:i32|{
+        assert!(x>=0&&x<w&&y>=0&&y<h);let i=54+4*(y*w+x)as usize;
+        [bmp[i+2],bmp[i+1],bmp[i]]
+    };
+    let ink=|p:[u8;3]|p.iter().map(|v|u32::from(*v)).sum::<u32>()>360;
+    let left=d.dip(a.l+34);let right=d.dip(a.r-7);
+    let mut title_ink=0;
+    for y in d.dip(a.t+1)..d.dip(a.t+15){for x in left..right{if ink(pixel(x,y)){title_ink+=1;}}}
+    assert!(title_ink>=8,"actual synthetic toast title ink absent");
+    let mut second=Vec::new();let mut second_ink=0;
+    for y in d.dip(a.t+16)..d.dip(a.b-1){for x in left..right{let p=pixel(x,y);if ink(p){second_ink+=1};second.extend(p);}}
+    assert!(second_ink>=8,"actual synthetic toast detail ink absent");
+    let mut green=0;let mut pink=0;
+    let top=d.dip((a.t+a.b)/2-12);let x=d.dip(a.l+6);let side=d.dip(24);
+    for y in top..top+side{for x in x..x+side{let [r,g,b]=pixel(x,y);
+        if g>150&&r<150&&b<150{green+=1;}if r>180&&b>150&&g<150{pink+=1;}
+    }}
+    if expect_image{assert!(green>=8&&pink>=8,"actual owned miniature marker pixels absent");}
+    else{assert!(green<8&&pink<8,"unexpected image marker pixels in label/icon fallback");}
+    second
 }
 
 /// Hosted-only exact own-thread modal driver. No arbitrary window, user
