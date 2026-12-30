@@ -354,7 +354,7 @@ fn native_reference_owned_frames() {
         );
         assert!(
             paint::button_text_fits(d, resume),
-            "actual Segoe UI resume label does not fit"
+            "actual selected typography resume label does not fit"
         );
     }
     d.qa_width.set(Some(340));
@@ -1346,5 +1346,14 @@ fn native_liquid_motion_v3_owned_visual_frames(){
     assert_eq!(d.clipboard.borrow().state(),clipboard_state);
     d.dismiss_expansion();d.paint_layout(true);
     check(false,false);capture_on(&island,&dir,"24-core-bright-synthetic.bmp",Some(0x66d7f4));
+    // This is the already owned synthetic fixture, never a provider or OS
+    // action. Exercise the same measured glyph bounds at the real selected
+    // typeface and three owner-scale settings; no new artifact filenames.
+    for scale in [80,100,120]{
+        d.set_look(look::Look{scale,..Default::default()});
+        d.paint_layout(true);
+        paint::assert_typography_key_fit(d);
+    }
+    d.set_look(look::Look::default());d.paint_layout(true);
     println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=32;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
 }

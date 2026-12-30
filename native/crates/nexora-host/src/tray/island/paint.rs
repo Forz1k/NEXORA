@@ -47,22 +47,7 @@ unsafe extern "system" {
     ) -> i32;
     fn CreateSolidBrush(color: u32) -> Raw;
     fn FillRgn(dc: Raw, region: Raw, brush: Raw) -> i32;
-    fn CreateFontW(
-        height: i32,
-        width: i32,
-        escapement: i32,
-        orientation: i32,
-        weight: i32,
-        italic: u32,
-        underline: u32,
-        strike: u32,
-        charset: u32,
-        out: u32,
-        clip: u32,
-        quality: u32,
-        pitch: u32,
-        name: *const u16,
-    ) -> Raw;
+    fn GetCharABCWidthsW(dc:Raw, first:u32, last:u32, widths:*mut Abc)->i32;
     fn SetTextColor(dc: Raw, c: u32) -> u32;
     fn SetBkMode(dc: Raw, mode: i32) -> i32;
 
@@ -124,34 +109,38 @@ fn label_center(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
 fn label_right(dc: Raw, s: &str, r: Rect, size: i32, weight: i32, color: u32) {
     draw_label(dc, s, r, size, weight, color, 2)
 }
-fn make_font(size: i32, weight: i32) -> Raw {
-    unsafe {
-        CreateFontW(
-            -size,
-            0,
-            0,
-            0,
-            weight,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            5,
-            0,
-            wide("Segoe UI").as_ptr(),
-        )
+#[repr(C)]
+#[derive(Clone,Copy,Default)]
+struct Abc {a:i32,b:u32,c:i32}
+struct NumericRun {cells:[i32;16],width:i32}
+// Preserve equal digit cells in short purely numeric labels (clock/timer,
+// date/percent), without altering arbitrary mixed Cyrillic/provider strings or
+// invoking unsupported OpenType features through DrawTextW. Same face/metrics
+// as the text gate; if a run cannot fit, keep existing literal ellipsis.
+fn numeric_run(dc:Raw,s:&str)->Option<NumericRun>{
+    if s.is_empty()||s.len()>16||!s.bytes().any(|c|c.is_ascii_digit())
+        ||!s.bytes().all(|c|c.is_ascii_digit()||b" :.,%+-/".contains(&c))
+        ||!super::typography::using_inter(){return None;}
+    let mut abc=[Abc::default();27]; // U+0020..=U+003A
+    if unsafe{GetCharABCWidthsW(dc,32,58,abc.as_mut_ptr())}==0{return None;}
+    let advance=|c:u8|{let m=abc[(c-32)as usize];(m.a+m.b as i32+m.c).max(m.b as i32).max(1)};
+    let digit=(b'0'..=b'9').map(|c|advance(c)).max()?;
+    let mut result=NumericRun{cells:[0;16],width:0};
+    for (i,c) in s.bytes().enumerate(){
+        let w=if c.is_ascii_digit(){digit}else{advance(c)};
+        result.cells[i]=w;result.width=result.width.checked_add(w)?;
     }
+    Some(result)
 }
 fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32, align: u32) {
-    let font = make_font(size, weight);
+    let font = super::typography::make_font(size, weight);
     let old = if font.is_null() {
         null_mut()
     } else {
         unsafe { SelectObject(dc, font) }
     };
     let words=wide(s);
+    let numeric=numeric_run(dc,s).filter(|n|n.width<=r.r-r.l);
     let mut ink_bounds=r;
     let mut color=color;
     let mut visible=true;
@@ -160,7 +149,7 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
         // Same selected font and same single-line literal layout as the real draw.
         let mut measure=Rect::default();
         if unsafe {DrawTextW(dc,words.as_ptr(),-1,&mut measure,0x400|0x20|0x800)}!=0 {
-            let width=(measure.r-measure.l+2).max(0).min((r.r-r.l).max(0));
+            let width=(numeric.as_ref().map_or(measure.r-measure.l,|n|n.width)+2).max(0).min((r.r-r.l).max(0));
             let height=(measure.b-measure.t+2).max(0).min((r.b-r.t).max(0));
             let left=match align{1=>r.l+(r.r-r.l-width)/2,2=>r.r-width,_=>r.l};
             let top=r.t+(r.b-r.t-height)/2;
@@ -180,13 +169,18 @@ fn draw_label(dc: Raw, s: &str, mut r: Rect, size: i32, weight: i32, color: u32,
     if visible {unsafe {
         SetBkMode(dc, 1);
         SetTextColor(dc, color);
-        DrawTextW(
-            dc,
-            words.as_ptr(),
-            -1,
-            &mut r,
-            0x24 | 0x8000 | 0x800 | align,
-        )
+        if let Some(n)=numeric{
+            let mut x=match align{1=>r.l+(r.r-r.l-n.width)/2,2=>r.r-n.width,_=>r.l};
+            for (i,c) in s.bytes().enumerate(){
+                let right=x+n.cells[i];
+                let mut cell=scene::rect(x,r.t,right,r.b);
+                let literal=[c as u16,0];
+                DrawTextW(dc,literal.as_ptr(),1,&mut cell,0x24|0x800|1);
+                x=right;
+            }
+        }else{
+            DrawTextW(dc,words.as_ptr(),-1,&mut r,0x24|0x8000|0x800|align);
+        }
     };}
     if let Some(before)=snapshot{super::morph_text::after(dc,before);} // vertically centered single line, end ellipsis, literal ampersands
     if !font.is_null() {
@@ -531,6 +525,22 @@ fn strict_icon_optical_grid() {
     assert!((icon_weight(28)-28./15.).abs()<0.001);
 }
 
+#[cfg(test)]
+#[test]
+fn numeric_cells_keep_timer_advance(){
+    if high_contrast(){return;}
+    assert!(super::typography::prepare());
+    let dc=unsafe{CreateCompatibleDC(null_mut())};assert!(!dc.is_null());
+    let font=super::typography::make_font(24,650);assert!(!font.is_null());
+    let old=unsafe{SelectObject(dc,font)};assert!(!old.is_null()&&old as isize!=-1);
+    let a=numeric_run(dc,"00:00").unwrap();
+    let b=numeric_run(dc,"11:11").unwrap();
+    let c=numeric_run(dc,"88:88").unwrap();
+    assert_eq!(a.width,b.width);assert_eq!(a.width,c.width);
+    assert!(numeric_run(dc,"Таймер 05:00").is_none());
+    println!("NX_TYPOGRAPHY_NUMERIC cells=EQUAL timer_width={}",a.width);
+    unsafe{SelectObject(dc,old);DeleteObject(font);DeleteDC(dc);}
+}
 /// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
 pub(super) fn panel_color(d: &Data) -> u32 {
     if d.look.get().theme == 4 { d.look.get().tint(0x151025) } else { 0x11121a }
@@ -2031,7 +2041,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     // existing pill and text weight indicate selected page.
                     icon(ic, x, y, 18, c);
                     let weight = if b.primary { 600 } else { 500 };
-                    txt(&b.text, x + 26, r.t, r.r - 2, r.b, 14, weight, c);
+                    txt(&b.text, x + 26, r.t, r.r - 2, r.b, tab_horizontal_size(wide), weight, c);
                 }
             }
             continue;
@@ -2142,7 +2152,38 @@ fn player_name(source: &str) -> &str {
 fn tab_block(text: &str) -> i32 {
     text.chars().count() as i32 * 9 + 27
 }
+fn tab_horizontal_size(width:i32)->i32{
+    match width{..=112=>11,113..=121=>12,122..=130=>13,_=>14}
+}
 
+#[cfg(all(test, feature = "gsmtc-media"))]
+pub(super) fn assert_typography_key_fit(d:&Data){
+    let compact=d.compact_layout(d.logical(d.size.get().0)).core;
+    let caption=super::clock_caption(d.clock());
+    assert!(text_fits_in(d,&caption,13,600,compact.l+38,compact.r-9),"fixed compact clock caption");
+    // Existing user-facing route/control geometry; no alternate fit algorithm.
+    let prior_page=d.page.get();
+    let prior_focus=d.focus.replace(Focus::Paused(std::time::Duration::from_secs(300)));
+    d.page.set(Page::Timer);
+    for width in [340,408]{
+        let buttons=scene::buttons(d,width);
+        let b=buttons.iter().find(|b|b.target==Target::Focus).expect("timer resume");
+        assert_eq!(b.text,"Продолжить");
+        assert!(button_text_fits(d,b),"timer resume width {width}");
+    }
+    d.focus.set(prior_focus);d.page.set(Page::Home);
+    for width in [340,550,620,640,700,750,800,850]{
+        let controls=scene::buttons(d,width);
+        for b in controls.iter().filter(|b|b.area.t==65){
+            assert!(tab_text_fits(d,b,width),"native tab width {width} caption {}",b.text);
+        }
+        for b in controls.iter().filter(|b|scene::is_home_tile(Page::Home,b.target)&&!b.text.is_empty()){
+            assert!(text_fits_in(d,&b.text,12,500,b.area.l+3,b.area.r-3),"Home quick label width {width} {}",b.text);
+        }
+    }
+    d.page.set(prior_page);
+    println!("NX_TYPOGRAPHY_KEY_FIT compact=PASS timer=PASS tabs=PASS home=PASS scaled_dpi={}",d.dpi());
+}
 #[cfg(all(test, feature = "gsmtc-media"))]
 pub(super) fn assert_widget_text_fit(d: &Data, w: i32) {
     let small = scene::narrow(w);
@@ -2234,11 +2275,11 @@ pub(super) fn button_text_fits(d: &Data, b: &super::scene::Button) -> bool {
 pub(super) fn tab_text_fits(d: &Data, b: &super::scene::Button, w: i32) -> bool {
     let r = b.area;
     if w < 700 {
-        text_fits_in(d, &b.text, 10, 500, r.l + 1, r.r - 1)
+        text_fits_in(d, &b.text, 11, 500, r.l + 1, r.r - 1)
     } else {
         let block = tab_block(&b.text).min(r.r - r.l - 4);
         let l = (r.l + r.r - block) / 2 + 26;
-        text_fits_in(d, &b.text, 14, 600, l, r.r - 2)
+        text_fits_in(d, &b.text, tab_horizontal_size(r.r-r.l), 600, l, r.r - 2)
     }
 }
 #[cfg(all(test, feature = "gsmtc-media"))]
@@ -2268,7 +2309,7 @@ fn text_fits_in_band(
     if dc.is_null() {
         return false;
     }
-    let font = make_font(d.dip(points), weight);
+    let font = super::typography::make_font(d.dip(points), weight);
     if font.is_null() {
         unsafe { DeleteDC(dc) };
         return false;
@@ -2281,7 +2322,7 @@ fn text_fits_in_band(
         && unsafe {
             GetTextExtentPoint32W(dc, words.as_ptr(), (words.len() - 1) as i32, &mut size)
         } != 0
-        && size.x <= d.dip(r) - d.dip(l)
+        && numeric_run(dc,text).map_or(size.x,|n|n.width) <= d.dip(r) - d.dip(l)
         && band.is_none_or(|height| size.y <= d.dip(height));
     if !old.is_null() && old as isize != -1 {
         unsafe { SelectObject(dc, old) };

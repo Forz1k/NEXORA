@@ -16,6 +16,7 @@ mod media;
 #[cfg(feature = "gsmtc-media")]
 mod lyrics_pick;
 mod paint;
+mod typography;
 mod pc;
 mod scene;
 #[cfg(feature = "gsmtc-media")]
@@ -2182,6 +2183,7 @@ impl Island {
         }
         let singleton = Instance::acquire()?;
         let prior = unsafe { SetThreadDpiAwarenessContext(PMV2 as Raw) };
+        if !high_contrast(){let _=typography::prepare();}
         let mut pt = Point::default();
         unsafe { GetCursorPos(&mut pt) };
         let mon = unsafe { MonitorFromPoint(pt, 1) };
