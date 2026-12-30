@@ -410,6 +410,16 @@ fn native_reference_owned_frames() {
     // A track title is private; cache qualification uses a utility scene with no
     // active media metadata. Verify the private-scene opt-out separately below.
     let had_media=d.media_enabled.replace(false);
+    // A disabled source must never paint or cache old metadata, even if a callback's
+    // previous snapshot is still present. Compare actual own-window BMPs, not strings.
+    let prior_media=d.media_view.borrow().clone();
+    *d.media_view.borrow_mut()=Snapshot { title:"PRIVATE_DISABLED_TITLE".into(),artist:"PRIVATE_DISABLED_ARTIST".into(),source:"PRIVATE_DISABLED_SOURCE".into(),state:"PRIVATE_DISABLED_STATE",..Snapshot::default() };
+    capture(&island,&dir,"disabled-media-stale.bmp");
+    *d.media_view.borrow_mut()=Snapshot::default();
+    capture(&island,&dir,"disabled-media-empty.bmp");
+    assert!(std::fs::read(dir.join("disabled-media-stale.bmp")).unwrap()==std::fs::read(dir.join("disabled-media-empty.bmp")).unwrap(),"disabled media stale metadata rendered");
+    *d.media_view.borrow_mut()=prior_media;
+    println!("NEXORA_ISLAND_PRIVATE_DISABLED=PASS;synthetic_seeded_title_artist_source_state;actual_frame_byte_exact_to_empty");
     if !high_contrast() {
         d.set_behavior(behavior::Behavior { border: 1, ..Default::default() });
         assert!(d.border_timer.get());

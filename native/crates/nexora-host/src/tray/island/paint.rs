@@ -1291,10 +1291,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     icon(Icon::Music,x+17,y+17,26,accent);
                     let left=x+72;
                     let title=if !d.media_enabled.get() { "Музыка не подключена" } else if v.title.is_empty() { "Нет активного трека" } else { &v.title };
-                    let sub=if v.artist.is_empty() { v.state } else { v.artist.as_str() };
+                    let sub=if !d.media_enabled.get() { "" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
                     txt(title,left,y,strip.r-12,y+28,17,650,ink);
                     txt(sub,left,y+27,strip.r-12,y+48,13,400,low);
-                    if !v.source.is_empty() { txt(&player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
+                    if d.media_enabled.get() && !v.source.is_empty() { txt(&player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
                 }
                 #[cfg(not(feature = "gsmtc-media"))]
                 txt("Медиасессии недоступны в этой сборке",strip.l+14,strip.t+38,strip.r-14,strip.b-12,13,500,low);
