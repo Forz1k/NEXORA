@@ -42,6 +42,8 @@ unsafe extern "system"{
     fn GetCurrentProcess()->Raw;
     fn GetStdHandle(which:u32)->Raw;
     fn GetFileType(h:Raw)->u32;
+    fn GetNamedPipeServerProcessId(h:Raw,pid:*mut u32)->i32;
+    fn GetNamedPipeClientProcessId(h:Raw,pid:*mut u32)->i32;
     fn CreateToolhelp32Snapshot(flags:u32,pid:u32)->Raw;
     fn Process32FirstW(snapshot:Raw,entry:*mut ProcessEntry)->i32;
     fn Process32NextW(snapshot:Raw,entry:*mut ProcessEntry)->i32;
@@ -102,6 +104,12 @@ fn probe_child()->u8{
     let mut in_job=0;if unsafe{IsProcessInJob(me,null_mut(),&mut in_job)}==0||in_job==0{return 2}
     if unsafe{GetFileType(GetStdHandle(-10i32 as u32))}!=3||unsafe{GetFileType(GetStdHandle(-11i32 as u32))}!=3{return 2}
     let Some(parent)=os_parent()else{return 2};
+    for which in [-10i32,-11i32]{
+        let pipe=unsafe{GetStdHandle(which as u32)};let mut server=0;let mut client=0;
+        let s_ok=unsafe{GetNamedPipeServerProcessId(pipe,&mut server)}!=0;
+        let c_ok=unsafe{GetNamedPipeClientProcessId(pipe,&mut client)}!=0;
+        if !s_ok||!c_ok||server!=parent||client!=parent{return 2}
+    }
     let Some(_handle)=owned(unsafe{OpenProcess(0x0010_1000,0,parent)})else{return 2};
     let h=_handle.as_raw_handle();let Ok(exe)=std::env::current_exe()else{return 2};
     if !image(h).is_some_and(|p|p.eq_ignore_ascii_case(&exe.to_string_lossy()))
@@ -130,7 +138,7 @@ fn owned_launch(mut child:Child,h:&History){
     assert_eq!(unsafe{WaitForSingleObject(child.as_raw_handle(),3000)},0);
     assert_eq!(child.try_wait().unwrap().and_then(|s|s.code()),Some(0));
     assert!(reader.is_finished()||{thread::sleep(Duration::from_millis(20));reader.is_finished()});
-    reader.join().unwrap();drop(job.0);note("actual_package_native_child_generation_nonce_and_exit");
+    reader.join().unwrap();drop(job.0);note("actual_package_native_child_pipe_origin_generation_nonce_and_exit");
 }
 fn launcher(owner:u32,identity:&str,negative:bool)->u8{
     let mut start=[0u8;8];if std::io::stdin().read_exact(&mut start).is_err()||start!=*b"NXPKGQA1"{return 2}
