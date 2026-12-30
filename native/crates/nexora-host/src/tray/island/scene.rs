@@ -16,27 +16,31 @@ pub(super) enum Page {
     Power,
     Timer,
     Volume,
+    #[cfg(test)]
+    PrivacyFixture,
 }
 impl Page {
     pub(super) const fn size(self) -> (i32, i32) {
         match self {
-            Self::Home => (850, 552),
+            Self::Home => (640, 552),
             Self::Volume => (550, 230),
-            Self::Pc => (850, 540),
-            Self::Tools => (850, 307),
-            Self::Clipboard => (850, 510),
-            Self::Widgets => (850, 566),
-            Self::Aurora => (850, 400),
+            #[cfg(test)] Self::PrivacyFixture => (530, 270),
+            Self::Pc => (640, 540),
+            Self::Tools => (640, 307),
+            Self::Clipboard => (640, 510),
+            Self::Widgets => (640, 566),
+            Self::Aurora => (640, 400),
             Self::Power => (550, 250),
             Self::Timer => (408, 132),
             #[cfg(feature = "gsmtc-media")]
-            Self::Music => (850, 450),
+            Self::Music => (640, 450),
         }
     }
     pub(super) fn nav(self) -> (&'static str, Icon) {
         match self {
             Self::Home => ("Главная", Icon::Home),
             Self::Volume => ("Звук", Icon::Sound),
+            #[cfg(test)] Self::PrivacyFixture => ("Микрофон · демо", Icon::Sound),
             Self::Pc => ("ПК", Icon::Pc),
             Self::Tools => ("Инструменты", Icon::Options),
             Self::Clipboard => ("Буфер обмена", Icon::Note),
@@ -159,16 +163,39 @@ impl Button {
 pub(super) const fn narrow(width: i32) -> bool {
     width < 620
 }
-pub(super) const COMPACT_W: i32 = 232;
-/// The resting pill while a named track is shown, Reference 03.
-pub(super) const TRACK_W: i32 = 420;
-pub(super) const COMPACT_H: i32 = 40;
+// V3.0: a stable symmetric envelope anchors the permanent core independently
+// of activity membership. Empty slots are never painted or hit-testable.
+pub(super) const COMPACT_W: i32 = 188;
+pub(super) const COMPACT_ENVELOPE_W: i32 = 604;
+pub(super) const COMPACT_H: i32 = 36;
+pub(super) const COMPACT_GAP: i32 = 8;
 pub(super) const fn rect(l: i32, t: i32, r: i32, b: i32) -> Rect {
     Rect { l, t, r, b }
 }
 pub(super) fn pill(width: i32, own: i32) -> Rect {
     let l = (width - own).max(0) / 2;
     rect(l, 0, (l + own).min(width), COMPACT_H)
+}
+#[derive(Clone, Copy)]
+pub(super) struct CompactLayout {
+    pub core: Rect,
+    pub media: Option<Rect>,
+    pub activity: Option<Rect>,
+}
+pub(super) fn compact_layout(width:i32, media:bool, activity:bool)->CompactLayout {
+    let core=pill(width,COMPACT_W.min(width.max(1)));
+    let side=(core.l-COMPACT_GAP).max(0).min(200);
+    let right=(width-core.r-COMPACT_GAP).max(0).min(148);
+    CompactLayout {
+        core,
+        media:(media && side>=52).then(||rect(core.l-COMPACT_GAP-side,0,core.l-COMPACT_GAP,COMPACT_H)),
+        activity:(activity && right>=44).then(||rect(core.r+COMPACT_GAP,0,core.r+COMPACT_GAP+right,COMPACT_H)),
+    }
+}
+impl CompactLayout {
+    pub(super) fn rects(self)->impl Iterator<Item=Rect> {
+        [self.media,Some(self.core),self.activity].into_iter().flatten()
+    }
 }
 /// Explicit close is separated from all inline media controls.
 pub(super) fn close_area(width: i32) -> Rect {
@@ -177,7 +204,7 @@ pub(super) fn close_area(width: i32) -> Rect {
 /// Play or pause at the right end of the track pill.
 #[cfg(feature = "gsmtc-media")]
 pub(super) fn pill_action(pill: Rect) -> Rect {
-    rect(pill.r - 40, 5, pill.r - 10, 35)
+    rect(pill.r - 35, 4, pill.r - 7, 32)
 }
 pub(super) fn timer_cut(width: i32) -> i32 {
     (width - 244).max(104)
@@ -367,7 +394,7 @@ pub(super) fn widget_preview(top: i32, bottom: i32, small: bool) -> Option<Widge
 }
 /// Home, Reference 03: clock on the left, CPU and RAM beside it, a status strip below them.
 pub(super) fn home_cards(w: i32) -> [Rect; 4] {
-    if w >= 700 {
+    if w >= 620 {
         let split = 16 + (w - 42) * 55 / 100;
         let mid = (16 + split) / 2;
         return [rect(split + 12, 322, w - 16, 398), rect(16, 331, mid - 4, 417),
@@ -388,7 +415,7 @@ pub(super) fn is_home_tile(page: Page, target: Target) -> bool {
     page == Page::Home && matches!(target, Target::Settings(_) | Target::Tab(Page::Volume))
 }
 fn home_tile(w: i32, i: i32) -> Rect {
-    if w >= 700 {
+    if w >= 620 {
         let split = 16 + (w - 42) * 55 / 100;
         let gap = 8;
         let cell = (split - 32 - 2*gap) / 3;
@@ -403,7 +430,7 @@ fn home_tile(w: i32, i: i32) -> Rect {
 }
 /// Read-only status panel. No hit targets, no switch visuals.
 pub(super) fn home_status_cells(w:i32)->[Rect;6]{
-    let cols=if w>=700{6}else{3};
+    let cols=if w>=620{6}else{3};
     let row_h=if cols==6{44}else{34};
     let gap=4;
     let width=(w-48-gap*(cols-1))/cols;
@@ -570,6 +597,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
         );
     }
     match page {
+        #[cfg(test)] Page::PrivacyFixture => {},
         Page::Aurora => {
             // A live weak reference means the verified local route is offered,
             // not a connected Aurora session. No query or launch from scene.
@@ -673,7 +701,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
                 );
             }
             #[cfg(feature = "gsmtc-media")]
-            if w >= 700 {
+            if w >= 620 {
                 let [_,_,_,media] = home_cards(w);
                 add(rect(media.l+14,media.b-40,media.r-14,media.b-9), Target::Tab(Page::Music), "Открыть музыку", Some(Icon::Music), false);
             }
@@ -683,7 +711,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
                 (
                     Target::Focus,
                     if captions && f == super::Focus::Idle {
-                        "Запустить таймер"
+                        if w>=700 {"Запустить таймер"}else{"Начать таймер"}
                     } else {
                         name
                     },
@@ -760,4 +788,26 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
         Page::Timer | Page::Volume | Page::Power => unreachable!(),
     }
     v
+}
+
+#[cfg(test)]
+mod liquid_compact_tests {
+    use super::*;
+    #[test]
+    fn stable_core_and_nonintersecting_activity_rectangles() {
+        for w in 1..=850 {
+            let idle=compact_layout(w,false,false);
+            for media in [false,true] {for activity in [false,true] {
+                let a=compact_layout(w,media,activity);
+                assert_eq!((a.core.l,a.core.r),(idle.core.l,idle.core.r));
+                assert!((a.core.l+a.core.r-w).abs()<=1);
+                for r in a.rects() {assert!(r.l>=0&&r.r<=w&&r.l<r.r&&r.t==0&&r.b==COMPACT_H);}
+                if let Some(r)=a.media {assert!(media&&r.r+COMPACT_GAP<=a.core.l);}
+                if let Some(r)=a.activity {assert!(activity&&a.core.r+COMPACT_GAP<=r.l);}
+            }}
+        }
+        let a=compact_layout(COMPACT_ENVELOPE_W,true,true);
+        assert_eq!(a.rects().count(),3);
+        assert_eq!(a.core.r-a.core.l,COMPACT_W);
+    }
 }

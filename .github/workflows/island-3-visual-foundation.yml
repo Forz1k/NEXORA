@@ -1,0 +1,85 @@
+name: Island 3 Visual Foundation focused Windows QA
+on:
+  push:
+    branches: [design/island-3-liquid-motion-v3-0]
+permissions:
+  contents: read
+concurrency:
+  group: island3-visual-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  visual:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      NEXORA_ISLAND_HOSTED_HWND: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Exact source and strict native compile
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact hosted source only'}
+          git merge-base --is-ancestor 967bbff8bd3f9a3e367cf0eeb9ac0b1fa5fc7ab6 HEAD
+          if($LASTEXITCODE){throw 'Incorrect base'}
+          Write-Host "ISLAND3_SOURCE commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim())"
+          Set-Location native
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          if($LASTEXITCODE){throw 'Official toolchain unavailable'}
+          cargo +1.100.1 clippy --locked -p nexora-host --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Ordinary Host strict build failed'}
+          cargo +1.100.1 clippy --locked --manifest-path media-experiment/Cargo.toml --all-targets -- -D warnings
+          if($LASTEXITCODE){throw 'Media Host strict build failed'}
+          cargo +1.100.1 test --locked -p nexora-host -- --test-threads=1
+          if($LASTEXITCODE){throw 'Native regression tests failed'}
+          cargo +1.100.1 test --locked --manifest-path media-experiment/Cargo.toml -- --test-threads=1
+          if($LASTEXITCODE){throw 'Media native regression tests failed'}
+      - name: Real owned native Multi-Island visual fixture
+        run: |
+          $ErrorActionPreference='Stop'
+          Set-Location native
+          $bin=Join-Path $env:RUNNER_TEMP 'island-v3-visual-bmp'
+          $out=Join-Path $env:RUNNER_TEMP 'island-v3-visual-png'
+          if((Test-Path -LiteralPath $bin) -or (Test-Path -LiteralPath $out)){throw 'Fresh fixture required'}
+          $result=cargo +1.100.1 test --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host native_liquid_motion_v3_owned_visual_frames -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE
+          $text=$result -join "`n"
+          $result|Out-Host
+          if($code -or $text -notmatch 'test result: ok\. 1 passed; 0 failed' -or $text -notmatch 'NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media\+timer;synthetic_privacy_priority;independent_routes;frames=16;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN'){throw 'Exact visual proof missing'}
+          Add-Type -AssemblyName System.Drawing
+          [void](New-Item -ItemType Directory -Path $out)
+          $expected=@('01-core-light','02-core-dark','03-media-core','04-media-core-timer','05-discord-demo','06-telegram-demo','07-multiple-demo','08-microphone-privacy-demo','09-music-expanded','10-home-expanded','11-aurora-expanded','12-theme-0','12-theme-1','12-theme-2','12-theme-3','12-theme-4')
+          $actual=@(Get-ChildItem -LiteralPath $bin -File -Filter '*.bmp')
+          if($actual.Count-ne16 -or @(Compare-Object ($expected|Sort-Object) ($actual.BaseName|Sort-Object)).Count){throw 'Wrong native frame set'}
+          $meta=@()
+          foreach($name in $expected){
+            $f=Get-Item -LiteralPath (Join-Path $bin ($name+'.bmp'))
+            if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB -or $f.Length -lt 100){throw 'Unexpected fixed input'}
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{
+              if($im.Width -notin (48..1200) -or $im.Height -notin (15..1000)){throw 'Unexpected client size'}
+              $dest=Join-Path $out ($name+'.png');$im.Save($dest,[Drawing.Imaging.ImageFormat]::Png)
+              $meta+=@{name=$name;width=$im.Width;height=$im.Height;sha256=(Get-FileHash -LiteralPath $dest).Hash}
+            }finally{$im.Dispose()}
+          }
+          @{head=$env:GITHUB_SHA;tree=(git rev-parse 'HEAD^{tree}').Trim();source='owned native WM_PRINTCLIENT, compact alpha rendered over explicit synthetic light/dark backdrop only';physical=$false;microphone='SYNTHETIC, no queries, no capture';frames=$meta}|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'manifest.json')
+          $meta|ForEach-Object{Write-Host "ISLAND3_FRAME $($_.name) $($_.width)x$($_.height) SHA256=$($_.sha256)"}
+      - name: Small synthetic visual evidence (not installer)
+        id: visual
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island3-owned-visual
+          path: ${{ runner.temp }}/island-v3-visual-png/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Visual evidence status
+        run: |
+          Write-Host "ISLAND3_VISUAL_ARTIFACT=${{ steps.visual.outcome }}"
+          Write-Host 'ISLAND3_OWNER_ARTISTIC_APPROVAL=NOT_RUN PHYSICAL=NOT_RUN MICROPHONE_ACTUAL=NOT_RUN INSTALLER=NOT_RUN'

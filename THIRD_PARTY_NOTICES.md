@@ -71,3 +71,6 @@ Net.Codecrete.QrCodeGenerator 3.2.1, MIT, exact NuGet locked dependency with no 
 ## Open-Meteo (optional weather card)
 
 Weather and city search by [Open-Meteo.com](https://open-meteo.com/), data under CC BY 4.0. Called only after the owner chooses a city. The free endpoint is for non-commercial use; a commercial release needs its own plan. No Open-Meteo code is bundled.
+
+### Island 3.0 synthetic visual QA fixtures
+Discord and Telegram mark SVG assets are sourced from Simple Icons, exact commit bdb4f106a53f2468024038146b41b590200caa87. The upstream CC0-1.0 dedication and individual brand-source links are included alongside the assets; trademark rights are separate. Fixture-only identification, no affiliation.

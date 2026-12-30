@@ -459,6 +459,24 @@ fn picture(dc: Raw, pixels: &[u32], side: i32, x: i32, y: i32, size: i32) -> boo
         ok
     }
 }
+/// The existing approved 900×1180 Aurora portrait, downsampled offline.
+pub(super) fn portrait(dc:Raw,x:i32,y:i32,width:i32,height:i32)->bool {
+    static PIXELS:OnceLock<Vec<u32>>=OnceLock::new();
+    let pixels=PIXELS.get_or_init(||words(include_bytes!("../../../assets/aurora-portrait-256x336.bgra")));
+    let Some(g)=Graphics::new(dc) else{return false};
+    let mut bitmap=null_mut();
+    if pixels.len()!=256*336 || unsafe{GdipCreateBitmapFromScan0(256,336,256*4,0x0026_200a,pixels.as_ptr().cast(),&mut bitmap)}!=0{return false;}
+    unsafe{GdipSetInterpolationMode(g.0,7);let ok=GdipDrawImageRectI(g.0,bitmap,x,y,width,height)==0;GdipDisposeImage(bitmap);ok}
+}
+#[cfg(test)]
+pub(super) fn fixture_app_mark(dc:Raw,telegram:bool,x:i32,y:i32,size:i32)->bool {
+    static DISCORD:OnceLock<Vec<u32>>=OnceLock::new();
+    static TELEGRAM:OnceLock<Vec<u32>>=OnceLock::new();
+    let pixels=if telegram{TELEGRAM.get_or_init(||words(include_bytes!("../../../assets/island3-fixtures/telegram-64.bgra")))}
+        else{DISCORD.get_or_init(||words(include_bytes!("../../../assets/island3-fixtures/discord-64.bgra")))};
+    picture(dc,pixels,64,x,y,size)
+}
+
 /// The approved ribbon mark, exported from Signature_Premium.png as 64x64 straight BGRA.
 pub(super) fn mark(dc: Raw, x: i32, y: i32, size: i32) -> bool {
     static PIXELS: OnceLock<Vec<u32>> = OnceLock::new();

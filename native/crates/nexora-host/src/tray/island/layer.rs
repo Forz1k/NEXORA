@@ -196,10 +196,13 @@ pub(super) const REVEAL: f64 = 0.72;
 
 impl Data {
     pub(super) fn shapes(&self, width: i32, height: i32) -> Vec<Shape> {
-        vec![Shape {
-            area: scene::rect(0, 0, width, height),
-            radius: self.dip(20).min(width / 2).min(height / 2) as f32,
-        }]
+        if self.logical(height)<=scene::COMPACT_H+3 {
+            return self.compact_layout(self.logical(width)).rects().map(|r| {
+                let area=scene::rect(self.dip(r.l),0,self.dip(r.r).min(width),height);
+                Shape{area,radius:(height/2).min((area.r-area.l)/2) as f32}
+            }).collect();
+        }
+        vec![Shape { area: scene::rect(0, 0, width, height), radius: self.dip(20).min(width / 2).min(height / 2) as f32 }]
     }
     /// True when Windows accepted the frame. With `place` the position, the size and the picture
     /// change in one step, so a moving window never shows an old frame cut to a new outline.
@@ -266,7 +269,7 @@ impl Data {
                         assert!(pixels.iter().zip(&expected).all(|(a,b)|a==b),"actual contour-only pixels differ from full alpha conversion"); }
                 } else {
                     private_clipboard|=self.page.get()==scene::Page::Clipboard;
-                    let cache_enabled=!private_clipboard && place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
+                    let cache_enabled=self.logical(r.b)>scene::COMPACT_H+3 && shapes.len()==1 && !private_clipboard && place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
                         && self.border_motion() && cache_fits((r.r,r.b));
                     if cache_enabled {
                         paint::draw_scene_base(dc,r,self);

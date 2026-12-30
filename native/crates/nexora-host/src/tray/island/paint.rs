@@ -191,7 +191,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         d.drawn
             .set(ok.then(|| (d.page.get(), d.logical(r.r), d.logical(r.b))));
         d.finish_clipboard_paint(ok,d.logical(r.r),d.original_y(d.logical(r.b)));
-        d.clipboard_toast_painted.set(if d.focus_pointer_available(w)&&r.r>=d.dip(scene::COMPACT_W){
+        d.clipboard_toast_painted.set(if presented&&d.focus_pointer_available(w)&&d.logical(r.b)<=scene::COMPACT_H+3&&d.compact_layout(d.logical(r.r)).activity.is_some(){
             d.clipboard_feedback()
         }else{None});
         // A route must actually be painted in this exact owned client's scene;
@@ -206,7 +206,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         d.media_presented.set(
             if d.media_enabled.get()
                 && (ok && d.page.get() == Page::Music
-                    || d.track_pill() && d.curve.get().to != 1. && d.focus_pointer_available(w))
+                    || presented && d.compact_layout(d.logical(r.r)).media.is_some_and(|m|m.r-m.l>=104) && d.curve.get().to != 1. && d.focus_pointer_available(w))
             {
                 d.media_view.borrow().generation
             } else {
@@ -524,7 +524,7 @@ pub(super) fn draw_border(dc: Raw, area: Rect, d: &Data, now: Instant) {
     let border = d.behavior.get();
     let open = d.logical(area.b) > scene::COMPACT_H + 3;
     if !high_contrast() && border.enabled(open) {
-        glass::contour(dc, area, d.dip(20) as f32, d.dip(1).max(1) as f32, border, d.border_phase(now));
+        for shape in d.shapes(area.r,area.b) {glass::contour(dc,shape.area,shape.radius,d.dip(1).max(1) as f32,border,d.border_phase(now));}
     }
 }
 fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
@@ -551,15 +551,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     // Keep the material neutral even in Sakura; accent only interaction and local reflection.
     // Pure still uses its existing light color transformation, high contrast uses OS colors.
     let surface = |dark, pure, system| if look.theme == 4 || hc { theme(pure, system) } else { rgb(dark) };
-    let ground = surface(0x08090b, 0x080a13, 5);
-    let panel = surface(0x111216, 0x151025, 5);
-    let card = surface(0x202126, 0x25223a, 5);
+    let ground = surface(0x09090e, 0x080a13, 5);
+    let panel = surface(0x171620, 0x151025, 5);
+    let card = surface(0x1b1926, 0x25223a, 5);
     let rail = surface(0x383a40, 0x37364b, 5);
     let tile = surface(0x24252a, 0x28243d, 5);
     let edge = surface(0x494b54, 0x514c68, 8);
     let outer = surface(0x656974, 0x8f77b2, 8);
-    let ink = surface(0xf8f9fc, 0xfcfbff, 8);
-    let low = surface(0xc6c9d1, 0xd3c8f5, 8);
+    let ink = surface(0xf3f2fa, 0xfcfbff, 8);
+    let low = surface(0xb3b1c3, 0xd3c8f5, 8);
     let accent = theme(0xd2a8ff, 8);
     let active = blend(card, theme(0x65429b, 5), 40);
     let box_ = |r: Rect, radius: i32, color, line| {
@@ -585,10 +585,85 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }
     };
     let icon = |i, x, y, s, c| stroke_icon(dc, i, dp(x), dp(d.fit_y(y)), dp(s), c);
+    let open=h>scene::COMPACT_H+3;
+    if !open {
+        let layout=d.compact_layout(w);
+        let compact_ground=if hc || look.theme==4 {ground}else{rgb(0x09090e)};
+        let rim=if hc {ink}else{blend(outer,compact_ground,42)};
+        fill(dc,area,compact_ground);
+        for part in layout.rects() {
+            let bounds=rect(part.l,0,part.r,h);
+            box_(bounds,18,compact_ground,rim);
+            if !hc && look.theme!=4 {
+                // A small, low-alpha reflection confined to the actual capsule.
+                glass::reflection(dc,bounds,dp(1).max(1) as f32,0.3,blend(accent,ink,48));
+            }
+        }
+        let c=layout.core;
+        if c.r-c.l>=88 && !hc {
+            let _=glass::mark(dc,dp(c.l+12),dp(8),dp(20));
+        }
+        let caption=super::clock_caption(d.clock());
+        label_center(dc,&caption,rect(c.l+if c.r-c.l>=88&&!hc{38}else{5},0,c.r-9,h),dp(13),600,ink);
+        #[cfg(feature="gsmtc-media")]
+        if let Some(m)=layout.media {
+            let v=d.media_view.borrow();
+            let mw=m.r-m.l;
+            icon(Icon::Music,m.l+11,10,16,theme(0xb5a2ff,8));
+            let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause));
+            let reserve=if mw>=176 && d.playing(){66}else if mw>=104{38}else{7};
+            if mw>=85 {txt(&v.title,m.l+35,0,m.r-reserve,h,12,600,ink);}
+            if mw>=176 && d.playing() {
+                let values=d.wave_values();
+                for i in 0..5 {
+                    let half=((values.get(i).copied().unwrap_or(0.).clamp(0.,1.).sqrt()*9.) as i32).max(1);
+                    let x=m.r-42-i as i32*5;
+                    rounded(dc,rect(x,18-half,x+3,18+half),dp(3),blend(accent,ink,25));
+                }
+                d.arm_wave();
+            }
+            if mw>=104 {
+                let play=scene::pill_action(m);
+                let text=if action==Some(Action::Pause) {"Ⅱ"}else{"▶"};
+                label_center(dc,text,rect(play.l,play.t,play.r,play.b),dp(13),600,if action.is_some(){ink}else{low});
+            }
+        }
+        if let Some(a)=layout.activity {
+            let f=d.focus.get();
+            #[cfg(test)]
+            let shown_privacy=if d.privacy_fixture()!=0 {
+                let telegram=d.privacy_fixture()==2;
+                let identity=if telegram{"Telegram"}else if d.privacy_fixture()==3{"Discord +1"}else{"Discord"};
+                let brand=rgb(if telegram{0x26a5e4}else{0x5865f2});
+                box_(rect(a.l+6,6,a.l+30,30),10,brand,brand);
+                let _=glass::fixture_app_mark(dc,telegram,dp(a.l+10),dp(10),dp(16));
+                rounded(dc,rect(a.r-13,12,a.r-5,20),dp(8),rgb(0xff9a4d));
+                if a.r-a.l>=100 {
+                    txt(identity,a.l+37,2,a.r-20,19,12,600,ink);
+                    let detail=if let Some(t)=f.remaining(Instant::now()){format!("Демо · {:02}:{:02}",t/60,t%60)}else{"Демо · микрофон".to_owned()};
+                    txt(&detail,a.l+37,18,a.r-15,h,9,400,low);
+                }
+                true
+            }else{false};
+            #[cfg(not(test))]
+            let shown_privacy=false;
+            if !shown_privacy {
+                let feedback=d.clipboard_feedback();
+                let (glyph,caption)=match f {
+                    Focus::Running(_)|Focus::Paused(_)=>{let t=f.remaining(Instant::now()).unwrap_or_default();(Icon::Clock,format!("{:02}:{:02}",t/60,t%60))},
+                    Focus::Done=>(Icon::Clock,"Готово".into()),
+                    Focus::Idle=>(Icon::Note,if feedback.is_some(){"Скопировано".into()}else{"".into()}),
+                };
+                icon(glyph,a.l+11,10,16,if f!=Focus::Idle {theme(0xc4a1ff,8)} else {accent});
+                if a.r-a.l>=72 {txt(&caption,a.l+34,0,a.r-9,h,12,600,ink);}
+            }
+        }
+        if draw_contour { draw_border(dc,area,d,Instant::now()); }
+        return;
+    }
     // Outside the shapes only the smooth edge survives, so it starts from the rim colour.
     fill(dc, area, if hc || d.flat.get() { ground } else { outer });
-    let open = h > scene::COMPACT_H + 3;
-    let pill = scene::pill(w, if open { scene::COMPACT_W.min((w - 80).max(1)) } else { d.pill_width() });
+    let pill=scene::pill(w,scene::COMPACT_W.min((w-80).max(1)));
     let page = d.page.get();
     let (curve, now) = (d.curve.get(), Instant::now());
     let early = curve.animating(now) && curve.value(now) < super::layer::REVEAL;
@@ -617,31 +692,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         y: dp(d.fit_y(y)) as f32,
     };
     let lift = |c: u32, on: bool| if on && !hc { blend(c, ink, 5 + (d.light_phase(Instant::now()) * 10.) as u32) } else { c };
-    let feedback=d.clipboard_feedback();
-    let mut header = super::clock_caption(time);
-    if let Some(kind)=feedback{
-        header=match kind{crate::island_model::clipboard::Kind::Text=>"Скопировано · Текст",
-            crate::island_model::clipboard::Kind::Link=>"Скопировано · Ссылка"}.into();
-    }
-    if f != Focus::Idle {
-        header = match f {
-            Focus::Running(_) | Focus::Paused(_) => {
-                let sec = f.remaining(Instant::now()).unwrap_or_default();
-                format!(
-                    "{} · {:02}:{:02}",
-                    if matches!(f, Focus::Paused(_)) {
-                        "Пауза"
-                    } else {
-                        "Таймер"
-                    },
-                    sec / 60,
-                    sec % 60
-                )
-            }
-            Focus::Done => "Время вышло".into(),
-            Focus::Idle => unreachable!(),
-        };
-    }
+    let header=super::clock_caption(time);
     #[cfg(feature = "gsmtc-media")]
     let symbol = |act: Action, cx: i32, cy: i32, half: i32, color: u32| {
         // Coordinates in tenths of the half size, so every symbol keeps its proportion.
@@ -660,104 +711,11 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             glass::polygon(dc, &shape, color);
         }
     };
-    #[cfg(feature = "gsmtc-media")]
-    let wave = |l: i32, r: i32, middle: i32, tall: i32| {
-        let values = d.wave_values();
-        let count = ((r - l) / 5).max(0) as usize;
-        for i in 0..count {
-            let value = values.get(i).copied().unwrap_or(0.).sqrt();
-            let half = ((tall as f32 * value) as i32 / 2).max(1);
-            let x = r - (i as i32 + 1) * 5;
-            // The oldest third fades out, as in the reference.
-            let fade = (i * 130 / count.max(1)).saturating_sub(55) as u32;
-            let lead = if look.theme == 4 || hc {
-                accent
-            } else {
-                blend(theme(0xd07cff, 8), theme(0x72b5ff, 8), (i * 40 / count.max(1)) as u32)
-            };
-            let color = blend(lead, panel, fade.min(70));
-            rounded(
-                dc,
-                Rect {
-                    l: dp(x),
-                    t: dp(d.fit_y(middle)) - dp(half),
-                    r: dp(x) + dp(3),
-                    b: dp(d.fit_y(middle)) + dp(half),
-                },
-                dp(3),
-                color,
-            );
-        }
-        if d.playing() {
-            d.arm_wave();
-        }
-    };
-    if d.track_pill() && !open {
-        #[cfg(feature = "gsmtc-media")]
-        {
-            let v = d.media_view.borrow();
-            rounded(
-                dc,
-                rect(pill.l + 9, 7, pill.l + 35, 33),
-                dp(16),
-                theme(0x7c38e0, 5),
-            );
-            icon(Icon::Music, pill.l + 14, 12, 16, ink);
-            let act = v
-                .actions()
-                .find(|a| matches!(a, Action::Play | Action::Pause));
-            let line = if v.artist.is_empty() {
-                v.title.clone()
-            } else {
-                format!("{} — {}", v.title, v.artist)
-            };
-            let end = pill.r - if d.playing() { 142 } else { 50 };
-            txt(&line, pill.l + 46, 0, end, 40, 13, 600, ink);
-            if d.playing() {
-                wave(pill.r - 132, pill.r - 52, 20, 22);
-            }
-            let play = scene::pill_action(pill);
-            rounded(
-                dc,
-                rect(play.l, play.t, play.r, play.b),
-                dp(30),
-                theme(0x4c2d94, 5),
-            );
-            symbol(
-                act.unwrap_or(if d.playing() {
-                    Action::Pause
-                } else {
-                    Action::Play
-                }),
-                (play.l + play.r) / 2,
-                20,
-                6,
-                if act.is_some() { ink } else { edge },
-            );
-        }
-    } else {
-        // The approved mark identifies the resting Island; a running session keeps its clock.
-        if feedback.is_some(){
-            icon(Icon::Note,pill.l+16,11,18,accent);
-        }else if hc || f != Focus::Idle || !glass::mark(dc, dp(pill.l + 13), dp(d.fit_y(8)), dp(24)) {
-            icon(Icon::Clock, pill.l + 16, 11, 18, theme(0xd2a8ff, 8));
-        }
-        label_center(
-            dc,
-            &header,
-            rect(pill.l + 40, 0, pill.r - 34, 40),
-            dp(14),
-            600,
-            ink,
-        );
-        if !open {
-            let (cx, cy) = (pill.r - 21, 18);
-            let chevron = [vec![at(cx - 5, cy), at(cx, cy + 4), at(cx + 5, cy)]];
-            if hc || !glass::lines(dc, &chevron, dp(2) as f32 * 0.9, low) {
-                txt("›", pill.r - 24, 0, pill.r - 9, 40, 17, 500, low);
-            }
-        }
+    // Expanded header also preserves the permanent core clock.
+    if hc || !glass::mark(dc,dp(pill.l+6),dp(d.fit_y(8)),dp(24)) {
+        icon(Icon::Clock,pill.l+8,11,18,theme(0xd2a8ff,8));
     }
+    label_center(dc,&header,rect(pill.l+34,0,pill.r-4,40),dp(13),600,ink);
     if open {
         let close = scene::close_area(w);
         let (cx, cy) = ((close.l + close.r) / 2, (close.t + close.b) / 2);
@@ -783,6 +741,22 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let clipboard_revision=d.clipboard_revision.get();
     let clipboard_frame=(page==Page::Clipboard).then(||d.clipboard.borrow().frame(w,now,true));
     match page {
+        #[cfg(test)]
+        Page::PrivacyFixture=>{
+            // Compile-time synthetic reference only; never imply a real capture.
+            txt("Микрофон используется",18,108,w-18,140,22,650,ink);
+            txt("Демонстрационный сценарий · источник не опрошен",18,140,w-18,164,12,500,low);
+            let entries=match d.privacy_fixture(){2=>vec![("Telegram",true)],3=>vec![("Discord",false),("Telegram",true)],_=>vec![("Discord",false)]};
+            for (i,(name,telegram)) in entries.into_iter().enumerate() {
+                let y=170+i as i32*43;let brand=rgb(if telegram{0x26a5e4}else{0x5865f2});
+                box_(rect(18,y,w-18,y+38),12,card,edge);
+                box_(rect(25,y+5,53,y+33),10,brand,brand);
+                let _=glass::fixture_app_mark(dc,telegram,dp(31),dp(d.fit_y(y+11)),dp(16));
+                txt(name,64,y,w-50,y+38,15,600,ink);
+                rounded(dc,rect(w-42,y+14,w-32,y+24),dp(10),rgb(0xff9a4d));
+            }
+            if d.focus.get()!=Focus::Idle {txt("Также активен таймер",18,248,w-18,267,11,500,low);}
+        },
         Page::Aurora => {
             let small = scene::narrow(w);
             let center = if small { w / 2 } else { w / 4 };
@@ -794,12 +768,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             if !hc && look.theme != 4 {
                 glass::ambient(dc, rect((center - size * 3 / 4).max(18), top - 18, (center + size * 3 / 4).min(w - 18), (top + size + 22).min(323)), accent, 111);
             }
-            if !hc {
+            if !hc && small {
                 let halo = size / 2 + 5;
                 box_(rect(center - halo, top - 5, center + halo, top + size + 5), halo, panel, accent);
             }
-            // The approved character, never a substitute.
-            if hc || !glass::avatar(dc, dp(center - size / 2), dp(d.fit_y(top)), dp(size)) {
+            // Exact approved original portrait. No animation or voice is implied.
+            let rendered=if hc{false}else if small{glass::avatar(dc,dp(center-size/2),dp(d.fit_y(top)),dp(size))}
+                else{glass::portrait(dc,dp(center-82),dp(d.fit_y(112)),dp(164),dp(d.fit_y(328)-d.fit_y(112)))};
+            if !rendered {
                 let y = top + size / 2;
                 box_(rect(center - 36, y - 36, center + 36, y + 36), 36, panel, ink);
                 icon(Icon::Aurora, center - 15, y - 15, 30, ink);
@@ -1189,12 +1165,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let [clock, cpu, ram, strip] = scene::home_cards(w);
             let small = scene::narrow(w);
             let radius = 14;
-            if w >= 700 {
+            if w >= 620 {
                 let greeting = match time[4] { 5..=11 => "Доброе утро", 12..=17 => "Добрый день", 18..=22 => "Добрый вечер", _ => "Доброй ночи" };
                 txt(greeting, 18, 105, 180, 134, 18, 650, ink);
                 txt(&super::long_date(time, false), 185, 105, w - 18, 134, 12, 400, low);
                 wash(rect(16, 140, ram.r, 321), 15, card, panel);
-                txt("НАСТРОЙКИ WINDOWS", 28, 145, ram.r - 12, 165, 11, 600, low);
+                txt("Быстрые настройки", 28, 145, ram.r - 12, 165, 11, 600, low);
             }
             // One featured weather/clock scene, a shared telemetry field, a quiet
             // status rail. No action targets change or disappear.
@@ -1220,10 +1196,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 blend(rail, low, 18),
             );
             wash(rect(strip.l, strip.t, strip.r, strip.b), 12, card, panel);
-            if w >= 700 {
-                txt("МЕДИА WINDOWS", strip.l + 14, strip.t + 5, strip.r - 10, strip.t + 29, 11, 600, low);
+            if w >= 620 {
+                txt("Сейчас играет", strip.l + 14, strip.t + 5, strip.r - 10, strip.t + 29, 11, 600, low);
             }
-            if w >= 700 {
+            if w >= 620 {
                 if let Some(now) = d.home_weather() {
                     let x=clock.l+15; let y=clock.t+18;
                     let pale=theme(0xd9e4f2,8); let warm=theme(0xffd08a,8);
@@ -1358,7 +1334,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 .memory
                 .map(|(used, total)| (used as u128 * 1000 / total.max(1) as u128) as u32);
             meter(ram, "RAM", &memory, used, 0xa67bff);
-            if w >= 700 {
+            if w >= 620 {
                 let power = d.power.borrow();
                 txt(&power.summary, clock.l + 12, 400, clock.r - 12, 420, 11, 500, low);
                 #[cfg(feature = "gsmtc-media")]
@@ -1406,15 +1382,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     header.clone()
                 },
             );
-            icon(glyph, strip.l + 16, strip.t + if w >= 700 { 25 } else { 14 }, 18, accent);
+            icon(glyph, strip.l + 16, strip.t + if w >= 620 { 25 } else { 14 }, 18, accent);
             let power = d.power.borrow();
-            let cut = if small || w >= 700 {
+            let cut = if small || w >= 620 {
                 strip.r - 10
             } else {
                 strip.l + (strip.r - strip.l) * 56 / 100
             };
-            txt(&line, strip.l + 44, strip.t + if w >= 700 { 20 } else { 0 }, cut, strip.b, 13, 600, ink);
-            if !small && w < 700 {
+            txt(&line, strip.l + 44, strip.t + if w >= 620 { 20 } else { 0 }, cut, strip.b, 13, 600, ink);
+            if !small && w < 620 {
                 icon(Icon::Power, cut + 12, strip.t + 14, 18, accent);
                 txt(
                     &power.summary,
@@ -1442,9 +1418,9 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 ("Микрофон",aggregate.capture.caption()),
                 ("Звук · выход",output.as_str()),
                 ("Интернет / VPN","Не проверяется")];
-            let panel_top=if w>=700{420}else{394};
+            let panel_top=if w>=620{420}else{394};
             wash(rect(16,panel_top,w-16,495),14,card,panel);
-            txt("ЛОКАЛЬНЫЙ СТАТУС · ЧТЕНИЕ",28,panel_top+2,w-24,panel_top+20,11,600,low);
+            txt("Состояние системы",28,panel_top+2,w-24,panel_top+20,11,600,low);
             if d.content_height.get()<490 {
                 txt("Недостаточно места для статуса",28,445,w-25,486,12,500,low);
             }else{for (r,(name,value)) in scene::home_status_cells(w).into_iter().zip(values){
@@ -1711,7 +1687,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     Page::Tools if r.t == 118 => blend(card, accent, 20),
                     _ => card,
                 };
-                if w >= 700 && scene::is_home_tile(page, b.target) {
+                if w >= 620 && scene::is_home_tile(page, b.target) {
                     // An icon with a neutral/colored local halo, not six glossy rectangular tiles.
                     let cx = (r.l + r.r) / 2;
                     let circle = rect(cx - 19, r.t + 1, cx + 19, r.t + 39);

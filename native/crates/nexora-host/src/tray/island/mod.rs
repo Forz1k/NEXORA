@@ -129,6 +129,7 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, ew: i32, eh: i32) -> Raw;
     fn DeleteObject(o: Raw) -> i32;
+    fn CombineRgn(dst: Raw, src1: Raw, src2: Raw, mode: i32) -> i32;
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -407,6 +408,8 @@ struct Data {
     drawn: Cell<Option<(Page, i32, i32)>>,
     #[cfg(test)]
     reference_clock: Cell<Option<[u16; 8]>>,
+    #[cfg(test)]
+    reference_privacy: Cell<u8>,
     curve: Cell<Transition>,
     focus: Cell<Focus>,
     volume_read: Cell<Option<crate::island_model::volume::State>>,
@@ -517,12 +520,10 @@ impl Data {
     fn playing(&self) -> bool {
         self.media_enabled.get() && self.media_view.borrow().state == "Воспроизводится"
     }
-    /// A named track takes the resting pill; a running timer keeps priority over it.
+    /// A named track has its own left capsule, independent of the core and timer.
     #[cfg(feature = "gsmtc-media")]
     fn track_pill(&self) -> bool {
-        self.media_enabled.get()
-            && self.focus.get() == Focus::Idle
-            && !self.media_view.borrow().title.is_empty()
+        self.media_enabled.get() && !self.media_view.borrow().title.is_empty()
     }
     #[cfg(not(feature = "gsmtc-media"))]
     fn track_pill(&self) -> bool {
@@ -535,12 +536,38 @@ impl Data {
         if self.media_enabled.get()&&!self.media_view.try_borrow().is_ok_and(|v|v.title.is_empty()){return None}
         Some(kind)
     }
-    fn pill_width(&self) -> i32 {
-        if self.track_pill() {
-            scene::TRACK_W
-        } else {
-            scene::COMPACT_W
+    fn pill_width(&self) -> i32 { scene::COMPACT_ENVELOPE_W }
+    fn privacy_fixture(&self)->u8 {
+        #[cfg(test)] { if self.reference_clock.get().is_some(){return self.reference_privacy.get().min(3);} }
+        0
+    }
+    fn right_activity(&self)->bool {
+        self.privacy_fixture()!=0 || self.focus.get()!=Focus::Idle || self.clipboard_feedback().is_some()
+    }
+    fn compact_layout(&self,width:i32)->scene::CompactLayout {
+        scene::compact_layout(width,self.track_pill(),self.right_activity())
+    }
+    // Preserve the old single-region expanded path; compact uses exactly
+    // the same per-capsule rectangles as alpha composition and hit-testing.
+    fn window_region(&self,width:i32,height:i32)->Raw {
+        let shapes=self.shapes(width,height);
+        let mut region:Raw=null_mut();
+        for shape in shapes {
+            let r=shape.area;
+            let rad=(shape.radius*2.).round() as i32;
+            let part=unsafe{CreateRoundRectRgn(r.l,r.t,r.r+1,r.b+1,rad,rad)};
+            if part.is_null() {
+                if !region.is_null(){unsafe{DeleteObject(region);}}
+                return null_mut();
+            }
+            if region.is_null(){ region=part; }
+            else {
+                let ok=unsafe{CombineRgn(region,region,part,2)};
+                unsafe{DeleteObject(part);}
+                if ok==0{unsafe{DeleteObject(region);}return null_mut();}
+            }
         }
+        region
     }
     /// Lights the control under the pointer. Returns nothing outside a painted, settled page.
     fn point_at(&self, w: Raw, x: i32, y: i32) {
@@ -849,7 +876,7 @@ impl Data {
         let clear=had_raw&&changed;
         if !view.needs_tick(){unsafe{KillTimer(w,clipboard_ui::TICK);}}
         drop(view);
-        if changed {self.drawn.set(None);self.redraw();if clear{self.force_clipboard_privacy_paint(w);}}
+        if changed {self.drawn.set(None);self.paint_layout(false);self.redraw();if clear{self.force_clipboard_privacy_paint(w);}}
     }
     fn revoke_clipboard(&self,w:Raw){
         self.clipboard.borrow_mut().revoke(w);
@@ -949,35 +976,40 @@ impl Data {
             self.dismiss_expansion();
             return;
         }
-        let pill = scene::pill(lw, if open { scene::COMPACT_W.min((lw - 80).max(1)) } else { self.pill_width() });
-        #[cfg(feature = "gsmtc-media")]
-        if !open && self.track_pill() && hit(scene::pill_action(pill)) {
-            let generation = self.media_presented.get();
-            let action = self
-                .media_view
-                .borrow()
-                .actions()
-                .find(|a| matches!(a, Action::Play | Action::Pause));
-            if let Some(action) = action
-                && generation != 0
-                && self
-                    .media_view
-                    .borrow()
-                    .accepts(Request { generation, action })
-            {
-                self.media_command(generation, action);
+        if !open {
+            let layout=self.compact_layout(lw);
+            #[cfg(feature="gsmtc-media")]
+            if let Some(media)=layout.media.filter(|region|hit(*region)) {
+                if hit(scene::pill_action(media)) && media.r-media.l>=104 {
+                    let generation=self.media_presented.get();
+                    let action=self.media_view.borrow().actions().find(|a|matches!(a,Action::Play|Action::Pause));
+                    if let Some(action)=action && generation!=0 && self.media_view.borrow().accepts(Request{generation,action}) {self.media_command(generation,action);}
+                } else {
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Music);self.target();
+                }
+                return;
+            }
+            if layout.activity.is_some_and(hit) {
+                #[cfg(test)]
+                if self.privacy_fixture()!=0 {
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::PrivacyFixture);self.target();return;
+                }
+                if self.focus.get()!=Focus::Idle {
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Timer);self.target();
+                } else if let Some(kind)=self.clipboard_feedback() && self.clipboard_toast_painted.get()==Some(kind) {
+                    self.clipboard.borrow_mut().discard_feedback();self.clipboard_toast_painted.set(None);
+                    self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);self.to_page(Page::Clipboard);self.target();
+                }
+                return;
+            }
+            if hit(layout.core) {
+                if self.pinned.get()||self.hover.get()||self.curve.get().to==1. {self.dismiss_expansion();}
+                else {self.to_page(Page::Home);self.toggle_expansion();}
             }
             return;
         }
-        if hit(pill) {
-            if let Some(kind)=self.clipboard_feedback()&&self.clipboard_toast_painted.get()==Some(kind){
-                self.clipboard.borrow_mut().discard_feedback();
-                self.clipboard_toast_painted.set(None);
-                self.cancel_auto_leave();self.pinned.set(true);self.hover.set(false);
-                self.to_page(Page::Clipboard);self.target();
-            }else{self.toggle_expansion();}
-            return;
-        }
+        let pill=scene::pill(lw,scene::COMPACT_W.min((lw-80).max(1)));
+        if hit(pill) {self.toggle_expansion();return;}
         if self.drawn.get() != Some((self.page.get(), lw, h)) || !self.can_paint_controls(w, r) {
             return;
         }
@@ -1401,7 +1433,7 @@ impl Data {
         let area = info.work;
         let (ew, nominal) = self.page.get().size();
         #[cfg(any(test,nexora_clipboard_hosted_qa))]
-        let ew = self.qa_width.get().map_or(ew, |limit| ew.min(limit));
+        let ew = self.qa_width.get().map_or(ew, |limit| limit.clamp(340,850));
         let eh = nominal.min(self.logical((area.b - area.t - self.dip(12)).max(1)));
         #[cfg(any(test,nexora_clipboard_hosted_qa))]
         let eh = self.qa_height.get().map_or(eh, |limit| eh.min(limit));
@@ -1415,17 +1447,19 @@ impl Data {
             .dip((f64::from(ch) + f64::from(eh - ch) * t).round() as i32)
             .min((area.b - area.t).max(1));
         let pad = self.dip(12);
-        let mid = (area.l + area.r - width) / 2;
-        let x = match self.position.get() {
-            1 => area.l + pad,
-            2 => area.r - width - pad,
-            _ => mid,
-        }
+        let compact=self.dip(cw).min((area.r-area.l).max(1));
+        let anchor=match self.position.get(){
+            1=>area.l+pad+compact/2,
+            2=>area.r-pad-compact/2,
+            _=>(area.l+area.r)/2,
+        };
+        let x = (anchor-width/2)
         .clamp(area.l, (area.r - width).max(area.l));
         let top = if self.look.get().edge { 0 } else { pad };
         let y = (area.t + top).min(area.b - height);
         let size = (width, height);
-        let pill_changed = self.pill_seen.replace(cw) != cw;
+        let signature=1+(self.track_pill() as i32)*2+(self.right_activity() as i32)*4+(self.privacy_fixture() as i32)*8;
+        let pill_changed = self.pill_seen.replace(signature) != signature;
         let moving = self.curve.get().animating(Instant::now())
             && !self.flat.get()
             && !self.region_failed.get();
@@ -1454,10 +1488,9 @@ impl Data {
                 self.fail_geometry(w);
                 return;
             }
-            // One continuous rounded outline for compact, growing and expanded geometry.
-            // The radius is shared with the layered alpha mask; no detached pill or hit gap.
-            let rad = self.dip(40).min(height).min(width);
-            let region = unsafe { CreateRoundRectRgn(-1, -1, width + 2, height + 2, rad + 2, rad + 2) };
+            // Transparent spaces between compact capsules are outside the actual
+            // native window region, including the non-layered fallback.
+            let region=self.window_region(width,height);
             if region.is_null() {
                 self.fail_geometry(w);
                 return;
@@ -1518,6 +1551,7 @@ impl Data {
         }
         match self.page.get() {
             Page::Aurora | Page::Clipboard => false,
+            #[cfg(test)] Page::PrivacyFixture=>false,
             #[cfg(feature = "gsmtc-media")]
             Page::Music => false,
             Page::Home => {
@@ -1934,6 +1968,8 @@ impl Island {
             drawn: Cell::new(None),
             #[cfg(test)]
             reference_clock: Cell::new(None),
+            #[cfg(test)]
+            reference_privacy: Cell::new(0),
             curve: Cell::new(Transition {
                 start: Instant::now(),
                 from: 0.,
@@ -2197,7 +2233,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if !d.border_timer.get() || !d.border_motion() {
                     d.sync_border();
                 } else if !d.curve.get().animating(Instant::now()) && d.light_since.get().is_none()
-                    && !d.present_cached_border(w) {
+                    && (d.curve.get().to!=1. || !d.present_cached_border(w)) {
                     // An ordinary content invalidation or compositor failure requires
                     // one normal paint; never keep a stale base frame.
                     d.redraw();
@@ -2789,7 +2825,8 @@ pub(super) fn clipboard_ui_hosted_qa(source:Raw,publish:impl Fn(bool)->bool)->u8
     assert!(d.clipboard_feedback().is_none());assert!(d.clipboard_toast_painted.get().is_none());
     d.clipboard.borrow_mut().discard_feedback();d.set_focus(FocusCommand::Cancel);
     assert!(publish(false));until(&||d.clipboard_toast_painted.get()==Some(Kind::Text),Duration::from_secs(5));
-    let point=((d.dip(20) as isize)<<16)|(d.dip(d.pill_width()/2) as isize);
+    let right=d.compact_layout(d.logical(d.size.get().0)).activity.expect("painted clipboard activity");
+    let point=((d.dip(18) as isize)<<16)|(d.dip((right.l+right.r)/2) as isize);
     unsafe{SendMessageW(w,0x202,0,point);}
     assert_eq!(d.page.get(),Page::Clipboard);assert_eq!(d.curve.get().to,1.);
     assert_eq!(unsafe{GetForegroundWindow()},source);

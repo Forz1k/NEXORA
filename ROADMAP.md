@@ -169,3 +169,8 @@ A bounded hosted no-distribution production-binding gate complements existing ow
 ## V47 desktop widget editing
 
 Direct canvas card selection, bounded grid/fine keyboard positioning and existing size presets, with focus/guide and cancel-safe pointer editing. Uses the existing draft and desktop layout save/apply; no hidden workers, no automatic changes. See [canvas editing and acceptance](docs/desktop-widget-canvas-editing.md).
+
+### Island 3.0 Liquid Motion
+- [ ] Visual Foundation: native compact A in development; expanded panels, settings preview and owner review outstanding.
+- [ ] Liquid Motion/RGB and actual microphone validation (after visual approval).
+- [ ] Personalization, functional expansion, final physical QA separately.

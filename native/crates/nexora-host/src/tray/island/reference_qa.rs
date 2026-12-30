@@ -47,11 +47,15 @@ fn render_ref() -> &'static str {
         Ok(SYSTEM) => SYSTEM,
         Ok(COMBINED) => COMBINED,
         Ok(TOAST) => TOAST,
+        Ok("refs/heads/design/island-3-liquid-motion-v3-0") => "refs/heads/design/island-3-liquid-motion-v3-0",
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
 
 pub(super) fn capture(island: &Island, dir: &Path, name: &str) {
+    capture_on(island,dir,name,None)
+}
+fn capture_on(island:&Island,dir:&Path,name:&str,background:Option<u32>) {
     let w = island.data.window.get();
     let mut pid = 0;
     let mut r = Rect::default();
@@ -113,11 +117,21 @@ pub(super) fn capture(island: &Island, dir: &Path, name: &str) {
     // paint::render, the exact scene also used by WM_PAINT. Not a physical screenshot.
     unsafe { SendMessageW(w, 0x318, dc as usize, 4) };
     unsafe { GdiFlush() };
-    let pixels = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) }.to_vec();
+    let mut pixels = unsafe { std::slice::from_raw_parts(bits.cast::<u8>(), bytes) }.to_vec();
     unsafe {
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);
+    }
+    if let Some(bg)=background {
+        assert!(!expanded,"synthetic background is only for compact native alpha QA");
+        let mut words:Vec<u32>=pixels.chunks_exact(4).map(|p|u32::from_le_bytes(p.try_into().unwrap())).collect();
+        layer::cut(&mut words,r.r,&island.data.shapes(r.r,r.b));
+        for (p,x) in pixels.chunks_exact_mut(4).zip(words){
+            let a=x>>24;let mut v=0u32;
+            for shift in [0,8,16] {let channel=((x>>shift)&255)+(((bg>>shift)&255)*(255-a)+127)/255;v|=channel.min(255)<<shift;}
+            p.copy_from_slice(&v.to_le_bytes());
+        }
     }
     assert!(
         pixels
@@ -1125,4 +1139,74 @@ fn native_system_status_owned_home(){
     capture(&island,&dir,"home-status-unavailable.bmp");
     assert!(!d.home_system_timer.get()&&!d.home_system_sampler.borrow().pending());
     println!("NEXORA_ISLAND_HOME_SYSTEM_UI=PASS;visible_demand;reentry_cooldown;page_hidden_collapse_clear;five_own_frames;read_only;no_recording_no_network;physical_NOT_RUN");
+}
+
+
+#[test]
+#[ignore="owned Island V3 synthetic visual QA only"]
+fn native_liquid_motion_v3_owned_visual_frames(){
+    for (name,value) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("RUNNER_ENVIRONMENT","github-hosted"),
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/design/island-3-liquid-motion-v3-0"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        assert_eq!(std::env::var(name).as_deref(),Ok(value));
+    }
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("island-v3-visual-bmp");
+    std::fs::create_dir(&dir).unwrap();
+    let island=Island::open(false).expect("owned native Island");
+    let d=&island.data;
+    let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
+    d.no_motion.set(true);
+    d.media_enabled.set(false);
+    d.focus.set(Focus::Idle);
+    d.to_page(Page::Home);
+    d.dismiss_expansion();d.paint_layout(true);
+    let origin=d.size.get().0;
+    let check=|media:bool,right:bool|{
+        assert_eq!(d.size.get().0,origin,"fixed core envelope");
+        let layout=d.compact_layout(d.logical(origin));
+        assert_eq!(layout.media.is_some(),media);
+        assert_eq!(layout.activity.is_some(),right);
+        let region=unsafe{CreateRoundRectRgn(0,0,1,1,1,1)};
+        assert!(!region.is_null()&&unsafe{GetWindowRgn(w,region)}>0);
+        let inside=|x|unsafe{PtInRegion(region,d.dip(x),d.dip(18))}!=0;
+        assert!(inside((layout.core.l+layout.core.r)/2));
+        if let Some(m)=layout.media {assert!(inside((m.l+m.r)/2));assert!(!inside((m.r+layout.core.l)/2));}
+        if let Some(a)=layout.activity {assert!(inside((a.l+a.r)/2));assert!(!inside((layout.core.r+a.l)/2));}
+        unsafe{DeleteObject(region);}
+    };
+    check(false,false);
+    capture_on(&island,&dir,"01-core-light.bmp",Some(0xf3f4f6));
+    capture_on(&island,&dir,"02-core-dark.bmp",Some(0x1a1d26));
+    // All activity values are fixed synthetic metadata; no audio sessions/recording.
+    *d.media_view.borrow_mut()=Snapshot{generation:1,track_revision:1,title:"Тихий космос".into(),artist:"NEXORA QA".into(),
+        source:"Тестовый плеер".into(),state:"Воспроизводится",actions:Action::Pause.bit(),..Snapshot::default()};
+    d.media_enabled.set(true);d.seed_wave(&[0.1,0.4,0.7,0.2,0.5]);d.paint_layout(false);
+    check(true,false);capture_on(&island,&dir,"03-media-core.bmp",Some(0xf3f4f6));
+    d.focus.set(Focus::Running(Instant::now()+std::time::Duration::from_secs(300)));d.paint_layout(false);
+    check(true,true);capture_on(&island,&dir,"04-media-core-timer.bmp",Some(0x1a1d26));
+    d.focus.set(Focus::Idle);d.media_enabled.set(false);d.reference_privacy.set(1);d.paint_layout(false);
+    check(false,true);capture_on(&island,&dir,"05-discord-demo.bmp",Some(0xf3f4f6));
+    d.reference_privacy.set(2);d.paint_layout(false);
+    check(false,true);capture_on(&island,&dir,"06-telegram-demo.bmp",Some(0x1a1d26));
+    d.reference_privacy.set(3);d.media_enabled.set(true);d.focus.set(Focus::Running(Instant::now()+std::time::Duration::from_secs(300)));d.paint_layout(false);
+    check(true,true);capture_on(&island,&dir,"07-multiple-demo.bmp",Some(0xf3f4f6));
+    let activity=d.compact_layout(d.logical(origin)).activity.unwrap();
+    let click=|r:Rect|{let x=d.dip((r.l+r.r)/2);let y=d.dip(18);unsafe{SendMessageW(w,0x202,0,((y as isize)<<16)|x as isize);}};
+    click(activity);assert_eq!(d.page.get(),Page::PrivacyFixture);assert_eq!(d.curve.get().to,1.);
+    capture(&island,&dir,"08-microphone-privacy-demo.bmp");
+    d.dismiss_expansion();
+    let media=d.compact_layout(d.logical(origin)).media.unwrap();
+    click(media);assert_eq!(d.page.get(),Page::Music);assert_eq!(d.curve.get().to,1.);
+    capture(&island,&dir,"09-music-expanded.bmp");
+    d.dismiss_expansion();d.reference_privacy.set(0);d.media_enabled.set(false);d.focus.set(Focus::Idle);d.paint_layout(false);
+    click(d.compact_layout(d.logical(origin)).core);assert_eq!(d.page.get(),Page::Home);assert_eq!(d.curve.get().to,1.);
+    capture(&island,&dir,"10-home-expanded.bmp");
+    d.to_page(Page::Aurora);capture(&island,&dir,"11-aurora-expanded.bmp");
+    d.dismiss_expansion();
+    for (i,theme) in [0,1,2,3,4].into_iter().enumerate(){
+        d.set_look(look::Look{theme,..Default::default()});d.paint_layout(true);
+        capture_on(&island,&dir,&format!("12-theme-{i}.bmp"),Some(0x1a1d26));
+    }
+    d.reference_privacy.set(0);d.media_enabled.set(false);d.focus.set(Focus::Idle);
+    println!("NEXORA_LIQUID_V3_NATIVE=PASS;owned_hwnd;core_anchor;union_gap;media+timer;synthetic_privacy_priority;independent_routes;frames=16;no_live_microphone;desktop=NOT_CAPTURED;physical=NOT_RUN");
 }

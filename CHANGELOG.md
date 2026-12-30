@@ -271,3 +271,7 @@ Add a Studio-only text command entry using the existing saved typed sequence nam
 ## V43 candidate — actual no-distribution native product CI gate
 
 Add exact direct-push hosted Windows production Host/FFI and framework-dependent Studio binding verification, read-only actual entrypoints, production laboratory rejection, owned tamper/missing and exact restore proofs, and independent receipt validation. No private installer or artifact-upload guard altered. See [native product gate](docs/native-product-hosted-gate.md).
+
+## Dynamic Island 3.0 — visual foundation A (candidate)
+- Stable native central clock with independent media and activity capsules; shared shape/hit geometry, first compact/expanded visual refinement; synthetic-only privacy design.
+- Hosted Windows and independent artistic QA pending; full constructor, real microphone metadata, motion and physical QA not accepted.
