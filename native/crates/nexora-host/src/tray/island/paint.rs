@@ -1559,7 +1559,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
                     let circle = rect(cx - 19, r.t + 1, cx + 19, r.t + 39);
                     box_(circle, 19, color, blend(color, edge, 25));
                 } else {
-                    wash(area, if page == Page::Home { 12 } else { 12 }, color, panel);
+                    wash(area, 12, color, panel);
                 }
             } else {
             if !hc && look.theme != 4 && b.primary {

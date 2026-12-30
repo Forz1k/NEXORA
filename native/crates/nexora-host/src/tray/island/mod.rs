@@ -1765,19 +1765,17 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 // Leaving does not dismiss by default. Opt-in hover-preview expiry only;
                 // any explicit panel action promotes the preview to an intentional open state.
                 d.hover_blocked.set(false);
-                if d.can_auto_leave() && d.auto_leave_since.get().is_none() {
-                    if unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0 {
-                        d.auto_leave_since.set(Some(Instant::now()));
-                    }
+                if d.can_auto_leave() && d.auto_leave_since.get().is_none()
+                    && unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0 {
+                    d.auto_leave_since.set(Some(Instant::now()));
                 }
                 Some(0)
             }
             0x113 if a == AUTO_LEAVE_TICK => {
-                if let Some(since) = d.auto_leave_since.get() {
-                    if since.elapsed() >= std::time::Duration::from_millis(700) {
-                        d.cancel_auto_leave();
-                        if d.can_auto_leave() { d.dismiss_expansion(); d.hover_blocked.set(false); }
-                    }
+                if let Some(since) = d.auto_leave_since.get()
+                    && since.elapsed() >= std::time::Duration::from_millis(700) {
+                    d.cancel_auto_leave();
+                    if d.can_auto_leave() { d.dismiss_expansion(); d.hover_blocked.set(false); }
                 }
                 Some(0)
             }

@@ -68,7 +68,9 @@ impl Behavior {
             7 => 0.35 + 0.65 * (0.5 - 0.5 * (phase * std::f32::consts::TAU).cos()),
             8 => {
                 let d = (at - phase).rem_euclid(1.);
-                0.20 + 0.80 * ((1. - d / 0.26).clamp(0., 1.)).powi(2)
+                // Long trailing tail, short rounded leading edge, continuous across wrap.
+                let head = if d < 0.26 { (1. - d / 0.26).powi(2) } else if d > 0.94 { ((d - 0.94) / 0.06).powi(2) } else { 0. };
+                0.20 + 0.80 * head
             }
             _ => 1.,
         };
@@ -87,6 +89,10 @@ mod tests {
         assert_eq!(b.color(0.,0.31), b.color(1.,0.31));
         assert_ne!(b.color(0.,0.), b.color(0.,0.25));
         assert_eq!(b.phase(Duration::from_secs(4)),0.);
+        let comet = Behavior { border: 8, ..b };
+        let (_, head) = comet.color(0.,0.);
+        let (_, seam) = comet.color(0.99999,0.);
+        assert!((head as i32 - seam as i32).abs() <= 1);
         for text in ["nexora-island-behavior 1 0 0 9 100 90 40 2 0 1 1 0",
             "nexora-island-behavior 1 0 0 5 0 90 40 2 0 1 1 0",
             "nexora-island-behavior 1 0 0 5 100 90 40 2 0 1 1 0 junk",

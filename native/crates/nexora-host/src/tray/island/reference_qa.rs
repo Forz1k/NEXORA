@@ -150,6 +150,7 @@ fn native_reference_owned_frames() {
     let island = Island::open(false).expect("Owned GDI Island");
     let d = &island.data;
     let w = d.window.get();
+    assert!(Island::open(false).is_none(), "same session cannot create second owned Island HWND");
     d.reference_clock.set(Some([2026, 12, 0, 27, 3, 12, 0, 0]));
     *d.power.borrow_mut() = PowerView {
         source: "От сети · тестовый источник",
@@ -407,9 +408,11 @@ fn native_reference_owned_frames() {
         assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
         d.set_behavior(behavior::Behavior { border: 5, ..Default::default() });
         assert!(d.border_timer.get());
+        unsafe { UpdateWindow(w); }
         d.suppressed.set(true);
         unsafe { SendMessageW(w,0x113,BORDER_TICK,0); }
         assert!(!d.border_timer.get());
+        assert_eq!(unsafe { GetUpdateRect(w,null_mut(),0) },0);
         d.suppressed.set(false);
         println!("NEXORA_ISLAND_RGB=PASS;owned_HWND;timer_enabled;reduced_stops;hidden_stops;queued_tick_no_invalidation");
     }
