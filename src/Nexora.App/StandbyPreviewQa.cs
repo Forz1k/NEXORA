@@ -45,15 +45,46 @@ public partial class MainWindow
         {
             var surface=new StandbySurface(StandbyLayout.Default(@"\\.\DISPLAY1",preset),true,true);
             surface.Measure(new Size(1440,810));surface.Arrange(new Rect(0,0,1440,810));surface.UpdateLayout();
+            VerifyStackLayout(surface,false);
             var bitmap=new RenderTargetBitmap(1440,810,96,96,PixelFormats.Pbgra32);bitmap.Render(surface);
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
             string name="smoke-standby-"+preset.Replace(" ","-",StringComparison.Ordinal).ToLowerInvariant()+".png";
             using var png=new FileStream(Path.Combine(store.DirectoryPath,name),FileMode.Create,FileAccess.Write);
             encoder.Save(png);
             if(png.Length<1024)throw new InvalidOperationException("StandBy preview render empty.");
+            surface.PreviewNotificationsToggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            surface.Measure(new Size(1440,810));surface.Arrange(new Rect(0,0,1440,810));
+            surface.UpdateLayout();VerifyStackLayout(surface,true);
+            var expandedBitmap=new RenderTargetBitmap(1440,810,96,96,PixelFormats.Pbgra32);expandedBitmap.Render(surface);
+            var expandedEncoder=new PngBitmapEncoder();expandedEncoder.Frames.Add(BitmapFrame.Create(expandedBitmap));
+            using var expandedPng=new FileStream(Path.Combine(store.DirectoryPath,name.Replace(".png","-expanded.png",StringComparison.Ordinal)),FileMode.Create,FileAccess.Write);
+            expandedEncoder.Save(expandedPng);
+            if(expandedPng.Length<1024)throw new InvalidOperationException("StandBy expanded preview render empty.");
+            surface.PreviewNotificationsToggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            surface.Measure(new Size(1440,810));surface.Arrange(new Rect(0,0,1440,810));
+            surface.UpdateLayout();VerifyStackLayout(surface,false);
         }
         if(File.Exists(Path.Combine(store.DirectoryPath,StandbyStore.FileName)))throw new InvalidOperationException("StandBy preview wrote settings.");
         SelectAppearancePane(AppearanceThemesTab,new RoutedEventArgs());
         if(StandbyPane.IsVisible||standbyPreviewTick.IsEnabled)throw new InvalidOperationException("StandBy preview did not retire.");
+    }
+
+    private static void VerifyStackLayout(StandbySurface surface,bool expanded)
+    {
+        if(surface.PreviewNotificationsExpanded!=expanded)throw new InvalidOperationException("StandBy expansion state mismatch.");
+        var boxes=surface.PreviewNotificationBounds();
+        if(boxes.Length!=4||boxes.Any(b=>b.Width<=0||b.Height<=0||b.Left<-.01||b.Top<-.01||b.Right>456.01||b.Bottom>190.01))
+            throw new InvalidOperationException("StandBy notification stack exceeds reservation.");
+        if(boxes[3].Height<43.9||boxes.Take(3).Any(b=>b.Bottom>boxes[3].Top-5))
+            throw new InvalidOperationException("StandBy notification control overlaps cards.");
+        if(expanded)
+        {
+            if(boxes[0].Bottom>boxes[1].Top-3||boxes[1].Bottom>boxes[2].Top-3)
+                throw new InvalidOperationException("StandBy expanded cards overlap.");
+        }
+        else if(!(boxes[0].Top>boxes[1].Top&&boxes[1].Top>boxes[2].Top&&
+            boxes[0].Bottom>boxes[1].Bottom&&boxes[1].Bottom>boxes[2].Bottom&&
+            boxes[0].Width<boxes[1].Width&&boxes[1].Width<boxes[2].Width))
+            throw new InvalidOperationException("StandBy rear cards must descend and narrow behind the front card.");
     }
 }

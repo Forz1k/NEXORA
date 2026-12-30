@@ -7,7 +7,9 @@ $ErrorActionPreference='Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess -or
     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:GITHUB_REPOSITORY -cne 'Forz1k/NEXORA' -or
-    $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne 'refs/heads/feature/standby-v2a-qa') {
+    $env:GITHUB_EVENT_NAME -cne 'push' -or
+    ($env:GITHUB_REF -cne 'refs/heads/feature/standby-v2a-qa' -and
+     $env:GITHUB_REF -cne 'refs/heads/feature/standby-v2-combined-qa')) {
     throw 'Exact isolated hosted direct push required.'
 }
 $event=Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
@@ -21,6 +23,16 @@ if ($identity.sourceCommit -cne $env:GITHUB_SHA -or $identity.testedCommit -cne 
 }
 git merge-base --is-ancestor 3c9c74f1df8a933f6da6f3fdcced724574382342 HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Unexpected base of StandBy candidate.' }
+# The existing P2A branch retains all original restrictions. Only the exact
+# combined branch additionally admits a descendant of the independently
+# reviewed P2A source; no native receipt/assertion is removed.
+if ($env:GITHUB_REF -ceq 'refs/heads/feature/standby-v2-combined-qa') {
+    git merge-base --is-ancestor 6bd64ae4e51654e75d457cba3ec9354996d961f1 HEAD
+    if ($LASTEXITCODE -ne 0 -or
+        (git rev-parse '6bd64ae4e51654e75d457cba3ec9354996d961f1^{tree}').Trim() -cne 'bbb9f4231e9983839dd58aeb95a9b5a2cf5757a2' -or
+        $LASTEXITCODE -ne 0) { throw 'Combined candidate lacks exact P2A ancestry.' }
+}
+
 function Checked([string]$Tool,[string[]]$Argv) {
     & $Tool @Argv | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$Tool failed: $LASTEXITCODE" }

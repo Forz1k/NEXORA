@@ -1,0 +1,79 @@
+name: StandBy combined V1.1 + P2A focused Windows QA
+
+on:
+  push:
+    branches: [feature/standby-v2-combined-qa]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standby-v2-combined-focused-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  focused:
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/feature/standby-v2-combined-qa' && github.event.after == github.sha
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out exact candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Strict WPF and full Foundation
+        run: |
+          $ErrorActionPreference='Stop'
+          $commit=(git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $commit -ne $env:GITHUB_SHA) { throw 'Candidate commit drift' }
+          git merge-base --is-ancestor 6bd64ae4e51654e75d457cba3ec9354996d961f1 HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Combined source must descend from exact P2A' }
+          $baseTree=(git rev-parse '6bd64ae4e51654e75d457cba3ec9354996d961f1^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $baseTree -cne 'bbb9f4231e9983839dd58aeb95a9b5a2cf5757a2') { throw 'P2A tree drift' }
+          $tree=(git rev-parse 'HEAD^{tree}').Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -cnotmatch '^[a-f0-9]{40}$') { throw 'Combined tree missing' }
+          Write-Host "STANDBY_COMBINED_SOURCE commit=$commit tree=$tree parentTree=$baseTree"
+          $surface=(git rev-parse 'HEAD:src/Nexora.App/StandbySurface.cs').Trim()
+          if ($LASTEXITCODE -ne 0 -or $surface -cne 'a5a8c8b850825c84d115389fe17bd21104e48aac') { throw 'V1.1 surface blob drift' }
+          $qa=(git rev-parse 'HEAD:src/Nexora.App/StandbyPreviewQa.cs').Trim()
+          if ($LASTEXITCODE -ne 0 -or $qa -cne '4eac3f60655340c3e4de2d960fe22668346dbce8') { throw 'V1.1 preview QA blob drift' }
+          $version=(dotnet --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^10\.0\.4\d\d$') { throw 'Expected global.json-compatible stable .NET SDK' }
+          dotnet build src/Nexora.App/Nexora.App.csproj --configuration Release -p:TreatWarningsAsErrors=true
+          if ($LASTEXITCODE -ne 0) { throw 'Strict WPF build failed' }
+          $log=Join-Path $env:RUNNER_TEMP ('nexora-standby-combined-foundation-'+[guid]::NewGuid().ToString('N')+'.txt')
+          dotnet run --configuration Release --project tests/Nexora.Foundation.Tests/Nexora.Foundation.Tests.csproj -p:TreatWarningsAsErrors=true 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { throw 'Foundation failed' }
+          $summary=Get-Content -LiteralPath $log | Where-Object { $_ -match '^([0-9]+)/([0-9]+) foundation checks passed\.$' } | Select-Object -Last 1
+          if ($summary -notmatch '^([0-9]+)/([0-9]+) foundation checks passed\.$' -or [int]$Matches[1] -ne [int]$Matches[2] -or [int]$Matches[2] -lt 318) { throw 'Incomplete regression receipt' }
+          foreach($name in @(
+            'PASS StandBy layout presets, bounded schema, reserved centre and independent monitors',
+            'PASS StandBy fixed sidecar persistence, conflict and recovery without legacy writes',
+            'PASS StandBy idle admission, wraparound, input and permission retirement',
+            'PASS StandBy worker private frame boundaries and exhaustive legacy parity',
+            'PASS StandBy process-local lease rejects recursive and stale generation release')) {
+            if (!(Select-String -Quiet -LiteralPath $log -SimpleMatch -Pattern $name)) { throw "Missing $name" }
+          }
+
+      - name: Actual isolated WPF smoke and eight preview receipts
+        run: |
+          $ErrorActionPreference='Stop'
+          $tokens=$null; $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/Test-NexoraStandbyCombinedPreviewHosted.ps1'),[ref]$tokens,[ref]$errors)|Out-Null
+          if ($errors.Count -ne 0) { $errors|Out-Host; throw 'Combined preview gate did not parse.' }
+          ./setup/Test-NexoraStandbyCombinedPreviewHosted.ps1
+
+      - name: Actual Windows Rust Host and pinned app-local owned transport
+        run: |
+          $ErrorActionPreference='Stop'
+          $tokens=$null; $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'setup/Test-NexoraStandbyP2aHosted.ps1'),[ref]$tokens,[ref]$errors)|Out-Null
+          if ($errors.Count -ne 0) { $errors|Out-Host; throw 'Focused gate did not parse.' }
+          ./setup/Test-NexoraStandbyP2aHosted.ps1
+      # No upload-artifact. Existing Windows Foundation/installer and real
+      # closed-Studio/live Windows client gate remain necessary and separate.

@@ -4,9 +4,12 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using Nexora.Core;
 
 namespace Nexora.App;
@@ -35,10 +38,10 @@ internal sealed class StandbySurface : Grid
         this.model=model;this.preview=preview;this.reducedMotion=reducedMotion;this.move=move;
         ClipToBounds=true;
         var colors=model.Preset switch {
-            "OLED Night"=>("#030408","#080A17","#070B19","#313569"),
-            "Minimal"=>("#E1E9EB","#A9C3D0","#B5C9DB","#F1F4F7"),
-            "Sakura"=>("#7C275C","#C16195","#59336E","#FFC0D6"),
-            _=>("#12E3A4","#0570EA","#2208C6","#00F0D1")};
+            "OLED Night"=>("#030408","#080B1B","#11132C","#303875"),
+            "Minimal"=>("#EDF5F3","#B8D1DE","#B9C9E0","#FFFFFF"),
+            "Sakura"=>("#722652","#AA5085","#392557","#F4A8CE"),
+            _=>("#24E8B4","#168DDC","#242099","#72FFDC")};
         var bg=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,.78)};
         bg.GradientStops.Add(new(ColorOf(colors.Item1),0));
         bg.GradientStops.Add(new(ColorOf(colors.Item2),.49));
@@ -50,6 +53,8 @@ internal sealed class StandbySurface : Grid
         drift.GradientStops.Add(new(Color.FromArgb(68,glow.R,glow.G,glow.B),.5));
         drift.GradientStops.Add(new(Color.FromArgb(0,glow.R,glow.G,glow.B),1));
         Children.Add(new Border{Background=drift,IsHitTestVisible=false});
+        if(model.Preset=="Liquid Aurora")
+            Children.Add(new Border{Background=Glow("#A05AEE",new(.94,.91),.55,.65,160),IsHitTestVisible=false});
         Children.Add(new Viewbox{Stretch=Stretch.Uniform,Child=scene});
         var badge=Text(preview?"STANDBY  /  ПРЕДПРОСМОТР":"NEXORA  /  РЕЖИМ ОЖИДАНИЯ",11,true);
         badge.Foreground=Brush("#F1F4FF");
@@ -77,19 +82,53 @@ internal sealed class StandbySurface : Grid
     private static TextBlock Text(string value,double size,bool strong=false)=>new(){Text=value,FontSize=size,
         FontWeight=strong?FontWeights.SemiBold:FontWeights.Normal,Foreground=Brush("#F4F6FF"),
         TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap};
-    private static Border Glass(Thickness padding,double radius=22)
+    private static RadialGradientBrush Glow(string hex,Point center,double rx,double ry,byte alpha)
     {
+        var color=ColorOf(hex);
+        var brush=new RadialGradientBrush{Center=center,GradientOrigin=center,RadiusX=rx,RadiusY=ry};
+        brush.GradientStops.Add(new(Color.FromArgb(alpha,color.R,color.G,color.B),0));
+        brush.GradientStops.Add(new(Color.FromArgb(0,color.R,color.G,color.B),1));
+        return brush;
+    }
+    private Border Glass(Thickness padding,double radius=22,bool rear=false)
+    {
+        var palette=model.Preset switch {
+            "OLED Night"=>("#E829304C","#F111172D","#8D9DB8E4"),
+            "Minimal"=>("#E2365469","#F020384F","#B8E8F6FF"),
+            "Sakura"=>("#E35C365E","#EE301F48","#B8F3C2E8"),
+            _=>("#D822586D","#F019275E","#BDCBF8FF")};
         var fill=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
-        fill.GradientStops.Add(new(ColorOf("#D3202C4E"),0));fill.GradientStops.Add(new(ColorOf("#CB0D1738"),1));
+        fill.GradientStops.Add(new(ColorOf(palette.Item1),0));
+        fill.GradientStops.Add(new(ColorOf(palette.Item2),1));
         var edge=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,1)};
-        edge.GradientStops.Add(new(ColorOf("#8CCDDCFF"),0));edge.GradientStops.Add(new(ColorOf("#32E1E5FF"),.55));edge.GradientStops.Add(new(ColorOf("#84909CE0"),1));
-        return new(){Background=fill,CornerRadius=new(radius),BorderBrush=edge,BorderThickness=new(1.2),Padding=padding};
+        edge.GradientStops.Add(new(ColorOf(palette.Item3),0));
+        edge.GradientStops.Add(new(ColorOf("#40E1E5FF"),.65));
+        edge.GradientStops.Add(new(ColorOf("#88909CE0"),1));
+        // Back layers do not cast shadows above the face. The front shadow
+        // is soft and downward, and no desktop backdrop is sampled.
+        return new(){Background=fill,CornerRadius=new(radius),BorderBrush=edge,BorderThickness=new(1.2),Padding=padding,
+            Effect=rear?null:new DropShadowEffect{Color=ColorOf("#10152C"),Opacity=.24,BlurRadius=14,ShadowDepth=3,Direction=270}};
+    }
+    private FrameworkElement LineIcon(string kind,double size=24,string color="#D8F3FF")
+    {
+        var geometry=kind switch {
+            "weather"=>"M 11,7 A 5,5 0 1 1 16,12 M 11,1 L 11,3 M 3,7 L 5,7 M 17,3 L 19,1 M 18,7 L 21,7 M 6,3 L 4,1 M 6,20 C 1,20 1,13 6,13 C 7,7 15,8 16,13 C 22,12 24,20 18,20 Z",
+            "calendar"=>"M 5,5 L 19,5 Q 21,5 21,7 L 21,20 Q 21,22 19,22 L 5,22 Q 3,22 3,20 L 3,7 Q 3,5 5,5 Z M 7,2 L 7,8 M 17,2 L 17,8 M 3,10 L 21,10 M 7,14 L 9,14 M 15,14 L 17,14 M 7,18 L 9,18 M 15,18 L 17,18",
+            "memory"=>"M 2,7 L 22,7 L 22,17 L 2,17 Z M 6,10 L 10,10 L 10,14 L 6,14 Z M 14,10 L 18,10 L 18,14 L 14,14 Z M 5,17 L 5,20 M 9,17 L 9,20 M 15,17 L 15,20 M 19,17 L 19,20",
+            "cpu"=>"M 6,6 L 18,6 L 18,18 L 6,18 Z M 9,9 L 15,9 L 15,15 L 9,15 Z M 9,2 L 9,6 M 15,2 L 15,6 M 9,18 L 9,22 M 15,18 L 15,22 M 2,9 L 6,9 M 2,15 L 6,15 M 18,9 L 22,9 M 18,15 L 22,15",
+            "music"=>"M 8,18 L 8,5 L 20,2 L 20,15 M 8,18 C 8,22 2,23 2,19 C 2,16 8,15 8,18 M 20,15 C 20,19 14,20 14,16 C 14,13 20,12 20,15 M 8,9 L 20,6",
+            _=>"M 3,10 L 12,3 L 21,10 M 6,8 L 6,20 L 18,20 L 18,8 M 10,20 L 10,14 L 14,14 L 14,20"};
+        return new Path{Width=size,Height=size,Data=Geometry.Parse(geometry),Stroke=Brush(color),
+            Stretch=Stretch.Uniform,StrokeThickness=1.65,StrokeStartLineCap=PenLineCap.Round,
+            StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
     }
     private FrameworkElement MakeClock()
     {
-        time.FontFamily=new(model.ClockFont);time.FontSize=model.ClockSize;time.FontWeight=FontWeights.Light;
+        time.FontFamily=new(model.ClockFont);time.FontSize=model.ClockSize;time.FontWeight=FontWeights.Medium;
         time.Foreground=Brush(model.ClockColor);time.TextWrapping=TextWrapping.NoWrap;
-        date.FontSize=26;date.FontWeight=FontWeights.Medium;date.Foreground=time.Foreground;
+        Typography.SetNumeralAlignment(time,FontNumeralAlignment.Tabular);
+        date.FontSize=26;date.FontWeight=FontWeights.Normal;date.Foreground=time.Foreground;date.Opacity=.92;
         var panel=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
         panel.Children.Add(time);panel.Children.Add(date);
         // Keep the entire clock and date in the user's assigned rectangle.
@@ -98,12 +137,12 @@ internal sealed class StandbySurface : Grid
     }
     private FrameworkElement MakeCard(string kind)
     {
-        var (label,glyph)=kind switch {
-            "weather"=>("Погода","☀"),"memory"=>("Память","▤"),"cpu"=>("CPU","◈"),
-            "calendar"=>("Календарь","□"),_=>("Музыка","♫")};
-        var icon=new Border{Width=42,Height=42,CornerRadius=new(13),Background=Brush("#30375F"),
-            Child=new TextBlock{Text=glyph,FontSize=23,Foreground=Brush("#CAF1FF"),HorizontalAlignment=HorizontalAlignment.Center,
-            VerticalAlignment=VerticalAlignment.Center}};
+        var label=kind switch {
+            "weather"=>"Погода","memory"=>"Память","cpu"=>"CPU",
+            "calendar"=>"Календарь",_=>"Музыка"};
+        var accent=kind switch {"weather"=>"#FFE3A0","calendar"=>"#E7C8FF","memory"=>"#ACF6ED",_=>"#D6E8FF"};
+        var icon=new Border{Width=44,Height=44,CornerRadius=new(14),Background=Brush("#442D385F"),
+            BorderBrush=Brush("#40D7EEFF"),BorderThickness=new(1),Child=LineIcon(kind,25,accent)};
         var value=Text("—",26,true);var detail=Text(label,13);detail.Foreground=Brush("#BECBE2");
         data.Add(kind,(value,detail));
         var col=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new(12,0,0,0)};
@@ -172,10 +211,13 @@ internal sealed class StandbySurface : Grid
 
     internal bool PreviewNotificationsExpanded=>preview&&expanded;
     internal Button? PreviewNotificationsToggle=>preview?stack.Children.OfType<Button>().LastOrDefault():null;
+    internal Rect[] PreviewNotificationBounds()=>preview?stack.Children.OfType<FrameworkElement>()
+        .Select(child=>child.TransformToAncestor(stack).TransformBounds(new Rect(child.RenderSize))).ToArray():[];
     internal FrameworkElement? PreviewDragTarget(string kind)=>preview?scene.Children.OfType<FrameworkElement>().FirstOrDefault(x=>AutomationProperties.GetName(x)=="Переместить "+kind):null;
     private void BuildNotifications()
     {
         stack.Children.Clear();
+        stack.ClipToBounds=true;
         if(!preview)
         {
             var status=Glass(new Thickness(18,12,18,12),20);
@@ -189,49 +231,56 @@ internal sealed class StandbySurface : Grid
         {
             for(int j=2;j>=1;j--)
             {
-                var layer=Glass(new Thickness(0),21);layer.Height=67;layer.Width=456-j*26;
-                layer.HorizontalAlignment=HorizontalAlignment.Center;layer.VerticalAlignment=VerticalAlignment.Bottom;
-                layer.Margin=new(0,0,0,6+j*11);stack.Children.Add(layer);
+                var layer=Glass(new Thickness(0),21,true);layer.Height=72;layer.Width=456-j*26;
+                layer.Opacity=.86-j*.08;
+                layer.HorizontalAlignment=HorizontalAlignment.Center;layer.VerticalAlignment=VerticalAlignment.Top;
+                layer.Margin=new(0,50+j*8,0,0);stack.Children.Add(layer);
             }
         }
         var visible=expanded?3:1;
         for(int i=0;i<visible;i++)
         {
-            var card=Glass(new Thickness(14,8,14,8),19);card.Height=expanded?48:56;
-            card.VerticalAlignment=VerticalAlignment.Bottom;card.Margin=new(0,0,0,expanded?34+(2-i)*51:30);
+            var card=Glass(new Thickness(14,expanded?4:11,14,expanded?4:11),19);card.Height=expanded?44:72;
+            card.VerticalAlignment=VerticalAlignment.Top;card.Margin=new(0,expanded?i*48:50,0,0);
             var row=new DockPanel();
-            var icon=new Grid{Width=36,Height=36,Margin=new(0,0,12,0)};
+            var icon=new Grid{Width=36,Height=34,Margin=new(0,0,12,0),VerticalAlignment=VerticalAlignment.Center};
             icon.Children.Add(new Border{Width=32,Height=32,CornerRadius=new(10),
                 VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Left,
                 Background=Brush(i==0?"#8267D9":i==1?"#225EB4":"#20666F"),
-                Child=new TextBlock{Text=i==0?"N":i==1?"▦":"◈",FontSize=17,FontWeight=FontWeights.Bold,
-                    Foreground=Brush("#FFFFFF"),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center}});
-            icon.Children.Add(new Border{Width=17,Height=17,CornerRadius=new(9),Background=Brush("#E6EAFE"),
+                Child=i==0?new TextBlock{Text="N",FontSize=17,FontWeight=FontWeights.Bold,
+                    Foreground=Brush("#FFFFFF"),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center}
+                    :LineIcon(i==1?"calendar":"cpu",18,"#FFFFFF")});
+            icon.Children.Add(new Border{Width=19,Height=19,CornerRadius=new(10),Background=Brush("#E6EAFE"),
                 VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Right,
-                Child=new TextBlock{Text=counts[i],FontSize=10,FontWeight=FontWeights.Bold,Foreground=Brush("#151D3D"),
+                Child=new TextBlock{Text=counts[i],FontSize=11,FontWeight=FontWeights.Bold,Foreground=Brush("#151D3D"),
                     VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center}});
             DockPanel.SetDock(icon,Dock.Left);row.Children.Add(icon);
-            var when=Text(i==0?"сейчас":i==1?"5 мин":"1 ч",12);when.VerticalAlignment=VerticalAlignment.Center;
+            var when=Text(i==0?"сейчас":i==1?"5 мин":"1 ч",13);when.VerticalAlignment=VerticalAlignment.Center;when.Margin=new(12,0,0,0);
             DockPanel.SetDock(when,Dock.Right);row.Children.Add(when);
-            var labels=new StackPanel();labels.Children.Add(Text(names[i],14,true));
-            var d=Text("Содержимое скрыто · пример",11);d.Foreground=Brush("#C4CDE2");labels.Children.Add(d);
+            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(Text(names[i],15,true));
+            var d=Text("Содержимое скрыто · пример",12);d.Foreground=Brush("#C4CDE2");labels.Children.Add(d);
             row.Children.Add(labels);card.Child=row;
             stack.Children.Add(card);
         }
         // Click or Enter toggles the collection, never touches the OS queue.
         var toggle=new Button{Content=expanded?"Свернуть примеры":"6 · раскрыть примеры уведомлений",FontSize=13,
-            VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Center,Padding=new(12,3,12,3),
-            Background=Brush("#E7111738"),Foreground=Brush("#FFFFFF"),BorderBrush=Brush("#8293A4D7")};
+            VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Center,Height=44,MinWidth=236,
+            Padding=new(14,5,14,5),Cursor=Cursors.Hand,
+            Background=Brush("#B0111738"),Foreground=Brush("#FFFFFF"),BorderBrush=Brush("#8293A4D7")};
+        AutomationProperties.SetName(toggle,expanded?"Свернуть примеры уведомлений":"Раскрыть шесть примеров уведомлений");
         var template=new ControlTemplate(typeof(Button));
-        var pill=new FrameworkElementFactory(typeof(Border));pill.SetValue(Border.CornerRadiusProperty,new CornerRadius(14));
-        pill.SetValue(Border.BackgroundProperty,Brush("#ED111A39"));pill.SetValue(Border.BorderBrushProperty,Brush("#A6ADBCE2"));
+        var pill=new FrameworkElementFactory(typeof(Border),"TogglePill");pill.SetValue(Border.CornerRadiusProperty,new CornerRadius(14));
+        pill.SetValue(Border.BackgroundProperty,Brush("#B0111A39"));pill.SetValue(Border.BorderBrushProperty,Brush("#7DADBCE2"));
         pill.SetValue(Border.BorderThicknessProperty,new Thickness(1));pill.SetValue(Border.PaddingProperty,new Thickness(12,5,12,5));
         var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(ContentPresenter.HorizontalAlignmentProperty,HorizontalAlignment.Center);
         content.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Center);pill.AppendChild(content);template.VisualTree=pill;
+        var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
+        hover.Setters.Add(new Setter(Border.BackgroundProperty,Brush("#E82E4567"),"TogglePill"));template.Triggers.Add(hover);
+        var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
+        focus.Setters.Add(new Setter(Border.BorderBrushProperty,Brush("#E6F3FF"),"TogglePill"));template.Triggers.Add(focus);
         toggle.Template=template;
-        if(expanded)toggle.Margin=new(0,0,0,-1);
         toggle.Click+=(_,_)=>{expanded=!expanded;BuildNotifications();
-            if(!reducedMotion&&SystemParameters.ClientAreaAnimation)
+            if(!reducedMotion&&!SystemParameters.HighContrast&&SystemParameters.ClientAreaAnimation)
                 stack.BeginAnimation(OpacityProperty,new DoubleAnimation(.68,1,TimeSpan.FromMilliseconds(180)));
             if(stack.Children.OfType<Button>().LastOrDefault() is { } next)next.Focus();};
         stack.Children.Add(toggle);
