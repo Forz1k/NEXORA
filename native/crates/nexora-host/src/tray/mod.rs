@@ -2,6 +2,7 @@
 //! Its tray and explicit Island act on the same launcher. The named protocol remains read-only.
 mod desktop;
 mod island;
+pub(crate) use island::system_audio_status;
 pub(crate) fn run_island_session() -> u8 {
     island::standalone()
 }

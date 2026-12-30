@@ -17,6 +17,7 @@ mod wave;
 mod weather;
 use scene::{Page, Target};
 mod volume;
+pub(crate) use volume::system_audio_status;
 use super::studio_route::{NotesFence, RouteResult, StudioRoute};
 use super::{
     Class, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,

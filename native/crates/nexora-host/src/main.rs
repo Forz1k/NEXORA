@@ -6,6 +6,8 @@ mod care_worker;
 pub mod island_media_center;
 #[cfg(any(windows, test))]
 mod island_model;
+#[cfg(any(windows,test))]
+pub mod island_system_status;
 #[cfg(any(windows, test))]
 mod lease;
 
