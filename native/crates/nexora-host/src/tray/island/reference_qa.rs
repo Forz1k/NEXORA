@@ -27,13 +27,14 @@ unsafe extern "system" {
     fn SendMessageW(w: Raw, msg: u32, a: usize, b: isize) -> isize;
 }
 
-/// Only the two owned design branches may render; anything else fails the exact comparison.
+/// Only explicitly owned design branches may render; anything else fails the exact comparison.
 fn render_ref() -> &'static str {
     const HOME: &str = "refs/heads/feature/liquid-aurora-reference-reconstruction";
-    if std::env::var("GITHUB_REF").as_deref() == Ok(HOME) {
-        HOME
-    } else {
-        "refs/heads/design/liquid-reference-rc"
+    const EXPRESSIVE: &str = "refs/heads/design/island-expressive-v1";
+    match std::env::var("GITHUB_REF").as_deref() {
+        Ok(HOME) => HOME,
+        Ok(EXPRESSIVE) => EXPRESSIVE,
+        _ => "refs/heads/design/liquid-reference-rc",
     }
 }
 
