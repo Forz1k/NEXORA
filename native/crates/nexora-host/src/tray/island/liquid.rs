@@ -140,21 +140,22 @@ impl FrameGeometry{
     pub fn page_origin(self)->i32 {
         (self.panel.r-(self.target.r-self.target.l)).clamp(0,2*self.target.l.max(0)+1)
     }
-    /// A shared icon travels in the clear upper lane until its final icon
-    /// column is inside the rim. It must not cross the adjacent row caption.
+    /// Travel in the upper lane until the destination row has vertical room,
+    /// then settle into it. The row can lead with this icon while its left edge
+    /// is still moving; the caller reserves the caption space independently.
     pub fn shared_icon(self, from_x:i32, from_y:i32, end_x:i32, end_y:i32, size:i32, row_top:i32)->(i32,i32) {
         let p=self.progress;
         let dest=self.page_origin()+end_x;
-        let guard=6;
+        let guard=9;
         let left=self.panel.l+guard;
         let right=(self.panel.r-size-guard).max(left);
         let x=(from_x as f32+(dest-from_x)as f32*(1.-(1.-p).powi(3))).round()as i32;
         let x=x.clamp(left,right);
-        let room=((dest-left)as f32/16.).clamp(0.,1.);
+        let clearance=(end_y+size+5-row_top).max(1);
+        let room=((self.panel.b-row_top)as f32/clearance as f32).clamp(0.,1.);
         let landing=room*room*(3.-2.*room);
         let upper=(row_top-size-8).min(end_y);
-        let goal=end_y;
-        let y=from_y as f32+(upper as f32+(goal-upper)as f32*landing-from_y as f32)*p;
+        let y=from_y as f32+(upper as f32+(end_y-upper)as f32*landing-from_y as f32)*(1.-(1.-p).powi(2));
         (x,(y.round()as i32).clamp(self.panel.t+2,(self.panel.b-size-3).max(self.panel.t+2)))
     }
 }
@@ -167,7 +168,7 @@ impl Data {
     pub(super) fn capsule_at(&self,x:i32,y:i32)->Option<usize>{
         let frame=self.frame.get()?;
         if frame.morph && self.shape(frame.panel,frame.progress).cover(x,y)>0{return Some(frame.source)}
-        if frame.morph && frame.siblings()==0.{return None}
+        if !frame.compact() && (!frame.morph || frame.siblings()==0.){return None}
         parts(frame.row).into_iter().enumerate().position(|(i,r)|(!frame.morph||frame.sibling_visible(i))&&r.is_some_and(|r|self.shape(r,0.).cover(x,y)>0))
     }
     pub(super) fn field_allowed(&self)->bool{
@@ -288,6 +289,7 @@ mod tests {
         }}
         let end=FrameGeometry::new(row,2,scene::rect(55,0,585,287),1.,true);
         assert_eq!(end.shared_icon(460,10,31,181,16,170),(86,181));
+        assert_eq!(end.shared_icon(460,10,18,79,28,67),(73,79));
     }
     #[test]
     fn every_capsule_morphs_from_its_own_deformation(){

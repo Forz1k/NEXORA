@@ -811,7 +811,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     box_(rect(25,y+5,53,y+33),10,brand,brand);
                     let _=glass::fixture_app_mark(dc,telegram,dp(31),dp(d.fit_y(y+11)),dp(16));
                 }}
-                txt(name,64,y,w-50,y+38,15,600,ink);
+                // The live emblem and caption share one visual row, even before
+                // its resting column is available. Never expose text under it.
+                let label=if i==0 && let Some(g)=d.frame.get().filter(|g|g.morph && g.source==2) {
+                    let start=super::liquid::parts(g.row)[g.source].unwrap();
+                    let (x,_)=g.shared_icon(start.l+10,start.t+10,31,d.fit_y(181),16,d.fit_y(170));
+                    64.max(x-g.page_origin()+16+14)
+                }else{64};
+                txt(name,label,y,w-50,y+38,15,600,ink);
                 rounded(dc,rect(w-42,y+14,w-32,y+24),dp(10),rgb(0xff9a4d));
             }
             if d.focus.get()!=Focus::Idle {txt("Также активен таймер",18,248,w-18,270,11,500,low);}
@@ -1404,8 +1411,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     // A real media-source icon, intentionally not an album-cover placeholder.
                     let x=strip.l+15; let y=strip.t+39;
                     let icon_bg=blend(card,accent,23);
-                    box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
-                    icon(Icon::Music,x+17,y+17,26,accent);
+                    {
+                        // Reveal the whole tile, including the fallback symbol:
+                        // a sliver of a cover should not precede the album card.
+                        let cover=super::morph_text::group(dc,rect(x-1,y-1,x+61,y+61));
+                        if cover.visible {
+                            box_(rect(x,y,x+60,y+60),13,icon_bg,blend(edge,accent,26));
+                            icon(Icon::Music,x+17,y+17,26,accent);
+                        }
+                    }
                     let left=x+72;
                     let title=if !d.media_enabled.get() { "Нет подключения" } else if v.title.is_empty() { "Нет трека" } else { &v.title };
                     let sub=if !d.media_enabled.get() { "Музыка выключена" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
@@ -2152,7 +2166,8 @@ pub(super) fn moving_header(dc:Raw,d:&Data,g:super::liquid::FrameGeometry){
     }
     if g.source==2 && d.page.get()==Page::Timer {
         let size=mix(16,28);
-        let (x,y)=g.shared_icon(start.r-78,start.t+10,18,d.fit_y(79),size,d.fit_y(67));
+        let origin=if d.privacy_fixture()!=0 && start.r-start.l>=175{start.r-44}else{start.l+11};
+        let (x,y)=g.shared_icon(origin,(start.t+start.b)/2-8,18,d.fit_y(79),size,d.fit_y(67));
         stroke_icon(dc,Icon::Clock,dp(x),dp(y),dp(size),rgb(d.look.get().tint(0xd2a8ff)));
     }
     if p>0.72 {
