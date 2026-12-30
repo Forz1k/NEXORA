@@ -225,7 +225,7 @@ impl Data {
         let mut private_surface=self.private_pixel_surface();
         let epoch=self.border_cache_epoch.get();
         let mut cache=self.border_cache.borrow_mut().take();
-        if border_only && (!self.border_motion() || !cache.as_ref().is_some_and(|c|c.matches(self,r))) {
+        if border_only && (!self.border_cache_eligible() || !cache.as_ref().is_some_and(|c|c.matches(self,r))) {
             #[cfg(test)]
             self.border_cache_misses.set(self.border_cache_misses.get()+1);
             return false;
@@ -270,7 +270,7 @@ impl Data {
                 } else {
                     private_surface|=self.private_pixel_surface();
                     let cache_enabled=self.frame.get().is_some_and(|g|!g.morph&&!g.compact()) && shapes.len()==1 && !private_surface && place.is_none() && !curve.animating(now) && self.light_since.get().is_none()
-                        && self.border_motion() && cache_fits((r.r,r.b));
+                        && self.border_cache_eligible() && cache_fits((r.r,r.b));
                     if cache_enabled {
                         paint::draw_scene_base(dc,r,self);
                         unsafe { GdiFlush() };
@@ -278,7 +278,7 @@ impl Data {
                         private_surface|=self.private_pixel_surface();
                         // Reentrant page changes can invalidate a frame between
                         // paint and cache capture. Never duplicate a stale/private scene.
-                        let capture_allowed=!private_surface && epoch==self.border_cache_epoch.get() && self.border_cache_safe_scene();
+                        let capture_allowed=!private_surface && epoch==self.border_cache_epoch.get() && self.border_cache_eligible();
                         if capture_allowed && let Some(raw)=copy_pixels(pixels) {
                             cut(pixels,r.r,&shapes);
                             if smoke { smoke_panel(pixels,r.r,shape.area); }
@@ -421,7 +421,7 @@ impl Data {
                 // Private Clipboard and capture metadata are never RGB cached. Clear the local
                 // DIB after the compositor call (best-effort local pixels,
                 // not a guarantee about OS compositor or allocator memory).
-                if private_surface { unsafe{std::slice::from_raw_parts_mut(ptr,len)}.fill(0); }
+                if private_surface {unsafe{std::slice::from_raw_parts_mut(ptr,r.r as usize*prepare.unwrap_or(r.b) as usize)}.fill(0);}
                 unsafe { SelectObject(dc, old) };
             }
         }
@@ -431,7 +431,7 @@ impl Data {
             }
             DeleteDC(dc);
         }
-        if ok && epoch==self.border_cache_epoch.get() && self.border_motion() {
+        if ok && epoch==self.border_cache_epoch.get() && self.border_cache_eligible() {
             let mut slot=self.border_cache.borrow_mut();
             if slot.is_none() { *slot=cache; }
             #[cfg(test)]

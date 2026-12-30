@@ -24,13 +24,18 @@ impl Data {
     /// Called from a paint that shows a playing track; one more reading follows.
     pub(super) fn arm_wave(&self) {
         self.wave_shown.set(true);
-        if !self.behavior.get().reduced && !self.reference_scene() && !self.no_motion.get() && !self.system_reduced.get() {
-            unsafe { SetTimer(self.window.get(), WAVE_TICK, 90, null_mut()) };
+        if !self.wave_timer.get() && !self.behavior.get().reduced && !self.living.get().energy && !self.reference_scene() && !self.no_motion.get() && !self.system_reduced.get() {
+            self.wave_timer.set(unsafe{SetTimer(self.window.get(),WAVE_TICK,90,null_mut())}!=0);
         }
+    }
+    pub(super) fn stop_wave(&self) {
+        if self.wave_timer.replace(false){unsafe{KillTimer(self.window.get(),WAVE_TICK)};}
+        self.wave_shown.set(false);*self.wave.borrow_mut()=Wave::default();
     }
     pub(super) fn wave_tick(&self, w: Raw) {
         unsafe { KillTimer(w, WAVE_TICK) };
-        if self.reference_scene()||!self.wave_shown.get()||self.no_motion.get()||self.system_reduced.get()||self.behavior.get().reduced{return;}
+        if !self.wave_timer.replace(false){return;}
+        if self.reference_scene()||!self.wave_shown.get()||self.no_motion.get()||self.system_reduced.get()||self.behavior.get().reduced||self.living.get().energy{self.stop_wave();return;}
         let mut wave = self.wave.borrow_mut();
         if self.suppressed.get() || self.region_failed.get() || !self.playing() {
             *wave = Wave::default();

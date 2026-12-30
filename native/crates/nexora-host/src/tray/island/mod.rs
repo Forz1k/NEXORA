@@ -419,7 +419,11 @@ struct Data {
     hover_blocked: Cell<bool>,
     auto_leave_since: Cell<Option<Instant>>,
     behavior: Cell<behavior::Behavior>,
-    border_epoch: Instant,
+    flow_clock:Cell<behavior::FlowClock>,
+    living: Cell<behavior::Living>,
+    ambient_bucket: Cell<u64>,
+    living_epoch:Instant,
+    border_interval: Cell<u32>,
     border_timer: Cell<bool>,
     border_cache: RefCell<Option<layer::BorderCache>>,
     border_cache_epoch: Cell<u64>,
@@ -473,12 +477,15 @@ struct Data {
     /// Control under the pointer; only a painted, reachable one is ever lit.
     hot: Cell<Option<Target>>,
     light_since: Cell<Option<Instant>>,
+    cursor_glow:Cell<behavior::CursorGlow>,
     /// Set once Windows refused per-pixel alpha; the window then keeps its flat region.
     flat: Cell<bool>,
     #[cfg(feature = "gsmtc-media")]
     wave: RefCell<wave::Wave>,
     /// The last painted frame contained the wave.
     wave_shown: Cell<bool>,
+    #[cfg(feature="gsmtc-media")]
+    wave_timer:Cell<bool>,
     weather: RefCell<weather::Cache>,
     pc_job: RefCell<Option<pc::Job>>,
     pc_view: RefCell<pc::View>,
@@ -658,9 +665,11 @@ impl Data {
         self.flat.set(true);self.loose.set(false);self.sync_field(0);self.sync_border();true
     }
     /// Lights the control under the pointer. Returns nothing outside a painted, settled page.
-    fn point_at(&self, w: Raw, x: i32, y: i32) {
+    fn point_at(&self, w: Raw, x: i32, y: i32, tracked:bool) {
         let mut r = Rect::default();
-        let hot = (unsafe { GetClientRect(w, &mut r) } != 0
+        let inside=unsafe{GetClientRect(w,&mut r)}!=0 && x>=0 && y>=0 && x<r.r && y<r.b;
+        if tracked && inside && self.can_paint_controls(w,r){self.cursor_retarget(Some((x,y)));}else{self.cursor_retarget(None);}
+        let hot = (inside
             && self.can_paint_controls(w, r)
             && self.drawn.get() == Some((self.page.get(), self.logical(r.r), self.logical(r.b))))
         .then(|| {
@@ -682,16 +691,30 @@ impl Data {
             self.redraw();
         }
     }
+    fn cursor_allowed(&self)->bool{
+        let l=self.living.get();l.cursor!=0&&l.micro&&!l.energy&&!self.passthrough.get()&&self.look.get().theme!=4
+            && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)&&self.lighting_allowed()
+    }
+    fn cursor_retarget(&self,point:Option<(i32,i32)>){
+        if !self.cursor_allowed(){return;}
+        let now=Instant::now();let mut glow=self.cursor_glow.get();let arm=!glow.sample(now).1;
+        if glow.retarget(now,point){
+            self.cursor_glow.set(glow);self.invalidate_border_cache();
+            if arm && unsafe{SetTimer(self.window.get(),MOTION_TICK,15,null_mut())}==0{
+                self.cursor_glow.set(behavior::CursorGlow::new(now));
+            }
+        }
+    }
     // Short interaction-only reflection. The existing window timer services it
     // and stops at the exact endpoint; no idle animation or new timer source.
     fn light_phase(&self, now: Instant) -> f32 {
-        if self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
+        if !self.living.get().micro || self.living.get().energy || self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
             return 1.;
         }
         self.light_since.get().map_or(1., |start| light_progress(now.saturating_duration_since(start)))
     }
     fn start_light(&self) {
-        if self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
+        if !self.living.get().micro || self.living.get().energy || self.no_motion.get() || self.system_reduced.get() || self.behavior.get().reduced || high_contrast() || self.suppressed.get() || self.region_failed.get() {
             self.light_since.set(None);
             return;
         }
@@ -994,7 +1017,7 @@ impl Data {
         if previous==Page::Clipboard && changed {self.clipboard.borrow_mut().leave_page();}
         if p==Page::Clipboard {self.clipboard.borrow_mut().enter_page();}
 
-        if changed { self.start_light(); }
+        if changed {self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));self.start_light();}
         if p == Page::Widgets {
             self.widgets_result.set(RouteResult::Ready);
         }
@@ -1394,6 +1417,7 @@ impl Data {
     }
     #[cfg(feature = "gsmtc-media")]
     fn close_media(&self) {
+        self.stop_wave();
         self.revoke_lyrics();
         self.media_client.borrow_mut().take();
         *self.media_view.borrow_mut() = Snapshot::default();
@@ -1503,6 +1527,7 @@ impl Data {
         if self.look.replace(look) == look {
             return;
         }
+        self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
         self.border_cache_blocked.set(false);
         self.invalidate_border_cache();
         if self.flat.get() {
@@ -1534,7 +1559,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
-        self.cancel_compact_press();
+        self.cancel_compact_press();self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
         #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
         self.revoke_clipboard(w);
         self.cancel_pc();
@@ -1698,7 +1723,14 @@ impl Data {
             && !self.suppressed.get() && !self.region_failed.get() && !self.passthrough.get()
     }
     fn set_behavior(&self, next: behavior::Behavior) {
-        if self.behavior.replace(next) != next {
+        let old=self.behavior.get();
+        if old!=next {
+            if old.speed!=next.speed||old.reverse!=next.reverse {
+                let _=self.border_phase(Instant::now()); // integrate old rate before applying a new one
+            }
+            self.behavior.set(next);
+            #[cfg(feature="gsmtc-media")] if next.reduced{self.stop_wave();}
+            self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
             self.border_cache_blocked.set(false);
             self.border_memory_probe.set(None);
             self.invalidate_border_cache();
@@ -1744,26 +1776,74 @@ impl Data {
         self.border_memory_probe.set(Some((now,ok)));
         ok
     }
+    fn lighting_allowed(&self)->bool {
+        !self.behavior.get().reduced && !self.no_motion.get() && !self.system_reduced.get()
+            && !high_contrast() && !self.suppressed.get() && !self.region_failed.get()
+            && !self.window.get().is_null() && !self.flat.get()
+            && unsafe{IsWindowVisible(self.window.get())}!=0
+            && !self.border_cache_blocked.get() && layer::cache_fits(self.size.get()) && self.border_memory_available()
+    }
     fn border_motion(&self) -> bool {
-        let b = self.behavior.get();
-        b.border!=13 && b.enabled(self.curve.get().to == 1.) && !b.reduced && !self.no_motion.get()
-            && !self.system_reduced.get() && !high_contrast() && !self.suppressed.get()
-            && !self.region_failed.get() && !self.window.get().is_null() && !self.flat.get()
-            && unsafe { IsWindowVisible(self.window.get()) } != 0
-            && !self.border_cache_blocked.get() && self.border_cache_safe_scene() && layer::cache_fits(self.size.get()) && self.border_memory_available()
+        let b=self.behavior.get();
+        let enabled=self.frame.get().is_some_and(|g|g.morph)&&(b.enabled(false)||b.enabled(true))
+            || b.enabled(self.curve.get().to==1.);
+        b.border!=13 && enabled && !self.living.get().energy && self.lighting_allowed()
+    }
+    // A visible dynamic contour is not authority to duplicate private pixels.
+    fn border_cache_eligible(&self)->bool {
+        self.border_motion() && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)
+            && self.curve.get().to==1. && !self.curve.get().animating(Instant::now())
+            && self.light_since.get().is_none() && !(self.cursor_allowed()&&self.cursor_glow.get().sample(Instant::now()).1)
+            && !self.private_pixel_surface()
+            && !self.border_cache_blocked.get() && self.border_cache_safe_scene()
+    }
+    fn ambient_motion(&self)->bool {
+        let l=self.living.get();
+        l.ambient!=0 && !l.energy && self.look.get().theme!=4
+            && self.frame.get().is_some_and(|g|!g.compact()&&!g.morph)
+            && self.lighting_allowed()
+    }
+    fn set_living(&self,next:behavior::Living){
+        if self.living.replace(next)!=next {
+            #[cfg(feature="gsmtc-media")] if next.energy{self.stop_wave();}
+            self.ambient_bucket.set(u64::MAX);
+            self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
+            self.prepared.borrow_mut().take();
+            self.redraw();
+        }
     }
     fn sync_border(&self) {
-        let w = self.window.get();
-        let run = self.border_motion();
-        if run && !self.border_timer.get() {
-            self.border_timer.set(unsafe { SetTimer(w, BORDER_TICK, 40, null_mut()) } != 0);
-        } else if !run {
-            if self.border_timer.replace(false) { unsafe { KillTimer(w, BORDER_TICK) }; }
+        let w=self.window.get();
+        let interval=if self.border_motion(){if self.border_cache_eligible()||self.frame.get().is_some_and(|g|g.compact()){40}else{80}}
+            else if self.ambient_motion(){120}else{0};
+        if !self.border_cache_eligible(){self.border_cache.borrow_mut().take();}
+        if interval!=0 && (!self.border_timer.get()||self.border_interval.get()!=interval){
+            let ok=unsafe{SetTimer(w,BORDER_TICK,interval,null_mut())}!=0;
+            self.border_timer.set(ok);self.border_interval.set(if ok{interval}else{0});
+            if !ok{unsafe{KillTimer(w,BORDER_TICK)};}
+        }else if interval==0{
+            if self.border_timer.replace(false){unsafe{KillTimer(w,BORDER_TICK)};}
+            self.border_interval.set(0);
+            let mut clock=self.flow_clock.get();clock.advance(Instant::now(),100,false,1.,false);self.flow_clock.set(clock);
             self.invalidate_border_cache();
         }
     }
-    fn border_phase(&self, now: Instant) -> f32 {
-        if self.border_motion() || (self.frame.get().is_some_and(|g|g.morph)&&self.behavior.get().border!=13) { self.behavior.get().phase(now.saturating_duration_since(self.border_epoch)) } else { 0. }
+    fn border_phase(&self,now:Instant)->f32{
+        let b=self.behavior.get();let mut clock=self.flow_clock.get();
+        // Use the same logical moving rectangle and radius as renderer shapes.
+        // Fractional rate smoothly adapts as the perimeter changes. Compact
+        // lanes share the clock and preserve their own rounded geometry.
+        let ratio=self.frame.get().map_or(1.,|g|{
+            if g.compact(){return 1.;}
+            let start=liquid::parts(g.row)[g.source].unwrap_or(g.row.core);
+            let length=|s:layer::Shape| 2.*((s.area.r-s.area.l+s.area.b-s.area.t)as f32-4.*s.radius)+std::f32::consts::TAU*s.radius;
+            (length(self.shape(start,0.))/length(self.shape(g.panel,g.progress)).max(1.)).clamp(0.12,1.)
+        });
+        let phase=clock.advance(now,b.speed,b.reverse,ratio,self.border_motion());
+        self.flow_clock.set(clock);phase
+    }
+    fn ambient_phase(&self,now:Instant)->f32 {
+        if !self.living.get().energy && self.lighting_allowed(){self.living.get().ambient_phase(std::time::Duration::from_millis((now.saturating_duration_since(self.living_epoch).as_millis() as u64/120)*120))}else{0.}
     }
     fn focus_keyboard(&self, w: Raw) -> bool {
         if !self.focus_pointer_available(w) { return false; }
@@ -1802,6 +1882,7 @@ impl Data {
         );
         self.curve.set(c);
         if c.to != 1. {
+            self.cursor_glow.set(behavior::CursorGlow::new(now));
             self.stop_home_system();
             self.invalidate_clipboard_actions();
             self.clipboard.borrow_mut().leave_page();
@@ -1960,7 +2041,7 @@ impl Data {
             self.aurora_presented.set(false);
             if changed {
                 self.hover.set(false);
-                self.light_since.set(None);
+                self.light_since.set(None);self.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
                 #[cfg(feature = "gsmtc-media")]
                 self.close_media();
                 unsafe {
@@ -2114,7 +2195,11 @@ impl Island {
             hover_blocked: Cell::new(false),
             auto_leave_since: Cell::new(None),
             behavior: Cell::new(behavior::Behavior::load()),
-            border_epoch: Instant::now(),
+            flow_clock:Cell::new(behavior::FlowClock::new(Instant::now())),
+            living: Cell::new(behavior::Living::load()),
+            ambient_bucket: Cell::new(u64::MAX),
+            living_epoch:Instant::now(),
+            border_interval: Cell::new(0),
             border_timer: Cell::new(false),
             border_cache: RefCell::new(None),
             border_cache_epoch: Cell::new(0),
@@ -2171,10 +2256,13 @@ impl Island {
             look: Cell::new(look),
             hot: Cell::new(None),
             light_since: Cell::new(None),
+            cursor_glow:Cell::new(behavior::CursorGlow::new(Instant::now())),
             flat: Cell::new(false),
             #[cfg(feature = "gsmtc-media")]
             wave: RefCell::new(wave::Wave::default()),
             wave_shown: Cell::new(false),
+            #[cfg(feature="gsmtc-media")]
+            wave_timer:Cell::new(false),
             weather: RefCell::new(weather::Cache::default()),
             pc_job: RefCell::new(None),
             pc_view: RefCell::new(pc::View::Idle),
@@ -2350,6 +2438,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             m if m != 0 && m == look::message() => {
                 d.set_look(look::Look::load());
                 d.set_behavior(behavior::Behavior::load());
+                d.set_living(behavior::Living::load());
                 Some(0)
             }
             0x21 => Some(3), // WM_MOUSEACTIVATE: do not activate or discard the click
@@ -2410,7 +2499,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                             d.sync_field(15);
                         }
                     }
-                    d.point_at(w, b as i16 as i32, (b >> 16) as i16 as i32);
+                    d.point_at(w,b as i16 as i32,(b>>16) as i16 as i32,tracked);
                 }
                 Some(0)
             }
@@ -2418,6 +2507,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 if d.suppressed.get() || d.region_failed.get() {
                     return Some(0);
                 }
+                d.cursor_retarget(None);
                 if d.hot.replace(None).is_some() {
                     d.redraw();
                 }
@@ -2441,13 +2531,18 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x113 if a == BORDER_TICK => {
                 d.expire_home_system_before_border();
-                if !d.border_timer.get() || !d.border_motion() {
-                    d.sync_border();
-                } else if !d.curve.get().animating(Instant::now()) && d.light_since.get().is_none()
-                    && (d.curve.get().to!=1. || !d.present_cached_border(w)) {
-                    // An ordinary content invalidation or compositor failure requires
-                    // one normal paint; never keep a stale base frame.
-                    d.redraw();
+                let now=Instant::now();
+                let rgb=d.border_motion();let ambient=d.ambient_motion();
+                if !d.border_timer.get()||(!rgb&&!ambient){d.sync_border();}
+                else if !d.curve.get().animating(now)&&d.light_since.get().is_none()
+                    && !(d.cursor_allowed()&&d.cursor_glow.get().sample(now).1){
+                    let bucket=(now.saturating_duration_since(d.living_epoch).as_millis()/120) as u64;
+                    let background_changed=ambient && d.ambient_bucket.replace(bucket)!=bucket;
+                    if background_changed{d.invalidate_border_cache();}
+                    if background_changed || (rgb && (d.curve.get().to!=1.||!d.border_cache_eligible()||!d.present_cached_border(w))){
+                        // Full normal WM_PAINT, not offscreen/private frame retention or action authorization.
+                        unsafe{InvalidateRect(w,null(),0);}
+                    }
                 }
                 Some(0)
             }
@@ -2497,7 +2592,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x113 if a == MOTION_TICK => {
                 if d.region_failed.get() || d.suppressed.get() {
-                    d.light_since.set(None);
+                    d.light_since.set(None);d.cursor_glow.set(behavior::CursorGlow::new(Instant::now()));
                     unsafe { KillTimer(w, MOTION_TICK) };
                     return Some(0);
                 }
@@ -2506,12 +2601,16 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 let light_was_active = d.light_since.get().is_some();
                 let lit = d.light_phase(now) < 1.;
                 if !lit { d.light_since.set(None); }
-                if !c.animating(now) && !lit {
-                    unsafe { KillTimer(w, MOTION_TICK) };
-                }
+                let cursor_moving=d.cursor_allowed()&&d.cursor_glow.get().sample(now).1;
+                if !c.animating(now) && !lit && !cursor_moving {unsafe{KillTimer(w,MOTION_TICK)};}
                 d.paint_layout(false);
                 d.sync_home_system();
-                if light_was_active && !c.animating(now) { d.redraw(); }
+                if light_was_active && !c.animating(now) {d.redraw();}
+                else if !c.animating(now) && d.cursor_allowed(){
+                    // Final sample also removes the old light after the fade. No action revisions changed.
+                    d.invalidate_border_cache();unsafe{InvalidateRect(w,null(),0);}
+                    if !cursor_moving {d.sync_border();}
+                }
                 Some(0)
             }
             0x113 if a == load::LOAD_TICK => {

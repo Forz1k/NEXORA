@@ -20,6 +20,24 @@ public partial class MainWindow
     private sealed record IslandLook(int Theme = 0, int Scale = 100, int Opacity = 100, bool Edge = false, bool Click = false);
     private sealed record IslandBehavior(bool AutoLeave = false, bool KeepOpen = false, int Border = 0, int Speed = 100,
         int Brightness = 75, int Glow = 40, int Thickness = 1, bool Reverse = false, bool Compact = true, bool Expanded = true, bool Reduced = false, int Magnet = 100);
+    private sealed record IslandLiving(int Preset=0,int Outer=68,int Inner=48,int Ambient=55,int AmbientSpeed=85,int Cursor=35,bool Micro=true,bool Energy=false)
+    {
+        internal static IslandLiving For(int preset)=>preset switch
+        {
+            1=>new(1,28,24,22,75,22,true,false),
+            2=>new(2,86,68,72,105,48,true,false),
+            3=>new(3,60,50,62,100,40,true,false),
+            4=>new(4,12,10,0,60,0,false,true),
+            _=>new()
+        };
+    }
+    private const string IslandLivingHead="nexora-island-living 1";
+    private IslandLiving islandLiving=new();
+    private string IslandLivingPath=>Path.Combine(store.DirectoryPath,"island-living-glass.txt");
+    private System.Windows.Threading.DispatcherTimer? islandLivingSave;
+    private readonly List<Button> islandLivingPresets=new(),islandLivingToggles=new();
+    private Slider? islandLivingOuter,islandLivingInner,islandLivingAmbient,islandLivingSpeed,islandLivingCursor;
+    private TextBlock? islandLivingOuterText,islandLivingInnerText,islandLivingAmbientText,islandLivingSpeedText,islandLivingCursorText;
     private const string IslandBehaviorHead = "nexora-island-behavior 1";
     private IslandBehavior islandBehavior = new();
     private System.Windows.Threading.DispatcherTimer? islandBehaviorSave;
@@ -86,6 +104,48 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(); }
     }
 
+    private IslandLiving ReadIslandLiving()
+    {
+        try
+        {
+            var f=new FileInfo(IslandLivingPath);
+            if(!f.Exists||f.Length is <2 or >128||(f.Attributes&FileAttributes.ReparsePoint)!=0)return new();
+            string text=File.ReadAllText(f.FullName).Trim();
+            if(!text.StartsWith(IslandLivingHead+" ",StringComparison.Ordinal))return new();
+            var p=text[IslandLivingHead.Length..].Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries)
+                .Select(v=>int.TryParse(v,NumberStyles.None,CultureInfo.InvariantCulture,out int n)?n:-1).ToArray();
+            bool ok=p.Length==8&&p[0] is >=0 and <=4&&new[]{1,2,3,5}.All(i=>p[i] is >=0 and <=100)
+                &&p[4] is >=25 and <=200&&p[6] is 0 or 1&&p[7] is 0 or 1;
+            return ok?new(p[0],p[1],p[2],p[3],p[4],p[5],p[6]==1,p[7]==1):new();
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){return new();}
+    }
+    private void SaveIslandLiving()
+    {
+        islandLivingSave?.Stop();
+        if(safeMode||readOnly)return;
+        string pending=IslandLivingPath+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            Directory.CreateDirectory(store.DirectoryPath);var l=islandLiving;
+            File.WriteAllText(pending,string.Create(CultureInfo.InvariantCulture,
+                $"{IslandLivingHead} {l.Preset} {l.Outer} {l.Inner} {l.Ambient} {l.AmbientSpeed} {l.Cursor} {(l.Micro?1:0)} {(l.Energy?1:0)}\n"));
+            File.Move(pending,IslandLivingPath,overwrite:true);
+            uint msg=RegisterIslandLookMessage("NEXORA.Island.Look.v1");
+            if(msg!=0)PostIslandLookMessage(new IntPtr(0xffff),msg,IntPtr.Zero,IntPtr.Zero);
+            if(islandLookState is not null)islandLookState.Text=TranslateStudio("Living Glass сохранён. Проверь запущенный остров.");
+        }
+        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException)
+        {if(islandLookState is not null)islandLookState.Text=TranslateStudio("Не удалось сохранить Living Glass.");}
+        finally{try{File.Delete(pending);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}}
+    }
+    private void ChangeIslandLiving(IslandLiving next)
+    {
+        if(islandLookFilling||next==islandLiving)return;
+        islandLiving=next;ShowIslandLook();
+        islandLivingSave??=new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(220),System.Windows.Threading.DispatcherPriority.Background,(_,_)=>SaveIslandLiving(),Dispatcher);
+        islandLivingSave.Stop();islandLivingSave.Start();
+    }
     private void SaveIslandBehavior()
     {
         islandBehaviorSave?.Stop();
@@ -314,6 +374,32 @@ public partial class MainWindow
         Toggle("Раскрытый", 5, b => b with { Expanded = !b.Expanded });
         right.Children.Add(behaviorButtons);
         right.Children.Add(Say("Предпросмотр RGB в самом запущенном острове. При скрытии, игровом режиме и уменьшенном движении переливание останавливается.", 11, false, "HomeBannerInk", true));
+        right.Children.Add(Caption("Living Glass · раскрытая панель", 16));
+        var livingPresets=new WrapPanel();
+        foreach(var (name,id) in new[]{("Aurora Signature",0),("Obsidian",1),("Liquid RGB",2),("Adaptive",3),("Minimal",4)})
+        {
+            var pill=new Button{Content=name,Tag=id,Style=(Style)FindResource("StudioTab"),Margin=new Thickness(0,0,6,5)};
+            pill.Click+=(_,_)=>ChangeIslandLiving(IslandLiving.For(id));
+            islandLivingPresets.Add(pill);livingPresets.Children.Add(pill);
+        }
+        right.Children.Add(livingPresets);
+        islandLookFilling=true;
+        islandLivingOuter=Ruler("Свечение раскрытого контура",0,out islandLivingOuterText,100,v=>ChangeIslandLiving(islandLiving with{Outer=v}));
+        islandLivingInner=Ruler("Внутренний краевой свет",0,out islandLivingInnerText,100,v=>ChangeIslandLiving(islandLiving with{Inner=v}));
+        islandLivingAmbient=Ruler("Атмосферный свет",0,out islandLivingAmbientText,100,v=>ChangeIslandLiving(islandLiving with{Ambient=v}));
+        islandLivingSpeed=Ruler("Скорость атмосферы",25,out islandLivingSpeedText,200,v=>ChangeIslandLiving(islandLiving with{AmbientSpeed=v}));
+        islandLivingCursor=Ruler("Свет под курсором",0,out islandLivingCursorText,100,v=>ChangeIslandLiving(islandLiving with{Cursor=v}));
+        islandLookFilling=false;
+        var livingToggles=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+        void LivingToggle(string name,int id,Func<IslandLiving,IslandLiving> change){
+            var pill=new Button{Content=name,Tag=id,Style=(Style)FindResource("StudioTab"),Margin=new Thickness(0,0,6,5)};
+            pill.Click+=(_,_)=>ChangeIslandLiving(change(islandLiving));
+            islandLivingToggles.Add(pill);livingToggles.Children.Add(pill);
+        }
+        LivingToggle("Микроанимации",0,l=>l with{Micro=!l.Micro});
+        LivingToggle("Экономия энергии",1,l=>l with{Energy=!l.Energy});
+        right.Children.Add(livingToggles);
+        right.Children.Add(Say("Пресеты не меняют выбранный эффект RGB или размеры. Актуальная анимация видна в запущенном острове, а не в статическом снимке.",11,false,"HomeBannerInk",true));
         islandLookState = Say("", 12, false, "HomeBannerInk", true); islandLookState.Margin = new Thickness(0, 10, 0, 0);
         AutomationProperties.SetLiveSetting(islandLookState, AutomationLiveSetting.Polite);
         right.Children.Add(islandLookState);
@@ -329,6 +415,7 @@ public partial class MainWindow
         IslandReferencePage.Children.Insert(0, BuildIslandRun());
         islandLook = safeMode ? new() : ReadIslandLook();
         islandBehavior = safeMode ? new() : ReadIslandBehavior();
+        islandLiving=safeMode?new():ReadIslandLiving();
         ShowIslandLook();
         LayoutIslandLook();
     }
@@ -436,6 +523,13 @@ public partial class MainWindow
             islandBorderSpeedText!.Text = islandBehavior.Speed + "%"; islandBorderBrightnessText!.Text = islandBehavior.Brightness + "%";
             islandBorderGlowText!.Text = islandBehavior.Glow + "%"; islandBorderThicknessText!.Text = islandBehavior.Thickness + " px";
         }
+        if(islandLivingOuter is not null&&islandLivingInner is not null&&islandLivingAmbient is not null&&islandLivingSpeed is not null&&islandLivingCursor is not null)
+        {
+            islandLivingOuter.Value=islandLiving.Outer;islandLivingInner.Value=islandLiving.Inner;
+            islandLivingAmbient.Value=islandLiving.Ambient;islandLivingSpeed.Value=islandLiving.AmbientSpeed;islandLivingCursor.Value=islandLiving.Cursor;
+            islandLivingOuterText!.Text=islandLiving.Outer+"%";islandLivingInnerText!.Text=islandLiving.Inner+"%";
+            islandLivingAmbientText!.Text=islandLiving.Ambient+"%";islandLivingSpeedText!.Text=islandLiving.AmbientSpeed+"%";islandLivingCursorText!.Text=islandLiving.Cursor+"%";
+        }
         islandLookFilling = false;
         islandScaleText.Text = islandLook.Scale + "%"; islandOpacityText.Text = islandLook.Opacity + "%";
         void Mark(Button item, bool on)
@@ -464,5 +558,7 @@ public partial class MainWindow
         foreach (var item in islandBorderModes) Mark(item, Equals(item.Tag, islandBehavior.Border));
         bool[] states = { islandBehavior.AutoLeave, islandBehavior.KeepOpen, islandBehavior.Reduced, islandBehavior.Reverse, islandBehavior.Compact, islandBehavior.Expanded };
         foreach (var item in islandBehaviorToggles) if (item.Tag is int i && i >= 0 && i < states.Length) Mark(item, states[i]);
+        foreach(var item in islandLivingPresets)Mark(item,Equals(item.Tag,islandLiving.Preset));
+        foreach(var item in islandLivingToggles)Mark(item,Equals(item.Tag,0)?islandLiving.Micro:islandLiving.Energy);
     }
 }

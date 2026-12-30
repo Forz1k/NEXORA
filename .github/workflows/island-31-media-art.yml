@@ -1,12 +1,12 @@
 name: Island 3.1 bounded media artwork
 on:
   push:
-    branches: [design/island-31-media-art, design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish]
+    branches: [design/island-31-media-art, design/island-3-1-liquid-motion, design/island-3-1-1-physical-polish, design/island-3-1-2-living-glass]
 permissions:
   contents: read
 jobs:
   media:
-    if: github.repository == 'Forz1k/NEXORA' && github.event.after == github.sha && (github.ref == 'refs/heads/design/island-31-media-art' || (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || github.ref == 'refs/heads/design/island-3-1-1-physical-polish'))
+    if: github.repository == 'Forz1k/NEXORA' && github.event.after == github.sha && (github.ref == 'refs/heads/design/island-31-media-art' || (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || (github.ref == 'refs/heads/design/island-3-1-1-physical-polish' || github.ref == 'refs/heads/design/island-3-1-2-living-glass')))
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:
@@ -18,10 +18,11 @@ jobs:
       NEXORA_ISLAND_ART_QA: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, fetch-depth: 0}
       - name: Exact source, strict default and media builds
         run: |
           if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){ throw 'Unexpected source' }
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-2-living-glass'){git merge-base --is-ancestor 637cdbca9b6f4f1d1b826a29157d56c7bafcb741 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1.1 E base'}}
           Write-Host "SOURCE=$env:GITHUB_SHA TREE=$((git rev-parse 'HEAD^{tree}').Trim())"
           rustup toolchain install 1.100.1 --profile minimal --component clippy
           if($LASTEXITCODE){throw 'Toolchain'}

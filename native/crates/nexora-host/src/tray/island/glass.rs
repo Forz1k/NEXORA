@@ -539,19 +539,41 @@ fn contour_points(r: Rect, radius: f32, inset: f32) -> Vec<(PointF, f32)> {
     }
     points
 }
-/// Reuse one graphics context and two pens while drawing the bounded segmented path.
-pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::behavior::Behavior, phase: f32) {
+/// Arclength fraction from the top-left tangent to the crown center.
+fn contour_anchor(r:Rect,radius:f32,inset:f32)->f32 {
+    let w=(r.r-r.l)as f32-2.*inset;let h=(r.b-r.t)as f32-2.*inset;
+    if w<=0.||h<=0.{return 0.;}
+    let a=(radius-inset).max(0.5).min(w/2.).min(h/2.);
+    let x=(w-2.*a).max(0.);let y=(h-2.*a).max(0.);
+    x/2./(2.*(x+y)+std::f32::consts::TAU*a).max(0.01)
+}
+/// A bounded segmented path uses exactly the same geometry and phase in each optical layer.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn contour(dc: Raw, r: Rect, radius: f32, px: f32, behavior: super::behavior::Behavior, phase: f32, progress:f32, inner:u32) {
     let Some(graphics) = Graphics::new(dc) else { return };
     let width = behavior.thickness as f32 * px;
-    let points = contour_points(r, radius, (width/2.+px).max(1.));
-    if points.len() < 2 { return; }
-    for (stroke, strength) in [(width + 3.*px, behavior.glow as f32 / 100. * 0.24), (width,1.)] {
-        if strength <= 0. { continue; }
-        let mut pen = null_mut();
-        if unsafe {GdipCreatePen1(0xff00_0000,stroke,2,&mut pen)} != 0 || pen.is_null() { continue; }
-        unsafe { GdipSetPenLineCap197819(pen,2,2,0); GdipSetPenLineJoin(pen,2); }
-        for edge in points.windows(2) {
-            let (rgb,opacity) = behavior.color((edge[0].1+edge[1].1)/2.,phase);
+    let p=progress.clamp(0.,1.);
+    let inset=(width/2.+px).max(1.);
+    let points = contour_points(r,radius,inset);
+    if points.len()<2 {return;}
+    // Widen the soft spill within the existing rounded mask; do not create a
+    // second window or make the transparent click-through gap visible.
+    let inner_points=if p>0. && inner!=0 {contour_points(r,radius,inset+3.*p*px)}else{Vec::new()};
+    let layers=[(&points,inset,width+8.*p*px,p*behavior.glow as f32/100.*0.13),
+        (&inner_points,inset+3.*p*px,width+5.*p*px,p*inner as f32/100.*0.14),
+        (&points,inset,width+(3.+p)*px,behavior.glow as f32/100.*(0.24+0.10*p)),
+        (&points,inset,width,1.)];
+    for (path,layer_inset,stroke,strength) in layers {
+        if strength<=0.||path.len()<2{continue;}
+        let mut pen=null_mut();
+        if unsafe{GdipCreatePen1(0xff00_0000,stroke,2,&mut pen)}!=0||pen.is_null(){continue;}
+        unsafe{GdipSetPenLineCap197819(pen,2,2,0);GdipSetPenLineJoin(pen,2);}
+        // Preserve compact mapping, and continuously approach the crown-centred
+        // origin as the shell expands; all layers share the same flow clock.
+        let anchor=p*contour_anchor(r,radius,layer_inset);
+        for edge in path.windows(2) {
+            let at=((edge[0].1+edge[1].1)/2.-anchor).rem_euclid(1.);
+            let (rgb,opacity)=behavior.color(at,phase);
             let color = ((opacity as f32*strength).round() as u32)<<24 | rgb;
             let segment=[edge[0].0,edge[1].0];
             unsafe {

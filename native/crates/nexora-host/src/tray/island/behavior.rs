@@ -1,6 +1,22 @@
 //! Optional owner-selected behavior and contour. A separate fixed-name file keeps the
 //! five-field appearance format stable for previously installed builds. No paths or text.
-use std::time::Duration;
+use std::time::{Duration,Instant};
+/// One monotonic continuous phase. Larger surfaces slow fractional phase rate
+/// via the square root of the real perimeter ratio; no reset on morph or page.
+#[derive(Clone,Copy,Debug)]
+pub(super) struct FlowClock{at:Instant,phase:f32}
+impl FlowClock{
+    pub fn new(now:Instant)->Self{Self{at:now,phase:0.}}
+    pub fn advance(&mut self,now:Instant,speed:u32,reverse:bool,ratio:f32,allowed:bool)->f32{
+        let dt=now.saturating_duration_since(self.at).as_secs_f32().min(0.2);
+        if now>=self.at{self.at=now;}
+        if allowed{let direction=if reverse{-1.}else{1.};
+            let rate=speed as f32/100./4.*ratio.clamp(0.12,1.).sqrt();
+            self.phase=(self.phase+dt*rate*direction).rem_euclid(1.);}
+        self.phase
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Behavior {
     pub auto_leave: bool,
@@ -22,7 +38,72 @@ impl Default for Behavior {
             glow: 40, thickness: 1, reverse: false, compact: true, expanded: true, reduced: false, magnet:100 }
     }
 }
+/// An owned-window cursor sample only. Retarget from its interpolated value;
+/// decorative lighting never changes click coordinates or captures the desktop.
+#[derive(Clone,Copy,Debug)]
+pub(super) struct CursorGlow {
+    from:(f32,f32,f32),to:(f32,f32,f32),since:Instant,
+}
+impl CursorGlow {
+    pub fn new(now:Instant)->Self{Self{from:(0.,0.,0.),to:(0.,0.,0.),since:now}}
+    pub fn sample(self,now:Instant)->((f32,f32,f32),bool){
+        let span=if self.to.2==0.{0.22}else{0.13};
+        let t=(now.saturating_duration_since(self.since).as_secs_f32()/span).clamp(0.,1.);
+        let e=t*t*(3.-2.*t);let mix=|a,b|a+(b-a)*e;
+        ((mix(self.from.0,self.to.0),mix(self.from.1,self.to.1),mix(self.from.2,self.to.2)),t<1. && self.from!=self.to)
+    }
+    pub fn retarget(&mut self,now:Instant,point:Option<(i32,i32)>)->bool{
+        let (from,_)=self.sample(now);
+        let to=point.map_or((from.0,from.1,0.),|(x,y)|(x as f32,y as f32,1.));
+        if self.to==to{return false;}
+        self.from=if from.2<0.001&&point.is_some(){(to.0,to.1,0.)}else{from};
+        self.to=to;self.since=now;true
+    }
+}
+/// Separate versioned preferences preserve the original behavior wire and rollback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Living {
+    pub preset:u32, pub outer:u32, pub inner:u32, pub ambient:u32, pub ambient_speed:u32,
+    pub cursor:u32, pub micro:bool, pub energy:bool,
+}
+impl Default for Living {
+    fn default()->Self { Self::preset(0) }
+}
+impl Living {
+    pub fn preset(id:u32)->Self {
+        let (outer,inner,ambient,ambient_speed,cursor,micro,energy)=match id {
+            1=>(28,24,22,75,22,true,false), // Obsidian
+            2=>(86,68,72,105,48,true,false), // Liquid RGB
+            3=>(60,50,62,100,40,true,false), // Adaptive
+            4=>(12,10,0,60,0,false,true),   // Minimal
+            _=>(68,48,55,85,35,true,false), // Aurora Signature
+        };
+        Self{preset:id.min(4),outer,inner,ambient,ambient_speed,cursor,micro,energy}
+    }
+    pub fn parse(text:&str)->Option<Self>{
+        let mut t=text.split_ascii_whitespace();
+        if t.next()? != "nexora-island-living" || t.next()? != "1"{return None;}
+        let mut v=[0u32;8];for x in &mut v{*x=t.next()?.parse().ok()?;}
+        let [preset,outer,inner,ambient,ambient_speed,cursor,micro,energy]=v;
+        (t.next().is_none()&&preset<=4&&[outer,inner,ambient,cursor].into_iter().all(|x|x<=100)
+            &&(25..=200).contains(&ambient_speed)&&micro<=1&&energy<=1)
+            .then_some(Self{preset,outer,inner,ambient,ambient_speed,cursor,micro:micro==1,energy:energy==1})
+    }
+    pub fn load()->Self {
+        super::look::profile_text("island-living-glass.txt").and_then(|v|Self::parse(&v)).unwrap_or_default()
+    }
+    /// Ambient is a separate, low-frequency clock; never use capture data for it.
+    pub fn ambient_phase(self,elapsed:Duration)->f32 {
+        (elapsed.as_secs_f64()*self.ambient_speed as f64/100./15.).rem_euclid(1.) as f32
+    }
+}
 impl Behavior {
+    pub fn visual(self, progress:f32, living:Living)->Self {
+        let p=progress.clamp(0.,1.);
+        let visibility=(if self.compact{1.-p}else{0.})+(if self.expanded{p}else{0.});
+        Self{brightness:(self.brightness as f32*visibility).round() as u32,
+            glow:(self.glow as f32+(living.outer as f32-self.glow as f32)*p).round() as u32,..self}
+    }
     pub fn parse(text: &str) -> Option<Self> {
         let mut words = text.split_ascii_whitespace();
         if words.next()? != "nexora-island-behavior" || words.next()? != "1" { return None; }
@@ -43,6 +124,7 @@ impl Behavior {
     pub fn enabled(self, expanded: bool) -> bool {
         self.border != 0 && self.brightness != 0 && if expanded { self.expanded } else { self.compact }
     }
+    #[cfg(test)]
     pub fn phase(self, elapsed: Duration) -> f32 {
         let p = (elapsed.as_secs_f64() * self.speed as f64 / 100. / 4.).rem_euclid(1.) as f32;
         if self.reverse { 1. - p } else { p }
@@ -86,6 +168,28 @@ impl Behavior {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn living_defaults_migrate_and_visibility_interpolates() {
+        let l=Living::default();
+        assert_eq!(Living::parse("nexora-island-living 1 0 68 48 55 85 35 1 0"),Some(l));
+        assert!(Living::parse("nexora-island-living 1 0 101 48 55 85 35 1 0").is_none());
+        assert!(Living::parse("nexora-island-living 1 0 68 48 55 0 35 1 0").is_none());
+        assert!((l.ambient_phase(Duration::from_secs(15))-0.85).abs()<0.0001);
+        let now=Instant::now();let mut c=FlowClock::new(now);
+        let a=c.advance(now+Duration::from_millis(100),100,false,1.,true);
+        let b=c.advance(now+Duration::from_millis(200),100,false,0.25,true);
+        assert!((a-0.025).abs()<0.0001 && (b-a-0.0125).abs()<0.0001);
+        assert_eq!(c.advance(now+Duration::from_secs(2),100,false,0.25,false),b);
+        let rev=c.advance(now+Duration::from_millis(2100),100,true,0.25,true);
+        assert!((rev-a).abs()<0.0001);
+        let b=Behavior{border:8,compact:true,expanded:false,..Behavior::default()};
+        assert_eq!(b.visual(0.,l).brightness,b.brightness);
+        assert_eq!(b.visual(0.5,l).brightness,38);
+        assert_eq!(b.visual(1.,l).brightness,0);
+        assert_eq!(b.visual(1.,l).glow,l.outer);
+        let both=Behavior{expanded:true,..b};
+        assert_eq!(both.visual(0.4,l).brightness,both.brightness);
+    }
     #[test]
     fn every_existing_contour_uses_a_bounded_cyclic_palette() {
         for mode in 0..=13 {

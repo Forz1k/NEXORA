@@ -139,7 +139,7 @@ fn local_motion(){
     let scenario=std::env::var("NEXORA_LIQUID_MODE").unwrap_or_default();
     let hosted=scenario=="hosted";
     if hosted {
-        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish")));
+        assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass")));
         for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
             ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
             ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
@@ -278,4 +278,98 @@ fn local_motion(){
         for buf in tape.buffers{raw.write_all(&buf).unwrap();}
     }
     println!("mode={scenario:?} dpi={} elapsed={:?}",d.dpi(),started.elapsed());
+}
+
+/// Actual synthetic owned-window snapshots and original timestamped presentations.
+/// No provider is opened and no desktop/client content is captured.
+#[test]
+#[ignore="explicit hosted Living Glass owned RGB/ambient fixture"]
+fn living_glass_matrix(){
+    for(k,v)in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_EVENT_NAME","push"),
+        ("GITHUB_REF","refs/heads/design/island-3-1-2-living-glass"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        assert_eq!(std::env::var(k).as_deref(),Ok(v));
+    }
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx312-living");
+    std::fs::create_dir(&dir).expect("fresh owned output");
+    let island=Island::open(false).expect("own HWND");
+    let d=&island.data;let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
+    d.system_reduced.set(false);d.look.set(look::Look{click:true,..Default::default()});
+    d.set_living(behavior::Living{ambient:0,cursor:0,..Default::default()});
+    d.to_page(Page::Home);
+    let render=||{d.paint_layout(true);unsafe{UpdateWindow(w)};assert!(!d.flat.get()&&!d.region_failed.get());};
+    let snap=|name:&str|->Selected{
+        assert!(d.reference_scene()&&!d.private_pixel_surface());
+        ART_FRAME.set(Some(None));
+        assert!(d.present(w,None));
+        let mut f=ART_FRAME.take().flatten().expect("owned compositor submission");
+        f.name=name.into();f.write(&dir);f
+    };
+    let set_progress=|value:f64|{
+        let curve=d.curve.get();
+        let offset=(0..=400).find(|&ms|{let p=curve.value(curve.start+Duration::from_millis(ms));
+            if curve.to==1.{p>=value}else{p<=value}}).unwrap();
+        let mut c=curve;c.start=Instant::now()-Duration::from_millis(offset);d.curve.set(c);render();
+    };
+    let settle=||{let mut c=d.curve.get();c.start=Instant::now()-Duration::from_secs(1);d.curve.set(c);render();};
+    for mode in 0..=13 {
+        d.no_motion.set(true);d.dismiss_expansion();d.magnet.set(Default::default());render();
+        d.set_behavior(behavior::Behavior{border:mode,brightness:78,glow:66,..Default::default()});
+        d.no_motion.set(false);d.light_since.set(None);d.sync_border();render();
+        let tag=format!("mode-{mode:02}");
+        let _=snap(&format!("{tag}-compact"));
+        let row=d.rest_layout(604);
+        for _ in 0..5{let mut m=d.magnet.get();m.update(Instant::now(),row,Some((375.,22.)),1.);d.magnet.set(m);render();std::thread::sleep(Duration::from_millis(16));}
+        let _=snap(&format!("{tag}-hover"));d.magnet.set(Default::default());render();
+        d.pinned.set(true);d.target();set_progress(0.45);
+        let g=d.frame.get().unwrap();assert!(g.morph&&g.progress>0.2&&g.progress<0.85);
+        let _=snap(&format!("{tag}-opening"));
+        settle();assert!(!d.frame.get().unwrap().morph);
+        let a=snap(&format!("{tag}-expanded"));
+        std::thread::sleep(Duration::from_millis(220));
+        let b=snap(&format!("{tag}-expanded-later"));
+        if mode==0||mode==13{assert_eq!(a.bits,b.bits,"static mode changed");}
+        else{assert_ne!(a.bits,b.bits,"dynamic contour did not change");}
+        d.dismiss_expansion();set_progress(0.45);
+        assert!(d.frame.get().unwrap().morph);
+        let _=snap(&format!("{tag}-closing"));settle();
+        assert!(d.frame.get().unwrap().compact());
+        let _=snap(&format!("{tag}-returned"));
+    }
+    for mode in [1,5,8,9]{
+        d.no_motion.set(true);d.dismiss_expansion();render();
+        d.set_behavior(behavior::Behavior{border:mode,brightness:78,glow:66,..Default::default()});
+        d.no_motion.set(false);d.light_since.set(None);
+        let sub=dir.join(format!("flow-{mode:02}"));std::fs::create_dir(&sub).unwrap();
+        TAPE.set(Some(Tape{start:Instant::now(),save:false,rows:vec![],buffers:vec![],hosted:true,selected:vec![],selected_bytes:0,stream:Stream::default()}));
+        let run=|ms:u64,step:u64|{let start=Instant::now();while start.elapsed()<Duration::from_millis(ms){
+            d.paint_layout(false);assert!(d.present(w,None));std::thread::sleep(Duration::from_millis(step));
+        }};
+        run(300,40);d.pinned.set(true);d.target();run(450,25);run(12_000,120);
+        d.dismiss_expansion();run(400,25);run(300,40);
+        let t=TAPE.take().unwrap();
+        assert!(t.rows.len()>=60&&t.stream.count as usize==t.rows.len());
+        let mut out=std::fs::File::create(sub.join("frames.csv")).unwrap();
+        writeln!(out,"us,width,height,progress,left,top,right,bottom,source,page,border").unwrap();
+        for r in &t.rows{writeln!(out,"{r}").unwrap();}
+        t.stream.write(&sub);
+        for f in &t.selected{f.write(&sub);}
+        println!("NX312_FLOW mode={mode} frames={} exact_owned_only",t.rows.len());
+    }
+    d.no_motion.set(true);d.dismiss_expansion();render();
+    d.set_behavior(behavior::Behavior::default());d.set_living(behavior::Living::default());
+    d.pinned.set(true);d.target();render();d.no_motion.set(false);d.light_since.set(None);d.sync_border();
+    assert!(d.border_timer.get()&&d.ambient_motion());
+    let a=snap("ambient-00");
+    for t in [4,8,12]{std::thread::sleep(Duration::from_secs(4));let _=snap(&format!("ambient-{t:02}"));}
+    let end=snap("ambient-13");assert_ne!(a.bits,end.bits);
+    d.cursor_retarget(Some((d.dip(65),d.dip(48))));
+    std::thread::sleep(Duration::from_millis(150));let a=snap("cursor-left");
+    d.cursor_retarget(Some((d.dip(550),d.dip(48))));
+    std::thread::sleep(Duration::from_millis(150));let b=snap("cursor-right");assert_ne!(a.bits,b.bits);
+    d.cursor_retarget(None);std::thread::sleep(Duration::from_millis(250));let _=snap("cursor-cleared");
+    d.set_behavior(behavior::Behavior{reduced:true,border:1,..Default::default()});
+    assert!(!d.border_timer.get()&&!d.ambient_motion());
+    println!("NX312_LIVING_MATRIX modes=14 snapshots=106 flow_videos=4 ambient=PASS cursor=PASS reduced=PASS desktop=NOT_CAPTURED providers=OFF");
 }

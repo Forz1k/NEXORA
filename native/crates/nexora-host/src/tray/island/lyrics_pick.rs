@@ -164,7 +164,7 @@ pub(super) fn own_fixture(key: TrackKey, path: &std::path::Path) -> Option<Pendi
     );
     // Additional private artwork regression branch: accept only this process's exact
     // synthetic fixture in the hosted runner temp directory, never a user-picked file.
-    let art_fixture = matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish"))
+    let art_fixture = matches!(std::env::var("GITHUB_REF").as_deref(), Ok("refs/heads/design/island-31-media-art" | "refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass"))
         && std::env::var("GITHUB_REPOSITORY").as_deref()==Ok("Forz1k/NEXORA")
         && std::env::var("GITHUB_EVENT_NAME").as_deref()==Ok("push")
         && std::env::var("NEXORA_ISLAND_ART_QA").as_deref()==Ok("1")

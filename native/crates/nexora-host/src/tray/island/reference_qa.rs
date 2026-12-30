@@ -48,6 +48,7 @@ fn render_ref() -> &'static str {
         Ok(COMBINED) => COMBINED,
         Ok(TOAST) => TOAST,
         Ok("refs/heads/design/island-3-liquid-motion-v3-0") => "refs/heads/design/island-3-liquid-motion-v3-0",
+        Ok("refs/heads/design/island-3-1-2-living-glass") => "refs/heads/design/island-3-1-2-living-glass",
         _ => "refs/heads/design/liquid-reference-rc",
     }
 }
@@ -402,7 +403,7 @@ fn native_reference_owned_frames() {
         d.no_motion.set(false);
         unsafe { UpdateWindow(w) };
         let point = d.test_point(Target::Tab(Page::Music));
-        d.point_at(w, point as i16 as i32, (point >> 16) as i16 as i32);
+        d.point_at(w,point as i16 as i32,(point>>16) as i16 as i32,false);
         assert_eq!(d.hot.get(), Some(Target::Tab(Page::Music)));
         assert!(d.light_since.get().is_some(), "hover starts finite reflection");
         d.light_since.set(Some(Instant::now()));
@@ -459,6 +460,9 @@ fn native_reference_owned_frames() {
     d.set_look(look::Look::default());
     // Config is strict and opt-in; actual native timer is armed only when visible and allowed.
     let reduced = d.system_reduced.replace(false);
+    let normal_living=d.living.get();
+    // Isolate cache/metadata comparison from intentional live ambience.
+    d.set_living(behavior::Living{ambient:0,cursor:0,..normal_living});
     d.no_motion.set(false);
     // A track title is private; cache qualification uses a utility scene with no
     // active media metadata. Verify the private-scene opt-out separately below.
@@ -518,7 +522,9 @@ fn native_reference_owned_frames() {
         d.set_behavior(behavior::Behavior { border: 5, reduced: true, ..Default::default() });
         assert!(!d.border_timer.get());
         assert!(d.border_cache.borrow().is_none());
-        assert_eq!(d.border_phase(Instant::now()), 0.);
+        let reduced_phase=d.border_phase(Instant::now());
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(d.border_phase(Instant::now()),reduced_phase,"reduced motion freezes rather than resets the flow phase");
         unsafe { UpdateWindow(w); SendMessageW(w, 0x113, BORDER_TICK, 0); }
         assert_eq!(unsafe { GetUpdateRect(w, null_mut(), 0) }, 0);
         d.set_behavior(behavior::Behavior { border: 5, ..Default::default() });
@@ -531,13 +537,21 @@ fn native_reference_owned_frames() {
         d.force_cache_pressure.set(false);
         d.redraw();unsafe { UpdateWindow(w); }
         assert!(d.border_timer.get() && d.border_cache.borrow().is_some());
-        d.to_page(Page::Music);
-        assert!(!d.border_timer.get() && d.border_cache.borrow().is_none(),"private lyric/media scene uses static contour");
+        d.to_page(Page::Music);d.light_since.set(None);d.redraw();unsafe{UpdateWindow(w);}
+        assert!(d.border_timer.get() && d.border_cache.borrow().is_none(),"private lyric/media scene animates without cached pixels");
+        assert_eq!(unsafe{GetUpdateRect(w,null_mut(),0)},0);
+        let phase=d.border_phase(Instant::now());
+        std::thread::sleep(std::time::Duration::from_millis(90));
+        unsafe{SendMessageW(w,0x113,BORDER_TICK,0);}
+        assert_ne!(unsafe{GetUpdateRect(w,null_mut(),0)},0,"private dynamic full paint was requested");
+        unsafe{UpdateWindow(w);}
+        assert_ne!(phase,d.border_phase(Instant::now()));
+        assert!(d.border_cache.borrow().is_none(),"private full paint must never populate the RGB cache");
         d.to_page(Page::Home);d.light_since.set(None);unsafe { UpdateWindow(w); }
         assert!(d.border_timer.get() && d.border_cache.borrow().is_some());
         if had_media {
             d.media_enabled.set(true);d.redraw();
-            assert!(!d.border_timer.get() && d.border_cache.borrow().is_none(),"private track metadata invalidation");
+            assert!(d.border_timer.get() && d.border_cache.borrow().is_none(),"private track metadata never cached while contour animates");
             d.media_enabled.set(false);d.redraw();unsafe { UpdateWindow(w); }
         }
         d.qa_width.set(Some(700));d.paint_layout(true);
@@ -551,7 +565,7 @@ fn native_reference_owned_frames() {
         island.hide_for_game(false);unsafe { UpdateWindow(w); }
         assert!(d.border_timer.get() && d.border_cache.borrow().is_some());
         let point=d.test_point(Target::Tab(Page::Tools));
-        d.point_at(w,point as i16 as i32,(point>>16) as i16 as i32);
+        d.point_at(w,point as i16 as i32,(point>>16) as i16 as i32,false);
         assert!(d.border_cache.borrow().is_none(),"hover invalidates before reflection");
         d.light_since.set(None);d.hot.set(None);d.redraw();unsafe { UpdateWindow(w); }
         d.suppressed.set(true);
@@ -565,6 +579,7 @@ fn native_reference_owned_frames() {
     d.set_behavior(behavior::Behavior::default());
     d.media_enabled.set(had_media);
     d.no_motion.set(true);
+    d.set_living(normal_living);
     d.system_reduced.set(reduced);
     d.seed_weather(None);
     d.media_enabled.set(false);
@@ -1178,7 +1193,7 @@ fn native_system_status_owned_home(){
 #[test]
 #[ignore="owned Island V3 synthetic visual QA only"]
 fn native_liquid_motion_v3_owned_visual_frames(){
-    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-liquid-motion-v3-0" | "refs/heads/design/island-3-1-1-physical-polish")));
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-liquid-motion-v3-0" | "refs/heads/design/island-3-1-1-physical-polish" | "refs/heads/design/island-3-1-2-living-glass")));
     for (name,value) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("RUNNER_ENVIRONMENT","github-hosted"),
         ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(name).as_deref(),Ok(value));

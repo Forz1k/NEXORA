@@ -302,9 +302,10 @@ fn render_actual(dc:Raw,w:Raw,d:&Data)->bool{
     };
     let buffered = !old.is_null() && old as isize != -1;
     let surface = if buffered { mem } else { dc };
-    let private_surface=d.private_pixel_surface();
+    let mut private_surface=d.private_pixel_surface();
     let epoch=d.border_cache_epoch.get();
     draw_scene(surface, r, d);
+    private_surface|=d.private_pixel_surface();
     // Direct (unbuffered) fallback cannot prove that every GDI operation
     // reached the screen; never authorize a private row action in that case.
     let presented=if buffered {
@@ -576,20 +577,25 @@ pub(super) fn draw_scene_base(dc: Raw, area: Rect, d: &Data) {
 }
 /// The same painter is used for a normal frame and the cached border-only path.
 pub(super) fn draw_border(dc: Raw, area: Rect, d: &Data, now: Instant) {
-    let border = d.behavior.get();
-    let open = d.frame.get().is_some_and(|g|!g.compact());
-    if !high_contrast() && border.enabled(open) {
+    let progress=d.frame.get().map_or(0.,|g|if g.compact(){0.}else{g.progress});
+    let l=d.living.get();
+    let border=d.behavior.get().visual(progress,l);
+    if !high_contrast() && border.border!=0 && border.brightness!=0 {
         let count=if d.frame.get().is_some_and(|g|g.morph){1}else{3};
-        for shape in d.shapes(area.r,area.b).into_iter().take(count) {glass::contour(dc,shape.area,shape.radius,d.dip(1).max(1) as f32,border,d.border_phase(now));}
+        let phase=d.border_phase(now);
+        for shape in d.shapes(area.r,area.b).into_iter().take(count) {
+            glass::contour(dc,shape.area,shape.radius,d.dip(1).max(1) as f32,border,phase,progress,l.inner);
+        }
     }
 }
 pub(super) fn draw_neighbour_borders(dc:Raw,d:&Data,g:super::liquid::FrameGeometry,now:Instant){
+    if high_contrast(){return;}
     let b=d.behavior.get();
     if b.enabled(false){
         for (i,r) in super::liquid::parts(g.row).into_iter().enumerate(){
             if g.sibling_visible(i) && let Some(r)=r{
                 let s=d.shape(r,0.);
-                glass::contour(dc,s.area,s.radius,d.dip(1).max(1)as f32,b,d.border_phase(now));
+                glass::contour(dc,s.area,s.radius,d.dip(1).max(1)as f32,b,d.border_phase(now),0.,0);
             }
         }
     }
@@ -612,7 +618,7 @@ fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     let start=g.row.media?;
     let w=g.target.r-g.target.l;
     let solo=w>=620 && d.media_layout.get()==MediaLayout::CoverOnly;
-    let side=if solo{112}else if scene::narrow(w){96}else{108};
+    let side=if solo{128}else if scene::narrow(w){96}else{108};
     let mix=|a:i32,b:i32|a+((b-a)as f32*g.progress).round()as i32;
     let side=mix(16,(side-2).min(d.fit_y(156+side-1)-d.fit_y(157)));
     let margin=8;
@@ -669,7 +675,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     };
     let ground = surface(0x09090e, 0x080a13, 5);
     let panel = surface(0x11121a, 0x151025, 5);
-    let card = surface(0x181a26, 0x25223a, 5);
+    let card = surface(0x1b1e2d, 0x25223a, 5);
     let rail = surface(0x383a40, 0x37364b, 5);
     let tile = surface(0x20232e, 0x28243d, 5);
     let edge = surface(0x494b54, 0x514c68, 8);
@@ -834,8 +840,36 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     }
     else {box_(shell, shell_radius, shell_color, blend(outer, panel, 24));}
     if open && !hc && look.theme != 4 {
-        glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 38);
-        glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 25);
+        let l=d.living.get();
+        let (primary,secondary)=match page {
+            Page::Home=>(0x7453de,0x3387d4),Page::Pc=>(0x25b5d6,0x8d70db),
+            Page::Aurora=>(0xbd8aff,0x6aafff), Page::Tools=>(0x7664d9,0x439caa),
+            Page::Widgets=>(0x487dcf,0x4bb3c4),Page::Timer=>(0xbf77da,0x6c72d9),
+            #[cfg(feature="gsmtc-media")]
+            Page::Music=>(track_art(d).map_or(0x8662ed,|a|a.tint),0x3979c8),
+            #[cfg(feature="gsmtc-media")]
+            Page::Privacy=>(0x6d7dba,0x835cb7),
+            #[cfg(test)] Page::PrivacyFixture=>(0x6d7dba,0x835cb7),
+            _=>(0x636ba7,0x457dba),
+        };
+        let (primary,secondary)=if l.preset==1{(0x566c9a,0x477ea5)}else{(primary,secondary)};
+        let t=d.ambient_phase(now)*std::f32::consts::TAU;
+        let drift=(t.sin()*12.) as i32;let drift2=((t*2.).cos()*9.) as i32;
+        // Broad, feathered pools leave a genuinely neutral dark field between them.
+        let a=(l.ambient as f32*(0.86+0.08*t.sin())).round()as u32;
+        let b=(l.ambient as f32*(0.52+0.07*(t*2.).cos())).round()as u32;
+        if l.ambient!=0{
+            glass::ambient(dc,rect(2+drift.max(0),2,w*3/4+drift.min(0),h*3/5),theme(primary,8),a);
+            glass::ambient(dc,rect(w*2/5, (h/3+drift2).max(3),w-2,h-3),theme(secondary,8),b);
+        }
+        if !transforming && d.cursor_allowed(){
+            let ((x,y,level),_)=d.cursor_glow.get().sample(now);
+            if level>0.001{
+                let radius=dp(108);let cx=x.round()as i32;let cy=y.round()as i32;
+                let local=scene::rect((cx-radius).max(2),(cy-radius).max(2),(cx+radius).min(area.r-2),(cy+radius).min(area.b-2));
+                glass::ambient(dc,local,theme(primary,8),(level*l.cursor as f32*0.52).min(30.)as u32);
+            }
+        }
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
@@ -961,7 +995,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             // Still picture: no voice capture, generated speech or activity implied.
             wash(rect(16, 108, w - 16, if small{323}else{384}), 20, blend(card, accent, 15), panel);
             if !hc && look.theme != 4 {
-                glass::ambient(dc, rect((center - size * 3 / 4).max(18), top - 18, (center + size * 3 / 4).min(w - 18), (top + size + 22).min(323)), accent, 111);
+                glass::ambient(dc,rect((center-size*3/4).max(18),top-18,(center+size*3/4).min(w-18),(top+size+22).min(323)),theme(0xbd8aff,8),135);
+                glass::ambient(dc,rect((center-35).max(18),top+30,(center+size).min(w-18),(top+size+65).min(380)),theme(0x6aafff,8),75);
             }
             if !hc && small {
                 let halo = size / 2 + 5;
@@ -1369,7 +1404,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 // A centred semantic anchor appears while the home silhouette is still growing.
                 // The actual date and time remain in the permanent header, not repeated in a card.
                 label_center(dc,greeting,rect(w/2-112,103,w/2+112,133),dp(19),650,ink);
-                wash(rect(16, 140, ram.r, 321), 15, card, panel);
+                wash(rect(16,140,ram.r,321),15,blend(card,theme(0x7453de,8),14),panel);
+                if !hc&&look.theme!=4{glass::ambient(dc,rect(22,146,ram.r-6,315),theme(0x7453de,8),26);}
                 txt("Быстрые настройки", 28, 145, ram.r - 12, 165, 11, 600, low);
             }
             // One featured weather/clock scene, a shared telemetry field, a quiet
@@ -1396,7 +1432,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 dp(2),
                 blend(rail, low, 18),
             );
-            wash(rect(strip.l, strip.t, strip.r, strip.b), 12, card, panel);
+            wash(rect(strip.l,strip.t,strip.r,strip.b),12,blend(card,theme(0x3387d4,8),if w>=620{16}else{6}),panel);
             if w >= 620 {
                 txt("Сейчас играет", strip.l + 14, strip.t + 5, strip.r - 10, strip.t + 29, 11, 600, low);
             }
@@ -1554,8 +1590,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                         }
                     }
                     let left=x+72;
-                    let title=if !d.media_enabled.get() { "Нет подключения" } else if v.title.is_empty() { "Нет трека" } else { &v.title };
-                    let sub=if !d.media_enabled.get() { "Музыка выключена" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
+                    let title=if !d.media_enabled.get() { "Медиа отключены" } else if v.title.is_empty() { "Нет трека" } else { &v.title };
+                    let sub=if !d.media_enabled.get() { "Включи источник в плеере" } else if v.artist.is_empty() { v.state } else { v.artist.as_str() };
                     txt(title,left,y,strip.r-12,y+28,15,650,ink);
                     txt(sub,left,y+27,strip.r-12,y+48,13,400,low);
                     if d.media_enabled.get() && !v.source.is_empty() { txt(player_name(&v.source),left,y+49,strip.r-12,y+68,11,400,low); }
@@ -1783,7 +1819,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let a=scene::media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 wash(a,18,card,panel);
-                let solo=w>=620 && layout==MediaLayout::CoverOnly;let cover=if solo{112}else if scene::narrow(w){96}else{108};let l=a.l+if solo{36}else{16};let top=156;let info=l+cover+16;
+                let solo=w>=620 && layout==MediaLayout::CoverOnly;let cover=if solo{128}else if scene::narrow(w){96}else{108};let l=a.l+if solo{36}else{16};let top=156;let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
                 let art_image=(!hc).then(||track_art(d)).flatten();
                 let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
