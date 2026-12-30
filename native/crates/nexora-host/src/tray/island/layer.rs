@@ -113,7 +113,7 @@ pub(super) fn blend_pixel(src:u32,body:u32,alpha:u32)->u32{
     rb|((((src&0xff00)*alpha+(body&0xff00)*(256-alpha))>>8)&0xff00)
 }
 fn smoke_pixel(p: &mut u32) {
-    const SMOKE_ALPHA: u32 = 226;
+    const SMOKE_ALPHA: u32 = 244; // 95.7%: keep dark glass dark on light windows.
     *p = [24, 16, 8, 0].into_iter().fold(0, |acc, s| {
         acc | ((((*p >> s) & 255) * SMOKE_ALPHA / 255) << s)
     });
@@ -487,7 +487,7 @@ mod tests {
         cut(&mut pixels, 100, &[pill, panel]);
         smoke_panel(&mut pixels, 100, panel.area);
         let body = pixels[50 * 100 + 50];
-        assert_eq!(body >> 24, 226);
+        assert_eq!(body >> 24, 244);
         assert_eq!(pixels[25 * 100 + 50], 0);
         assert_eq!(pixels[10 * 100 + 50] >> 24, 255);
         for shift in [0, 8, 16] {
@@ -505,7 +505,7 @@ mod tests {
             }).sum()
         };
         for bg in [0, 255] {
-            let composite = |rgb: [u32; 3]| rgb.map(|c| (c * 226 + bg * 29) / 255);
+            let composite = |rgb: [u32; 3]| rgb.map(|c| (c * 244 + bg * 11) / 255);
             let ink = luminance(composite([211, 200, 245]));
             let panel = luminance(composite([78, 52, 130]));
             assert!((ink + 0.05) / (panel + 0.05) >= 4.5);

@@ -87,6 +87,23 @@ impl Behavior {
 mod tests {
     use super::*;
     #[test]
+    fn every_existing_contour_uses_a_bounded_cyclic_palette() {
+        for mode in 0..=13 {
+            let b=Behavior{border:mode,brightness:38,..Behavior::default()};
+            assert_eq!(b.enabled(false),mode!=0);
+            for t in [0.,0.13,0.51,0.98] {
+                let first=b.color(0.,t);let last=b.color(1.,t);
+                assert!([0,8,16].into_iter().all(|shift| ((first.0>>shift)&255).abs_diff((last.0>>shift)&255)<=1) && first.1.abs_diff(last.1)<=1,"cyclic seam mode {mode}");
+                for i in 0..=100 {
+                    let (rgb,alpha)=b.color(i as f32/100.,t);
+                    assert!(rgb<=0xffffff&&alpha<=97,"bounded palette mode {mode}");
+                }
+            }
+        }
+        let static_mode=Behavior{border:13,..Behavior::default()};
+        assert_eq!(static_mode.color(0.,0.),static_mode.color(0.5,0.7));
+    }
+    #[test]
     fn strict_bounded_config_and_cyclic_color() {
         let d = Behavior::default();
         assert!(!d.enabled(false) && !d.auto_leave);

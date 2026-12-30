@@ -53,6 +53,7 @@ unsafe extern "system" {
     fn GdipSetLinePresetBlend(brush: Raw, colors: *const u32, positions: *const f32, count: i32) -> i32;
     fn GdipDeleteBrush(brush: Raw) -> i32;
     fn GdipFillPath(graphics: Raw, brush: Raw, path: Raw) -> i32;
+    fn GdipFillRectangle(graphics: Raw, brush: Raw, x:f32, y:f32, width:f32, height:f32) -> i32;
     fn GdipCreatePen1(color: u32, width: f32, unit: i32, pen: *mut Raw) -> i32;
     fn GdipCreatePen2(brush: Raw, width: f32, unit: i32, pen: *mut Raw) -> i32;
     fn GdipSetPenColor(pen: Raw, color: u32) -> i32;
@@ -235,8 +236,9 @@ pub(super) fn wash(dc: Raw, r: Rect, radius: f32, top: u32, foot: u32) -> bool {
     true
 }
 
-/// Reference 03 body: lighter top, deeper foot, a lit lavender edge and a soft glow inside it.
-pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
+/// Use the identical material ramp when moving the shell and when resting.
+/// The moving clip belongs to the layer; this fill does not introduce another rim.
+fn panel_fill(r:Rect,radius:f32,color:u32,line:u32,px:f32)->Option<Brush>{
     let (body, edge) = (argb(color), argb(line));
     let tall = (r.b - r.t) as f32 > 150. * px;
     let (top, foot) = if tall { (10, 18) } else { (8, 20) };
@@ -249,13 +251,22 @@ pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f3
     } else {
         (mix(edge, 0xffff_ffff, 68), 0xff080a12)
     };
-    let fill = if tall && !light && (18. * px..=24. * px).contains(&radius) {
-        // Main shell: a wide diagonal reflected wash, bright near the crown and
-        // falling into smoked ink. The edge stays separate and restrained.
-        diagonal(r, mix(body, edge, 25), mix(body, shade, 24))
+    if tall && !light && (18. * px..=24. * px).contains(&radius) {
+        // No broad grey wash: a dark ink foundation with a restrained tinted crown.
+        diagonal(r, mix(body, edge, 13), mix(body, shade, 23))
     } else {
         gradient(r, mix(body, shine, top), mix(body, shade, foot))
-    };
+    }
+}
+pub(super) fn moving_panel_body(dc:Raw,r:Rect,radius:f32,color:u32,line:u32,px:f32)->bool {
+    let (Some(g),Some(fill))=(Graphics::new(dc),panel_fill(r,radius,color,line,px)) else{return false;};
+    unsafe{GdipFillRectangle(g.0,fill.0,r.l as f32,r.t as f32,(r.r-r.l)as f32,(r.b-r.t)as f32)==0}
+}
+/// Reference 03 body: lighter top, deeper foot, a lit lavender edge and a soft glow inside it.
+pub(super) fn panel(dc: Raw, r: Rect, radius: f32, color: u32, line: u32, px: f32) -> bool {
+    let (body, edge)=(argb(color),argb(line));
+    let shade=if ((body>>16)&255)+((body>>8)&255)+(body&255)>420 {0xffb7_b3cf}else{0xff080a12};
+    let fill=panel_fill(r,radius,color,line,px);
     let (Some(g), Some(shape), Some(rim), Some(fill), Some(lit)) = (
         Graphics::new(dc),
         round_path(r, 0., radius),

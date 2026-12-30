@@ -102,7 +102,10 @@ def run(exe, out):
         check("no_focus_on_launch",fg()==before and fg()!=w)
         check("refuses_mouse_activation",send_owned(p,w,0x21)==3)
         images.append(capture(p,w,"01-compact.png"))
-        def click(x,y):send_owned(p,w,0x202,0,(dp(y)<<16)|dp(x))
+        def click(x,y):
+            pt=(dp(y)<<16)|dp(x)
+            send_owned(p,w,0x201,1,pt)
+            send_owned(p,w,0x202,0,pt)
         def wait_width(target):
             t=time.monotonic(); samples=[]
             def enough():

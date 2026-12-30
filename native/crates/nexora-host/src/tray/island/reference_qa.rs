@@ -196,7 +196,7 @@ fn native_reference_owned_frames() {
     // Exercise 100 real owned HWND geometry cycles without moving the user's cursor.
     for _ in 0..100 {
         let x=d.size.get().0/2; let y=d.dip(20);
-        unsafe { SendMessageW(w, 0x202, 0, ((y as isize)<<16)|x as isize); }
+        unsafe { let l=((y as isize)<<16)|x as isize;SendMessageW(w,0x201,1,l);SendMessageW(w,0x202,0,l); }
         assert_eq!(d.curve.get().to, 1.);
         assert_eq!(d.window.get(), id);
         assert_eq!(d.shapes(d.size.get().0, d.size.get().1).len(), 1);
@@ -204,7 +204,7 @@ fn native_reference_owned_frames() {
         assert_eq!(d.curve.get().to, 1., "leave is not close");
         let close=scene::close_area(d.logical(d.size.get().0));
         let x=d.dip((close.l+close.r)/2); let y=d.dip((close.t+close.b)/2);
-        unsafe { SendMessageW(w, 0x202, 0, ((y as isize)<<16)|x as isize); }
+        unsafe { let l=((y as isize)<<16)|x as isize;SendMessageW(w,0x201,1,l);SendMessageW(w,0x202,0,l); }
         assert_eq!(d.curve.get().to, 0.);
         assert_eq!(d.window.get(), id);
         unsafe { SendMessageW(w, 0x200, 0, 0); }
@@ -218,7 +218,7 @@ fn native_reference_owned_frames() {
     let old_reduced = d.system_reduced.replace(false);
     if !high_contrast() {
         d.no_motion.set(false);
-        let click_header = || unsafe { SendMessageW(w,0x202,0,((d.dip(20) as isize)<<16)|(d.size.get().0/2) as isize); };
+        let click_header = || unsafe { let l=((d.dip(20) as isize)<<16)|(d.size.get().0/2) as isize;SendMessageW(w,0x201,1,l);SendMessageW(w,0x202,0,l); };
         click_header();
         let opened = d.curve.get(); assert!(opened.animating(Instant::now()));
         let mut sample = opened; sample.start = Instant::now()-std::time::Duration::from_millis(110);
@@ -1156,8 +1156,9 @@ fn native_system_status_owned_home(){
 #[test]
 #[ignore="owned Island V3 synthetic visual QA only"]
 fn native_liquid_motion_v3_owned_visual_frames(){
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-liquid-motion-v3-0" | "refs/heads/design/island-3-1-1-physical-polish")));
     for (name,value) in [("GITHUB_ACTIONS","true"),("GITHUB_EVENT_NAME","push"),("RUNNER_ENVIRONMENT","github-hosted"),
-        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/design/island-3-liquid-motion-v3-0"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
+        ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("NEXORA_ISLAND_HOSTED_HWND","1")]{
         assert_eq!(std::env::var(name).as_deref(),Ok(value));
     }
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("island-v3-visual-bmp");
@@ -1212,7 +1213,7 @@ fn native_liquid_motion_v3_owned_visual_frames(){
     d.media_view.borrow_mut().title="Тихий космос".into();
     d.reference_privacy.set(3);d.focus.set(Focus::Running(Instant::now()+std::time::Duration::from_secs(300)));d.paint_layout(false);
     let activity=d.compact_layout(d.logical(origin)).activity.unwrap();
-    let click=|r:Rect|{let x=d.dip((r.l+r.r)/2);let y=d.dip(18);unsafe{SendMessageW(w,0x202,0,((y as isize)<<16)|x as isize);}};
+    let click=|r:Rect|{let x=d.dip((r.l+r.r)/2);let y=d.dip(18);unsafe{let l=((y as isize)<<16)|x as isize;SendMessageW(w,0x201,1,l);SendMessageW(w,0x202,0,l);}};
     click(activity);assert_eq!(d.page.get(),Page::PrivacyFixture);assert_eq!(d.curve.get().to,1.);
     capture(&island,&dir,"08-microphone-privacy-demo.bmp");
     d.dismiss_expansion();

@@ -23,7 +23,7 @@ struct Field { x:Spring,y:Spring,power:Spring,press:Spring,light:Spring }
 #[derive(Default,Copy,Clone)]
 pub(super) struct Magnet {
     fields:[Field;3], last:Option<Instant>, pub pressed:Option<usize>,
-    pub blocked:bool, pub active:bool, pub interval:u32,
+    pub blocked:bool, pub active:bool, pub interval:u32, sample_lost:bool,
 }
 pub(super) fn parts(layout:scene::CompactLayout)->[Option<Rect>;3]{
     [layout.media,Some(layout.core),layout.activity]
@@ -59,6 +59,14 @@ impl Magnet {
             }
         }
         changed
+    }
+    fn missing_sample(&mut self,now:Instant,row:scene::CompactLayout)->(bool,u32){
+        self.pressed=None;self.blocked=true;self.sample_lost=true;
+        let changed=self.update(now,row,None,0.);
+        (changed,if self.active{32}else{160})
+    }
+    fn resume_sample(&mut self,down:bool){
+        if self.sample_lost && !down {self.blocked=false;self.sample_lost=false;}
     }
     pub fn focus(&self,i:usize)->(f32,f32){
         let f=self.fields[i]; (0.5+0.43*f.light.x,f.power.x)
@@ -203,10 +211,19 @@ impl Data {
         }
         let mut pt=Point::default();
         let mut bounds=Rect::default();
-        if unsafe{GetCursorPos(&mut pt)}==0||unsafe{GetWindowRect(self.window.get(),&mut bounds)}==0{return;}
+        if unsafe{GetCursorPos(&mut pt)}==0||unsafe{GetWindowRect(self.window.get(),&mut bounds)}==0{
+            self.dwell.set(None);
+            self.cancel_compact_press();
+            let mut m=self.magnet.get();
+            let (changed,interval)=m.missing_sample(Instant::now(),self.rest_layout(self.logical(self.size.get().0)));
+            self.magnet.set(m);self.sync_field(interval);
+            if changed{self.paint_layout(true);}
+            return;
+        }
         let (x,y)=(pt.x-bounds.l,pt.y-bounds.t);
         let mut m=self.magnet.get();
         let down=unsafe{GetAsyncKeyState(1)}<0;
+        m.resume_sample(down);
         if !down{m.pressed=None;}
         if down && m.pressed.is_none(){m.blocked=true;}
         let row=self.rest_layout(self.logical(bounds.r-bounds.l));
@@ -251,6 +268,19 @@ mod tests {
         }
         assert_eq!(m.row(row,604).core,row.core);
         assert!(!m.active);
+    }
+
+    #[test]
+    fn missing_input_releases_attraction_disarms_press_and_slows_polling(){
+        let row=scene::compact_layout(604,false,false);
+        let mut m=Magnet::default(); let mut now=Instant::now();
+        for _ in 0..18{now+=Duration::from_millis(16);m.update(now,row,Some((399.,23.)),1.);}
+        assert_ne!(m.row(row,604).core,row.core);
+        m.pressed=Some(1);let mut interval=0;
+        for _ in 0..100{now+=Duration::from_millis(32);interval=m.missing_sample(now,row).1;}
+        assert_eq!(interval,160);assert_eq!(m.row(row,604).core,row.core);
+        assert!(m.blocked && m.pressed.is_none());m.resume_sample(true);assert!(m.blocked);
+        m.resume_sample(false);assert!(!m.blocked && !m.sample_lost);
     }
 
     #[test]

@@ -107,6 +107,17 @@ fn is_mic(device:&IMMDevice)->Option<bool>{unsafe{
  let result=if raw.vt==VT_UI4{mic_form(raw.Anonymous.ulVal)}else{None};
  let _=PropVariantClear(&mut val);result
 }}
+// A failed identity lookup is NOT evidence that the previously active session
+// is still active. Drivers can stop the stream or invalidate the device between calls.
+#[derive(Debug,PartialEq,Eq)]
+enum FinalActivity<T>{Known(T),Anonymous,Inactive,Indeterminate}
+fn final_activity<T>(identity:Option<T>,last:Option<AudioSessionState>)->FinalActivity<T>{
+ match last{
+  Some(s) if s==AudioSessionStateActive=>identity.map_or(FinalActivity::Anonymous,FinalActivity::Known),
+  Some(s) if s==AudioSessionStateInactive||s==AudioSessionStateExpired=>FinalActivity::Inactive,
+  _=>FinalActivity::Indeterminate,
+ }
+}
 struct Batch{view:View,_subscriptions:Registration}
 fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsafe{
  if !signal.allowed(){return None}
@@ -134,7 +145,15 @@ fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsa
    let Ok(c)=list.GetSession(n)else{incomplete=true;continue};
    if c.RegisterAudioSessionNotification(&reg.changed).is_err(){incomplete=true;continue}
    reg.sessions.push(c.clone());
-   match c.GetState(){Ok(s) if s==AudioSessionStateActive=>match identity(signal,&c,known){Some((k,label))=>{ids.insert(k,label);},None=>anonymous=true},
+   match c.GetState(){Ok(s) if s==AudioSessionStateActive=>{
+     let found=identity(signal,&c,known);
+     if !signal.allowed(){return None}
+     match final_activity(found,c.GetState().ok()){
+      FinalActivity::Known((k,label))=>{ids.insert(k,label);},
+      FinalActivity::Anonymous=>anonymous=true,FinalActivity::Inactive=>{},
+      FinalActivity::Indeterminate=>incomplete=true,
+     }
+    },
     Ok(s) if s==AudioSessionStateInactive||s==AudioSessionStateExpired=>{},_=>incomplete=true}
   }
  }
@@ -196,6 +215,15 @@ fn observe_loop<T>(s:&Signal,m:&Mail,rx:Receiver<()>,mut scan:impl FnMut()->(Vie
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn capture_rechecks_activity_even_when_identity_is_unknown(){
+   for id in [None,Some(17)]{
+    assert_eq!(final_activity(id,Some(AudioSessionStateInactive)),FinalActivity::Inactive);
+    assert_eq!(final_activity(id,Some(AudioSessionStateExpired)),FinalActivity::Inactive);
+    assert_eq!(final_activity(id,None),FinalActivity::Indeterminate);
+   }
+   assert_eq!(final_activity(None::<u32>,Some(AudioSessionStateActive)),FinalActivity::Anonymous);
+   assert_eq!(final_activity(Some(17),Some(AudioSessionStateActive)),FinalActivity::Known(17));
+ }
  #[test]fn capture_inputs_do_not_all_mean_microphone(){
    for n in [Microphone.0,Headset.0,Handset.0]{assert_eq!(mic_form(n as u32),Some(true));}
    for n in [LineLevel.0,SPDIF.0,DigitalAudioDisplayDevice.0]{assert_eq!(mic_form(n as u32),Some(false));}

@@ -47,8 +47,9 @@ mod tests{
  #[test]
  #[ignore="Hosted owned HWND + injected synthetic session metadata, never opens capture devices"]
  fn owned_metadata_ui(){
+    assert!(matches!(std::env::var("GITHUB_REF").as_deref(),Ok("refs/heads/design/island-3-1-liquid-motion" | "refs/heads/design/island-3-1-1-physical-polish")));
     for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
-       ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/design/island-3-1-liquid-motion"),
+       ("GITHUB_REPOSITORY","Forz1k/NEXORA"),
        ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
     let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx31-privacy-qa");
     assert!(dir.is_dir()&&dir.read_dir().unwrap().next().is_none());
@@ -101,13 +102,38 @@ mod tests{
     d.privacy.stop(w);assert_eq!(d.compact_activity_widths(),(200,86));compact("mixed-off.bmp");
     d.media_enabled.set(false);d.media_view.borrow_mut().title.clear();
     inject(privacy::View::Active(vec!["ExampleA.exe".into()],false));d.paint_layout(true);
-    let hit=|x:i32|unsafe{SendMessageW(w,0x202,0,((d.dip(18) as isize)<<16)|d.dip(x) as isize);};
+    let hit=|x:i32|unsafe{let l=((d.dip(18) as isize)<<16)|d.dip(x) as isize;SendMessageW(w,0x201,1,l);SendMessageW(w,0x202,0,l);};
+    let xy=|x:i32|((d.dip(18) as isize)<<16)|d.dip(x) as isize;
+    unsafe{SendMessageW(w,0x201,1,xy(r.l+15));SendMessageW(w,0x202,0,xy(r.r-28));}
+    assert_eq!(d.curve.get().to,0.,"cross-segment release cannot open the timer");
+    unsafe{SendMessageW(w,0x202,0,xy(r.r-28));}
+    assert_eq!(d.curve.get().to,0.,"unpaired compact release must not act");
     hit(r.r-28);assert_eq!(d.page.get(),Page::Timer);assert_eq!(d.curve.get().to,1.);
     d.dismiss_expansion();d.paint_layout(true);let r=d.compact_layout(d.logical(d.size.get().0)).activity.unwrap();
     hit(r.l+15);assert_eq!(d.page.get(),Page::Privacy);assert_eq!(d.curve.get().to,1.);
     assert!(matches!(d.focus.get(),Focus::Paused(_)),"opening either side must not modify the timer");
     d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
     d.privacy.tick(d,w);assert!(!d.privacy.enabled());
+    // Same synthetic two-capsule HWND; no SendInput, system setting, capture or foreign app.
+    // Fail the clear-before-morph, then the restore-before-flat path. Both must hide.
+    d.dismiss_expansion();d.paint_layout(true);assert!(!d.loose.get());
+    d.force_bad_region.set(true);assert!(!d.enter_loose(w));
+    assert!(d.region_failed.get() && unsafe{IsWindowVisible(w)}==0);
+    d.force_bad_region.set(false);d.paint_layout(true);
+    assert!(d.enter_loose(w));d.force_bad_region.set(true);
+    assert!(!d.enter_flat(w));assert!(d.region_failed.get() && unsafe{IsWindowVisible(w)}==0);
+    d.force_bad_region.set(false);d.paint_layout(true);
+    assert!(d.enter_loose(w));assert!(d.enter_flat(w));assert!(!d.loose.get() && d.flat.get());
+    #[link(name="user32")]unsafe extern "system"{fn GetWindowRgn(w:Raw,r:Raw)->i32;}
+    #[link(name="gdi32")]unsafe extern "system"{fn PtInRegion(r:Raw,x:i32,y:i32)->i32;}
+    let row=d.frame.get().unwrap().row;let right=row.activity.expect("paused timer remains");
+    let rgn=unsafe{CreateRoundRectRgn(0,0,1,1,0,0)};assert!(!rgn.is_null());
+    let kind=unsafe{GetWindowRgn(w,rgn)};
+    let center=unsafe{PtInRegion(rgn,d.dip((row.core.r+row.core.l)/2),d.dip(18))};
+    let gap=unsafe{PtInRegion(rgn,d.dip((row.core.r+right.l)/2),d.dip(18))};
+    unsafe{DeleteObject(rgn)};
+    assert_ne!(kind,0);assert_ne!(center,0);assert_eq!(gap,0,"flat fallback must retain the click-through gap");
+    println!("NX311_NATIVE_INPUT paired_split=PASS cross_segment=DENIED unpaired=DENIED region_clear_failure=HIDDEN flat_restore_failure=HIDDEN flat_gap=TRANSPARENT");
     println!("NX31_PRIVACY_UI states=11 split=PASS lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY private_print=DENIED");
  }
 }

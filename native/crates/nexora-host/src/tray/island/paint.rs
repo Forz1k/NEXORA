@@ -208,10 +208,7 @@ pub(super) fn paint_window(w: Raw, d: &Data) {
         } else if !d.present(w, None) {
             d.discard_clipboard_pending();
             // An older or restricted compositor: whole-window opacity and the flat region.
-            d.flat.set(true);
-            d.sync_border(); // layered cache is unavailable; static flat fallback only
-            unsafe { super::SetLayeredWindowAttributes(w, 0, d.look.get().alpha(), 2) };
-            render_actual(dc,w,d)
+            d.enter_flat(w) && render_actual(dc,w,d)
         }else{true};
         let mut r = Rect::default();
         let ok = presented && unsafe { GetClientRect(w, &mut r) } != 0 && d.can_paint_controls(w, r);
@@ -537,7 +534,7 @@ fn stroke_icon(dc: Raw, icon: Icon, x: i32, y: i32, size: i32, color: u32) {
 }
 /// Body colour of the open panel as 0x00RRGGBB; the reveal of a growing panel fades from it.
 pub(super) fn panel_color(d: &Data) -> u32 {
-    if d.look.get().theme == 4 { d.look.get().tint(0x151025) } else { 0x111216 }
+    if d.look.get().theme == 4 { d.look.get().tint(0x151025) } else { 0x11121a }
 }
 /// Colours are COLORREF; `part` is a percentage of `b`.
 fn blend(a: u32, b: u32, part: u32) -> u32 {
@@ -589,12 +586,12 @@ fn travelling_cover(d:&Data,g:super::liquid::FrameGeometry)->Option<Rect>{
     if !g.morph || g.source!=0 || d.page.get()!=Page::Music || d.media_layout.get()==MediaLayout::LyricsOnly{return None;}
     let start=g.row.media?;
     let w=g.target.r-g.target.l;
-    let solo=w>=700 && d.media_layout.get()==MediaLayout::CoverOnly;
+    let solo=w>=620 && d.media_layout.get()==MediaLayout::CoverOnly;
     let side=if solo{112}else if scene::narrow(w){96}else{108};
     let mix=|a:i32,b:i32|a+((b-a)as f32*g.progress).round()as i32;
     let side=mix(16,(side-2).min(d.fit_y(156+side-1)-d.fit_y(157)));
     let margin=8;
-    let x=mix(start.l+11,g.page_origin()+17+if solo{68}else{16})
+    let x=mix(start.l+11,g.page_origin()+17+if solo{36}else{16})
         .clamp(g.panel.l+margin,(g.panel.r-side-margin).max(g.panel.l+margin));
     let y=mix((start.t+start.b)/2-8,d.fit_y(157))
         .clamp(g.panel.t+3,(g.panel.b-side-3).max(g.panel.t+3));
@@ -632,10 +629,10 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         }else{rgb(dark)}
     };
     let ground = surface(0x09090e, 0x080a13, 5);
-    let panel = surface(0x171620, 0x151025, 5);
-    let card = surface(0x1b1926, 0x25223a, 5);
+    let panel = surface(0x11121a, 0x151025, 5);
+    let card = surface(0x181a26, 0x25223a, 5);
     let rail = surface(0x383a40, 0x37364b, 5);
-    let tile = surface(0x24252a, 0x28243d, 5);
+    let tile = surface(0x20232e, 0x28243d, 5);
     let edge = surface(0x494b54, 0x514c68, 8);
     let outer = surface(0x656974, 0x8f77b2, 8);
     let ink = surface(0xf3f2fa, 0xfcfbff, 8);
@@ -792,11 +789,14 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
     let shell = rect(0, 0, w, h);
     let shell_color = if open { panel } else { surface(0x121318,0x151226,5) };
     let shell_radius = 20.min(h / 2);
-    if transforming {fill(dc,area,shell_color);}
+    if transforming {
+        fill(dc,area,shell_color);
+        if !hc {let _=glass::moving_panel_body(dc,shell,dp(shell_radius) as f32,shell_color,blend(outer,panel,24),dp(1).max(1) as f32);}
+    }
     else {box_(shell, shell_radius, shell_color, blend(outer, panel, 24));}
     if open && !hc && look.theme != 4 {
-        glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 52);
-        glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 37);
+        glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 38);
+        glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 25);
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
@@ -1324,19 +1324,21 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let radius = 14;
             if w >= 620 {
                 let greeting = match time[4] { 5..=11 => "Доброе утро", 12..=17 => "Добрый день", 18..=22 => "Добрый вечер", _ => "Доброй ночи" };
-                txt(greeting, 18, 105, 180, 134, 18, 650, ink);
-                txt(&super::long_date(time, false), 185, 105, w - 18, 134, 12, 400, low);
+                // A centred semantic anchor appears while the home silhouette is still growing.
+                // The actual date and time remain in the permanent header, not repeated in a card.
+                label_center(dc,greeting,rect(w/2-112,103,w/2+112,133),dp(19),650,ink);
                 wash(rect(16, 140, ram.r, 321), 15, card, panel);
                 txt("Быстрые настройки", 28, 145, ram.r - 12, 165, 11, 600, low);
             }
             // One featured weather/clock scene, a shared telemetry field, a quiet
             // status rail. No action targets change or disappear.
-            let sky = blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 23 });
+            let weather_available=d.home_weather().is_some();
+            let sky = if weather_available {blend(tile, theme(0x429fcf, 8), if look.theme == 4 { 12 } else { 23 })} else {card};
             wash(rect(clock.l, clock.t, clock.r, clock.b), 19, sky, panel);
-            if !hc && look.theme != 4 {
+            if weather_available && !hc && look.theme != 4 {
                 glass::ambient(dc, rect(clock.l + 5, clock.t + 5, clock.r - 5, clock.b - 5), theme(0x468bd9, 8), 92);
             }
-            if !hc {
+            if weather_available && !hc {
                 let hi = rect(clock.l + 18, clock.t + 5, clock.r - 18, clock.t + 7);
                 wash(hi, 1, blend(accent, sky, 28), sky);
             }
@@ -1370,8 +1372,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     let weather_detail=format!("{} · {}",now.city,now.detail());
                     txt(&weather_detail,x+48,clock.t+39,clock.r-10,clock.b-5,12,400,low);
                 } else {
-                    icon(Icon::Clock,clock.l+22,clock.t+22,27,accent);
-                    txt("Погода недоступна",clock.l+63,clock.t+15,clock.r-8,clock.t+40,15,600,ink);
+                    icon(Icon::Clock,clock.l+22,clock.t+22,24,low);
+                    txt("Погода",clock.l+61,clock.t+15,clock.r-8,clock.t+39,15,600,ink);
                     txt("Нет свежих данных",clock.l+63,clock.t+39,clock.r-8,clock.b-5,12,400,low);
                 }
             } else if let Some(now) = d.home_weather() {
@@ -1585,11 +1587,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let panel_top=if w>=620{420}else{394};
             wash(rect(16,panel_top,w-16,495),14,card,panel);
             txt("Состояние системы",28,panel_top+2,w-24,panel_top+20,11,600,low);
-            if w>=620 {
-                label_right(dc,&d.power.borrow().summary,rect(w/2,panel_top+2,w-28,panel_top+20),dp(11),500,low);
+            let missing=values[..5].iter().filter(|(_,value)|*value=="Нет данных").count();
+            if w>=620 && missing<5 {
+                let right=if missing==0 {d.power.borrow().summary.clone()} else {format!("Без данных: {missing} из 5")};
+                label_right(dc,&right,rect(w/2,panel_top+2,w-28,panel_top+20),dp(11),500,low);
             }
             if d.content_height.get()<490 {
                 txt("Недостаточно места для статуса",28,445,w-25,486,12,500,low);
+            }else if missing==5 {
+                txt("Нет свежих системных данных",28,panel_top+22,w-28,panel_top+43,14,600,ink);
+                txt(if w>=620 {"Сеть, Bluetooth и аудио пока не измерены · VPN не проверяется"}else{"Сеть, Bluetooth, аудио · VPN не проверяется"},28,panel_top+44,w-28,492,11,400,low);
             }else{for (index,(r,(name,value))) in scene::home_status_cells(w).into_iter().zip(values).enumerate(){
                 // One status rail instead of six competing cards at the full width.
                 if w<620{wash(r,8,blend(card,tile,9),panel);}
@@ -1597,6 +1604,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let short=w<700;
                 let name=if short&&name=="Интернет / VPN"{"Интернет/VPN"}else{name};
                 let value=match value{
+                    "Нет данных" if w>=620=>"—",
                     "Локальная связь" if short=>"Связь есть",
                     "Нет активной связи"=>"Нет связи",
                     "Нет входа по умолчанию"=>if short{"Нет входа"}else{"Нет по умолч."},
@@ -1733,11 +1741,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let a=scene::media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
                 wash(a,18,card,panel);
-                let solo=w>=700 && layout==MediaLayout::CoverOnly;let cover=if solo{112}else if scene::narrow(w){96}else{108};let l=a.l+if solo{68}else{16};let top=156;let info=l+cover+16;
+                let solo=w>=620 && layout==MediaLayout::CoverOnly;let cover=if solo{112}else if scene::narrow(w){96}else{108};let l=a.l+if solo{36}else{16};let top=156;let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
                 let art_image=(!hc).then(||track_art(d)).flatten();
                 let art_accent=art_image.as_ref().map_or(accent,|a|rgb(a.tint));
                 let player_accent=blend(accent,art_accent,44);
+                if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,a.r-8,a.t+148),player_accent,60);}
                 wash(art,13,blend(tile,art_accent,35),panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
                     let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));

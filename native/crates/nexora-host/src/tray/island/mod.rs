@@ -365,6 +365,41 @@ unsafe extern "system" fn foreground_event(
         }
     });
 }
+// Semantic input identity; never keep source names or clipboard text here.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum PressPart {
+    Core, Timer, Clipboard(crate::island_model::clipboard::Kind,u64),
+    #[cfg(feature="gsmtc-media")] Media,
+    #[cfg(feature="gsmtc-media")] Transport(u64,u64,Action),
+    #[cfg(any(test,feature="gsmtc-media"))] Privacy,
+    Moving(usize,Page,bool), Expanded(Page),
+}
+#[derive(Clone,Copy,Default,PartialEq,Eq)]
+enum PressArm { #[default] Idle, Cancelled, Began(PressPart) }
+impl PressArm{
+    fn accepts(self,up:Option<PressPart>)->bool{
+        match self{
+            Self::Began(down)=>Some(down)==up,
+            // Settled panels keep their separate painted-action guards; compact
+            // commands and interrupted motion require a paired, same-route press.
+            Self::Idle=>matches!(up,Some(PressPart::Expanded(_))),
+            Self::Cancelled=>false,
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn compact_pointer_requires_matching_live_part_and_generation(){
+    assert!(!PressArm::Idle.accepts(Some(PressPart::Core)));
+    assert!(!PressArm::Cancelled.accepts(Some(PressPart::Timer)));
+    let down=PressArm::Began(PressPart::Core);assert!(down.accepts(Some(PressPart::Core)));
+    for other in [None,Some(PressPart::Timer),Some(PressPart::Expanded(Page::Home))]{assert!(!down.accepts(other));}
+    #[cfg(feature="gsmtc-media")] {
+        let t=PressPart::Transport(7,3,Action::Pause);let down=PressArm::Began(t);
+        for k in [PressPart::Media,PressPart::Transport(8,3,Action::Pause),PressPart::Transport(7,4,Action::Pause),PressPart::Transport(7,3,Action::Play)]{assert!(!down.accepts(Some(k)));}
+        assert!(down.accepts(Some(t)));assert!(!PressArm::Began(PressPart::Privacy).accepts(Some(PressPart::Timer)));
+    }
+}
 struct Data {
     window: Cell<Raw>,
     mon: Cell<Raw>,
@@ -376,6 +411,7 @@ struct Data {
     frame:Cell<Option<liquid::FrameGeometry>>,
     prepared:RefCell<Option<layer::Prepared>>,
     magnet:Cell<liquid::Magnet>,
+    press_arm:Cell<PressArm>,
     origin:Cell<usize>,
     sides:Cell<[liquid::SideMotion;2]>,
     dwell:Cell<Option<(usize,Instant)>>,
@@ -594,6 +630,32 @@ impl Data {
             }
         }
         region
+    }
+    fn install_outline(&self,w:Raw,width:i32,height:i32,redraw:i32)->bool{
+        let region=self.window_region(width,height);
+        if region.is_null(){return false}
+        let ok=true;
+        #[cfg(all(test,feature="gsmtc-media"))] let ok=ok&&!self.force_bad_region.get();
+        if ok && unsafe{SetWindowRgn(w,region,redraw)}!=0{return true}
+        unsafe{DeleteObject(region)};false // ownership transfers only on success
+    }
+    fn enter_loose(&self,w:Raw)->bool{
+        if self.loose.get(){return true}
+        let ok=true;
+        #[cfg(all(test,feature="gsmtc-media"))] let ok=ok&&!self.force_bad_region.get();
+        if !ok || unsafe{SetWindowRgn(w,null_mut(),0)}==0{self.fail_geometry(w);return false}
+        self.loose.set(true);true
+    }
+    fn enter_flat(&self,w:Raw)->bool{
+        // A constant-alpha layered HWND must never become an unshaped rectangle.
+        // Rendering may fail half-way through a morph, after the old region was removed.
+        let mut r=Rect::default();
+        if w!=self.window.get()||self.suppressed.get()||self.region_failed.get(){return false}
+        if unsafe{GetClientRect(w,&mut r)}==0 || (r.r,r.b)!=self.size.get() ||
+            !self.install_outline(w,r.r,r.b,0) || unsafe{SetLayeredWindowAttributes(w,0,self.look.get().alpha(),2)}==0 {
+            self.fail_geometry(w);return false
+        }
+        self.flat.set(true);self.loose.set(false);self.sync_field(0);self.sync_border();true
     }
     /// Lights the control under the pointer. Returns nothing outside a painted, settled page.
     fn point_at(&self, w: Raw, x: i32, y: i32) {
@@ -980,6 +1042,38 @@ impl Data {
             && r.r >= self.dip(340)
             && self.content_height.get() >= self.page.get().size().1.min(360)
             && self.logical(r.b) >= self.content_height.get()
+    }
+    fn cancel_compact_press(&self){
+        if self.press_arm.get()!=PressArm::Idle{self.press_arm.set(PressArm::Cancelled);}
+    }
+    fn press_part(&self,w:Raw,x:i32,y:i32)->Option<PressPart>{
+        if !self.focus_pointer_available(w){return None}
+        let g=self.frame.get()?;
+        if !g.compact()&&!g.morph{return Some(PressPart::Expanded(self.page.get()))}
+        let source=self.capsule_at(x,y)?;
+        if g.morph && source==g.source{return Some(PressPart::Moving(source,self.page.get(),self.curve.get().to==1.))}
+        match source{
+            1=>Some(PressPart::Core),
+            #[cfg(feature="gsmtc-media")] 0 if self.track_pill()=>{
+                let r=g.row.media?;let a=scene::pill_action(r);
+                if r.r-r.l>=104 && x>=self.dip(a.l)&&x<self.dip(a.r)&&y>=self.dip(a.t)&&y<self.dip(a.b){
+                    let generation=self.media_presented.get();let v=self.media_view.borrow();
+                    let action=v.actions().find(|a|matches!(a,Action::Play|Action::Pause))?;
+                    (generation!=0 && v.accepts(Request{generation,action})).then_some(PressPart::Transport(generation,v.track_revision,action))
+                }else{Some(PressPart::Media)}
+            }
+            2=>{
+                #[cfg(any(test,feature="gsmtc-media"))]
+                if self.privacy_fixture()!=0||self.has_privacy_pill(){
+                    let r=g.row.activity?;
+                    return Some(if self.focus.get()!=Focus::Idle && r.r-r.l>=175 && x>=self.dip(r.r-68){PressPart::Timer}else{PressPart::Privacy})
+                }
+                if self.focus.get()!=Focus::Idle{Some(PressPart::Timer)}
+                else{self.clipboard_feedback().filter(|k|self.clipboard_toast_painted.get()==Some(*k))
+                          .map(|k|PressPart::Clipboard(k,self.clipboard_revision.get()))}
+            }
+            _=>None,
+        }
     }
     fn click(&self, w: Raw, x: i32, y: i32) {
         let mut r = Rect::default();
@@ -1440,6 +1534,7 @@ impl Data {
         }
     }
     fn fail_geometry(&self, w: Raw) {
+        self.cancel_compact_press();
         #[cfg(feature="gsmtc-media")] self.privacy.stop(w);
         self.revoke_clipboard(w);
         self.cancel_pc();
@@ -1542,9 +1637,7 @@ impl Data {
             self.size.set(size);
             let place = Some((Point { x, y }, width, height));
             if moving {
-                if !self.loose.replace(true) {
-                    unsafe { SetWindowRgn(w, null_mut(), 0) };
-                }
+                if !self.enter_loose(w) {return;}
                 if self.present(w, place) {
                     return;
                 }
@@ -1561,19 +1654,7 @@ impl Data {
             }
             // Transparent spaces between compact capsules are outside the actual
             // native window region, including the non-layered fallback.
-            let region=self.window_region(width,height);
-            if region.is_null() {
-                self.fail_geometry(w);
-                return;
-            }
-            let ok = true;
-            #[cfg(all(test, feature = "gsmtc-media"))]
-            let ok = ok && !self.force_bad_region.get();
-            if !ok || unsafe { SetWindowRgn(w, region, 1) } == 0 {
-                unsafe { DeleteObject(region) };
-                self.fail_geometry(w);
-                return;
-            }
+            if !self.install_outline(w,width,height,1) { self.fail_geometry(w);return; }
             let recovered = self.region_failed.replace(false);
             unsafe { ShowWindow(w, 4) }; // SW_SHOWNOACTIVATE
             if recovered {
@@ -1864,6 +1945,7 @@ impl Data {
             self.next_volume_revision();
         }
         if hide {
+            self.cancel_compact_press();
             self.prepared.borrow_mut().take();
             self.sync_field(0);self.magnet.set(Default::default());self.dwell.set(None);
             self.stop_home_system();
@@ -2027,7 +2109,7 @@ impl Island {
             mon: Cell::new(mon),
             hook: Cell::new(null_mut()),
             pinned: Cell::new(false),
-            frame:Cell::new(None),prepared:RefCell::new(None),magnet:Cell::new(Default::default()),origin:Cell::new(1),sides:Cell::new(Default::default()),dwell:Cell::new(None),
+            frame:Cell::new(None),prepared:RefCell::new(None),magnet:Cell::new(Default::default()),press_arm:Cell::new(PressArm::Idle),origin:Cell::new(1),sides:Cell::new(Default::default()),dwell:Cell::new(None),
             hover: Cell::new(false),
             hover_blocked: Cell::new(false),
             auto_leave_since: Cell::new(None),
@@ -2119,7 +2201,7 @@ impl Island {
             #[cfg(feature = "gsmtc-media")]
             media_presented: Cell::new(0),
             #[cfg(feature = "gsmtc-media")]
-            media_layout: Cell::new(crate::island_media_center::MediaLayout::Split),
+            media_layout: Cell::new(crate::island_media_center::MediaLayout::CoverOnly),
             #[cfg(feature = "gsmtc-media")]
             local_lyrics:RefCell::new(Default::default()),
             #[cfg(feature = "gsmtc-media")]
@@ -2216,6 +2298,7 @@ impl Island {
             .set(unsafe { GetWindowLongPtrW(w, -20) } & 0x20 != 0);
         self.data.aurora_presented.set(false);
         if self.data.passthrough.get() {
+            self.data.cancel_compact_press();
             #[cfg(feature="gsmtc-media")] self.data.privacy.stop(w);
             self.data.revoke_clipboard(w);
             self.data.cancel_pc();
@@ -2289,10 +2372,13 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             #[cfg(feature="gsmtc-media")] 0x113 if a==privacy::TICK=>{d.privacy.tick(d,w);Some(0)}
             0x113 if a==liquid::FIELD_TICK=>{d.field_tick();Some(0)}
+            0x1f | 0x215 => {d.cancel_compact_press();None} // WM_CANCELMODE, WM_CAPTURECHANGED
             0x201 => {
                 d.dwell.set(None);
                 let mut mag=d.magnet.get();
-                mag.pressed=d.capsule_at(b as i16 as i32,(b>>16)as i16 as i32);
+                let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
+                d.press_arm.set(d.press_part(w,x,y).map_or(PressArm::Cancelled,PressArm::Began));
+                mag.pressed=d.capsule_at(x,y);
                 mag.blocked=false;
                 d.magnet.set(mag);
                 if d.field_allowed(){d.sync_field(16);}
@@ -2334,7 +2420,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 }
                 // Leaving does not dismiss by default. Opt-in hover-preview expiry only;
                 // any explicit panel action promotes the preview to an intentional open state.
-                d.hover_blocked.set(false);d.dwell.set(None);
+                d.hover_blocked.set(false);d.dwell.set(None);d.cancel_compact_press();
                 let mut mag=d.magnet.get();mag.blocked=false;mag.pressed=None;d.magnet.set(mag);
                 if d.can_auto_leave() && d.auto_leave_since.get().is_none()
                     && unsafe { SetTimer(w, AUTO_LEAVE_TICK, 700, null_mut()) } != 0 {
@@ -2377,7 +2463,7 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
                 Some(0)
             }
             0x02b1 => { // WTS session notifications; fail closed on any disconnect/lock/logoff
-                if matches!(a,2|4|6|7|9|10|11){#[cfg(feature="gsmtc-media")] d.privacy.stop(w);d.revoke_clipboard(w);d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
+                if matches!(a,2|4|6|7|9|10|11){d.cancel_compact_press();#[cfg(feature="gsmtc-media")] d.privacy.stop(w);d.revoke_clipboard(w);d.paint_layout(true);d.redraw();d.force_clipboard_privacy_paint(w);}
                 Some(0)
             }
             0x113 if a == clipboard_ui::TICK => {d.clipboard_tick(w);Some(0)}
@@ -2395,8 +2481,9 @@ unsafe extern "system" fn proc(w: Raw, m: u32, a: usize, b: isize) -> isize {
             }
             0x202 => {
                 let mut mag=d.magnet.get();mag.pressed=None;d.magnet.set(mag);
-                if mag.blocked{return Some(0);}
-                d.click(w, b as i16 as i32, (b >> 16) as i16 as i32);
+                let (x,y)=(b as i16 as i32,(b>>16)as i16 as i32);
+                let arm=d.press_arm.replace(PressArm::Idle);
+                if !mag.blocked && arm.accepts(d.press_part(w,x,y)){d.click(w,x,y);}
                 Some(0)
             }
             0x205 => {

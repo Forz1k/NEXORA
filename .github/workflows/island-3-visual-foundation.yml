@@ -1,7 +1,7 @@
 name: Island 3 Visual Foundation focused Windows QA
 on:
   push:
-    branches: [design/island-3-liquid-motion-v3-0]
+    branches: [design/island-3-liquid-motion-v3-0, design/island-3-1-1-physical-polish]
 permissions:
   contents: read
 concurrency:
@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   visual:
-    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' && github.event.after == github.sha
+    if: github.repository == 'Forz1k/NEXORA' && github.event_name == 'push' && (github.ref == 'refs/heads/design/island-3-liquid-motion-v3-0' || github.ref == 'refs/heads/design/island-3-1-1-physical-polish') && github.event.after == github.sha
     runs-on: windows-2025
     timeout-minutes: 25
     env:
@@ -28,6 +28,7 @@ jobs:
           if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Exact hosted source only'}
           git merge-base --is-ancestor 967bbff8bd3f9a3e367cf0eeb9ac0b1fa5fc7ab6 HEAD
           if($LASTEXITCODE){throw 'Incorrect base'}
+          if($env:GITHUB_REF -ceq 'refs/heads/design/island-3-1-1-physical-polish'){git merge-base --is-ancestor c9e56d4431b387352b170265f6dafd91a5841831 HEAD; if($LASTEXITCODE){throw 'Wrong V3.1 L base'}}
           Write-Host "ISLAND3_SOURCE commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim())"
           Set-Location native
           rustup toolchain install 1.100.1 --profile minimal --component clippy
@@ -72,7 +73,7 @@ jobs:
           $meta|ForEach-Object{Write-Host "ISLAND3_FRAME $($_.name) $($_.width)x$($_.height) SHA256=$($_.sha256)"}
       - name: Small synthetic visual evidence (not installer)
         id: visual
-        continue-on-error: true
+        continue-on-error: ${{ github.ref != 'refs/heads/design/island-3-1-1-physical-polish' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: island3-owned-visual

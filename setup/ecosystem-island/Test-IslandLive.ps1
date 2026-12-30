@@ -38,7 +38,7 @@ function Shot([string]$name){
   $b=New-Object Drawing.Bitmap 1010,640;$g=[Drawing.Graphics]::FromImage($b)
   $g.CopyFromScreen(0,0,0,0,$b.Size);$g.Dispose();$b.Save((Join-Path $Out "$name.png"),[Drawing.Imaging.ImageFormat]::Png);$b.Dispose()
 }
-function Click([int]$x,[int]$y){[void][Live]::PostMessageW($script:w,0x202,[IntPtr]::Zero,[IntPtr](($y -shl 16) -bor $x))}
+function Click([int]$x,[int]$y){Assert-Owned;$point=[IntPtr](($y -shl 16) -bor $x);if(-not [Live]::PostMessageW($script:w,0x201,[IntPtr]1,$point)){throw 'Owned button-down failed'};Assert-Owned;if(-not [Live]::PostMessageW($script:w,0x202,[IntPtr]::Zero,$point)){throw 'Owned button-up failed'}}
 function Load([Diagnostics.Process]$p){$p.Refresh();$a=$p.TotalProcessorTime;Pause-Live 5000;$p.Refresh();[Math]::Round(($p.TotalProcessorTime-$a).TotalMilliseconds/50,2)}
 $look=Join-Path $env:LOCALAPPDATA 'NEXORA\island-look.txt'
 $behavior=Join-Path $env:LOCALAPPDATA 'NEXORA\island-behavior.txt'
