@@ -827,14 +827,15 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             };
             txt(text,18,140,w-18,168,14,550,ink);
             if let View::Active(rows,_)=&view{
-                for (i,label) in rows.iter().take(2).enumerate(){
+                let offset=d.privacy.offset(rows.len());
+                for (i,label) in rows.iter().skip(offset).take(2).enumerate(){
                     let y=172+32*i as i32;
                     box_(rect(18,y,w-18,y+28),9,card,edge);
                     icon(Icon::Shield,25,y+6,16,accent);
                     txt(label,51,y,w-36,y+28,14,600,ink);
                     rounded(dc,rect(w-32,y+10,w-24,y+18),dp(8),rgb(0xff9a4d));
                 }
-                if rows.len()>2{txt(&format!("Ещё групп: {}",rows.len()-2),20,233,w-20,258,12,500,low);}
+                if rows.len()>2{txt(&format!("{}–{} из {}",offset+1,(offset+2).min(rows.len()),rows.len()),20,233,w-150,258,12,500,low);}
             }else{
                 txt("Только метаданные Windows · звук не записывается",18,177,w-18,203,13,500,low);
                 txt("Активная сессия не означает разговор или передачу звука.",18,209,w-18,239,12,400,low);

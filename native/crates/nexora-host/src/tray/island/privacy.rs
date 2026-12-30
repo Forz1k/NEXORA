@@ -23,8 +23,9 @@ impl View {
     pub fn name(&self)->Option<&str>{if let Self::Active(rows,..)=self{rows.first().map(String::as_str)}else{None}}
     pub fn count(&self)->usize{if let Self::Active(rows,..)=self{rows.len()}else{0}}
 }
-struct Signal{stop:AtomicBool,epoch:AtomicU64,wake:SyncSender<()>}
+struct Signal{stop:AtomicBool,done:AtomicBool,until:Instant,epoch:AtomicU64,wake:SyncSender<()>}
 impl Signal{
+ fn allowed(&self)->bool{!self.stop.load(Ordering::Acquire)&&Instant::now()<self.until}
  fn invalidate(&self){self.epoch.fetch_add(1,Ordering::AcqRel);let _=self.wake.try_send(());}
 }
 #[implement(IAudioSessionNotification,IAudioSessionEvents)]
@@ -78,84 +79,103 @@ fn basename(path:&[u16])->Option<String>{
  if !name.to_ascii_lowercase().ends_with(".exe") || !name.chars().all(|c|c.is_alphanumeric()||" ._-()".contains(c)){return None}
  Some(name)
 }
-fn identity(c:&IAudioSessionControl,known:&mut HashMap<u64,Key>)->Option<(Key,String)>{unsafe{
+fn identity(signal:&Signal,c:&IAudioSessionControl,known:&mut HashMap<u64,Key>)->Option<(Key,String)>{unsafe{
+ if !signal.allowed(){return None}
  let c2=c.cast::<IAudioSessionControl2>().ok()?;let n=pid(&c2)?;let id=instance(&c2)?;
+ if !signal.allowed(){return None}
  let h=Handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_SYNCHRONIZE,false,n).ok()?);
  let(mut birth,mut exit,mut kernel,mut user)=(FILETIME::default(),FILETIME::default(),FILETIME::default(),FILETIME::default());
  GetProcessTimes(h.0,&mut birth,&mut exit,&mut kernel,&mut user).ok()?;
  let key=Key(n,(u64::from(birth.dwHighDateTime)<<32)|u64::from(birth.dwLowDateTime));if key.1==0{return None}
  let mut buf=[0u16;1024];let mut len=buf.len()as u32;
+ if !signal.allowed(){return None}
  QueryFullProcessImageNameW(h.0,PROCESS_NAME_FORMAT(0),PWSTR(buf.as_mut_ptr()),&mut len).ok()?;
  let label=basename(buf.get(..len as usize)?)?;
- if pid(&c2)!=Some(n)||c.GetState().ok()?!=AudioSessionStateActive||WaitForSingleObject(h.0,0)!=WAIT_TIMEOUT||!bind(known,id,key){return None}
+ if !signal.allowed()||pid(&c2)!=Some(n)||c.GetState().ok()?!=AudioSessionStateActive||WaitForSingleObject(h.0,0)!=WAIT_TIMEOUT||!bind(known,id,key){return None}
  Some((key,label))
 }}
 struct Batch{view:View,_subscriptions:Registration}
 fn snapshot(signal:&Arc<Signal>,known:&mut HashMap<u64,Key>)->Option<Batch>{unsafe{
+ if !signal.allowed(){return None}
  let e:IMMDeviceEnumerator=CoCreateInstance(&MMDeviceEnumerator,None,CLSCTX_INPROC_SERVER).ok()?;
  let devices=e.EnumAudioEndpoints(eCapture,DEVICE_STATE_ACTIVE).ok()?;let count=devices.GetCount().ok()?;
- if count==0||count>MAX_ENDPOINTS{return None}
+ if count==0{return None}
  let created:IAudioSessionNotification=Watch(signal.clone()).into();let changed=created.cast().ok()?;
  let mut reg=Registration{managers:vec![],sessions:vec![],created,changed};
- let mut ids=HashMap::<Key,String>::new();let mut anonymous=false;let mut incomplete=false;
- for i in 0..count{
-  if signal.stop.load(Ordering::Acquire){return None}
+ let mut ids=HashMap::<Key,String>::new();let mut anonymous=false;let mut incomplete=count>MAX_ENDPOINTS;
+ for i in 0..count.min(MAX_ENDPOINTS){
+  if !signal.allowed(){return None}
   let Ok(dev)=devices.Item(i)else{incomplete=true;continue};
   let Ok(m)=dev.Activate::<IAudioSessionManager2>(CLSCTX_INPROC_SERVER,None)else{incomplete=true;continue};
   if m.RegisterSessionNotification(&reg.created).is_err(){incomplete=true;continue}
   reg.managers.push(m.clone());
   let Ok(list)=m.GetSessionEnumerator()else{incomplete=true;continue};
   let Ok(total)=list.GetCount()else{incomplete=true;continue};
-  if total<0||total as usize>MAX_SESSIONS-reg.sessions.len(){incomplete=true;break}
-  for n in 0..total{
-   if signal.stop.load(Ordering::Acquire){return None}
+  if total<0{incomplete=true;continue}
+  let budget=MAX_SESSIONS-reg.sessions.len();if total as usize>budget{incomplete=true}
+  for n in 0..total.min(budget as i32){
+   if !signal.allowed(){return None}
    let Ok(c)=list.GetSession(n)else{incomplete=true;continue};
    if c.RegisterAudioSessionNotification(&reg.changed).is_err(){incomplete=true;continue}
    reg.sessions.push(c.clone());
-   match c.GetState(){Ok(s) if s==AudioSessionStateActive=>match identity(&c,known){Some((k,label))=>{ids.insert(k,label);},None=>anonymous=true},
+   match c.GetState(){Ok(s) if s==AudioSessionStateActive=>match identity(signal,&c,known){Some((k,label))=>{ids.insert(k,label);},None=>anonymous=true},
     Ok(s) if s==AudioSessionStateInactive||s==AudioSessionStateExpired=>{},_=>incomplete=true}
   }
  }
- let mut names:Vec<_>=ids.into_values().collect();names.sort();names.dedup();
- if anonymous{names.push("Источник не установлен".into());}
- let view=if !names.is_empty(){View::Active(names,incomplete)}else if incomplete{View::Unavailable}else{View::Observed};
+ let view=observation(ids.into_values().collect(),anonymous,incomplete);
  Some(Batch{view,_subscriptions:reg})
 }}
+fn observation(mut names:Vec<String>,anonymous:bool,incomplete:bool)->View{
+ names.sort();names.dedup();
+ if anonymous{names.push("Источник не установлен".into());}
+ if !names.is_empty(){View::Active(names,incomplete)}else if incomplete{View::Unavailable}else{View::Observed}
+}
 type Mail=Arc<Mutex<Option<(Instant,u64,View)>>>;
-pub(super) struct Client{signal:Arc<Signal>,mail:Mail,until:Instant}
+pub(super) struct Client{signal:Arc<Signal>,mail:Mail}
 impl Client{
  pub fn open()->Option<Self>{
   if ACTIVE.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err(){return None}
-  let(tx,rx)=mpsc::sync_channel(1);let signal=Arc::new(Signal{stop:AtomicBool::new(false),epoch:AtomicU64::new(0),wake:tx});
-  let mail:Mail=Default::default();let until=Instant::now()+LEASE;let (s,m)=(signal.clone(),mail.clone());
+  let until=Instant::now()+LEASE;let(signal,rx)=Self::channel(until);
+  let mail:Mail=Default::default();let (s,m)=(signal.clone(),mail.clone());
   if std::thread::Builder::new().name("NexoraCaptureMetadata".into()).spawn(move||{
-   struct Release;impl Drop for Release{fn drop(&mut self){ACTIVE.store(false,Ordering::Release);}}
-   let _release=Release;worker(&s,&m,rx,until);
+   struct Release<'a>(&'a Signal);impl Drop for Release<'_>{fn drop(&mut self){self.0.done.store(true,Ordering::Release);self.0.invalidate();ACTIVE.store(false,Ordering::Release);}}
+   let _release=Release(&s);worker(&s,&m,rx);
   }).is_err(){ACTIVE.store(false,Ordering::Release);return None}
-  Some(Self{signal,mail,until})
+  Some(Self{signal,mail})
  }
- pub fn expired(&self)->bool{Instant::now()>=self.until}
+ fn channel(until:Instant)->(Arc<Signal>,Receiver<()>) {
+  let(tx,rx)=mpsc::sync_channel(1);
+  (Arc::new(Signal{stop:AtomicBool::new(false),done:AtomicBool::new(false),until,epoch:AtomicU64::new(0),wake:tx}),rx)
+ }
+ #[cfg(test)] pub(super) fn fixture(view:View,until:Instant)->Self{
+  let(signal,_)=Self::channel(until);Self{signal,mail:Arc::new(Mutex::new(Some((Instant::now(),0,view))))}
+ }
+ pub fn expired(&self)->bool{Instant::now()>=self.signal.until}
  pub fn read(&self)->View{
   let epoch=self.signal.epoch.load(Ordering::Acquire);
   if self.expired()||self.signal.stop.load(Ordering::Acquire){return View::Off}
+  if self.signal.done.load(Ordering::Acquire){return View::Unavailable}
   self.mail.try_lock().ok().and_then(|m|m.as_ref().filter(|(at,g,_)|*g==epoch&&at.elapsed()<=TTL).map(|(_,_,v)|v.clone())).unwrap_or(View::Unavailable)
  }
 }
 impl Drop for Client{fn drop(&mut self){self.signal.stop.store(true,Ordering::Release);self.signal.invalidate();if let Ok(mut m)=self.mail.try_lock(){*m=None}}}
-fn worker(s:&Arc<Signal>,m:&Mail,rx:Receiver<()>,until:Instant){
+fn worker(s:&Arc<Signal>,m:&Mail,rx:Receiver<()>){
  if unsafe{CoInitializeEx(None,COINIT_MULTITHREADED)}.is_err(){return}
  struct Com;impl Drop for Com{fn drop(&mut self){unsafe{CoUninitialize()}}}let _com=Com;
  let mut known=HashMap::new();
- while !s.stop.load(Ordering::Acquire)&&Instant::now()<until{
+ observe_loop(s,m,rx,||{let b=snapshot(s,&mut known);(b.as_ref().map_or(View::Unavailable,|b|b.view.clone()),b)});
+}
+fn observe_loop<T>(s:&Signal,m:&Mail,rx:Receiver<()>,mut scan:impl FnMut()->(View,T)){
+ while s.allowed(){
   let started=Instant::now();let epoch=s.epoch.load(Ordering::Acquire);
-  let batch=snapshot(s,&mut known);
-  if !s.stop.load(Ordering::Acquire)&& s.epoch.load(Ordering::Acquire)==epoch && started.elapsed()<TTL &&
-     let Ok(mut slot)=m.lock(){*slot=Some((started,epoch,batch.as_ref().map_or(View::Unavailable,|b|b.view.clone())));}
+  let (view,batch)=scan();
+  if s.allowed() && s.epoch.load(Ordering::Acquire)==epoch && started.elapsed()<TTL &&
+     let Ok(mut slot)=m.lock(){*slot=Some((started,epoch,view));}
   // Reconcile topology (including endpoint/service changes) even with no
   // callback. Coalesce bursty notifications and never queue more than one.
-  let _=rx.recv_timeout(Duration::from_secs(2).min(until.saturating_duration_since(Instant::now())));
+  let _=rx.recv_timeout(Duration::from_secs(2).min(s.until.saturating_duration_since(Instant::now())));
   drop(batch);
-  if !s.stop.load(Ordering::Acquire){std::thread::sleep(Duration::from_millis(160).saturating_sub(started.elapsed()));}
+  if s.allowed(){std::thread::sleep(Duration::from_millis(160).saturating_sub(started.elapsed()).min(s.until.saturating_duration_since(Instant::now())));}
  }
 }
 #[cfg(test)]mod tests{
@@ -163,5 +183,24 @@ fn worker(s:&Arc<Signal>,m:&Mail,rx:Receiver<()>,until:Instant){
  #[test]fn session_scope_is_not_an_app_identity(){assert_eq!(exact_pid(0x0889000d,88),None);assert_eq!(exact_pid(-1,2),None);assert_eq!(exact_pid(0,0),None);assert_eq!(exact_pid(0,32),Some(32));}
  #[test]fn reuse_cannot_relabel_a_session(){let mut m=HashMap::new();assert!(bind(&mut m,8,Key(12,7)));assert!(!bind(&mut m,8,Key(12,9)));assert!(!bind(&mut m,8,Key(13,7)));for i in 9..9+MAX_BINDINGS as u64{let _=bind(&mut m,i,Key(i as u32,2));}assert_eq!(m.len(),MAX_BINDINGS);assert!(!bind(&mut m,10000,Key(3,2)));}
  #[test]fn paths_are_not_display_names(){let b=|s:&str|basename(&s.encode_utf16().collect::<Vec<_>>());assert_eq!(b(r"C:\private\demo.exe").as_deref(),Some("demo.exe"));assert!(b("bad\u{202e}exe.exe").is_none());assert!(b("x\n.exe").is_none());assert!(b("song.mp3").is_none());}
- #[test]fn expired_or_invalidated_metadata_cannot_render(){let(tx,_)=mpsc::sync_channel(1);let s=Arc::new(Signal{stop:AtomicBool::new(false),epoch:AtomicU64::new(3),wake:tx});let c=Client{signal:s.clone(),mail:Arc::new(Mutex::new(Some((Instant::now(),3,View::Active(vec!["demo.exe".into()],false))))),until:Instant::now()+LEASE};assert_eq!(c.read().name(),Some("demo.exe"));s.invalidate();assert!(matches!(c.read(),View::Unavailable));c.mail.lock().unwrap().replace((Instant::now()-TTL-Duration::from_secs(1),4,View::Observed));assert!(matches!(c.read(),View::Unavailable));}
+ #[test]fn incomplete_endpoint_does_not_hide_confirmed_sessions(){
+   assert!(matches!(observation(vec![],false,true),View::Unavailable));
+   assert!(matches!(observation(vec![],false,false),View::Observed));
+   assert!(matches!(observation(vec!["Demo.exe".into(),"Demo.exe".into()],false,true),View::Active(rows,true) if rows.len()==1));
+   assert!(matches!(observation(vec![],true,true),View::Active(rows,true) if rows[0]=="Источник не установлен"));
+ }
+ #[test]fn expired_or_invalidated_metadata_cannot_render(){
+   let c=Client::fixture(View::Active(vec!["demo.exe".into()],false),Instant::now()+LEASE);
+   assert_eq!(c.read().name(),Some("demo.exe"));c.signal.invalidate();assert!(matches!(c.read(),View::Unavailable));
+   c.mail.lock().unwrap().replace((Instant::now()-TTL-Duration::from_secs(1),1,View::Observed));assert!(matches!(c.read(),View::Unavailable));
+   c.mail.lock().unwrap().replace((Instant::now(),1,View::Observed));c.signal.done.store(true,Ordering::Release);assert!(matches!(c.read(),View::Unavailable));
+ }
+ #[test]fn short_lease_expires_without_ui_ticks_and_cannot_restart(){
+   assert_eq!(LEASE.as_secs(),600);
+   let (s,rx)=Client::channel(Instant::now()+Duration::from_millis(150));
+   let c=Client{signal:s.clone(),mail:Default::default()};let mut samples=0;
+   observe_loop(&s,&c.mail,rx,||{samples+=1;(View::Observed,())});
+   assert_eq!(samples,1);assert!(c.expired());assert!(matches!(c.read(),View::Off));
+   s.invalidate();assert!(!s.allowed());assert!(matches!(c.read(),View::Off));
+ }
 }

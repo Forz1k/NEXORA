@@ -72,6 +72,30 @@ jobs:
           path: ${{ runner.temp }}/nx31-reviewed/
           retention-days: 1
           if-no-files-found: error
+      - name: Owned privacy UI, synthetic metadata only
+        run: |
+          $env:NEXORA_ISLAND_HOSTED_HWND='1'
+          $raw=Join-Path $env:RUNNER_TEMP 'nx31-privacy-qa'
+          $out=Join-Path $env:RUNNER_TEMP 'nx31-privacy-reviewed'
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP 'nx31-privacy-profile'
+          foreach($path in @($raw,$out,$env:LOCALAPPDATA)){if(Test-Path -LiteralPath $path){throw 'Requires fresh fixture'};[void](New-Item -ItemType Directory -Path $path)}
+          Set-Location native
+          $log=cargo +1.100.1 test --release --locked --manifest-path media-experiment/Cargo.toml --bin nexora-host tray::island::privacy_ui::tests::owned_metadata_ui -- --ignored --test-threads=1 --nocapture
+          $code=$LASTEXITCODE;$log | Out-Host
+          if($code -or ($log -join "`n") -notmatch 'NX31_PRIVACY_UI states=6 lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY' -or ($log -join "`n") -notmatch 'test result: ok\. 1 passed; 0 failed'){throw 'Owned privacy UI did not pass'}
+          Add-Type -AssemblyName System.Drawing
+          foreach($name in 'off','unavailable','observed','active','more','revoked'){
+            $f=Get-Item -LiteralPath (Join-Path $raw ($name+'.bmp'))
+            if(($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $f.Length -gt 6MB){throw 'Invalid synthetic output'}
+            $im=[Drawing.Bitmap]::new($f.FullName)
+            try{if($im.Width -notin (340..1200) -or $im.Height -notin (100..1000)){throw 'Invalid fixture dimensions'};$im.Save((Join-Path $out ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$im.Dispose()}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: island31-owned-privacy-metadata
+          path: ${{ runner.temp }}/nx31-privacy-reviewed/
+          retention-days: 1
+          if-no-files-found: error
   studio:
     if: github.repository == 'Forz1k/NEXORA' && github.ref == 'refs/heads/design/island-3-1-liquid-motion' && github.event.after == github.sha
     runs-on: windows-2025

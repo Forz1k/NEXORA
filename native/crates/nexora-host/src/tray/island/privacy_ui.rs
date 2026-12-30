@@ -3,13 +3,18 @@ use super::{Data,Raw,Page,KillTimer,SetTimer,wide,privacy,session_notice};
 use std::{cell::{Cell,RefCell},ptr::null_mut};
 #[link(name="user32")]unsafe extern "system"{fn MessageBoxW(w:Raw,text:*const u16,title:*const u16,flags:u32)->i32;}
 #[derive(Default)]
-pub(super) struct State{client:RefCell<Option<privacy::Client>>,last:RefCell<privacy::View>,registered:Cell<bool>,epoch:Cell<u64>,failed:Cell<bool>}
+pub(super) struct State{client:RefCell<Option<privacy::Client>>,last:RefCell<privacy::View>,registered:Cell<bool>,epoch:Cell<u64>,failed:Cell<bool>,offset:Cell<usize>}
 impl State{
  pub fn enabled(&self)->bool{self.client.borrow().is_some()}
  pub fn view(&self)->privacy::View{
   self.client.borrow().as_ref().map_or_else(||if self.failed.get(){privacy::View::Unavailable}else{privacy::View::Off},privacy::Client::read)
  }
+ pub fn offset(&self,total:usize)->usize{self.offset.get().min(total.saturating_sub(1)/2*2)}
+ pub fn forward(&self){
+  let n=self.view().count(); self.offset.set(if n>2{(self.offset(n)+2)%n.next_multiple_of(2)}else{0});
+ }
  pub fn stop(&self,w:Raw){
+  self.offset.set(0);
   self.epoch.set(self.epoch.get().wrapping_add(1));
   self.client.borrow_mut().take();self.last.replace(privacy::View::Off);self.failed.set(false);
   if self.registered.replace(false){unsafe{KillTimer(w,privacy::TICK)};session_notice::release(w);}
@@ -32,5 +37,45 @@ impl State{
   if !self.enabled(){return}
   if !d.focus_pointer_available(w)||self.client.borrow().as_ref().is_some_and(|c|c.expired()){self.stop(w);d.paint_layout(true);d.redraw();return}
   let v=self.view();if *self.last.borrow()!=v{self.last.replace(v);d.paint_layout(true);d.redraw();}
+ }
+}
+
+#[cfg(test)]
+mod tests{
+ use super::super::*;
+ #[test]
+ #[ignore="Hosted owned HWND + injected synthetic session metadata, never opens capture devices"]
+ fn owned_metadata_ui(){
+    for (k,v) in [("GITHUB_ACTIONS","true"),("RUNNER_ENVIRONMENT","github-hosted"),("RUNNER_OS","Windows"),
+       ("GITHUB_REPOSITORY","Forz1k/NEXORA"),("GITHUB_REF","refs/heads/design/island-3-1-liquid-motion"),
+       ("GITHUB_EVENT_NAME","push"),("NEXORA_ISLAND_HOSTED_HWND","1")] {assert_eq!(std::env::var(k).as_deref(),Ok(v));}
+    let dir=std::path::PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap()).join("nx31-privacy-qa");
+    assert!(dir.is_dir()&&dir.read_dir().unwrap().next().is_none());
+    let island=Island::open(false).expect("exclusive synthetic window");
+    let d=&island.data;let w=d.window.get();
+    d.reference_clock.set(Some([2026,12,3,30,22,48,0,0]));
+    d.no_motion.set(true);d.pinned.set(true);d.target();d.to_page(Page::Privacy);d.light_since.set(None);
+    assert!(d.focus_pointer_available(w));assert!(!d.privacy.enabled());assert!(matches!(d.privacy.view(),privacy::View::Off));
+    let cap=|name|{d.paint_layout(true);reference_qa::capture(&island,&dir,name);};
+    cap("off.bmp");
+    let inject=|v|{d.privacy.client.replace(Some(privacy::Client::fixture(v,Instant::now()+privacy::LEASE)));};
+    inject(privacy::View::Unavailable);cap("unavailable.bmp");assert!(!d.observed_privacy());
+    inject(privacy::View::Observed);cap("observed.bmp");assert!(!d.observed_privacy());
+    inject(privacy::View::Active(vec!["ExampleA.exe".into(),"ExampleB.exe".into(),"ExampleC.exe".into()],true));
+    assert!(d.observed_privacy());assert!(!d.border_cache_safe_scene());
+    cap("active.bmp");
+    unsafe{SendMessageW(w,0x202,0,d.test_point(Target::PrivacyMore));}
+    assert_eq!(d.privacy.offset(3),2);cap("more.bmp");
+    // A message to our HWND, not a workstation lock. All metadata is synthetic.
+    #[link(name="user32")]unsafe extern "system"{fn SendMessageW(w:Raw,msg:u32,a:usize,b:isize)->isize;}
+    unsafe{SendMessageW(w,0x02b1,7,0);}
+    assert!(!d.privacy.enabled()&&!d.observed_privacy());assert!(matches!(d.privacy.view(),privacy::View::Off));cap("revoked.bmp");
+    assert_eq!(std::fs::read(dir.join("off.bmp")).unwrap(),std::fs::read(dir.join("revoked.bmp")).unwrap());
+    for (a,b) in [("off","unavailable"),("observed","unavailable"),("active","more")]{
+      assert_ne!(std::fs::read(dir.join(format!("{a}.bmp"))).unwrap(),std::fs::read(dir.join(format!("{b}.bmp"))).unwrap());
+    }
+    d.privacy.client.replace(Some(privacy::Client::fixture(privacy::View::Observed,Instant::now())));
+    d.privacy.tick(d,w);assert!(!d.privacy.enabled());
+    println!("NX31_PRIVACY_UI states=6 lock=REVOKED deadline=OFF desktop=NOT_CAPTURED source=INJECTED_ONLY");
  }
 }

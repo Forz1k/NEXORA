@@ -137,6 +137,7 @@ pub(super) enum Target {
     #[cfg(feature = "gsmtc-media")]
     EnableMedia,
     #[cfg(feature="gsmtc-media")] PrivacyPermission,
+    #[cfg(feature="gsmtc-media")] PrivacyMore,
     #[cfg(feature = "gsmtc-media")]
     MediaSeek,
     #[cfg(feature = "gsmtc-media")]
@@ -628,6 +629,7 @@ pub(super) fn buttons_with_clipboard(d:&Data,w:i32,frame:Option<&super::clipboar
     }
     match page {
         #[cfg(feature="gsmtc-media")] Page::Privacy=>{
+            if d.privacy.view().count()>2{add(rect(w-138,232,w-18,259),Target::PrivacyMore,"Следующие",None,false);}
             add(rect(18,264,w-18,300),Target::PrivacyPermission,
                 if d.privacy.enabled(){"Остановить наблюдение"}else{"Разрешить метаданные на 10 минут…"},Some(Icon::Shield),true);
         }

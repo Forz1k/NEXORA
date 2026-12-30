@@ -1079,6 +1079,7 @@ impl Data {
                 self.to_page(p);
             }
             #[cfg(feature="gsmtc-media")] Target::PrivacyPermission=>self.privacy.toggle(self,w),
+            #[cfg(feature="gsmtc-media")] Target::PrivacyMore=>{self.privacy.forward();self.redraw();}
             Target::Settings(link) => load::open_settings(link),
             Target::Focus => self.set_focus(self.focus.get().primary()),
             Target::Cancel => self.set_focus(FocusCommand::Cancel),
