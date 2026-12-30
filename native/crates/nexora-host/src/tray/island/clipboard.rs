@@ -45,7 +45,7 @@ fn SetLastError(code:u32);
 }
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
 struct Open;
-impl Open {fn try_open(w:Raw)->Option<Self>{(unsafe{OpenClipboard(w)}!=0).then_some(Self)}}
+impl Open {fn try_open(w:Raw)->Option<Self>{(unsafe{OpenClipboard(w)}!=0).then(||Self)}}
 impl Drop for Open{fn drop(&mut self){unsafe{CloseClipboard();}}}
 struct Proc(Raw);
 impl Drop for Proc{fn drop(&mut self){unsafe{CloseHandle(self.0);}}}
