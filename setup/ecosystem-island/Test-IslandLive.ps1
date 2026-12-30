@@ -59,10 +59,12 @@ try{
   if($script:w -eq [IntPtr]::Zero){throw 'Island window did not appear.'}
   Pause-Live 700;Shot 'live-1-compact'
   $a=Bounds;$compactLoad=Load $p
-  Click 60 20;$steps=@();$t=[Diagnostics.Stopwatch]::StartNew()
-  while($t.ElapsedMilliseconds -lt 420){[Windows.Forms.Application]::DoEvents();$r=Bounds;$k="$($r.Rt-$r.L)";if($steps -notcontains $k){$steps+=$k;if($steps.Count -eq 3){Shot 'live-2-motion'}elseif($steps.Count -eq 6){Shot 'live-2-reveal'}};Start-Sleep -Milliseconds 5}
-  Write-Host "Opening widths: $($steps -join ' ')";if($now -and $steps.Count -lt 4){throw 'No visible opening motion.'}
+  Click 60 20;$steps=@();$samples=@();$t=[Diagnostics.Stopwatch]::StartNew()
+  while($t.ElapsedMilliseconds -lt 420){[Windows.Forms.Application]::DoEvents();$r=Bounds;$k="$($r.Rt-$r.L)";if($steps -notcontains $k){$steps+=$k;$samples+=@{ms=$t.ElapsedMilliseconds;width=[int]$k;height=$r.B-$r.T};if($steps.Count -eq 3){Shot 'live-2-motion'}elseif($steps.Count -eq 6){Shot 'live-2-reveal'}};Start-Sleep -Milliseconds 5}
+  Write-Host "Opening widths: $($steps -join ' ')"
   Pause-Live 1800;Shot 'live-3-open'
+  @{window_ms=420;minimum_distinct_widths=4;client_animation=$now;samples=$samples;settled=(Bounds)} | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $Out 'island-opening-timing.json')
+  if($now -and $steps.Count -lt 4){throw 'No visible opening motion.'}
   $b=Bounds;if($b.Rt-$b.L -le $a.Rt-$a.L){throw 'Island did not open.'}
   $openLoad=Load $p
   $p.Refresh();$openMemory=[Math]::Round($p.WorkingSet64/1MB,1);$openGdi=[Live]::GetGuiResources($p.Handle,0)
@@ -71,6 +73,7 @@ try{
   Pause-Live 450;Shot 'live-rgb-1';Pause-Live 180;Shot 'live-rgb-2'
   $rgbLoad=Load $p;$p.Refresh();$rgbMemory=[Math]::Round($p.WorkingSet64/1MB,1);$rgbGdi=[Live]::GetGuiResources($p.Handle,0)
   Write-Host "ISLAND_RGB_LOAD=OBSERVED;hosted_synthetic;sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu=UNAVAILABLE;fps=NOT_MEASURED"
+  @{scope='hosted_synthetic';sample_seconds=5;off_cpu_core_percent=$openLoad;on_cpu_core_percent=$rgbLoad;off_working_set_mib=$openMemory;on_working_set_mib=$rgbMemory;off_gdi=$openGdi;on_gdi=$rgbGdi;gpu='UNAVAILABLE';fps='NOT_MEASURED'} | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $Out 'island-rgb-load.json')
   Restore-Behavior;Pause-Live 450
   # The runner's browser plays a labelled synthetic track: opt in, look at the page, play or pause it from the Music transport, then collapse to the track pill.
   Click 218 82;Pause-Live 500;Click 300 237;Pause-Live 2500;Shot 'live-5-music'

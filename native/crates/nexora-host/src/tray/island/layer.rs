@@ -184,7 +184,10 @@ impl Data {
                 let shapes = self.shapes(r.r, r.b);
                 let curve = self.curve.get();
                 let now = Instant::now();
-                if let (true, Some(panel)) = (curve.animating(now), shapes.first()) {
+                // Before REVEAL draw_scene paints no body controls, so applying a
+                // full-buffer veil then would only erase expensive shell material.
+                if let (true, Some(panel)) = (curve.animating(now), shapes.first())
+                    && curve.value(now) >= REVEAL {
                     let shown = ((curve.value(now) - REVEAL) / (1. - REVEAL)) as f32;
                     let body = paint::panel_color(self);
                     let content = scene::rect(panel.area.l, self.dip(scene::COMPACT_H), panel.area.r, panel.area.b);

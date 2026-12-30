@@ -89,6 +89,11 @@ fn rounded(dc: Raw, r: Rect, diameter: i32, color: u32) {
     if glass::solid(dc, r, diameter as f32 / 2., color) {
         return;
     }
+    rounded_gdi(dc, r, diameter, color);
+}
+fn rounded_gdi(dc: Raw, r: Rect, diameter: i32, color: u32) {
+    if r.r <= r.l || r.b <= r.t { return; }
+    let diameter = diameter.clamp(1, (r.r-r.l).min(r.b-r.t));
     let region = unsafe { CreateRoundRectRgn(r.l, r.t, r.r + 1, r.b + 1, diameter, diameter) };
     let brush = unsafe { CreateSolidBrush(color) };
     let drawn = !region.is_null() && !brush.is_null() && unsafe { FillRgn(dc, region, brush) } != 0;
@@ -542,11 +547,21 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     fill(dc, area, if hc || d.flat.get() { ground } else { outer });
     let open = h > scene::COMPACT_H + 3;
     let pill = scene::pill(w, if open { scene::COMPACT_W.min((w - 80).max(1)) } else { d.pill_width() });
-    // One surface at every frame, including the expanding header. No second pill-shaped fill.
-    box_(rect(0, 0, w, h), 20.min(h / 2), if open { panel } else { surface(0x121318,0x151226,5) }, blend(outer, panel, 24));
     let page = d.page.get();
     let (curve, now) = (d.curve.get(), Instant::now());
-    if open && !hc && look.theme != 4 {
+    let early = curve.animating(now) && curve.value(now) < super::layer::REVEAL;
+    // Moving surface keeps one exact silhouette, header and optional contour. Before
+    // content reveal, avoid constructing a full GDI+ material that will be discarded.
+    let shell = rect(0, 0, w, h);
+    let shell_color = if open { panel } else { surface(0x121318,0x151226,5) };
+    let shell_radius = 20.min(h / 2);
+    if early {
+        rounded_gdi(dc, shell, dp(shell_radius * 2), blend(outer, panel, 24));
+        rounded_gdi(dc, inset(shell, dp(1).max(1)), dp(shell_radius * 2 - 2), shell_color);
+    } else {
+        box_(shell, shell_radius, shell_color, blend(outer, panel, 24));
+    }
+    if open && !early && !hc && look.theme != 4 {
         glass::ambient(dc, rect(10, 8, w * 3 / 4, h.min(240) - 5), theme(0x7050bc, 8), 52);
         glass::ambient(dc, rect(w / 2, 12, w - 10, h.min(210) - 5), theme(0x484fa8, 8), 37);
         let phase = if curve.animating(now) { curve.value(now) as f32 } else { d.light_phase(now) };
@@ -710,7 +725,7 @@ pub(super) fn draw_scene(dc: Raw, area: Rect, d: &Data) {
     }
     if curve.animating(now) {
         // A growing panel is plain glass first; then its contents fade in, clear of the lit rim.
-        if curve.value(now) < super::layer::REVEAL {
+        if early {
             return;
         }
         let (rim, top) = (dp(9), dp(scene::COMPACT_H));
