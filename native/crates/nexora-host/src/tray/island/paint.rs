@@ -1780,7 +1780,12 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     }
                 }
                 let title=if !d.media_enabled.get(){"Музыка не подключена"}else if v.title.is_empty(){"Нет активного трека"}else{&v.title};
-                txt(title,info,top,a.r-14,top+28,if solo{24}else{20},650,ink);
+                // During the liquid reveal, shorten the *text box* to the
+                // current visible right edge. DrawText preserves font size and
+                // ellipsis; the rounded-shape glyph gate still protects all ink.
+                let title_right=d.frame.get().filter(|g|g.morph)
+                    .map_or(a.r-14,|g| (a.r-14).min(g.panel.r-g.page_origin()-14));
+                if title_right-info>=72 {txt(title,info,top,title_right,top+28,if solo{24}else{20},650,ink);}
                 txt(if !d.media_enabled.get()||v.artist.is_empty(){"Исполнитель недоступен"}else{&v.artist},info,top+30,a.r-14,top+52,if solo{16}else{14},500,low);
                 txt(if !d.media_enabled.get()||v.album.is_empty(){"Альбом недоступен"}else{&v.album},info,top+53,a.r-14,top+75,if solo{15}else{13},400,low);
                 txt(if !d.media_enabled.get(){"Подключение вручную"}else if v.source.is_empty(){"Источник недоступен"}else{player_name(&v.source)},info,top+76,a.r-14,top+99,if solo{14}else{13},400,low);

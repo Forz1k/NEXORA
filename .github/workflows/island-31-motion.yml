@@ -99,6 +99,21 @@ jobs:
           path: ${{ runner.temp }}/nx31-privacy-reviewed/
           retention-days: 1
           if-no-files-found: error
+      - name: Build exact private-candidate product executable (no upload)
+        if: github.ref == 'refs/heads/design/island-3-1-1-physical-polish'
+        run: |
+          if($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or (git rev-parse HEAD).Trim() -cne $env:GITHUB_SHA){throw 'Wrong source'}
+          foreach($key in 'RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','RUSTC_WRAPPER'){if([Environment]::GetEnvironmentVariable($key)){throw "Unexpected compiler override: $key"}}
+          $out=Join-Path $env:RUNNER_TEMP 'nx311-product'
+          if(Test-Path -LiteralPath $out){throw 'Requires fresh output'}
+          rustc +1.100.1 -Vv
+          cargo +1.100.1 -Vv
+          cargo +1.100.1 build --release --locked --offline --manifest-path native/media-experiment/Cargo.toml --bin nexora-host --target x86_64-pc-windows-msvc --target-dir $out
+          if($LASTEXITCODE){throw 'Product build failed'}
+          $exe=Get-Item -LiteralPath (Join-Path $out 'x86_64-pc-windows-msvc/release/nexora-host.exe')
+          $hash=(Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "NX311_PRODUCT commit=$env:GITHUB_SHA tree=$((git rev-parse 'HEAD^{tree}').Trim()) sha256=$hash bytes=$($exe.Length) uploaded=NO signature=$((Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status)"
+          # Public repository: do not upload or publish executable.
   studio:
     if: github.repository == 'Forz1k/NEXORA' && (github.ref == 'refs/heads/design/island-3-1-liquid-motion' || github.ref == 'refs/heads/design/island-3-1-1-physical-polish') && github.event.after == github.sha
     runs-on: windows-2025
