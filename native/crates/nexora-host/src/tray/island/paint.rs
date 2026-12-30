@@ -890,6 +890,16 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
         glass::reflection(dc, rect(0, 0, w, h), dp(1).max(1) as f32, phase, blend(accent, ink, 65));
     }
     if draw_contour { draw_border(dc, area, d, now); }
+    let primary_crown=|r:Rect,radius:i32,color:u32|{
+        let living=d.living.get();
+        if hc||look.theme==4||living.energy||living.inner==0{return;}
+        let ((x,y,level),_)=d.cursor_glow.get().sample(now);
+        let hover=if !transforming&&d.cursor_allowed()&&x>=r.l as f32&&x<r.r as f32&&y>=r.t as f32&&y<r.b as f32{
+            level*(1.-((y-r.t as f32)/((r.b-r.t)as f32*0.7).max(1.)).clamp(0.,1.))
+        }else{0.};
+        let peak=((67.+22.*hover)*living.inner as f32/48.).round().min(98.)as u32;
+        glass::card_crown(dc,r,dp(radius)as f32,dp(1).max(1)as f32,color,peak);
+    };
     let time = d.clock();
     let f = d.focus.get();
     let at = |x: i32, y: i32| glass::PointF {
@@ -1276,6 +1286,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 // This is a snapshot indicator, not an invented history chart.
                 let top = if measured { blend(card, metric, 18) } else { panel };
                 wash(rect(r.l, r.t, r.r, r.b), 15, top, card);
+                if measured{primary_crown(rect(r.l,r.t,r.r,r.b),15,metric);}
                 if r.b - r.t < 60 {
                     txt(title, r.l + 14, r.t + 5, r.r - 40, r.t + 25, 13, 600, low);
                     label_right(dc, &value, rect(r.r - 40, r.t + 4, r.r - 12, r.t + 25), dp(16), 600, low);
@@ -1431,6 +1442,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                     glass::ambient(dc,rect(22,146,ram.r-6,315),theme(0x7453de,8),40);
                     glass::ambient(dc,rect(26,149,ram.r/2+24,232),theme(0x3387d4,8),23);
                 }
+                primary_crown(rect(16,140,ram.r,321),15,theme(0x9b80ed,8));
                 txt("Быстрые настройки", 28, 145, ram.r - 12, 165, 11, 600, low);
             }
             // One featured weather/clock scene, a shared telemetry field, a quiet
@@ -1459,6 +1471,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             );
             wash(rect(strip.l,strip.t,strip.r,strip.b),12,blend(card,theme(0x3387d4,8),if w>=620{16}else{6}),panel);
             if w >= 620 {
+                primary_crown(rect(strip.l,strip.t,strip.r,strip.b),12,theme(0x489deb,8));
                 txt("Сейчас играет", strip.l + 14, strip.t + 5, strip.r - 10, strip.t + 29, 11, 600, low);
             }
             if w >= 620 {
@@ -1843,7 +1856,8 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
             let layout=d.media_layout.get();let v=d.media_view.borrow();
             let a=scene::media_player(w,layout);
             if layout!=MediaLayout::LyricsOnly {
-                wash(a,18,card,panel);
+                let player=rect(a.l,a.t,a.r,a.b);
+                wash(player,18,card,panel);
                 let solo=w>=620 && layout==MediaLayout::CoverOnly;let cover=if solo{120}else if scene::narrow(w){96}else{108};let l=a.l+if solo{36}else{16};let top=if solo{150}else{156};let info=l+cover+16;
                 let art=rect(l,top,l+cover,top+cover);
                 let art_image=(!hc).then(||track_art(d)).flatten();
@@ -1851,6 +1865,7 @@ fn draw_scene_parts(dc: Raw, area: Rect, d: &Data, draw_contour: bool) {
                 let player_accent=blend(accent,art_accent,44);
                 if !hc && look.theme!=4 && art_image.is_some(){glass::ambient(dc,rect(a.l+8,a.t+8,(a.l+255).min(a.r-8),a.t+142),art_accent,70);
                     glass::ambient(dc,rect(a.l+140,a.t+8,a.r-8,a.t+138),player_accent,34);}
+                primary_crown(player,18,player_accent);
                 wash(art,13,blend(tile,art_accent,35),panel);
                 if !d.frame.get().is_some_and(|g|g.morph && g.source==0){
                     let sz=dp(cover-2).min(dp(d.fit_y(top+cover-1)-d.fit_y(top+1)));

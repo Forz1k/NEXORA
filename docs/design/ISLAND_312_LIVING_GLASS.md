@@ -37,3 +37,9 @@ Legacy rollback: the original v1 behavior reader accepts only modes 0–13. Befo
 reverting to V3.1.1, select an existing mode (0–13) to retain the old behavior record;
 the new Living Glass sidecar can be ignored by older code. Mode 14 itself cannot be
 represented by the old binary. This is not a profile migration or installer claim.
+
+Art refinement: selected primary cards use a tapered inner crown highlight, not a
+full luminous border. It is confined to Home's quick-controls/media groups,
+measured PC cards and the music player. Its peak is controlled by the existing
+inner-glow setting; genuine owned-cursor proximity adds a bounded lift. Pure,
+high contrast and energy modes omit it. No hit mapping or layer ownership changes.

@@ -347,6 +347,29 @@ pub(super) fn ambient(dc: Raw, r: Rect, color: u32, alpha: u32) {
     unsafe { GdipFillPath(g.0, brush.0, shape.0) };
 }
 
+/// Tapered inner highlight on just the first part of a primary glass card.
+pub(super) fn card_crown(dc:Raw,r:Rect,radius:f32,px:f32,color:u32,peak:u32){
+    if peak==0||r.r-r.l<110||r.b-r.t<55{return;}
+    let Some(g)=Graphics::new(dc)else{return};
+    let left=r.l as f32+radius+2.*px;
+    let right=(left+(r.r-r.l)as f32*0.43).min(r.r as f32-radius-2.*px);
+    if right-left<24.*px{return;}
+    let y=r.t as f32+2.5*px;
+    let points=[PointF{x:left,y},PointF{x:right,y}];
+    let tint=mix(argb(color),0xffff_ffff,48)&0xffffff;
+    for (width,alpha) in [(3.,peak/3),(1.,peak)]{
+        let mut raw=null_mut();
+        if unsafe{GdipCreateLineBrush(&points[0],&points[1],tint,tint,3,&mut raw)}!=0||raw.is_null(){continue;}
+        let brush=Brush(raw);
+        let colors=[tint,((alpha/2)<<24)|tint,(alpha<<24)|tint,((alpha/3)<<24)|tint,tint];
+        let offsets=[0.,0.12,0.28,0.66,1.];
+        if unsafe{GdipSetLinePresetBlend(brush.0,colors.as_ptr(),offsets.as_ptr(),5)}!=0{continue;}
+        let mut pen=null_mut();
+        if unsafe{GdipCreatePen2(brush.0,width*px,2,&mut pen)}==0{
+            unsafe{GdipDrawLines(g.0,pen,points.as_ptr(),2);GdipDeletePen(pen);}
+        }
+    }
+}
 /// A short specular reflection on the crown. No backdrop capture; it is an
 /// emissive accent painted with the existing frame, not a live blur.
 pub(super) fn reflection(dc: Raw, r: Rect, px: f32, phase: f32, color: u32) {
